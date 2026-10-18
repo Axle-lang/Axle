@@ -966,7 +966,7 @@ chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
 `llvm.fma.v8f64`, single-rounded », ce qui est vrai de l'IR et faux de l'exécutable.
 
 **Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`
-(`has_runtime_kernel`, l. 138) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
+(`has_runtime_kernel`, `fma_needs_runtime_kernel`) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
 `crates/4-runtime/axle_runtime/src/simd_dispatch/fma.rs` (`define_fma_shape!`).
 
 **Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ « FMA dispatch »),
@@ -975,29 +975,24 @@ chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
 **Repro.** `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm`, puis
 `llc -O3` sur le `.ll` : `grep -c "callq.*fma"`.
 
-**Fait manquant.** Les formes larges doivent passer par le dispatch : `f64x8` en deux
-appels du noyau `f64x4` (et `f32x16` en deux `f32x8`), ce qui garde l'arrondi unique sans
-dépendre du FMA à la compilation.
+**Fait manquant.** Du code compilé pour la cible, sur la cible par défaut : seule la multiversion
+de fonctions (§330) donne un `vfmadd` en ligne sans exiger une cible qui a FMA.
 
-**Ce qui bloque.** Rien d'externe : deux trampolines `__axle_simd_fma_*` de plus et une
-ligne dans `has_runtime_kernel`.
+**Ce qui bloque.** §330. L'option « formes larges en deux appels du noyau `f64x4` » a été mesurée et
+écartée (ci-dessous).
 
-**Garde.** Un test d'IR : `f64x8.fma` émet des appels `__axle_simd_fma_f64x4` et aucun
-`llvm.fma.v8f64` ; `simd_sort` avec `llc` n'a plus de `callq fma`.
+**Garde.** `simd_sort` avec `llc` sans `callq fma` sur la cible par défaut, une fois §330 livré.
 
-**Dépendances.** Aucune.
+**Dépendances.** §330.
 
-**Instruction (relecture du code).** La forme proposée ci-dessus est fausse et ne doit
-pas être appliquée telle quelle. Le lowering actuel de `f64x8.fma` est déjà
-`llvm.fma.v8f64` laissé au back end : un `fma` à arrondi unique, par appel libm à la
-base, par `vfmadd` quand la cible l'a. Passer `f64x8` par deux appels au noyau
-`__axle_simd_fma_f64x4` donnerait un `mul` puis un `add` (double arrondi) sur tout
-CPU sans AVX2 + FMA, parce que le noyau de base de `simd_dispatch/fma.rs`
-(`fma_scalar`, `*a * *b + *c`) n'est pas fusionné. La garde « plus d'appel `fma` » serait
-satisfaite précisément par le résultat non fusionné. Ce défaut est corrigé : le noyau de base
-est fusionné, donc deux trampolines `f64x4` donneraient le même résultat que `llvm.fma` sur tout
-CPU. Reste à mesurer ce que coûtent, sans FMA matériel, deux appels de noyau contre huit appels
-libm.
+**Mesure (écarte l'option des deux noyaux).** 50 millions de `f64x8.fma`, `-O3`, cible par défaut : 370 ms
+(huit appels `fma` de la libm par pas, ≈ 0,9 ns chacun, car la libm de l'hôte utilise l'instruction
+matérielle). Le même travail écrit en deux `f64x4.fma` par pas, c'est-à-dire deux appels du noyau dispatché,
+prend 531 ms : un appel de trampoline coûte ≈ 5,3 ns (trois spills, un appel indirect, un rechargement).
+Avec `--target-cpu x86-64-v3` la même boucle tient en 40 ms. La forme large via deux noyaux est donc plus
+lente que l'état actuel et n'est pas appliquée. Le noyau de base est fusionné (§331 corrigé), ce qui garde
+tout résultat identique d'un CPU à l'autre ; le gain n'est atteignable que par du code compilé pour la
+cible, c'est-à-dire par la multiversion du §330.
 
 ---
 
@@ -1168,25 +1163,39 @@ grandit et un tableau local qui ne grandit pas garde la marque sur le second.
 transforme reste au plus large que la base offre, `<2 x i64>`. Avec `--target-cpu native`
 sur ce poste : `euler1_multiples_sum` 81,3 → 15,9 ms (le comparateur C++, bâti pour
 l'hôte, fait 15,9), `licm_hoist` 23,3 → 6,3 ms, `simd_sort` 9,3 → 8,6 ms. Sans le drapeau,
-`axle bench --compare` met un Axle `v2` contre du C++ et du Rust natifs.
+`axle bench --compare` met un Axle `v2` contre du C++ et du Rust natifs. (La mesure du poste dit v3 ≈ 2× sur ces deux benchs, `native` ≈ 5× : voir la mesure ci-dessous.)
 
 **Où.** `crates/4-runtime/axle_runtime/src/simd_dispatch/`, `OptLevel`/`TargetSpec`
 (`baseline_cpu`), `.github/workflows/bench.yml` (qui passe déjà `--target-cpu native`).
 
 **Docs.** `.claude/docs/simd/cpu-dispatch.md`, `docs/src/vectorisation/simd-cpu-dispatch.md`.
 
-**Fait manquant.** Une multiversion de fonction pour les boucles chaudes stampées par
-sema : un clone `+avx2,+fma` choisi au chargement par l'indirection que le dispatch SIMD
-possède déjà. À défaut, dire en tête de `axle bench` que la comparaison sans
-`--target-cpu native` n'est pas à armes égales.
+**Mesure (porte D0 d'un chantier de multiversion, non franchie).** `-O3`, 5 passes, cible par
+défaut contre `x86-64-v3` : `euler1` 82,2 → 42,9 ms (1,91×), `licm_hoist` 23,5 → 12,5 ms (1,88×),
+`simd_sort` 1,13×, `mandelbrot` 1,06×, `bits_intensive` 1,04×, onze autres benchs entre 1,00× et
+1,03× (`gather_sweep`, `euler23`, `word_freq_topk`, `nucleotides`, `math_intensive`, `sort_int`,
+`euler31`, `arraylist_intensive`). Le gain monte avec la largeur : `euler1` vaut 82,2 (v2), 42,9 (v3),
+30,1 (v4), 16,9 ms (`native`, 22 lignes `zmm` dans l'asm contre 0 à v3). Le niveau v3 seul capte donc
+la moitié du gain de `native` sur deux benchs numériques ; les onze autres n'en voient rien. À `-O1`,
+le niveau par défaut, il n'y a pas de vectoriseur à diriger.
 
-**Ce qui bloque.** La taille du binaire (chaque boucle clonée) et le choix des boucles ;
-rien de sémantique.
+**Fait manquant.** Une multiversion de fonction pour les boucles chaudes stampées par
+sema : un clone par niveau (v3, puis v4) choisi à l'entrée par un niveau CPU lu une fois. Le
+double lowering d'un corps (`emit_body` est réentrant par corps), un résolveur par fonction,
+et une règle de déterminisme : le clone doit être lowered **sans** le drapeau `contract` de
+`FpMode::Contract`, sinon LLVM fusionne `a*b+c` sur le clone seul et le résultat dépend du CPU.
+
+**Ce qui bloque.** Le rapport coût/gain : deux benchs sur treize dépassent 1,3× au niveau v3
+(le seuil fixé pour lancer le chantier était trois), et la moitié du gain demande le niveau v4,
+avec ses réserves (fréquence réduite sur certains CPU). La taille du binaire (chaque boucle
+clonée) et le choix des boucles viennent s'ajouter. À reprendre si un cas réel mesure plus
+qu'`euler1`/`licm_hoist`, ou si le niveau par défaut de la base monte.
 
 **Garde.** `euler1` : le rapport entre le build par défaut et le build `native` ne dépasse
-pas un seuil sur un hôte AVX2.
+pas un seuil sur un hôte AVX2 ; la parité de bits entre le clone et la base (même sortie
+forcée sur chaque niveau) pour toute fonction multiversionnée.
 
-**Dépendances.** §324.
+**Dépendances.** §324 (un `fma` en ligne dans le clone), §323 (le niveau par défaut).
 
 ---
 
