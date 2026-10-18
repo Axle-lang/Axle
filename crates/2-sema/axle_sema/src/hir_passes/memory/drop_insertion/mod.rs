@@ -88,6 +88,7 @@ mod release_audit;
 mod release_order;
 pub(in crate::hir_passes) mod returns_fresh;
 mod scope;
+mod shared_reclaim;
 mod sole_use_temps;
 mod string_reclaim;
 mod terminates;

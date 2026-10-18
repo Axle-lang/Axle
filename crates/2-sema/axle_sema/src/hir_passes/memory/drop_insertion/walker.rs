@@ -24,9 +24,9 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirType,
-    HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
-    UnwindCleanups,
+    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability,
+    TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -328,6 +328,7 @@ impl HirStmtRewrite for Walker<'_> {
     /// would be unreachable IR).
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         self.settle_accumulator_tail(block);
+        self.settle_shared_tail(block);
         self.scopes.push(CleanupScope {
             serial: self.next_scope_serial,
             entries: Vec::new(),
@@ -369,6 +370,12 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Expression(expr) = &stmt.kind {
+            if let Some(local) = self.superseding_shared_store(expr) {
+                self.release_superseded_shared(local, stmt, out);
+                return;
+            }
+        }
         self.handle_accumulator_stmt(stmt, out);
     }
 }

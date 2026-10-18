@@ -87,6 +87,15 @@ machine terms.
   - a release that the author writes by hand follows the **name**. The ledger finds
     it through its name-keyed index, not its per-backing one.
 
+A strong `Shared<T>` target is outside all of this: it files no release, and its
+scope entry releases the *final* value of the name, which a reassignment does not
+change. The entry stays. What the store displaces is released by
+`shared_reclaim`, when the new value arrives with a count of its own (a fresh
+allocation, a call, `null`) — `let old = p; p = v; dec(old);`, the same
+snapshot-then-release shape a `string` accumulator uses. An aliasing store
+(`p = q`) is already paired by `refcount_balance`; a right-hand side that may be
+either (a conditional) is left alone and leaks rather than double-frees.
+
 ### Origin
 
 A backing carries an `Origin`. A claim on a backing that nobody vouched for is

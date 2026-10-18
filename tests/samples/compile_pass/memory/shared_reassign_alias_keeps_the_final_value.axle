@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// Overwriting a `Shared<T>` local releases the reference it held.
+//
+// `p = new shared Guard(..)` and `p = q` each displace a reference. Nothing in
+// the exit code or `--alloc-stats` shows a leaked shared block, so the
+// destructor counter does: `Guard.drop` bumps a shared word, and an overwrite
+// that abandons the old object leaves the count short.
+// An alias replaces the held one: the final value must still be released at scope exit.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+    constructor(c : i64) { self.cell = c; }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn seen_after(cell : i64) : i32 {
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    return seen;
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    {
+        let mut p : Shared<Guard> = new shared Guard(cell);
+        let q : Shared<Guard> = new shared Guard(cell);
+        p = q;
+        let z : i32 = 0;
+    }
+    let seen : i32 = seen_after(cell);
+    unsafe { libc_free(cell as ptr); }
+    if (seen != 2) { return 1; }
+    return 0;
+}

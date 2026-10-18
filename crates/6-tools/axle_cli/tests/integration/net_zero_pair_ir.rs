@@ -3,7 +3,8 @@
 //! `let alias = cur;` — an alias of a `Shared<T>` binding declared earlier, read
 //! once and only as a projection receiver — owes neither a retain nor a release.
 //! Both halves are dropped, so the loop body keeps one retain where it had two
-//! and two releases where it had three.
+//! and two releases where it had three; the third release in `run` is the
+//! exit release of `prev`, the final value the loop left in it.
 //!
 //! The witness is the **HIR**, not the IR: only the HIR names the bindings a
 //! refcount operation is over, and an object's two releases reach the IR as
@@ -54,8 +55,9 @@ fn run_body() -> String {
     body_of(&hir, "run")
 }
 
-/// One retain and two releases: the alias's share is not taken, so the release
-/// that balanced it is gone too.
+/// One retain and three releases: the alias's share is not taken, so the release
+/// that balanced it is gone too. The three are the loop's two (`prev`'s
+/// displaced value, `cur`'s scope exit) and `prev`'s own at function exit.
 #[test]
 fn test_a_net_zero_alias_takes_no_share() {
     let body = run_body();
