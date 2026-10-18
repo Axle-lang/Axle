@@ -34,8 +34,10 @@
 //!
 //! A call is exempt only on a stamp: a pure builtin / SIMD call, or a callee
 //! whose purity is a read-shaped `MemoryEffect` **and** `no_free` — the array's
-//! length moves only through a write or a free. Anything else, `Unknown`
-//! included, keeps its guards ([`scan::BodyScan::call_can_move_an_array`]).
+//! length moves only through a write or a free. The callee is the function the
+//! target names: a free function, or a method (class dispatch is static, so a
+//! `Method` target is one body). Anything else, `Unknown` included, keeps its
+//! guards ([`scan::BodyScan::call_can_move_an_array`]).
 //!
 //! An unsynchronised concurrent mutation of a shared array is a data race with
 //! or without the guard. Like its siblings the pass only ever writes `Elided`.
@@ -57,7 +59,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirType, LocalId, NodeIdAllocator,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirType, LocalId,
+    MethodId, NodeIdAllocator, TypeId,
 };
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -91,6 +94,7 @@ pub(crate) use keys::nonneg_literal;
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = ProgramFacts {
         pure: write_free_callees(program),
+        methods: program.method_functions().collect(),
         families: writes::ClassFamilies::of(program),
     };
     // `groups::hoist` splices cloned bounds, bases and receivers into the
@@ -125,8 +129,19 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(in crate::hir_analyses) struct ProgramFacts {
     /// See [`write_free_callees`].
     pure: HashSet<FunctionId>,
+    /// The function each `(class, method)` pair names. Dispatch on a class is
+    /// static (there is no vtable), so a `Method` target is one function.
+    methods: HashMap<(TypeId, MethodId), FunctionId>,
     /// The class each field store is recorded against ([`writes`]).
     families: writes::ClassFamilies,
+}
+
+impl ProgramFacts {
+    /// The one function a call target names, or `None` for a target that
+    /// dispatches at run time or names no body.
+    fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+    }
 }
 
 /// The callees that neither write memory

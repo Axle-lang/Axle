@@ -64,7 +64,9 @@ array's *contents*, not its length. The local engine does not carry one.
 preheader precheck. Its scan refuses a loop that contains a call to user code:
 `runs_user_code` in
 [`loops/loop_bounds_hoist/scan.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
-returns `true` for a `Function` target.
+returns `true` for a `Function` target. A call is exempt when the function it
+names — a free function, or a method resolved to its body (class dispatch is
+static) — carries a write-free, `no_free` purity stamp.
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may
 reallocate its `Vec` argument, so every array reachable through an alias is a

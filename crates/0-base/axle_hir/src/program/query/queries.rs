@@ -145,15 +145,20 @@ impl HirProgram {
     /// range.
     pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction> {
         let (_, def) = self.types.get(class.0 as usize)?;
-        let methods = match def {
-            HirTypeDef::Class { methods, .. }
-            | HirTypeDef::Exception { methods, .. }
-            | HirTypeDef::Struct { methods, .. }
-            | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => return None,
-        };
-        let fid = methods.get(method.0 as usize).copied()?;
+        let fid = def.method_slots().get(method.0 as usize).copied()?;
         self.functions.get(fid.0 as usize)
+    }
+
+    /// Every `(definition, method)` pair with the function it resolves to — the
+    /// table [`Self::resolve_method`] indexes, for a pass that must look methods
+    /// up while it holds the type table mutably.
+    pub fn method_functions(&self) -> impl Iterator<Item = ((TypeId, MethodId), FunctionId)> + '_ {
+        self.types.iter().flat_map(|(id, def)| {
+            def.method_slots()
+                .iter()
+                .enumerate()
+                .map(move |(index, function)| ((*id, MethodId::new(index as u32)), *function))
+        })
     }
 
     /// Return the `FunctionId` of the first method named `method_name`

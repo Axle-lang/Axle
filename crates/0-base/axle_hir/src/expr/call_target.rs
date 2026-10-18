@@ -55,6 +55,32 @@ pub enum HirCallTarget {
 }
 
 impl HirCallTarget {
+    /// The one function this target names, a `(class, method)` pair being
+    /// resolved by `method`. `None` for a target that dispatches at run time or
+    /// names no body: the canonical shape of [`HirProgram::resolve_call_fid`],
+    /// kept here so a pass that holds the type table mutably resolves with its
+    /// own method table instead of restating the match.
+    ///
+    /// [`HirProgram::resolve_call_fid`]: crate::HirProgram::resolve_call_fid
+    pub fn named_function(
+        &self,
+        method: impl FnOnce(TypeId, MethodId) -> Option<FunctionId>,
+    ) -> Option<FunctionId> {
+        match self {
+            HirCallTarget::Function(fid) => Some(*fid),
+            HirCallTarget::Method {
+                class,
+                method: slot,
+            } => method(*class, *slot),
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => None,
+        }
+    }
+
     /// `Some(id)` when this call resolves to a referenceable top-level
     /// function — the only target an editor can navigate to or build a
     /// call-hierarchy edge from by `FunctionId`. Methods carry a

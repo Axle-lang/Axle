@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
-    LocalId, NodeEffect,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind, LocalId,
+    NodeEffect,
 };
 
 use super::keys::{array_key, ArrayKey, FieldSlot};
@@ -48,7 +48,7 @@ pub(super) fn scan_region<'f>(
             declared: HashSet::new(),
             relocator: None,
         },
-        pure: &program.pure,
+        program,
     };
     scan.visit_block(body);
     for e in header {
@@ -59,7 +59,7 @@ pub(super) fn scan_region<'f>(
 
 struct BodyScan<'a> {
     facts: RegionFacts<'a>,
-    pure: &'a HashSet<FunctionId>,
+    program: &'a ProgramFacts,
 }
 
 impl BodyScan<'_> {
@@ -69,16 +69,17 @@ impl BodyScan<'_> {
     }
 
     /// Whether this call can move an array the precheck speaks for, read off
-    /// `self.pure`. A target with no referenceable `FunctionId` (`Method`,
-    /// `Indirect`, …) has no stamp to read and keeps the guard.
+    /// the purity stamp of the function it names. A target that names no single
+    /// function (`TraitMethod`, `Indirect`, …) has no stamp to read and keeps
+    /// the guard.
     fn call_can_move_an_array(&self, c: &HirCallExpr) -> bool {
         if !runs_user_code(&c.target) {
             return false;
         }
-        let Some(callee) = c.target.referenceable_function_id() else {
+        let Some(callee) = self.program.callee_of(&c.target) else {
             return true;
         };
-        !self.pure.contains(&callee)
+        !self.program.pure.contains(&callee)
     }
 }
 
@@ -239,6 +240,8 @@ pub(super) fn runs_user_code(target: &HirCallTarget) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, CallEffect, FunctionId,
@@ -354,24 +357,51 @@ mod tests {
         );
     }
 
-    /// A method call is never looked up in the set, whatever it holds.
+    /// A method call is judged off the function it statically names: one whose
+    /// stamp is write-free leaves the loop hoistable, one that is not keeps the
+    /// guard.
     #[test]
-    fn test_scan_region_method_call_keeps_the_guard() {
-        let mut body = body_indexing_by(HirLenSource::Header);
-        let mut call = plain_call(4);
-        if let HirExprKind::Call(c) = &mut call.kind {
-            c.target = HirCallTarget::Method {
-                class: TypeId::new(3),
-                method: MethodId::new(0),
-            };
-        }
-        body.stmts
-            .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
-        let program = pure_callee(4);
-        let facts = scan_region(&body, &[], &program);
+    fn test_scan_region_method_call_is_judged_by_the_function_it_names() {
+        let method_call = |class: u32| {
+            let mut call = plain_call(4);
+            if let HirExprKind::Call(c) = &mut call.kind {
+                c.target = HirCallTarget::Method {
+                    class: TypeId::new(class),
+                    method: MethodId::new(0),
+                };
+            }
+            call
+        };
+        let program = ProgramFacts {
+            pure: HashSet::from([FunctionId::new(9)]),
+            methods: HashMap::from([
+                ((TypeId::new(3), MethodId::new(0)), FunctionId::new(9)),
+                ((TypeId::new(4), MethodId::new(0)), FunctionId::new(8)),
+            ]),
+            ..Default::default()
+        };
+        let relocator = |class: u32| {
+            let mut body = body_indexing_by(HirLenSource::Header);
+            body.stmts.push(HirStmt::new(
+                HirStmtKind::Expression(method_call(class)),
+                Span::dummy(),
+            ));
+            scan_region(&body, &[], &program).relocator
+        };
         assert_eq!(
-            facts.relocator,
-            Some("a call that can free or reallocate the array")
+            relocator(3),
+            None,
+            "a write-free method keeps the loop hoistable"
+        );
+        assert_eq!(
+            relocator(4),
+            Some("a call that can free or reallocate the array"),
+            "a method with no write-free stamp keeps the guard"
+        );
+        assert_eq!(
+            relocator(5),
+            Some("a call that can free or reallocate the array"),
+            "a method that resolves to no function keeps the guard"
         );
     }
 

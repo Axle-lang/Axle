@@ -30,8 +30,8 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     builtins, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, HirTypeDef,
-    MethodId, Rethrow, TailPosition, TypeId,
+    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, MethodId,
+    Rethrow, TailPosition, TypeId,
 };
 
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
@@ -46,7 +46,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .map(|f| (f.id, f.escapes.clone()))
         .collect();
-    let methods = method_targets(program);
+    let methods: HashMap<(TypeId, MethodId), FunctionId> = program.method_functions().collect();
     let ctors = inherited_ctors(program);
     let catch_ranks = catch_ranks(program);
     let handle_ctors = handle_ctors(program);
@@ -67,27 +67,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
     program.tail_call_sites = sites;
     program.may_throw = may_throw;
-}
-
-/// The `(class, method) → FunctionId` table, indexed positionally as
-/// `HirProgram::resolve_method` indexes it — precomputed so the visitor can
-/// resolve a `Method` target without borrowing the type table it is walking
-/// mutably. The variant set mirrors `resolve_method`'s own.
-fn method_targets(program: &HirProgram) -> HashMap<(TypeId, MethodId), FunctionId> {
-    let mut targets = HashMap::new();
-    for (id, def) in program.types.iter() {
-        let methods = match def {
-            HirTypeDef::Class { methods, .. }
-            | HirTypeDef::Exception { methods, .. }
-            | HirTypeDef::Struct { methods, .. }
-            | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => continue,
-        };
-        for (index, method) in methods.iter().enumerate() {
-            targets.insert((*id, MethodId::new(index as u32)), *method);
-        }
-    }
-    targets
 }
 
 /// For every exception class the program numbered, the ranks a

@@ -203,6 +203,21 @@ pub enum HirTypeDef {
 }
 
 impl HirTypeDef {
+    /// The functions a definition's method table names, in [`MethodId`] order.
+    /// Empty for a trait, whose `methods` are contract signatures rather than
+    /// bodies, and for an alias.
+    ///
+    /// [`MethodId`]: crate::ids::MethodId
+    pub fn method_slots(&self) -> &[FunctionId] {
+        match self {
+            HirTypeDef::Class { methods, .. }
+            | HirTypeDef::Exception { methods, .. }
+            | HirTypeDef::Struct { methods, .. }
+            | HirTypeDef::Enum { methods, .. } => methods,
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => &[],
+        }
+    }
+
     /// The empty definition pass 1 reserves for a declaration of `kind`.
     ///
     /// **Kind-correct on purpose.** A reservation that claimed to be a struct

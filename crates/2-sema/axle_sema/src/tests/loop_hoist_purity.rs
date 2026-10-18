@@ -161,3 +161,67 @@ fn test_loop_hoist_call_to_a_callee_that_writes_through_a_param_keeps_the_guard(
     );
     assert_eq!(h.guards, vec![BoundsCheckPolicy::Checked]);
 }
+
+/// A method resolves to one function (class dispatch is static), so a read-only
+/// method in the body is judged by its stamp like a free function.
+#[test]
+fn test_loop_hoist_call_to_a_read_only_method_elides_the_guard() {
+    let h = hoist(
+        "class Quantizer {\n\
+             pub(file) step : i32;\n\
+             constructor(s : i32) {\n\
+                 self.step = s;\n\
+             }\n\
+             pub fn apply(self, v : i32) : i32 {\n\
+                 return v / self.step;\n\
+             }\n\
+         }\n\
+         fn quantizeAll(d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {\n\
+             for (i of 0..n) {\n\
+                 d[i] = q.apply(s[i]);\n\
+             }\n\
+             return n;\n\
+         }\n",
+        "quantizeAll",
+    );
+    assert_eq!(
+        h.prechecks.len(),
+        2,
+        "one precheck each for `d` and `s`, both direct-form"
+    );
+    assert!(
+        h.guards.iter().all(|g| *g == BoundsCheckPolicy::Elided),
+        "every per-iteration guard hoists: {:?}",
+        h.guards
+    );
+}
+
+/// The contrast: a method that writes a field has no write-free stamp, so the
+/// loop keeps every guard.
+#[test]
+fn test_loop_hoist_call_to_a_method_that_writes_a_field_keeps_the_guard() {
+    let h = hoist(
+        "class Counter {\n\
+             pub(file) hits : i32;\n\
+             constructor(s : i32) {\n\
+                 self.hits = s;\n\
+             }\n\
+             pub fn note(mut self, v : i32) : i32 {\n\
+                 self.hits = self.hits + 1;\n\
+                 return v;\n\
+             }\n\
+         }\n\
+         fn countAll(d : i32[], s : i32[], c : Counter, n : i32) : i32 {\n\
+             for (i of 0..n) {\n\
+                 d[i] = c.note(s[i]);\n\
+             }\n\
+             return n;\n\
+         }\n",
+        "countAll",
+    );
+    assert!(
+        h.prechecks.is_empty(),
+        "a method that writes memory keeps every guard"
+    );
+    assert!(h.guards.iter().all(|g| *g == BoundsCheckPolicy::Checked));
+}

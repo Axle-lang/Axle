@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// The loop calls a read-only method. A class method resolves statically to one
+// body, so its write-free stamp lets `loop_bounds_hoist` replace the guards of
+// `d[i]` and `s[i]` with one precheck each, exactly as for a free function. The
+// results are checked so a hoist that dropped a guard it owed, or a call that
+// was lost, exits non-zero. The twin `loop_hoist_method_call_writes_keeps_guard`
+// is the control.
+class Quantizer {
+    pub(file) half : i32;
+    pub(file) step : i32;
+
+    constructor(h : i32, s : i32) {
+        self.half = h;
+        self.step = s;
+    }
+
+    pub fn apply(self, v : i32) : i32 {
+        return v < 0 ? -((-v + self.half) / self.step) : (v + self.half) / self.step;
+    }
+}
+
+fn quantizeAll(d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = q.apply(s[i]);
+    }
+    return n;
+}
+
+fn main() : i32 {
+    let s : i32[] = [10, -10, 25, -25, 7, -7, 0, 99];
+    let d : i32[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    let q = new Quantizer(2, 5);
+    quantizeAll(d, s, q, 8);
+    if (d[0] != 2) { return 1; }
+    if (d[1] != -2) { return 2; }
+    if (d[2] != 5) { return 3; }
+    if (d[3] != -5) { return 4; }
+    if (d[7] != 20) { return 5; }
+    return 0;
+}
