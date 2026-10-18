@@ -161,6 +161,7 @@ mod accessor_coalesce;
 mod array_literal_element_width;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
+mod compound_float_division;
 mod core;
 mod enum_payload_coercion;
 mod enumerated_calls;

@@ -208,7 +208,7 @@ fn operand_ok(e: &HirExpr) -> bool {
 
 /// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by
 /// the div / mod check to flag obvious zero divisors.
-fn is_literal_zero(e: &HirExpr) -> bool {
+pub(crate) fn is_literal_zero(e: &HirExpr) -> bool {
     e.as_int_literal() == Some(0) || matches!(&e.kind, HirExprKind::FloatLiteral(v) if *v == 0.0)
 }
 

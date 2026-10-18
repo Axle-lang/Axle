@@ -123,24 +123,38 @@ and intersect at branch merges. An address-taken or closure-captured binding nev
 holds a fact.
 
 Refused on purpose: a product of non-zero floats (it can underflow to zero) and a
-float narrowing (it can flush to zero). The compound `x /= d` keeps its guard.
+float narrowing (it can flush to zero).
 
-> **Unverified:** that a compound `x /= d` has no node able to carry the plan.
-> The flow walk does handle `HirExprKind::Compound` as a write to the target
-> binding (`float_divisor/flow/dispatch.rs`), and no stamp on that path was
-> traced.
+A compound `x /= d` / `x %= d` has no node of its own to carry a plan, so the
+builder (`hir_builder/expr/assignment/compound.rs`) lowers a float one as
+`x = x / d` when the place is a binding or a field chain over bindings (re-reading
+it is free and both spellings emit the same load, divide and store), the two
+operands share the slot's type and the divisor is not a literal zero (the compound
+path does not report it). The divisor proofs then reach it through the
+stand-alone division. An indexed place (`a[i] /= d`) keeps the single-evaluation
+compound and its guard; so does an integer compound, whose signedness witness and
+guard the compound path fixes (`assign::apply_arith_op`).
 
 The proof rides on the existing `DivGuard::ProvenPositiveDivisor` half, which on a
 float division means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has no
-float counterpart, so no new variant and no schema bump. Guards:
-`float_divisor_proven_nonzero.axle` against `float_divisor_unproven_keeps_guard.axle`
-read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus the pass's own unit tests, each
-paired with a keep-the-guard neighbour. Seven `float_divisor_<shape>_keeps_guard.axle`
-samples (`do`/`while` body, `for` update, `catch` handler, `defer` body, `match` arm,
-ternary arm, narrowing cast) each divide by a value that an earlier proof does
-not cover, and `float_divisor_masked_cast_proven.axle` against
-`float_divisor_unbounded_cast_keeps_guard.axle` holds the range-bounded cast; the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
-holds that the program traps. The pass entry is `run` in `float_divisor/mod.rs`.
+float counterpart, so no new variant and no schema bump.
+
+Guards, each proven case paired with a keep-the-guard neighbour:
+
+- `float_divisor_proven_nonzero.axle` against `float_divisor_unproven_keeps_guard.axle`,
+  read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus
+  the pass's own unit tests;
+- seven `float_divisor_<shape>_keeps_guard.axle` samples (`do`/`while` body, `for`
+  update, `catch` handler, `defer` body, `match` arm, ternary arm, narrowing cast),
+  each dividing by a value that an earlier proof does not cover;
+- `float_divisor_compound_proven.axle` against
+  `float_divisor_compound_unproven_keeps_guard.axle`, for the compound spelling;
+- `float_divisor_masked_cast_proven.axle` against
+  `float_divisor_unbounded_cast_keeps_guard.axle`, for the range-bounded cast.
+
+The IR test holds that the compare stays where it must, and the sample's
+`EXPECTED_EXIT: 1` holds that the program traps. The pass entry is `run` in
+`float_divisor/mod.rs`.
 
 ---
 

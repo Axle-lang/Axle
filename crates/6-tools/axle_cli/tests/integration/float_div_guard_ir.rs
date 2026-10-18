@@ -14,6 +14,10 @@
 //!     `float_divisor_unbounded_cast_keeps_guard.axle` (`(n + 1) as f64`) as its
 //!     control.
 //!
+//!   * `float_divisor_compound_proven.axle` — `y /= a` after `if (a > 0.0)`, with
+//!     `float_divisor_compound_unproven_keeps_guard.axle` (`y /= a - 63.0`) as its
+//!     control: the compound division carries the same proof as the binary one.
+//!
 //!   * `float_divisor_<shape>_keeps_guard.axle` — one sample per control shape in
 //!     which a proof made earlier does not hold where the division runs: a
 //!     `do`/`while` body, a `for` update, a `catch` handler, a `defer` body, a
@@ -37,6 +41,10 @@ const MASKED_CAST: &str =
     "tests/samples/compile_pass/optimize/float_divisor_masked_cast_proven.axle";
 const UNBOUNDED_CAST: &str =
     "tests/samples/compile_pass/optimize/float_divisor_unbounded_cast_keeps_guard.axle";
+const COMPOUND_PROVEN: &str =
+    "tests/samples/compile_pass/optimize/float_divisor_compound_proven.axle";
+const COMPOUND_UNPROVEN: &str =
+    "tests/samples/compile_pass/optimize/float_divisor_compound_unproven_keeps_guard.axle";
 
 /// Samples whose divisor is non-zero only where an earlier proof was made, with
 /// the shape that carries the division away from that proof.
@@ -129,5 +137,26 @@ fn test_float_division_by_a_cast_of_an_unbounded_integer_keeps_its_guard() {
         "`n + 1` can be zero, so no range makes its float conversion non-zero and the \
          division must keep its compare — without this half the proven assertion would \
          also pass on a pass that removed every guard"
+    );
+}
+
+#[test]
+fn test_float_compound_division_by_a_proven_nonzero_divisor_drops_its_guard() {
+    let proven = zero_divisor_guards(COMPOUND_PROVEN);
+    assert_eq!(
+        proven, 0,
+        "`y /= a` under `a > 0.0` must carry the divisor proof a stand-alone \
+         `y / a` does: {proven} zero compare(s) left"
+    );
+}
+
+#[test]
+fn test_float_compound_division_by_an_unproven_divisor_keeps_its_guard() {
+    let unproven = zero_divisor_guards(COMPOUND_UNPROVEN);
+    assert!(
+        unproven > 0,
+        "a compound whose divisor no rule proves must keep its zero compare — \
+         without this half the proven assertion would also pass on a lowering \
+         that dropped every guard"
     );
 }
