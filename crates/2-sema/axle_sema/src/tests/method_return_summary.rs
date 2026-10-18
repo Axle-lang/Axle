@@ -133,12 +133,17 @@ fn main() : i32 {
 }
 "#;
 
+/// Whether the named function's summary holds for any argument.
+fn is_unconditional(program: &HirProgram, function: &str) -> bool {
+    summary(program, function).is_some_and(|bound| bound.premise == Interval::top())
+}
+
 #[test]
-fn test_method_whose_result_reads_a_receiver_field_is_not_summarised() {
+fn test_method_whose_result_reads_a_receiver_field_is_not_summarised_unconditionally() {
     let program = analyze_code(FIELD_CORRECTED_WRAP).expect("the fixture compiles");
     assert!(
-        summary(&program, "RingView.wrap").is_none(),
-        "a field reads ⊤, so a result that adds one has no bound to publish"
+        !is_unconditional(&program, "RingView.wrap"),
+        "a field reads ⊤, so a result that adds one holds only under a premise on the argument"
     );
 }
 
@@ -205,8 +210,8 @@ fn main() : i32 {
 #[test]
 fn test_same_named_methods_of_two_classes_are_summarised_apart() {
     let program = analyze_code(SAME_NAME_TWO_CLASSES).expect("the fixture compiles");
-    assert!(summary(&program, "Folded.wrap").is_some());
-    assert!(summary(&program, "Loose.wrap").is_none());
+    assert!(is_unconditional(&program, "Folded.wrap"));
+    assert!(!is_unconditional(&program, "Loose.wrap"));
 }
 
 #[test]
