@@ -154,6 +154,17 @@ stdlib build only a body that stays in this compilation is rewritten; a user
 compile rewrites every body. `may_rewrite` in `hir_passes::idioms::realloc_idiom`
 holds this gate. The carry rule itself lives in `axle_stdlib::build_modules::metadata`.
 
+**`StringBuilder._reserve` stays an explicit copy in the shipped stdlib.**
+`branch_outline` runs before `realloc_idiom` and moves the growth into
+`reserve$tail`, a free function, which the stdlib-build gate refuses. That
+refusal is also what keeps `has_buffer_realloc` honest: the flag is a property
+of one `HirProgram`, a user compile cannot see a fold made inside the stdlib's
+bitcode, and a user program reads the builder's `data.length` under
+`!invariant.load`. The same code written in a user program folds (guard:
+`realloc_growth_published.axle`); the absence in the stdlib is pinned by
+`crates/6-tools/axle_cli/tests/integration/string_builder_grow_ir.rs`. Folding it
+would need the flag per buffer, or carried with the stdlib metadata.
+
 **Runtime path.** Codegen grows the block through `__axle_runtime_buffer_realloc`
 on the header base. That call is `realloc` for a libc block, and
 allocate-copy-release for a mapping of the huge tier, since `realloc` on a mapping

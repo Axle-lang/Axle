@@ -1091,6 +1091,17 @@ class StringBuilder {
      * larger buffer is a fresh `i8[]`; reassigning `self.data` frees
      * the old one.
      *
+     * The growth is the copy `hir_passes::idioms::realloc_idiom` recognises
+     * (`alloc; copy new <- old; free old; publish`), so a program that compiles
+     * this shape from source gets one stamped `realloc`. The shipped stdlib keeps
+     * the explicit copy on purpose: `branch_outline` moves the growth into the
+     * free function `reserve$tail`, which a stdlib build never rewrites, because
+     * a fold would withdraw `!invariant.load` from length loads only in the
+     * compilation that holds it, while a user program reads `data.length` of
+     * this same buffer under the claim that the header never changes. The folded
+     * form is guarded by `realloc_growth_published.axle`, the absence here by
+     * `string_builder_grow_keeps_its_copy.axle`.
+     *
      * @param extra    number of additional bytes that must fit
      */
     pub fn _reserve(mut self, extra : i64) : void {
@@ -1102,17 +1113,8 @@ class StringBuilder {
             newcap = newcap * 2;
         }
         let mut bigger : i8[] = malloc<i8>(newcap);
-        // Written as the copy sema recognises, not as a libc call:
-        // `hir_passes::idioms::realloc_idiom` folds
-        // `alloc; copy new <- old; free old; publish` into one stamped
-        // `realloc`, and the loop disappears from the HIR entirely — no
-        // O(n) stores per doubling, and glibc reaches the old block's
-        // pages through `mremap` instead of copying them.
-        //
-        // Spelling it `libc_memcpy(bufferAddr(...) as ptr, ...)` would not
-        // fold: recognising *that* would mean recognising a stdlib helper
-        // by name, which is not a property. The guard that this still
-        // folds is `realloc_growth_published.axle`.
+        // The explicit copy `realloc_idiom` recognises, kept in the shipped stdlib
+        // on purpose: see the note on `_reserve`.
         let mut i : i64 = 0;
         while (i < self.len) {
             bigger[i] = self.data[i];
