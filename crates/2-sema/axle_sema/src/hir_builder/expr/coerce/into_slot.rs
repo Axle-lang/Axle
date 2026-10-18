@@ -122,32 +122,10 @@ fn lower_by_shape(
     kind: SlotKind,
 ) -> HirExpr {
     match &e.kind {
-        AstExprKind::IntLiteral(v) => {
-            expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)
-        }
-        AstExprKind::FloatLiteral(v) => {
-            expr::literals::float_literal_with_target(ctx, *v, declared_ty, e.span)
-        }
-        // `let x : i8 = -85;` — the sign is a prefix operator in the AST, so
-        // without this the declared type reaches `85` and not `-85` and the
-        // literal takes its own width. `unary::negated_literal` folds the
-        // negation in, reconciling the two forms.
-        AstExprKind::Unary { op, operand } => {
-            match expr::coerce::unary::negated_literal(op, operand) {
-                Some(v) => expr::literals::int_literal_with_target(ctx, v, declared_ty, e.span),
-                None => match expr::coerce::unary::negated_float_literal(op, operand) {
-                    Some(v) => {
-                        expr::literals::float_literal_with_target(ctx, v, declared_ty, e.span)
-                    }
-                    None => const_int_or_value(ctx, e, declared_ty),
-                },
-            }
-        }
-        // `let a : i8 = 1 + 1;` / `let c : u32 = ~0;` — the slot types a
-        // constant integer expression exactly as it types a single literal,
-        // by reaching every literal in it (`const_int`). An expression with a
-        // typed value in it is not one, and keeps the promotion rule.
-        AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
+        AstExprKind::IntLiteral(_)
+        | AstExprKind::FloatLiteral(_)
+        | AstExprKind::Unary { .. }
+        | AstExprKind::Binary { .. } => lower_scalar_constant(ctx, e, declared_ty),
         // Both array literals must answer the same: a value written into a
         // **dynamic** `T[]` slot has to carry the `[capacity|length]` header
         // that slot's free and bounds check read, so neither may stay the
@@ -188,6 +166,49 @@ fn lower_by_shape(
             expr::convert_expression(ctx, e)
         }
         _ => expr::convert_expression(ctx, e),
+    }
+}
+
+/// A literal, a signed literal or a constant integer expression, typed by the
+/// slot it flows into.
+///
+/// Shared by every boundary that has a declared type, including the fill of a
+/// `T[N](v)` constructor: the fill must be typed by the element the slot holds,
+/// or `-5` stays an `i32` in an `i64[N]` and the constructor allocates a buffer
+/// of the wrong stride.
+pub(crate) fn lower_scalar_constant(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+) -> HirExpr {
+    match &e.kind {
+        AstExprKind::IntLiteral(v) => {
+            expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)
+        }
+        AstExprKind::FloatLiteral(v) => {
+            expr::literals::float_literal_with_target(ctx, *v, declared_ty, e.span)
+        }
+        // `let x : i8 = -85;` — the sign is a prefix operator in the AST, so
+        // without this the declared type reaches `85` and not `-85` and the
+        // literal takes its own width. `unary::negated_literal` folds the
+        // negation in, reconciling the two forms.
+        AstExprKind::Unary { op, operand } => {
+            match expr::coerce::unary::negated_literal(op, operand) {
+                Some(v) => expr::literals::int_literal_with_target(ctx, v, declared_ty, e.span),
+                None => match expr::coerce::unary::negated_float_literal(op, operand) {
+                    Some(v) => {
+                        expr::literals::float_literal_with_target(ctx, v, declared_ty, e.span)
+                    }
+                    None => const_int_or_value(ctx, e, declared_ty),
+                },
+            }
+        }
+        // `let a : i8 = 1 + 1;` / `let c : u32 = ~0;` — the slot types a
+        // constant integer expression exactly as it types a single literal,
+        // by reaching every literal in it (`const_int`). An expression with a
+        // typed value in it is not one, and keeps the promotion rule.
+        AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
+        _ => convert_expression(ctx, e),
     }
 }
 

@@ -153,10 +153,27 @@ fn array_compatible_for_init(
             // one level up.
             Some(a == b && init_extents_compatible(*from_size, *to_size))
         }
-        (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => {
-            Some(is_assignable_dyn(elem_from, elem_to, ctx, class_base))
-        }
+        (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => Some(
+            heap_buffer_fits_element(elem_from, elem_to, ctx, class_base),
+        ),
         _ => None,
+    }
+}
+
+/// Whether a heap-backed buffer of `from` elements can sit under a slot of `to`
+/// elements. A numeric buffer keeps the stride it was built with, so an `i32`
+/// buffer under an `i64[N]` slot would be indexed at the wrong width: numeric
+/// elements must be identical, the rest follow value assignability.
+fn heap_buffer_fits_element(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: &dyn Fn(TypeId, TypeId) -> bool,
+) -> bool {
+    if from.is_numeric() {
+        from == to
+    } else {
+        is_assignable_dyn(from, to, ctx, class_base)
     }
 }
 

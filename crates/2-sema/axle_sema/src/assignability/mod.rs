@@ -417,6 +417,29 @@ mod tests {
         assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
     }
 
+    /// A heap-owned constructor buffer keeps the stride of its element: an
+    /// `i32` buffer does not initialise an `i64[N]` slot, though `i32` widens
+    /// to `i64` as a value.
+    #[test]
+    fn test_is_assignable_heap_owned_numeric_into_wider_array_init_is_refused() {
+        use axle_hir::ArraySize;
+        let i32buf = HeapOwned(Box::new(I32));
+        let i64arr = Array {
+            elem: Box::new(I64),
+            size: ArraySize::Static(8),
+        };
+        let i32arr = Array {
+            elem: Box::new(I32),
+            size: ArraySize::Static(8),
+        };
+        assert!(!is_assignable(
+            &i32buf,
+            &i64arr,
+            AssignContext::VariableInit
+        ));
+        assert!(is_assignable(&i32buf, &i32arr, AssignContext::VariableInit));
+    }
+
     // ── Array → Array flow (element identity, no widening) ────────────
 
     /// A `T[]` flows into a `T[]` slot on init; `Static`↔`Dynamic`

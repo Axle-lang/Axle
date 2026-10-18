@@ -646,6 +646,22 @@ index loop that says what the author meant. Held end-to-end by:
   buffer;
 - `tests/samples/compile_fail/arrays/inline_array_field_needs_constant_fill.axle`.
 
+### The fill is typed by the slot's element
+
+`T[N](v)` names no element type of its own in the HIR: the buffer's stride is
+the fill's type. When the declaration states an element, `array_repeat_impl`
+types the fill through `into_slot::lower_scalar_constant` — the function a bare
+`let x : i64 = -5` goes through — so `-5`, `-1.5` and `0 - 5` become an `i64`,
+an `f64` and an `i64` constant in an `i64[N]` / `f64[N]` slot, and a small
+constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hid
+the literal from the slot: the fill stayed an `i32`, the heap form no longer
+matched the declared `i64[N]`, and an inline slot received a pointer.
+
+A fill whose value is not a constant keeps its own type, and a heap buffer built
+from a different numeric element is refused at the binding (E0001):
+`array_compatible_for_init` holds a numeric element to identity, because the
+buffer keeps the stride it was built with.
+
 ### Unless the local is re-bound
 
 Every demotion `promote_array_size` performs states the slot's shape from the
