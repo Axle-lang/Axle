@@ -33,6 +33,19 @@ pub(super) struct Declaration {
     pub(super) initial: Interval,
 }
 
+impl Declaration {
+    /// The interval every cell holds once `stored` has been written over the
+    /// initial contents.
+    pub(super) fn contents(&self, stored: impl IntoIterator<Item = Interval>) -> Interval {
+        Interval::cell_contents(self.initial, stored, self.window)
+    }
+
+    /// Whether `contents` says more than the element type already does.
+    pub(super) fn narrows(&self, contents: Interval) -> bool {
+        !contents.is_empty() && contents != self.window
+    }
+}
+
 /// The declarations of a body, by local.
 pub(super) struct Declarations<'c> {
     ctx: &'c RangeCtx,

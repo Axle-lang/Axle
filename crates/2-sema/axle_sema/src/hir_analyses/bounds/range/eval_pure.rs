@@ -8,8 +8,10 @@
 //! is never tighter than reality — the property that keeps the induction seed
 //! and the guard narrowing sound.
 //!
-//! Its arithmetic, bit and cast transfers are [`axle_hir_facts::int::transfers`]'s
-//! table and the same cast kinds, the ones [`super::eval`] reads. Restating them
+//! Its arithmetic (through [`super::remainder::arith_binary`]), bit and cast
+//! transfers are [`axle_hir_facts::int::transfers`]'s table and the same cast
+//! kinds, and a cell of a sealed table reads [`super::RangeCtx::cell_read`], all
+//! the ones [`super::eval`] reads. Restating them
 //! here is what would let the two diverge on `Div`, on a variable `Mod` divisor,
 //! or on the `fit_or_top` a mask or a truncation needs: a value read by one
 //! evaluator and evaluated by the other would then carry two intervals. The
@@ -24,7 +26,7 @@ use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::range::env::{env_get, Env};
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{remainder, RangeCtx};
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
 /// write. Any shape it does not model — a dereference, a call, a branch value —
@@ -34,10 +36,11 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
     match &expr.kind {
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
+        HirExprKind::Index(i) => ctx.cell_read(&i.receiver, self_ty_range),
         HirExprKind::ArithBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
             let r = eval_pure(ctx, env, &b.rhs);
-            transfers::arith_binary(b.op, l, r, self_ty_range)
+            remainder::arith_binary(ctx, env, b, (l, r), self_ty_range)
         }
         HirExprKind::BitBinary(b) => {
             let l = eval_pure(ctx, env, &b.lhs);
@@ -66,12 +69,13 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind, HirNodeId, HirType,
-        LocalId, ParamId, ScalarSignedness,
+        ArithOp, ArraySize, BitOp, HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind,
+        HirIndexExpr, HirLenSource, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness,
     };
 
     use super::*;
@@ -377,6 +381,62 @@ mod tests {
     fn test_eval_pure_param_is_top() {
         let p = node(HirExprKind::Param(ParamId::new(0)));
         assert_eq!(eval_pure(&ctx(), &Env::new(), &p), Interval::top());
+    }
+
+    /// `t[0]` over the local `t` of element type `elem`.
+    fn cell_of_local_zero(elem: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            elem.clone(),
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(typed_local(
+                    HirType::Array {
+                        elem: Box::new(elem),
+                        size: ArraySize::Static(4),
+                    },
+                    0,
+                )),
+                idx: Box::new(int_lit(0)),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: HirLenSource::Const(4),
+                bytes: Default::default(),
+            }),
+        )
+    }
+
+    fn ctx_with_cells(id: u32, cells: Interval) -> RangeCtx {
+        RangeCtx {
+            element_ranges: RefCell::new(HashMap::from([(LocalId::new(id), cells)])),
+            ..RangeCtx::for_test(Default::default())
+        }
+    }
+
+    /// A cell of a sealed table reads the interval its writers join to, the answer
+    /// [`super::eval`] gives the same node.
+    #[test]
+    fn test_eval_pure_cell_of_a_sealed_table_reads_the_element_interval() {
+        let ctx = ctx_with_cells(0, Interval::range(0, 6));
+        let read = cell_of_local_zero(HirType::I64);
+        assert_eq!(eval_pure(&ctx, &Env::new(), &read), Interval::range(0, 6));
+    }
+
+    /// A table nothing is known about reads ⊤: the default that keeps the first
+    /// round of the table analysis from assuming what it is about to prove.
+    #[test]
+    fn test_eval_pure_cell_of_an_unknown_table_is_top() {
+        let read = cell_of_local_zero(HirType::I64);
+        assert_eq!(eval_pure(&ctx(), &Env::new(), &read), Interval::top());
+    }
+
+    /// An element interval the read's own type cannot hold is no bound on the
+    /// value: `[0, 300]` over a `u8` cell is ⊤, never a number past the window.
+    #[test]
+    fn test_eval_pure_cell_whose_type_cannot_hold_the_interval_is_top() {
+        let ctx = ctx_with_cells(0, Interval::range(0, 300));
+        let read = cell_of_local_zero(HirType::U8);
+        assert_eq!(eval_pure(&ctx, &Env::new(), &read), Interval::top());
     }
 
     /// A nested expression whose operand is ⊤ propagates ⊤ outward: an

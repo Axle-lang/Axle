@@ -5,16 +5,22 @@
 //! reads it as ⊤ for the same reason, which widens that table to its window: one
 //! pass is enough because no table's interval feeds another's.
 //!
+//! The one exception is a table whose own stores read its own cells. Its first
+//! pass gives an interval, and [`super::inductive`] then asks whether a tighter
+//! one survives the stores.
+//!
 //! Entry: a context that carries no element ranges yet. Exit: an entry only for
-//! a sealed table, and only when it is strictly narrower than the element type.
+//! a sealed table, and only when it is strictly narrower than the element type;
+//! the context carries no element ranges still, the caller installs the result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirBlock, LocalId};
 
 use axle_sema_kernel::interval::Interval;
 
-use super::declared::Declarations;
+use super::declared::{Declaration, Declarations};
+use super::inductive::inductive_contents;
 use super::uses::TableUses;
 use crate::hir_analyses::range::RangeCtx;
 
@@ -29,17 +35,29 @@ pub(crate) fn element_ranges(ctx: &RangeCtx, body: &HirBlock) -> HashMap<LocalId
     candidates
         .iter()
         .copied()
-        .filter(|id| uses.sealed(*id))
-        .filter_map(|id| {
-            let declaration = declarations.get(id)?;
-            let stored = uses.stored_intervals(id).iter().copied();
-            let contents = Interval::cell_contents(declaration.initial, stored, declaration.window);
-            informative(contents, declaration.window).then_some((id, contents))
+        .filter(|table| uses.sealed(*table))
+        .filter_map(|table| {
+            let declaration = declarations.get(table)?;
+            let contents = contents(ctx, body, &candidates, &uses, table, declaration);
+            declaration.narrows(contents).then_some((table, contents))
         })
         .collect()
 }
 
-/// Whether `contents` says more than the element type already does.
-fn informative(contents: Interval, window: Interval) -> bool {
-    !contents.is_empty() && contents != window
+/// What the stores of `table` join to, tightened by induction when they read
+/// the table's own cells.
+fn contents(
+    ctx: &RangeCtx,
+    body: &HirBlock,
+    candidates: &HashSet<LocalId>,
+    uses: &TableUses,
+    table: LocalId,
+    declaration: &Declaration,
+) -> Interval {
+    let joined = declaration.contents(uses.stored_intervals(table).iter().copied());
+    if !uses.self_referential(table) {
+        return joined;
+    }
+    inductive_contents(ctx, body, candidates, table, declaration)
+        .map_or(joined, |proven| joined.meet(proven))
 }

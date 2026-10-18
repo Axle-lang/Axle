@@ -29,7 +29,9 @@ mod eval;
 mod eval_pure;
 mod interp;
 mod jumps;
+mod narrow;
 mod place;
+mod remainder;
 mod sealed_tables;
 mod try_catch;
 
@@ -116,15 +118,15 @@ fn interpret_function(
         local_ranges,
         widen_thresholds,
         param_ranges,
-        element_ranges: HashMap::new(),
+        element_ranges: RefCell::new(HashMap::new()),
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
         fn_returns,
         jump_frames: RefCell::new(Vec::new()),
     };
     // Computed against the context it joins, so the first evaluation of a stored
-    // value sees no table intervals at all; the context is read-only from here.
-    ctx.element_ranges = sealed_tables::element_ranges(&ctx, &f.body);
+    // value sees no table intervals at all.
+    ctx.element_ranges = RefCell::new(sealed_tables::element_ranges(&ctx, &f.body));
     // The **function-body** entry point, not `exec_block`: a body's trailing
     // expression is a return value and has to be recorded as one, and only a
     // caller holding the `HirFunction` can tell it apart from a nested block's

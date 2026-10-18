@@ -174,7 +174,7 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
 
     use super::*;
 
@@ -241,6 +241,104 @@ mod tests {
         let facts = b.div_facts();
         assert_eq!(*facts.lhs_range, ProvenRange::Unknown);
         assert_eq!(*facts.rhs_range, ProvenRange::Unknown);
+    }
+
+    fn truncation_to_i32() -> HirCastExpr {
+        HirCastExpr {
+            expr: Box::new(HirExpr::new(
+                HirNodeId::new(1),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::IntLiteral(0),
+            )),
+            to: HirType::I32,
+            kind: CastKind::IntTruncation,
+            narrowing_fit: Stamped::default(),
+            signedness: ScalarSignedness::Signed,
+        }
+    }
+
+    fn i32_window() -> Option<Interval> {
+        Some(Interval::range(i128::from(i32::MIN), i128::from(i32::MAX)))
+    }
+
+    fn fit_of(operand: Interval) -> NarrowingFit {
+        let mut cast = truncation_to_i32();
+        narrowing_fit(&mut cast, operand, i32_window());
+        cast.narrowing_fit.value
+    }
+
+    #[test]
+    fn test_narrowing_fit_operand_up_to_i32_max_is_a_signed_value() {
+        assert_eq!(
+            fit_of(Interval::range(0, i128::from(i32::MAX))),
+            NarrowingFit::SignedValue
+        );
+    }
+
+    #[test]
+    fn test_narrowing_fit_operand_one_past_i32_max_is_unproven() {
+        assert_eq!(
+            fit_of(Interval::range(0, i128::from(i32::MAX) + 1)),
+            NarrowingFit::Unknown
+        );
+    }
+
+    #[test]
+    fn test_narrowing_fit_negative_operand_inside_the_window_is_a_signed_value() {
+        assert_eq!(fit_of(Interval::constant(-1)), NarrowingFit::SignedValue);
+        assert_eq!(
+            fit_of(Interval::range(i128::from(i32::MIN), 0)),
+            NarrowingFit::SignedValue
+        );
+    }
+
+    #[test]
+    fn test_narrowing_fit_operand_one_below_i32_min_is_unproven() {
+        assert_eq!(
+            fit_of(Interval::range(i128::from(i32::MIN) - 1, 0)),
+            NarrowingFit::Unknown
+        );
+    }
+
+    #[test]
+    fn test_narrowing_fit_unbounded_and_empty_operands_are_unproven() {
+        assert_eq!(fit_of(Interval::top()), NarrowingFit::Unknown);
+        assert_eq!(fit_of(Interval::Empty), NarrowingFit::Unknown);
+    }
+
+    #[test]
+    fn test_narrowing_fit_target_without_a_window_is_unproven() {
+        let mut cast = truncation_to_i32();
+        narrowing_fit(&mut cast, Interval::constant(0), None);
+        assert_eq!(cast.narrowing_fit.value, NarrowingFit::Unknown);
+    }
+
+    /// A verdict this pass wrote earlier is withdrawn when the interval no longer
+    /// fits: an `nsw` the operand does not earn is undefined behaviour.
+    #[test]
+    fn test_narrowing_fit_withdraws_its_own_stale_verdict() {
+        let mut cast = truncation_to_i32();
+        narrowing_fit(&mut cast, Interval::range(0, 10), i32_window());
+        assert_eq!(cast.narrowing_fit.value, NarrowingFit::SignedValue);
+        narrowing_fit(&mut cast, Interval::top(), i32_window());
+        assert_eq!(cast.narrowing_fit.value, NarrowingFit::Unknown);
+    }
+
+    /// The width premise `relational` proves from a container size is not this
+    /// pass's to refute: the interval domain reads a field or call result as ⊤,
+    /// and its silence about such a value says nothing.
+    #[test]
+    fn test_narrowing_fit_keeps_a_verdict_another_pass_proved() {
+        let mut cast = truncation_to_i32();
+        cast.set_narrowing_fit(Stamped::new(
+            NarrowingFit::SignedValue,
+            PassId::Relational,
+            Reason::ContainerWidthBound,
+        ));
+        narrowing_fit(&mut cast, Interval::top(), i32_window());
+        assert_eq!(cast.narrowing_fit.value, NarrowingFit::SignedValue);
+        assert_eq!(cast.narrowing_fit.by, PassId::Relational);
     }
 
     #[test]

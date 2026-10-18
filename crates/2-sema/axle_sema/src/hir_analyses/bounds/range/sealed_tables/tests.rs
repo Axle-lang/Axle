@@ -5,6 +5,7 @@
 //! sema emits; the paired front-end samples under
 //! `tests/samples/compile_pass/optimize/` are the other half.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use axle_common::Mutability;
@@ -12,11 +13,11 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, Capture, CaptureMode, CaptureSource,
-    CastKind, CompoundOp, EnvTier, FunctionId, HirArrayLen, HirAssignExpr, HirBitBinary, HirBlock,
-    HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr, HirExpr, HirExprKind,
-    HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, IndexSignedness, LambdaId, LocalId,
-    ParamId, ScalarSignedness,
+    CastKind, CompoundOp, EnvTier, FunctionId, HirArithBinary, HirArrayLen, HirAssignExpr,
+    HirBitBinary, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr,
+    HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
+    IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness,
 };
 
 use axle_sema_kernel::interval::Interval;
@@ -186,7 +187,16 @@ fn body(stmts: Vec<HirStmt>) -> HirBlock {
 }
 
 fn ranges_of(stmts: Vec<HirStmt>) -> HashMap<LocalId, Interval> {
-    let ctx = RangeCtx::for_test(Default::default());
+    ranges_under_ladder(Vec::new(), stmts)
+}
+
+/// [`ranges_of`] with the widening ladder `thresholds` — the moduli and masks the
+/// body pins values to, which are the proposals an inductive table is tried at.
+fn ranges_under_ladder(thresholds: Vec<i128>, stmts: Vec<HirStmt>) -> HashMap<LocalId, Interval> {
+    let ctx = RangeCtx {
+        widen_thresholds: thresholds,
+        ..RangeCtx::for_test(Default::default())
+    };
     element_ranges(&ctx, &body(stmts))
 }
 
@@ -502,7 +512,7 @@ fn test_element_ranges_non_integer_cells_are_not_a_table() {
 /// sealed tables.
 fn read_through_eval(elements: HashMap<LocalId, Interval>, elem_ty: HirType) -> Interval {
     let ctx = RangeCtx {
-        element_ranges: elements,
+        element_ranges: RefCell::new(elements),
         ..RangeCtx::for_test(Default::default())
     };
     let mut read = cell(table(), elem_ty, LEN, lit(HirType::I64, 0));
@@ -615,6 +625,161 @@ fn test_run_index_through_a_table_with_one_wide_store_keeps_the_guard() {
 #[test]
 fn test_run_index_through_a_table_masked_past_the_array_keeps_the_guard() {
     let f = count_through_table(with_masked_store_then(vec![store(2, masked_unknown(7))]));
+    assert_eq!(
+        policy_of_counts_access(program_of(f)),
+        BoundsCheckPolicy::Checked
+    );
+}
+
+fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+    node(
+        HirType::I32,
+        HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: HirType::I32,
+            signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
+        }),
+    )
+}
+
+/// `table[3] = (table[1] + table[2]) % modulus;` — a store computed from the
+/// table's own cells.
+fn modular_recurrence_store(modulus: i128) -> HirStmt {
+    let sum = arith(ArithOp::Add, table_cell(1), table_cell(2));
+    store(3, arith(ArithOp::Mod, sum, lit(HirType::I32, modulus)))
+}
+
+/// A table zero-filled and written only by [`modular_recurrence_store`].
+fn modular_recurrence(modulus: i128) -> Vec<HirStmt> {
+    vec![
+        declare_zeroed_i32_table(),
+        modular_recurrence_store(modulus),
+    ]
+}
+
+#[test]
+fn test_element_ranges_self_reading_modular_recurrence_is_bounded_by_the_modulus() {
+    let ranges = ranges_under_ladder(vec![6, -6], modular_recurrence(7));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, 6)));
+}
+
+/// The ladder holds only `3`, and `(3 + 3) % 7` is `6`: the proposal is refused,
+/// and the cells keep what the first pass joined, the symmetric remainder range.
+#[test]
+fn test_element_ranges_recurrence_that_outgrows_every_proposal_keeps_the_first_pass_join() {
+    let ranges = ranges_under_ladder(vec![3, -3], modular_recurrence(7));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(-6, 6)));
+}
+
+#[test]
+fn test_element_ranges_self_reading_table_with_an_empty_ladder_keeps_the_first_pass_join() {
+    let ranges = ranges_under_ladder(Vec::new(), modular_recurrence(7));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(-6, 6)));
+}
+
+/// `table[3] = table[1] + 1`: every proposal is climbed out of by the next store.
+#[test]
+fn test_element_ranges_climbing_recurrence_is_inductive_at_no_proposal() {
+    let climb = store(3, arith(ArithOp::Add, table_cell(1), lit(HirType::I32, 1)));
+    let ranges = ranges_under_ladder(vec![100, -100], vec![declare_zeroed_i32_table(), climb]);
+    assert!(ranges.is_empty());
+}
+
+/// The sum of two cells of `[0, 2^30 - 1]` is at most `2^31 - 2`: it cannot wrap
+/// an `i32`, so the non-negative proposal stands.
+#[test]
+fn test_element_ranges_recurrence_whose_sum_just_fits_the_cell_type_keeps_the_nonnegative_form() {
+    let m = (1 << 30) - 1;
+    let ranges = ranges_under_ladder(vec![m, -m], modular_recurrence(m + 1));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, m)));
+}
+
+/// With the proposal `[0, 2^30]` the sum reaches `2^31`, one past `i32::MAX`, and
+/// wraps negative: the non-negative form is refused and only the symmetric one —
+/// a signed remainder is below the modulus in magnitude whatever it divides — is
+/// kept.
+#[test]
+fn test_element_ranges_recurrence_whose_sum_can_wrap_keeps_only_the_symmetric_form() {
+    let m = 1 << 30;
+    let ranges = ranges_under_ladder(vec![m, -m], modular_recurrence(m + 1));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(-m, m)));
+}
+
+/// A cell that starts at `-1` is outside `[0, 6]` before any store runs.
+#[test]
+fn test_element_ranges_negative_initial_cells_refuse_the_nonnegative_proposal() {
+    let negative_fill = node(
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::ArrayRepeat {
+            value: Box::new(lit(HirType::I32, -1)),
+            count: Box::new(lit(HirType::I64, i128::from(LEN))),
+            uninit_ok: false,
+            strategy: Default::default(),
+            fill_byte: None,
+            headered: false,
+        },
+    );
+    let decl = declare(table(), array_of(HirType::I32, LEN), Some(negative_fill));
+    let ranges = ranges_under_ladder(vec![6, -6], vec![decl, modular_recurrence_store(7)]);
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(-6, 6)));
+}
+
+/// A table handed to a callee is rewritten behind the analysis's back, so no
+/// proposal can be checked against its stores.
+#[test]
+fn test_element_ranges_self_reading_table_handed_to_a_call_is_unsealed() {
+    let mut stmts = modular_recurrence(7);
+    stmts.push(call_with(table_ref()));
+    assert!(ranges_under_ladder(vec![6, -6], stmts).is_empty());
+}
+
+/// `table[2] += 1` writes a value that depends on the old cell and cannot be
+/// joined, so it unseals the table whatever the recurrence says.
+#[test]
+fn test_element_ranges_self_reading_table_with_a_compound_update_is_unsealed() {
+    let update = expression(node(
+        HirType::I32,
+        HirExprKind::Compound(HirCompoundExpr {
+            op: CompoundOp::Arith(ArithOp::Add),
+            target: cell_target(2),
+            value: Box::new(lit(HirType::I32, 1)),
+        }),
+    ));
+    let mut stmts = modular_recurrence(7);
+    stmts.push(update);
+    assert!(ranges_under_ladder(vec![6, -6], stmts).is_empty());
+}
+
+/// The hypothesis is lent to the check and taken back: a later evaluation of the
+/// same context starts from no element ranges.
+#[test]
+fn test_element_ranges_leaves_the_context_without_element_ranges() {
+    let ctx = RangeCtx {
+        widen_thresholds: vec![6, -6],
+        ..RangeCtx::for_test(Default::default())
+    };
+    let ranges = element_ranges(&ctx, &body(modular_recurrence(7)));
+    assert_eq!(ranges.get(&table()), Some(&Interval::range(0, 6)));
+    assert!(ctx.element_ranges.borrow().is_empty());
+}
+
+#[test]
+fn test_run_index_through_a_self_reading_modular_table_elides_the_guard() {
+    let f = count_through_table(modular_recurrence(4));
+    assert_eq!(
+        policy_of_counts_access(program_of(f)),
+        BoundsCheckPolicy::Elided
+    );
+}
+
+/// The modulus is one past the four bins, so a cell can name bin `4`.
+#[test]
+fn test_run_index_through_a_self_reading_modular_table_past_the_array_keeps_the_guard() {
+    let f = count_through_table(modular_recurrence(5));
     assert_eq!(
         policy_of_counts_access(program_of(f)),
         BoundsCheckPolicy::Checked

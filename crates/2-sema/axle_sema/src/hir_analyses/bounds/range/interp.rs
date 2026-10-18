@@ -2,8 +2,9 @@
 //! function body and, in `stamp` mode, elides provably-in-bounds index
 //! checks.
 //!
-//! Straight-line code threads the environment left to right; an `if`
-//! joins its branch environments at the merge; a loop runs its body to a
+//! Straight-line code threads the environment left to right; an `if` starts
+//! each branch from the environment its condition allows ([`super::narrow`]) and
+//! joins the branch environments at the merge; a loop runs its body to a
 //! **fixpoint with 0-threshold widening** (so it terminates) and then
 //! stamps the body once with the converged loop-head invariant — an
 //! over-approximation of every iteration's state, which is what makes an
@@ -24,17 +25,18 @@ use std::collections::HashSet;
 
 use axle_hir::query::return_sites::tail_is_a_return;
 use axle_hir::{
-    CmpOp, HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt,
-    HirStmtKind, LocalId, LogicOp,
+    HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt, HirStmtKind,
+    LocalId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+use axle_sema_kernel::interval::Interval;
 
-use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
+use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::eval_pure::eval_pure;
 use crate::hir_analyses::range::jumps::{exec_loop_body, record_jump, BodyExit, Jump};
+use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::try_catch::exec_try_catch;
 use crate::hir_analyses::range::RangeCtx;
 
@@ -117,11 +119,16 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         }
         HirStmtKind::If(i) => {
             eval(ctx, &mut env, &mut i.condition, stamp);
-            let then_env = exec_block(ctx, &mut i.then_block, env.clone(), stamp);
+            let (mut on_true, mut on_false) = (env.clone(), env);
+            if condition_is_write_free(&i.condition) {
+                narrow_true(ctx, &mut on_true, &i.condition);
+                narrow_false(ctx, &mut on_false, &i.condition);
+            }
+            let then_env = exec_block(ctx, &mut i.then_block, on_true, stamp);
             let else_env = match &mut i.else_arm {
-                Some(HirElse::Block(b)) => exec_block(ctx, b, env.clone(), stamp),
-                Some(HirElse::ElseIf(s)) => exec_stmt(ctx, s, env.clone(), stamp),
-                None => env.clone(),
+                Some(HirElse::Block(b)) => exec_block(ctx, b, on_false, stamp),
+                Some(HirElse::ElseIf(s)) => exec_stmt(ctx, s, on_false, stamp),
+                None => on_false,
             };
             join_env(&then_env, &else_env)
         }
@@ -293,82 +300,6 @@ where
     post
 }
 
-/// Refine `env` under the assumption that `cond` is true — the loop-guard
-/// filter that lets a `while (j < N)` body see `j <= N-1`. Only the simple
-/// `Local <cmp> expr` (and its mirror) and `&&` shapes tighten a range;
-/// every other condition leaves `env` unchanged (sound: a missed refinement
-/// only keeps a wider, still-valid range). Applied where the guard provably
-/// dominates the body (a `while` / `for` head), never a `do-while` tail.
-fn narrow_true(ctx: &RangeCtx, env: &mut Env, cond: &HirExpr) {
-    match &cond.kind {
-        HirExprKind::LogicBinary(l) if matches!(l.op, LogicOp::And) => {
-            // Both conjuncts hold on the taken edge.
-            narrow_true(ctx, env, &l.lhs);
-            narrow_true(ctx, env, &l.rhs);
-        }
-        HirExprKind::CmpBinary(c) => {
-            if let HirExprKind::Local(v) = &c.lhs.kind {
-                let bound = eval_pure(ctx, env, &c.rhs);
-                narrow_local(env, ctx, *v, c.op, bound);
-            } else if let HirExprKind::Local(v) = &c.rhs.kind {
-                let bound = eval_pure(ctx, env, &c.lhs);
-                narrow_local(env, ctx, *v, flip_cmp(c.op), bound);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Intersect `env[v]` with the constraint `v <op> bound`. A comparison
-/// against a range `bound = [blo, bhi]` yields the soundest one-sided bound
-/// (`v < bound` ⇒ `v <= bhi-1`, `v > bound` ⇒ `v >= blo+1`, …).
-fn narrow_local(env: &mut Env, ctx: &RangeCtx, v: LocalId, op: CmpOp, bound: Interval) {
-    let Interval::Range { lo: blo, hi: bhi } = bound else {
-        return;
-    };
-    let constraint = match op {
-        CmpOp::Less => Interval::range(NEG_INF, dec(bhi)),
-        CmpOp::LessEq => Interval::range(NEG_INF, bhi),
-        CmpOp::Greater => Interval::range(inc(blo), POS_INF),
-        CmpOp::GreaterEq => Interval::range(blo, POS_INF),
-        CmpOp::Eq => bound,
-        // `!=` cannot tighten a contiguous interval.
-        CmpOp::NotEq => return,
-    };
-    let refined = env_get(env, ctx, v).meet(constraint);
-    env_set(env, ctx, v, refined);
-}
-
-/// Flip a comparison when the tracked local is the right operand
-/// (`N > j` ⇒ `j < N`).
-fn flip_cmp(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Less => CmpOp::Greater,
-        CmpOp::LessEq => CmpOp::GreaterEq,
-        CmpOp::Greater => CmpOp::Less,
-        CmpOp::GreaterEq => CmpOp::LessEq,
-        CmpOp::Eq => CmpOp::Eq,
-        CmpOp::NotEq => CmpOp::NotEq,
-    }
-}
-
-/// Saturating `±1` that leaves the ∓∞ sentinels fixed.
-fn dec(x: i128) -> i128 {
-    if x == NEG_INF || x == POS_INF {
-        x
-    } else {
-        x.saturating_sub(1)
-    }
-}
-
-fn inc(x: i128) -> i128 {
-    if x == NEG_INF || x == POS_INF {
-        x
-    } else {
-        x.saturating_add(1)
-    }
-}
-
 /// The `[lo, hi-1]` (exclusive) / `[lo, hi]` (inclusive) interval a
 /// `for v of lo..hi` binds to `v`, or `None` when the iterable is not a
 /// literal-shaped range, the bounds are unknown, or the loop body writes
@@ -407,9 +338,14 @@ fn induction_seed(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
+    use axle_hir::{
+        ArithOp, CmpOp, CompoundOp, HirCmpBinary, HirCompoundExpr, HirIfStmt, HirLValue, HirNodeId,
+        HirRangeBinary, HirType, RangeSignedness, ScalarSignedness,
+    };
+    use axle_sema_kernel::interval::{NEG_INF, POS_INF};
 
     use super::*;
+    use crate::hir_analyses::range::env::env_get;
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
@@ -536,5 +472,106 @@ mod tests {
             }
         });
         assert_eq!(env_get(&result, &ctx, LocalId::new(0)), Interval::top());
+    }
+
+    fn remainder_local() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    fn i32_lit(n: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    /// `if (<lhs> < 0) { m += 17; }` over local 0.
+    fn corrected_if(lhs: HirExpr) -> HirStmt {
+        let condition = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(lhs),
+                rhs: Box::new(i32_lit(0)),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let correction = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(i32_lit(17)),
+            }),
+        );
+        let then_block = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(correction),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition,
+                then_block,
+                else_arm: None,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn after_correction(mut stmt: HirStmt) -> Interval {
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(&mut env, &ctx, LocalId::new(0), Interval::range(-16, 16));
+        let out = exec_stmt(&ctx, &mut stmt, env, false);
+        env_get(&out, &ctx, LocalId::new(0))
+    }
+
+    #[test]
+    fn test_exec_if_correcting_a_negative_remainder_lands_in_the_divisor_range() {
+        // m in [-16, 16]; the then-branch sees [-16, -1] and adds 17 → [1, 16];
+        // the fall-through sees [0, 16]; the join is [0, 16].
+        assert_eq!(
+            after_correction(corrected_if(remainder_local())),
+            Interval::range(0, 16)
+        );
+    }
+
+    #[test]
+    fn test_exec_if_with_a_condition_no_local_names_keeps_the_wide_join() {
+        // `m * m < 0` names no local, so neither branch is narrowed: the
+        // then-branch adds 17 to the whole of [-16, 16].
+        let squared = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Mul,
+                lhs: Box::new(remainder_local()),
+                rhs: Box::new(remainder_local()),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        );
+        assert_eq!(
+            after_correction(corrected_if(squared)),
+            Interval::range(-16, 33)
+        );
     }
 }

@@ -214,11 +214,13 @@ Split across the `range/` submodules:
 | `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
-| `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
+| `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
+| `narrow.rs` | Refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr`, `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
+| `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | The states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
 | `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
-| `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+| `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS and for the stored values of a sealed table (no embedded write); a cell of a sealed table reads its element interval, as in `eval` |
 | `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
 | `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
 | `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
@@ -252,8 +254,14 @@ trailing block expression. `exec_stmt` handles the full `HirStmtKind`
 surface structurally:
 
 - **straight-line code** threads the env through;
-- **`if`** interprets both arms from a cloned entry env and `join_env`s
-  the two exits at the merge;
+- **`if`** interprets both arms from a cloned entry env — narrowed by the
+  condition on the taken arm and by its negation on the other, when the
+  condition stores nothing (`narrow.rs`) — and `join_env`s the two exits at
+  the merge. That is what carries `m = v - (v / 17) * 17; if (m < 0) { m += 17; }`
+  to `[0, 16]`: the remainder is `[-16, 16]`, the correction runs on `[-16, -1]`
+  and lands on `[1, 16]`, the fall-through holds `[0, 16]`. The negation is
+  taken over integer comparisons only (a float `NaN` makes both a comparison
+  and its negation false);
 - **`while` / `do-while` / `for` / `for-of`** run to a fixpoint
   (`run_loop`), then stamp the body once with the converged loop-head
   invariant;
@@ -407,6 +415,38 @@ sound at whichever point the store runs. A store that reads a table
 (`t[i] = t[j] + 1`) reads it as ⊤ for the same reason, which widens that table to
 its window — one pass is enough because no table's interval feeds another's. An
 entry equal to the element type's window says nothing and is not kept.
+
+**A table that reads itself.** `ways[a] = (ways[a] + ways[a - c]) % M` — the
+dynamic-programming recurrence — stores a value computed from the table's own
+cells, which the paragraph above reads as ⊤. Its interval cannot be derived in one
+pass, only checked: `sealed_tables/inductive.rs` proposes an interval `C` and keeps
+it when the cells start inside `C` and every store, evaluated with each cell read
+as `C` and confined to the cell width, lands inside `C` again. Each cell holds the
+initial contents or a stored value, and a stored value is computed from cells
+already in `C`, so `C` holds at every moment whatever the order, count or
+reachability of the stores.
+
+The proposals are the magnitudes the body itself pins values to — the widening
+ladder's `% C` and `& mask` rungs (`RangeCtx::widen_thresholds`) — as `[0, m]`
+then `[-m, m]`, smallest first, at most `PROPOSAL_LIMIT` magnitudes. Only a sealed
+table whose first-pass join said nothing and whose stores read a cell of it is
+tried. Two consequences of checking rather than trusting:
+
+- the non-negative form is refused when a cell can start negative, or when the
+  sum of two cells can wrap the cell type (the wrapped sum is negative; a signed
+  remainder is below the modulus in magnitude whatever it divides, so only the
+  symmetric form survives);
+- a body with no modulus proposes nothing, and a store that climbs
+  (`t[i] = t[j] + 1`) is inductive at no proposal.
+
+What it buys is the unsigned remainder: with the cells in `[0, M - 1]` the dividend
+`ways[a] + ways[a - c]` is non-negative, so both operands of the `%` are recorded
+and codegen emits `urem` instead of the signed multiply-high sequence — a 128-bit
+product that a `<2 x i64>` vector has no instruction for. Guarded by
+`optimize/modular_table_recurrence_proven.axle` and its control
+`optimize/modular_table_recurrence_negative_keeps_signed_rem.axle` through
+`crates/6-tools/axle_cli/tests/integration/modular_table_rem_ir.rs`, and by the
+recurrence tests in `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
 
 **Window.** One writer, `sealed_tables::element_ranges`, called from the one place
 a `RangeCtx` is built (`interpret_function`, so the interprocedural re-run recomputes

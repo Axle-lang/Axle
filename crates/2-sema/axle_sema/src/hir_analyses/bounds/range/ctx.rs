@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirNodeId, HirReturnBound, LocalId, ParamId};
 
+use axle_hir_facts::int::ty_range::fit_or_top;
 use axle_sema_kernel::interval::Interval;
 
 use super::jumps::PendingJumps;
@@ -40,8 +41,9 @@ pub(crate) struct RangeCtx {
     pub(super) param_ranges: HashMap<ParamId, Interval>,
     /// The interval every cell of a sealed array table holds, by the table's
     /// local — see `sealed_tables`. Written once, when the context is
-    /// built; a table absent from it reads as ⊤.
-    pub(super) element_ranges: HashMap<LocalId, Interval>,
+    /// built, and lent to a hypothesis by `with_element_ranges`; a table absent
+    /// from it reads as ⊤.
+    pub(super) element_ranges: RefCell<HashMap<LocalId, Interval>>,
     /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
     /// its full proven [`Interval`] — drained into
     /// [`HirProgram::nonneg_values`](axle_hir::HirProgram::nonneg_values).
@@ -91,15 +93,27 @@ impl RangeCtx {
     }
 
     /// What reading a cell of `receiver` yields: the sealed table's element
-    /// interval when `receiver` is a bare local that has one, ⊤ otherwise.
-    pub(super) fn element_range(&self, receiver: &HirExpr) -> Interval {
+    /// interval when `receiver` is a bare local that has one and the read's own
+    /// type (`ty_range`) can hold it, ⊤ otherwise.
+    pub(super) fn cell_read(&self, receiver: &HirExpr, ty_range: Option<Interval>) -> Interval {
         let HirExprKind::Local(id) = receiver.kind else {
             return Interval::top();
         };
-        self.element_ranges
-            .get(&id)
-            .copied()
-            .unwrap_or(Interval::top())
+        let cells = self.element_ranges.borrow().get(&id).copied();
+        fit_or_top(cells.unwrap_or(Interval::top()), ty_range)
+    }
+
+    /// Runs `read` on this context as if `ranges` were the sealed-table
+    /// intervals, then puts the real ones back.
+    pub(super) fn with_element_ranges<R>(
+        &self,
+        ranges: HashMap<LocalId, Interval>,
+        read: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let real = self.element_ranges.replace(ranges);
+        let answer = read(self);
+        self.element_ranges.replace(real);
+        answer
     }
 
     /// What a call to `id` returns, given that every integer argument at the site
@@ -169,7 +183,7 @@ impl RangeCtx {
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
-            element_ranges: HashMap::new(),
+            element_ranges: RefCell::new(HashMap::new()),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
             fn_returns: HashMap::new(),

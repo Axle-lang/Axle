@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// `v - (v / 17) * 17` is the truncated remainder, in (-17, 17); adding 17 when it
+// is negative brings it to [0, 16]. The ring slot `mz * 17 + mx` is therefore in
+// [0, 288] and fits the 289-cell table, so no bounds trap is left. The twin
+// `remainder_uncorrected_index_keeps_trap.axle` drops the correction and must
+// keep its trap.
+//
+// The operands come out of a native string primitive (`"@".byteAt(0)` is 64) so
+// nothing folds, and they take both signs. The cells check the result — slot 3 is
+// a corrected negative remainder, slot 276 the top of the row range — so a wrong
+// bound or a wrong rewrite exits non-zero.
+fn main() : i32 {
+    let seed : i32 = "@".byteAt(0);
+    let mut ring : i32[289] = i32[289];
+    for (k of 0..16) {
+        let z : i32 = (k - 8) * seed;
+        let x : i32 = (3 - k) * seed;
+        let mut mz : i32 = z - (z / 17) * 17;
+        if (mz < 0) {
+            mz += 17;
+        }
+        let mut mx : i32 = x - (x / 17) * 17;
+        if (mx < 0) {
+            mx += 17;
+        }
+        let slot : i32 = mz * 17 + mx;
+        ring[slot] = ring[slot] + 1;
+    }
+    let mut total : i32 = 0;
+    for (c of 0..289) {
+        total = total + ring[c];
+    }
+    if (total != 16) { return 1; }
+    if (ring[3] != 1) { return 2; }
+    if (ring[260] != 1) { return 3; }
+    if (ring[276] != 1) { return 4; }
+    return 0;
+}

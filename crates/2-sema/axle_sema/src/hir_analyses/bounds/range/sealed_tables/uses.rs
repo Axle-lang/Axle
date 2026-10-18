@@ -57,6 +57,7 @@ pub(super) struct TableUses<'c> {
     unsealed: HashSet<LocalId>,
     opaque_code: bool,
     stored: HashMap<LocalId, Vec<Interval>>,
+    self_referential: HashSet<LocalId>,
 }
 
 impl<'c> TableUses<'c> {
@@ -76,9 +77,16 @@ impl<'c> TableUses<'c> {
             unsealed: HashSet::new(),
             opaque_code: false,
             stored: HashMap::new(),
+            self_referential: HashSet::new(),
         };
         uses.visit_block(body);
         uses
+    }
+
+    /// Whether some store into `id` computes its value from a cell of `id`
+    /// itself — the shape only an inductive hypothesis can bound.
+    pub(super) fn self_referential(&self, id: LocalId) -> bool {
+        self.self_referential.contains(&id)
     }
 
     /// Whether `id` is reachable only through its own name, so that
@@ -115,6 +123,9 @@ impl<'c> TableUses<'c> {
         if self.candidates.contains(&table) {
             let interval = interval_unbound(self.ctx, value);
             self.stored.entry(table).or_default().push(interval);
+            if reads_cell_of(value, table) {
+                self.self_referential.insert(table);
+            }
         }
     }
 
@@ -161,6 +172,30 @@ impl HirVisit for TableUses<'_> {
         if let CaptureSource::Local(id) = source {
             self.unsealed.insert(*id);
         }
+    }
+}
+
+/// Whether `value` reads a cell of `table` anywhere inside it.
+fn reads_cell_of(value: &HirExpr, table: LocalId) -> bool {
+    let mut finder = CellReader {
+        table,
+        found: false,
+    };
+    finder.visit_expr(value);
+    finder.found
+}
+
+struct CellReader {
+    table: LocalId,
+    found: bool,
+}
+
+impl HirVisit for CellReader {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if element_read(expr) == Some(self.table) {
+            self.found = true;
+        }
+        walk_hir_expr(self, expr);
     }
 }
 

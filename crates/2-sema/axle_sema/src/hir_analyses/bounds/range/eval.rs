@@ -37,7 +37,7 @@ use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::{carry, RangeCtx};
+use crate::hir_analyses::range::{carry, remainder, RangeCtx};
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the
@@ -77,9 +77,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             if stamp {
                 maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
-            // A cell of a sealed table holds one of the values its writers
-            // produce; kept only when it fits the type this read is typed at.
-            fit_or_top(ctx.element_range(&i.receiver), self_ty_range)
+            ctx.cell_read(&i.receiver, self_ty_range)
         }
 
         HirExprKind::ArithBinary(b) => {
@@ -98,7 +96,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 }
                 carry::div_operands(b, proven);
             }
-            transfers::arith_binary(b.op, l, r, self_ty_range)
+            remainder::arith_binary(ctx, env, b, (l, r), self_ty_range)
         }
 
         HirExprKind::BitBinary(b) => {
