@@ -5,6 +5,10 @@
 
 use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
 
+/// Loop vectorisation again, then the cleanup its output needs, after the
+/// `-O3` spec has run.
+const REVECTORISE_TAIL: &str = "function(loop-vectorize,instcombine,simplifycfg)";
+
 /// Optimisation level requested by the caller.
 ///
 /// One number governs three independent pipelines, and the ladder is a monotone
@@ -222,6 +226,21 @@ impl OptLevel {
         }
     }
 
+    /// Passes run after the level's spec, in the same pass-manager request.
+    ///
+    /// `-O3` re-runs the loop vectoriser once the spec has finished: a loop whose
+    /// unit stride only becomes provable after the spec's own vectoriser slot
+    /// has passed (a rectangle fill, say) leaves the pipeline scalar. The tail
+    /// is `-O3` alone because it is a bet on code size and compile time that
+    /// only the level asking for peak speed should take; `-O2` and the size
+    /// levels keep the spec as the whole request.
+    pub(crate) fn pass_pipeline_tail(self) -> Option<&'static str> {
+        match self {
+            Self::O3 => Some(REVECTORISE_TAIL),
+            Self::O0 | Self::O1 | Self::O2 | Self::Os | Self::Oz => None,
+        }
+    }
+
     /// True when the level should merge structurally-identical function
     /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
     /// the [`PassPipeline`] carries it beside the spec. Axle monomorphises
@@ -244,6 +263,7 @@ impl OptLevel {
     pub(crate) fn pipeline(self) -> PassPipeline<'static> {
         PassPipeline {
             spec: self.pass_pipeline_spec(),
+            tail: self.pass_pipeline_tail(),
             merge_functions: self.merge_functions(),
         }
     }
@@ -380,6 +400,29 @@ mod opt_level_tests {
     fn pass_pipeline_spec_known_for_size_levels() {
         assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
+    }
+
+    #[test]
+    fn test_pass_pipeline_tail_only_at_o3() {
+        assert!(OptLevel::O3.pass_pipeline_tail().is_some());
+        for level in [
+            OptLevel::O0,
+            OptLevel::O1,
+            OptLevel::O2,
+            OptLevel::Os,
+            OptLevel::Oz,
+        ] {
+            assert_eq!(level.pass_pipeline_tail(), None, "{level:?}");
+        }
+    }
+
+    #[test]
+    fn test_pass_pipeline_tail_rides_the_levels_pipeline() {
+        assert_eq!(
+            OptLevel::O3.pipeline().tail,
+            OptLevel::O3.pass_pipeline_tail()
+        );
+        assert_eq!(OptLevel::O2.pipeline().tail, None);
     }
 
     /// `O0` runs no pass: the spec is empty, so the module reaches the backend

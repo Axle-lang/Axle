@@ -107,7 +107,7 @@ gone):
 | `-O0` | **none** — `run_pipeline` returns before any pass; the module reaches the backend exactly as codegen wrote it | `None` — every value spilled to a stack slot and reloaded per use, for debuggability |
 | `-O1` | the canonicalisation spec plus the cost-model `inline`: `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine | `Less` |
 | `-O2` | `default<O2>` | `Default` |
-| `-O3` | `default<O3>` | `Aggressive` |
+| `-O3` | `default<O3>`, then the tail `function(loop-vectorize,instcombine,simplifycfg)` in the same pass-manager request | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
 `OptLevel` asks its questions apart, so a call site says which it means:
@@ -121,6 +121,15 @@ what `-O1` carries — so a size-derived `Always`
 small body into every caller. `-O0` runs no pass at all: a floor that runs a
 handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
 is the anchor a debug-info pass attaches to.
+
+The `-O3` tail (`OptLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
+re-runs the loop vectoriser once the spec has finished. A loop whose unit stride
+only becomes provable after the spec's own vectoriser slot (a rectangle fill
+through a 64-bit index into a raw plane) leaves the spec scalar; the second run
+vectorises it. It is `-O3`'s alone: `-O1` / `-O2` / `-Os` / `-Oz` take their spec
+as the whole request. A second full `default<O3>` is a different trade, not
+taken: it folds more (index guards, dead code) but grows some functions and
+multiplies the pipeline's own time. The guard is `rect_fill_revectorised_ir`.
 
 The `default<O…>` string covers mem2reg / instcombine / inlining /
 LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one

@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// A clipped rectangle fill over a raw pixel plane, the shape a software
+// renderer repeats per widget: the rectangle is intersected with the clip once,
+// then each row is a run of constant stores at unit stride through a 64-bit
+// index. `rect_fill_revectorised_ir` reads the inner loop out of the `-O3`
+// module; the checksum fixes what the fills wrote.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+struct Rect {
+    x : i32;
+    y : i32;
+    w : i32;
+    h : i32;
+}
+
+fn putWord(base : i64, index : i64, v : i32) : void {
+    unsafe {
+        let mut slot : ptr<i32> = (base + index * 4) as ptr<i32>;
+        *slot = v;
+    }
+}
+
+fn getWord(base : i64, index : i64) : i32 {
+    unsafe {
+        let slot : ptr<i32> = (base + index * 4) as ptr<i32>;
+        return *slot;
+    }
+}
+
+@inline(never)
+fn fillRect(plane : i64, width : i32, clipW : i32, clipH : i32, r : Rect, color : i32) : void {
+    let x0 : i32 = r.x.max(0);
+    let y0 : i32 = r.y.max(0);
+    let x1 : i32 = (r.x + r.w).min(clipW);
+    let y1 : i32 = (r.y + r.h).min(clipH);
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    let stride : i64 = width as i64;
+    for (y of y0..y1) {
+        let at : i64 = (y as i64) * stride + (x0 as i64);
+        for (i of 0..(x1 - x0)) {
+            putWord(plane, at + (i as i64), color);
+        }
+    }
+}
+
+fn main() : i32 {
+    let width : i32 = 64;
+    let height : i32 = 48;
+    let count : i32 = width * height;
+    let mut plane : i64 = 0;
+    unsafe {
+        plane = libc_malloc((count as i64) * 4) as i64;
+    }
+    for (k of 0..count) {
+        putWord(plane, k as i64, 0);
+    }
+    fillRect(plane, width, width, height, Rect { x: -4, y: 2, w: 20, h: 5 }, 3);
+    fillRect(plane, width, width, height, Rect { x: 10, y: 3, w: 100, h: 2 }, 7);
+    let mut sum : i64 = 0;
+    for (i of 0..count) {
+        sum = sum + (getWord(plane, i as i64) as i64);
+    }
+    // First rect covers x 0..16 over rows 2..7 (80 px * 3), the second x 10..64
+    // over rows 3..5 (108 px * 7), 12 px of overlap rewritten by the second:
+    // 3 * (80 - 12) + 7 * 108 = 960.
+    unsafe {
+        libc_free(plane as ptr);
+    }
+    if (sum != 960) {
+        return 1;
+    }
+    return 0;
+}

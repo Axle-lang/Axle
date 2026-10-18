@@ -498,11 +498,12 @@ overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
 
 ## `passes` — running the pass manager
 
-`run_pipeline(module, machine, PassPipeline { spec, merge_functions })`.
+`run_pipeline(module, machine, PassPipeline { spec, tail, merge_functions })`.
 `PassBuilderOptions` is a mutable bag filled in before the run, so two sites
 wanting the same pipeline can disagree about it silently; making the option part
 of the request means a caller states the whole pipeline or none of it. `spec` is
-LLVM's grammar (`default<O2>`, `globaldce`, …) and an unparseable one comes back
+LLVM's grammar (`default<O2>`, `globaldce`, …); `tail` is more of the same
+grammar appended after it in the same run. An unparseable spec or tail comes back
 as an `IrError`, never a panic. Which spec a level asks for stays in
 `axle_codegen`: that is the Axle-side choice.
 
