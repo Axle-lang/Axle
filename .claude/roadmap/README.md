@@ -269,6 +269,15 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§316` | Les agrégats passés par valeur multiplient les `extractvalue` et le bruit SLP | [`perf.md`](perf.md) |
 | `§317` | Du bruit d'IR que personne ne lit : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | [`perf.md`](perf.md) |
 | `§319` | `main` libère tout juste avant `__axle_exit(0)` | [`perf.md`](perf.md) |
+| `§322` | TBAA : un élément de tableau et un champ de même type partagent une feuille | [`perf.md`](perf.md) |
+| `§323` | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | [`perf.md`](perf.md) |
+| `§324` | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | [`perf.md`](perf.md) |
+| `§325` | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | [`perf.md`](perf.md) |
+| `§327` | Graines de hachage rechargées à chaque opération | [`perf.md`](perf.md) |
+| `§328` | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | [`perf.md`](perf.md) |
+| `§329` | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | [`perf.md`](perf.md) |
+| `§330` | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | [`perf.md`](perf.md) |
+| `§332` | `set_jaccard` à `-O1` gagne 28 instructions sans cause attribuée | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

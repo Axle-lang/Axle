@@ -28,6 +28,16 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 316 | Agrégats par valeur : `extractvalue` et bruit SLP | 🟡 | codegen ABI |
 | 317 | Bruit d'IR : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | 🟢 | codegen |
 | 319 | `main` libère tout juste avant `__axle_exit(0)` | 🟢 | sema mémoire |
+| 322 | TBAA : un élément de tableau et un champ de même type partagent une feuille | 🟡 | codegen metadata |
+| 323 | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | 🟡 | pipeline LLVM |
+| 324 | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | 🟡 | simd + runtime |
+| 325 | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | 🟢 | stdlib + sema |
+| 326 | Garde de division signée : la clause `INT_MIN / -1` survit à un opérande prouvé | 🟢 | codegen |
+| 327 | Graines de hachage rechargées à chaque opération | 🟢 | stdlib |
+| 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
+| 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
+| 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
+| 332 | `set_jaccard` à `-O1` gagne 28 instructions sans cause attribuée | 🟢 | sema · à localiser |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -857,6 +867,329 @@ plus de `free` avant `__axle_exit`.
 
 ---
 
+### 322. Le TBAA donne la même feuille à un élément de tableau et à un champ de même type : le champ est rechargé après chaque store d'élément 🟡
+
+**Coût** 🟡 (une charge de `len` par `ArrayList.add`, et le drapeau `nuw nsw` perdu sur le
+`len + 1` ; invisible sur `arraylist_intensive` dont la boucle suit la latence du LCG, mais
+la forme est celle de tout `list.add(…)` et de tout `compteur++` après un store d'élément).
+
+**Le fait.** À `-O2`/`-O3`, la boucle d'`add` contient `store <élément>` puis
+`load len` (`!tbaa` du champ) puis `add len, 1` sans `nuw nsw`. Le tag d'un élément est
+`{axle_i64, axle_i64, 0}` ; celui du champ est `{ArrayList, axle_i64, 8}` : le type d'accès
+est la même feuille, donc LLVM doit supposer que le store d'élément peut écraser `len`
+(« containment », voulu pour qu'un champ reste aliasable avec un scalaire simple).
+Le même IR brut repassé dans `opt -passes='default<O3>'` avec un type distinct
+`axle_elem_i64` pour les éléments perd la charge et gagne `nuw nsw` ; un second
+`default<O3>` sur le module actuel n'y change rien, ce n'est donc pas §310.
+
+**Où.** `crates/0-base/axle_hir/src/ty/alias.rs` (`AliasClass`, `alias_class`) ;
+`crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/tbaa/{class,tree}.rs`
+(`leaf_label`, `attach_load`, `attach_store`, `attach_lane_access`,
+`attach_byte_buffer_word`) ; `crates/0-base/axle_common/src/abi/llvm_md.rs` (les noms de
+feuilles) ; `hir_codegen/ctx/llvm_helpers.rs` (`load_with`, `store_with`) ;
+`mem/index/read.rs` et `assignment/{assign,inc_dec}.rs` (les sites d'élément) ;
+`vector_builtins/memory.rs` et `builtins/word.rs`, qui doivent garder la même étiquette
+qu'un `buf[i]`.
+
+**Docs.** `.claude/docs/codegen/optimization/metadata.md` (« Struct-path fields » :
+la feuille scalaire partagée y est présentée comme une propriété).
+
+**Repro.** `--emit=llvm-raw -O 3` sur `arraylist_intensive`, puis
+`opt -passes='default<O3>' -S` avant et après avoir remplacé le nœud `!{!"axle_i64", !root}`
+du tag d'élément par un nœud `axle_elem_i64` (le `.ll` modifié se relit sans autre édition).
+
+**Fait manquant.** Une feuille d'élément disjointe de la feuille des champs et des
+scalaires nommés, pour les seuls accès `FromType` à un élément de tableau dynamique ; les
+accès par pointeur brut restent sans tag, ce qui est ce qui rend la séparation saine.
+
+**Ce qui bloque.** Une preuve de solidité : aucun chemin du langage ne doit atteindre un
+champ par un élément typé (un `struct` en ligne dans un tableau garde le tag de champ ; un
+élément d'un `T[N]` en ligne reste `Unknown`). Les gardes existantes
+(`lane_access_alias_tag_ir`, `word_access_tbaa_ir`, `tbaa_tagless_class_ir`,
+`raw_pointer_access_ir`) doivent rester vertes.
+
+**Garde.** Un test d'IR qui compte les `load` de `len` dans la boucle d'`add` de
+`arraylist_intensive` à `-O3` (zéro après le store), avec en contre-épreuve un tableau
+atteint par `ptr<T>` qui conserve la recharge.
+
+**Dépendances.** §6.2 (le TBAA y est déjà listé comme décision codegen résiduelle).
+
+---
+
+### 323. Le niveau par défaut, `-O1`, laisse 1,1× à 2,7× sur la table pour le code numérique 🟡
+
+**Coût** 🟡 (décision de politique, pas un défaut de pass).
+
+**Le fait.** Côté LLVM, le niveau par défaut n'exécute ni LICM, ni vectoriseur, ni
+déroulage de boucle : `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` (les
+transformations HIR de sema tournent, elles, dès `-O1`). Sur le corpus, l'écart
+`-O1` / `-O3` à l'exécution (médiane de cinq passes, `axle bench` sans `-O`) :
+`euler1` 2,68×, `nucleotides` 1,76×, `licm_hoist` 1,72×, `euler14` 1,62×, `euler23` 1,28×,
+`euler21` 1,25×, `euler31` 1,20×, `euler3`/`7`/`12`/`27` 1,13–1,14×, `shared_rc_micro` 1,12×.
+Les benchs à tables de hachage et à chaînes sont à moins de 10 % (le travail est dans la
+stdlib compilée et dans le HIR). Le surcoût de compilation de `-O3` sur `-O0` est de 6 à
+15 ms sur un programme court et de 30 à 70 ms sur un programme de hachage.
+Dans l'autre sens, `-O1` bat `-O3` sur `euler9` (6 %).
+
+**Où.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`, l. 215),
+`.claude/docs/codegen/optimization/overview.md` (table des niveaux).
+
+**Docs.** `docs/src/toolchain/cli.md` (§ `-O`).
+
+**Fait manquant.** Une politique : `-O1` est le niveau de référence des gardes d'IR
+(le guide d'optimisation et le CHANGELOG 0.8.6 le disent), mais rien ne dit ce que ce
+choix coûte au code numérique d'un utilisateur. Trois pistes : défaut `-O2` (même spec que `-O3` sans la queue vectoriseur) ;
+ajouter `licm` et `loop-rotate` à la spec `-O1` ; ou garder `-O1` et le dire en tête de
+`docs/src/toolchain/cli.md`.
+
+**Ce qui bloque.** Une décision, et la mesure du temps de compilation sur les gros
+projets (smalt) avant de déplacer le défaut.
+
+**Garde.** `axle bench` sur `euler1`, `nucleotides`, `licm_hoist` : le rapport
+`-O1` / `-O3` publié ne dépasse pas le seuil choisi.
+
+**Dépendances.** §304, §310.
+
+---
+
+### 324. `f64x8.fma` (et toute forme sans noyau runtime) devient huit appels `fma` de la libm à la cible de base 🟡
+
+**Coût** 🟡 (`simd_sort` : ≈ 10 % ; une falaise sur un CPU sans FMA, où `fma` de la libm
+est logiciel).
+
+**Le fait.** `has_runtime_kernel` ne couvre que `f32x4`, `f32x8`, `f64x2`, `f64x4`. Toute
+autre forme, `f64x8` comprise, émet `llvm.fma.v8f64`. La cible par défaut est `x86-64-v2`,
+sans FMA3 : `llc -O3` sur le module de `simd_sort` produit **huit `callq fma` par
+chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
+`--target-features +fma`, zéro appel et des `vfmadd` ; le temps passe de 9,8 à 8,9 ms ici
+(l'écart est faible parce que ce CPU a le FMA). Le commentaire du bench dit « lowers inline as
+`llvm.fma.v8f64`, single-rounded », ce qui est vrai de l'IR et faux de l'exécutable.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`
+(`has_runtime_kernel`, l. 138) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
+`crates/4-runtime/axle_runtime/src/simd_dispatch/fma.rs` (`define_fma_shape!`).
+
+**Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ « FMA dispatch »),
+`docs/src/vectorisation/simd-cpu-dispatch.md` (« Which shapes are dispatched »).
+
+**Repro.** `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm`, puis
+`llc -O3` sur le `.ll` : `grep -c "callq.*fma"`.
+
+**Fait manquant.** Les formes larges doivent passer par le dispatch : `f64x8` en deux
+appels du noyau `f64x4` (et `f32x16` en deux `f32x8`), ce qui garde l'arrondi unique sans
+dépendre du FMA à la compilation.
+
+**Ce qui bloque.** Rien d'externe : deux trampolines `__axle_simd_fma_*` de plus et une
+ligne dans `has_runtime_kernel`.
+
+**Garde.** Un test d'IR : `f64x8.fma` émet des appels `__axle_simd_fma_f64x4` et aucun
+`llvm.fma.v8f64` ; `simd_sort` avec `llc` n'a plus de `callq fma`.
+
+**Dépendances.** Aucune.
+
+**Instruction (relecture du code).** La forme proposée ci-dessus est fausse et ne doit
+pas être appliquée telle quelle. Le lowering actuel de `f64x8.fma` est déjà
+`llvm.fma.v8f64` laissé au back end : un `fma` à arrondi unique, par appel libm à la
+base, par `vfmadd` quand la cible l'a. Passer `f64x8` par deux appels au noyau
+`__axle_simd_fma_f64x4` donnerait un `mul` puis un `add` (double arrondi) sur tout
+CPU sans AVX2 + FMA, parce que le noyau de base de `simd_dispatch/fma.rs`
+(`fma_scalar`, `*a * *b + *c`) n'est pas fusionné. La garde « plus d'appel `fma` » serait
+satisfaite précisément par le résultat non fusionné. Ce défaut est corrigé : le noyau de base
+est fusionné, donc deux trampolines `f64x4` donneraient le même résultat que `llvm.fma` sur tout
+CPU. Reste à mesurer ce que coûtent, sans FMA matériel, deux appels de noyau contre huit appels
+libm.
+
+---
+
+### 325. `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée, contrairement à ce que dit sa source 🟢
+
+**Coût** 🟢 (les doublements coûtent ≈ 2 ms sur 8 à `append`, mesuré en réservant tout le
+tampon d'avance ; ce qu'un `realloc` en récupérerait dépend de l'allocateur et du tier, à
+mesurer sur Linux).
+
+**Le fait.** Le commentaire de `_reserve` affirme que `realloc_idiom` replie
+`alloc; copy; free; publish` en un seul `realloc` et nomme sa garde
+(`realloc_growth_published.axle`). Dans le module émis de `append`, `churn`, `int_format`
+et `strmap_intensive`, il n'y a aucun `__axle_runtime_buffer_realloc` :
+`StringBuilder__reserve$tail` contient un `malloc`, une boucle de copie vectorisée et un
+`huge_free`. La même fonction recopiée dans un programme
+utilisateur se replie (`buffer_realloc` présent). La garde n'exerce qu'un échantillon
+utilisateur, jamais la stdlib livrée.
+
+**Où.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`, l. 1096-1121) ;
+`crates/5-stdlib/axle_stdlib/build.rs` (compilation du module) ;
+`crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/` ;
+`crates/6-tools/axle_cli/tests/integration/realloc_idiom_ir.rs`.
+
+**Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `realloc_idiom`).
+
+**Repro.** `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` :
+`grep -c buffer_realloc` rend 0.
+
+**Fait manquant.** Savoir pourquoi la passe ne se déclenche pas à la construction de la
+stdlib, qui ne passe pas les mêmes options (`is_stdlib_build`, `AnalyzeOptions::for_stdlib`).
+Hypothèse à vérifier : le drapeau `has_buffer_realloc` du module stdlib est volontairement
+laissé à faux, car un repli y retirerait `!invariant.load` à toutes les charges de longueur
+de tout programme qui l'embarque (§329) ; si c'est un choix, le commentaire doit le dire.
+
+**Ce qui bloque.** La réponse à la question ci-dessus.
+
+**Garde.** Un test d'IR sur `append.axle` : soit `buffer_realloc` présent, soit le
+commentaire de `_reserve` corrigé et un test qui épingle l'absence.
+
+**Dépendances.** §329.
+
+**Instruction (relecture du code).** La question « pourquoi la passe ne se déclenche pas à
+la construction de la stdlib » est tranchée. `branch_outline` (transformation d'après
+vérification) passe avant la table d'analyses qui porte `realloc_idiom` ; il extrait la
+croissance de `_reserve` dans `StringBuilder._reserve$tail`, une fonction **libre** ;
+or `realloc_idiom` n'admet, à la construction de la stdlib, que les méthodes d'une classe
+concrète (`body_stays_in_this_compilation`). La copie explicite est donc livrée, et le
+drapeau `has_buffer_realloc` n'est pas « volontairement faux ». Un repli dans la stdlib
+poserait le drapeau dans la seule compilation de la stdlib, pas dans celle d'un programme
+qui lit `sb.data` : une longueur lue avec `!invariant.load` après une extension sur place
+serait périmée. Le commentaire de `_reserve` est corrigé et l'absence du repli est épinglée
+par `string_builder_grow_ir`. Ce qui reste est le fait manquant de §329 : un drapeau
+par tampon (ou porté par les métadonnées de la stdlib), posé par sema.
+
+---
+
+### 327. Les graines de hachage sont rechargées depuis des globales à chaque opération d'un `HashMap` 🟢
+
+**Coût** 🟢 (deux charges de L1 par `get` / `put` / `remove`).
+
+**Le fait.** `axle_hash_seed_lo` et `axle_hash_seed_hi` sont écrits une seule fois, au
+démarrage (`__axle_stdlib_random_nextI64`), puis relus à chaque appel dans les boucles de
+`lru_cache`, `lzw_compress`, `hashmap_*` : LLVM ne peut pas les hisser, la boucle contient
+un appel (`__rehashInto`) qui peut les écrire. Rien ne dit au module qu'elles sont
+constantes après l'initialisation.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs`
+(`load_hash_key`, l. 165 : deux `load_at` sans métadonnée ; `emit_hash_seed_init`, l. 178 :
+l'unique écriture, dans le prologue de `main`) ; `crates/3-codegen/axle_codegen/src/labels.rs`
+(`LL_HASH_SEED_LO` / `_HI`). Les globales sont remplies par `__axle_stdlib_random_nextI64`.
+
+**Fait manquant.** Une marque « écrit une fois avant toute lecture » sur ces globales
+(`!invariant.load` sur chaque lecture après l'initialisation, ou une globale `constant`
+remplie par un constructeur de module).
+
+**Ce qui bloque.** Prouver que toute lecture suit l'écriture ; le seul writer est
+l'initialisation du programme.
+
+**Garde.** Un test d'IR : `lru_cache` à `-O3` ne contient plus qu'un chargement de
+`axle_hash_seed_lo` hors de la boucle.
+
+**Dépendances.** Aucune.
+
+---
+
+### 328. Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` 🟢
+
+**Coût** 🟢 (`exception_chain` : 44 ms contre 33 ms pour Rust, 625 000 lancers sur dix
+millions d'appels ; la part du `calloc` n'est pas isolée).
+
+**Le fait.** Chaque exception a une base (`RuntimeException`), donc `ctor_inits_all` reste
+`false` : l'analyse documente « class hierarchies (`base` set) stay `false` … a base class
+would require the base ctor to be total too, which this pass does not track ».
+`zero_init` en tire `requires_zero_init = true` (`ConstructorLeavesAFieldUnwritten`), et
+l'allocation devient `malloc` + `memset 0`, que LLVM fusionne en `calloc(1, 16)`, alors que
+`Odd(m)` ne fait que `super(m)` et que le constructeur de base écrit tous les champs. Le
+même coût s'applique à toute classe dérivée allouée sur le tas, pas seulement aux
+exceptions. Et l'objet d'exception est alloué sur le tas même quand le `catch` est dans
+l'appelant direct, sans que rien d'autre ne le voie.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/ctor_init.rs` (l. 68, le refus
+`has_base`) ; `…/memory/zero_init.rs` ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
+(`needs_zero_init`, l. 46) ; `…/alloc/heap.rs` (l. 195) ; libération :
+`crates/4-runtime/axle_runtime/src/exception/free.rs`.
+
+**Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `zero_init`),
+`.claude/docs/codegen/lowering/exceptions.md` (« Catch-binding ownership »).
+
+**Repro.** `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3
+--emit=llvm` : `calloc(i64 1, i64 16)` dans `leaf`, suivi des stores des deux champs.
+
+**Fait manquant.** (1) Une classe avec base est totale quand ses propres champs sont tous
+écrits et que son appel `super(…)` atteint un constructeur de base lui-même total (la chaîne
+se démontre de la base vers la classe) ; (2) un verdict « l'objet n'échappe pas au `catch`
+de l'appelant direct », donc une allocation de pile.
+
+**Ce qui bloque.** (1) Un `true` faux est le pire cas de ce fichier : un champ possédé non
+écrit se retrouve détruit comme un pointeur vif (double-free). La preuve doit couvrir
+`may_throw` de toute la chaîne et l'ordre d'écriture avant le premier `throw`. (2) L'objet
+traverse `__axle_throw` et la table de classes ; il faut un verdict sema que le runtime n'a
+pas.
+
+**Garde.** `exception_chain` à `-O3` : plus de `calloc` dans `leaf` ; un `compile_pass`
+dont une classe dérivée oublie un champ possédé dans la base garde son `memset`
+(contre-épreuve de non-vacuité).
+
+**Dépendances.** §226.
+
+---
+
+### 329. Un seul repli `realloc` retire `!invariant.load` à toutes les charges de longueur du programme 🟢
+
+**Coût** 🟢 (à mesurer : une recharge de l'en-tête par garde de tableau dans tout programme
+qui utilise `ArrayList`).
+
+**Le fait.** `HirProgram::has_buffer_realloc` est un booléen de programme : dès qu'un repli
+`realloc_idiom` existe, aucune charge de longueur de tableau dynamique n'est plus marquée
+`!invariant.load`, même sur un tableau qui ne grandit jamais. Les programmes qui
+instancient `ArrayList<T>` (dont `__growTo` se replie) le paient partout ; ceux qui
+n'utilisent que `HashMap` / `StringBuilder` gardent la marque. Le choix est documenté
+(« one grow anywhere costs every length load »), pas mesuré.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`
+(`array_header_is_write_once`, l. 74), `mem/index/length.rs`.
+
+**Docs.** `.claude/docs/codegen/lowering/memory/addressing.md` (§ « Length source
+classification »).
+
+**Fait manquant.** Une granularité par provenance : un tableau dont l'allocation est vue
+par sema et n'est jamais le `supersedes` d'un repli garde sa marque.
+
+**Ce qui bloque.** Une charge de longueur désigne une adresse que le codegen ne sait pas
+rattacher à son allocation (c'est la raison donnée) : il faut un fait sema par accès.
+
+**Garde.** `array_length_invariance_ir.rs` étendu : un programme avec un `ArrayList` qui
+grandit et un tableau local qui ne grandit pas garde la marque sur le second.
+
+**Dépendances.** §325.
+
+---
+
+### 330. Les boucles auto-vectorisées n'ont pas de multiversion : la cible de base laisse 3× à 5× à un CPU moderne 🟡
+
+**Coût** 🟡 (les builds livrés ; le banc de CI passe `--target-cpu native` et ne le voit pas).
+
+**Le fait.** La cible par défaut est `x86-64-v2` ; seuls les noyaux SIMD explicites
+(FMA, réductions) sont choisis à l'exécution. Une boucle que le vectoriseur de LLVM
+transforme reste au plus large que la base offre, `<2 x i64>`. Avec `--target-cpu native`
+sur ce poste : `euler1_multiples_sum` 81,3 → 15,9 ms (le comparateur C++, bâti pour
+l'hôte, fait 15,9), `licm_hoist` 23,3 → 6,3 ms, `simd_sort` 9,3 → 8,6 ms. Sans le drapeau,
+`axle bench --compare` met un Axle `v2` contre du C++ et du Rust natifs.
+
+**Où.** `crates/4-runtime/axle_runtime/src/simd_dispatch/`, `OptLevel`/`TargetSpec`
+(`baseline_cpu`), `.github/workflows/bench.yml` (qui passe déjà `--target-cpu native`).
+
+**Docs.** `.claude/docs/simd/cpu-dispatch.md`, `docs/src/vectorisation/simd-cpu-dispatch.md`.
+
+**Fait manquant.** Une multiversion de fonction pour les boucles chaudes stampées par
+sema : un clone `+avx2,+fma` choisi au chargement par l'indirection que le dispatch SIMD
+possède déjà. À défaut, dire en tête de `axle bench` que la comparaison sans
+`--target-cpu native` n'est pas à armes égales.
+
+**Ce qui bloque.** La taille du binaire (chaque boucle clonée) et le choix des boucles ;
+rien de sémantique.
+
+**Garde.** `euler1` : le rapport entre le build par défaut et le build `native` ne dépasse
+pas un seuil sur un hôte AVX2.
+
+**Dépendances.** §324.
+
+---
+
 ## Allocation et propriété
 
 ### 119. Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé 🟡
@@ -1524,6 +1857,10 @@ parke sur le handle ; un pair est réveillé sur l'injecteur, prend le bloc, l'e
 poste le résultat dans l'inbox du propriétaire, puis se rendort, et le propriétaire
 doit être réveillé à son tour. Quatre objets de synchronisation pour trois additions.
 
+Mesure (50 000 allers-retours, poste à 24 CPU, `-O3`) : ≈ 284 ns par aller-retour à
+`AXLE_CARRIERS=1`, ≈ 550 ns à deux porteurs, ≈ 1 000 ns au défaut — un facteur 3,5 entre
+le local et le réparti.
+
 Piste déjà en place : un `await` sur un bloc qu'aucun pair n'a pris reprend ce bloc
 (`distribute/loan.rs::take_back`, l. 161) et l'exécute sur le porteur de l'attendant :
 le fait « le propriétaire va se parker » est donc partiellement établi au point de
@@ -2058,3 +2395,14 @@ une exécution. Le repli unix-non-Linux n'est atteint par aucun gate.
 
 ---
 
+---
+
+### 332. `set_jaccard` à `-O1` gagne 28 instructions entre le 15/10 et `ba32dd2f5`, sans cause attribuée 🟢
+
+**Le fait.** Le plancher de `set_jaccard` à `-O1` était 565 instructions ; le module en émet 593 à `ba32dd2f5`, à `3fc1e855f`, à `e3fcd2810` et à HEAD, donc la hausse précède la sortie de ligne des assistants de croissance (qui explique, elle, les hausses à `-O2` de `arraylist_intensive`, `hashmap_*`, `lru_cache`, `lzw_compress`, `sort_int`, `word_freq_topk`). Le plancher est relevé à 593 pour que le test dise vrai, sans que la cause soit connue.
+
+**Où.** `crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs` (ligne `set_jaccard`) ; l'intervalle de commits est `59deb6e52..ba32dd2f5`.
+
+**Repro.** `axle build tests/bench/algorithms/set_jaccard/set_jaccard.axle -O 1 --emit=llvm` aux deux commits ; comparer les fonctions qui diffèrent.
+
+**Garde.** Le tableau de planchers lui-même, une fois la cause trouvée et le plancher rabaissé.
