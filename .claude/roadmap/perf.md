@@ -37,7 +37,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
-| 332 | `set_jaccard` à `-O1` gagne 28 instructions sans cause attribuée | 🟢 | sema · à localiser |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -2405,13 +2404,3 @@ une exécution. Le repli unix-non-Linux n'est atteint par aucun gate.
 ---
 
 ---
-
-### 332. `set_jaccard` à `-O1` gagne 28 instructions avant `59deb6e52`, sans cause attribuée 🟢
-
-**Le fait.** Le plancher de `set_jaccard` à `-O1` était 565 instructions ; le module en émet 593 à `ba32dd2f5`, à `3fc1e855f`, à `e3fcd2810` et à HEAD, donc la hausse précède la sortie de ligne des assistants de croissance (qui explique, elle, les hausses à `-O2` de `arraylist_intensive`, `hashmap_*`, `lru_cache`, `lzw_compress`, `sort_int`, `word_freq_topk`). Le plancher est relevé à 593 pour que le test dise vrai, sans que la cause soit connue.
-
-**Où.** `crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs` (ligne `set_jaccard`) ; le module émet déjà 593 à `59deb6e52`, le commit même qui a écrit le plancher 565 : la hausse précède le tableau, et la cause est à chercher avant lui (`59deb6e52~`).
-
-**Repro.** `axle build tests/bench/algorithms/set_jaccard/set_jaccard.axle -O 1 --emit=llvm` à `59deb6e52~` et à `59deb6e52` ; comparer les fonctions qui diffèrent.
-
-**Garde.** Le tableau de planchers lui-même, une fois la cause trouvée et le plancher rabaissé.
