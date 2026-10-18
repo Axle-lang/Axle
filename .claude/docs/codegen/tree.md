@@ -297,7 +297,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38047  (272 fichiers)
+  hir_codegen/                             38061  (272 fichiers)
     mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -456,11 +456,11 @@ src/
       mod.rs                                  26
       prof_hooks.rs                           96
       return_policy.rs                        71
-    loops/                                  2059  (13 fichiers)
+    loops/                                  2073  (13 fichiers)
       bulk_bounds.rs                         122
       emit.rs                                183
       idiom.rs                               407
-      metadata.rs                             96
+      metadata.rs                            110
       mod.rs                                 340
       precheck.rs                            234
       range/                                 677  (7 fichiers)
