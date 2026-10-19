@@ -7,9 +7,10 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
-use axle_hir::visitor::{self, walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
 
+use super::handle_store::AroundStatement;
 use super::unwind_reach::{Raised, TryFrame};
 use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
@@ -159,7 +160,9 @@ impl Walker<'_> {
                     // into, so only this pre-walk files their cleanup. It is
                     // add-only — each inner block is rewritten through its own scope
                     // frame.
-                    visitor::rewrite_value_blocks_in_stmt(self, &mut init);
+                    self.reaching_value_blocks(|walker| {
+                        visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
+                    });
                     let mut scratch = Vec::with_capacity(1);
                     self.handle_stmt(init, &mut scratch);
                     s.init = scratch.into_iter().next().map(Box::new);
@@ -225,20 +228,26 @@ impl Walker<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error) => {
-                match &other {
+                let around = match &other {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
                         self.handle_field_store(e, out);
+                        self.around_hand_over(e, span)
                     }
                     // An `if (g()) { … }` condition runs with the
                     // current owned locals live; the branches are
                     // recursed (with their own scopes) by `rewrite_block`.
-                    HirStmtKind::If(ifs) => self.stamp_throwing_calls(&ifs.condition, span),
-                    _ => {}
-                }
-                walk_stmt_rewrite(self, HirStmt::new(other, span), out)
+                    HirStmtKind::If(ifs) => {
+                        self.stamp_throwing_calls(&ifs.condition, span);
+                        AroundStatement::default()
+                    }
+                    _ => AroundStatement::default(),
+                };
+                out.extend(around.before);
+                visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
+                out.extend(around.after);
             }
         }
     }

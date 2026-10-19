@@ -1,0 +1,101 @@
+// EXPECTED_EXIT: 0
+// A `Future<T>` handle stored in the tail of a braced `match` arm — reached
+// from a `match` that is a statement by itself — is handed over on that arm, so
+// the exit cancel must reach only the path that left the handle alone.
+//
+// The arm's last statement is parked as the block's tail. Nobody reads a
+// statement-position `match`'s value, so the store is lifted into the arm and
+// the local is cleared after it: the exit cancel finds no row on the path that
+// gave the handle away and abandons the task on the path that did not. Read as
+// a value position the store is a plain read of the handle, the local is never
+// cleared, and the abandoned path never releases the task's result.
+//
+// Not `ALLOC_BALANCED`: the release runs when the runtime settles the abandoned
+// outcome, which the allocation counter does not observe; what is asserted is
+// the destructor count of the task's result.
+//
+// exit codes:
+//  1 — the abandoned result was not destroyed exactly once
+//  2 — the stored handle did not yield its task's value
+//  3 — the abandoned result was destroyed again after the second path ran
+//  4 — the stored path's result was destroyed more than once
+use std::concurrent::{Async, UnboundedChannel};
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) f : Future<Payload>;
+
+    constructor() {}
+}
+
+fn late(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+    let v : i32 = ch.receive();
+    return new Payload(v, ctr);
+}
+
+fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! InterruptedException {
+    let mut h : Holder = new Holder();
+    let t : Future<Payload> = spawn late(ch, ctr);
+    match take {
+        true => {
+            h.f = t;
+        },
+        false => {},
+    }
+    return h;
+}
+
+fn main() : i32 ! InterruptedException {
+    // take == false: the handle is left alone, the task is abandoned, and its
+    // result is destroyed exactly once.
+    let abandoned : Shared<Counter> = new shared Counter();
+    let first : UnboundedChannel = new UnboundedChannel();
+    let lost : Holder = launch(false, first, abandoned);
+    first.send(7);
+    let mut waited : i32 = 0;
+    while (abandoned.hits == 0 && waited < 5000) {
+        await Async::sleep(1);
+        waited = waited + 1;
+    }
+    if (abandoned.hits != 1) {
+        return 1;
+    }
+
+    // take == true: the field's owner awaits the task, so the exit cancel must
+    // not have reached its row.
+    let kept : Shared<Counter> = new shared Counter();
+    let second : UnboundedChannel = new UnboundedChannel();
+    let owner : Holder = launch(true, second, kept);
+    second.send(9);
+    let got : Payload = await owner.f;
+    if (got.v != 9) {
+        return 2;
+    }
+    if (abandoned.hits != 1) {
+        return 3;
+    }
+    if (kept.hits != 0) {
+        return 4;
+    }
+    return 0;
+}

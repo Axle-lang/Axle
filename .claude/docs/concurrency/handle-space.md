@@ -166,11 +166,16 @@ question — *who releases a result no awaiter took* — answered by two facts: 
 handle's death (`axle_coro_cancel` at the `Future<T>` local's exit, sema-stamped
 by drop-insertion for a local **every** path leaves unread) and the task door's
 release pair (stamped by `hir_analyses::thread_result_release`). A handle any
-path reads — awaited, stored into a surviving place, returned, passed on — is
-not stamped at all: the caller's release never runs under an owner that survives
-the frame, and a handle another path abandons leaks rather than frees twice. A
-handle whose row is already gone when the cancel does run — one a `.timeout`
-gave up first — is skipped by the runtime, so the release runs at most once.
+path reads — awaited, returned, passed on, copied — is not stamped at all: the
+caller's release never runs under an owner that survives the frame, and a handle
+another path abandons leaks rather than frees twice. One read is the exception:
+a handle whose **only** reads are statement-position stores into a field, an
+element or a pointee. It is cancelled at every exit, and each store clears the
+local afterwards (`x = 0`), so the cancel finds no row on a path that handed the
+handle over and abandons the task on a path that did not. Overwriting such a
+handle with a new launch cancels the old one first. A handle whose row is
+already gone when the cancel does run — one a `.timeout` gave up first, or `0` —
+is skipped by the runtime, so the release runs at most once.
 
 ### Two peeks, one per question
 
@@ -281,7 +286,9 @@ minting site in the runtime calls it; a site with no carrier to name passes
 `HandleOwner::current()`.
 
 - **The sequence starts at 1.** 0 is the "never spawned" sentinel a failed
-  launch answers.
+  launch answers, `axle_common::abi::NO_TASK_HANDLE`: the runtime starts its
+  sequence just above it, and sema writes it into a local whose handle a store gave
+  to another owner, so the exit cancel finds no row.
 - **It aborts rather than wrapping.** The mint aborts with a diagnostic once it
   would outgrow the bits below the tag: a silent id collision is the dangerous
   failure, not an abort.

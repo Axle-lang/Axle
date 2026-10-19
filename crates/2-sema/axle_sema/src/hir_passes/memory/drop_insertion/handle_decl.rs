@@ -19,11 +19,11 @@
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
 //! registers directly.
 
+use axle_common::Mutability;
 use axle_hir::{ArrayElementCleanup, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
-use super::collectors::collect_exit_escaping_locals;
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
@@ -59,6 +59,13 @@ impl Walker<'_> {
         // not a backing the ledger collapses.
         if self.abandoned_futures.contains(&decl.local) {
             self.register_cleanup(decl.local);
+            let mut decl = decl;
+            // A tracked handle is handed over by a store, which clears the local
+            // after it, so the local is written after its declaration whatever
+            // the source said.
+            if self.handle_stores.tracks(decl.local) {
+                decl.mutability = Mutability::Mutable;
+            }
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
@@ -297,7 +304,9 @@ impl Walker<'_> {
         if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
-        let sources = collect_exit_escaping_locals(init, self.facts, self.strings)
+        let sources = self
+            .exit_retention
+            .locals_kept_by(init)
             .into_iter()
             .filter(|source| !self.release_is_a_count(*source))
             .collect();

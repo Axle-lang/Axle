@@ -1,0 +1,122 @@
+// EXPECTED_EXIT: 0
+// A `Future<T>` handle stored into a field on one branch and left alone on the
+// other is owed a cancel on the branch that left it alone, and none on the one
+// that stored it.
+//
+// Not `ALLOC_BALANCED`: the release is run by the runtime when it settles the
+// abandoned outcome, which the allocation counter does not observe, so what is
+// asserted is the destructor count of the task's result.
+//
+// With `take == false` the task is abandoned and its result destroyed exactly
+// once. With `take == true` the field's owner awaits the task: the exit cancel
+// must not have reached its row.
+//
+// The same shape with a scalar result, which has no destructor to count: the
+// stored path is asserted on the awaited value, and the abandoned path only has
+// to complete cleanly.
+//
+// exit codes:
+//  1 — the abandoned result was not destroyed exactly once
+//  2 — the stored handle did not yield its task's value
+//  3 — the abandoned result was destroyed again after the second path ran
+//  4 — the stored path's result was destroyed more than once
+//  5 — the stored scalar handle was not awaited to its task's value
+use std::concurrent::{Async, UnboundedChannel};
+
+fn work() : i32 {
+    return 41;
+}
+
+class ScalarBox {
+    pub(file) f : Future<i32>;
+
+    constructor() {}
+}
+
+fn runScalar(take : bool) : ScalarBox {
+    let mut b : ScalarBox = new ScalarBox();
+    let g : Future<i32> = spawn work();
+    if (take) {
+        b.f = g;
+    }
+    return b;
+}
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) f : Future<Payload>;
+
+    constructor() {}
+}
+
+fn late(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+    let v : i32 = ch.receive();
+    return new Payload(v, ctr);
+}
+
+fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! InterruptedException {
+    let mut h : Holder = new Holder();
+    let t : Future<Payload> = spawn late(ch, ctr);
+    if (take) {
+        h.f = t;
+    }
+    return h;
+}
+
+fn main() : i32 ! InterruptedException {
+    let abandoned : Shared<Counter> = new shared Counter();
+    let first : UnboundedChannel = new UnboundedChannel();
+    let lost : Holder = launch(false, first, abandoned);
+    first.send(7);
+    let mut waited : i32 = 0;
+    while (abandoned.hits == 0 && waited < 5000) {
+        await Async::sleep(1);
+        waited = waited + 1;
+    }
+    if (abandoned.hits != 1) {
+        return 1;
+    }
+
+    let kept : Shared<Counter> = new shared Counter();
+    let second : UnboundedChannel = new UnboundedChannel();
+    let owner : Holder = launch(true, second, kept);
+    second.send(9);
+    let got : Payload = await owner.f;
+    if (got.v != 9) {
+        return 2;
+    }
+    if (abandoned.hits != 1) {
+        return 3;
+    }
+    if (kept.hits != 0) {
+        return 4;
+    }
+
+    let scalarKept : ScalarBox = runScalar(true);
+    let value : i32 = await scalarKept.f;
+    if (value != 41) {
+        return 5;
+    }
+    let scalarLost : ScalarBox = runScalar(false);
+    return 0;
+}

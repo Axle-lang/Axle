@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
 
-use super::collectors::{collect_exit_escaping_locals, collect_locals};
+use super::collectors::collect_locals;
 use super::Walker;
 
 impl Walker<'_> {
@@ -24,7 +24,7 @@ impl Walker<'_> {
     /// The block-tail mirror is `block_tail::hoist_result_past_decs`: same
     /// rules (`is_returnable_pod` ⇒ free every owning binding, since a
     /// scalar copy cannot alias freed storage; else keep the
-    /// `collect_exit_escaping_locals` set alive), but applied to the single
+    /// `ExitRetention::locals_kept_by` set alive), but applied to the single
     /// block frame rather than the whole scope stack — a `return` flushes
     /// every frame, a fall-through tail flushes only its own.
     pub(super) fn handle_return(
@@ -60,7 +60,7 @@ impl Walker<'_> {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let mut escaping = collect_exit_escaping_locals(&e, self.facts, self.strings);
+                let mut escaping = self.exit_retention.locals_kept_by(&e);
                 // Not a scalar, so the value may carry a pointer read through
                 // an adopted `own` parameter — a relation no `LocalId`-keyed
                 // test can see. Keep those bindings (see
