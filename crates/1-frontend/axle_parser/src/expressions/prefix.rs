@@ -9,7 +9,7 @@ use axle_lexer::Token;
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::messages;
-use crate::parser::Parser;
+use crate::parser::{Parser, Speculation};
 
 impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
@@ -214,8 +214,10 @@ impl Parser {
         // not arrive. Requiring `::` is what makes the ambiguity decidable — a
         // type-argument list here only when a path follows it.
         if self.check(&Token::Less) {
-            if let Ok(path) = self.with_speculation(|p| p.try_parse_generic_path(&name, start)) {
-                return Ok(path);
+            match self.with_speculation(|p| p.try_parse_generic_path(&name, start)) {
+                Speculation::Fit(path) => return Ok(path),
+                Speculation::Refused(e) => return Err(e),
+                Speculation::NoFit => {}
             }
         }
 

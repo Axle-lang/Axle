@@ -6,7 +6,7 @@ use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FOR_PATTERN, ERR_FOR_PATTERN_EXPECTED_CLOSE};
-use crate::parser::Parser;
+use crate::parser::{Parser, Speculation};
 
 use super::variables::VarDeclSite;
 
@@ -23,10 +23,10 @@ impl Parser {
 
         // Try: for pattern of expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
-            if let Ok(stmt) =
-                self.with_speculation(|p| p.try_parse_for_of_simple(start, vectorize_hint))
-            {
-                return Ok(stmt);
+            match self.with_speculation(|p| p.try_parse_for_of_simple(start, vectorize_hint)) {
+                Speculation::Fit(stmt) => return Ok(stmt),
+                Speculation::Refused(e) => return Err(e),
+                Speculation::NoFit => {}
             }
         }
 
@@ -39,19 +39,19 @@ impl Parser {
             // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
             if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier()
             {
-                if let Ok(stmt) =
-                    self.with_speculation(|p| p.try_parse_for_of_untyped(start, vectorize_hint))
-                {
-                    return Ok(stmt);
+                match self.with_speculation(|p| p.try_parse_for_of_untyped(start, vectorize_hint)) {
+                    Speculation::Fit(stmt) => return Ok(stmt),
+                    Speculation::Refused(e) => return Err(e),
+                    Speculation::NoFit => {}
                 }
             }
 
             // Try type + pattern (e.g., for (i64 x of nums))
             if self.is_variable_decl_start() {
-                if let Ok(stmt) =
-                    self.with_speculation(|p| p.try_parse_for_of_typed(start, vectorize_hint))
-                {
-                    return Ok(stmt);
+                match self.with_speculation(|p| p.try_parse_for_of_typed(start, vectorize_hint)) {
+                    Speculation::Fit(stmt) => return Ok(stmt),
+                    Speculation::Refused(e) => return Err(e),
+                    Speculation::NoFit => {}
                 }
             }
         }

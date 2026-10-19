@@ -239,7 +239,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§280` | La libération d'un handle abandonné est un ensemble *must*, donc elle laisse fuir | [`bugs.md`](bugs.md) |
 | `§281` | Deux trous de la revue du langage : les exemples de `docs/src` que rien ne compile, et des mots réservés sans contexte | [`bugs.md`](bugs.md) |
-| `§283` | Un refus nommé survit à la spéculation à un seul des sept sites | [`bugs.md`](bugs.md) |
 | `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |

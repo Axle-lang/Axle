@@ -13,6 +13,16 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `?` in a `for … of` header is now refused by name.** The operator is the
+  absence family's glyph, not a failure marker, and the parser says so — but the
+  header is parsed speculatively before the loop's shape is known, and a refusal
+  raised there was discarded in favour of the classic-`for` branch's
+  "expected `;`", which blamed a token nobody wrote. The same loss affected the
+  other speculative shapes (a `(…)`-lambda, a turbofish, a generic path, an
+  annotation argument).
+
 ## [0.18.0] - 2026-10-18
 
 ### Added

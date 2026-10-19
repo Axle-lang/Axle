@@ -21,7 +21,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§174` | Résultat d'une entrée `Thread` non couvert (`string`, objet possédé) | 🟡 | sema · launch_result |
 | `§227` | Tests `axle_stdlib` qui deadlockent en exécution parallèle | 🟡 | stdlib · carriers |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
-| `§283` | Refus nommé perdu sur six sites de spéculation du parseur | 🟡 | parseur |
 | `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
 
 ## Fuites et libérations de mémoire
@@ -449,42 +448,6 @@ contexte à travers une suspension).
 **Dépendances** : aucune entrée ouverte.
 
 ## Sema, checks et diagnostics
-
-### §283 — Un refus nommé survit à la spéculation à un seul des sept sites 🟡
-
-`Parser::with_speculation` garde les erreurs *signposted* d'un essai qui échoue
-sur une erreur signposted, mais seul `parse_paren_or_tuple_or_lambda` agit sur
-l'`Err` rendu. Les autres appelants (`for … of` ×3 dans `statements/loops.rs`,
-`prefix.rs`, `expressions/mod.rs`, `annotations.rs`) font `if let Ok` et
-retombent sur la branche suivante : la faute nommée est gardée **et** la branche
-de repli ajoute son « expected ».
-
-**Repro** : un `?` en position de propagation dans le corps d'un `for x of xs { … }`.
-
-**Où** : `crates/1-frontend/axle_parser/src/parser/recovery.rs` (`Parser::with_speculation`,
-qui ne rejette une erreur signposted que pour l'appelant qui agit sur l'`Err`),
-`crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`parse_paren_or_tuple_or_lambda`,
-le seul site correct), `crates/1-frontend/axle_parser/src/statements/loops.rs`
-(`parse_for_or_foreach`, trois essais `if let Ok`), et `prefix.rs`, `expressions/mod.rs`,
-`annotations.rs`.
-
-**Docs** : > **À reconfirmer :** aucune page de `.claude/docs/` n'a été identifiée pour la
-spéculation du parseur ; la doc est dans `crates/1-frontend/axle_parser/src/parser/recovery.rs`.
-
-**Repro** : un `?` en position de propagation dans le corps de `for x of xs { … }`.
-> **À reconfirmer :** le diagnostic exact (nom de l'opérateur suivi d'un « expected »
-> de repli) n'a pas été observé à l'exécution.
-
-**Ce qui bloque** : un type `Speculation::{NoFit, Refused(e)}` que l'appelant ne peut
-pas ignorer, à mesurer contre `a < b > (c)` (où un repli reste légitime) avant de le
-généraliser. Le test `test_parse_question_in_a_lambda_body_names_the_operator`
-(`crates/1-frontend/axle_parser/src/parser/tests.rs`) tient le seul site correct.
-
-**Garde** : un test de parseur comptant les erreurs sur le repro — à écrire.
-
-**Sévérité** : 🟡 (diagnostic trompeur, pas de faute de compilation).
-
-**Dépendances** : —
 
 ### §281 — Deux trous que la revue du langage a laissés ouverts 🟢
 

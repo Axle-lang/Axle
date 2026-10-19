@@ -230,12 +230,10 @@ impl Parser {
     /// hands them the next branch's "expected `)`" about a token they never
     /// typed.
     ///
-    /// The caller draws the same line for the returned error: a signposted one
-    /// has no other branch to try, so it is reported rather than replaced —
-    /// see `parse_paren_or_tuple_or_lambda`.
-    ///
-    /// Usage: `self.with_speculation(|p| p.try_parse_foo())?`
-    pub(crate) fn with_speculation<F, T>(&mut self, f: F) -> Result<T, ParseError>
+    /// Usage: `match self.with_speculation(|p| p.try_parse_foo()) { … }` — the
+    /// caller owes a decision per [`Speculation`] arm; a signposted refusal has
+    /// no other branch to try and is reported rather than replaced.
+    pub(crate) fn with_speculation<F, T>(&mut self, f: F) -> Speculation<T>
     where
         F: FnOnce(&mut Self) -> Result<T, ParseError>,
     {
@@ -244,23 +242,25 @@ impl Parser {
         let saved_splits = self.token_splits.len();
 
         match f(self) {
-            Ok(result) => Ok(result),
+            Ok(result) => Speculation::Fit(result),
             Err(e) => {
                 // Rollback: restore position, drop the attempt's errors (the
                 // signposted ones excepted, see the doc) and undo any token
                 // splits `expect_generic_close` applied (newest first), so a
                 // rewritten `>>`/`>=` slot returns glued before the caller
                 // re-parses.
-                if e.is_signposted() {
+                let verdict = if e.is_signposted() {
                     let kept: Vec<ParseError> = self
                         .errors
                         .drain(saved_error_count..)
                         .filter(ParseError::is_signposted)
                         .collect();
                     self.errors.extend(kept);
+                    Speculation::Refused(e)
                 } else {
                     self.errors.truncate(saved_error_count);
-                }
+                    Speculation::NoFit
+                };
                 self.pos = saved_pos;
                 while self.token_splits.len() > saved_splits {
                     if let Some((idx, orig)) = self.token_splits.pop() {
@@ -269,8 +269,29 @@ impl Parser {
                         }
                     }
                 }
-                Err(e)
+                verdict
             }
         }
     }
+}
+
+/// The outcome of a speculative parse — the decision the caller owes.
+///
+/// The three arms make explicit what a single `Err` conflated: a branch that
+/// did not fit is one to try another way, while [`Refused`](Self::Refused)
+/// names a fault in the author's own text and has no other branch to try.
+/// Collapsing them let a caller fall through on a refusal and report the
+/// fallback's "expected `;`" about a token nobody wrote — see the `for … of`
+/// header, whose iterable is parsed before the shape is known.
+#[derive(Debug)]
+pub(crate) enum Speculation<T> {
+    /// The attempt parsed; the caller commits to it.
+    Fit(T),
+    /// The attempt did not fit. The caller may try another shape: the cursor
+    /// and the error accumulator are back where the attempt started.
+    NoFit,
+    /// The attempt refused the author's text by name
+    /// ([`ParseError::is_signposted`]). The caller reports this error instead
+    /// of falling back, whose diagnostic would blame another token.
+    Refused(ParseError),
 }

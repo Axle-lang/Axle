@@ -35,7 +35,7 @@ use axle_lexer::Token;
 use crate::error::ParseError;
 use crate::messages;
 use crate::operator::{infix_binding_power, postfix_binding_power};
-use crate::parser::Parser;
+use crate::parser::{Parser, Speculation};
 
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;
@@ -180,9 +180,13 @@ impl Parser {
                 )
             {
                 let callee = left.clone();
-                if let Ok(call) = self.with_speculation(|p| p.try_parse_turbofish_call(callee)) {
-                    left = call;
-                    continue;
+                match self.with_speculation(|p| p.try_parse_turbofish_call(callee)) {
+                    Speculation::Fit(call) => {
+                        left = call;
+                        continue;
+                    }
+                    Speculation::Refused(e) => return Err(e),
+                    Speculation::NoFit => {}
                 }
             }
 

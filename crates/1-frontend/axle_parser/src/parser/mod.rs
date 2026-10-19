@@ -14,10 +14,13 @@
 //!   `parse_statement`, `parse_expression`, `parse_type` — defined
 //!   here or in thematic sibling modules.
 //! - **Recovery**: `error`, `error_hint`, `add_error`, `synchronize`,
-//!   `with_speculation` — defined in [`recovery`].
+//!   `with_speculation` and its [`Speculation`] verdict — defined in
+//!   [`recovery`].
 
 mod cursor;
 mod recovery;
+
+pub(crate) use recovery::Speculation;
 
 #[cfg(test)]
 mod tests;
