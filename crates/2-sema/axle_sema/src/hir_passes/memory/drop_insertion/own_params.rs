@@ -22,13 +22,13 @@
 //! released type carries a ledger verdict, a name reaching one can only get that
 //! verdict, and a written one is named only through its entry binding.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::{
     collect_binding_writes, naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId,
 };
 
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
@@ -68,7 +68,7 @@ use super::{is_drop_owned_object, Walker};
 /// has no `WeakInc` at an alias, so a claim here would double-decrement; a
 /// handle class is a copied `i64` registry index whose transfer the `close`
 /// gate decides.
-pub(super) fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
+fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
     let captured = capture::captured_params_policy(
         &f.body,
         f.receiver_param().map(|p| p.0),
@@ -127,7 +127,7 @@ impl Walker<'_> {
     /// Answered for the **function**, not for the expression, on purpose. An
     /// adopted binding aliases a *parameter*, and every "does the exit value
     /// read this binding" test in this pass — `collect_locals`,
-    /// `collect_exit_escaping_locals` — is keyed by `LocalId`, so a read of the
+    /// `ExitRetention::locals_kept_by` — is keyed by `LocalId`, so a read of the
     /// parameter is invisible to all of them. `return b.v` would then free the
     /// object and read the field afterwards.
     ///
@@ -151,7 +151,7 @@ impl Walker<'_> {
     /// release (`let b = xs;`) is written by the pass instead, and every exit
     /// path — returns, fall-through, the unwind edge — carries it without
     /// learning a second kind of name.
-    pub(super) fn file_owned_params(&mut self, params: &[OwnedParam]) -> EntryBindings {
+    fn file_owned_params(&mut self, params: &[OwnedParam]) -> EntryBindings {
         let mut entry = EntryBindings {
             stmts: Vec::new(),
             retargeted: Vec::new(),
@@ -205,27 +205,37 @@ impl Walker<'_> {
         entry
     }
 
+    /// Give `f`'s body its entry: every `own` parameter's verdict filed, the
+    /// bindings the claimed ones need spliced in at the top, and the written
+    /// ones retargeted onto theirs.
+    ///
+    /// The verdicts are read off the source, before the entry bindings exist —
+    /// which is what makes "the body hands this parameter on" a statement about
+    /// what the author wrote. The retarget runs before the splice, so the
+    /// bindings' own `Param` initialisers stay the one reading of each slot.
+    pub(super) fn enter_body(&mut self, f: &mut HirFunction) {
+        let owned_params = owned_param_verdicts(f);
+        let entry = self.file_owned_params(&owned_params);
+        retarget_written_params(&mut f.body, &entry.retargeted);
+        f.body.stmts.splice(0..0, entry.stmts);
+        self.reclaim_retargeted_params(f, &entry.retargeted);
+    }
+
     /// Hand the entry binding of each written parameter to the reclaim, so every
     /// value a store supersedes is released at that store and the last one at
     /// scope exit. Asked once the bindings are spliced into the body, where the
     /// scan reads their initialisers.
-    pub(super) fn reclaim_retargeted_params(
-        &mut self,
-        f: &HirFunction,
-        moved_out: &HashSet<LocalId>,
-        value_dtors: &HashSet<TypeId>,
-        retargeted: &[RetargetedParam],
-    ) {
+    fn reclaim_retargeted_params(&mut self, f: &HirFunction, retargeted: &[RetargetedParam]) {
         if retargeted.is_empty() {
             return;
         }
         self.reclaim_locals
             .extend(local_reclaim::eligible_retargeted_params(
                 f,
-                self.facts,
+                self.exit_retention.facts,
                 self.returns_owned_fresh,
-                moved_out,
-                value_dtors,
+                &self.moved_out,
+                &self.value_destructors,
                 retargeted,
             ));
         self.rebound_locals
@@ -236,7 +246,7 @@ impl Walker<'_> {
 /// Rewrite every read and store of a retargeted parameter in `body` into one of
 /// its entry binding. Run before the entry bindings are spliced in, so their
 /// own `Param` initialisers are the one reading of the slot left.
-pub(super) fn retarget_written_params(body: &mut HirBlock, retargeted: &[RetargetedParam]) {
+fn retarget_written_params(body: &mut HirBlock, retargeted: &[RetargetedParam]) {
     if retargeted.is_empty() {
         return;
     }

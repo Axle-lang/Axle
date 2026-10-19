@@ -6,9 +6,11 @@
 //! compilations that can see the body. A user compilation receives the method
 //! bodiless and would otherwise classify its `string` result by signature alone
 //! — "an `is_native` function returning `String` hands back a fresh malloc'd
-//! buffer", which is right for a shim and wrong for `Exception::getMessage`
-//! (`return self.message`). Freeing that result frees the exception's own field:
-//! a glibc abort, and only when the caller *binds* the result.
+//! buffer", which is right for a shim and wrong for a getter that returns a field
+//! of its receiver (`return self.name`). Freeing that result frees the receiver's
+//! own field: a glibc abort, and only when the caller *binds* the result.
+//! `Exception::getMessage` is not one: the exception releases its `message` with
+//! itself, so the getter hands back a copy.
 //!
 //! # Which way it errs
 //!

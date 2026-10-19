@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A callee that takes a buffer through `own`, parks it in a field of its
+// receiver and hands it back returns storage the receiver also owns. The caller
+// binding the result is not its sole owner: releasing it as one, and then
+// letting the receiver's teardown free its field, frees one block twice.
+//
+// Handing an `own` parameter back is a transfer only while the body does not
+// also name it elsewhere. Here the field store names it, directly in `park` and
+// through a second name in `park_renamed`, so the caller registers no release
+// for the result and the receiver's teardown is the one release the block gets.
+// Each buffer is stored in a field, so it escapes to the heap and the allocation
+// counter reaches it.
+//
+// exit codes: 1 — the parked buffer lost its contents
+class Holder {
+    buf : i8[];
+
+    constructor() {
+        self.buf = malloc<i8>(4);
+        self.buf[0] = 1;
+    }
+
+    pub fn park(mut self, own b : i8[]) : i8[] {
+        self.buf = b;
+        return b;
+    }
+
+    pub fn park_renamed(mut self, own b : i8[]) : i8[] {
+        let c : i8[] = b;
+        self.buf = c;
+        return c;
+    }
+}
+
+fn keep() : i32 {
+    let h : Holder = new Holder();
+    let mut fresh : i8[] = malloc<i8>(64);
+    fresh[0] = 7;
+    let parked : i8[] = h.park(fresh);
+    return parked[0] as i32;
+}
+
+fn keep_renamed() : i32 {
+    let h : Holder = new Holder();
+    let mut fresh : i8[] = malloc<i8>(64);
+    fresh[0] = 9;
+    let parked : i8[] = h.park_renamed(fresh);
+    return parked[0] as i32;
+}
+
+fn main() : i32 {
+    if (keep() != 7) {
+        return 1;
+    }
+    if (keep_renamed() != 9) {
+        return 1;
+    }
+    return 0;
+}

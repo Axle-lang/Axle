@@ -100,6 +100,15 @@ impl HirCallTarget {
         }
     }
 
+    /// `true` when this call is `__string_clone(..)` — a copy detached from its
+    /// source, so whoever receives the result owns a buffer nobody else names.
+    pub fn is_string_clone(&self) -> bool {
+        let HirCallTarget::Builtin(id) = self else {
+            return false;
+        };
+        crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE) == Some(*id)
+    }
+
     /// A short, stable name for this target — what a tool prints when it has
     /// to say *which call* a value was handed to.
     ///

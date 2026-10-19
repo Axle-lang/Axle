@@ -45,7 +45,7 @@
 use crate::program::HirFunction;
 use crate::stmt::HirStmtKind;
 use crate::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use crate::{HirNodeId, HirStmt};
+use crate::{HirExpr, HirNodeId, HirStmt};
 
 /// `true` when `f`'s trailing expression carries the function's result.
 ///
@@ -67,34 +67,72 @@ pub fn tail_is_a_return(f: &HirFunction) -> bool {
 /// list, so the order is not load-bearing.
 #[must_use]
 pub fn return_value_nodes(f: &HirFunction) -> Vec<HirNodeId> {
-    let mut out = explicit_return_nodes(f);
-    if tail_is_a_return(f) {
-        if let Some(tail) = f.body.result.as_ref() {
-            out.push(tail.id);
-        }
-    }
+    let mut out = Vec::new();
+    f.for_each_return_value(|e| out.push(e.id));
     out
 }
 
-/// The node id of every explicit `return e;` value in `f`'s body, nested
-/// statements included.
-///
-/// Split out from [`return_value_nodes`] so the tail carrier is added in one
-/// visible place rather than inside a walker, where forgetting it is exactly
-/// what reads as complete.
-fn explicit_return_nodes(f: &HirFunction) -> Vec<HirNodeId> {
-    struct W(Vec<HirNodeId>);
-    impl HirVisit for W {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-                self.0.push(e.id);
+impl HirFunction {
+    /// Hand `visit` every expression whose value can become this function's
+    /// result: each explicit `return e;` value, nested statements included, then
+    /// the body's trailing expression when [`tail_is_a_return`].
+    ///
+    /// The one enumeration — [`return_value_nodes`] and every consumer that needs
+    /// the expression itself (its shape, not its id) ask here. A callback and not
+    /// a returned `Vec<&HirExpr>` because [`HirVisit`] hands a walker references
+    /// of its own anonymous lifetime, which a collected list cannot outlive.
+    ///
+    /// A bare `return;` carries no value and is not listed. A consumer whose
+    /// function returns a value cannot contain one; a `void` function lists only
+    /// what it discards.
+    pub fn for_each_return_value(&self, visit: impl FnMut(&HirExpr)) {
+        let mut returns = ReturnValues { visit };
+        walk_hir_block(&mut returns, &self.body);
+        if tail_is_a_return(self) {
+            if let Some(tail) = self.body.result.as_ref() {
+                (returns.visit)(tail);
             }
-            walk_hir_stmt(self, stmt);
         }
     }
-    let mut w = W(Vec::new());
-    walk_hir_block(&mut w, &f.body);
-    w.0
+}
+
+impl HirFunction {
+    /// `true` when this function has a body, declares a buffer of scalars and
+    /// returns at least one value, every one of which is an expression that
+    /// allocates a new buffer where it is returned.
+    ///
+    /// The result then names no storage that existed before the call: it holds
+    /// no pointer, and no local named it that the body could have parked in an
+    /// operand's field. A bare `return;` is not enumerated, and cannot occur in a
+    /// function whose declared result is a buffer.
+    pub fn returns_only_new_scalar_buffers(&self) -> bool {
+        if !self.is_rewritable_body() || !self.return_type.is_scalar_buffer() {
+            return false;
+        }
+        let mut returned = 0_usize;
+        let mut allocated = 0_usize;
+        self.for_each_return_value(|value| {
+            returned += 1;
+            if value.is_array_allocation() {
+                allocated += 1;
+            }
+        });
+        returned > 0 && returned == allocated
+    }
+}
+
+/// The statement walk behind [`HirFunction::for_each_return_value`].
+struct ReturnValues<Visit> {
+    visit: Visit,
+}
+
+impl<Visit: FnMut(&HirExpr)> HirVisit for ReturnValues<Visit> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            (self.visit)(value);
+        }
+        walk_hir_stmt(self, stmt);
+    }
 }
 
 #[cfg(test)]
@@ -102,7 +140,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::{HirBlock, HirExpr, HirExprKind, HirIfStmt, HirType};
+    use crate::{HirAllocStrategy, HirBlock, HirExprKind, HirIfStmt, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)
@@ -126,6 +164,114 @@ mod tests {
             body,
             ..Default::default()
         }
+    }
+
+    fn scalar_buffer() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I8),
+            size: crate::ArraySize::Dynamic,
+        }
+    }
+
+    /// `[..]` aimed at a dynamic `T[]` slot — the node sema builds for it.
+    fn array_literal(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            scalar_buffer(),
+            HirExprKind::HeapArrayInit {
+                elements: Vec::new(),
+                strategy: HirAllocStrategy::default(),
+            },
+        )
+    }
+
+    fn buffer_func(stmts: Vec<HirStmt>, tail: Option<HirExpr>) -> HirFunction {
+        HirFunction {
+            return_type: scalar_buffer(),
+            ..func(stmts, tail)
+        }
+    }
+
+    /// `return [..];` builds the buffer where it is returned.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_returned_allocation_qualifies() {
+        assert!(buffer_func(vec![ret(array_literal(1))], None).returns_only_new_scalar_buffers());
+    }
+
+    /// The tail carries the allocation when nothing is returned explicitly.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_an_allocating_tail_qualifies() {
+        assert!(buffer_func(Vec::new(), Some(array_literal(2))).returns_only_new_scalar_buffers());
+    }
+
+    /// `let b = [..]; return b;` leaves a name the body could have parked in a
+    /// field of an operand.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_returned_local_does_not_qualify() {
+        let named = expr(3, HirExprKind::Local(crate::LocalId::new(0)));
+        assert!(!buffer_func(vec![ret(named)], None).returns_only_new_scalar_buffers());
+    }
+
+    /// One path handing back something that existed poisons the function, even
+    /// when the other path is an allocation.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_one_aliasing_path_does_not_qualify() {
+        let aliasing = expr(4, HirExprKind::Param(crate::ParamId::new(0)));
+        let f = buffer_func(vec![ret(array_literal(1))], Some(aliasing));
+        assert!(!f.returns_only_new_scalar_buffers());
+    }
+
+    /// A buffer of pointers can hold an operand's storage even when new.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_buffer_of_strings_does_not_qualify() {
+        let strings = HirType::Array {
+            elem: Box::new(HirType::String),
+            size: crate::ArraySize::Dynamic,
+        };
+        let f = HirFunction {
+            return_type: strings,
+            ..buffer_func(vec![ret(array_literal(1))], None)
+        };
+        assert!(!f.returns_only_new_scalar_buffers());
+    }
+
+    /// An `async fn` hands its caller a coroutine frame that may still read the
+    /// operands, whatever its body returns.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_an_async_function_does_not_qualify() {
+        let f = HirFunction {
+            is_async: true,
+            ..buffer_func(vec![ret(array_literal(1))], None)
+        };
+        assert!(!f.returns_only_new_scalar_buffers());
+    }
+
+    /// A body-less declaration has nothing to read its returns from.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_native_function_does_not_qualify() {
+        let f = HirFunction {
+            is_native: true,
+            ..buffer_func(vec![ret(array_literal(1))], None)
+        };
+        assert!(!f.returns_only_new_scalar_buffers());
+    }
+
+    /// A body rebuilt from a precompiled template was decided by the build that
+    /// made it, and is not read again.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_carried_body_does_not_qualify() {
+        let f = HirFunction {
+            carried_body: true,
+            ..buffer_func(vec![ret(array_literal(1))], None)
+        };
+        assert!(!f.returns_only_new_scalar_buffers());
+    }
+
+    /// A body that returns nothing proves nothing.
+    #[test]
+    fn test_returns_only_new_scalar_buffers_a_function_with_no_return_does_not_qualify() {
+        assert!(!buffer_func(Vec::new(), None).returns_only_new_scalar_buffers());
     }
 
     #[test]
@@ -185,6 +331,27 @@ mod tests {
         let f = func(vec![HirStmt::new(HirStmtKind::Break, Span::dummy())], None);
         assert!(f_nodes(&f).is_empty());
         assert!(!tail_is_a_return(&f));
+    }
+
+    /// The callback sees the expressions themselves, so a consumer can read a
+    /// return's shape: explicit return only, tail only, and both (returns first).
+    #[test]
+    fn test_for_each_return_value_hands_over_the_expressions_in_order() {
+        let shapes = |f: &HirFunction| {
+            let mut seen = Vec::new();
+            f.for_each_return_value(|e| {
+                seen.push(matches!(e.kind, HirExprKind::IntLiteral(n) if n == 7))
+            });
+            seen
+        };
+        assert_eq!(shapes(&func(vec![ret(lit(1, 7))], None)), vec![true]);
+        assert_eq!(shapes(&func(Vec::new(), Some(lit(2, 3)))), vec![false]);
+        assert_eq!(
+            shapes(&func(vec![ret(lit(1, 7))], Some(lit(2, 3)))),
+            vec![true, false],
+            "explicit returns first, then the tail"
+        );
+        assert!(shapes(&func(Vec::new(), None)).is_empty());
     }
 
     fn f_nodes(f: &HirFunction) -> Vec<u32> {
