@@ -211,6 +211,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         symbol::SPAWN_ARGS_ALLOC,
         symbol::TASK_SPAWN_RELEASING,
         symbol::SPAWN_ARGS_FREE,
+        // The copy an acquiring call site makes of a `string` it is handed (a
+        // stdlib exception's message, a container element): the inlined fast
+        // path allocates from the string pool and the cold edge calls the clone.
+        // Defined in `axle_runtime::marshal`.
+        symbol::STRING_POOL_ALLOC,
+        symbol::STRING_CLONE,
     ];
     // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
@@ -332,7 +338,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
 
 /// A generic stdlib class that applies another generic class to its own type
 /// parameter exports the abstract instance it names, with the arguments and the
-/// method slots a user compilation mints it from. `Slot<T>` holds an
+/// method slots a user compilation mints it from. `OptionalCell<T>` holds an
 /// `Optional<T>`, so the entry is `Optional<T0>`.
 #[test]
 fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
@@ -340,13 +346,13 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
         .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
-    let (_, slot) = meta
-        .find_class_any_module("Slot")
-        .expect("std/core/util declares `Slot`");
-    let [entry] = slot.abstract_instances.as_slice() else {
+    let (_, cell) = meta
+        .find_class_any_module("OptionalCell")
+        .expect("std/core/util declares `OptionalCell`");
+    let [entry] = cell.abstract_instances.as_slice() else {
         panic!(
-            "`Slot` names one abstract instance, it exports {:?}",
-            slot.abstract_instances
+            "`OptionalCell` names one abstract instance, it exports {:?}",
+            cell.abstract_instances
         );
     };
     assert_eq!(entry.name, "Optional<T0>");
