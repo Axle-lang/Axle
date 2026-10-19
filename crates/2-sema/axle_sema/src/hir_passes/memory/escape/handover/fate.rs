@@ -67,16 +67,17 @@ impl FateTables<'_> {
     }
 
     /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
-    /// its struct's destructor, or its stdlib handle's `__release` — none of
-    /// which an `AsyncDropKind` names. Kept only when the entry is proven to
-    /// hand its caller ownership of the value — the proof every release of a
-    /// launch's value reads — so an entry that may return storage its caller
-    /// still holds leaks it rather than releasing it twice.
+    /// its struct's destructor, its stdlib handle's `__release` — none of which
+    /// an `AsyncDropKind` names — or an owned object the entry got from its
+    /// caller through an `own` parameter and handed back. Kept only when the
+    /// entry is proven to hand its caller ownership of the value — the proof
+    /// every release of a launch's value reads — so an entry that may return
+    /// storage its caller still holds leaks it rather than releasing it twice.
     ///
     /// Asked here, beside the argument handovers, because the sole-owner verdict
     /// for an array, a struct or a handle return is computed by this pass's own
     /// tables: the `returns_fresh_alloc` stamp the analyses phase reads covers
-    /// an owned object only.
+    /// a freshly allocated owned object, and nothing else.
     ///
     /// A handle is not a `release_of` shape — its value is an `i64` index, and
     /// `release_of` refuses the class so a handle **argument** stays
@@ -95,8 +96,26 @@ impl FateTables<'_> {
                 return Some(HandedRelease::Handle(teardown));
             }
         }
-        self.release_of(&launched.ty)
-            .filter(|release| matches!(release, HandedRelease::Array(_) | HandedRelease::Struct(_)))
+        match self.release_of(&launched.ty)? {
+            release @ (HandedRelease::Array(_) | HandedRelease::Struct(_)) => Some(release),
+            release @ HandedRelease::Object(_) => self
+                .call_verdict(launched)
+                .is_some_and(ReturnedStorage::is_sole_owner_but_not_fresh)
+                .then_some(release),
+            HandedRelease::String | HandedRelease::Handle(_) => None,
+        }
+    }
+
+    /// What the call `call_expr` (a launched target, or a binding's
+    /// initialiser) leaves its caller holding; `None` for anything that is not a
+    /// call to a resolvable function — a trait slot, a function value, an
+    /// `async fn` resolve to no verdict.
+    fn call_verdict(&self, call_expr: &HirExpr) -> Option<ReturnedStorage> {
+        let HirExprKind::Call(call) = &call_expr.kind else {
+            return None;
+        };
+        let fid = self.ownership.resolve(&call.target)?;
+        self.returns_fresh.get(fid as usize).copied()
     }
 
     /// `true` when the launched target keeps argument `index` past its return:
@@ -178,14 +197,8 @@ impl FateTables<'_> {
         if is_fresh_owned_alloc(leaf) {
             return true;
         }
-        let HirExprKind::Call(call) = &leaf.kind else {
-            return false;
-        };
-        self.ownership.resolve(&call.target).is_some_and(|fid| {
-            self.returns_fresh
-                .get(fid as usize)
-                .is_some_and(|s| s.caller_solely_owns())
-        })
+        self.call_verdict(leaf)
+            .is_some_and(ReturnedStorage::caller_solely_owns)
     }
 
     /// `true` when a binding initialised with `init` holds storage this frame

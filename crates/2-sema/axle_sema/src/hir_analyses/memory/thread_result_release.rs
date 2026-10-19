@@ -10,8 +10,9 @@
 //!
 //! A thread's `T[]` or struct result, which no `AsyncDropKind` names, is
 //! stamped beside the argument handovers instead (`HirSpawn::result_release`,
-//! written by the escape pass): the sole-owner verdict for those returns lives
-//! in that pass's tables, not in a `returns_fresh_alloc` stamp.
+//! written by the escape pass), and so is an owned object the entry handed back
+//! from an `own` parameter: the sole-owner verdict for those returns lives in
+//! that pass's tables, not in a `returns_fresh_alloc` stamp.
 //!
 //! Whether either may be released is a question of **ownership**, not of type:
 //! an entry typed `: Payload` or `: string` may hand back an object its caller
@@ -24,11 +25,13 @@
 //!
 //! # Which way it errs
 //!
-//! Anything not proven stamps no release: an alias return, an `own` parameter
-//! handed back (sole ownership `returns_fresh_alloc` does not record), an entry
-//! reached through a trait slot or a function value, and an `async fn` entry,
-//! whose proof async lowering erased with its signature. Each is a leak, never
-//! a release of storage another owner still holds.
+//! Anything not proven stamps no release. Each case is a leak, never a release
+//! of storage another owner still holds:
+//! - an alias return;
+//! - an `own` `string` parameter handed back, whose sole ownership no stamp
+//!   records (the escape pass's walk covers an object, not a string);
+//! - an entry reached through a trait slot or a function value;
+//! - an `async fn` entry, whose proof async lowering erased with its signature.
 //!
 //! # Why here
 //!

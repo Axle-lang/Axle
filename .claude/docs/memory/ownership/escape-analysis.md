@@ -413,7 +413,7 @@ See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 A scope exit has to know which of its locals the returned value may name, and
 the hard case is a **call**: `return f(h)` yields something the callee chose,
 and the caller cannot see the body. `drop_insertion`'s
-`collect_exit_escaping_locals` asks the **result**, and withholds every operand
+`ExitRetention::locals_kept_by` asks the **result**, and withholds every operand
 of the call unless a property of the result proves it reaches no operand's
 storage:
 
@@ -427,6 +427,14 @@ storage:
   shims, plus the functions every one of whose returns is an owning producer.
   Each of those shapes is a buffer of the callee's own (or rodata, which
   nothing frees), so the result names none of the operands.
+- **A scalar buffer the callee builds where it returns it.** A callee with a
+  body whose declared result is a buffer of scalars (`i8[]`, `i64[]`) and every
+  return path of which — and its tail — **is** the allocation expression
+  (`return malloc<i8>(n);`, an array literal) reaches no operand: the buffer
+  holds no pointer, and no local named it that the body could have parked in an
+  operand's field first. `hir_passes::drop_insertion::fresh_arrays` collects the
+  set; a builder that fills a local and returns it is outside it, because
+  freshness by a local does not prove the buffer was not stored away.
 - **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
   `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
   errs: towards **holding**, so towards leaking — an open leak, described
@@ -446,6 +454,28 @@ an answer released storage the caller had just been handed:
   : string { return l.get(0) ?? ""; }` hands back an element `l` still owns, and
   the exit that pruned `l` freed the payload it had just returned. That premise
   — *E0513 forbids returning a borrow* — reads one word too few in the same way.
+
+### A fresh local that is also parked is not fresh
+
+`let b = malloc<i8>(n); self.buf = b; return b;` returns an allocation made on
+the path, and a second owner holds it: the receiver's field. The verdict stays
+`Unproven` for any name the body uses anywhere but as one of these
+(`parked_locals`):
+
+- the plain operand of a `return`;
+- the base of an index, a field access or `.length`;
+- a rename;
+- an argument whose callee provably does not keep it.
+
+The caller then registers no release for the result, and the receiver's teardown
+is the block's one release. Guard:
+`tests/samples/compile_pass/ownership/scalar_buffer_parked_in_a_field_then_returned_is_released_once.axle`.
+
+The rule covers a handed-back `own` parameter and a local re-bound from one as
+well: `fn park(mut self, own b : i8[]) : i8[] { self.buf = b; return b; }`
+is not a transfer. A rename joins both names, so parking either parks both.
+Guard:
+`tests/samples/compile_pass/ownership/scalar_buffer_own_param_parked_then_returned_is_released_once.axle`.
 
 ### Freshness is not independence
 
@@ -479,10 +509,9 @@ argument — the exit that pruned it on the argument's convention).
 
 The fact the branches above lack is **dependence** — what the result is *made
 of*, rather than whether it *is* an operand. It is a real gap, and it would
-decide some shapes: a callee whose body the compiler reads, every return path of
-which builds a value that reads no parameter, reaches none of its operands, so
-those operands are freeable where an `i8[]` or an unproven `string` result holds
-them today.
+decide some shapes. Its one implemented form is the scalar buffer built at the
+return (above); an unproven `string` result and a buffer reached through a local
+still hold their operands.
 
 **The dependence fact does not reach a projection**, and no formulation of it
 does.

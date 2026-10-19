@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// A `Thread` entry that takes an object through `own` and hands it back leaves
+// its caller the sole owner of the result, though not of a fresh allocation.
+// `join()` hands nothing back, so the worker is the last holder and releases it:
+// the object is destructed exactly once by the time `join` returns. An entry
+// that wraps the handing-back call in a fresh object of its own is the same
+// shape one call deeper: `wrap` passes a fresh object into the handing-back
+// call.
+//
+// exit codes:
+//  1 — the object handed back through `own` was not destructed exactly once
+//  2 — the object handed back through a wrapping entry was not destructed
+//      exactly once
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn forward(own p : Payload) : Payload {
+    return p;
+}
+
+fn wrap(ctr : Shared<Counter>) : Payload {
+    return forward(new Payload(2, ctr));
+}
+
+fn main() : i32 ! IllegalStateException {
+    let ctr : Shared<Counter> = new shared Counter();
+
+    let moved : Thread = Thread::run(forward, new Payload(1, ctr));
+    moved.join();
+    if (ctr.hits != 1) {
+        return 1;
+    }
+
+    let chained : Thread = Thread::run(wrap, ctr);
+    chained.join();
+    if (ctr.hits != 2) {
+        return 2;
+    }
+    return 0;
+}

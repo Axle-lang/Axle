@@ -3,11 +3,13 @@
 //! A `Thread`'s `join()` yields `void`, so an owned value widened into its
 //! handle slot would never be freed. Sema stamps the release the value is owed
 //! (`SpawnResult::Discarded`); this module transcribes it in the thunk, right
-//! after the target returns, with the runtime's discarded-result primitives. A
-//! shape those cannot name — a `T[]`, a struct with a destructor, a stdlib
-//! handle — is released by the code a transferred value of that shape gets
-//! ([`super::handover::release_one`]); a handle's is a call to the class's
-//! native `__release`, since its value is an `i64` registry index, not storage.
+//! after the target returns. A `String`, a `Shared` reference or an owned
+//! `Object` is released with the runtime's discarded-result primitives. The
+//! shapes those cannot name — an `Array` (`T[]`), a `Struct` with a destructor,
+//! a stdlib `Handle` — are released by the code a transferred value of that
+//! shape gets ([`super::handover::release_one`]); a handle's is a call to the
+//! class's native `__release`, since its value is an `i64` registry index, not
+//! storage.
 //!
 //! Entry: the builder sits in the thunk after the target, holding its raw
 //! value. Exit: the value has been released once, or left alone when the
@@ -57,8 +59,8 @@ pub(super) fn release_discarded<'ctx, 'hir>(
     }
 }
 
-/// A `T[]` buffer or a struct with a destructor, released by the same code a
-/// transferred argument of that shape gets.
+/// An `Array` buffer, a `Struct` with a destructor, or a `Handle`, released by
+/// the same code a transferred argument of that shape gets.
 ///
 /// Not selected to null on the raised path: a struct is a by-value aggregate
 /// with no pointer to replace, and a raising target returned an undefined
