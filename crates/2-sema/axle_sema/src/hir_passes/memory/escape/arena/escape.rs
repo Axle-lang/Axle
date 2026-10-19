@@ -37,7 +37,7 @@ use axle_hir::{
     HirType,
 };
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 use axle_sema_kernel::dataflow;
 
 use super::frame_util::{alias_source_local, is_heap_owned_object};
@@ -185,13 +185,13 @@ impl<'a> FrameWalker<'a> {
     /// escapes whatever the ownership says: the object may store the
     /// closure and call it after this frame is gone. Mirror of the
     /// plain-call path.
-    fn place_ctor_arg(&mut self, container: HirNodeId, class: u32, i: usize, arg: &HirExpr) {
+    fn place_ctor_arg(&mut self, container: HirNodeId, arg: ConstructorArgument<'_>) {
         // A stored function outlives this frame; escaping it costs a tier,
         // not escaping a stored one is a call through a reset arena.
-        if self.facts.ctor_retains_arg(class, i) || matches!(arg.ty, HirType::Function(_)) {
-            self.mark_frame(arg);
+        if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+            self.mark_frame(arg.value);
         } else {
-            self.add_alloc_dep(container, arg);
+            self.add_alloc_dep(container, arg.value);
         }
     }
 
@@ -357,21 +357,21 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 walk_hir_expr(self, expr);
                 return;
             }
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => {
+            HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_) => {
                 self.alloc_stack.push(expr.id);
-                for (i, arg) in a.args.iter().enumerate() {
-                    self.place_ctor_arg(expr.id, a.ty.0, i, arg);
+                for arg in self.facts.allocation_ctor_args(expr) {
+                    self.place_ctor_arg(expr.id, arg);
                 }
                 walk_hir_expr(self, expr);
                 self.alloc_stack.pop();
                 return;
             }
-            HirExprKind::ArenaAlloc(a) => {
+            HirExprKind::ArenaAlloc(_) => {
                 self.alloc_stack.push(expr.id);
-                for (i, arg) in a.args.iter().enumerate() {
-                    self.place_ctor_arg(expr.id, a.ty.0, i, arg);
+                for arg in self.facts.allocation_ctor_args(expr) {
+                    self.place_ctor_arg(expr.id, arg);
                 }
                 walk_hir_expr(self, expr);
                 self.alloc_stack.pop();

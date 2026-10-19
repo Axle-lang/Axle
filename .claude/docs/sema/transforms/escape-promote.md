@@ -178,9 +178,10 @@ It has two entry points that matter here:
 
 - `retains_arg_async` answers for a call argument. An `async` callee retains
   **every** argument, because the arguments move into a heap coroutine frame.
-- `ctor_retains_arg` answers for the value arguments of a `new Class(...)`
-  allocation. A constructor has no static call target, so it is answered per
-  class and per argument position.
+- `allocation_ctor_args` answers for the value arguments of a
+  `new Class(...)` allocation. A constructor has no static call target, so the
+  site's resolved constructor (`HirExpr::allocation_ctor_fid`) is the subject:
+  each argument is read at that `FunctionId`, the implicit `self` skipped.
 
 ### Phase 1: escape collection (`collect_escaped_block`)
 

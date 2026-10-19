@@ -168,7 +168,7 @@ The densest group, and the one where a second opinion is most expensive.
   call target and an argument position: does the callee retain it
   (`retains_arg`), does an `async` callee frame it (`retains_arg_async`), does it
   move into an owned container slot (`moves_into_container`), does a constructor
-  keep it (`ctor_retains_arg`).
+  keep it (`allocation_ctor_args`).
 - `param::store_away` (with `param::keep`, the label it saturates) derives, from a callee's **body**, whether it parks a
   parameter somewhere that outlives the call, and `retention` reads that
   *before* the declared convention. The reason is the crux of the whole model:

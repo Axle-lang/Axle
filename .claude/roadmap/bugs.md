@@ -250,15 +250,16 @@ avec `--alloc-stats` (une allocation, zéro libération).
   `OwnershipFacts::resolve` ne résout pas, donc retenu). L'objet libère sa copie, et le
   tampon d'origine fuit comme avant.
 
-**Ce qui bloque** : la fuite n'est fermée que par l'ensemble des trois, et le troisième
-est le seul qui n'existe pas. (1) L'exception possède sa copie. (2) Le runtime la libère
-avec l'objet. (3) L'analyse sait qu'un argument passé à un constructeur qui ne fait que
-le copier n'est plus retenu : `ctor_retains_arg` est déjà là mais il est indexé par
-classe et écrasé par le dernier constructeur déclaré (`retention.rs`, boucle de
-`build`), donc inutilisable pour décider d'une libération avec des constructeurs
-surchargés ; il faut le projeter par `FunctionId` (le constructeur résolu du site,
-`HirExpr::allocation_ctor_fid`) et résoudre l'appel `super(..)` vers le constructeur de
-la base quand celui-ci est unique. Rien de tout cela n'est local, et chaque pas va dans
+**Ce qui bloque** : la fuite n'est fermée que par l'ensemble des trois, dont aucun n'est
+complet. (1) L'exception possède sa copie — à faire, et pas seulement à la racine : tout
+constructeur utilisateur qui stocke le champ doit copier. (2) Le runtime la libère avec
+l'objet — à faire. (3) L'analyse sait qu'un argument passé à un constructeur qui ne fait
+que le copier n'est plus retenu : la projection existe désormais par constructeur **résolu
+du site** (`OwnershipFacts::allocation_ctor_args`, à partir de
+`HirExpr::allocation_ctor_fid`), donc une classe à plusieurs constructeurs ne répond plus
+avec le dernier déclaré ; il reste l'appel `super(..)`, qui n'est pas résolu vers le
+constructeur de la base — la copie que fait la racine `Exception` derrière un `super(m)`
+reste donc invisible et `m` reste retenu. Rien de cela n'est local, et chaque pas va dans
 le sens anti-conservateur (une preuve fausse est une double libération).
 
 **Garde** : `ALLOC_BALANCED` sur l'échantillon ci-dessus, aujourd'hui rouge ; un test

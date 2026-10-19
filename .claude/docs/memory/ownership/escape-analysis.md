@@ -226,7 +226,7 @@ frame-escaping allocation, or a stdlib handle class stays on the heap.
 Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by
 `borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
-(`arena/escape.rs`) asks `OwnershipFacts::ctor_retains_arg`
+(`arena/escape.rs`) asks `OwnershipFacts::allocation_ctor_args`
 (`axle_hir_facts::ownership::retention`). A retained argument, an `own`
 parameter the constructor stores in a field, is marked frame-escaping. Any
 other argument is tied to its container instead.
@@ -268,10 +268,12 @@ class Holder { data : i64[]; constructor(xs : i64[]) { self.data = xs; } }
 ```
 
 A `new Holder(..)` node carries no call target, so it is answered by
-`ctor_retains_arg` rather than `retains_arg` — which reads the same table,
-projected onto `TypeId` with the implicit `self` receiver peeled so the index
-lines up with the node's `args`. Both readers consult the body before the
-convention, or the two spellings of one program would get opposite verdicts.
+`allocation_ctor_args` rather than `retains_arg`. The one question that makes
+the difference: the site resolved *which* constructor it runs, and the facts
+are read at that `FunctionId` with the implicit `self` receiver skipped — a
+class may declare several, and a class-keyed answer is whichever of them the
+table recorded last. Both readers consult the body before the convention, or
+the two spellings of one program would get opposite verdicts.
 
 ### A launch keeps its arguments too
 

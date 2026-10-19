@@ -181,7 +181,7 @@ destructor.
 constructor parks in a field outlives the call. From then on the object's
 teardown releases it.
 
-- `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` about the
+- `collect_moved_out` asks `OwnershipFacts::allocation_ctor_args` about the
   arguments of each allocation node (`HeapAlloc`, `StackAlloc`, `ArenaAlloc`,
   `SharedAlloc`) and moves a retained source local out. It does so only when
   the class has a destructor, so a teardown will run for what the object kept,

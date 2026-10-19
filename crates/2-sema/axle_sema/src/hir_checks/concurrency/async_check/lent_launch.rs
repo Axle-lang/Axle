@@ -270,14 +270,9 @@ impl LeavingHandles<'_> {
     /// The arguments a constructor keeps; a class with no constructor to read
     /// keeps them all.
     fn kept_ctor_args(&mut self, alloc: &HirExpr) {
-        let class = alloc.allocation_ctor_type();
-        for (index, arg) in alloc.allocation_args().unwrap_or(&[]).iter().enumerate() {
-            let kept = match class {
-                Some(class) => self.facts.ownership.ctor_retains_arg(class.0, index),
-                None => true,
-            };
-            if kept {
-                self.leaving(arg);
+        for arg in self.facts.ownership.allocation_ctor_args(alloc) {
+            if arg.retains() {
+                self.leaving(arg.value);
             }
         }
     }

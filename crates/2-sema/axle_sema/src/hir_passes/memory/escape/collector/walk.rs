@@ -140,13 +140,13 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // constructor RETAINS it (see `mark_retained_ctor_args`). A `borrow`
             // read-through arg is a frame-local temporary, left stack-promotable
             // rather than falling through to the arena tier (opaque, no SROA).
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => {
-                self.mark_retained_ctor_args(a.ty, &a.args);
+            HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_) => {
+                self.mark_retained_ctor_args(expr);
             }
-            HirExprKind::ArenaAlloc(a) => {
-                self.mark_retained_ctor_args(a.ty, &a.args);
+            HirExprKind::ArenaAlloc(_) => {
+                self.mark_retained_ctor_args(expr);
             }
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {

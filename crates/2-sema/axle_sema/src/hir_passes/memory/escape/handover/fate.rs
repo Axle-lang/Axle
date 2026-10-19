@@ -106,10 +106,9 @@ impl FateTables<'_> {
     pub(super) fn callee_keeps(&self, launched: &HirExpr, index: usize) -> bool {
         match &launched.kind {
             HirExprKind::Call(call) => self.ownership.retains_arg(&call.target, index),
-            _ => match launched.allocation_ctor_type() {
-                Some(class) => self.ownership.ctor_retains_arg(class.0, index),
-                None => true,
-            },
+            _ => launched
+                .allocation_ctor_fid()
+                .is_none_or(|fid| self.ownership.ctor_keep_of_fid(fid.0, index).retains()),
         }
     }
 

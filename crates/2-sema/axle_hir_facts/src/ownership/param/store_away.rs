@@ -615,9 +615,9 @@ fn keep(bx : Box, xs : i64[]) : void {
     }
 
     /// The constructor spelling of the same body, which is where a parameter
-    /// is parked in a field most often. `OwnershipFacts::ctor_retains_arg`
-    /// reads the peeled projection of this table, so the entry must land on
-    /// the value parameter and not on the implicit `self`.
+    /// is parked in a field most often. `OwnershipFacts::ctor_keep_of_fid`
+    /// reads this table at the resolved constructor's id and skips the
+    /// implicit `self`, so the entry must land on the value parameter.
     #[test]
     fn test_build_marks_a_constructor_parameter_parked_in_a_field() {
         let src = "class Holder {
