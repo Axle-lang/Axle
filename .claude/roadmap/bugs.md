@@ -19,7 +19,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§226` | Tampon `message` d'une exception attrapée jamais libéré | 🟡 | runtime · exception / sema |
 | `§107` | `finally` qui retient le plancher d'un `try` n'acceptant pas la classe | 🟢 | sema · drop_insertion / codegen |
 | `§174` | Résultat d'une entrée `Thread` non couvert (`string`, objet possédé) | 🟡 | sema · launch_result |
-| `§227` | Tests `axle_stdlib` qui deadlockent en exécution parallèle | 🟡 | stdlib · carriers |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
 | `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
 
@@ -382,38 +381,6 @@ comme `dtor::emit`, car le shim `__release` est documenté comme ne levant jamai
 
 **Dépendances** : `§280` (même famille de « fuite par ensemble *must* ») ; `§165`
 (handle de tâche = `i64` nu).
-
-### §227 — Les tests d'`axle_stdlib` deadlockent quand le harnais les exécute en parallèle 🟡
-
-**Où** : `crates/5-stdlib/axle_stdlib/native/concurrent/locks.rs` (test
-`test_a_waiting_task_holds_the_lock_across_the_owner_release`) ; le pool de carriers
-partagé par les tests, `crates/4-runtime/axle_runtime/src/concurrency/` (le pool est
-process-wide).
-
-**Docs** : `.claude/docs/concurrency/` (le pool de carriers et la boucle par thread).
-
-**Repro** (borné, sur un binaire de test déjà construit) :
-`timeout 75 target/debug/deps/axle_stdlib-<hash>` : rc=143, 151 tests sur 152 rapportés,
-le dernier jamais ; `timeout 120 … --test-threads=1` : `ok. 152 passed; 0 failed`. Le
-test suspect, lancé seul, passe. Les threads `axle-carrier` et le principal sont parqués
-en `futex_do_wait` : c'est un blocage mutuel entre le pool de carriers et le verrou du
-test, pas un test lent. Il dépend de l'ordonnancement et ne se déclenche pas à chaque
-fois, ce qui le rend pire qu'un échec constant : `cargo test --workspace` pend, donc la CI
-aussi, et le verrou de build reste tenu.
-
-**Ce qui bloque** : nommer la ressource qu'un test laisse tenue ou parquée, et que le
-suivant attend. Le pool est démarré par un test et partagé par les suivants. Le runtime
-connaît déjà la forme : `crates/4-runtime/axle_runtime/src/concurrency/coro/tests.rs`
-(`TEST_MUTEX`) sérialise les tests d'un fichier parce que le pool d'offload est
-process-wide. La même sérialisation, ou un carrier isolé par test, n'existe pas côté
-`axle_stdlib` ; le choix reste à faire.
-
-**Garde** : le binaire de tests d'`axle_stdlib` doit terminer en parallèle dans un temps
-borné, qui est le mode par défaut du harnais ; rien ne le tient aujourd'hui.
-
-**Sévérité** : 🟡 (CI qui pend de façon non déterministe, aucun effet sur le compilateur).
-
-**Dépendances** : aucune entrée ouverte.
 
 ### §177 — Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur 🟢
 
