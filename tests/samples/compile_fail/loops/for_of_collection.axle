@@ -1,24 +1,29 @@
 // EXPECT_ERROR: E0517
-// `for … of` iterates a range or an array. It does NOT iterate a collection:
-// there is no iterator protocol yet, and an `ArrayList<T>` is a class handle,
-// not a run of elements.
+// `for … of` iterates a range, an array, or a type that declares an iteration
+// protocol. A class that merely HOLDS a run of elements is none of them: `Bag`
+// keeps an `i32[]` in a field but declares neither `hasNext` / `next` nor
+// `nextSlot` / `elementAt` itself.
 //
-// This is the boundary the array desugar must not cross. A collection handle
-// types as a pointer to its class — the same shape a heap buffer of that class
-// has — so a gate that asked "is this indexable?" instead of "does the type
-// say array?" would accept it and walk off the end of one object. The gate
-// asks the narrow question, and this sample is what pins it: E0517, not a
-// silently-compiled loop.
+// This is the boundary the array desugar must not cross. A class handle types
+// as a pointer to its class — the same shape a heap buffer of that class has —
+// so a gate that asked "is this indexable?" instead of "does the type say array,
+// or declare a protocol?" would accept it and walk off the end of one object.
+// The gates ask the narrow questions, and this sample is what pins them: E0517,
+// not a silently-compiled loop.
 
-use std::collections::ArrayList;
+class Bag {
+    items : i32[];
+
+    constructor() {
+        self.items = malloc<i32>(4);
+    }
+}
 
 fn main() : i32 {
-    let list : ArrayList<i32> = new ArrayList<i32>();
-    list.add(1);
-    list.add(2);
+    let bag : Bag = new Bag();
 
     let mut seen = 0;
-    for (v of list) {
+    for (v of bag) {
         seen = seen + 1;
     }
     return seen;

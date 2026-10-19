@@ -996,7 +996,7 @@ fn main() : i32 {
 | Multiple base classes | Not supported: a class has one base | Put shared capabilities in traits |
 | Virtual dispatch through a base-typed class variable | Not provided: class calls resolve on the declared type | Narrow with `is`, or model the capability as a `trait` |
 | `impl Self` on a trait with two or more methods | The table is dropped without a diagnostic at the table; the call reports the method as not found | Declare the trait with one method, or give the implementer a `: Trait` clause |
-| `for (x of collection)` over a user collection | Rejected with **E0517** | Index loops, as in [Collections](./collections.md) |
+| `for (x of collection)` over a user collection without a protocol | Rejected with **E0517** | Declare `hasNext()` / `next()` or `nextSlot()` / `elementAt()` ([Iterating your own types](../language/generics-and-traits.md#iterating-your-own-types)), or write an index loop |
 | Heap `T[]` literal of owning objects | Not offered: an array of classes with destructors, `Shared<U>`, or owned strings stays inline | Use `ArrayList<Shared<T>>` for a growable collection of owned objects |
 | A boxed primitive escaping through a trait-typed binding | Kept alive once, not freed (a bounded leak) | Return the primitive by value where the trait boundary is not needed |
 | Unchecked downcast | Not provided: `as` downcast needs a covering `is` | Test with `is` first |

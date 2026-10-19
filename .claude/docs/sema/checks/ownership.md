@@ -197,7 +197,7 @@ A callee parameter consumes its argument when:
 
 **Exception**: `Shared<U>` elements are **not** consumed; the callee acquires via `RefcountInc` instead.
 
-**Strings** — the caller's source binding is kept alive by `hir_passes::container_acquire`, which rewrites the argument to `__string_clone(s)` whenever the source survives. The consumed argument is the copy; `s` is only read. A name that **dies** at the call (declared in the same block from a producer, read once, never rewritten) is handed over bare, and then the binding truly is consumed.
+**Strings** — the caller's source binding is kept alive by `hir_passes::string_acquire`, which rewrites the argument to `__string_clone(s)` whenever the source survives. The consumed argument is the copy; `s` is only read. A name that **dies** at the call (declared in the same block from a producer, read once, never rewritten) is handed over bare, and then the binding truly is consumed.
 
 **Later uses** of a consumed argument fire **E0501** (`use_after_consume`); passing a borrowed binding fires `own_from_borrow`.
 

@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0517
+// A method named like a protocol method but shaped differently is not one.
+// `next(self, k : i32)` takes an argument the loop has no value for, so the
+// class does not speak the iterator protocol — it is refused as not iterable,
+// at the loop, rather than recognised and then failing on a call
+// (`next()` with a missing argument) the author never wrote.
+
+class Odd {
+    constructor() { }
+
+    pub fn hasNext(self) : bool {
+        return false;
+    }
+
+    pub fn next(self, k : i32) : i32 {
+        return k;
+    }
+}
+
+fn main() : i32 {
+    let o : Odd = new Odd();
+    for (x of o) {
+        return 1;
+    }
+    return 0;
+}

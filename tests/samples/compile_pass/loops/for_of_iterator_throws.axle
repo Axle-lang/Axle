@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Leaving a `for … of` over a COMPUTED iterable by `throw`, from the body and
+// from the iterator's own `next()`.
+//
+// A computed iterable is evaluated once into a binding the loop owns, and every
+// exit has to release it — a `return` and a `break` are the ordinary ones, a
+// throw is the one a cleanup list can miss, because the call that throws is
+// `next()` itself, in the guard-and-step the desugar wrote rather than in code
+// the author sees. `ALLOC_BALANCED` turns a leaked `Thrower` into a red sweep.
+//
+// exit codes: 1 — the body's throw was not caught
+//             2 — `next()`'s throw was not caught
+//             3 — a loop that throws nothing misbehaved
+
+class Thrower {
+    cursor : i32;
+    stop   : i32;
+    failAt : i32;
+
+    constructor(stop : i32, failAt : i32) {
+        self.cursor = 0;
+        self.stop = stop;
+        self.failAt = failAt;
+    }
+
+    pub fn hasNext(self) : bool {
+        return self.cursor < self.stop;
+    }
+
+    pub fn next(mut self) : i32 ! IllegalStateException {
+        if (self.cursor == self.failAt) {
+            throw IllegalStateException("next failed");
+        }
+        let v : i32 = self.cursor;
+        self.cursor = v + 1;
+        return v;
+    }
+}
+
+fn sumUntilBodyThrows() : i32 ! IllegalStateException {
+    let mut total : i32 = 0;
+    for (x of new Thrower(10, 99)) {
+        if (x == 3) {
+            throw IllegalStateException("body failed");
+        }
+        total = total + x;
+    }
+    return total;
+}
+
+fn sumUntilStepThrows() : i32 ! IllegalStateException {
+    let mut total : i32 = 0;
+    for (x of new Thrower(10, 4)) {
+        total = total + x;
+    }
+    return total;
+}
+
+fn sumAll() : i32 ! IllegalStateException {
+    let mut total : i32 = 0;
+    for (x of new Thrower(5, 99)) {
+        total = total + x;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    try {
+        sumUntilBodyThrows();
+        return 1;
+    } catch e : IllegalStateException {
+    }
+
+    try {
+        sumUntilStepThrows();
+        return 2;
+    } catch e : IllegalStateException {
+    }
+
+    try {
+        if (sumAll() != 10) { return 3; }
+    } catch e : IllegalStateException {
+        return 3;
+    }
+    return 0;
+}

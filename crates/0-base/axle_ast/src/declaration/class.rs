@@ -4,7 +4,7 @@ use axle_diagnostics::Span;
 
 use super::annotation::Annotation;
 use super::extern_abi::ExternAbi;
-use super::function::{FunctionDecl, GenericParam, Parameter};
+use super::function::{FunctionDecl, GenericParam, HasGenericParams, Parameter};
 use super::struct_decl::StructField;
 use crate::statement::Block;
 use crate::types::AxleType;
@@ -34,6 +34,12 @@ pub struct ClassDecl {
     /// class is no different from a struct, which has carried its own since the
     /// beginning.
     pub annotations: Vec<Annotation>,
+}
+
+impl HasGenericParams for ClassDecl {
+    fn generic_params(&self) -> &[GenericParam] {
+        &self.generic_params
+    }
 }
 
 /// A `when T: A + B { fn … }` conditional-method group inside a generic

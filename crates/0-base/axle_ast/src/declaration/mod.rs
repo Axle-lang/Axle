@@ -33,7 +33,8 @@ pub use enum_decl::{EnumDecl, EnumVariant};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{
-    ExternBlockOrigin, FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME,
+    ExternBlockOrigin, FunctionDecl, GenericParam, HasGenericParams, Parameter, ReceiverKind,
+    SELF_RECEIVER_NAME,
 };
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};

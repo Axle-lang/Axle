@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// `for (x of set)` and `for (key of map)` — the SwissTable containers walk by
+// slot, and a slot is a position in the table, not a count.
+//
+// The table is mostly holes: 50 elements sit in a table with several times that
+// many slots, and removed elements leave tombstones the walk has to step over
+// just as it steps over empty slots. The sums are the check — a skipped live slot or a read of a
+// tombstone shows up as a wrong total. A map iterates its KEYS; the value is read
+// with `get`, which is also how a loop over a map reads both halves of an entry.
+//
+// exit codes: 1..6 — the loop number that disagreed
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let s : HashSet<i32> = new HashSet<i32>();
+    for (i of 0..50) {
+        s.add(i * 3);
+    }
+    let mut sum : i32 = 0;
+    for (v of s) {
+        sum = sum + v;
+    }
+    // 3 * (0 + 1 + … + 49)
+    if (sum != 3675) { return 1; }
+
+    // Retire every third element: tombstones now sit between live slots.
+    for (i of 0..50) {
+        if (i % 3 == 0) { s.remove(i * 3); }
+    }
+    let mut left : i32 = 0;
+    let mut leftSum : i32 = 0;
+    for (v of s) {
+        left = left + 1;
+        leftSum = leftSum + v;
+    }
+    // i = 0, 3, …, 48 removed: 17 of them, summing 3 * 3 * (0 + 1 + … + 16) = 1224.
+    if (left != 33) { return 2; }
+    if (leftSum != 2451) { return 3; }
+
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+    for (i of 0..30) {
+        m.put(i, i * i);
+    }
+    let mut keys : i32 = 0;
+    let mut values : i32 = 0;
+    for (k of m) {
+        keys = keys + k;
+        values = values + (m.get(k) ?? 0);
+    }
+    if (keys != 435) { return 4; }
+    // 0² + 1² + … + 29²
+    if (values != 8555) { return 5; }
+
+    let none : HashMap<i32, i32> = new HashMap<i32, i32>();
+    let mut visits : i32 = 0;
+    for (k of none) {
+        visits = visits + 1;
+    }
+    if (visits != 0) { return 6; }
+
+    return 0;
+}

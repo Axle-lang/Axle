@@ -107,7 +107,7 @@ src/
   analysis.rs                                187
   call_hierarchy.rs                          190
   capabilities.rs                            107
-  code_actions.rs                            358
+  code_actions.rs                            350
   code_actions_gen.rs                        388
   code_lens.rs                               221
   conversions.rs                              51
@@ -120,7 +120,7 @@ src/
   folding.rs                                  72
   goto.rs                                    171
   highlight.rs                                71
-  hover.rs                                   333
+  hover.rs                                   335
   hover_docs.rs                              199
   hover_keyword.rs                           156
   imports.rs                                  77
@@ -145,13 +145,13 @@ src/
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1976  (9 fichiers)
+  completion/                               1977  (9 fichiers)
     context.rs                               211
     doc_tags.rs                               70
     import.rs                                242
     members.rs                               336
     mod.rs                                   258
-    scope.rs                                 430
+    scope.rs                                 431
     scoped.rs                                163
     snippets.rs                              211
     type_ref.rs                               55

@@ -12,7 +12,7 @@
 
 use super::annotation::Annotation;
 use super::class::ClassMember;
-use super::function::GenericParam;
+use super::function::{GenericParam, HasGenericParams};
 use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
@@ -37,4 +37,10 @@ pub struct ExceptionDecl {
     /// enclosing [`crate::Declaration`]; kept here so a consumer holding only
     /// this node reads them the same way, as a class and a struct do.
     pub annotations: Vec<Annotation>,
+}
+
+impl HasGenericParams for ExceptionDecl {
+    fn generic_params(&self) -> &[GenericParam] {
+        &self.generic_params
+    }
 }

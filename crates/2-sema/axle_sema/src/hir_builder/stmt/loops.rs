@@ -9,9 +9,18 @@
 //!
 //! `for-of` over an **array** is not a loop shape of its own: it is
 //! desugared into the counted `Range` loop by [`for_of_array`], so this
-//! module routes it there and codegen keeps one loop lowering.
+//! module routes it there and codegen keeps one loop lowering. The same holds
+//! for an iterable whose class speaks an iteration protocol
+//! ([`for_of_protocol`]): [`for_of_iteration`] writes it as the `while` loop an
+//! author would.
 
 mod for_of_array;
+mod for_of_iteration;
+mod for_of_protocol;
+mod synthetic;
+
+use for_of_iteration::IterationSite;
+use for_of_protocol::IterationProtocol;
 
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
@@ -166,6 +175,21 @@ pub(crate) fn for_of(
             return for_of_array::desugar(ctx, name, iter_hir, body, vectorize_hint, span);
         }
     }
+    if let Some(protocol) = IterationProtocol::of(ctx, &iter_hir.ty) {
+        // The loop becomes a `while` over method calls, which no vector
+        // directive applies to; dropping the annotation unseen would let the
+        // author believe it held.
+        if vectorize_hint.is_some() {
+            ctx.err(SemanticError::vectorize_on_iteration_protocol(span));
+        }
+        let site = IterationSite {
+            pattern,
+            iterable,
+            body,
+            span,
+        };
+        return site.desugar(ctx, protocol, iter_hir);
+    }
     for_iterator(
         ctx,
         pattern,
@@ -282,13 +306,14 @@ fn for_iterator(
 /// shape, how far to descend — a `malloc`-backed buffer types as `T*`,
 /// so one level too far bottoms out on the element's own element.
 ///
-/// An iterable with no element (`Unit`) is left to the loop's own
-/// check — the body's index accesses then take the silent-accept path
-/// rather than binding a wrong element type.
+/// An iterable with no element binds `Error`: the loop's own check refuses it
+/// (`range_check`), and an element typed `void` would first raise a second,
+/// unrelated diagnostic at every use of the variable in the body — one that
+/// stops the pipeline before the check that names the real fault runs.
 fn element_type_of(ty: &HirType) -> HirType {
     match ty {
         HirType::Range(inner) => (**inner).clone(),
-        other => other.peel_indexable().cloned().unwrap_or(HirType::Unit),
+        other => other.peel_indexable().cloned().unwrap_or(HirType::Error),
     }
 }
 

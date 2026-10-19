@@ -106,10 +106,10 @@ fn lint_function(hir: &HirProgram, f: &HirFunction, source: SourceId, out: &mut 
     }
 }
 
-/// Bindings named `_` / `_foo`, and the implicit `self` receiver, are
-/// intentionally allowed to be unused.
+/// Bindings named `_` / `_foo`, a compiler-synthesised name, and the implicit
+/// `self` receiver, are intentionally allowed to be unused.
 fn skip_name(name: &str) -> bool {
-    name.starts_with('_') || name == naming::SELF_PARAM_NAME
+    name.starts_with('_') || naming::is_internal(name) || name == naming::SELF_PARAM_NAME
 }
 
 /// References gathered from one function body (including the bodies of

@@ -1,10 +1,11 @@
-# `range_check` + `double_await` — E0510 + E0517 / E0518 iterable shape
+# `for … of` iterables and `double_await` — E0510 + E0517 / E0518
 
-**What this page covers.** Two shape checks that run on the blocking-check
-table. `range_check` decides whether a `for … of` iterable is something codegen
-can count through. `double_await` decides whether a `Future` handle is consumed
-at most once. Both reject at sema, with the span of the offending expression,
-a program that codegen would otherwise fail on with a spanless error.
+**What this page covers.**
+
+- How `for … of` iterates a range, an array, or a class that declares an iteration protocol, and what `range_check` refuses (E0517 / E0518).
+- How `double_await` decides that a `Future` handle is consumed at most once (E0510).
+
+Both checks reject at sema, with the span of the offending expression, a program that codegen would otherwise fail on with a spanless error.
 
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
@@ -12,15 +13,10 @@ The check is `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 
-- **E0517** — the iterable's HIR type is not `Range<T>`. Standalone
-  `a..b` / `a..=b` expressions DO lower (to a
-  `{ T start, T end, i1 inclusive }` struct value via
-  `axle_codegen::hir_codegen::expr::range_value::range_binary`), so the only remaining
-  sema-time gate is the iterable shape. An **array** never reaches this
-  check: `hir_builder::stmt::loops::for_of_array` desugars
-  `for (v of arr)` into `for (__for_index of 0..arr.length) { let v =
-  arr[__for_index]; … }` during lowering, so what the checker sees is
-  already a `Range`.
+- **E0517** — the iterable is none of a `Range<T>`, an array, or an iteration-protocol class.
+  - A `Range`: `a..b` / `a..=b` lowers to a struct value through `axle_codegen::hir_codegen::expr::range_value::range_binary`, so it passes.
+  - An array: `hir_builder::stmt::loops::for_of_array` desugars `for (v of arr)` into `for ($for_index of 0..arr.length) { let v = arr[$for_index]; … }`, so the checker sees a `Range`.
+  - A protocol class: it is written as a `while` (below), so the checker never sees a `for-of`.
 - **E0518** — the iterable *is* a `Range<T>` but the element `T` is not an
   integer (e.g. a floating-point range `0.0..2.0`). The induction steps by
   1 and is carried in an integer register, so a non-integer range element
@@ -30,15 +26,73 @@ The check is `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
 ```axle
 for (i of 0..10) { ... }         // OK: iterable is Range<i32>
 for (v of arr) { ... }           // OK: desugared to the counted loop above
-for (x of list) { ... }          // E0517: neither a Range<T> nor an array
+for (x of list) { ... }          // OK when `list` declares a protocol (ArrayList does)
+for (x of obj) { ... }           // E0517: none of a Range<T>, an array, a protocol
 for (f of 0.0..2.0) { ... }      // E0518: Range element is not an integer
 ```
 
-The iterator protocol for arbitrary iterables (collections, strings, …)
-is not implemented, so what reaches codegen is a range — either written as
-one, or desugared into one from an array. Rejecting the rest at sema time
-gives the user a pointed diagnostic with the iterable's span instead of a
-spanless `CodegenError::Unsupported`.
+What reaches codegen as a `for-of` is a range — either written as one, or
+desugared into one from an array — and an iteration protocol reaches it as a
+`while`. Rejecting the rest at sema time gives the user a pointed diagnostic
+with the iterable's span instead of a spanless `CodegenError::Unsupported`.
+
+## How does `for … of` iterate a class?
+
+A `for-of` over a class is lowered by two files under
+`crates/2-sema/axle_sema/src/hir_builder/stmt/loops/`:
+
+- `for_of_protocol.rs` decides which protocol the type speaks;
+- `for_of_iteration.rs` writes the loop;
+- `synthetic.rs` declares the locals both this and the array desugar write.
+
+**Recognition reads the methods the class declares, and their shapes**, through the method tables registered before any body is lowered.
+
+- A loop written above the class it iterates still works.
+- A same-named method of another shape (`next(self, k : i32)`), a `static` one, or one private to its class is not a protocol method.
+- A method a class has only through a trait default body is not in its table, so it is not recognised.
+- A trait-typed receiver, a `T | null`, and a weak handle are refused before recognition.
+- A class declaring both protocols is an `Iterator`.
+
+```text
+Iterator   hasNext() : bool, next() : T
+           while (it.hasNext()) { let x = it.next(); … }
+
+Iterable   nextSlot(start : i64) : i64, elementAt(slot : i64) : T
+           let mut $for_cursor : i64 = 0;
+           while (true) {
+               let $for_slot : i64 = it.nextSlot($for_cursor);
+               if ($for_slot < 0) { break; }
+               $for_cursor = $for_slot + 1;
+               let x = it.elementAt($for_slot);
+               …
+           }
+```
+
+**The loop is written as AST and lowered through the door a written loop takes.**
+
+- Element type, overload resolution, throws, narrowing and scoping are the hand-written loop's, so no rule here can disagree with it.
+- Nothing new reaches codegen.
+- A name list (`for ([a, b] of it)`) becomes the `let (a, b) = …` destructuring declaration.
+- Only the iterable is HIR: it was lowered once to learn its type.
+
+**Evaluating the iterable.**
+
+- A path to a binding (`it`, `self.items`) is read where it is written, at each use. Binding it would move it out of the author's variable and `drop_insertion` would free it at the end of the loop.
+- Anything else (a call, a `new`) is evaluated once into a `$for_iterator` binding, an ordinary owned local released on every exit from the loop.
+- The array form asks the HIR-side question (`HirExpr::is_pure_leaf`); this form asks the AST-side one (`Expression::is_place_path`), because it re-lowers source and a field path is as re-readable there as a local.
+
+**Why the names start with `$`.** The loop is AST and reaches its locals through an identifier lookup, which refuses a `__` name in user code. `$` cannot be spelled in source, `naming::SYNTHETIC_LOCAL_PREFIX` names it, and `naming::is_internal` recognises it. Both desugars use it.
+
+**Why the cursor is in `rebound_names`.** The loop assigns its cursor, an assignment the function's pre-scan of the source never saw. The pre-scan (`rebound::rebound_names`) lists the cursor for every `for-of`; left out, the cursor's initial `0` would be recorded as the value it always holds.
+
+**Why the slot loop re-searches every iteration.** The search runs before the read, in the same iteration, so a slot is validated against the collection as it stands at the read. Advancing ahead of the body would leave the next read pointing at whatever the body did in between. The price is one search call per element.
+
+**Why a slot and not an iterator object.**
+
+- An iterator object is one allocation per loop and one more class to keep in step with the collection's storage.
+- The two integer-addressed methods put the cursor in the loop instead: the walk is a counter and two calls on the collection, with nothing allocated.
+
+**`@vectorize`.** The loop is a `while` over method calls, which no vector directive applies to. A hint on it is refused (E0292, `vectorize_on_iteration_protocol`) rather than dropped.
 
 The array desugar is gated on the type *saying* array
 ([`HirType::peel_array`]), which is narrower than "indexable" and
@@ -179,6 +233,7 @@ and `tests/samples/compile_fail/concurrency/await_all_twice.axle`.
 
 ## See also
 
+- [`../typing/traits-and-generics/traits.md`](../typing/traits-and-generics/traits.md) — how a `: Iterator<i32>` clause binds the trait's parameter
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0510 detailed
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) — how codegen lowers `await`
 - [`../transforms/async-lowering.md`](../transforms/async-lowering.md) — the

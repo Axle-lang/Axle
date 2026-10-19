@@ -11,3 +11,5 @@ pub mod call_resolve;
 pub mod class_queries;
 pub mod hierarchy;
 pub mod queries;
+pub mod spelled_names;
+pub mod trait_queries;

@@ -2,8 +2,8 @@
 // `for (v of arr)` over a static `T[N]` binds `v` to the element type and
 // visits every slot once, in order.
 //
-// Sema desugars it to `for (__for_index of 0..arr.length) { let v =
-// arr[__for_index]; … }`, so codegen keeps its single `Range` loop lowering
+// Sema desugars it to `for ($for_index of 0..arr.length) { let v =
+// arr[$for_index]; … }`, so codegen keeps its single `Range` loop lowering
 // and the element read is an ordinary indexed access. The three assertions
 // below pin the three things the desugar can get wrong independently: the
 // COUNT (a bound of `length` rather than `length - 1` or `length + 1`), the

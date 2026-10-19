@@ -16,7 +16,7 @@
 use axle_diagnostics::Span;
 
 use super::annotation::Annotation;
-use super::function::{GenericParam, Parameter};
+use super::function::{GenericParam, HasGenericParams, Parameter};
 use crate::expression::Expression;
 use crate::statement::Block;
 use crate::types::AxleType;
@@ -41,6 +41,12 @@ pub struct TraitDecl {
     /// Span of the trait identifier in the source declaration (LSP
     /// goto-definition / outline land here).
     pub span: Span,
+}
+
+impl HasGenericParams for TraitDecl {
+    fn generic_params(&self) -> &[GenericParam] {
+        &self.generic_params
+    }
 }
 
 /// A type-level pattern — the left side of an `impl Self` branch or a

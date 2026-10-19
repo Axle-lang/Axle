@@ -30,6 +30,7 @@
 //! unchanged.
 
 mod access_bytes;
+mod allocation;
 mod arg_mem;
 mod call_effect;
 mod call_target;
@@ -39,14 +40,17 @@ mod evaluation;
 mod payloads;
 mod predicates;
 mod project;
+mod pure_leaf;
 mod realloc;
 mod signedness;
 mod unwind_edge;
+mod value_children;
 mod vector_op;
 mod vector_shape;
 mod writes;
 
 pub use access_bytes::{AccessBytes, ProvenAlign};
+pub use allocation::AllocationShape;
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{

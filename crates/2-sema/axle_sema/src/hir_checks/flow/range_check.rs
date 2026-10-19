@@ -5,10 +5,12 @@
 //! `axle_codegen::hir_codegen::expr::range_value::range_binary`. The remaining
 //! sema-time check here is the for-of iterable shape.
 //!
-//! `for x of items` where `items` is **not** a `Range<T>` still requires the
-//! iterator protocol, which the compiler does not implement. The rejection is
-//! at sema time so the user gets a pointed diagnostic with the iterable's span
-//! instead of a spanless `CodegenError::Unsupported`.
+//! A `for x of items` whose `items` is an array or speaks an iteration protocol
+//! never reaches this check: lowering writes it as a counted loop or a `while`
+//! (`hir_builder::stmt::loops`). What arrives here as a non-`Range` iterable
+//! therefore iterates nothing. The rejection is at sema time so the user gets a
+//! pointed diagnostic with the iterable's span instead of a spanless
+//! `CodegenError::Unsupported`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
@@ -47,9 +49,9 @@ impl<'a> HirVisit for RangeChecker<'a> {
 
 impl<'a> RangeChecker<'a> {
     /// Reject `for x of <expr>` when `<expr>`'s HIR type is not
-    /// `Range<T>`. Until iterator-protocol lowering ships, only
-    /// `for x of (lo..hi)` and `for x of <range-typed binding>` are
-    /// supported.
+    /// `Range<T>`: every iterable that is not a range was already written as a
+    /// counted loop or a `while` by lowering, so what is left has no loop to
+    /// become.
     ///
     /// When the iterable *is* a `Range<T>`, the element `T` must be an
     /// integer: the induction steps by 1 and is carried in an integer
@@ -128,7 +130,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("iterates a range or an array")),
+                .any(|e| e.message.contains("iteration protocol")),
             "expected for_of_non_range_iterable diagnostic, got {:?}",
             errors
         );
@@ -192,7 +194,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("iterates a range or an array")),
+                .any(|e| e.message.contains("iteration protocol")),
             "nested for-of over a non-range iterable must be flagged, got {:?}",
             errors
         );

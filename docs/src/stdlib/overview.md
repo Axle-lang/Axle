@@ -231,7 +231,7 @@ name is keyed on the module's own file name.
 
 | Module             | Purpose                                                   | Recipe |
 |--------------------|-----------------------------------------------------------|--------|
-| [`std/core`](./reference/README.md)         | Tiny pure helpers: `ascii`, `bits`, `bytes`, `checks`, `util` (including `Pair<A, B>` and `Optional<T>`) | — |
+| [`std/core`](./reference/README.md)         | Tiny pure helpers: `ascii`, `bits`, `bytes`, `checks`, `util` (including `Pair<A, B>`, `Optional<T>` and `OptionalCell<T>`) | — |
 | [`std/lang`](./reference/README.md)         | The exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …), auto-imported. (`Console` is a separate prelude class from the runtime, not this module.) | [Error handling](../errors/error-handling.md) |
 | [`std/collections`](./reference/README.md)  | `ArrayList<T>`, `HashSet<T>`, `HashMap<K,V>` (any monomorphisable element type; `f64` is refused as a `HashSet` element or `HashMap` key) | [Collections](../recipes/collections.md) |
 | [`std/numeric`](./reference/README.md)      | `math` constants and free functions, `Random` PRNG, `ieee` (IEEE-754 classification read from the bit encoding) | [Numeric and time](../recipes/numeric-time.md) |
