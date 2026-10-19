@@ -26,8 +26,7 @@ pub(in crate::hir_codegen) use layout::{
     layout_repr,
 };
 pub(in crate::hir_codegen) use naming::{
-    exception_name, handle_ctor, is_stdlib_exception, is_stdlib_handle, is_throwable,
-    qualified_name,
+    handle_ctor, is_stdlib_handle, is_throwable, qualified_name, stdlib_exception_name,
 };
 pub(in crate::hir_codegen) use policy::{keeps_rtti_header, needs_zero_init};
 pub(in crate::hir_codegen) use registry::{all_classes, constructor, destructor};

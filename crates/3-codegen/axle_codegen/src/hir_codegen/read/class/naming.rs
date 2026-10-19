@@ -35,16 +35,25 @@ pub(in crate::hir_codegen) fn handle_ctor(
 /// compilation differs from the one the stdlib build gave it — so a `throw`
 /// must route through the runtime's name→id registry for a `catch` to match
 /// across the boundary.
-pub(in crate::hir_codegen) fn is_stdlib_exception(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+fn is_stdlib_exception(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
     cg.hir.stdlib_exception_classes.contains(&id)
+}
+
+/// The name of `class` when it is a stdlib exception — `None` for every other
+/// class.
+pub(in crate::hir_codegen) fn stdlib_exception_name<'hir>(
+    cg: &ProgramCodegen<'_, 'hir>,
+    class: TypeId,
+) -> Option<&'hir str> {
+    if !is_stdlib_exception(cg, class) {
+        return None;
+    }
+    exception_name(cg, class)
 }
 
 /// The declared name of `id` when it is an exception definition, for the
 /// runtime's name→id registry lookup. `None` for every other type-def.
-pub(in crate::hir_codegen) fn exception_name<'hir>(
-    cg: &ProgramCodegen<'_, 'hir>,
-    id: TypeId,
-) -> Option<&'hir str> {
+fn exception_name<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: TypeId) -> Option<&'hir str> {
     match cg.type_def(id) {
         Some(HirTypeDef::Exception { name, .. }) => Some(name.as_str()),
         _ => None,
