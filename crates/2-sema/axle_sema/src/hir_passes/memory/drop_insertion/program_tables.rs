@@ -1,0 +1,73 @@
+//! The read-only, program-level lookup tables every per-function rewrite shares.
+//!
+//! No single body can answer these for itself — the destructor registry, callee
+//! argument ownership, which functions return a fresh owned object, which fields
+//! are single-owner — so [`super::driver::run`] computes them once under a shared
+//! borrow of the program and hands each body a [`ProgramTables`] of references.
+//!
+//! Entry: every table is frozen before the first body is rewritten. Exit: a
+//! `Copy` bundle of borrows, so building one walker per function costs no clone.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::{FunctionId, HirTypeDef, TypeId};
+
+use super::closure_env::ClosureEnvDrop;
+use super::exit_retention::ExitRetention;
+use super::field_plan::FieldPlan;
+use super::returns_fresh::ReturnedStorage;
+use super::unwind_reach::Raised;
+use crate::hir_analyses::memory::launch_result::ResultProofs;
+
+/// The tables every per-function rewrite reads: the destructor registry,
+/// per-callee parameter ownership and method dispatch (the move/borrow-aware
+/// `moved_out`), the `returns_owned_fresh` set (`Call`-init owned-object
+/// teardown) and what an exit retains.
+#[derive(Clone, Copy)]
+pub(super) struct ProgramTables<'a> {
+    /// The fields whose displaced values may be released before a store.
+    pub(super) field_plan: &'a FieldPlan,
+    pub(super) destructors: &'a HashSet<TypeId>,
+    pub(super) owning_enums: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a struct — see [`super::walker::Walker::struct_values`].
+    pub(super) struct_values: &'a HashSet<TypeId>,
+    /// The callee conventions and the two producer sets an exit is pruned by —
+    /// the one place these three tables are bundled, read by every body.
+    pub(super) exit_retention: ExitRetention<'a>,
+    pub(super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// `returns_owned_closure[fid.0]` — see [`super::closure_env::compute_returns_owned_closure`].
+    pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// `FunctionId.0` of every function with no body in this compilation.
+    pub(super) native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every method that answers a handle's registry index
+    /// as a bare `i64` — read by [`super::withheld::withheld_by_name`].
+    pub(super) raw_index_fns: &'a HashSet<u32>,
+    /// What a call to each function can raise, by `FunctionId.0`
+    /// ([`super::unwind_reach::Raised`]).
+    pub(super) declared_throws: &'a [Raised],
+    /// The program's type table, for the `base` chain that says which `catch`
+    /// clause receives which raised class ([`super::unwind_reach`]).
+    pub(super) types: &'a [(TypeId, HirTypeDef)],
+    /// `FunctionId.0` of every stdlib method whose body hands back a receiver
+    /// field ([`axle_hir::HirProgram::stdlib_opaque_returns`]).
+    pub(super) opaque_returns: &'a HashSet<u32>,
+    /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
+    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
+    /// `CloseStdlibHandle` a handle local receives.
+    pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
+    /// What decides whether an awaited value is the awaiter's — see
+    /// [`super::walker::Walker::awaited`].
+    pub(super) results: ResultProofs<'a>,
+}
+
+impl ProgramTables<'_> {
+    /// The struct types that carry a teardown. Such a local is reclaimable too:
+    /// the local is the storage, so a re-assignment overwrites its fields and
+    /// what they held loses its last name at that store.
+    pub(super) fn value_destructors(&self) -> HashSet<TypeId> {
+        self.struct_values
+            .intersection(self.destructors)
+            .copied()
+            .collect()
+    }
+}

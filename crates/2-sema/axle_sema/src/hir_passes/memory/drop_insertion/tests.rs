@@ -65,7 +65,7 @@ fn array_local(id: u32) -> HirLocal {
 /// list, before `finalize_block_tail` hoists the result, so the free of
 /// `A` precedes the store that overwrites it. The escaping half is
 /// unchanged — `hoist_result_past_decs` still skips the binding the result
-/// reads (`collect_exit_escaping_locals`), which is what keeps `B` from
+/// reads (`ExitRetention::locals_kept_by`), which is what keeps `B` from
 /// being released under a caller.
 #[test]
 fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
@@ -1114,6 +1114,7 @@ fn test_stamp_node_unwind_cleanups_copies_a_stamp_onto_a_call() {
         UnwindCleanups {
             stmts: one_cleanup(),
             id: CleanupSetId::UNSHAREABLE,
+            ..Default::default()
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
@@ -1158,6 +1159,7 @@ fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
         UnwindCleanups {
             stmts: one_cleanup(),
             id: CleanupSetId::UNSHAREABLE,
+            ..Default::default()
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);

@@ -468,14 +468,18 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
 - an argument whose callee provably does not keep it.
 
 The caller then registers no release for the result, and the receiver's teardown
-is the block's one release. Guard:
-`tests/samples/compile_pass/ownership/scalar_buffer_parked_in_a_field_then_returned_is_released_once.axle`.
+is the block's one release.
 
 The rule covers a handed-back `own` parameter and a local re-bound from one as
 well: `fn park(mut self, own b : i8[]) : i8[] { self.buf = b; return b; }`
 is not a transfer. A rename joins both names, so parking either parks both.
-Guard:
-`tests/samples/compile_pass/ownership/scalar_buffer_own_param_parked_then_returned_is_released_once.axle`.
+
+- The shapes above are refused upstream: reading a local after a field store or
+  an `own` argument took it is E0501, so no accepted source reaches this
+  analysis with them.
+- `parked_locals` is the defence in depth for what the flow check does not see.
+  Its guards are the unit tests in `returns_fresh.rs` and `parked_locals.rs`
+  (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`), not a source sample.
 
 ### Freshness is not independence
 

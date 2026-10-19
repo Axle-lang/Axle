@@ -8,7 +8,7 @@
 //! releases what. The steps themselves live in sibling modules
 //! (`handle_stmt`, `handle_decl`, `emit_dec`, `field_store`, `walker_ops`, …)
 //! as inherent `impl Walker` blocks; what is here is the state plus the block
-//! walk that owns the scope stack's balance.
+//! walk that owns the scope stack's balance. [`super::for_function`] builds one.
 //!
 //! # Entry / exit invariants
 //!
@@ -24,19 +24,19 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability,
-    TypeId, UnwindCleanups,
+    CleanupSetId, FunctionId, HirBlock, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
+    UnwindCleanups,
 };
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
 
 use super::borrow_alias;
 use super::closure_env::ClosureEnvDrop;
 use super::collectors::PlaceRoot;
+use super::exit_retention::ExitRetention;
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
+use super::handle_store::HandleStores;
 use super::net_zero_alias::NetZeroSources;
 use super::release::{Backed, FieldReaders, ReleasePlan, Withheld};
 use super::returns_fresh::ReturnedStorage;
@@ -48,13 +48,28 @@ use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::LocalMinter;
 
-/// The ids of the locals of `f` whose `stamp` reads `true`.
+/// Whether the value of the block the walk is about to enter is read.
 ///
-/// The shape every `LocalId`-keyed verdict the walker is handed takes: read off
-/// each binding's own field, so the fact travels with the node rather than being
-/// looked up by id in a table a later re-materialisation would leave behind.
-pub(super) fn stamped_local_ids(f: &HirFunction, stamp: fn(&HirLocal) -> bool) -> HashSet<LocalId> {
-    f.locals.iter().filter(|l| stamp(l)).map(|l| l.id).collect()
+/// A block's tail is its value, and an assignment in tail position is typed by
+/// its target, so a tail store may be lifted into a statement only where nobody
+/// reads the block's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BlockPosition {
+    /// A branch, a loop body, a `try` body: the tail's value is dropped.
+    Statement,
+    /// A block expression, or the body of a function that returns a value.
+    Value,
+}
+
+impl BlockPosition {
+    /// The position of `f`'s own body.
+    pub(super) fn of_body(f: &HirFunction) -> Self {
+        if f.body_yields_value() {
+            Self::Value
+        } else {
+            Self::Statement
+        }
+    }
 }
 
 pub(super) struct Walker<'a> {
@@ -63,12 +78,11 @@ pub(super) struct Walker<'a> {
     /// `self` resolve to the same [`Backed::Param`] name as the parameter it
     /// is. `None` for a free function, where `SelfExpr` cannot appear.
     pub(super) self_param: Option<ParamId>,
-    /// The entry bindings minted for
-    /// [`super::own_params::owned_param_verdicts`] — the locals whose initialiser
-    /// is a bare `own` parameter this scope is the sole owner of.
-    /// `register_owned_object_cleanup` reads it: an object reaching it through
-    /// one of these carries a provenance the initialiser's *shape* cannot show,
-    /// a bare parameter being neither an allocation nor a call.
+    /// The entry bindings minted for the `own` parameters this scope is the sole
+    /// owner of — see [`Self::enter_body`]. `register_owned_object_cleanup`
+    /// reads it: an object reaching it through one of these carries a provenance
+    /// the initialiser's *shape* cannot show, a bare parameter being neither an
+    /// allocation nor a call.
     pub(super) adopted_params: HashSet<LocalId>,
     /// Stack of per-block bindings flagged for cleanup, in emission order.
     ///
@@ -81,6 +95,10 @@ pub(super) struct Walker<'a> {
     pub(super) scopes: Vec<CleanupScope>,
     /// The serial the next pushed block takes. See [`CleanupScope::serial`].
     pub(super) next_scope_serial: ScopeSerial,
+    /// The position of the block `rewrite_block` is about to enter — see
+    /// [`BlockPosition`]. Read and reset at that entry, so a block nested in a
+    /// statement position never inherits the value position of the one around it.
+    pub(super) block_position: BlockPosition,
     /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
     /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
     /// rather than a linear scan per dec (O(n²) over a function's decs).
@@ -172,16 +190,30 @@ pub(super) struct Walker<'a> {
     /// never a double-free). The resolved id is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
-    /// The scalar `Future<T>` locals a launch minted that **every** exit of the
-    /// function leaves unread. A `let` of one registers a scope-exit
-    /// `CancelFutureHandle`, so the task nothing joins releases the result it
-    /// settles. A handle read on any path — awaited, stored, returned, passed —
-    /// is absent, because the cancel is emitted once at an exit every reaching
-    /// path shares and would otherwise release a row that path's owner still
-    /// holds; such a handle leaks if another path abandons it, the direction
-    /// that leaks rather than the one that frees twice. Computed by
-    /// [`super::abandoned_future_handles`] before the walk rewrites the body.
+    /// The scalar `Future<T>` locals a launch minted that this frame may owe a
+    /// cancel: the handles **no** path reads, and the handles whose only reads
+    /// are stores into a place ([`Self::handle_stores`]). A `let` of one
+    /// registers a scope-exit `CancelFutureHandle`, so the task nothing joins
+    /// releases the result it settles.
+    ///
+    /// A handle that any path awaits, returns or passes is absent, because the
+    /// cancel is emitted once at an exit every reaching path shares and would
+    /// otherwise release a row that path's owner still holds; such a handle
+    /// leaks if another path abandons it, the direction that leaks rather than
+    /// the one that frees twice. Computed by
+    /// [`super::future_handle::abandoned_future_handles`] before the walk
+    /// rewrites the body.
     pub(super) abandoned_futures: HashSet<LocalId>,
+    /// Whether the body is an `async fn`'s. Its locals become coroutine-frame
+    /// fields after this pass, which rewrites the lists a raising site carries;
+    /// a list built here for the scopes below a `try` floor would name storage
+    /// that rewrite does not reach.
+    pub(super) in_async_body: bool,
+    /// The launch handles whose only reads are stores into a place, and the
+    /// stores the walk has cleared. Each store is followed by a statement
+    /// clearing the local, so the exit cancel reaches only a handle still owned
+    /// here.
+    pub(super) handle_stores: HandleStores,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and
@@ -210,11 +242,18 @@ pub(super) struct Walker<'a> {
     /// its `StackDtor` is handed the local's address; a class local already
     /// holds a pointer and its read is the operand.
     pub(super) struct_values: &'a HashSet<TypeId>,
+    /// The struct types that carry a teardown — see
+    /// [`super::program_tables::ProgramTables::value_destructors`].
+    pub(super) value_destructors: HashSet<TypeId>,
+    /// The locals whose release the caller keeps because the body hands them on
+    /// — kept for the entry bindings of [`Self::enter_body`], which asks the
+    /// reclaim scan the same question over the body once they exist.
+    pub(super) moved_out: HashSet<LocalId>,
     /// The `string` temps this function parked a producer in, whose value a
     /// struct literal may take over — see [`sole_use_temps`].
     pub(super) sole_use_temps: sole_use_temps::SoleUseTemps,
     /// Mints hoisted return-value temps — checked, seeded past every existing
-    /// local in [`super::driver::rewrite_function`] — and buffers them until the walk ends,
+    /// local in [`Walker::for_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.
     pub(super) minter: LocalMinter,
     /// **One backing, one release.** Every single-owner cleanup this pass
@@ -231,13 +270,6 @@ pub(super) struct Walker<'a> {
     /// `HeapShared<T>` is deliberately absent — its discipline is
     /// exactly-*balanced*, not exactly-*once*; see the `release` module.
     pub(super) releases: ReleaseLedger<Backed, ReleasePlan, Withheld>,
-    /// Shared callee argument-ownership facts (resolution + per-param
-    /// ownership), also used by the escape passes. Lets the `Return`
-    /// handler tell a borrowed argument (which the callee cannot hand
-    /// back) from one that may alias the returned value, and resolves a
-    /// `Call`-init method receiver to its `FunctionId` so
-    /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
-    pub(super) facts: &'a OwnershipFacts,
     /// `returns_owned_fresh[fid.0]` — what a call to that function leaves the
     /// caller holding. Gates the `Call`-init `DropOwnedObject` registration so a
     /// returned alias (`return this` builder chaining) is never double-freed.
@@ -250,17 +282,21 @@ pub(super) struct Walker<'a> {
     /// caller frees the environment once at scope exit, and carries the
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
-    /// The callees proven to hand back a fresh owned `string` buffer — the one
-    /// fact that licenses pruning a `string`-returning call's operands at an
-    /// exit ([`super::collectors::collect_exit_escaping_locals`]).
-    pub(super) strings: &'a OwnedStringProducers,
+    /// The program's callee facts and what licenses pruning a call's operands
+    /// from an exit. `facts` is the shared callee argument-ownership table
+    /// (resolution + per-param ownership) the escape passes read too: it lets
+    /// the `Return` handler tell a borrowed argument (which the callee cannot
+    /// hand back) from one that may alias the returned value, and resolves a
+    /// `Call`-init method receiver to its `FunctionId` so
+    /// [`Self::call_returns_fresh_owned`] can consult `returns_owned_fresh`.
+    pub(super) exit_retention: ExitRetention<'a>,
     /// `FunctionId.0` of every bodiless function — a shim, or a stdlib method
     /// compiled into `stdlib.bc`. Read with [`Self::opaque_returns`] by
     /// `acquisition_of` to tell a shim minting a handle from a method handing
     /// one back off its receiver.
     pub(super) native_fns: &'a HashSet<u32>,
     /// `FunctionId.0` of every stdlib method whose body returns a receiver
-    /// field ([`HirProgram::stdlib_opaque_returns`]).
+    /// field ([`axle_hir::HirProgram::stdlib_opaque_returns`]).
     pub(super) opaque_returns: &'a HashSet<u32>,
     /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
     /// by the `Call` expression's `HirNodeId`. Written by
@@ -312,6 +348,26 @@ impl<'a> Walker<'a> {
     pub(super) fn close_releases(&mut self) -> Closed<Backed> {
         mem::replace(&mut self.releases, ReleaseLedger::new()).close()
     }
+
+    /// Run `reach` with every block it enters read as a value position — the
+    /// blocks [`visitor::rewrite_value_blocks`] diverts to `rewrite_block`.
+    pub(super) fn reaching_value_blocks(&mut self, reach: impl FnOnce(&mut Self)) {
+        let outer = mem::replace(&mut self.block_position, BlockPosition::Value);
+        reach(self);
+        self.block_position = outer;
+    }
+
+    /// Lift a store parked in `block`'s tail into its statements, when the
+    /// statement walk owes something around it: the release of the value it
+    /// supersedes, or the clearing of the handle it gives away. Left in the tail
+    /// those stores would reach neither.
+    fn settle_tail_stores(&self, block: &mut HirBlock) {
+        block.settle_result_as_statement(|store| {
+            self.string_accumulators.store_target(store).is_some()
+                || self.superseding_shared_store(store).is_some()
+                || self.handle_stores.surrounds(store)
+        });
+    }
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -327,8 +383,10 @@ impl HirStmtRewrite for Walker<'_> {
     /// (a trailing dec after `return` / `throw` / `break` / `continue`
     /// would be unreachable IR).
     fn rewrite_block(&mut self, block: &mut HirBlock) {
-        self.settle_accumulator_tail(block);
-        self.settle_shared_tail(block);
+        let position = mem::replace(&mut self.block_position, BlockPosition::Statement);
+        if position == BlockPosition::Statement {
+            self.settle_tail_stores(block);
+        }
         self.scopes.push(CleanupScope {
             serial: self.next_scope_serial,
             entries: Vec::new(),
@@ -342,15 +400,23 @@ impl HirStmtRewrite for Walker<'_> {
             // expression) that `walk_stmt_rewrite` skips, so their owning
             // bindings get scope-exit cleanup. Each is rewritten through its own
             // pushed scope frame, so the enclosing stack is undisturbed.
-            visitor::rewrite_value_blocks_in_stmt(self, &mut stmt);
+            self.reach_blocks_of(&mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
         }
         // The tail result may itself host a value-position block
         // (`fn f() { … match k { … } }`); clean those arm bodies too. The
         // enclosing-binding hoist for the result is handled by
-        // `finalize_block_tail`.
+        // `finalize_block_tail`. In statement position the result is dropped,
+        // so a trailing `match` keeps its arms in statement position too.
         if let Some(result) = block.result.as_mut() {
-            visitor::rewrite_value_blocks(self, result);
+            match position {
+                BlockPosition::Statement => self.reach_discarded_expr(result),
+                BlockPosition::Value => {
+                    self.reaching_value_blocks(|walker| {
+                        visitor::rewrite_value_blocks(walker, result);
+                    });
+                }
+            }
         }
 
         // A tail-position store parks its value in `result`, where `handle_stmt`
@@ -367,6 +433,7 @@ impl HirStmtRewrite for Walker<'_> {
 
         self.finalize_block_tail(block, &mut rewritten);
         block.stmts = rewritten;
+        self.block_position = position;
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {

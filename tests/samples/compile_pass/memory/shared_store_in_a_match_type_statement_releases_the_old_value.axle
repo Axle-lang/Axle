@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `Shared<T>` replaced in the braced arms of a `match` carried by a
+// `match type` statement releases the value it displaces.
+//
+// The `match type` is the loop body's tail and its value is dropped. The type
+// switch folds to the chosen arm at instantiation, and that arm's `match` keeps
+// its arms in statement position, so the store is lifted and the displaced block
+// comes back each turn. Every `new shared` is a heap block the allocation
+// counter reaches.
+//
+// exit codes: 1 — the last store did not survive the loop
+class Wrap {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn churn<T>(rounds : i32) : i32 {
+    let mut held : Shared<Wrap> = new shared Wrap(0);
+    for (i of 0..rounds) {
+        match type T {
+            i32 => match i % 2 {
+                0 => {
+                    held = new shared Wrap(i);
+                },
+                _ => {
+                    held = new shared Wrap(i + 100);
+                },
+            },
+            _ => match i % 2 {
+                0 => {
+                    held = new shared Wrap(i + 1000);
+                },
+                _ => {
+                    held = new shared Wrap(i + 2000);
+                },
+            },
+        }
+    }
+    return held.value;
+}
+
+fn main() : i32 {
+    if (churn<i32>(6) != 105) {
+        return 1;
+    }
+    return 0;
+}

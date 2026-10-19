@@ -11,21 +11,122 @@
 //!
 //! A `block.result` runs after the block's statements, hence after any entry
 //! appended to them; when an entry could free what it reads, it is hoisted.
+//!
+//! Second responsibility: `reach_blocks_of` / `reach_discarded_expr` decide
+//! whether the blocks nested in a statement or a tail are walked as statements
+//! (their value is dropped) or as values, because the lift of a tail store
+//! depends on it. [`DiscardedShape`] is that rule, read by the walk and by the
+//! launch-handle store scan that has to count the stores the walk lifts.
 
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
+use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    HirBlock, HirExpr, HirExprKind, HirMatch, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
 };
 
-use super::{
-    collectors::collect_exit_escaping_locals, terminates, CleanupEntry, CleanupScope, ScopeSerial,
-    Walker,
-};
+use super::{terminates, CleanupEntry, CleanupScope, ScopeSerial, Walker};
 use crate::error::SemanticError;
 
+/// Where the blocks nested in an expression sit, when that expression is
+/// reached in a **discarded** position — an expression statement, or the tail
+/// of a block walked in statement position. Its own value is dropped there, so
+/// the blocks it holds are statements too, and a store parked in one of their
+/// tails is lifted.
+///
+/// One rule, two readers. The walk ([`Walker::reach_discarded_expr`]) lifts a
+/// tail store out of exactly these blocks; the launch-handle store scan
+/// ([`super::future_handle::HandleStoreScan`]) counts a store in the same
+/// positions. Read as a value there, a `match` arm would drop a handle the walk
+/// lifts, and the exit cancel would reach a handle a store gave to another
+/// owner.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum DiscardedShape {
+    /// A block: its own body is a statement block.
+    Block,
+    /// A `match`: its scrutinee and guards are read, its arms are discarded.
+    Match,
+    /// A `match type` over a not-yet-folded type: its arms are discarded.
+    MatchType,
+    /// Anything else: read through, so the blocks it holds are values.
+    ReadThrough,
+}
+
+impl DiscardedShape {
+    /// The shape of `expr` when its value is discarded.
+    pub(super) fn of(expr: &HirExpr) -> Self {
+        match &expr.kind {
+            HirExprKind::Block(_) => Self::Block,
+            HirExprKind::Match(_) => Self::Match,
+            HirExprKind::MatchType(_) => Self::MatchType,
+            _ => Self::ReadThrough,
+        }
+    }
+}
+
 impl Walker<'_> {
+    /// Reach the blocks living in `stmt`'s own expressions, each walked in the
+    /// position it holds.
+    ///
+    /// A block is a value only where something reads it. The arms of a `match`
+    /// that is a statement by itself are not read, so their tail stores keep the
+    /// statement-position lift that releases the value a string accumulator or a
+    /// `Shared` store supersedes; walked as values they stay in the tail, where
+    /// that release is owed to nobody and the superseded buffer leaks.
+    pub(super) fn reach_blocks_of(&mut self, stmt: &mut HirStmt) {
+        if let HirStmtKind::Expression(expr) = &mut stmt.kind {
+            self.reach_discarded_expr(expr);
+            return;
+        }
+        self.reaching_value_blocks(|walker| {
+            visitor::rewrite_value_blocks_in_stmt(walker, stmt);
+        });
+    }
+
+    /// Reach the blocks of an expression whose value nobody reads: an
+    /// expression statement, or the tail of a block walked in statement
+    /// position. [`DiscardedShape`] names which expressions keep their blocks
+    /// in that position; any other is read through and its blocks are values.
+    pub(super) fn reach_discarded_expr(&mut self, expr: &mut HirExpr) {
+        match DiscardedShape::of(expr) {
+            DiscardedShape::Block => {
+                if let HirExprKind::Block(block) = &mut expr.kind {
+                    self.rewrite_block(block);
+                }
+            }
+            DiscardedShape::Match => {
+                if let HirExprKind::Match(discarded) = &mut expr.kind {
+                    self.reach_discarded_match(discarded);
+                }
+            }
+            DiscardedShape::MatchType => {
+                if let HirExprKind::MatchType(discarded) = &mut expr.kind {
+                    for arm in &mut discarded.arms {
+                        self.reach_discarded_expr(&mut arm.body);
+                    }
+                }
+            }
+            DiscardedShape::ReadThrough => {
+                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, expr));
+            }
+        }
+    }
+
+    /// [`Self::reach_discarded_expr`] for a `match`: the scrutinee and the
+    /// guards are read, and an arm that is a block is not.
+    fn reach_discarded_match(&mut self, discarded: &mut HirMatch) {
+        self.reaching_value_blocks(|walker| {
+            visitor::rewrite_value_blocks(walker, &mut discarded.scrutinee);
+        });
+        for arm in &mut discarded.arms {
+            if let Some(guard) = arm.guard.as_mut() {
+                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, guard));
+            }
+            self.reach_discarded_expr(&mut arm.body);
+        }
+    }
+
     /// Stamp the throwing call(s) in a block's tail-expression
     /// (`block.result`) with the unwind cleanups active *now*. The caller
     /// times the invocation against the scope stack: with this block's
@@ -161,7 +262,7 @@ impl Walker<'_> {
         if result.ty.is_value_primitive() {
             return HashSet::new();
         }
-        let mut kept = collect_exit_escaping_locals(result, self.facts, self.strings);
+        let mut kept = self.exit_retention.locals_kept_by(result);
         if self.exit_may_read_adopted() {
             kept.extend(self.adopted_params.iter().copied());
         }

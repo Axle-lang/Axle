@@ -216,8 +216,11 @@ impl Walker<'_> {
         if !self.handle_teardowns.contains_key(&id) {
             return false;
         }
-        self.facts.resolve(target).is_some_and(|fid| {
-            self.native_fns.contains(&fid) && !self.opaque_returns.contains(&fid)
-        })
+        self.exit_retention
+            .facts
+            .resolve(target)
+            .is_some_and(|fid| {
+                self.native_fns.contains(&fid) && !self.opaque_returns.contains(&fid)
+            })
     }
 }
