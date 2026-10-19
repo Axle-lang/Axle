@@ -2004,9 +2004,6 @@ Open follow-ups:
   needs CFG conversion), `await` in `defer`/`synchronized`, `await` in a
   `try` carrying a `finally` or a `try`-with-resources (the cleanup would
   have to replay on the suspend/resume edges).
-- **Cancellation reaches a frame's descriptor-named owned fields, not an
-  owned `T[]`** — the open half, its blocker and its guard are §0.0's first
-  bullet (`bugs.md`).
 
 ### 15.4 Async follow-ups — reactor, scheduler, lifted gates
 

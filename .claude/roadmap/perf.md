@@ -1118,7 +1118,7 @@ pas.
 dont une classe dérivée oublie un champ possédé dans la base garde son `memset`
 (contre-épreuve de non-vacuité).
 
-**Dépendances.** §226.
+**Dépendances.** Aucune entrée ouverte.
 
 ---
 
