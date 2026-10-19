@@ -45,7 +45,7 @@ The one contract everything else protects: **sema decides, codegen transcribes.*
 
 ## Coding rules
 
-The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-039`). The essentials:
+The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-044`). The essentials:
 
 - **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. `.expect("<invariant>")` is
   admissible when the message states the invariant that makes the panic unreachable
