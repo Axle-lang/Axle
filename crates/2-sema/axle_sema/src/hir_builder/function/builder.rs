@@ -23,13 +23,14 @@ use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, Heat, HirFunction, HirFunctionKind, HirType, InlineRequest, TypeId, Visibility,
+    FunctionId, Heat, HirFunction, HirFunctionKind, HirParameter, HirType, InlineRequest, TypeId,
+    Visibility,
 };
 
 use super::declared::Declared;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::receiver::{self, SelfBinding};
+use crate::hir_builder::function::receiver::{self, SelfBinding, UserParams};
 use crate::hir_builder::rebound::rebound_names;
 use crate::hir_builder::stmt::block;
 
@@ -77,7 +78,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// via `ctx.fn_ctx.current_value_self`. Mutually exclusive with
     /// `self_class` (an object receiver).
     value_self: Option<HirType>,
-    user_params: &'a [Parameter],
+    user_params: UserParams<'a>,
     return_type: HirType,
     throws: Vec<HirType>,
     is_async: bool,
@@ -109,7 +110,7 @@ impl<'a> HirFunctionBuilder<'a> {
             span,
             self_class: None,
             value_self: None,
-            user_params: &[],
+            user_params: UserParams::Declared(&[]),
             return_type: HirType::Unit,
             throws: Vec::new(),
             is_async: false,
@@ -162,7 +163,14 @@ impl<'a> HirFunctionBuilder<'a> {
     }
 
     pub(in super::super) fn with_params(mut self, params: &'a [Parameter]) -> Self {
-        self.user_params = params;
+        self.user_params = UserParams::Declared(params);
+        self
+    }
+
+    /// Take the user parameters already resolved, for a body lowered away from
+    /// the namespace its signature was written in.
+    pub(in super::super) fn with_resolved_params(mut self, params: &'a [HirParameter]) -> Self {
+        self.user_params = UserParams::Resolved(params);
         self
     }
 

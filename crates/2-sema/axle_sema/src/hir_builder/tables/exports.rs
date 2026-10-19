@@ -9,8 +9,26 @@
 //! single-crate path.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use axle_ast::declaration::TraitDecl;
 use axle_hir::{CrateId, FunctionId, GlobalId, HirType, TypeId};
+
+/// A trait declaration kept whole, so a crate that depends on the declaring one
+/// can graft the trait's default method bodies onto its own implementers.
+///
+/// The default *body* lives only on the AST (`HirTypeDef::Trait` carries the
+/// contract), and a dependency's AST is gone once its crate has been lowered;
+/// this is the copy that outlives it.
+#[derive(Clone)]
+pub(crate) struct TraitSource {
+    /// Shared, not copied per reader: every implementer of the trait reads it.
+    pub decl: Arc<TraitDecl>,
+    /// The trait's supertraits, resolved in the **declaring** crate's namespace.
+    /// A name written there may mean nothing in a dependent crate, so the
+    /// closure is walked by id.
+    pub supertraits: Vec<TypeId>,
+}
 
 /// One `pub static` field a `pub` class publishes.
 ///
@@ -88,9 +106,23 @@ pub(crate) enum CrateItem {
 #[derive(Default)]
 pub(crate) struct ExportTable {
     by_crate: HashMap<CrateId, CrateExports>,
+    /// Every trait of the workspace by its id. Ids are unique across the merged
+    /// program, so an alias, a re-export and the declared name all reach the
+    /// same entry.
+    trait_sources: HashMap<TypeId, TraitSource>,
 }
 
 impl ExportTable {
+    /// Keep trait `id`'s declaration for the crates that depend on its crate.
+    pub(crate) fn record_trait_source(&mut self, id: TypeId, source: TraitSource) {
+        self.trait_sources.insert(id, source);
+    }
+
+    /// The declaration of trait `id`, when it was declared by a workspace crate.
+    pub(crate) fn trait_source(&self, id: TypeId) -> Option<&TraitSource> {
+        self.trait_sources.get(&id)
+    }
+
     /// Record one crate's export index, replacing any prior entry.
     pub(crate) fn set(&mut self, crate_id: CrateId, exports: CrateExports) {
         self.by_crate.insert(crate_id, exports);

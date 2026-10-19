@@ -8,7 +8,7 @@
 //! (the method signatures) lowers here.
 
 use axle_ast::declaration::{
-    ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
+    HasGenericParams, ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
 };
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
@@ -260,6 +260,7 @@ pub(in crate::hir_builder) fn trait_def(
         .collect();
     HirTypeDef::Trait {
         name: decl.name.clone(),
+        type_params: decl.generic_param_names(),
         methods,
         extends,
         span,

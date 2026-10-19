@@ -116,6 +116,15 @@ impl SemanticError {
     );
 
     def_error!(
+        vectorize_on_iteration_protocol() = E0292,
+        "`@vectorize` cannot apply to a `for … of` over an iteration protocol: \
+         the loop is a `while` over the iterable's own method calls",
+        hint = "Drop the annotation, or iterate a counted loop \
+                (`for (i of 0..n) {{ … }}`) over the data the vector loop \
+                should cover."
+    );
+
+    def_error!(
         vectorize_width_unsupported(width: u32, max: u32) = E0292,
         "`@vectorize(width: {width})` exceeds the lane count this \
          machine can execute (max {max})",

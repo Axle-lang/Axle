@@ -23,7 +23,9 @@ mod struct_;
 mod supertypes;
 mod trait_def;
 mod trait_default;
+mod trait_default_carry;
 mod trait_default_value;
+mod trait_source;
 mod when_methods;
 
 use std::collections::HashSet;
@@ -43,6 +45,7 @@ pub(in crate::hir_builder) use trait_default_value::{
     fill_enum_default_bodies, fill_struct_default_bodies, reserve_enum_default_grafts,
     reserve_struct_default_grafts,
 };
+pub(in crate::hir_builder) use trait_source::record_trait_source;
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
 use axle_ast::declaration::StructField;

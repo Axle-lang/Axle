@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0001
+// `Iterator` declares one type parameter, so a class lists it with one
+// argument. A bare `: Iterator` gives none, so the contract's `T` has nothing to
+// be bound to. The clause is refused by name: the sample holds that the count is
+// reported as E0001.
+
+use std::collections::Iterator;
+
+class Counter : Iterator {
+    cursor : i32;
+
+    constructor() {
+        self.cursor = 0;
+    }
+
+    pub fn hasNext(self) : bool {
+        return self.cursor < 3;
+    }
+
+    pub fn next(mut self) : i32 {
+        self.cursor = self.cursor + 1;
+        return self.cursor;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

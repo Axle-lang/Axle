@@ -109,6 +109,28 @@ impl SemanticError {
     );
 
     def_error!(
+        trait_default_not_carried(
+            implementer: &str,
+            trait_name: &str,
+            method: &str,
+            reason: &str,
+        ) = E0026,
+        "`{implementer}` omits `{method}` of trait `{trait_name}`, but the trait's \
+         default body cannot be used in this crate: {reason}",
+        hint = "Write `fn {method}(...)` in `{implementer}`, or reduce the default \
+                body in `{trait_name}` to literals, `self`, its own parameters and \
+                the methods and fields reached through them."
+    );
+
+    def_error!(
+        trait_default_unavailable(implementer: &str, trait_name: &str, method: &str) = E0026,
+        "`{implementer}` implements trait `{trait_name}` but has no body for \
+         `{method}`: the trait's default was not applied to it",
+        hint = "Write `fn {method}(...)` in `{implementer}`. A call through a \
+                `{trait_name}`-typed value would otherwise reach no implementation."
+    );
+
+    def_error!(
         trait_method_signature_mismatch(class: &str, trait_name: &str, method: &str) = E0029,
         "method `{method}` on class `{class}` does not match the signature \
          declared by trait `{trait_name}`",
@@ -143,6 +165,14 @@ impl SemanticError {
         hint = "Call the method on the concrete `{class}` type, or wrap it: a \
                 plain class holding the handle in a field can implement \
                 `{trait_name}` and delegate."
+    );
+
+    def_error!(
+        trait_arity_mismatch(trait_name: &str, expected: usize, found: usize) = E0001,
+        "type arguments of trait `{trait_name}`: it declares {expected}, the \
+         class's `:` clause writes {found}",
+        hint = "Write the trait with exactly the type arguments it declares — \
+                `class C : Iterator<i32>` for `trait Iterator<T>`."
     );
 
     def_error!(

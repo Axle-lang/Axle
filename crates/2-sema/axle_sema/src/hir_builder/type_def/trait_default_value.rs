@@ -23,16 +23,22 @@
 //! ([`fill_struct_default_bodies`] / [`fill_enum_default_bodies`], from
 //! `lower_decls`) lowers each reserved body once the value type's own members
 //! exist.
+//!
+//! The traits come from the same [`super::trait_source::TraitScope`] the class
+//! path reads, so a trait of a dependency crate grafts onto a value type exactly
+//! as onto a class.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl, TraitMethod};
+use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
 
+use super::supertypes::value_traits;
+use super::trait_default_carry::DependencyGraft;
+use super::trait_source::{TraitScope, VisibleTrait};
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
-use crate::hir_builder::type_def::supertypes::value_traits;
+use crate::hir_builder::function::{self, DefaultReceiver};
 
 /// The value-type members the graft reads: its name, the traits it names, and
 /// the inherent methods that win over a default. A cohesive view over the
@@ -60,17 +66,6 @@ impl<'a> ValueTypeDecl<'a> {
             methods: &e.methods,
         }
     }
-}
-
-/// Receiver shape of a grafted default body — a struct takes `self` by
-/// pointer, an enum by value. Decides which `function::convert_*` builds the
-/// body in pass 3.
-#[derive(Clone, Copy)]
-enum GraftReceiver {
-    /// `self : HeapOwned<User(struct)>` — an inherent-struct-method receiver.
-    Pointer,
-    /// `self : User(enum)` — a by-value enum receiver.
-    Value,
 }
 
 /// Reserve a `FunctionId` and record a `trait_default_impls` entry for every
@@ -113,7 +108,7 @@ pub(in crate::hir_builder) fn fill_struct_default_bodies(
         &ValueTypeDecl::of_struct(s),
         struct_id,
         traits,
-        GraftReceiver::Pointer,
+        DefaultReceiver::Pointer,
         span,
     );
 }
@@ -132,7 +127,7 @@ pub(in crate::hir_builder) fn fill_enum_default_bodies(
         &ValueTypeDecl::of_enum(e),
         enum_id,
         traits,
-        GraftReceiver::Value,
+        DefaultReceiver::Value,
         span,
     );
 }
@@ -148,10 +143,11 @@ fn reserve_default_grafts(
     traits: &HashMap<&str, &TraitDecl>,
     span: Span,
 ) {
-    let method_names: Vec<String> = defaulted_grafts(decl, traits)
-        .iter()
-        .map(|m| m.name.clone())
-        .collect();
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let method_names = defaulted_grafts(decl, &scope);
     for method_name in method_names {
         let placeholder = HirFunction::placeholder(naming::qualify(decl.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
@@ -171,7 +167,7 @@ fn fill_default_bodies(
     decl: &ValueTypeDecl,
     type_id: TypeId,
     traits: &HashMap<&str, &TraitDecl>,
-    receiver: GraftReceiver,
+    receiver: DefaultReceiver,
     span: Span,
 ) {
     let pending: Vec<(FunctionId, String)> = ctx
@@ -184,48 +180,69 @@ fn fill_default_bodies(
     if pending.is_empty() {
         return;
     }
-    let impl_traits = value_traits(decl.implements, traits);
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let impl_traits = value_traits(decl.implements, &scope);
     for (fid, method_name) in pending {
         let ast_method = impl_traits
             .iter()
-            .flat_map(|t| &t.methods)
-            .find(|m| m.name == method_name && m.default_body.is_some());
-        let Some(m) = ast_method else { continue };
+            .find_map(|visible| Some((visible, visible.defaulted_method(&method_name)?)));
+        let Some((visible, m)) = ast_method else {
+            continue;
+        };
         let Some(default_body) = &m.default_body else {
             continue;
         };
-        let key = naming::qualify(decl.name, &m.name);
-        let hir_fn = match receiver {
-            GraftReceiver::Pointer => {
-                function::convert_default_method(ctx, &key, type_id, m, default_body, span)
+        let lowered = match visible {
+            VisibleTrait::Local(_) => {
+                let key = naming::qualify(decl.name, &m.name);
+                Some(match receiver {
+                    DefaultReceiver::Pointer => {
+                        function::convert_default_method(ctx, &key, type_id, m, default_body, span)
+                    }
+                    DefaultReceiver::Value => function::convert_default_method_value(
+                        ctx,
+                        &key,
+                        type_id,
+                        m,
+                        default_body,
+                        span,
+                    ),
+                })
             }
-            GraftReceiver::Value => {
-                function::convert_default_method_value(ctx, &key, type_id, m, default_body, span)
+            VisibleTrait::Dependency { id, .. } => DependencyGraft {
+                owner_name: decl.name,
+                owner: type_id,
+                receiver,
+                trait_id: *id,
+                method: m,
             }
+            .lower(ctx, span),
         };
-        ctx.program.set_function(fid, hir_fn);
+        if let Some(hir_fn) = lowered {
+            ctx.program.set_function(fid, hir_fn);
+        }
     }
 }
 
-/// The defaulted trait methods a value type omits, deduped by name — the set to
-/// graft. Decided purely from the AST: a method the type declares as its own
-/// member wins over the default and is left out.
-fn defaulted_grafts<'a>(
-    decl: &ValueTypeDecl,
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitMethod> {
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut out: Vec<&'a TraitMethod> = Vec::new();
-    for tdecl in value_traits(decl.implements, traits) {
-        for m in &tdecl.methods {
+/// The names of the defaulted trait methods a value type omits, deduped — the
+/// set to graft. Decided purely from the AST: a method the type declares as its
+/// own member wins over the default and is left out.
+fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for visible in value_traits(decl.implements, scope) {
+        for m in &visible.decl().methods {
             if m.default_body.is_none() {
                 continue;
             }
             if type_provides_method(decl.methods, &m.name) {
                 continue;
             }
-            if seen.insert(m.name.as_str()) {
-                out.push(m);
+            if seen.insert(m.name.clone()) {
+                out.push(m.name.clone());
             }
         }
     }

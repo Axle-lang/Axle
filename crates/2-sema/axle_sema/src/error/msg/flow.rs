@@ -335,11 +335,15 @@ impl SemanticError {
 
     def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
-        "`for … of <expr>` iterates a range or an array, and `{found}` is \
-         neither",
-        hint = "Arrays (`T[N]`, `T[]`) iterate directly. A collection, a \
-                string, or a buffer held through a plain pointer still needs \
-                the index form: `for (i of 0..items.length) {{ … }}`."
+        "`for … of <expr>` iterates a range, an array, or a type with an \
+         iteration protocol, and `{found}` is none of them",
+        hint = "Arrays (`T[N]`, `T[]`) iterate directly, and so does any class \
+                that declares `hasNext() : bool` with `next() : T` (an \
+                `Iterator<T>`) or `nextSlot(start : i64) : i64` with \
+                `elementAt(slot : i64) : T` (an `Iterable<T>`). A `T | null` \
+                iterable must be narrowed first; a string, or a buffer held \
+                through a plain pointer, needs the index form: \
+                `for (i of 0..items.length) {{ … }}`."
     );
 
     def_error!(

@@ -167,6 +167,7 @@ mod tests {
         let mut p = HirProgram::default();
         let trait_id = p.push_type(HirTypeDef::Trait {
             name: "Sink".into(),
+            type_params: Vec::new(),
             methods: Vec::new(),
             extends: Vec::new(),
             span: sp(),

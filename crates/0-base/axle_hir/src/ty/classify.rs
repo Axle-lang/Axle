@@ -641,6 +641,47 @@ impl HirType {
         matches!(self, HirType::Future(_))
     }
 
+    /// `true` for a buffer whose elements are scalars — it carries no pointer to
+    /// anything, so what it holds can name no other allocation.
+    pub fn is_scalar_buffer(&self) -> bool {
+        match self {
+            HirType::Array {
+                elem,
+                size: ArraySize::Dynamic,
+            }
+            | HirType::HeapOwned(elem) => elem.is_value_primitive(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
     /// `true` while the front end has not settled what this type is:
     /// the `Unit` a literal carries before its slot is known, and the
     /// `Error` a failed resolution leaves behind.

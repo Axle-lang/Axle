@@ -23,6 +23,8 @@ an already-handled HIR form by an `axle_sema` pass.
 | `impl Self` branches | `trait_impl_self` table | per-type method synthesis, static dispatch | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
 | `class : Base, Trait` | supertype list → classified | E0033 on 2+ bases; base-chain walk for conformance | no new code |
+| `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
+| `for (x of it)` over an `Iterator<T>` / `Iterable<T>` class | an ordinary `while` over the class's own methods | `loops::for_of_iteration` writes AST, recognition reads the declared methods | no new code |
 | Trait super-trait | trait chain | `trait_chain_reaches` walk for subtyping | unchanged |
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |

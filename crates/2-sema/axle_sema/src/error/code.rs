@@ -110,7 +110,10 @@ pub enum ErrorCode {
     /// running the compiler cannot execute (`N` exceeds the host
     /// CPU's maximum lane count, which is the cap sema validates
     /// against whatever `--target` says). Raised by
-    /// `vectorize_width_unsupported` in `error::msg::simd`.
+    /// `vectorize_width_unsupported` in `error::msg::simd`. Also raised for a
+    /// `@vectorize` on a `for … of` over an iteration protocol, which is a
+    /// `while` no vector directive applies to
+    /// (`vectorize_on_iteration_protocol`).
     E0292,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
@@ -275,9 +278,9 @@ pub enum ErrorCode {
     /// parameter carries the right to release, and only because the
     /// transfer is what stops the caller's teardown from emitting.
     E0514,
-    /// `for … of <expr>` iterable is not a `Range<T>` and the
-    /// iterator-protocol lowering for arbitrary iterables (collections,
-    /// strings, …) is not implemented yet.
+    /// `for … of <expr>` iterable is none of a `Range<T>`, an array, or a
+    /// class that declares an iteration protocol (`hasNext` / `next`, or
+    /// `nextSlot` / `elementAt`).
     E0517,
     /// `for … of` over a `Range<T>` whose element type `T` is not an
     /// integer (e.g. a floating-point range `0.0..2.0`). The loop

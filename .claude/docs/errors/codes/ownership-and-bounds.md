@@ -17,7 +17,7 @@ The codes group by the mistake a user makes:
 - **Consuming, freeing or borrowing a value twice or outside its owner** — E0501
   to E0514, E0765.
 - **Sharing a task's handle or a receiver's field unsafely** — E0509, E0510.
-- **Iterating something that is not a range or an array** — E0517, E0518.
+- **Iterating what cannot be iterated** — E0517, E0518.
 
 ## Ownership declaration (E0281-E0283)
 
@@ -186,13 +186,22 @@ by `Async::all`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0517 | A `for … of` iterable is neither a `Range<T>` nor an array | `` `for … of <expr>` iterates a range or an array, and `{found}` is neither `` | `hir_checks/flow/range_check.rs` (`for_of_non_range_iterable`) | `compile_fail/loops/for_of_collection.axle`, `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_int_iterable.axle` |
+| E0517 | A `for … of` iterable is none of a `Range<T>`, an array, or a class that declares an iteration protocol (`Iterator<T>` or `Iterable<T>`) | `` `for … of <expr>` iterates a range, an array, or a type with an iteration protocol, and `{found}` is none of them `` | `hir_checks/flow/range_check.rs` (`for_of_non_range_iterable`) | `compile_fail/loops/for_of_collection.axle`, `compile_fail/loops/for_of_half_an_iterator.axle`, `compile_fail/loops/for_of_wrong_shape_next.axle`, `compile_fail/loops/for_of_nullable_collection.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle`, `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_int_iterable.axle` |
 | E0518 | A `for … of` over a `Range<T>` whose element type is not an integer, such as `0.0..2.0` | `` `for … of` over a range requires an integer element type, got `{found}` `` | `hir_checks/flow/range_check.rs` (`for_of_range_must_be_integer`) | `compile_fail/loops/s08_for_of_float_range.axle` |
 
 An array (`T[N]` or `T[]`) is desugared to a counted loop by
-`hir_builder/stmt/loops/for_of_array.rs` and never reaches this check. A
-collection, a string, or a buffer held through a plain pointer does, because
-the iterator-protocol lowering for arbitrary iterables is not implemented.
+`hir_builder/stmt/loops/for_of_array.rs`, and a class that declares an
+iteration protocol is written as a `while` by
+`hir_builder/stmt/loops/for_of_iteration.rs`; neither reaches this check. The
+protocols are `hasNext() : bool` with `next() : T` (an `Iterator<T>`) and
+`nextSlot(start : i64) : i64` with `elementAt(slot : i64) : T` (an
+`Iterable<T>`); `ArrayList`, `HashSet` and `HashMap` declare the second.
+
+What does reach this check:
+
+- a class that declares **half** of a pair, or a method of the wrong shape;
+- a `string`, a `T | null`, a trait-typed iterator;
+- a buffer held through a plain pointer.
 
 **E0518 detail:** the loop induction steps by 1 in an integer register, so a
 non-integer range element has no valid lowering. Fix: iterate an integer range,

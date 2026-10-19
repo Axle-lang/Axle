@@ -37,6 +37,7 @@ mod classify;
 mod dimension;
 mod indexable;
 mod layout_repr;
+mod leaves;
 pub mod nullable;
 mod ownership;
 mod param_abi;

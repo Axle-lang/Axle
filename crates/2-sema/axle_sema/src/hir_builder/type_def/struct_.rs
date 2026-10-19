@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::StructDecl;
+use axle_ast::declaration::{HasGenericParams, StructDecl};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
@@ -84,7 +84,7 @@ pub(in crate::hir_builder) fn struct_def(
         methods,
         // A template declares its parameters here; `instantiate` mints the
         // instance with these empty and its substitution in `type_args`.
-        type_params: decl.generic_params.iter().map(|p| p.name.clone()).collect(),
+        type_params: decl.generic_param_names(),
         type_args: Vec::new(),
         template_id: None,
         span,

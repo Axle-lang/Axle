@@ -106,7 +106,7 @@ The catalogue is organised by concern, not by phase:
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0514`         | `free(p)` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
-| `E0517`         | `for … of` iterable that is neither a `Range<T>` nor an array                     |
+| `E0517`         | `for … of` iterable that is not a `Range<T>`, an array, or an iteration protocol  |
 | `E0520`–`E0522` | *(not minted)* the `Shared::wrap` / `Shared::try_unwrap` transitions have no code of their own; a shared array is refused under `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — an origin the cleanup pass cannot resolve is absorbed conservatively; no diagnostic is raised |
 | `E0601`–`E0610` | Generics and traits — an unsatisfied bound (`E0601`), a selected `match type` `unsupported` arm (`E0602`), a generic free-function type argument that cannot be inferred (`E0603`), an owned / heap element in a generic collection (`E0604`), a trait with no implementor used as a value type (`E0605`), a class leaning on a trait default without an explicit `implements` (`E0606`), type arguments on a non-generic function (`E0608`), a throwable implementing a trait (`E0609`), a stdlib handle class implementing a trait (`E0610`). (`E0607` is a reserved slot, never emitted.) |

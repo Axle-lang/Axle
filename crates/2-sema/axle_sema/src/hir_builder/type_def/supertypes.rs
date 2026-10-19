@@ -1,40 +1,35 @@
 //! Which traits a declaration implements — the one supertype-closure walk.
 //!
-//! Entry: an AST declaration's supertype names plus the unit's trait map. Exit:
-//! the transitive trait declarations, in visit order. It reads no trait's HIR,
-//! so it is answerable in pass 1 (`preregister_ids`), before any trait is
-//! lowered — which is what lets the trait-default graft take its decision
-//! before the class it grafts onto exists.
+//! Entry: an AST declaration's supertype names plus the [`TraitScope`] of its
+//! unit. Exit: the transitive trait declarations, in visit order. It reads no
+//! trait's HIR, so it is answerable in pass 1 (`preregister_ids`), before any
+//! trait is lowered — which is what lets the trait-default graft take its
+//! decision before the class it grafts onto exists.
 //!
-//! Both graft paths ride it, [`super::trait_default`] for classes and
-//! [`super::trait_default_value`] for structs and enums. They must agree on
-//! which traits a declaration pulls in, for the reason
-//! [`axle_hir::program::collect_trait_closure`] gives about its own two
-//! consumers: two answers to trait reachability is a declaration that conforms
-//! while its default body comes from somewhere else.
+//! Every graft path rides it — [`super::trait_default`] for classes and
+//! [`super::trait_default_value`] for structs and enums — whichever crate
+//! declares the trait. They must agree on which traits a declaration pulls in,
+//! for the reason [`axle_hir::program::collect_trait_closure`] gives about its
+//! own two consumers: two answers to trait reachability is a declaration that
+//! conforms while its default body comes from somewhere else.
 
-use std::collections::HashMap;
-
-use axle_ast::declaration::{ClassDecl, TraitDecl};
+use axle_ast::declaration::ClassDecl;
 
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use super::as_named;
+use super::trait_source::{TraitScope, VisibleTrait};
 
 /// The traits class `c` implements: the supertype names it lists — base class
 /// included, since the parser leaves both in one list — closed under
-/// `supertraits`. A name that is not a trait is absent from the map and
-/// contributes nothing.
-pub(super) fn class_traits<'a>(
-    c: &ClassDecl,
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitDecl> {
+/// `supertraits`. A name that is not a trait contributes nothing.
+pub(super) fn class_traits<'a>(c: &ClassDecl, scope: &TraitScope<'a, '_>) -> Vec<VisibleTrait<'a>> {
     reachable(
         c.base_class
             .iter()
             .chain(c.traits.iter())
             .filter_map(|ty| as_named(ty).map(str::to_string)),
-        traits,
+        scope,
     )
 }
 
@@ -43,12 +38,12 @@ pub(super) fn class_traits<'a>(
 /// the seeds.
 pub(super) fn value_traits<'a>(
     implements: &[String],
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitDecl> {
-    reachable(implements.iter().cloned(), traits)
+    scope: &TraitScope<'a, '_>,
+) -> Vec<VisibleTrait<'a>> {
+    reachable(implements.iter().cloned(), scope)
 }
 
-/// The traits reachable from `seeds` through `supertraits`, resolved by name.
+/// The traits reachable from `seeds` through `supertraits`, resolved by `scope`.
 ///
 /// **The visit order is part of the answer.** The graft passes take the body of
 /// the *first* trait in this order carrying a default for the method, so
@@ -67,24 +62,16 @@ pub(super) fn value_traits<'a>(
 /// and drop a default the class is entitled to.
 fn reachable<'a>(
     seeds: impl IntoIterator<Item = String>,
-    traits: &HashMap<&str, &'a TraitDecl>,
-) -> Vec<&'a TraitDecl> {
-    let mut seeds: Vec<String> = seeds.into_iter().collect();
-    seeds.reverse();
-    let supertraits_of = |name: String| {
-        traits
-            .get(name.as_str())
-            .map(|t| {
-                t.supertraits
-                    .iter()
-                    .filter_map(|st| as_named(st).map(str::to_string))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    walk_ordered(seeds, Order::Depth, supertraits_of)
+    scope: &TraitScope<'a, '_>,
+) -> Vec<VisibleTrait<'a>> {
+    let mut seeds: Vec<_> = seeds
         .into_iter()
         // A name that is not a trait ends the walk and contributes nothing.
-        .filter_map(|name| traits.get(name.as_str()).copied())
+        .filter_map(|name| scope.node_named(&name))
+        .collect();
+    seeds.reverse();
+    walk_ordered(seeds, Order::Depth, |node| scope.supertraits_of(&node))
+        .iter()
+        .filter_map(|node| scope.visible(node))
         .collect()
 }

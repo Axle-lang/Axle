@@ -41,7 +41,7 @@ pub use ownership::closeable_check;
 pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
 pub use types::{aggregate_equality, enum_payload, nullable_repr, print_args};
 
-pub(crate) use traits::trait_handle_dispatch;
+pub(crate) use traits::{edge_arity, trait_handle_dispatch};
 
 /// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
 /// one `(stmts, locals) -> HirFunction` builder here keeps the flow

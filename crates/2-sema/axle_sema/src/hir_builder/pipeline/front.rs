@@ -20,7 +20,7 @@ use super::support::{type_decl_name, CrateFront};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::expr::dispatch::calls;
-use crate::hir_builder::{declaration_visitor, passes, synthesis};
+use crate::hir_builder::{declaration_visitor, passes, synthesis, type_def};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,
@@ -142,6 +142,11 @@ impl SemaPipeline<'_> {
                             statics_by_class.insert(name.to_string(), statics);
                         }
                         if let Some(tid) = self.ctx.naming.ids.lookup_type(name) {
+                            // The default bodies of a trait live on its AST,
+                            // which a dependent crate's lowering no longer holds.
+                            if let DeclarationKind::Trait(t) = &decl.kind {
+                                type_def::record_trait_source(&mut self.ctx, t, tid);
+                            }
                             if public {
                                 exports.types.insert(name.to_string(), tid);
                                 // A `pub static` field is a global named

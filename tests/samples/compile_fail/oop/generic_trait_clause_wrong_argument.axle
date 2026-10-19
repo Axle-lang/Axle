@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0029
+// A class that lists `Iterator<string>` while its `next()` returns an `i32` does
+// not honour the contract it named: the trait's `T` is the `string` the clause
+// wrote, so `next(self) : T` asks for a `string`.
+//
+// The clause's arguments bind the contract's `T`. Left unbound, `T` would be an
+// unresolved parameter no implementer matches; bound, a matching argument is
+// admitted (`for_of_user_iterator.axle`) and a wrong one is still E0029 — this
+// sample is what keeps the binding from accepting everything.
+
+use std::collections::Iterator;
+
+class Counter : Iterator<string> {
+    cursor : i32;
+
+    constructor() {
+        self.cursor = 0;
+    }
+    pub fn hasNext(self) : bool {
+        return self.cursor < 3;
+    }
+    pub fn next(mut self) : i32 {
+        self.cursor = self.cursor + 1;
+        return self.cursor;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

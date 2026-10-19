@@ -46,6 +46,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
     // or sibling traits that mutually reference each other).
     let type_id = ctx.program.push_type(HirTypeDef::Trait {
         name: iface_name.to_string(),
+        type_params: export.generic_params.clone(),
         methods: Vec::new(),
         extends: Vec::new(),
         span,

@@ -328,6 +328,14 @@ boundary. A default body on a trait imported from another crate, including the
 stdlib's `Rankable`, travels in the package metadata and is grafted onto the
 implementer the same way.
 
+A default body on a trait from a **dependency crate of your workspace** is
+grafted onto your class, struct or enum when it names only literals, `self`, its
+own parameters and the methods and fields reached through them. A default that
+calls a free function of the trait's crate, writes a type by name, or declares a
+local is refused with **E0026** at the implementer; write the method there, or
+reduce the default. A class that implements a trait but ends up with no body
+for a method is always a compile error, never a failure when the call runs.
+
 ### `impl Self`: a type satisfies a trait without declaring it
 
 An `impl Self` block lets concrete types satisfy a trait **without a `: Trait`

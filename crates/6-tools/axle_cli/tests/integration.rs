@@ -31,6 +31,9 @@
 //!   could only ever check the parser's half: a sample that linked a real
 //!   library would be testing the machine's linker, so the test asks for one
 //!   that does not exist and reads the name back out of the failure.
+//! - [`workspace_trait_default`] — a class of one crate that implements a trait
+//!   of another and omits a defaulted method is built and run through a trait
+//!   typed receiver: the default body, not an abort, answers.
 //! - [`realias_matrix`] — the reassignment matrix, counted: `a = c` moves one
 //!   name, and every buffer it leaves behind is released at most once. The
 //!   `tests/samples` half of the matrix asserts the crash; this half asserts
@@ -438,6 +441,9 @@ mod incremental_workspace;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
+
+#[path = "integration/workspace_trait_default.rs"]
+mod workspace_trait_default;
 
 #[path = "integration/rtti_descendant_set_ir.rs"]
 mod rtti_descendant_set_ir;
