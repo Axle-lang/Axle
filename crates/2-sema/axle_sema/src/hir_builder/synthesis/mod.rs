@@ -14,7 +14,6 @@ use std::collections::HashSet;
 use axle_ast::{declaration::DeclarationKind, Program};
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir::stdlib_metadata::StdlibKind;
-use axle_hir::HirTypeDef;
 
 use super::ctx::LowerCtx;
 use super::{declaration_visitor, passes, stdlib_class};
@@ -247,12 +246,8 @@ pub(super) fn close_exception_hierarchy(ctx: &mut LowerCtx) {
     // transitive, so a grandchild answers under the ancestor expanded here.
     let named: Vec<String> = ctx
         .program
-        .types
-        .iter()
-        .filter_map(|(_, def)| match def {
-            HirTypeDef::Exception { name, .. } => Some(name.clone()),
-            _ => None,
-        })
+        .exception_types()
+        .map(|id| ctx.program.type_def(id).name().to_string())
         .collect();
     for ancestor in named {
         let descendants: Vec<String> = ctx

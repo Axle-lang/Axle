@@ -1,122 +1,152 @@
-//! Resolving and validating a generic application's type arguments.
+//! Validation of a generic application's type arguments.
 //!
-//! Everything between "the template was found" and "mint the instance": each
-//! argument resolved, a forwarded application answered, an unresolvable argument
-//! bailed on without stacking a second diagnostic on the same span, and the flat
-//! ABI shape each argument must have for the FFI mangling to name it.
-//!
-//! Extracted so `mod.rs`'s `try_instantiate_inner` reads as the sequence it is.
+//! Entry: the template an application names, with its written arguments or the
+//! same arguments already resolved (what a rebinding hands over). Exit: the
+//! validated arguments with the FFI dimension of each, or the type the
+//! application answers with when no instance is minted.
 
+use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{ty, HirType, TypeId};
 
 use super::mint::TemplateShape;
-use super::subst::contains_type_param;
 use super::{bounds, SemanticError};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
 
-/// What the caller hands over — one named group rather than five positionals,
-/// two of which are `&str`/`TypeId` shaped alike (CONV-014).
-pub(super) struct Request<'a> {
+/// The template an application names, and where it is written.
+pub(super) struct Site<'a> {
     pub(super) name: &'a str,
     pub(super) template_id: TypeId,
     pub(super) shape: &'a TemplateShape,
-    pub(super) generic_args: &'a [axle_ast::AxleType],
     pub(super) span: Span,
 }
 
-/// Either the validated arguments, or a `HirType` the caller must return as-is.
+/// What validating an application produced.
 pub(super) enum Resolution {
+    /// Validated arguments, with the FFI dimension each collapses to.
     Ready {
         resolved_args: Vec<HirType>,
         mono_dims: Vec<&'static str>,
     },
-    /// The application is already answered — a forwarded generic, an argument
-    /// that failed to resolve, or a rejected one.
+    /// No instance is minted: an argument failed to resolve or was refused, or
+    /// the template stands for the application.
     Answered(HirType),
 }
 
-pub(super) fn resolve(ctx: &mut LowerCtx, req: Request<'_>) -> Resolution {
-    let Request {
-        name,
-        template_id,
-        shape,
-        generic_args,
-        span,
-    } = req;
-    let resolved_args: Vec<HirType> = generic_args
-        .iter()
-        .map(|g| resolve_type(ctx, g, span))
-        .collect();
-
-    // Forwarded generic (`class ArrayList<T> implements List<T>`): don't materialise — the real
-    // instantiation happens at user sites with concrete args. The template is never allocated
-    // through this value (it only names a trait type *inside* the body), but route it through
-    // `wrap_class_or_handle` so its representation matches: a class template is `HeapOwned<User>`, a handle bare.
-    if resolved_args.iter().any(contains_type_param) {
-        // A **struct** cannot forward: its layout *is* the instantiation, so
-        // falling back to the template keeps the template's own field lowering
-        // and silently reads/writes the wrong bytes once the instance's types
-        // differ. A class template is a pointer, so deferring costs nothing.
-        if matches!(shape, TemplateShape::Struct { .. }) {
-            ctx.errors
-                .push(SemanticError::generic_struct_forwarded_params(name, span));
-            return Resolution::Answered(HirType::Error);
+impl Resolution {
+    /// Arguments that depend on a type parameter. An abstract instance's FFI
+    /// shims are never linked, so an argument with no flat shape takes the class
+    /// dimension.
+    fn open(resolved_args: Vec<HirType>) -> Self {
+        let mono_dims = resolved_args
+            .iter()
+            .map(|arg| mono_dimension_in(arg).unwrap_or(ty::MONO_DIM_I64))
+            .collect();
+        Self::Ready {
+            resolved_args,
+            mono_dims,
         }
-        return Resolution::Answered(super::wrap_class_or_handle(ctx, template_id));
-    }
-
-    // An arg that failed to resolve (`ArrayList<Unknown>`) already
-    // pushed its E0014 in `resolve_type`. Bail before the mono-dim scan
-    // so we don't stack a second, redundant `generic_arg_no_flat_abi`
-    // diagnostic on the same span for the one underlying cause.
-    if resolved_args.iter().any(|a| matches!(a, HirType::Error)) {
-        return Resolution::Answered(HirType::Error);
-    }
-
-    // Refuse args with no flat ABI shape (Array, Tuple, …). A `Future<T>` is
-    // named for what it is: the handle is one word, but no element release
-    // or consumption rule follows it into a container's slots.
-    let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
-    for (idx, arg) in resolved_args.iter().enumerate() {
-        match mono_dimension_in(arg) {
-            Some(dim) => mono_dims.push(dim),
-            None => {
-                let refusal = if arg.is_future_handle() {
-                    SemanticError::generic_arg_future_handle(name, idx + 1, span)
-                } else {
-                    SemanticError::generic_arg_no_flat_abi(name, idx + 1, span)
-                };
-                ctx.errors.push(refusal);
-                return Resolution::Answered(HirType::Error);
-            }
-        }
-    }
-
-    // Verify each concrete argument satisfies its parameter's trait
-    // bounds (`class Cache<K: Hashable, V>` rejects a non-Hashable `K`).
-    if !bounds::verify(ctx, template_id, &resolved_args, span) {
-        return Resolution::Answered(HirType::Error);
-    }
-
-    // Cache on the CONCRETE arguments (identity), not the FFI dimension,
-    // so each concrete instance keeps its own exact `type_args` (closing
-    // the frozen-return hole — see the module doc).
-
-    Resolution::Ready {
-        resolved_args,
-        mono_dims,
     }
 }
 
-/// The FFI **mono dimension** an argument collapses to — the width class the
-/// stdlib shim is mangled for. `None` when the argument has no flat ABI shape
-/// (an `Array`, a `Tuple`, …), which is what rejects it.
+impl Site<'_> {
+    /// Resolve the written arguments, then [`Self::check`] them.
+    pub(super) fn resolve(&self, ctx: &mut LowerCtx, generic_args: &[AxleType]) -> Resolution {
+        let resolved_args = generic_args
+            .iter()
+            .map(|arg| resolve_type(ctx, arg, self.span))
+            .collect();
+        self.check(ctx, resolved_args)
+    }
+
+    /// Validate arguments that are already resolved.
+    pub(super) fn check(&self, ctx: &mut LowerCtx, resolved_args: Vec<HirType>) -> Resolution {
+        if resolved_args
+            .iter()
+            .any(|arg| ctx.program.type_is_abstract(arg))
+        {
+            return self.defer(ctx, resolved_args);
+        }
+        // `resolve_type` already reported the argument that failed to resolve.
+        if resolved_args
+            .iter()
+            .any(|arg| matches!(arg, HirType::Error))
+        {
+            return Resolution::Answered(HirType::Error);
+        }
+        let mono_dims = match self.flat_dimensions(&resolved_args) {
+            Ok(dims) => dims,
+            Err(index) => {
+                ctx.errors.push(self.refusal(&resolved_args[index], index));
+                return Resolution::Answered(HirType::Error);
+            }
+        };
+        if !bounds::verify(ctx, self.template_id, &resolved_args, self.span) {
+            return Resolution::Answered(HirType::Error);
+        }
+        Resolution::Ready {
+            resolved_args,
+            mono_dims,
+        }
+    }
+
+    /// The FFI dimension of each argument, or the index of the first one that
+    /// has no flat shape.
+    fn flat_dimensions(&self, args: &[HirType]) -> Result<Vec<&'static str>, usize> {
+        args.iter()
+            .enumerate()
+            .map(|(index, arg)| mono_dimension_in(arg).ok_or(index))
+            .collect()
+    }
+
+    /// Why `arg`, the `index`th argument (numbered from 1 in diagnostics), has
+    /// no flat shape: a `Future<T>` handle is named as such.
+    fn refusal(&self, arg: &HirType, index: usize) -> SemanticError {
+        let position = index + 1;
+        if arg.is_future_handle() {
+            SemanticError::generic_arg_future_handle(self.name, position, self.span)
+        } else {
+            SemanticError::generic_arg_no_flat_abi(self.name, position, self.span)
+        }
+    }
+
+    /// An application over a type parameter, `Wrapper<T>` written in `Box<T>`.
+    ///
+    /// A struct is refused: its layout is the instantiation. The template
+    /// answers when it [`stands for itself`](Self::stands_for_itself).
+    /// Otherwise the application becomes an abstract instance, whose bounds are
+    /// checked when each enclosing instantiation rebinds it to arguments.
+    fn defer(&self, ctx: &mut LowerCtx, resolved_args: Vec<HirType>) -> Resolution {
+        if matches!(self.shape, TemplateShape::Struct { .. }) {
+            ctx.errors
+                .push(SemanticError::generic_struct_forwarded_params(
+                    self.name, self.span,
+                ));
+            return Resolution::Answered(HirType::Error);
+        }
+        if self.stands_for_itself(ctx) {
+            return Resolution::Answered(super::wrap_class_or_handle(ctx, self.template_id));
+        }
+        Resolution::open(resolved_args)
+    }
+
+    /// No other class owns the application: it is written in the template
+    /// itself, or outside a class body (a generic function, a trait). The
+    /// library's own build mints abstract instances like any other, and the
+    /// class that names one exports it (`HirClassExport::abstract_instances`).
+    fn stands_for_itself(&self, ctx: &LowerCtx) -> bool {
+        ctx.generics
+            .owner_of_application(self.template_id)
+            .is_none()
+    }
+}
+
+/// The FFI dimension an argument collapses to: the width class its shim is
+/// mangled for. `None` when it has no flat shape (an array, a tuple…).
 ///
-/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a 64-bit raw pointer
-/// routed through the `_i32` mono dimension would silently truncate every
-/// `ArrayList<File>` / `HashMap<…, Socket>` store at the call boundary.
+/// A class, through any pointer wrapper, is `i64`: a 64-bit pointer routed
+/// through the `i32` dimension would truncate every handle a container stores.
 pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     if ty.peel_class_id().is_some() {
         return Some(ty::MONO_DIM_I64);

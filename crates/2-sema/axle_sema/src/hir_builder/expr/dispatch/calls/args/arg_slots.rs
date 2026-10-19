@@ -20,7 +20,7 @@
 //! different HIR for the same value.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot;
@@ -141,18 +141,12 @@ fn method_param_types(
     // non-`Function` slot — which simply falls back to requiring an annotation
     // (E0001 on the lambda body), never a miscompile.
     let off = func.params.len().saturating_sub(arg_count);
-    let subst = match ctx.program.type_def(class) {
-        HirTypeDef::Class { type_args, .. } => type_args.clone(),
-        _ => Vec::new(),
-    };
+    let subst = stdlib_class::method_substitution(ctx, class);
     (0..arg_count)
         .map(|i| {
-            func.params.get(off + i).map(|p| {
-                if subst.is_empty() {
-                    p.ty.clone()
-                } else {
-                    stdlib_class::substitute(&p.ty, &subst)
-                }
+            func.params.get(off + i).map(|p| match &subst {
+                Some(args) if !args.is_empty() => stdlib_class::substitute(&p.ty, args),
+                Some(_) | None => p.ty.clone(),
             })
         })
         .collect()

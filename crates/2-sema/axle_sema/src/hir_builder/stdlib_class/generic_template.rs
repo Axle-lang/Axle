@@ -28,7 +28,8 @@ use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{naming, FunctionId, HirType, HirTypeDef, MethodId, StringId, TypeId};
 
-use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
+use super::abstract_instances::CarriedSlots;
+use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper, SlotTable};
 use super::instantiate::{map_user_ids, rebind_kind_class};
 use super::{definition, synthesize};
 use crate::error::SemanticError;
@@ -208,6 +209,52 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
     map
 }
 
+/// The stdlib build's method slot names a carried class's bodies address.
+pub(super) struct StdlibSlots<'a> {
+    /// The class's own slots (`HirClassExport::method_slots`).
+    pub(super) own: &'a [String],
+    /// The slots of each abstract instance the class names, keyed by the
+    /// instance minted for it.
+    pub(super) abstract_instances: &'a CarriedSlots,
+}
+
+/// The user-side slot of each stdlib slot of `class`, matching the k-th stdlib
+/// occurrence of a name to the k-th user occurrence. `None` when an overload
+/// has no user counterpart — only reachable on `stdlib_meta.bin` drift, already
+/// diagnosed at registration via `stdlib_method_missing_metadata`.
+///
+/// A name maps to a *list* of user slots in declaration order: a class may
+/// declare several overloads of one name (`sort(self)`, `sort(self, dir)`,
+/// `sort(self, cmp)`), in the same order the stdlib build emitted them.
+fn slot_table(ctx: &LowerCtx, class: TypeId, stdlib_names: &[String]) -> SlotTable {
+    let user_methods: &[FunctionId] = match ctx.program.types.get(class.0 as usize) {
+        Some((_, HirTypeDef::Class { methods, .. })) => methods,
+        _ => &[],
+    };
+    let mut user_slots: HashMap<&str, Vec<MethodId>> = HashMap::new();
+    for (slot, fid) in user_methods.iter().enumerate() {
+        if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
+            user_slots
+                .entry(naming::short_method_name(&f.name))
+                .or_default()
+                .push(MethodId::new(slot as u32));
+        }
+    }
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    stdlib_names
+        .iter()
+        .map(|name| {
+            let occurrence = seen.entry(name.as_str()).or_insert(0);
+            let slot = user_slots
+                .get(name.as_str())
+                .and_then(|slots| slots.get(*occurrence))
+                .copied();
+            *occurrence += 1;
+            slot
+        })
+        .collect()
+}
+
 /// Re-map the `MethodId` slots of a generic class's reconstructed bodies
 /// from the stdlib build's method ordering to the user program's.
 ///
@@ -222,9 +269,9 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
 /// so this stays correct for overload sets (`sort(self)` /
 /// `sort(self, dir)` / `sort(self, cmp)`) without a per-signature key.
 ///
-/// Runs once per class, **after** `synthesize` backfills the method list.
-/// Only self-class (`class == class_id`) `Method` targets are remapped —
-/// the bodies of the current collections call only their own methods.
+/// Runs once per class, **after** `synthesize` backfills the method list. A
+/// `Method` target is retargeted through the table of the class it addresses:
+/// the class's own, or one of the abstract instances it names.
 ///
 /// A stdlib slot with no user counterpart is metadata drift — the build's
 /// `method_slots` and the class's `methods` disagree about the overloads
@@ -234,44 +281,18 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
 pub(super) fn remap_template_method_slots(
     ctx: &mut LowerCtx,
     class_id: TypeId,
-    method_slots: &[String],
+    slots: &StdlibSlots<'_>,
     span: Span,
 ) {
     let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
         Some((_, HirTypeDef::Class { methods, .. })) => methods.clone(),
         _ => return,
     };
-    // user short-name → ordered list of user slots. A generic stdlib class may declare
-    // several overloads of one name (`sort(self)`, `sort(self, dir)`, `sort(self, cmp)`),
-    // so a name maps to a *list* of slots in declaration order — the same order the
-    // stdlib build emitted into `method_slots`.
-    let mut slots_by_name: HashMap<String, Vec<MethodId>> = HashMap::new();
-    for (slot, fid) in user_methods.iter().enumerate() {
-        if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
-            let short = naming::short_method_name(&f.name).to_string();
-            slots_by_name
-                .entry(short)
-                .or_default()
-                .push(MethodId::new(slot as u32));
-        }
+    let mut tables: HashMap<TypeId, SlotTable> = HashMap::new();
+    tables.insert(class_id, slot_table(ctx, class_id, slots.own));
+    for (instance, names) in slots.abstract_instances {
+        tables.insert(*instance, slot_table(ctx, *instance, names));
     }
-    // stdlib slot → user slot: match the k-th stdlib occurrence of a name to
-    // the k-th user occurrence (None when an overload has no user
-    // counterpart — only reachable on `stdlib_meta.bin` drift, already
-    // diagnosed at registration via `stdlib_method_missing_metadata`).
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    let slot_map: Vec<Option<MethodId>> = method_slots
-        .iter()
-        .map(|name| {
-            let k = seen.entry(name.as_str()).or_insert(0);
-            let slot = slots_by_name
-                .get(name.as_str())
-                .and_then(|v| v.get(*k))
-                .copied();
-            *k += 1;
-            slot
-        })
-        .collect();
 
     let mut drift: Option<MethodId> = None;
     let mut foreign: Option<(TypeId, MethodId)> = None;
@@ -283,8 +304,7 @@ pub(super) fn remap_template_method_slots(
             continue;
         }
         let mut remap = MethodSlotRemapper {
-            class: class_id,
-            slot_map: &slot_map,
+            tables: &tables,
             drift: None,
             foreign: None,
         };

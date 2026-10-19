@@ -132,6 +132,11 @@ single instantiated `TypeId`) — see
 [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md). It survives the
 whole sema run; it is not scope-scoped.
 
+A generic application written inside a generic class on that class's own
+parameter (`Wrapper<T>` in `Box<T>`) resolves to an *abstract instance* through
+the same cache; `GenericsCtx::abstract_uses` records, per class, which ones its
+members named, and the class's instantiation rebinds them (same page).
+
 ## See also
 
 - [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md) — builtin class resolution

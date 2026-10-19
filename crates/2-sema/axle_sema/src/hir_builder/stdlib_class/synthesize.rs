@@ -9,9 +9,12 @@ use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{naming, ClassOrigin, HirType, HirTypeDef, TypeId};
 
+use super::abstract_instances;
 use super::definition::{abandon_dispatch, lower_fields, placeholder, stamp_origin};
 use super::free_function;
-use super::generic_template::{remap_template_method_slots, synthesise_generic_template_fn};
+use super::generic_template::{
+    remap_template_method_slots, synthesise_generic_template_fn, StdlibSlots,
+};
 use super::handle_verdict::StdlibClassShape;
 use super::register::{
     register_ctor_table_entry, register_empty_ctor, register_exception_ctor,
@@ -98,6 +101,9 @@ fn materialise(
     shape: StdlibClassShape,
     span: Span,
 ) {
+    // Before the fields resolve: they, the signatures and the carried bodies
+    // name these instances.
+    let abstract_slots = abstract_instances::mint_all(ctx, type_id, &class_export, span);
     let (own_fields, own_layout) = lower_fields(ctx, &class_export, span);
 
     // The parent's layout is prepended even when the child declares no fields
@@ -324,7 +330,11 @@ fn materialise(
     // calls by the stdlib build's method slots; now that the user method
     // table is final, re-map those slots by name (the ctor shifts them).
     if !class_export.method_slots.is_empty() {
-        remap_template_method_slots(ctx, type_id, &class_export.method_slots, span);
+        let slots = StdlibSlots {
+            own: &class_export.method_slots,
+            abstract_instances: &abstract_slots,
+        };
+        remap_template_method_slots(ctx, type_id, &slots, span);
     }
 
     // A handle class declaring the registry-release method registers its FunctionId in

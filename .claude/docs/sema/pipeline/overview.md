@@ -26,8 +26,8 @@ run_recovering()
  └─ gate 1: no errors so far?
      ├─ synth_dtor → prim_bound_dispatch → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (const_fold … escape_promote)
-     ├─ returns_owned_string → upsert_idiom → container_acquire → materialize_temps
-     ├─ blocking checks       (27 rows, ⟂ rows are mutating transforms)
+     ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
+     ├─ blocking checks       (28 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
@@ -113,15 +113,16 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                              insert on one key into one    │
 │                              probe — before the clone      │
 │                              exists, so it need not move)  │
-│    container_acquire::run   (clone a container element's   │
-│                              string arg where its source   │
+│    string_acquire::run      (clone a container element's   │
+│                              or an exception message's     │
+│                              string where its source       │
 │                              survives — before the hoist   │
 │                              erases producer vs. name)     │
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 27 table     │
-│     rows: 21 read-only checks + 6 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 28 table     │
+│     rows: 22 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
 │                               E0505/E0506/E0513            │
@@ -150,6 +151,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    async_check::check       — E0721-E0726/E0729/E0767/E0769│
 │    closeable_check::check   — E0511                        │
 │    closure_capture::check   — E0734                        │
+│    edge_arity::check        — E0001 (trait clause arity)   │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    enum_payload::check      — E0001 (unsupported payload)  │
@@ -239,13 +241,13 @@ and the same key into a single probe plus a hit/miss branch. It reads which of a
 container's methods play which part from the `@upsert("…")` roles their author
 declared (`HirFunction::upsert_role`, `UpsertRole`) — never from a method name,
 so a container defined in user code earns the fusion on the same terms the
-stdlib's `HashMap` does. It runs **before** `container_acquire` so the key clone
-does not exist yet: `container_acquire` then sees the insert already sitting in
+stdlib's `HashMap` does. It runs **before** `string_acquire` so the key clone
+does not exist yet: `string_acquire` then sees the insert already sitting in
 the miss arm and puts the clone there, on the branch that keeps it. Running after
 instead would mean finding the clone, moving it into a branch, and keeping its
 release in step.
 
-`container_acquire::run` wraps a
+`string_acquire::run` wraps a
 container mutator's `string` argument in `__string_clone` wherever the argument's
 source survives the call, and hands a producer's buffer over bare. It reads
 `returns_owned_string`'s verdict, so it follows it; and it must precede
@@ -254,6 +256,17 @@ both a `Local` and the distinction it rests on is gone. It also precedes the
 blocking checks, so the consumption it introduces is what `ownership::check` and
 `drop_insertion` see — the clone's result is the container's payload, the
 caller's binding is untouched.
+
+The same rule serves the other holder that releases a `string` with itself: an
+exception's `message`.
+- A constructor argument stored there, directly or through `super(..)`, is
+  handed over bare or copied.
+- A view of the field (a read, or a local initialised from one) that leaves the
+  handler is copied, wherever it sits in the leaving value: a branch, a block
+  tail, an array element.
+
+The details are in
+[`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md#who-owns-the-message).
 
 `stdlib_class::instantiate` also decides the instance's **layout**, not only its
 types. A container template with exactly two fields of type `T[]` over a type

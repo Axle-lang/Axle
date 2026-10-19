@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// One generic class naming another on its parameter, instantiated at three
+// widths in the same program. Each `Box<C>` owns its own `Wrapper<C>`, and the
+// accessor that returns the inner class (`cell`) is rebound alongside the
+// field, so a `Box<i64>` never reads through the `Wrapper<i32>`.
+
+class Wrapper<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+class Box<T> {
+    inner : Wrapper<T>;
+
+    constructor(value : T) {
+        self.inner = new Wrapper<T>(value);
+    }
+
+    pub fn cell(self) : Wrapper<T> {
+        return self.inner;
+    }
+
+    pub fn get(self) : T {
+        return self.cell().get();
+    }
+}
+
+fn main() : i32 {
+    let a : Box<i32> = new Box<i32>(7);
+    let b : Box<i64> = new Box<i64>(100);
+    let c : Box<f64> = new Box<f64>(2.5);
+    if (c.get() != 2.5) {
+        return 1;
+    }
+    let widened : i32 = b.get() as i32;
+    return (a.get() - 7) + (widened - 100);
+}

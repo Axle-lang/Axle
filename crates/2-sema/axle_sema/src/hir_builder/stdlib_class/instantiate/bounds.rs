@@ -42,7 +42,7 @@ pub(super) fn verify(
     // `slot_ownership::classify` already answers `DtorThenFree` for an owned
     // class that owes one. What the element's life still lacks is everything
     // around that teardown: the caller-side sole-ownership guarantee covers only
-    // a `string` (`hir_passes::container_acquire`), a reader hands back a slot
+    // a `string` (`hir_passes::memory::string_acquire`), a reader hands back a slot
     // the collection still owns, and `ArrayList::clear` resets `len` without
     // releasing a slot. Value / primitive elements pass through.
     if let Some(bad) = owned_element_in_carried_collection(ctx, template_id, args) {

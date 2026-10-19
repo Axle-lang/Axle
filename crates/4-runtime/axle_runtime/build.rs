@@ -689,6 +689,7 @@ fn trait_export(
 ) -> Option<HirTraitExport> {
     let HirTypeDef::Trait {
         name,
+        type_params,
         methods,
         extends,
         ..
@@ -698,6 +699,7 @@ fn trait_export(
     };
     Some(HirTraitExport {
         name: name.clone(),
+        generic_params: type_params.clone(),
         methods: methods
             .iter()
             .map(|m| HirTraitMethodExport {

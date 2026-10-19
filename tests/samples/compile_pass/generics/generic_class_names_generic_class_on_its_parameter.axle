@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A generic class that names another generic class on its own type
+// parameter: `Wrapper<T>` inside `Box<T>`. `Box<i32>` must hold a
+// `Wrapper<i32>` — allocated by its constructor, read through its method —
+// not the `Wrapper` template, whose bodies are never emitted.
+
+class Wrapper<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+class Box<T> {
+    inner : Wrapper<T>;
+
+    constructor(value : T) {
+        self.inner = new Wrapper<T>(value);
+    }
+
+    pub fn get(self) : T {
+        return self.inner.get();
+    }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(7);
+    return b.get() - 7;
+}

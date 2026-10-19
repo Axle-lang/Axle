@@ -1049,3 +1049,71 @@ the tag space grew and nothing mechanical can see it.
 
 `PINNED_SCHEMA_VERSION` moves with it. The canary compares that constant to the
 current version, so a bump that leaves it behind is a red test rather than a note.
+
+## 69 — a stdlib trait states the type parameters it declares
+
+**What changed:** `HirTraitExport` gains `generic_params: Vec<String>`, written after
+`name` and before `methods`. A trait method slot that names one was already exported as
+`HirTypeRef::TypeParam(i)`; the names now cross with it.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every
+trait entry of every module, so `methods` and `extends` of each trait, and every module
+after the first trait, read one position out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte
+for the first byte of `methods` — a trait's contract decoded as a different list, so a
+class that conforms is refused (or a wrong signature accepted) with the stdlib's own
+traits as the source of the confusion.
+
+**Why the field exists.** `trait Iterator<T>` was imported with `next : TypeParam(0)` and
+nothing to bind it, so conformance compared an unbound parameter against the class's
+concrete return type and refused every implementer. The names let the importing side
+hold a class's `: Iterator<i32>` clause to the trait's arity; the arguments themselves
+live on `HirProgram::trait_edge_args` (read through `edge_args_of`), which is never serialised.
+
+**Snapshot:** `HirTraitExport` 72 → 96, one `Vec<String>`.
+
+## 70 — a coroutine frame lists its owned `T[]` fields
+
+**What changed:** `HirFunction` gains `async_array_drops: Vec<AsyncFrameArrayDrop>`, written
+after `async_result_drop`. `AsyncFrameArrayDrop` is `{ field: u32, release: ArrayRelease }`,
+and `ArrayRelease` is `Walked { array: HirType, element_cleanup: ArrayElementCleanup }` or
+`Buffer { has_header, free_size }` — the body's own `FreeArray` or `DropArray`, carried
+whole. `AsyncFrameDrop` and `AsyncDropKind` are unchanged.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every
+serialised `HirFunction` (a carried `default_body` / `generic_body`), so each field after
+`async_result_drop` — `is_template_body`, the type parameters, the body — reads one position
+out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte for
+the next field's first byte: a carried coroutine's body decoded out of phase, which for a
+stdlib generic would surface as a wrong release or a wrong guard in code nobody sees.
+
+**Snapshot:** the `Vec` is 24 bytes inline in the struct, so `HirFunction` 528 → 552 and the
+two exports that carry one by value follow: `HirFunctionExport` 816 → 840,
+`HirTraitMethodExport` 712 → 736. The encoded length of a default `HirFunction` moves
+74 → 75, the empty sequence's length byte. The nodes behind the `Vec` (`ArrayRelease`'s
+`HirType`) move nothing pinned.
+
+## 71 — a generic class lists the abstract instances it names
+
+**What changed:** `HirClassExport` gains `abstract_instances: Vec<AbstractInstanceExport>`, written
+after `method_slots`. An entry is `{ name, template, args: Vec<HirTypeRef>, method_slots }` — a
+generic class applied to type parameters of the class that names it (`ArrayListIterator<T0>` inside
+`ArrayList<T>`), dependencies first.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every class entry of
+every module, so `is_exception` and every class after the first read one position out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte for
+`is_exception` — a class's circuit flipped, so a throwable is laid out with its tag in the wrong slot
+and `message` is no longer physical field 0 — and every later entry of the module is decoded out of
+phase.
+
+**Why the field exists.** A carried generic body names an abstract instance by a declared name no stdlib
+class has, so the user side could not resolve the class's own fields, signatures or bodies. Synthesis
+mints each entry first; `method_slots` is what re-maps the `MethodId` of a call on it, since the user-side
+method table does not share the stdlib build's order.
+
+**Snapshot:** `HirClassExport` 320 → 344, one `Vec`.

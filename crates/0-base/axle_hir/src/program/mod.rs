@@ -36,12 +36,14 @@ pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
 pub use model::alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use model::annotation_value::AnnotationValue;
-pub use model::async_drop::{AsyncDropKind, AsyncFrameDrop};
+pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
     ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
     SlotClass, UpsertRole,
 };
-pub use model::dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
+pub use model::dispatch_tables::{
+    ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
+};
 pub use model::function::{
     FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, InlineRequest, Wait,
 };
@@ -50,7 +52,7 @@ pub use model::type_def::{
 };
 pub use query::accessor::HirAccessor;
 pub use query::hierarchy::{base_chain_of, base_chain_walk, class_base_of};
-pub use query::queries::{class_implements, collect_trait_closure, trait_chain_reaches};
+pub use query::trait_queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 
 use axle_diagnostics::Span;
 
@@ -647,6 +649,14 @@ pub struct HirProgram {
     /// class declares no method of that name.
     pub trait_default_impls: Vec<TraitDefaultImpl>,
 
+    /// The type arguments each class states for a trait it lists
+    /// (`class Counter : Iterator<i32>`), one row per listed trait.
+    /// Read through [`Self::edge_args_of`], which resolves an inherited edge
+    /// along the base chain; written through [`Self::record_trait_edge_args`]
+    /// by the lowering of the class's `:` clause and by generic instantiation.
+    /// Trait conformance binds the contract's `TypeParam`s with it.
+    pub trait_edge_args: Vec<TraitEdgeArgs>,
+
     /// `when T : Bound { … }` conditional-method templates (one per gated
     /// method on a generic class). Each carries the `TypeParam`-typed template
     /// `function` plus the gate (`param_idx`, `bound_trait_ids`);
@@ -804,6 +814,15 @@ impl HirProgram {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push((id, def));
         id
+    }
+
+    /// Record the type arguments a class states for a generic trait it lists.
+    ///
+    /// The one door for [`Self::trait_edge_args`] rows: the lowering of a class's
+    /// `:` clause writes the rows, and generic instantiation copies a
+    /// template's rows onto each instance with the arguments substituted.
+    pub fn record_trait_edge_args(&mut self, edge: TraitEdgeArgs) {
+        self.trait_edge_args.push(edge);
     }
 
     /// Reserve a slot for a declaration of `kind`, to be filled by

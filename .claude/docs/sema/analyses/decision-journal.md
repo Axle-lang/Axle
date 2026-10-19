@@ -103,8 +103,8 @@ supplies the fingerprint (R-09, `check_l0_purity.sh`).
 
 A pass that runs **outside** a schedule is covered by the same tier rather than
 excused from it. `orchestrate` calls a handful of transforms directly, in a
-fixed order their comments justify (`upsert-idiom` before `container-acquire`,
-`container-acquire` before `materialize-temps`), and each goes through
+fixed order their comments justify (`upsert-idiom` before `string-acquire`,
+`string-acquire` before `materialize-temps`), and each goes through
 `pass::watch::run_step`, which takes the same fingerprint either side of the call
 and files the same verdict. Without it a transform's position in the pipeline
 decided whether it could be observed — and "not observed" is indistinguishable
@@ -219,7 +219,7 @@ a lowering phase.
 
 The leaves that the orchestrator drives directly (`synth-destructors`,
 `prim-bound-dispatch`, `upsert-idiom`, `returns-owned-string`,
-`container-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
+`string-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
 which takes the label once and uses it for both the timing and the verdict.
 A phase that *contains* an observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.

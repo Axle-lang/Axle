@@ -366,7 +366,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
 }
 
 /// Append every `User(id)` reachable in `ty`'s tree to `f`.
-fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)) {
+pub(crate) fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)) {
     use axle_hir::HirType as T;
     match ty {
         T::User(id) => f(*id),

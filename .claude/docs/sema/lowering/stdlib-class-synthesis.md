@@ -8,6 +8,9 @@ stdlib_class/
 │                              for `use std::module` reachability)
 ├── free_function.rs         — synthesise prelude free functions
 ├── generic_template.rs      — rebuild a generic class template from carried bodies
+├── abstract_instances.rs    — mint the abstract instances a carried class names
+│                              (`HirClassExport::abstract_instances`) before its
+│                              fields and bodies resolve them
 ├── body_remap.rs            — remap carried-body ids onto the user program
 │                              (`remap_stdlib_body` + `MethodSlotRemapper`)
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
@@ -35,9 +38,15 @@ stdlib_class/
 │                              global of the consuming program
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
-    ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
+    ├── mod.rs               — `try_instantiate` orchestrator (+ `Resolved`, its twin
+    │                          for arguments already resolved)
     ├── args.rs              — resolve and validate a generic application's type
-    │                          arguments
+    │                          arguments, and classify one applied to a type
+    │                          parameter; `mono_dimension_in`
+    ├── build.rs             — mint one instance from a template (`Template`,
+    │                          `Build`): fields, method clones, tables, cache
+    ├── rebinding.rs         — abstract instance → concrete instance, class and
+    │                          function ids, for one instantiation
     ├── queries.rs           — `method_substitution`, `wrap_class_or_handle`
     ├── method_clone.rs      — clone a method body per instantiation
     ├── body_subst.rs        — `BodySubstituter`: substitute type params inside a body
@@ -331,10 +340,78 @@ symbols: their full bodies travel in the metadata and are monomorphised +
 emitted into the user module locally. See
 [`stdlib-generic-monomorphisation.md`](stdlib-generic-monomorphisation.md).
 
+A nested occurrence (`Shared<Model<i32>>`, `Model<i32>[]`) is rewritten to the
+instance's pretty name and resolved through the name table:
+- The instance cache spans the merged program while the name view is cleared
+  between crates, so a reuse that skipped the name binding left a dependent
+  unable to name what its dependency had already instantiated.
+- The memo and its per-crate projection are served by one door:
+  `LowerCtx::cached_instance` (hit) and `LowerCtx::remember_instance` (mint)
+  both bind the name through `IdTable::bind_instance_name`. The cache fields of
+  `GenericsCtx` are private to `ctx/generics.rs`, so no caller can read the memo
+  without leaving the trace a mint leaves.
+- `bind_instance_name` is idempotent: a name either view already holds is kept.
+- `types::named_instance` refuses a rewritten occurrence whose name the table
+  does not hold, as an internal E0001 rather than a user "undefined type".
+- A shape added to `TemplateShape` reaches `tests/workspace.rs` through
+  `TemplateKind`, whose exhaustive matches break until the shape has a fixture.
+
 A `GenericsCtx::depth` counter bounds `try_instantiate` recursion at
 `axle_common::limits::MAX_INSTANTIATE_DEPTH` (64) — a self-referential generic
 such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 `E0001 generic_instantiation_too_deep` before it blows the stack.
+
+### A generic class applied to its own type parameter
+
+`class Box<T> { inner : Wrapper<T>; … }` names `Wrapper` on an argument that is
+not a type yet. `HirType::User(id)` carries no arguments, so the application
+cannot be left as a reference to the `Wrapper` template: that erases `T`, and
+`new Wrapper<T>(…)` would allocate a template whose bodies are never emitted.
+It is minted instead as an **abstract instance** — `Wrapper<T0>`, a real class
+cut from the template like any other (`args::Site::defer` classifies
+through `Resolution::open`, `build::Build::instance` mints) whose `type_args` still name the enclosing class's
+parameters. Its methods are cloned with those parameters substituted in, so the
+body of `Box<T>` type-checks against `Wrapper`'s actual members: a `Pair<K, V>`
+holding `Wrapper<V>` reads `V` back, not `Wrapper`'s own first parameter.
+
+An abstract instance is never emitted. `HirProgram::class_is_abstract_instance`
+(closed over nested applications, `Wrapper<Pair<T, T>>`) is the one question the
+rest of the pipeline asks: `hir_analyses::template_body` stamps its methods
+`is_template_body`, `synth_dtor` and `trait_dispatch_rows` skip it, and
+`method_substitution` does not substitute its `type_args` a second time — its
+signatures were substituted in the enclosing class's parameter space when it was
+cut. Its bound check (`<U: Ord>`) and its flat-ABI check wait for the concrete
+instance.
+
+Each instantiation of the enclosing class then **rebinds** the abstract
+instances its template names (`GenericsCtx::abstract_uses`, recorded while the
+class is lowered, dependencies first): `rebinding::Rebinding::of_template`
+instantiates the concrete counterpart of each — `Box<i32>` asks the cache for
+`Wrapper<i32>` — and `BodySubstituter` rewrites class ids, function ids
+(constructor, methods, allocation `ctor_fid`), field types and the field layout
+through it. An instance and its abstract counterpart are cut from one template,
+so every method keeps its slot: the `MethodId` and field index already in a body
+stay right. When the arguments are themselves abstract (`Mid<T>` applied inside
+`Outer<T>`), the same walk yields abstract instances in the caller's space, which
+is what makes a chain of any depth resolve.
+
+Two applications keep the template as their answer: a class applied
+inside **itself** (`Node<T>` in `Node<T>` is the instance being cut, and
+instantiation retargets the template id onto it), and an application outside a
+class body (a generic function, a trait). The library's own build mints abstract instances like any compilation, and a
+generic stdlib class that names one lists it in
+`HirClassExport::abstract_instances` — name, template, arguments, and the stdlib
+build's method slot names, dependencies first. `abstract_instances::mint_all`
+mints each entry as a use of the class before its fields, signatures and carried
+bodies resolve (their name tables name the instance by its declared name), and
+the slot remap retargets a call on the instance through its own slot table,
+since the user-side method table does not share the stdlib build's order. `OptionalCell<T>`
+in `std/core/util` holds an `Optional<T>` and is the class that exercises it.
+A **struct** applied to a type parameter is refused
+(`generic_struct_forwarded_params`) because its layout is the instantiation. A
+generic function called with a value typed `Wrapper<T>` inside `Box<T>` is
+refused by name (`generic_call_on_open_class_argument`): its specialised copy
+would have to be rebound too.
 
 ## Traits
 

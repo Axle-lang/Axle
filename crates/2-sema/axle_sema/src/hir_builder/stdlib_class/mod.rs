@@ -25,6 +25,7 @@
 //! against `types_by_name`; unresolved references fall back to [`HirType::Error`]
 //! so codegen fails loudly rather than silently substituting `Unit`.
 
+mod abstract_instances;
 mod body_remap;
 mod ctor_shape;
 mod definition;
@@ -41,6 +42,8 @@ mod synthesize_struct;
 mod synthesize_trait;
 mod type_ref;
 
+#[cfg(test)]
+pub(crate) use instantiate::TemplateKind;
 pub(in crate::hir_builder) use instantiate::{
     contains_type_param,
     instantiated_type_id,

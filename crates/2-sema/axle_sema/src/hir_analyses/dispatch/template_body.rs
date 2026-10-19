@@ -7,6 +7,10 @@
 //! unsubstituted `TypeParam(i)` annotations with no LLVM mapping; sema's
 //! `stdlib_class::instantiate` has already cloned a fully-substituted
 //! instance per `Class<T1,…>` site, and only the instance is reachable.
+//! An **abstract instance** — a class applied to a type parameter of the
+//! template that names it (`Wrapper<T>` inside `Box<T>`) — is the same kind of
+//! body: typed in the enclosing template's parameter space, replaced in each
+//! `Box<C>` by `Wrapper<C>`, never emitted.
 //!
 //! It also stamps `true` on a generic **free function** (`fn id<T>(…)`) whose
 //! own `type_params` are non-empty. Three shapes carry them: the abstract
@@ -49,12 +53,23 @@ pub(crate) fn run(program: &mut HirProgram) {
             _ => None,
         })
         .collect();
+    // An abstract instance (`Wrapper<T>` named inside `Box<T>`) has empty
+    // `type_params` and non-empty `type_args`, so the shape above misses it;
+    // its bodies are typed in the enclosing template's parameter space and no
+    // emitted function may call them.
+    let abstract_instances: HashSet<u32> = program
+        .types
+        .iter()
+        .filter_map(|(id, _)| program.class_is_abstract_instance(*id).then_some(id.0))
+        .collect();
 
     for f in program.functions.iter_mut() {
         f.is_template_body = f
             .kind
             .class()
-            .is_some_and(|class| template_classes.contains(&class.0))
+            .is_some_and(|class| {
+                template_classes.contains(&class.0) || abstract_instances.contains(&class.0)
+            })
             // A generic free function's abstract template carries its own
             // `type_params`; only its per-call instantiations (empty
             // `type_params`) emit.
@@ -143,6 +158,30 @@ mod tests {
         prog.push_function(method_of(instance));
         run(&mut prog);
         assert!(!prog.functions[0].is_template_body);
+    }
+
+    /// `Box<T0>` — an instance whose argument is still a type parameter of the
+    /// template naming it. It has empty `type_params` and non-empty
+    /// `type_args`, so only the abstractness query stamps its methods.
+    #[test]
+    fn test_abstract_instance_method_is_stamped_template_body() {
+        let mut prog = HirProgram::new();
+        let template = push_template_class(&mut prog);
+        let abstract_instance = prog.add_type(HirTypeDef::Class {
+            name: "Box<T0>".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![],
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![HirType::TypeParam(0)],
+            template_id: Some(template),
+            span: sp(),
+            facts: Default::default(),
+        });
+        prog.push_function(method_of(abstract_instance));
+        run(&mut prog);
+        assert!(prog.functions[0].is_template_body);
     }
 
     #[test]

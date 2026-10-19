@@ -132,6 +132,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         link_libs: _,
         impl_self_methods,
         trait_default_impls,
+        trait_edge_args,
         class_when_methods,
         trait_box_rows,
         address_taken,
@@ -190,6 +191,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(address_taken, h);
     ordered(impl_self_methods, h);
     ordered(trait_default_impls, h);
+    ordered(trait_edge_args, h);
     ordered(class_when_methods, h);
     ordered(trait_box_rows, h);
 
@@ -268,6 +270,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         upsert_role,
         async_frame,
         async_frame_drops,
+        async_array_drops,
         async_result_drop,
         is_template_body,
         carried_body,
@@ -326,6 +329,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(upsert_role, h);
     debug_hash(async_frame, h);
     ordered(async_frame_drops, h);
+    ordered(async_array_drops, h);
     debug_hash(async_result_drop, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);

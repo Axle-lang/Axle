@@ -230,7 +230,7 @@ impl<'a> SemaPipeline<'a> {
             analysis::returns_owned_string::compute,
         );
         // Fuse `let v = m.getOrDefault(k, d); m.put(k, f(v));` into one probe. Must precede
-        // `container-acquire`: that pass inserts the key copy at the `put` site, so running
+        // `string-acquire`: that pass inserts the key copy at the `put` site, so running
         // first means the `put` it sees is already the one inside the miss arm — the copy lands
         // on the insert path without this pass moving anything.
         run_step(
@@ -239,15 +239,16 @@ impl<'a> SemaPipeline<'a> {
             prof,
             transforms::upsert_idiom::run,
         );
-        // Decide, at each container-mutator call site, whether the `string` argument's buffer
-        // can be handed over or must be copied. Must precede `materialize-temps`: after it a
-        // fresh producer and a surviving name are both a `Local`, and the distinction this
-        // decision rests on is gone. Runs on the stamped HIR, instantiation already behind us.
+        // Decide, at each site that hands a `string` to a holder that frees it (a container
+        // slot, an exception's message), whether the buffer can be handed over or must be
+        // copied. Must precede `materialize-temps`: after it a fresh producer and a surviving
+        // name are both a `Local`, and the distinction this decision rests on is gone. Runs on
+        // the stamped HIR, instantiation already behind us.
         run_step(
             &mut self.ctx.program,
-            "container-acquire",
+            "string-acquire",
             prof,
-            transforms::container_acquire::run,
+            transforms::string_acquire::run,
         );
         // Hoist nested owned-string temporaries into named bindings before the cleanup passes
         // run, so the FFI-string ownership analysis frees them instead of leaking. A pure

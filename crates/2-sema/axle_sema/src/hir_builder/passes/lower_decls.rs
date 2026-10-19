@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use axle_ast::declaration::{
     ClassBody, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, ExceptionDecl, FunctionDecl,
-    StructDecl, TraitDecl, TypeAliasDecl,
+    HasGenericParams, StructDecl, TraitDecl, TypeAliasDecl,
 };
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
@@ -72,7 +72,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         // Push the struct's type-parameter scope before lowering any member, as
         // `on_class` does: without it `A` in `struct Pair<A, B>` resolves to E0014
         // in user code and to a silent `Unit` under the stdlib fallback.
-        let type_params: Vec<String> = s.generic_params.iter().map(|p| p.name.clone()).collect();
+        let type_params = s.generic_param_names();
         let traits = &self.traits;
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::struct_def(ctx, id, s, span);
@@ -99,22 +99,26 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         // Push the class's type-parameter scope before lowering any member: field types,
         // method sigs, ctor params, method bodies. Without it, `T` inside `class Box<T>`
         // resolves to `Unit` or `E0014`, silently breaking generic typechecking.
-        let type_params: Vec<String> = c.generic_params.iter().map(|p| p.name.clone()).collect();
+        let type_params = c.generic_param_names();
         let traits = &self.traits;
         ctx.with_type_param_scope(&type_params, |ctx| {
-            let def = type_def::class_def(ctx, id, c, span);
-            ctx.program.set_type(id, def);
-            ctx.stamp_type_declared_here(id);
-            lower_class_members(ctx, type_def::class_body(c), id, span);
-            // Lower each `when T : Bound { … }` group into a gated method template, recorded
-            // off the class's own method table so it is reachable only through an instantiation
-            // that satisfies the bound. Runs after the members so a gated method never shadows one.
-            type_def::lower_when_methods(ctx, c, id, span);
-            // Fill the body of every defaulted trait method the class omits,
-            // into the `FunctionId` pass 1 reserved for it. Runs after the
-            // class's own members are lowered so `self.<member>` resolves;
-            // the decision (which to graft) was taken in pass 1.
-            type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
+            // The whole body, trait-default grafts included, so every generic
+            // application written in it is attributed to this class.
+            ctx.with_template_in_progress(id, |ctx| {
+                let def = type_def::class_def(ctx, id, c, span);
+                ctx.program.set_type(id, def);
+                ctx.stamp_type_declared_here(id);
+                lower_class_members(ctx, type_def::class_body(c), id, span);
+                // Lower each `when T : Bound { … }` group into a gated method template, recorded
+                // off the class's own method table so it is reachable only through an instantiation
+                // that satisfies the bound. Runs after the members so a gated method never shadows one.
+                type_def::lower_when_methods(ctx, c, id, span);
+                // Fill the body of every defaulted trait method the class omits,
+                // into the `FunctionId` pass 1 reserved for it. Runs after the
+                // class's own members are lowered so `self.<member>` resolves;
+                // the decision (which to graft) was taken in pass 1.
+                type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
+            });
         });
     }
 
@@ -150,7 +154,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         // `on_class` does. A `trait List<T>` states its contract in terms of `T`,
         // so without the scope each `T` resolves to E0014 in user code and to a
         // silent `Unit` in a stdlib source, typing the contract `void`.
-        let type_params: Vec<String> = t.generic_params.iter().map(|p| p.name.clone()).collect();
+        let type_params = t.generic_param_names();
         let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);

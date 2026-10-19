@@ -12,7 +12,7 @@
 //!
 //! **A move is sound here only because the caller guarantees sole ownership.**
 //! The callee cannot know whether the caller's source was aliased — that is the
-//! question two attempts died on. `hir_passes::container_acquire` answers it
+//! question two attempts died on. `hir_passes::memory::string_acquire` answers it
 //! upstream: at every call site whose parameter is stamped
 //! `ContainerMove::Consumes`, it clones the argument when its source survives
 //! the call and leaves a dying temporary bare. So the payload reaching this
@@ -280,7 +280,7 @@ impl ReclaimWalker<'_> {
     ///   the source.
     /// - `string` → [`Acquire::Move`]: the container takes the payload it was
     ///   handed. Sole ownership is the caller's guarantee
-    ///   (`hir_passes::container_acquire` clones the argument whenever its
+    ///   (`hir_passes::memory::string_acquire` clones the argument whenever its
     ///   source survives the call), not an assumption made here.
     /// - owned class → [`Acquire::Move`], with the cleanup its own
     ///   classification owes. The consume stamp is read by the escape pass
@@ -306,7 +306,7 @@ impl ReclaimWalker<'_> {
             // here beyond releasing what the store displaces.
             SlotOwnership::CoOwned(cleanup) => (Some(cleanup), Acquire::CoOwned),
             // The container takes the payload it was handed. Sole ownership is the caller's
-            // guarantee — `hir_passes::container_acquire` clones the argument whenever its source
+            // guarantee — `hir_passes::memory::string_acquire` clones the argument whenever its source
             // survives the call — not an assumption made here. The consume stamp is also read by
             // the escape pass to keep a moved-in `new Class()` heap-resident.
             SlotOwnership::Moved(cleanup) => (cleanup, Acquire::Move),

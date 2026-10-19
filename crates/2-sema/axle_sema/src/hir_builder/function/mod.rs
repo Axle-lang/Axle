@@ -23,11 +23,12 @@ mod upsert_role;
 use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 pub(crate) use trait_methods::{
-    convert_default_method, convert_default_method_value, convert_impl_self_method,
+    convert_default_method, convert_default_method_value, convert_dependency_default_method,
+    convert_impl_self_method, DefaultReceiver, DependencyDefault,
 };
 
 use axle_ast::declaration::{
-    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter,
+    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
 };
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{ExternLink, OwnershipKind};
@@ -57,7 +58,7 @@ pub(crate) fn convert(
     // A generic free function (`fn id<T>(…)`) binds its type parameters in a
     // scope so `T` in the signature/body resolves to `HirType::TypeParam`
     // instead of E0014 — the same mechanism a generic class uses for its body.
-    let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+    let type_params = decl.generic_param_names();
     ctx.with_type_param_scope(&type_params, |ctx| {
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);

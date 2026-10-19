@@ -179,11 +179,7 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
                 .and_then(stdlib_class::instantiated_type_id)
                 .and_then(|id| stdlib_class::instance_type_name(ctx, id));
             match renamed {
-                Some(pretty) => AxleType::Named {
-                    name: pretty,
-                    generic_args: Vec::new(),
-                    is_dyn: *is_dyn,
-                },
+                Some(pretty) => named_instance(ctx, pretty, *is_dyn, span),
                 None => AxleType::Named {
                     name: name.clone(),
                     generic_args: args,
@@ -199,6 +195,24 @@ fn instantiate_nested_generics(ctx: &mut LowerCtx, ty: &AxleType, span: Span) ->
             AxleType::Nullable(Box::new(instantiate_nested_generics(ctx, inner, span)))
         }
         other => other.clone(),
+    }
+}
+
+/// The occurrence naming an instance by its pretty name, which the resolver
+/// then reads back from the name table.
+///
+/// A name the table does not hold would surface as the user error "undefined
+/// type" on a type the user wrote correctly; it is reported as the internal
+/// fault it is and the occurrence becomes `Error`.
+fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) -> AxleType {
+    if ctx.naming.ids.lookup_type(&pretty).is_none() {
+        ctx.err(SemanticError::instance_name_not_registered(&pretty, span));
+        return AxleType::Error;
+    }
+    AxleType::Named {
+        name: pretty,
+        generic_args: Vec::new(),
+        is_dyn,
     }
 }
 

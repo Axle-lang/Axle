@@ -700,6 +700,7 @@ mod tests {
     fn test_type_field_types_trait_is_empty() {
         let def = HirTypeDef::Trait {
             name: "T".into(),
+            type_params: vec![],
             methods: vec![],
             extends: vec![],
             span: sp(),
