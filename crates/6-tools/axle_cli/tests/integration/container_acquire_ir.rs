@@ -1,6 +1,6 @@
 //! Where the container element acquisition lands, counted.
 //!
-//! `hir_passes::container_acquire` decides, per call site, whether a `string`
+//! `hir_passes::string_acquire` decides, per call site, whether a `string`
 //! handed to a consuming container mutator is copied or handed over. Neither
 //! answer is visible in a program's output: a needless copy costs an allocation
 //! nobody counts, and a wrongly-omitted one is a use-after-free that only shows

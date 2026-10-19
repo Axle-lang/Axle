@@ -7,7 +7,7 @@
 //
 // `keyspace == inserts`, so every one of the 500,000 puts stores and copies its
 // key — the count the bench exists to report. All three pay it at the call
-// site: `m[keys[i]] = v` copies into the node, Axle's `container_acquire`
+// site: `m[keys[i]] = v` copies into the node, Axle's `string_acquire`
 // inserts `__string_clone`, and the Rust reference writes `keys[i].clone()`.
 
 #include <cstdint>

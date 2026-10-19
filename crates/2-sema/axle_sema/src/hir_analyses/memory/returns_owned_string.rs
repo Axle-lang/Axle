@@ -49,7 +49,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     program.analyses_run.returns_owned_string = true;
 
     // Native shims that return a malloc-backed `AxleString` — the one
-    // shared build (see `string_facts`).
+    // shared build (see `OwnedStringProducers`).
     let native_string_fns = strings::native_string_fns(program);
 
     // Only user functions that return `String` can transfer ownership.

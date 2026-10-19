@@ -4,7 +4,7 @@
 // `HashMap<string, V>.put` copies its key — a `string` carries no refcount, so a
 // copy is the only reference the list can hold of its own.
 //
-// One decision point (`container_acquire`, reading the stamp one walker
+// One decision point (`string_acquire`, reading the stamp one walker
 // (`element_reclaim::ReclaimWalker`) put there) covers the same
 // `self.<arr>[i] = <param>` store in all three containers, which is why this
 // half is worth pinning separately: a rewrite keyed on the map's backing field

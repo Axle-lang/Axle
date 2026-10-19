@@ -31,8 +31,8 @@ ALLOWLIST=(
     'synth_dtor::run'                          # post-freeze (fresh ids), pre-check; no prefix, so the scan cannot see it
     'transforms::prim_bound_dispatch::run'      # after instantiation, before the safety walkers
     'analysis::returns_owned_string::compute'   # before materialize_temps hoists the calls it matches
-    'transforms::upsert_idiom::run'             # before container_acquire, so the key clone lands in the miss arm
-    'transforms::container_acquire::run'        # reads returns_owned_string; before the hoist erases producer-vs-name
+    'transforms::upsert_idiom::run'             # before string_acquire, so the key clone lands in the miss arm
+    'transforms::string_acquire::run'           # reads returns_owned_string; before the hoist erases producer-vs-name
     'transforms::materialize_temps::run'        # before drop_insertion and ffi_string_ownership
     'analysis::ffi_string_ownership::compute'   # needs the pre-async `let x = <native call>` shape
     'analysis::ffi_string_ownership::compute_array_elems'  # after drop_insertion emitted the release it upgrades

@@ -3,7 +3,7 @@
 //! A container acquires its own reference to every element it stores and never
 //! takes the caller's. A `string` carries no refcount to share, so the
 //! acquisition is a copy of the payload, which sema emits at the container
-//! mutator's **call site** (`hir_passes::container_acquire`). Codegen decides
+//! mutator's **call site** (`hir_passes::string_acquire`). Codegen decides
 //! nothing here and only transcribes that call (CONV-001) — what this module
 //! chooses is *how* to transcribe it.
 //!

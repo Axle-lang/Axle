@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// `catch e { throw Other(e.message) }` re-wraps a failure. The handler's own
+// exception is released as the handler is left, and the new exception releases
+// its message with itself, so the two cannot name one buffer: the new message
+// must be a copy of the caught one. Sharing it frees the buffer twice, which a
+// loop long enough for the allocator to reuse it turns into a corrupted
+// comparison.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — the re-wrapped message changed on its way to the outer catch
+//  2 — a string built in the outer catch was corrupted
+exception Inner {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+exception Outer {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn raiseInner(i : i64) : void ! Inner {
+    throw Inner("inner " + i.toString());
+}
+
+fn rewrap(i : i64) : void ! Outer {
+    try {
+        raiseInner(i);
+    } catch e : Inner {
+        throw Outer(e.message);
+    }
+}
+
+fn main() : i32 {
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        try {
+            rewrap(i);
+        } catch o : Outer {
+            if (o.message != "inner " + i.toString()) {
+                return 1;
+            }
+            let noise : string = "noise-" + i.toString();
+            if (noise != "noise-" + i.toString()) {
+                return 2;
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}

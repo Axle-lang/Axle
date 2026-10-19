@@ -162,6 +162,7 @@ the target returns (`hir_codegen/concurrency/discard.rs`, reading the stamped
 | a `string` | `axle_string_free` |
 | a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`, `release_one`), behind the exception flag |
 | a struct with a destructor | the destructor over a spill of the returned value (same stamp and door), behind the exception flag |
+| an owned object the entry took through `own` and handed back | its class destructor then free (`HirSpawn::result_release`, `HandedRelease::Object`), behind the exception flag |
 
 The release is owed only when the entry hands its caller ownership of the
 value — `hir_analyses::thread_result_release` reads `returns_fresh_alloc` /
@@ -230,7 +231,7 @@ its caller keeps its own reference. A `string`, an owned class and a `Weak<U>` a
 **taken**: the store is a move and the parameter is stamped
 `ContainerMove::Consumes`, so the ownership flow check rejects a
 use-after-move-into-collection with E0501. For a `string` the caller is what
-makes that sound — `hir_passes::container_acquire` wraps the argument in a
+makes that sound — `hir_passes::string_acquire` wraps the argument in a
 `__string_clone` at the call site whenever its source survives, so the payload
 the container takes has no other owner. Owned-class
 (`HeapOwned`) elements are refused at instantiation with E0604
@@ -365,7 +366,7 @@ The returned expression is evaluated *after* the exit chain runs, so an owning l
 | Case | Example | What's freed | Why |
 |---|---|---|---|
 | **POD** value reading an owning local | `return buf.length` | hoist the scalar into a temp, free **every** owning local, return the temp | a scalar can't alias freed storage |
-| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
+| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`ExitRetention::locals_kept_by`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
 | otherwise — the read may alias the result | `return buffer` | skip the free (kept live past the cleanup), return the value directly | freeing would risk returning a dangling pointer |
 
 "Reads a local" includes a read through a **net-zero** `Shared<T>` alias (`let alias = cur;` read once as a projection receiver): the alias owes no release, but the value it projects lives in the object `cur` releases, so returning a field of the alias hoists the value into a temp ahead of the source's decrement (the block-tail exit does the same). Guard: `tests/samples/compile_pass/memory/net_zero_alias_projection_returned.axle`.
@@ -493,11 +494,13 @@ out**, the call-site edge included:
 - Freeing there would release under a `finally` that may reread the storage.
   On an mmap-tier buffer, the freed pages fault on that reread instead of
   returning stale data.
-- The price is a leak on the path where the exception leaves the frame. The
-  release is owed *after* the last `finally`, which the shared rethrow block
-  cannot carry; see
-  [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)
-  for the shape that closes it.
+- The release is owed *after* the last `finally`, on the path where the
+  exception leaves the frame. A call site stamps those withheld releases beside
+  its own list (`UnwindCleanups::withheld`), and the rethrow tail with no scope
+  left replays the list of the site the exception carries; see
+  [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md).
+  A `throw` statement, an allocation and an `await` stamp none, and an `async fn`
+  stamps none, so those paths still leave the locals unreleased.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs two more steps: `drop_insertion` stamped it

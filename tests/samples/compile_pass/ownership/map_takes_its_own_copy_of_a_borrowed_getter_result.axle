@@ -3,14 +3,15 @@
 //
 // EXPECTED_EXIT: 0
 //
-// `Exception::getMessage` returns `self.message`. The container element
+// `Exception::getMessage` hands its caller a copy of `self.message`, and the
+// exception releases its own field with itself. The container element
 // acquisition decides at the call site whether an argument's buffer can be
 // handed over bare, and it answers that from the owned-string producer sets in
-// `hir_shared::string_facts`. A consumer that rebuilds those sets inline —
-// "`is_native` and returns `string` ⇒ a fresh malloc'd buffer" — drops the
-// `stdlib_opaque_string_returns` exclusion, and then `m.put(e.getMessage(), i)`
-// hands the map the exception's own `message`. Both free it: the map from its
-// per-slot teardown, the exception from its own. Exit 127.
+// `OwnedStringProducers`. A consumer that takes the exception's own field
+// instead — a getter that returned `self.message` uncopied, or a producer set
+// rebuilt inline as "`is_native` and returns `string` ⇒ a fresh malloc'd
+// buffer" — hands the map the exception's own `message`. Both free it: the map
+// from its per-slot teardown, the exception from its own. Exit 127.
 //
 // The loop is what makes it observable rather than lucky: one iteration frees a
 // buffer nothing reallocates over, and the run still exits 0. Two thousand

@@ -4,7 +4,7 @@
 //! Three passes ask it: `returns_owned_string` (to classify a user function
 //! as ownership-transferring), `ffi_string_ownership` (to flag a
 //! `let s = call()` local for its scope-exit free), and
-//! `hir_passes::container_acquire` (to decide whether an element argument's
+//! `hir_passes::string_acquire` (to decide whether an element argument's
 //! buffer can be handed to a container bare). If they diverge —
 //! e.g. one resolving only `Function` targets while the other also
 //! resolves `Method` targets — a `return I64::toString(n)` (a
@@ -15,14 +15,14 @@
 //! # Why the *set* is a type and not a `filter` each caller writes
 //!
 //! The predicate is two id sets read together, and a consumer that rebuilds
-//! them inline gets one of them subtly wrong. `container_acquire` did exactly
-//! that — `f.is_native && return_type == String`, without the
-//! [`HirProgram::stdlib_opaque_returns`] exclusion — so
-//! `m.put(e.getMessage(), v)` handed the container the **exception's own
-//! `message` field**, which both then freed. The failure is a heap corruption
-//! and no test in the corpus sees it, because the divergence is invisible at
-//! every site except the one that matters. So the pair is built once, by
-//! [`OwnedStringProducers::build`], and there is no loose `filter` left to copy.
+//! them inline gets one of them subtly wrong: a rebuild that drops the
+//! [`HirProgram::stdlib_opaque_returns`] exclusion — spelling the native half
+//! `f.is_native && return_type == String` — reads `m.put(e.getMessage(), v)` as
+//! handing the container the **exception's own `message` field**, which both
+//! then free. The failure is a heap corruption and no test in the corpus sees
+//! it, because the divergence is invisible at every site except the one that
+//! matters. So the pair is built once, by [`OwnedStringProducers::build`], and
+//! there is no loose `filter` left to copy.
 
 use std::collections::HashSet;
 

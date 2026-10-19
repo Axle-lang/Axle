@@ -28,7 +28,7 @@
 //! The walk ([`Fuser`]) offers every block to [`Fuser::fuse_block`] before
 //! descending, so a pair inside a loop body is reached like any other.
 //!
-//! Entry: before `container_acquire`, so that pass puts the surviving-key clone on
+//! Entry: before `string_acquire`, so that pass puts the surviving-key clone on
 //! the insert arm alone. Exit: every recognised pair in every function body is
 //! rewritten in place, fresh locals and node ids minted through [`LocalMinter`] and
 //! `NodeIdAllocator` so no id the surrounding body holds is renumbered. A program

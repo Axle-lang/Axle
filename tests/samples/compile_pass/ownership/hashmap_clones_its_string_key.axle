@@ -2,7 +2,7 @@
 // A container acquires its own reference to every element it stores and never
 // takes the caller's. A `string` has no refcount to share, so the acquisition
 // is a copy — and it is made at the **call site**:
-// `hir_passes::container_acquire` rewrites `m.put(s, 1)` into
+// `hir_passes::string_acquire` rewrites `m.put(s, 1)` into
 // `m.put(__string_clone(s), 1)` because `s` survives the call. The callee's
 // store is a plain move of a payload nobody else names.
 //

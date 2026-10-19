@@ -16,13 +16,20 @@
 //! (rethrow, frame-by-frame propagation, the outer-catch handoff), which
 //! re-stash the pointer instead of freeing it. The object is therefore freed
 //! exactly once.
+//!
+//! The object owns its `message` buffer, and the free releases it first. That
+//! holds because sema acquires every store into the field
+//! (`hir_passes::string_acquire`): the buffer is a literal (immortal, the
+//! release skips it), a fresh producer's, or a copy — never a caller's.
 
 use std::os::raw::c_void;
 use std::ptr;
 
-use super::payload::placeholder_addr;
+use super::payload::{placeholder_addr, ExceptionPayload};
+use crate::marshal;
 
-/// Free a consumed exception object's heap allocation.
+/// Free a consumed exception object's heap allocation, and the `message` buffer
+/// it owns.
 ///
 /// `libc::free` reclaims the whole allocation from the pointer alone, so a
 /// subclass instance whose layout is larger than the base type its `catch`
@@ -39,11 +46,18 @@ use super::payload::placeholder_addr;
 /// `ptr` must be the exact pointer a throw site produced, consumed exactly
 /// once. The caller must be the sole final owner: the rethrow / propagation
 /// edges pass ownership on (re-stash) rather than calling this, so no other
-/// path also frees `ptr`.
+/// path also frees `ptr`. Its `message` is null or an owned string buffer, a
+/// literal included.
 pub(crate) unsafe fn free_exception(ptr: *mut u8) {
     if ptr.is_null() || ptr::eq(ptr as *const u8, placeholder_addr()) {
         return;
     }
+    // SAFETY: a heap exception object carries its `message` pointer at offset 0
+    // (`ExceptionPayload`'s layout), zeroed when no constructor wrote it.
+    let message = unsafe { (*(ptr as *const ExceptionPayload)).message };
+    // SAFETY: the object is the sole owner of `message` under the contract
+    // above; the release is null- and literal-safe.
+    unsafe { marshal::axle_string_free(message) };
     // SAFETY: `ptr` is a `libc::malloc`'d class instance (codegen's
     // `emit_struct_malloc`) with no length header, freed exactly once under
     // the single-owner contract documented above.
@@ -69,11 +83,24 @@ pub unsafe extern "C" fn axle_exception_free(ptr: *mut u8) {
 
 #[cfg(test)]
 mod tests {
+    use std::os::raw::c_char;
+    use std::thread;
+
+    use axle_common::limits;
+
     use super::*;
     use crate::exception;
     use crate::exception::slot;
+    use crate::string_cache;
 
-    /// A heap exception object (a real `libc::malloc` allocation, distinct
+    /// A zeroed heap exception object, as a constructor that wrote no `message`
+    /// leaves one.
+    unsafe fn zeroed_exception() -> *mut ExceptionPayload {
+        // SAFETY: a plain allocation, released by `free_exception` in the test.
+        unsafe { libc::calloc(1, size_of::<ExceptionPayload>()) as *mut ExceptionPayload }
+    }
+
+    /// A heap exception object (a real `libc::calloc` allocation, distinct
     /// from the placeholder) is freed. Run under a leak detector this is the
     /// witness that a caught object no longer leaks; here we assert the
     /// non-placeholder pointer path is taken (no crash / no early return).
@@ -81,13 +108,48 @@ mod tests {
     fn free_releases_a_heap_exception_object() {
         unsafe {
             // A genuine allocation so the free is a real libc free, not UB.
-            let obj = libc::malloc(32) as *mut u8;
+            let obj = zeroed_exception();
             assert!(!obj.is_null());
-            free_exception(obj);
+            free_exception(obj as *mut u8);
             // Reaching here without a double-free/UB is the assertion; a
             // second free of the same pointer would abort under a hardened
             // allocator, so we do NOT free it again.
         }
+    }
+
+    /// The buffer the exception owns as its `message` goes back to the string
+    /// pool with it. The pool of a fresh thread is empty, so the one block it
+    /// then retains is that buffer — a free that left it behind would read 0.
+    #[test]
+    fn free_releases_the_message_buffer_the_object_owns() {
+        thread::spawn(|| unsafe {
+            assert_eq!(string_cache::retained_blocks(), 0);
+            let obj = zeroed_exception();
+            (*obj).message = marshal::alloc_string_raw(b"owned by the exception");
+            free_exception(obj as *mut u8);
+            assert_eq!(string_cache::retained_blocks(), 1);
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// A literal message is immortal: the object's free must neither follow it
+    /// into the pool nor free it.
+    #[test]
+    fn free_leaves_a_literal_message_alone() {
+        thread::spawn(|| unsafe {
+            // `[ len | static tag ][ "lit" NUL ]`, the layout a literal has.
+            let literal: [u64; 2] = [
+                3 | limits::STRING_STATIC_LEN_TAG,
+                u64::from_le_bytes(*b"lit\0\0\0\0\0"),
+            ];
+            let obj = zeroed_exception();
+            (*obj).message = (literal.as_ptr() as *const u8).add(8) as *const c_char;
+            free_exception(obj as *mut u8);
+            assert_eq!(string_cache::retained_blocks(), 0);
+        })
+        .join()
+        .unwrap();
     }
 
     /// A null pointer (non-class throw / empty slot) is a no-op.

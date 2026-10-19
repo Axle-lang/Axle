@@ -90,7 +90,7 @@ fn test_upsert_fuses_a_container_declared_in_user_code() {
 
 /// The key copy lands on the insert path only.
 ///
-/// It is `container_acquire` that inserts it, not this pass — but only because
+/// It is `string_acquire` that inserts it, not this pass — but only because
 /// this pass runs first and hands it a `put` already sitting inside the miss
 /// arm. Asserted here because that ordering is the reason the fusion is worth
 /// anything on a `HashMap<string, V>`: a copy per iteration would cost more than

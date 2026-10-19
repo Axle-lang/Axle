@@ -13,7 +13,7 @@
 // fair here.** Rust's `HashMap<String, i64>` requires an owned `String`, so the
 // copy is the `clone()` written at the call site. Axle reaches the same shape
 // without the caller writing anything: the key comes from a surviving pool
-// entry, so `hir_passes::container_acquire` rewrites the put into
+// entry, so `hir_passes::string_acquire` rewrites the put into
 // `put(__string_clone(k), v)` — a copy at the call site too. Same allocation,
 // same byte copy, and on *this* bench the same count, because `keyspace ==
 // inserts` makes every call a store.

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A lambda whose body is a read of an exception's `message` hands its caller a
+// view of a buffer the exception frees with itself, exactly like a function
+// that returns the field. The copy has to be made where the value leaves the
+// lambda, since the caller cannot tell where its string came from. The loop
+// gives a buffer freed under a live reader the chance to be handed to the next
+// string built.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — the message read through the lambda changed after the handler ended
+//  2 — a string built after the handler overwrote it
+exception Mine {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine("bad " + i.toString());
+}
+
+fn main() : i32 {
+    let read : (Mine) => string = (e : Mine) => e.message;
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        let mut got : string = "";
+        try {
+            throwBuilt(i);
+        } catch e : Mine {
+            got = read(e);
+        }
+        let noise : string = "noise-" + i.toString();
+        if (got != "bad " + i.toString()) {
+            return 1;
+        }
+        if (noise != "noise-" + i.toString()) {
+            return 2;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

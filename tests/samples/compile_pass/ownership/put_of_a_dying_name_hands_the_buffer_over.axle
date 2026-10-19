@@ -3,7 +3,7 @@
 // anonymous one. The eligibility rule is pinned from its three sides here, so a
 // widening in any direction shows up.
 //
-// `container_acquire` hands a `Local` over only when all of it holds: the binding
+// `string_acquire` hands a `Local` over only when all of it holds: the binding
 // is declared **in the same block** from a producer, is read exactly once in the
 // whole function, and is never rewritten. Each condition below is violated by one
 // of the three cases, and the middle two must take a copy.

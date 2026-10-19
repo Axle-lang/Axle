@@ -15,7 +15,7 @@
 //   speed.
 // * **Same key ownership.** Neither side borrows. Rust's `HashMap<String, i64>`
 //   takes an owned key, so the reference writes `keys[..].clone()` on every insert;
-//   Axle's container acquires its own payload, so `container_acquire` inserts a
+//   Axle's container acquires its own payload, so `string_acquire` inserts a
 //   `__string_clone` at the same call site. 500,000 copies each, of which ~300,000
 //   are freed at once by the overwrite — the displaced key on the Axle side, the
 //   passed-and-dropped key on Rust's. Verified in the emitted code on both sides

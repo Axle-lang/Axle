@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0001
+// The first field of an exception is its `message : string`: the throw path
+// reads it as the message and the catch releases it as a string. Declaring
+// `message` after another field puts the `i32` in that slot, so the release
+// would hand an integer to the string allocator.
+exception Coded {
+    code : i32;
+    message : string;
+
+    constructor(c : i32, m : string) {
+        self.code = c;
+        self.message = m;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}
