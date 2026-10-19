@@ -19,8 +19,9 @@
 //! to has no frame for `switch` to restore.
 //!
 //! **`ctx_extra` belongs to the caller.** Both routines address a context's
-//! `sp` (offset 0), its three stack extent words where the arm's ABI keeps them
-//! there, and the register set — nothing else, and `ctx_extra` least of all. What
+//! `sp` (offset 0), its three stack extent words and its activation-context
+//! stack word where the arm's ABI keeps them there, and the register set —
+//! nothing else, and `ctx_extra` least of all. What
 //! rides the switch point — the allocator state a task carries, for instance —
 //! is swapped by the caller beside the call: this pair is deliberately blind to
 //! it, which is what keeps an arena out of an ABI that would otherwise have to
@@ -53,6 +54,14 @@
 //! never touch the three fields: on POSIX the mapping itself is what bounds a
 //! stack, and the kernel keeps no per-thread copy to keep current.
 //!
+//! **So does the activation-context stack.** The Windows arms also exchange
+//! `TEB.ActivationContextStackPointer` through `TaskContext.activation_stack`,
+//! each task owning a stack of its own, so that a task suspended between an
+//! activation and its deactivation cannot have its frame popped by another
+//! task of the same thread. A context switched to that no switch has
+//! saved into holds `ACTIVATION_STACK_UNSET` and leaves the thread's pointer as
+//! it is; a saved word, zero included, is written back exactly.
+//!
 //! **The resume frame is the save half's shape, mirrored.** A task that has
 //! never run has no saved frame, so one is laid for it: [`init_resume_context`]
 //! writes the words the restore half pops, puts `resume_trampoline` in the slot
@@ -73,9 +82,9 @@
 //! | Arm | Target | Saved |
 //! |---|---|---|
 //! | `x86_64_unix` | `x86_64`, unix | `rbx`, `rbp`, `r12`-`r15`, `rsp`, `mxcsr`, x87 control word |
-//! | `x86_64_win64` | `x86_64`, windows | the unix set **plus** `rsi`, `rdi`, `xmm6`-`xmm15`, the TEB's `StackBase` / `StackLimit` / `DeallocationStack` rewritten from the context's three bound words |
+//! | `x86_64_win64` | `x86_64`, windows | the unix set **plus** `rsi`, `rdi`, `xmm6`-`xmm15`, the TEB's `StackBase` / `StackLimit` / `DeallocationStack` rewritten from the context's three bound words, and `ActivationContextStackPointer` from its fourth |
 //! | `aarch64_aapcs64` | `aarch64`, unix | `x19`-`x29`, `x30`, `sp`, `d8`-`d15`, `fpcr`, `fpsr` |
-//! | `aarch64_win64` | `aarch64`, windows | the AAPCS64 set **plus** the TEB stack bounds |
+//! | `aarch64_win64` | `aarch64`, windows | the AAPCS64 set **plus** the TEB stack bounds and activation-context stack pointer |
 //!
 //! A target matching none of the four is a `compile_error!` rather than a
 //! silently wrong arm.
@@ -96,6 +105,21 @@
 mod context;
 
 pub use context::TaskContext;
+#[cfg(target_family = "windows")]
+pub(crate) use context::{offsets as context_offsets, ACTIVATION_STACK_UNSET};
+
+#[cfg(target_family = "windows")]
+mod activation_stack;
+#[cfg(target_family = "windows")]
+mod teb;
+
+#[cfg(target_family = "windows")]
+pub(crate) use activation_stack::ActivationContextStack;
+#[cfg(target_family = "windows")]
+pub(crate) use teb::{
+    TEB_ACTIVATION_CONTEXT_STACK_OFFSET, TEB_DEALLOCATION_STACK_OFFSET, TEB_STACK_BASE_OFFSET,
+    TEB_STACK_LIMIT_OFFSET,
+};
 
 // `axle_task_enter` is re-exported under `test` alone: a production build
 // reaches a fresh context through `init_resume_context` + `axle_task_switch`,

@@ -23,9 +23,9 @@
 //! * the bottom page of a reservation is never committed — it is the guard that
 //!   turns a spent stack into a diagnostic instead of a write into the
 //!   neighbouring mapping;
-//! * the switch interprets no field of a [`switch::TaskContext`] but restores
-//!   them, so anything that lays a context must lay exactly what [`switch`]
-//!   expects;
+//! * the switch interprets one field of a [`switch::TaskContext`], the
+//!   activation-stack marker, and restores the rest, so anything that lays a
+//!   context must lay exactly what [`switch`] expects;
 //! * nothing in this folder names a task: the task layer embeds a context and a
 //!   [`block::Stack`], and the dependency runs one way, downward.
 
