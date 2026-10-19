@@ -12,7 +12,7 @@ use super::finally::{BlockAfterFinally, RunnableFinally};
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::{CaughtExceptionOwner, TryScope};
+use crate::hir_codegen::ctx::{CaughtExceptionOwner, ExitRelease, PendingException, TryScope};
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{dispatch_stmt, read, ProgramCodegen};
@@ -21,33 +21,37 @@ use crate::labels;
 /// Phase 2 — push the try-scope, lower the body, pop, and bridge
 /// the no-exception fall-through to `exit_bb`. Throws inside the
 /// body branch to `dispatch_bb` via the scope on the stack.
+///
+/// Returns the exit releases the sites routed into this scope registered, which
+/// the rethrow tail needs once the exception has found no handler.
 pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     layout: &TryCatchLayout<'ctx>,
     try_block: &HirBlock,
-) -> Result<(), CodegenError> {
+) -> Result<Vec<ExitRelease>, CodegenError> {
     let cleanup_depth = cg.current_cleanup_depth();
     let finally_depth = cg.current_finally_depth();
     // Snapshot the owner depth so a throw routed to this scope releases only the
     // handlers pushed inside its try body — an enclosing handler's object sits
     // at or below this floor and is left for its own exit.
     let caught_exception_depth = cg.state.scopes.caught_exception_owners.len();
-    cg.state.scopes.try_catch_stack.push(TryScope {
+    cg.state.scopes.open_try(TryScope {
         value_slot: layout.value_slot,
         class_slot: layout.class_slot,
+        exit_release_slot: layout.exit_release_slot,
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
         finally_depth,
         caught_exception_depth,
     });
     let body_result = dispatch_stmt::lower_block(cg, try_block);
-    cg.state.scopes.pop_try_catch()?;
+    let releases = cg.state.scopes.close_try()?;
     body_result?;
     // Normal try-body completion routes through `finally_bb` (run the
     // finally, then branch to `exit_bb`) when a `finally` is present.
     cg.ir()
         .branch_to(layout.finally_bb.unwrap_or(layout.exit_bb))?;
-    Ok(())
+    Ok(releases)
 }
 
 /// Phase 3 — emit the dispatch chain at `dispatch_bb`: the thrown class is
@@ -68,7 +72,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     match (layout.rethrow_bb, catches.split_last()) {
         (Some(rethrow_bb), _) => emit_clause_tests(cg, function, layout, catches, rethrow_bb),
         (None, Some((_, earlier))) => {
-            let last = layout.handler_bbs[earlier.len()];
+            let last = layout.handler_block(earlier.len())?;
             emit_clause_tests(cg, function, layout, earlier, last)
         }
         // Nothing can reach a `try` that has no clause and rethrows nothing.
@@ -108,7 +112,7 @@ fn emit_clause_tests<'ctx, 'hir>(
                 .append_in(function, &labels::ll_try_dispatch_next(i))
         };
         let cond = match_any_id(cg, class_val, &ids, i)?;
-        cg.ir().cond_br(cond, layout.handler_bbs[i], next_bb)?;
+        cg.ir().cond_br(cond, layout.handler_block(i)?, next_bb)?;
         cg.ir().position(next_bb);
     }
     Ok(())
@@ -176,6 +180,7 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     layout: &TryCatchLayout<'ctx>,
     finally: &RunnableFinally<'_>,
+    releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
     let Some(rethrow_bb) = layout.rethrow_bb else {
         return Ok(());
@@ -186,13 +191,20 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
         // exception, which is dropped with the sealed block.
         BlockAfterFinally::Terminated => Ok(()),
         BlockAfterFinally::Live => {
-            let value = cg
-                .ir()
-                .load_ptr_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
-            let class_id = cg
-                .ir()
-                .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
-            rethrow_exception(cg, value, class_id)
+            // Read after the `finally`: this scope is already popped, so
+            // nothing it ran routed into these slots.
+            let exception = PendingException {
+                object: cg
+                    .ir()
+                    .load_ptr_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?,
+                class_id: cg
+                    .ir()
+                    .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?,
+                exit_release: cg
+                    .ir()
+                    .load_int_at(layout.exit_release_slot, labels::LL_TRY_EXIT_RELEASE_LOAD)?,
+            };
+            rethrow_exception(cg, exception, releases)
         }
     }
 }
@@ -206,7 +218,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
     for (i, catch) in catches.iter().enumerate() {
-        cg.ir().position(layout.handler_bbs[i]);
+        cg.ir().position(layout.handler_block(i)?);
         let bound = cg
             .ir()
             .load_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
@@ -263,8 +275,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if len <= floor {
             return Ok(());
         }
-        for i in (floor..len).rev() {
-            let owner = self.state.scopes.caught_exception_owners[i];
+        let pending: Vec<CaughtExceptionOwner<'ctx>> = self
+            .state
+            .scopes
+            .caught_exception_owners
+            .iter()
+            .skip(floor)
+            .rev()
+            .copied()
+            .collect();
+        for owner in pending {
             emit_caught_exception_free(self, owner)?;
         }
         Ok(())
@@ -335,7 +355,11 @@ fn bind_caught_exception<'ctx, 'hir>(
         None => {
             // Every exception type lowers to the same opaque pointer, so the
             // binding alloca uses the first union member as the representative.
-            let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
+            let representative = catch
+                .exception_types
+                .first()
+                .ok_or_else(|| internal_err(msg::CATCH_CLAUSE_WITHOUT_TYPE.to_string()))?;
+            let catch_ty = cg.mcg.type_mapper.map(representative)?;
             let var_addr = cg.entry_slot(catch_ty, &catch.variable_name)?;
             cg.ir().store_at(var_addr, bound)?;
             cg.state

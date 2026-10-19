@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A local declared before a `try` whose clause does not accept what the call
+// raises is released exactly once.
+//
+// `boom` raises `IllegalStateException`; the clause names its sibling
+// `IllegalArgumentException`, so no `try` of `escapes` receives the exception and
+// it leaves the frame. The call's own unwind list therefore already releases
+// every scope, `buf` included. The cleanups the `try` withholds for its rethrow
+// tail are for the locals the site's list stops short of, and here there are
+// none: a second release of `buf` is a double free, a missing one a leak, and
+// the sweep reads either off the counter. The buffer's count is a parameter, so
+// the allocation is a heap block the counter reaches rather than a constant-size
+// slot the compiler may promote away.
+//
+// exit codes: 1 — the exception did not leave `escapes`
+fn boom() : void ! IllegalStateException {
+    throw IllegalStateException("raised");
+}
+
+fn escapes(count : i32) : i32 ! IllegalStateException {
+    let mut buf : i8[] = malloc<i8>(count);
+    buf[0] = 3 as i8;
+    try {
+        boom();
+    } catch e : IllegalArgumentException {
+        return 1;
+    }
+    return buf[0] as i32;
+}
+
+fn main() : i32 {
+    try {
+        escapes(32);
+        return 1;
+    } catch e : IllegalStateException {
+    }
+    return 0;
+}

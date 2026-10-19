@@ -29,7 +29,7 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     // exit out of either runs this construct's `finally` on its way out.
     let active_finally = ActiveFinally::push(cg, finally_block);
 
-    emit_try_body_with_scope(cg, &layout, try_block)?;
+    let exit_releases = emit_try_body_with_scope(cg, &layout, try_block)?;
     emit_dispatch_chain(cg, function, &layout, catches)?;
     emit_catch_handlers(cg, &layout, catches)?;
 
@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
 
     // No-catch-matched tail: the `finally` runs, then the pending exception
     // (held in the slots, not the thread-local) propagates.
-    emit_rethrow_tail(cg, &layout, &finally)?;
+    emit_rethrow_tail(cg, &layout, &finally, exit_releases)?;
     // Normal completion — try fall-through and each catch fall-through.
     finally.emit_at_normal_completion(cg, &layout)?;
 

@@ -4,7 +4,8 @@
 //! enclosing `try`, because the handler still reads everything declared before
 //! it. That bound is right only where a clause accepts the class raised. Where
 //! none does, the exception leaves the function and the bindings below the
-//! floor are released nowhere.
+//! floor are released on the way out: before any `finally` for a `try` without
+//! one, after the `finally` bodies for one that has them.
 //!
 //! Read off `--alloc-stats` rather than the IR: the shape survives inlining
 //! into one `main`, so an IR-text reading of "which function frees what" has
@@ -78,7 +79,7 @@ fn frees_of(clause_class: &str, tag: &str) -> u64 {
 /// `catch e : Other` accepts nothing `boom` raises, so the exception leaves
 /// `escapes` through the dispatch chain and nothing in that `try` reads `buf`
 /// again. Bounded at the `try` regardless, its release was emitted nowhere:
-/// the unmatched half measured `frees=0` where the matched half measured 1.
+/// the unmatched half released nothing where the matched half released the buffer.
 ///
 /// The pair is the test. A fix that released the buffer on *every* unwind edge
 /// would equalise these two and free `buf` under the `catch` that reads it —
@@ -208,35 +209,23 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
 }
 
 /// A `finally` keeps the floor for a class no clause accepts, and what the
-/// `try` was entered with is then released by nobody.
+/// `try` was entered with is released **after** that `finally`, on the path
+/// where the exception leaves the frame.
 ///
-/// This pins a **deliberate leak**, which is why it is its own case. A `throw`
-/// statement's releases are ordinary statements emitted before it, so they run
-/// before the `finally`; releasing `buf` because no clause accepts the class
-/// would hand that `finally` freed storage to read. A `try` carrying one
-/// therefore receives every class, and the bindings below it stay.
-///
-/// **The floor is required on the call-site edge too**, and the ordering is
-/// what says so: the replayed list rides the edge *into* the dispatch chain,
-/// and the `finally` of the `try` being left runs at the rethrow block that
-/// chain ends in — after it. Only the finallies of constructs *inside* the
-/// target scope are emitted earlier, by the routing itself. Relaxing the
-/// verdict for a call site would therefore release `buf` under a `finally`
-/// that goes on to read it.
+/// A `try` carrying a `finally` receives every class, so a raising site releases
+/// only what the `try` body declared. The release of the bindings below the
+/// floor cannot ride the edge *into* the dispatch chain: the `finally` of the
+/// `try` being left runs at the rethrow block that chain ends in, after it, and
+/// would read freed storage. The site instead registers that list with the
+/// exception, and the rethrow tail that has no scope left to hand the exception
+/// to replays it once the `finally` has run.
 ///
 /// The buffer is a **huge** (mmap) one, and that is the assertion's teeth: a
-/// floor that moved makes the `finally` read unmapped pages, so the case
-/// faults instead of quietly reading freed storage. Measured — with the
-/// verdict relaxed for the call-site edge this program takes an
-/// access violation where it answers `0` here.
-///
-/// What would close the leak is a release that runs *after* the `finally` on
-/// the path where the exception leaves the frame. The rethrow block is shared
-/// by every site in the `try` body, so it cannot carry a per-site list; the
-/// release has to be reachable per site, which is a different shape of the
-/// unwind edge than this compiler emits.
+/// release that ran before the `finally` makes it read unmapped pages, so the
+/// case faults instead of quietly reading freed storage. The exit code says the
+/// `finally` read live storage; `frees == 1` says the release then happened.
 #[test]
-fn test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts() {
+fn test_a_finally_releases_what_the_try_was_entered_with_after_the_finally() {
     let source = format!(
         "exception Bang {{ }}\n\
          exception Other {{ }}\n\
@@ -276,10 +265,10 @@ fn test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts() {
     );
     assert_eq!(
         field(&report, FREES),
-        0,
-        "the floor held: with a `finally` in the way the buffer is released \
-         nowhere, which is the leak this case pins. A `1` here means the floor \
-         moved for the call-site edge, which is the edge the `finally` runs \
-         after:\n{report}"
+        1,
+        "the buffer is released once, after the `finally` and on the path the \
+         exception leaves the frame by. A `0` is the leak the exit release exists to \
+         close; a fault above is the release having moved before the \
+         `finally`:\n{report}"
     );
 }

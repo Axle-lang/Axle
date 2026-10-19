@@ -86,10 +86,25 @@ impl<'ctx> TagSwitch<'ctx> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no
     /// function.
     pub fn arm(&mut self, fb: &FnBuilder<'ctx, '_>, tag_value: Int<'ctx>) -> IrResult<()> {
+        let label = format!("{}.{}", self.case_label, self.cases.len());
+        self.arm_named(fb, tag_value, &label)
+    }
+
+    /// [`Self::arm`] with the case block's name chosen by the caller, for a
+    /// switch whose cases are known by something steadier than their position —
+    /// a selector the IR should name the same whichever order the arms open in.
+    ///
+    /// # Errors
+    /// As [`Self::arm`].
+    pub fn arm_named(
+        &mut self,
+        fb: &FnBuilder<'ctx, '_>,
+        tag_value: Int<'ctx>,
+        label: &str,
+    ) -> IrResult<()> {
         self.seal_open_case(fb)?;
         let function = fb.current_function()?;
-        let label = format!("{}.{}", self.case_label, self.cases.len());
-        let block = fb.append_in(function, &label);
+        let block = fb.append_in(function, label);
         self.cases.push((tag_value, block));
         fb.position(block);
         Ok(())

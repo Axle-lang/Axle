@@ -531,6 +531,23 @@ pub const LL_TRY_FINALLY: &str = "try.finally";
 pub const LL_TRY_EXIT: &str = "try.exit";
 pub const LL_TRY_VALUE_LOAD: &str = "try.value.load";
 pub const LL_TRY_CLASS_LOAD: &str = "try.class.load";
+/// The slot naming which raising site's exit release an in-flight exception owes
+/// when it leaves the frame.
+pub const LL_TRY_EXIT_RELEASE: &str = "try.exit_release";
+/// The load of the exit-release selector at the rethrow tail.
+pub const LL_TRY_EXIT_RELEASE_LOAD: &str = "try.exit_release.load";
+/// Where the paths of the exit release meet again before the exception leaves.
+pub const LL_TRY_EXIT_RELEASE_JOIN: &str = "try.exit_release.join";
+
+/// Base name of the blocks running a registered site's cleanups.
+pub const LL_TRY_EXIT_RELEASE_SITE: &str = "try.exit_release.site";
+
+/// The block running the cleanups of the site whose exit-release selector is
+/// `selector`; named by selector so the IR reads the same whichever scope adopted
+/// the list.
+pub fn ll_try_exit_release_site(selector: u32) -> String {
+    format!("{LL_TRY_EXIT_RELEASE_SITE}.{selector}")
+}
 
 pub fn ll_try_handler(i: usize) -> String {
     format!("try.handler.{}", i)

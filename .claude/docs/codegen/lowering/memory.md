@@ -98,6 +98,6 @@ items that are not wired sit on their own pages:
 
 | item | state | where it would plug in |
 |---|---|---|
-| release of locals a `finally` withholds on an exception edge | specced, not built; a `try` with a `finally` leaks the withheld locals when the exception leaves the frame | [`exceptions.md`](exceptions.md) |
+| release of locals a `try` withholds on an exception edge | built for a call site in a synchronous body; a `throw` statement, an allocation, an `await` and an `async fn` still leave the withheld locals unreleased when the exception leaves the frame | [`exceptions.md`](exceptions.md) |
 | remaining allocation gaps | listed at the end of the page | [`memory/allocation.md`](memory/allocation.md) |
 | remaining lifecycle gaps | listed at the end of the page | [`memory/lifecycle.md`](memory/lifecycle.md) |

@@ -53,6 +53,34 @@ pub struct UnwindCleanups {
     /// replaying the same statements carry the same id, which is what lets
     /// codegen emit one unwind arm for both instead of one each.
     pub id: CleanupSetId,
+    /// The cleanups of the scopes below both the floor `stmts` stops at and the
+    /// outermost enclosing `try` — the owned locals declared before that `try`
+    /// that `stmts` does not release, so the two lists never overlap. They are
+    /// owed only if the exception goes on to leave the frame (a handler reads
+    /// them otherwise), and then after every `finally` the exception crosses, so
+    /// they ride beside `stmts` rather than in it. Empty when no `try` receives
+    /// the site (`stmts` then releases every scope). Stamped on a call site only;
+    /// empty everywhere else.
+    pub withheld: Vec<HirStmt>,
+}
+
+impl UnwindCleanups {
+    /// Nothing to replay at this site.
+    pub fn is_empty(&self) -> bool {
+        self.stmts.is_empty() && self.withheld.is_empty()
+    }
+
+    /// This list and its identity as one value — the one construction of
+    /// [`UnwindReplay`], so the two carriers of the fact (a call's
+    /// [`CallEffect`](super::CallEffect) and a raising node's [`UnwindEdge`])
+    /// answer the same, and a field added here reaches both doors.
+    pub fn replay(&self) -> UnwindReplay<'_> {
+        UnwindReplay {
+            stmts: &self.stmts,
+            set: self.id,
+            withheld: &self.withheld,
+        }
+    }
 }
 
 /// The cleanups a raising site replays and the set they belong to, borrowed —
@@ -64,7 +92,18 @@ pub struct UnwindReplay<'a> {
     pub stmts: &'a [HirStmt],
     /// The set they belong to; [`CleanupSetId::UNSHAREABLE`] when unstamped.
     pub set: CleanupSetId,
+    /// The cleanups owed after the exception has crossed every `finally` and is
+    /// about to leave the frame — see [`UnwindCleanups::withheld`].
+    pub withheld: &'a [HirStmt],
 }
+
+/// A replay that runs nothing — what a carrier that was never stamped answers,
+/// so neither door spells an empty one of its own.
+pub(super) const NOTHING_TO_REPLAY: UnwindReplay<'static> = UnwindReplay {
+    stmts: &[],
+    set: CleanupSetId::UNSHAREABLE,
+    withheld: &[],
+};
 
 /// What a raising node knows about its own unwind edge.
 ///
@@ -102,31 +141,82 @@ impl UnwindEdge {
     }
 
     /// Whether this edge replays nothing — true for every unstamped node.
+    ///
+    /// Reads the withheld list too, so it cannot answer "nothing" for an edge
+    /// whose [`Self::replay`] would hand an emitter a non-empty list.
     pub fn is_empty(&self) -> bool {
-        self.cleanups().is_empty()
+        self.inner.as_deref().is_none_or(UnwindCleanups::is_empty)
     }
 
     /// The statements this edge replays and the set they belong to, as one
-    /// value — what a consumer that emits the replay is handed.
+    /// value — what a consumer that emits the replay is handed. The withheld
+    /// list means the same thing here as on a call (see [`UnwindCleanups`]), so
+    /// it is read off the edge rather than fixed empty.
     pub fn replay(&self) -> UnwindReplay<'_> {
-        UnwindReplay {
-            stmts: self.cleanups(),
-            set: self
-                .inner
-                .as_ref()
-                .map_or(CleanupSetId::UNSHAREABLE, |c| c.id),
+        match self.inner.as_deref() {
+            Some(cleanups) => cleanups.replay(),
+            None => NOTHING_TO_REPLAY,
         }
     }
 
-    /// Replace the stamped list and the set it belongs to. An empty list stores
-    /// nothing — and no id either, so "nothing to replay" and "nothing
-    /// stamped" stay one state.
+    /// Replace the stamped statement list and the set it belongs to. An empty
+    /// list leaves no statement replay, so the set identity goes with it — and
+    /// an edge holding nothing else (no withheld list) is back to the unstamped
+    /// state. A withheld list stamped on the same node survives: it is a
+    /// separate fact about the same edge, written by [`Self::set_withheld`].
     pub fn set(&mut self, stmts: Vec<HirStmt>, id: CleanupSetId) {
-        if stmts.is_empty() {
-            self.inner = None;
+        if self.inner.is_none() {
+            if stmts.is_empty() {
+                return;
+            }
+            self.inner = Some(Box::new(UnwindCleanups {
+                stmts,
+                id,
+                ..Default::default()
+            }));
             return;
         }
-        self.inner = Some(Box::new(UnwindCleanups { stmts, id }));
+        let clears = if let Some(cleanups) = self.inner.as_deref_mut() {
+            cleanups.stmts = stmts;
+            cleanups.id = if cleanups.stmts.is_empty() {
+                CleanupSetId::UNSHAREABLE
+            } else {
+                id
+            };
+            cleanups.is_empty()
+        } else {
+            return;
+        };
+        if clears {
+            self.inner = None;
+        }
+    }
+
+    /// Stamp the cleanups owed after the exception has crossed every `finally`
+    /// and is about to leave the frame — see [`UnwindCleanups::withheld`]. An
+    /// empty list clears an earlier stamp; an edge left holding nothing at all
+    /// is back to the unstamped state, so "nothing to replay" keeps one
+    /// representation.
+    pub fn set_withheld(&mut self, withheld: Vec<HirStmt>) {
+        if self.inner.is_none() {
+            if withheld.is_empty() {
+                return;
+            }
+            self.inner = Some(Box::new(UnwindCleanups {
+                withheld,
+                ..Default::default()
+            }));
+            return;
+        }
+        let clears = if let Some(cleanups) = self.inner.as_deref_mut() {
+            cleanups.withheld = withheld;
+            cleanups.is_empty()
+        } else {
+            return;
+        };
+        if clears {
+            self.inner = None;
+        }
     }
 
     /// The stamped list, for an edit that applies to **this site alone**. The
@@ -181,6 +271,41 @@ mod tests {
         e.set(vec![a_cleanup(), a_cleanup()], CleanupSetId::UNSHAREABLE);
         assert_eq!(e.cleanups().len(), 2);
         assert!(!e.is_empty());
+    }
+
+    /// The withheld list is the same fact on either carrier (see the module
+    /// doc), so the edge's own door must return what the edge holds rather than
+    /// a fixed empty list — the fact a stamp on an allocation or an `await`
+    /// would otherwise lose in silence.
+    #[test]
+    fn test_unwind_edge_replay_returns_a_stamped_withheld_list() {
+        let mut e = UnwindEdge::default();
+        e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
+        e.set_withheld(vec![a_cleanup(), a_cleanup()]);
+        let replay = e.replay();
+        assert_eq!(replay.stmts.len(), 1);
+        assert_eq!(replay.withheld.len(), 2);
+        assert!(!e.is_empty());
+    }
+
+    /// The two lists are one replay, so restamping either leaves the other
+    /// alone. Clearing the statement list of an edge that still withholds a
+    /// list must not take the withheld list with it — a fact dropped in
+    /// silence reads exactly like one never stamped.
+    #[test]
+    fn test_unwind_edge_a_restamp_keeps_the_other_list() {
+        let mut e = UnwindEdge::default();
+        e.set_withheld(vec![a_cleanup()]);
+        e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
+        assert_eq!(e.replay().withheld.len(), 1);
+
+        e.set(Vec::new(), CleanupSetId::UNSHAREABLE);
+        assert_eq!(e.replay().withheld.len(), 1);
+        assert!(e.replay().stmts.is_empty());
+        assert!(!e.is_empty());
+
+        e.set_withheld(Vec::new());
+        assert!(e.is_empty());
     }
 
     #[test]

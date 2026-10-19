@@ -257,6 +257,12 @@ exception ConfigError : AppError {
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
 
+An `exception` that declares fields starts with `message : string`: the
+`message` field inherited from `Exception` is the first one, and a body that
+redeclares it must declare it before every other field. A first field of any
+other type is rejected (E0001), because the throw path reads that slot as the
+message and the catch releases it as a string.
+
 An exception declares a body and nothing around it: it implements no
 trait (E0609 — its runtime type tag sits where trait dispatch does not
 look).
@@ -466,7 +472,12 @@ Guarantees you can rely on:
 - A `return` inside the `try` computes its value **before** the `finally`
   runs — the `finally` cannot change the returned value.
 - Nested `finally` blocks fire innermost-first (LIFO) when one exit
-  leaves several constructs at once.
+  leaves several constructs at once. That includes a `try` nested in a
+  `catch` body that rethrows: the `finally` of the construct it abandons runs
+  before the exception moves on.
+- When an exception leaves the function, the locals declared before the
+  outermost `try` are released **after** every `finally`, so a `finally` can
+  still read them.
 - When no `catch` matches, the `finally` still runs on the way out, and a
   `finally` that completes normally preserves the in-flight exception
   (message included) for the next handler up.

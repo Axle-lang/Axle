@@ -8,7 +8,8 @@ use axle_hir::{HirBlock, Rethrow};
 
 use axle_codegen_kernel::ir::{Addr, Block, Function};
 
-use crate::error::CodegenError;
+use super::exit_release::EXIT_RELEASE_SELECTOR_KIND;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -20,6 +21,10 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// Slot holding the thrown exception's static `TypeId.0`.
     /// Read by the dispatch chain to pick a handler.
     pub(super) class_slot: Addr<'ctx>,
+    /// Slot holding the selector of the raising site whose exit release the
+    /// in-flight exception owes if it leaves the frame — see
+    /// [`super::exit_release`].
+    pub(super) exit_release_slot: Addr<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
     pub(super) dispatch_bb: Block<'ctx>,
@@ -74,6 +79,8 @@ impl<'ctx> TryCatchLayout<'ctx> {
         let class_ty = cg.ir().int_type_of(EXCEPTION_CLASS_ID_KIND);
         let value_slot = cg.entry_slot(ptr_ty.into(), labels::LL_TRY_VALUE)?;
         let class_slot = cg.entry_slot(class_ty.into(), labels::LL_TRY_CLASS)?;
+        let selector_ty = cg.ir().int_type_of(EXIT_RELEASE_SELECTOR_KIND);
+        let exit_release_slot = cg.entry_slot(selector_ty.into(), labels::LL_TRY_EXIT_RELEASE)?;
         let dispatch_bb = cg.ir().append_in(function, labels::LL_TRY_DISPATCH);
         let exit_bb = cg.ir().append_in(function, labels::LL_TRY_EXIT);
         let mut handler_bbs = Vec::with_capacity(n_catches);
@@ -88,11 +95,21 @@ impl<'ctx> TryCatchLayout<'ctx> {
         Ok(Self {
             value_slot,
             class_slot,
+            exit_release_slot,
             dispatch_bb,
             exit_bb,
             handler_bbs,
             rethrow_bb,
             finally_bb,
         })
+    }
+
+    /// The handler block laid out for catch clause `clause`; the layout is built
+    /// with one per clause, so a miss is an internal fault.
+    pub(super) fn handler_block(&self, clause: usize) -> Result<Block<'ctx>, CodegenError> {
+        self.handler_bbs
+            .get(clause)
+            .copied()
+            .ok_or_else(|| internal_err(msg::catch_handler_block_missing(clause)))
     }
 }

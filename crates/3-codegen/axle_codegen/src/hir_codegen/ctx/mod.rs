@@ -36,6 +36,7 @@ mod module_target;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_decl;
+mod scope_stacks;
 mod synth_state;
 
 pub(crate) use cache::{
@@ -43,7 +44,8 @@ pub(crate) use cache::{
     cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex},
 };
 pub(crate) use emit_fn_ctx::EmitFnCtx;
-pub(crate) use emit_state::{CaughtExceptionOwner, Cleanup, HeapPtrSlot, LoopContext, TryScope};
+pub(crate) use emit_state::{CaughtExceptionOwner, Cleanup, HeapPtrSlot, LoopContext};
+pub(crate) use scope_stacks::{ExitRelease, PendingException, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`
 // is the only access path. We intentionally don't re-export it here so a
 // future change to its public-vs-internal split fails fast at the

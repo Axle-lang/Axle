@@ -139,3 +139,28 @@ pub fn scope_stack_underflow(stack: &str, context: &str) -> String {
          found no frame — internal codegen invariant breach"
     )
 }
+
+/// The exit-release stack has no frame for the `try` scope an exception is
+/// being routed into: the two stacks are pushed together, so one is out of step
+/// with the other — an internal codegen invariant breach, never a user error.
+pub const EXIT_RELEASE_STACK_OUT_OF_STEP: &str =
+    "the exit-release stack has no frame for the open `try` scope — internal \
+     codegen invariant breach";
+
+/// A catch clause reached codegen with no exception type to bind its variable
+/// to — sema requires at least one member per clause.
+pub const CATCH_CLAUSE_WITHOUT_TYPE: &str = "a catch clause has no exception type (sema invariant)";
+
+/// A `try`'s layout holds fewer handler blocks than it has catch clauses — the
+/// layout and the clause list are built together, so one is out of step.
+pub fn catch_handler_block_missing(clause: usize) -> String {
+    format!(
+        "no handler block was laid out for catch clause {clause} — internal codegen \
+         invariant breach"
+    )
+}
+
+/// A function registered more exit releases than their id can number.
+pub const EXIT_RELEASE_IDS_EXHAUSTED: &str =
+    "a function registered more exit releases than their ids can name — internal \
+     codegen invariant breach";
