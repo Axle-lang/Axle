@@ -140,7 +140,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
-| `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`tooling.md`](tooling.md) |
 | `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
 | `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
@@ -237,7 +236,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§280` | La libération d'un handle abandonné est un ensemble *must*, donc elle laisse fuir | [`bugs.md`](bugs.md) |
-| `§281` | Deux trous de la revue du langage : les exemples de `docs/src` que rien ne compile, et des mots réservés sans contexte | [`bugs.md`](bugs.md) |
+| `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |

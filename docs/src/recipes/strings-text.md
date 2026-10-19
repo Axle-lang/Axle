@@ -408,7 +408,7 @@ use std::text::csv;
 fn main() : i32 ! IndexOutOfBoundsException {
     let row : string = "alice,\"Smith, Jr.\",42";
     let n : i32 = csv::csvFieldCount(row);       // 3: quoting-aware
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < n) {
         println(csv::csvField(row, i));          // alice / Smith, Jr. / 42
         i = i + 1;

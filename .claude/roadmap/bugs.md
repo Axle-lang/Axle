@@ -20,7 +20,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§107` | `finally` qui retient le plancher d'un `try` n'acceptant pas la classe | 🟢 | sema · drop_insertion / codegen |
 | `§174` | Résultat d'une entrée `Thread` non couvert (`string`, objet possédé) | 🟡 | sema · launch_result |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
-| `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
+| `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 
 ## Fuites et libérations de mémoire
 
@@ -417,45 +417,30 @@ contexte à travers une suspension).
 
 ## Sema, checks et diagnostics
 
-### §281 — Deux trous que la revue du langage a laissés ouverts 🟢
+### §281 — Un mot réservé est réservé partout, sans contexte grammatical 🟢
 
-**Où** : `crates/6-tools/axle_cli/tests/integration/doc_blocks.rs` (fichier non suivi
-dans l'arbre de travail, en cours d'écriture : il vise les blocs ` ```axle ` de
-`docs/src/`) ; `crates/1-frontend/axle_lexer/src/keywords.rs` (`KEYWORDS`) ;
+**Où** : `crates/1-frontend/axle_lexer/src/keywords.rs` (`KEYWORDS`) ;
 `crates/1-frontend/axle_lexer/src/token.rs` (les variantes `#[token(…)]`) ;
 `crates/1-frontend/axle_parser/src/parser/tests.rs`
 (`test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling`, qui montre
 que quelques mots sont déjà acceptés comme identifiants à des places précises).
 
-**Docs** : `.claude/docs/overview/doc-integrity.md` (ce que `axle_doccheck` résout, et
-ce qu'il ne résout pas) ; `docs/src/` (la page de visite promet que les exemples
-« compile as-is »).
+**Docs** : `.claude/docs/language.md` (la surface) ; `docs/src/` (les pages qui nomment
+les mots).
 
-**Repro** :
-- *Exemples de doc* : un bloc `fn main` de `docs/src/` qui cesse de compiler ne fait
-  rougir aucun gate, puisque `axle_doccheck` résout liens, ancres et chemins cités,
-  jamais le code. > **À reconfirmer :** le fichier `doc_blocks.rs` non suivi est
-  précisément ce passage ; il n'a pas été exécuté ici, et sa branche dans
-  `test_watchdogs` / la suite n'a pas été vérifiée.
-- *Mots réservés* : `of`, `malloc`, `free`, `type`, `drop` sont refusés comme
-  identifiants dès le lexer (`KEYWORDS`, chaque mot est un jeton propre, jamais
-  `Identifier`), alors que la grammaire ne réclame pas chacun à toutes ces places.
-  > **À reconfirmer :** l'appartenance exacte de chacun de ces cinq mots à `KEYWORDS`
-  > n'a pas été relue ligne à ligne.
+**Repro** : `of`, `malloc`, `free`, `type`, `drop` sont refusés comme identifiants dès le
+lexer (`KEYWORDS`, chaque mot est un jeton propre, jamais `Identifier`), alors que la
+grammaire ne réclame pas chacun à toutes ces places.
+> **À reconfirmer :** l'appartenance exacte de chacun de ces cinq mots à `KEYWORDS` n'a
+> pas été relue ligne à ligne.
 
-**Ce qui bloque** : pour les exemples, rien de structurel — il faut extraire les blocs
-des pages et les compiler, ce que `doc_blocks.rs` tente, et décider si un bloc
-volontairement incorrect doit pouvoir être marqué. Pour les mots, chaque retrait de
-`KEYWORDS` doit être justifié production par production dans la grammaire : aucun
-retrait n'est sûr sans cette relecture. Le second volet est un changement de syntaxe
-visible (CONV-035 : `docs/` et CHANGELOG s'y rattachent).
+**Ce qui bloque** : chaque retrait de `KEYWORDS` doit être justifié production par
+production dans la grammaire : aucun retrait n'est sûr sans cette relecture. C'est un
+changement de syntaxe visible (CONV-035 : `docs/` et CHANGELOG s'y rattachent).
 
-**Garde** : un bloc `fn main` par page de `docs/src/` compilé par le corpus
-(`doc_blocks.rs`, à faire passer rouge sur un bloc cassé) ; un mot réservé qui
-n'apparaît dans aucune production de la grammaire qui le refuse, à écrire.
+**Garde** : un mot réservé qui n'apparaît dans aucune production de la grammaire qui le
+refuse, à écrire.
 
-**Sévérité** : 🟢 (qualité de la documentation et de la surface, aucune faute de
-compilation ni de mémoire).
+**Sévérité** : 🟢 (qualité de la surface, aucune faute de compilation ni de mémoire).
 
-**Dépendances** : `§53` (aucun gate ne compile les blocs ` ```axle ` de `docs/`, même
-trou côté gate) ; `§252` (mot réservé partout, diagnostic muet).
+**Dépendances** : `§252` (mot réservé partout, diagnostic muet).

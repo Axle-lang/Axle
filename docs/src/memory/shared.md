@@ -380,7 +380,7 @@ class Cache {
 }
 
 fn build_cache() : Shared<Cache> {
-    let c = new shared Cache();     // refcount = 1
+    let mut c = new shared Cache(); // refcount = 1
     c.hits = 1;                     // populate its fields directly
     return c;                       // count NOT dec'd here —
                                     // ownership transferred
@@ -425,7 +425,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let h = new shared Holder(64);
+    let mut h = new shared Holder(64);
     h.data[0] = 7;
     return h.data[0] - 7;
 }                                        // last drop → the synthesised
@@ -685,7 +685,7 @@ class Node {
 
 fn main() : i32 {
     let a = new shared Node(7);
-    let head = new Node(1);
+    let mut head = new Node(1);
     head.next = a;                 // nullable strong link accepts a Shared<Node>
     let n = head.next;
     if (n != null) { return n.v; } // → 7

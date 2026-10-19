@@ -16,6 +16,9 @@
 //! - [`samples`] — the dynamic `tests/samples/{compile_pass,compile_fail}`
 //!   harnesses (the executable language contract), fanned out across the
 //!   pool.
+//! - [`doc_blocks`] — every fenced `axle` block of `docs/src` that is a
+//!   complete program compiles, and every block carrying a `✗ E0NNN` marker
+//!   fails with that code: the half `axle_doccheck` does not run.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`profile_deadline`] — `axle profile` returns on its deadline for a
@@ -110,6 +113,9 @@ mod run;
 
 #[path = "integration/samples.rs"]
 mod samples;
+
+#[path = "integration/doc_blocks.rs"]
+mod doc_blocks;
 
 #[path = "integration/opt_floor_equivalence.rs"]
 mod opt_floor_equivalence;

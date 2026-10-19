@@ -30,7 +30,7 @@ counter ranges below the length.
 ```axle
 fn main() : i32 {
     let a : i32[5] = [10, 20, 30, 40, 50];
-    let total : i32 = 0;
+    let mut total : i32 = 0;
     for (i of 0..a.length) {
         total = total + a[i];   // i < a.length by construction — no check
     }
@@ -85,8 +85,8 @@ the proof:
 use std::collections::arraylist::ArrayList;
 
 fn sum_first(h : ArrayList<i64>, n : i32) : i64 {
-    let total : i64 = 0;
-    let i : i32 = 0;
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
     while (i < n) {
         total = total + (h.get(i) ?? 0);  // bound comes from the caller
         i = i + 1;
@@ -210,7 +210,7 @@ class Buffer {
     }
 
     pub fn fill(mut self, v : i32) : void {
-        let i : i32 = 0;
+        let mut i : i32 = 0;
         while (i < self.len) {
             self.data[i] = v;    // no guard — len == data.length, a constant
             i = i + 1;

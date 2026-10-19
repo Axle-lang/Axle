@@ -1407,7 +1407,7 @@ fn main() : i32 {
     @vectorize
     for (i of 0..n) { out[i] = a[i] + b[i]; }
 
-    @vectorize(width: 8)
+    @vectorize(width: 4)
     for (i of 0..n) { out[i] = a[i] * b[i]; }
 
     @vectorize(disable)

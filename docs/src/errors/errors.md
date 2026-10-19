@@ -178,7 +178,7 @@ reaches the read:
 
 ```axle
 fn pick(flag : bool) : i32 {
-    let x : i32;        // declared, not yet assigned
+    let mut x : i32;    // declared, not yet assigned
     if (flag) {
         x = 7;          // only the `flag == true` path assigns it
     }
@@ -408,7 +408,7 @@ use std::concurrent::ReentrantLock;
 class Guard {
     l : ReentrantLock;
     constructor(l : ReentrantLock) { self.l = l; }
-    fn drop(self) : void { self.l.lock(); }   // parks
+    drop() { self.l.lock(); }                 // parks
 }
 
 async fn f(l : ReentrantLock) : i32 {
@@ -432,12 +432,15 @@ awaits it does so after the owner is gone, while the task may still be reading
 the value:
 
 ```axle
-fn child(h : Holder) : Node {
-    return h.n;
+class Holder {
+    pub n : i32[];
+    constructor(n : i32[]) { self.n = n; }
 }
 
-fn start() : Future<Node> {
-    let h : Holder = makeHolder(7);
+fn child(h : Holder) : i32[] { return h.n; }
+
+fn start() : Future<i32[]> {
+    let h : Holder = new Holder(malloc<i32>(1));
     return spawn child(h);            // ✗ E0769 — `h` outlives `start` in the task
 }
 ```
@@ -454,12 +457,19 @@ read on all of them — one `await` per path is enough, and a branch that return
 early needs its own:
 
 ```axle
+class Holder {
+    pub n : i32[];
+    constructor(n : i32[]) { self.n = n; }
+}
+
+fn child(h : Holder) : i32[] { return h.n; }
+
 fn early(skip : bool) : i32 {
-    let h : Holder = makeHolder(1);
-    let f : Future<Node> = spawn child(h);
+    let h : Holder = new Holder(malloc<i32>(1));
+    let f : Future<i32[]> = spawn child(h);
     if (skip) { return 0; }           // ✗ E0769 — this path abandons `f`, and `h` with it
-    let n : Node = await f;
-    return n.v;
+    let a : i32[] = await f;
+    return a[0];
 }
 ```
 

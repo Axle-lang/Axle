@@ -567,7 +567,7 @@ invariant, so route every mutation through one helper, as `add` does here.
 
 ```axle
 fn main() : i32 {
-    let buf : i32[16] = i32[16](0);              // 16 zeros
+    let mut buf : i32[16] = i32[16](0);          // 16 zeros
     buf[0] = 7;
     buf[15] = 42;
     return buf[0] + buf[15];                     // 49
