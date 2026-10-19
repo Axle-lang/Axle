@@ -15,6 +15,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A class with several constructors no longer frees an argument its constructor kept.**
+  Ownership of a `new Class(..)` argument was read per class, so it answered
+  with whichever constructor was declared last; a site running a constructor
+  that parks its buffer in a field was told the caller still owned it, and both
+  sides released it. The verdict now follows the constructor the site resolved.
 - **A `?` in a `for … of` header is now refused by name.** The operator is the
   absence family's glyph, not a failure marker, and the parser says so — but the
   header is parsed speculatively before the loop's shape is known, and a refusal

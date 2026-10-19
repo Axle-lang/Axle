@@ -249,7 +249,7 @@ than releasing it twice.
 
 > **Unverified:** the exclusion of a derived class and of a projection argument
 > from the transfer. `apply_alloc_consume` (`hir_checks/ownership/flow/diagnostics.rs`)
-> reads `ctor_declares_own` and `ctor_consumes_arg` for each argument and does
+> reads `allocation_ctor_args` (the verdicts of the constructor the site resolved) and does
 > not itself test either shape; the gate that does was not located.
 
 ## See also
