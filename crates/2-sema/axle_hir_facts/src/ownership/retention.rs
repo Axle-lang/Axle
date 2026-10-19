@@ -479,7 +479,7 @@ mod tests {
     /// the argument to the container's arena — or promotes it onto the frame —
     /// while the container's teardown still frees it.
     #[test]
-    fn test_ctor_retains_arg_reads_the_body_when_the_convention_says_borrowed() {
+    fn test_ctor_keep_reads_the_body_when_the_convention_says_borrowed() {
         let src = "class Holder {
     pub(file) data : i64[];
 
@@ -505,7 +505,7 @@ fn main() : void {
     /// The other half of the same reading: a value parameter the constructor
     /// only reads is not retained, so an argument to it stays promotable.
     #[test]
-    fn test_ctor_retains_arg_is_false_for_a_parameter_the_body_only_reads() {
+    fn test_ctor_keep_is_nothing_for_a_parameter_the_body_only_reads() {
         let src = "class Counter {
     n : i64;
 
