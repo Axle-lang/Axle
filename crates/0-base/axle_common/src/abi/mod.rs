@@ -178,19 +178,26 @@ pub const ASYNC_STATE_START: i64 = 0;
 /// See [`ASYNC_STATE_START`].
 pub const ASYNC_STATE_DONE: i64 = -1;
 
-/// How a coroutine payload is released when nothing else will release it.
-///
-/// The payloads `drop_insertion` never reaches: a resolved result
-/// `axle_coro_cancel` discards unawaited, an owned frame field still live at a
-/// mid-suspend teardown, a join's collected element results, and a join
-/// frame's collector when a `.timeout` cancels the join while it is parked.
-///
-/// Sema decides the first three kinds (`axle_hir::AsyncDropKind`), codegen
-/// passes the discriminant, the runtime only reads it. `NONE` covers every
-/// unclassified shape — a `T[]` result leaks on cancel, never double-frees.
-/// Each other kind pairs with one null-safe primitive, and a slot the body
-/// released is nulled there, so a completed coroutine's teardown frees nothing
-/// twice.
+// How a coroutine payload is released when nothing else will release it: the
+// `ASYNC_DROP_*` discriminants below.
+//
+// The payloads `drop_insertion` never reaches: a resolved result
+// `axle_coro_cancel` discards unawaited, an owned frame field still live at a
+// mid-suspend teardown, a join's collected element results, and a join
+// frame's collector when a `.timeout` cancels the join while it is parked.
+//
+// Who decides a kind:
+// - sema, for the shapes a body releases: `STRING`, `SHARED`, `OWNED`
+//   (`axle_hir::AsyncDropKind`) and `ARRAY` (`axle_hir::AsyncFrameArrayDrop`);
+// - codegen, for `JOIN_STATE`, the collector slot of the join frame it lays out;
+// - the runtime only reads the discriminant.
+//
+// Every kind but `NONE` pairs with one null-safe release, and a slot the body
+// released is nulled there, so a completed coroutine's teardown frees nothing
+// twice.
+
+/// No release: every unclassified shape. A payload of such a shape leaks on
+/// cancel and is never double-freed.
 pub const ASYNC_DROP_NONE: i64 = 0;
 /// See [`ASYNC_DROP_NONE`] — an owned `AxleString` pointer, released via
 /// `axle_string_free`.
@@ -207,6 +214,13 @@ pub const ASYNC_DROP_OWNED: i64 = 3;
 /// the collector releases the children buffer, the children it has not
 /// collected, the values it has and the exception it stashed.
 pub const ASYNC_DROP_JOIN_STATE: i64 = 4;
+/// See [`ASYNC_DROP_NONE`] — an owned dynamic `T[]` frame slot. Its release is
+/// not one primitive: it walks the elements the array owns and frees a buffer
+/// whose header and allocator tier depend on the element type, so codegen emits
+/// a function per array shape (`symbol::array_drop_thunk_name`) and names it in
+/// the entry's destructor word. The runtime calls it on a non-null slot and
+/// does nothing else with the pointer; an entry that names none leaks.
+pub const ASYNC_DROP_ARRAY: i64 = 5;
 
 /// The frame-teardown descriptor: one entry per owned frame field, as
 /// `{ i64 byte_offset; i64 kind; ptr dtor; }`.
@@ -237,6 +251,12 @@ pub const JOIN_STEP_PENDING: i64 = 0;
 pub const JOIN_STEP_DONE: i64 = 1;
 /// See [`JOIN_STEP_PENDING`] — every child settled, at least one exceptionally.
 pub const JOIN_STEP_THREW: i64 = 2;
+
+/// The task-handle value that names no task: a failed launch yields it, and a
+/// cancel of it finds no row. The runtime never mints it — its sequence starts
+/// above it — which is what lets sema clear a handle it gave to another owner
+/// by storing it.
+pub const NO_TASK_HANDLE: i64 = 0;
 
 /// Declare a table of stdlib FFI symbols, and the `ALL` slice over them.
 ///

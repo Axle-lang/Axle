@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// A coroutine holding an owned `T[]` across a suspension, torn down on both
+// paths: cancelled mid-suspend by an expiring `timeout`, and run to completion.
+// An array has no release the runtime owns — the element walk and the buffer's
+// header and allocator tier are the compiler's — so the teardown descriptor
+// names a function the compiler emitted for it. The same teardown serves both
+// paths, so both have to be here: a cancelled frame never reaches the release in
+// its body and needs that function to free the buffer, while a completed one did
+// reach it and must not free it twice.
+//
+// The leak half shows only as RSS; the double-free half is a crash this exit
+// code catches. The descriptor half is pinned by `axle_cli`'s
+// `coro_frame_drop_hir`.
+//
+// exit codes:
+//  1 — the completed coroutine returned the wrong value
+//  2 — a cancel resolved instead of expiring
+//  3 — an unexpected exception escaped
+
+// Suspends far past any deadline its caller gives it, so the caller's
+// `timeout` expires and cancels it with `buf` still live in the frame.
+async fn holds(v : i64, naps : i64) : i64 {
+    let mut buf : i64[] = malloc<i64>(8);
+    buf[0] = v;
+    buf[1] = v * 2;
+    await Async::sleep(naps);
+    return buf[0] + buf[1];
+}
+
+fn main() : i32 {
+    try {
+        // Completion: the body runs its own release, and the teardown that
+        // follows must not run a second one.
+        let done : Future<i64> = holds(7, 1);
+        let got : i64 = done.timeout(5000);
+        if (got != 21) { return 1; }
+
+        // Cancellation: the body never reaches its release, so the frame
+        // teardown is the only thing that can free `buf`.
+        let mut cancelled : i32 = 0;
+        for (i of 0..64) {
+            try {
+                let slow : Future<i64> = holds(i as i64, 10000);
+                let never : i64 = slow.timeout(1);
+            } catch t : TimeoutException {
+                cancelled = cancelled + 1;
+            }
+        }
+        if (cancelled != 64) { return 2; }
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 3;
+    }
+}

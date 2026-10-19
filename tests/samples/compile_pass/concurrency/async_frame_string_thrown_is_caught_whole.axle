@@ -1,9 +1,10 @@
 // EXPECTED_EXIT: 0
 // A heap string local live across a suspension and handed to a `throw` reaches
 // the catch whole: the throw clears the frame slot as the exception takes the
-// buffer, and the catch reads the thrown string intact. Not marked
-// ALLOC_BALANCED: the exception object's `message` buffer is not released when
-// the caught exception is freed, so the count cannot balance yet.
+// buffer, and the catch reads the thrown string intact. The exception owns that
+// buffer and releases it with itself. Not marked ALLOC_BALANCED: the object is
+// freed inside the runtime, past the allocation counter's redirect, so the tally
+// cannot balance whatever becomes of the message.
 //
 // exit codes:
 //  1 — the throwing call returned

@@ -879,18 +879,10 @@ pub struct HirSpawn {
     #[serde(skip)]
     pub unclaimed_release: Option<AsyncDropKind>,
     /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]`, a struct
-    /// with a destructor, or a stdlib handle, whose teardown is a walk by
-    /// element, a call by address, or a call to the class's native `__release`
-    /// rather than a runtime primitive. Kept only when the entry is proven to
-    /// hand its caller ownership of the value. `None` for a task, for a value
-    /// [`SpawnResult::Discarded`] already releases, and for an unproven entry.
-    /// Written through [`Self::set_result_release`] by the escape pass's
-    /// handover stamp, which holds the sole-owner verdict for array, struct and
-    /// handle returns; read by codegen, which releases the value in the worker.
-    ///
-    /// Not persisted: the pass rewrites it on every body of every compilation
-    /// before codegen reads it.
+    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it, kept only for an entry
+    /// proven to hand its caller the value, written by
+    /// [`Self::set_result_release`] from the escape pass's handover stamp and not
+    /// persisted.
     #[serde(skip)]
     pub result_release: Option<HandedRelease>,
     /// The cleanups the frame's unwind edge must replay when the launch is

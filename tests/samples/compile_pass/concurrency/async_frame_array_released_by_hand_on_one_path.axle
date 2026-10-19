@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// A coroutine whose owned `T[]` is released by hand on one path and left to its
+// scope on the other, then torn down both ways: cancelled mid-suspend, and run to
+// completion down each path.
+//
+// One frame field can be named by two release statements of different kinds, a
+// bare buffer free and a slot walk. The teardown descriptor files one release
+// per field, so the walk is preferred over the bare free for the same field: a
+// double entry would free the buffer twice, and a missing one would leave it to
+// leak on the cancelled path.
+//
+// The double-free half is a crash this exit code catches; the choice between the
+// two releases is pinned by `frame_release`'s unit tests.
+//
+// exit codes:
+//  1 — the path that frees by hand returned the wrong value
+//  2 — the path that leaves the buffer to its scope returned the wrong value
+//  3 — a cancel resolved instead of expiring
+//  4 — an unexpected exception escaped
+async fn holds(v : i64, early : bool, naps : i64) : i64 {
+    let mut buf : i64[] = malloc<i64>(8);
+    buf[0] = v;
+    await Async::sleep(naps);
+    if (early) {
+        let seen : i64 = buf[0];
+        free(buf);
+        return seen;
+    }
+    return buf[0] + 1;
+}
+
+fn main() : i32 {
+    try {
+        let by_hand : Future<i64> = holds(7, true, 1);
+        if (by_hand.timeout(5000) != 7) {
+            return 1;
+        }
+
+        let by_scope : Future<i64> = holds(7, false, 1);
+        if (by_scope.timeout(5000) != 8) {
+            return 2;
+        }
+
+        let mut cancelled : i32 = 0;
+        for (i of 0..32) {
+            try {
+                let slow : Future<i64> = holds(i as i64, i % 2 == 0, 10000);
+                let never : i64 = slow.timeout(1);
+            } catch t : TimeoutException {
+                cancelled = cancelled + 1;
+            }
+        }
+        if (cancelled != 32) {
+            return 3;
+        }
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 4;
+    }
+}

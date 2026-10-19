@@ -132,16 +132,22 @@ impl ResultDrop {
     }
 }
 
-/// How the frame teardown releases one descriptor-named slot: a value, or the
-/// join collector a join frame holds.
+/// How the frame teardown releases one descriptor-named slot: a value, an owned
+/// array, or the join collector a join frame holds.
 ///
 /// The one decoder of the frame descriptor's kind word. Separate from
-/// [`ResultDrop`] because a collector box is a frame slot's content, never a
-/// coroutine result or a join element.
+/// [`ResultDrop`] because a collector box and an array are a frame slot's
+/// content, never a coroutine result or a join element.
 #[derive(Clone, Copy)]
 pub(crate) enum SlotDrop {
     /// The slot holds an owned value.
     Value(ResultDrop),
+    /// The slot holds an owned dynamic `T[]`. The release is the function codegen
+    /// emitted for the array's shape and named in the entry's destructor word:
+    /// it walks the elements the array owns and frees a buffer whose header and
+    /// allocator tier the runtime cannot see. `None` — an entry that names no
+    /// function — leaks the array rather than guess at its layout.
+    Array(Option<extern "C" fn(*mut u8)>),
     /// The slot holds a join's `Async::all` collector box, dropped with
     /// everything it owns. Reached only when a cancel tore the join down before
     /// a terminal step; a terminal step reclaims the box through
@@ -154,6 +160,7 @@ impl SlotDrop {
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
             abi::ASYNC_DROP_JOIN_STATE => Self::JoinCollector,
+            abi::ASYNC_DROP_ARRAY => Self::Array(dtor),
             _ => Self::Value(ResultDrop::from_abi(kind, dtor)),
         }
     }
@@ -161,12 +168,22 @@ impl SlotDrop {
     /// Release the slot's content (the raw `i64` it holds) exactly once.
     ///
     /// # Safety
-    /// As [`ResultDrop::release`]; for a collector, `slot` is null or the box
-    /// `axle_join_begin` minted for this frame.
+    /// As [`ResultDrop::release`]; for an array, `slot` is null or the data
+    /// pointer of the array the entry's function was emitted for; for a
+    /// collector, `slot` is null or the box `axle_join_begin` minted for this
+    /// frame.
     pub(crate) unsafe fn release(self, slot: i64) {
         match self {
             // SAFETY: the caller's contract, passed through unchanged.
             Self::Value(value) => unsafe { value.release(slot) },
+            Self::Array(release) => {
+                let array = slot as *mut u8;
+                // A cleared slot holds nothing; the function is called only on
+                // an array the body still owned.
+                if let (Some(release), false) = (release, array.is_null()) {
+                    release(array);
+                }
+            }
             // SAFETY: the caller's contract: null, or the live collector box
             // minted for this frame, whose only release this is.
             Self::JoinCollector => unsafe { super::join::drop_join_state(slot as *mut u8) },

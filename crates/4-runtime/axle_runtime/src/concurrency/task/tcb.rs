@@ -56,6 +56,8 @@ use super::context_state::ContextState;
 use crate::arena;
 use crate::exception::StashedException;
 use crate::stack::block::Stack;
+#[cfg(target_family = "windows")]
+use crate::stack::switch::ActivationContextStack;
 
 /// The switch's register-save record, defined beside the assembly that reads
 /// it and re-exported here because a block's head is one.
@@ -157,6 +159,16 @@ pub(crate) struct TaskControlBlock {
     pub(crate) outcome: Option<StashedException>,
     identity: TaskIdentity,
     stack: Stack,
+    /// The activation-context stack the switch points the TEB at while this
+    /// task runs; the context's `activation_stack` word holds its address.
+    ///
+    /// Its cache list links point at the stack itself, so it is attached only
+    /// once the box has fixed the block's address. Every task a switch enters
+    /// therefore carries a real pointer, which keeps `ACTIVATION_STACK_UNSET`
+    /// confined to contexts that have never been saved: a context switched to
+    /// after being switched from holds the word it left under.
+    #[cfg(target_family = "windows")]
+    activation: ActivationContextStack,
 }
 
 impl TaskControlBlock {
@@ -177,11 +189,10 @@ impl TaskControlBlock {
         let extent = stack.platform_extent();
         let mut block = Box::new(TaskControlBlock {
             context: TaskContext {
-                sp: 0,
-                ctx_extra: core::ptr::null_mut(),
                 stack_base: extent.base,
                 stack_limit: extent.limit,
                 stack_reservation: extent.reservation,
+                ..TaskContext::empty()
             },
             body,
             result_release: ResultRelease::NONE,
@@ -189,7 +200,14 @@ impl TaskControlBlock {
             outcome: None,
             identity,
             stack,
+            #[cfg(target_family = "windows")]
+            activation: ActivationContextStack::empty(),
         });
+        // Attached on the box's final address; see the `activation` field.
+        #[cfg(target_family = "windows")]
+        {
+            block.context.activation_stack = block.activation.attach();
+        }
         let this: *mut TaskControlBlock = core::ptr::addr_of_mut!(*block);
         // SAFETY: `block` is this function's own `Box`, alive for the whole
         // call, so `this` is a unique capability over a stable allocation. Both
@@ -374,6 +392,8 @@ mod tests {
     use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
     use crate::stack::block::StackLayout;
+    #[cfg(target_family = "windows")]
+    use crate::stack::switch::ACTIVATION_STACK_UNSET;
     use crate::stack::switch::{axle_task_switch, RESUME_ALIGNMENT};
 
     use super::*;
@@ -439,10 +459,10 @@ mod tests {
             sp: stack
                 .prepare_resume(body, core::ptr::null_mut())
                 .expect("the stack holds a resume frame"),
-            ctx_extra: core::ptr::null_mut(),
             stack_base: extent.base,
             stack_limit: extent.limit,
             stack_reservation: extent.reservation,
+            ..TaskContext::empty()
         };
         let mut main = TaskContext::empty();
         CHILD.store(&mut child as *mut TaskContext, Ordering::SeqCst);
@@ -519,6 +539,26 @@ mod tests {
             extent.limit > extent.reservation && extent.limit <= extent.base,
             "the low end lies inside the reservation"
         );
+    }
+
+    /// The switch hands the thread the block's own activation-context stack, so
+    /// the context must name the one the block owns and not the unset marker.
+    #[cfg(target_family = "windows")]
+    #[test]
+    fn test_prepare_puts_the_blocks_own_activation_stack_on_the_context() {
+        let task = TaskControlBlock::prepare(
+            TaskIdentity::new("activated", 4),
+            default_stack(),
+            noop_body(),
+            RESUME,
+        )
+        .expect("the platform prepares a task");
+        assert_eq!(
+            task.context.activation_stack,
+            core::ptr::addr_of!(task.activation) as usize,
+            "the context does not name the block's own activation-context stack"
+        );
+        assert_ne!(task.context.activation_stack, ACTIVATION_STACK_UNSET);
     }
 
     /// Binding is what tells the fault path whose stack it is looking at.

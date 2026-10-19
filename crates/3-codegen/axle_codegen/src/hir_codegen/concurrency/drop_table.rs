@@ -10,62 +10,93 @@
 //! `async_frame_drops` for a coroutine, the join frame's own collector slot).
 //! Exit: a `(pointer, count)` pair for `axle_coro_create`, `(null, 0)` when
 //! nothing is owned.
+//!
+//! The destructor word of an entry is whichever function the release needs: a
+//! class's `__dtor`, or — for an owned `T[]` — the function [`super::array_drop`]
+//! emits for it, which carries the element walk and the buffer's free.
 
-use axle_common::abi::ASYNC_DROP_JOIN_STATE;
+use axle_common::abi::{ASYNC_DROP_ARRAY, ASYNC_DROP_JOIN_STATE};
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, AsyncFrameDrop, TypeId};
+use axle_hir::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, TypeId};
 
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::types::{Packing, StructRepr};
 
+use super::array_drop::ArrayDropThunks;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::ProgramCodegen;
 
 /// How the runtime releases one frame slot at teardown.
-#[derive(Clone, Copy)]
-pub(super) enum SlotRelease {
+#[derive(Clone)]
+pub(super) enum SlotRelease<'a> {
     /// An owned value, released by the primitive its kind names.
     Value(AsyncDropKind),
+    /// An owned `T[]`, released by a function emitted for the array's shape.
+    /// Borrowed from the function's own record: the descriptor is built once per
+    /// coroutine and the release is read, never kept.
+    Array(&'a ArrayRelease),
     /// A join frame's collector, reclaimed by its own `Drop` — which releases
     /// the children, values and exception it holds — never by a value
     /// primitive.
     JoinCollector,
 }
 
-impl SlotRelease {
+impl SlotRelease<'_> {
     /// The `ASYNC_DROP_*` discriminant the runtime switches on.
-    fn abi_discriminant(self) -> i64 {
+    fn abi_discriminant(&self) -> i64 {
         match self {
             Self::Value(kind) => kind.abi_discriminant(),
+            Self::Array(_) => ASYNC_DROP_ARRAY,
             Self::JoinCollector => ASYNC_DROP_JOIN_STATE,
         }
     }
 
     /// The class whose destructor the release runs, if any.
-    fn class(self) -> Option<TypeId> {
+    fn class(&self) -> Option<TypeId> {
         match self {
             Self::Value(kind) => kind.class(),
-            Self::JoinCollector => None,
+            Self::Array(_) | Self::JoinCollector => None,
         }
     }
 }
 
 /// One owned slot of a coroutine frame, as the descriptor names it.
-pub(super) struct DropEntry {
+pub(super) struct DropEntry<'a> {
     /// The slot's index in the frame struct; its byte offset comes from the
     /// layout.
     pub(super) field: u32,
     /// The release the runtime performs on the slot.
-    pub(super) release: SlotRelease,
+    pub(super) release: SlotRelease<'a>,
 }
 
-impl From<&AsyncFrameDrop> for DropEntry {
+impl<'a> DropEntry<'a> {
+    /// The entries of a coroutine frame: its values, then its arrays.
+    pub(super) fn of_frame(
+        values: &'a [AsyncFrameDrop],
+        arrays: &'a [AsyncFrameArrayDrop],
+    ) -> Vec<DropEntry<'a>> {
+        let values = values.iter().map(DropEntry::from);
+        let arrays = arrays.iter().map(DropEntry::from);
+        values.chain(arrays).collect()
+    }
+}
+
+impl From<&AsyncFrameDrop> for DropEntry<'_> {
     fn from(drop: &AsyncFrameDrop) -> Self {
         Self {
             field: drop.field,
             release: SlotRelease::Value(drop.kind),
+        }
+    }
+}
+
+impl<'a> From<&'a AsyncFrameArrayDrop> for DropEntry<'a> {
+    fn from(drop: &'a AsyncFrameArrayDrop) -> Self {
+        Self {
+            field: drop.field,
+            release: SlotRelease::Array(&drop.release),
         }
     }
 }
@@ -78,7 +109,7 @@ pub(super) fn define<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     name: &str,
     frame_st: StructRepr<'ctx>,
-    entries: &[DropEntry],
+    entries: &[DropEntry<'_>],
 ) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();
@@ -100,7 +131,14 @@ pub(super) fn define<'ctx>(
                 if off == 0 {
                     return Err(internal_err(msg::CORO_FRAME_DROP_FIELD_IS_STATE_WORD));
                 }
-                let dtor = dtor::fn_ptr_or_null(cg, entry.release.class(), ptr_ty)?;
+                let dtor = match &entry.release {
+                    SlotRelease::Array(release) => {
+                        ArrayDropThunks::function_for(cg, release)?.address()
+                    }
+                    SlotRelease::Value(_) | SlotRelease::JoinCollector => {
+                        dtor::fn_ptr_or_null(cg, entry.release.class(), ptr_ty)?
+                    }
+                };
                 let off = cg.ir().const_exact(i64_ty, i128::from(off))?;
                 let kind = cg
                     .ir()

@@ -654,10 +654,12 @@ mod symbol_builders {
         assert_eq!(symbol::spawn_thunk_name(3), "__axle_spawn_thunk_3");
         assert_eq!(symbol::join_resume_name(3), "__axle_join_resume_3");
         assert_eq!(symbol::fnval_adapter_name(7), "__axle_fnval_adapter_7");
+        assert_eq!(symbol::array_drop_thunk_name(5), "__axle_array_drop_5");
 
         assert!(symbol::spawn_thunk_name(0).starts_with(symbol::SPAWN_THUNK_PREFIX));
         assert!(symbol::join_resume_name(0).starts_with(symbol::JOIN_RESUME_PREFIX));
         assert!(symbol::fnval_adapter_name(0).starts_with(symbol::FNVAL_ADAPTER_PREFIX));
+        assert!(symbol::array_drop_thunk_name(0).starts_with(symbol::ARRAY_DROP_THUNK_PREFIX));
     }
 
     /// Distinct indices must yield distinct symbols — a collision would emit
@@ -696,6 +698,7 @@ mod symbol_builders {
             symbol::SPAWN_THUNK_PREFIX,
             symbol::JOIN_RESUME_PREFIX,
             symbol::FNVAL_ADAPTER_PREFIX,
+            symbol::ARRAY_DROP_THUNK_PREFIX,
         ] {
             assert!(
                 p.starts_with("__axle_"),
@@ -749,8 +752,10 @@ mod protocol_sentinels {
             abi::ASYNC_DROP_STRING,
             abi::ASYNC_DROP_SHARED,
             abi::ASYNC_DROP_OWNED,
+            abi::ASYNC_DROP_JOIN_STATE,
+            abi::ASYNC_DROP_ARRAY,
         ];
-        assert_eq!(kinds, [0, 1, 2, 3]);
+        assert_eq!(kinds, [0, 1, 2, 3, 4, 5]);
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {
                 assert_ne!(a, b, "async drop kinds must be distinct");

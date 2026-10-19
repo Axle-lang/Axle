@@ -12,8 +12,9 @@
 //! The descriptor is read off the IR because that is the form the runtime
 //! walks.
 
+use axle_codegen::labels;
 use axle_codegen::OptLevel;
-use axle_common::abi::symbol;
+use axle_common::abi::{symbol, ASYNC_DROP_ARRAY};
 
 use super::support::{emit_hir, emit_ir_raw, workspace_root};
 
@@ -23,13 +24,17 @@ const RELEASE: &str = "drop_owned";
 const SAMPLE: &str =
     "tests/samples/compile_pass/concurrency/async_cancel_releases_owned_frame_field.axle";
 
+/// A coroutine whose frame holds an owned `T[]` across a suspension.
+const ARRAY_SAMPLE: &str =
+    "tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle";
+
 /// A join cancelled by `.timeout`; its frame's one owned slot is the collector.
 const JOIN_SAMPLE: &str = "tests/samples/compile_pass/concurrency/await_all_timeout_cancel.axle";
 
-/// The body of the named function in an HIR dump.
-fn coroutine_body(name: &str) -> String {
-    let path = workspace_root().join(SAMPLE);
-    let hir = emit_hir(&path).unwrap_or_else(|e| panic!("{SAMPLE} must compile: {e}"));
+/// The body of the named function in `sample`'s HIR dump.
+fn coroutine_body(sample: &str, name: &str) -> String {
+    let path = workspace_root().join(sample);
+    let hir = emit_hir(&path).unwrap_or_else(|e| panic!("{sample} must compile: {e}"));
     let header = format!(" {name} {{");
     let body: String = hir
         .lines()
@@ -63,7 +68,7 @@ fn released_field(line: &str) -> &str {
 /// landing in that window frees it twice.
 #[test]
 fn test_a_released_frame_field_is_nulled_at_the_release() {
-    let body = coroutine_body("async holds");
+    let body = coroutine_body(SAMPLE, "async holds");
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
 
     let releases: Vec<usize> = lines
@@ -103,6 +108,73 @@ fn test_the_owned_frame_field_reaches_the_teardown_descriptor() {
     assert!(
         ir.contains("x { i64, i64, ptr }"),
         "the descriptor entries carry an offset, a kind and a destructor — IR:\n{ir}"
+    );
+}
+
+/// A frame's owned array is released like any other owned field: its release in
+/// the body is followed by a null store to the same slot, which is what keeps the
+/// completion path from freeing the buffer a second time.
+#[test]
+fn test_a_released_array_frame_field_is_nulled_at_the_release() {
+    let body = coroutine_body(ARRAY_SAMPLE, "async holds");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let releases: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("drop_array[") || l.starts_with("free_array("))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        !releases.is_empty(),
+        "the sample must release an owned array frame field — body was:\n{body}"
+    );
+    for i in releases {
+        let expected = format!("{} = null;", released_field(lines[i]));
+        assert_eq!(
+            lines.get(i + 1).copied(),
+            Some(expected.as_str()),
+            "the array release on line {i} must be followed by its own null store — \
+             body was:\n{body}"
+        );
+    }
+}
+
+/// The array field reaches the descriptor with the array kind, and the entry's
+/// destructor word names a function that frees the buffer.
+///
+/// The control for the test above: a body that nulls an array slot nothing
+/// records would pass it and still leak on every cancel. Without the array kind
+/// the entry is not written at all, so the discriminant is what turns red.
+#[test]
+fn test_an_owned_array_frame_field_reaches_the_descriptor_with_its_own_release() {
+    let path = workspace_root().join(ARRAY_SAMPLE);
+    let ir = emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("{ARRAY_SAMPLE}: {e}"));
+    let entry = format!(
+        "i64 {ASYNC_DROP_ARRAY}, ptr @{}",
+        symbol::ARRAY_DROP_THUNK_PREFIX
+    );
+    assert!(
+        ir.contains(&entry),
+        "the array slot must carry the array kind and the function that releases it — IR:\n{ir}"
+    );
+    let define = format!("define internal void @{}", symbol::ARRAY_DROP_THUNK_PREFIX);
+    let release: String = ir
+        .lines()
+        .skip_while(|l| !l.starts_with(&define))
+        .take_while(|l| !l.starts_with('}'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !release.is_empty(),
+        "the descriptor names a function nothing defines — IR:\n{ir}"
+    );
+    assert!(
+        release.contains(labels::LL_ARR_FREE_GUARD_NULL),
+        "the function must guard the buffer — body:\n{release}"
+    );
+    assert!(
+        release.contains(&format!("call void @{}(", symbol::FREE)),
+        "the function must free the buffer it guards — body:\n{release}"
     );
 }
 

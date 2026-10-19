@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// An async fn throws a message built from a borrowed parameter. Two ends are
+// exercised: the frame that runs to its throw, whose exception must own a copy
+// of the borrowed source, and the frame cancelled by an expiring `timeout` before
+// it reaches the throw, whose teardown must not release the borrowed source.
+// The loop gives a buffer released twice, or under a live reader, the chance to
+// be handed to the next string built.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — the throwing call returned
+//  2 — the caught message changed on its way to the catch
+//  3 — a cancel resolved instead of expiring
+//  4 — the borrowed source no longer holds its value
+//  5 — an exception escaped a cancelled call
+use std::concurrent::Async;
+
+exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+async fn throwsLater(tag : string, naps : i64) : i32 ! Boom {
+    await Async::sleep(naps);
+    throw Boom(tag);
+}
+
+fn main() : i32 {
+    let keep : string = "tag-" + "kept";
+    let mut cancelled : i32 = 0;
+    for (i of 0..64) {
+        let thrown : Future<i32> = throwsLater(keep, 1);
+        try {
+            let m : i32 = await thrown;
+            return 1;
+        } catch e : Boom {
+            if (e.message != "tag-kept") {
+                return 2;
+            }
+        }
+        try {
+            try {
+                let slow : Future<i32> = throwsLater(keep, 10000);
+                let never : i32 = slow.timeout(1);
+            } catch t : TimeoutException {
+                cancelled = cancelled + 1;
+            }
+        } catch b : Boom {
+            return 5;
+        }
+    }
+    if (cancelled != 64) {
+        return 3;
+    }
+    if (keep != "tag-kept") {
+        return 4;
+    }
+    return 0;
+}

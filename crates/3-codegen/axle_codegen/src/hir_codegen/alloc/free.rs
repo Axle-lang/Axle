@@ -3,6 +3,7 @@
 
 use axle_hir::{HirExpr, TypeId};
 
+use axle_codegen_kernel::ir::Pointer;
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::array_free::{self, FreeDoor};
@@ -122,6 +123,18 @@ pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("drop_array")?;
+    lower_drop_array_ptr(cg, arr_ptr, has_header, free_size)
+}
+
+/// [`lower_drop_array`] from an already-materialised buffer pointer — the form
+/// a coroutine frame slot's release takes, where the pointer is the function's
+/// parameter and there is no HIR expression to lower.
+pub(in crate::hir_codegen) fn lower_drop_array_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    arr_ptr: Pointer<'ctx>,
+    has_header: bool,
+    free_size: Option<u64>,
+) -> Result<(), CodegenError> {
     // Null guard, as `DropOwnedObject` / `FreeArray` carry. A null buffer is
     // reachable (a field whose release already ran and cleared the slot, a never
     // set array field zeroed by `zero_init`) and neither step below tolerates it:

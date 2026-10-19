@@ -367,7 +367,7 @@ releaser of such a string: nothing in the body frees it. So `async_lowering::rel
 whose evidence is a release statement in the body, cannot find it, and the flag has to
 carry it. A local handed to a `throw` on one path keeps the flag for the same reason.
 `async_lowering` clears the slot as the throw hands the buffer to the exception
-(`null_thrown_owned_fields`), so the teardown cannot free it under the `catch`.
+(`ThrownFields::null_in`), so the teardown cannot free it under the `catch`.
 
 ## See also
 

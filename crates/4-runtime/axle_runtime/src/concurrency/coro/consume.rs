@@ -181,8 +181,10 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
 
 /// Drop an unfinished future: the entry is removed and a coroutine's frame is
 /// torn down — the shell plus every owned field its `frame_drops` descriptor
-/// names. An owned `T[]` local of a plain `async fn` has no descriptor entry
-/// and leaks; a caller must not free the frame itself to compensate. A join
+/// names. An owned `T[]` local of an `async fn` has an `ASYNC_DROP_ARRAY` entry
+/// naming the release codegen emitted for its shape, so it is released with the
+/// rest; an entry naming no function leaks the array. A caller must not free the
+/// frame itself to compensate. A join
 /// frame's descriptor names its collector, whose release cancels the children
 /// it has not collected. Consuming the handle afterwards raises like any
 /// double-consume. No-op on a missing handle.
