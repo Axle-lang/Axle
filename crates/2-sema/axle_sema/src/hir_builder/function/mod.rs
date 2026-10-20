@@ -13,6 +13,7 @@
 pub(super) mod builder;
 mod declared;
 mod field_defaults;
+mod implicit_super;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
 pub(in crate::hir_builder) mod lower_param;
 mod receiver;
@@ -233,8 +234,10 @@ pub(crate) fn convert_constructor(
     // A field's `= expr` is source the author would otherwise have written in
     // every constructor; it is prepended here so it lowers in this scope, with
     // `self` pinned, and the body below is free to overwrite what it set.
-    let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, &decl.body);
-    let body = with_defaults.as_ref().unwrap_or(&decl.body);
+    let with_super = implicit_super::with_implicit_super(ctx, class_type_id, &decl.body);
+    let opened = with_super.as_ref().unwrap_or(&decl.body);
+    let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, opened);
+    let body = with_defaults.as_ref().unwrap_or(opened);
     HirFunctionBuilder::new(ctx, fn_name.to_string(), span)
         // A constructor initialises the fresh object — an implicitly mutable
         // receiver (it writes every field), never subject to the `self`

@@ -117,7 +117,8 @@ The hierarchy reads like this. Each arrow points from a subclass to its base:
 
 - The base is the first entry of the `:` list.
 - `super(...)` calls the base constructor. Call it first in a derived
-  constructor. Skipping it leaves the base fields zero-initialised.
+  constructor. Skipping it runs the base's zero-argument constructor; a base
+  with none to name makes the omission E0777.
 - A derived method with the same signature replaces the base's, **for receivers
   of the derived type**: `circle.area()` finds `Circle.area`.
 - A value held as `Shape` sees only `Shape`'s methods. A base method that calls
@@ -534,8 +535,11 @@ Rules:
   entry. Then a derived constructor that never reaches a `super(...)` is
   **E0777**. The object is allocated zeroed, so the inherited fields would read
   as `0` or `null`.
-- A class with no base in its `:` list needs no `super()` call. A base with a
-  zero-argument constructor, or with no constructor at all, needs none either.
+- A class with no base in its `:` list needs no `super()` call. A base with no
+  constructor at all needs none either.
+- A derived constructor that does not start with `super(...)` runs the nearest
+  ancestor's zero-argument constructor first, as if `super()` were written.
+  Write `super(...)` yourself to pick another constructor or its arguments.
 
 ## Field access and `self`
 

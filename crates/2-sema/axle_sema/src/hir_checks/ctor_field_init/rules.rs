@@ -53,9 +53,9 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// `None` when reaching one is not required.
 ///
 /// A zero-argument constructor **the call could name** is what makes the call
-/// unnecessary, and the set is read off the nearest ancestor that declares
-/// constructors — exactly as `super(...)` resolves
-/// (`hir_builder::expr::mem::ctor_check`). A zero-argument constructor further
+/// unnecessary: the builder writes it (`hir_builder::function::implicit_super`).
+/// The set is read off the nearest ancestor that declares constructors —
+/// exactly as `super(...)` resolves (`hir_builder::expr::mem::ctor_check`). A zero-argument constructor further
 /// up is one no `super()` can name, so it does not complete this class's
 /// construction.
 fn super_required(

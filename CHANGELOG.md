@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A derived constructor that omits `super(...)` runs the base's zero-argument
+  constructor.** The object is allocated zeroed and the base constructor sets
+  the inherited fields, but a derived constructor that never wrote `super()`
+  completed without running it: the defaults the base establishes (`enabled =
+  true` in a widget base, say) read as `0` / `false`, with no diagnostic. The
+  call is now implied when the nearest ancestor that declares constructors has a
+  zero-argument one; a base with only parameterised constructors is still
+  E0777. A base whose zero-argument constructor throws now needs the derived
+  constructor to declare it, as a written `super()` would.
+
 - **A trait written with its type arguments is a type, and a call through it
   types its result from them.** `fn drain(s : Source<i32>) : i32 { return
   s.pull(); }` was refused — `Source<i32>` resolved to the trait alone, so the
