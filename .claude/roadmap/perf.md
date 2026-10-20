@@ -39,6 +39,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
+| 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -519,6 +520,13 @@ version de repli. Elle ne s'applique qu'à une boucle comptée dont les appels
 utilisateur sont tous stables (voir plus bas), dont la borne et le tableau sont invariants (les refus sont journalisés
 par `loop_declined` : `LoopContainsCall`, `BoundNotLoopInvariant`, …). La table
 `ir_floor_table.rs` montre le résultat sur `euler31` (une seule trappe à `-O2`).
+
+**Mesure sur `dijkstra_heap` (release `81948c6`, `-O3`).** La boucle de remontée de
+`heap_push` porte deux paires `shl i64 %x, 32` / `ashr exact 29` par tour (parent et
+courant), et `heap_pop` quatre. Avec le fait « indice dans `[0, 2^31)` » elles se
+réduiraient à un `shl 3` ; c'est une instruction de plus par accès dans une boucle de
+comparaisons dépendantes, et la cause la plus probable de l'écart restant avec Rust et
+C++ sur ce bench.
 
 **Recensement (voxel, `-O3`, `--emit=decisions`).** 392 verdicts de
 `loop_bounds_hoist` avant le correctif des méthodes : 14 hissés, 342 refusés par
@@ -2446,6 +2454,9 @@ parce que nul fait ne borne `len` par `newCap`. Depuis que la croissance est inl
 au lieu de 2, et `graph_bfs_hashset` en porte 7 à O2 contre 6 à O1 (LLVM inline `add` en
 plusieurs sites).
 
+À `-O3` le module de `dijkstra_heap` pèse 791 lignes contre 664 à `-O2` et porte 8
+pièges contre 6 : la même duplication, un site de plus.
+
 **Où.** `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`__growTo`),
 `crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs`.
 
@@ -2461,4 +2472,33 @@ croissance écrite en `realloc` (§329 explique pourquoi elle retire `!invariant
 `graph_bfs_hashset` une fois le garde disparu.
 
 **Dépendances.** §329.
+
+### 360. Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` 🟡
+
+**Coût** 🟡 (six pièges `axle_panic_oob` restent dans la passe de construction du graphe,
+hors des boucles du tas).
+
+**Le fait.** `off[u + 1]`, `adj[slot]`, `wgt[slot]` et `dist[node]` portent un garde de
+borne alors que `u` et `v` sont des restes `% N` d'un entier non signé (`urem i32 …
+500000` dans l'IR) et que les tableaux ont une taille constante. Le domaine d'intervalles
+connaît `[0, N)` pour le reste, mais ne relie pas `N` à la taille du tableau
+(`i32[500001]`) quand `N` est une variable locale initialisée à une constante.
+`slot = off[u] + cursor[u]` n'est borné par aucun fait : c'est une somme de deux
+lectures.
+
+**Où.** `hir_analyses/bounds/range` (propagation d'une constante locale vers la taille
+d'un tableau), `hir_analyses/bounds/relational` (le lien `slot < M`).
+
+**Docs.** `.claude/docs/sema/analyses/value-range.md`.
+
+**Repro.** `axle build tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle --emit=llvm
+-O 3 -o out.ll`, compter `@axle_panic_oob` dans `main`.
+
+**Ce qui bloque.** `slot` demande l'invariant CSR (`off` croissant, `off[u] + cursor[u] <
+off[u + 1] <= M`), qu'aucun domaine n'exprime ; les gardes sur `u` demandent seulement
+que `N` soit propagé comme constante dans la taille.
+
+**Garde.** `dijkstra_heap` dans `ir_floor_table.rs` : le plancher de pièges baisse.
+
+**Dépendances.** §315, §273.
 
