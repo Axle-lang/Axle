@@ -99,6 +99,16 @@ base is `munmap`ped with the length it was mapped with; anything else is
 `libc::free`d. The record is what keeps a second release from `munmap`ping a
 region the kernel already unmapped.
 
+**Alignment fast reject.** Every recorded base is on a 2 MiB boundary
+(`HUGE_PAGE_MIN_BYTES`): the allocator keeps only a span it carved onto one. So
+`take` answers `None` for an address off that boundary without locking, which is
+nearly every release — the teardown of any dynamic array reaches the registry,
+and a small libc block is 16-byte aligned. The test is necessary, not
+sufficient: a libc block that happens to sit on a 2 MiB boundary passes it and
+still takes the lock and the scan, which is what tells it from a mapping.
+`record` asserts the boundary in debug builds, so a future caller recording an
+unaligned base fails loudly instead of becoming unfindable.
+
 ## Growing a buffer that may be a mapping
 
 The `realloc_idiom` rewrite deletes the explicit copy and free of a hand-grown
@@ -111,8 +121,30 @@ depending on the size of the value last stored.
 
 So the grow is one runtime call, `__axle_runtime_buffer_realloc(base, new_size)`
 (`mem::malloc_array::emit_buffer_realloc`): `libc::realloc` when the base is
-libc's, allocate-copy-release through the registry when it is a mapping. A null
-base is a first growth and allocates.
+libc's, and a registry lookup when it is a mapping. A null base is a first
+growth and allocates.
+
+A mapping that is asked to grow to a huge size is grown by moving pages, not
+bytes (Linux, `axle_runtime/src/mem/heap/mapping_move.rs`):
+
+1. If the request, rounded up to 2 MiB, fits the mapped length, the base is
+   returned unchanged and re-recorded.
+2. Otherwise a 2 MiB-aligned destination of the target length is reserved the
+   way the allocator's slow path carves one, and
+   `mremap(old, mapped, target, MREMAP_MAYMOVE | MREMAP_FIXED, destination)`
+   re-homes the page tables. Source and destination are both 2 MiB-aligned, so
+   huge PMDs stay huge and no byte is copied. The hint chain then runs on the
+   new tail only, and the result is recorded under its new base.
+   In-place growth without `MAYMOVE` is not attempted: new mappings are placed
+   just below earlier ones, so the range above a mapping is normally occupied.
+3. If the reservation or the `mremap` fails, the reservation is released (the
+   old mapping is untouched, because `MREMAP_FIXED` clears the destination
+   before moving anything) and the grow falls back to allocate-copy-release.
+   That path re-records the old mapping when the new allocation fails, so a
+   failed grow leaves the old block live, as `realloc` does.
+
+A grow to a sub-huge size, or on a target without the mapping tier, takes the
+allocate-copy-release path directly.
 
 ## ABI symbols
 

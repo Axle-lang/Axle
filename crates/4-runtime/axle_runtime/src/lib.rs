@@ -86,11 +86,22 @@ pub mod global_alloc;
 #[global_allocator]
 static GLOBAL: global_alloc::LibcAlloc = global_alloc::LibcAlloc;
 
+/// The huge tier's threshold, rounding and kernel hints, beneath both the
+/// allocator that maps a block and the relocation that moves one.
+#[allow(unsafe_code)]
+#[path = "mem/heap/huge_pages.rs"]
+mod huge_pages;
 /// A thread-local value released on demand instead of by a destructor —
 /// the carrier every per-thread cache in this crate rides. At the crate root
 /// rather than under `mem/`: `concurrency/` reads it too.
 #[path = "lazy_slot.rs"]
 pub(crate) mod lazy_slot;
+/// Grows a huge-tier mapping by moving its pages. Linux only, like the
+/// registry it records into.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+#[path = "mem/heap/mapping_move.rs"]
+mod mapping_move;
 #[allow(unsafe_code)]
 #[path = "mem/heap/memory.rs"]
 pub mod memory;
