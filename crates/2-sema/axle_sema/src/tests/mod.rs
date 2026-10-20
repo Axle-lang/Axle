@@ -80,13 +80,25 @@ pub(super) fn count_stmts(
 /// auto-loaded, `[builtin_classes]` mapping live, …). Without
 /// this, tests calling `Console::println(x)` etc. fail with
 /// `Undefined variable: Console` because the prelude is empty.
+///
+/// The runtime modules go first — the merge the CLI performs — so the
+/// throwable root (`Exception`, declared in `axle_runtime/axle/lang.axle`)
+/// resolves when a fixture declares an `exception`.
 fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
 
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
-            .expect("test harness: stdlib_meta.bin failed to deserialise")
+        let mut meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+            .expect("test harness: stdlib_meta.bin failed to deserialise");
+        if !axle_runtime::RUNTIME_METADATA.is_empty() {
+            if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
+                let mut modules = runtime.modules;
+                modules.extend(std::mem::take(&mut meta.modules));
+                meta.modules = modules;
+            }
+        }
+        meta
     })
 }
 

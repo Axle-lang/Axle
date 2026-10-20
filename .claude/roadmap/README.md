@@ -290,6 +290,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§351` | Une occurrence imbriquée d'une instance générique est réécrite en nom puis relue dans la table de noms de la crate : l'aller-retour par une chaîne est la fragilité | [`bugs.md`](bugs.md) |
 | `§353` | `synthesize` et `synthesize_trait` ne dédupliquent pas par nom à l'échelle du programme, quand `synthesize_struct` et `synthesize_enum` le font chacun avec une copie du même balayage | [`bugs.md`](bugs.md) |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |
+| `§355` | Un appel par une valeur de type trait générique n'est pas substitué | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

@@ -640,3 +640,30 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 `test_generic_dependency_trait_default_is_refused_with_its_reason` (`tests/workspace_traits.rs`).
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
+
+### §355 — Un appel par une valeur de type trait générique n'est pas substitué 🟢
+
+`fn drain(source : Source<i32>) : i32 { return source.pull(); }` est refusé :
+`source.pull()` est typé `T` (le paramètre du trait) au lieu de `i32`. `Source<i32>`
+en position de paramètre est abaissé en `HirType::User(Source)` — les arguments n'ont
+aucun porteur — donc la substitution que `signature_matches` fait pour une clause de
+classe n'a rien à lire au site d'appel.
+
+**Où** : `crates/0-base/axle_hir/src/ty/mod.rs` (`HirType::User`), la frappe des
+appels de méthode sur un receveur de type trait (`crates/2-sema/axle_sema/src/hir_builder/expr/`).
+
+**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (Limits).
+
+**Repro** : le programme de
+`crates/2-sema/axle_sema/src/tests/workspace.rs::test_workspace_generic_trait_declared_by_dependency_is_nameable`,
+dont le `drain` appelle `source.pull()`.
+
+**Ce qui bloque** : porter les arguments d'un type trait-typé jusqu'au site d'appel —
+une variante `HirType` (montée de `CURRENT_SCHEMA_VERSION`) ou une table par paramètre —
+puis substituer dans la frappe de l'appel. Ce n'est pas une correction locale.
+
+**Garde** : à écrire — un `compile_pass` du repro.
+
+**Sévérité** : 🟢 (un programme valide est refusé ; rien n'est mal compilé).
+
+**Dépendances** : `§345`.

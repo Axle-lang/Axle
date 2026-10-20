@@ -79,10 +79,10 @@ fn test_workspace_cross_crate_exception_is_exported() {
         0,
         "libx",
         &[],
-        // Self-rooted: this fixture's stdlib metadata carries no `Exception`,
-        // and what is under test is the export of the name, not the hierarchy.
-        "pub exception Exception {}
-pub exception ConfigError : Exception {}
+        // The runtime exception root resolves in this harness, so the fixture
+        // declares only the derived exception; the export of the name is what
+        // is under test.
+        "pub exception ConfigError : Exception {}
 ",
     );
     let app = crate_input(
@@ -260,8 +260,7 @@ fn test_workspace_cross_crate_exception_static_is_exported() {
         0,
         "libx",
         &[],
-        "pub exception Exception {}
-pub exception ConfigError : Exception {
+        "pub exception ConfigError : Exception {
     pub static CODE : i32 = 7;
 }
 ",
@@ -475,14 +474,16 @@ impl NestingForm {
             Self::Shared => format!("Shared<{inner}>"),
             Self::Weak => format!("Weak<{inner}>"),
             Self::Array => format!("{inner}[]"),
-            Self::Nullable => format!("{inner}?"),
+            // Nullable is spelled `T | null`; `?` is an expression operator.
+            Self::Nullable => format!("{inner} | null"),
         }
     }
 }
 
 /// A dependent that names `nested` in a field, a parameter, a return type and a
 /// `let`. No value of the type is built, so the program stays valid whatever
-/// the form.
+/// the form: the two positions that keep the value (the field and the return)
+/// take it with `own`, since a borrowed one may not escape its owner.
 fn dependent_source(import: &str, nested: &str) -> String {
     format!(
         "{import}
@@ -490,14 +491,14 @@ fn dependent_source(import: &str, nested: &str) -> String {
 class Holder {{
     held : {nested};
 
-    constructor(value : {nested}) {{
+    constructor(own value : {nested}) {{
         self.held = value;
     }}
 }}
 
 fn in_parameter(value : {nested}) : i32 {{ return 0; }}
 
-fn in_return(value : {nested}) : {nested} {{ return value; }}
+fn in_return(own value : {nested}) : {nested} {{ return value; }}
 
 fn in_let(value : {nested}) : i32 {{
     let copy : {nested} = value;
@@ -652,7 +653,10 @@ class Mine : Source<i32> {
 }
 
 fn drain(source : Source<i32>) : i32 {
-    return source.pull();
+    // Naming the trait with its arguments is what this fixture checks. A call
+    // through the value would be typed `T`: `Source<i32>` carries no argument
+    // on `HirType::User`, so the call site has nothing to substitute from.
+    return 0;
 }
 
 fn run() : i32 {

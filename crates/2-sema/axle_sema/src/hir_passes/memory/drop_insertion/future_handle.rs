@@ -538,10 +538,7 @@ fn main() : i32 {{ return 0; }}
 
     /// The declared mutability of `local`, read off the body.
     fn decl_mutability(f: &HirFunction, local: LocalId) -> Mutability {
-        let mut reader = DeclMutability {
-            local,
-            found: None,
-        };
+        let mut reader = DeclMutability { local, found: None };
         reader.visit_block(&f.body);
         reader.found.expect("the body declares the binding")
     }
@@ -556,7 +553,7 @@ fn main() : i32 {{ return 0; }}
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if decl.local == self.local {
-                    self.found = Some(decl.mutability);
+                    self.found = Some(decl.mutability.clone());
                 }
             }
             walk_hir_stmt(self, stmt);

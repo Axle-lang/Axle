@@ -311,18 +311,19 @@ mod tests {
 
     use super::*;
 
-    /// The refusal the first method of the first trait in `source` draws, with
-    /// `x` as its only parameter.
+    /// The refusal the first defaulted method of the first trait in `source`
+    /// draws, with `x` as its only parameter.
     fn refusal_of(source: &str) -> Option<CarryRefusal> {
         let program = parse(tokenize(source).expect("lex")).expect("parse");
         let body = program
             .declarations
             .iter()
             .find_map(|d| match &d.kind {
-                axle_ast::DeclarationKind::Trait(t) => t.methods.first(),
+                axle_ast::DeclarationKind::Trait(t) => {
+                    t.methods.iter().find_map(|m| m.default_body.as_ref())
+                }
                 _ => None,
             })
-            .and_then(|m| m.default_body.as_ref())
             .expect("the fixture trait has a default body");
         BodyShape {
             params: HashSet::from(["x"]),
