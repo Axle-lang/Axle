@@ -19,9 +19,9 @@ use axle_hir::{
     collect_binding_writes, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator,
     PointerNullability, UnwindCleanups,
 };
+use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 
 use super::borrow_alias::BorrowAliases;
-use super::collectors::collect_named_beyond_indexing;
 use super::field_store::FieldStoreRule;
 use super::future_handle::abandoned_future_handles;
 use super::handle_store::HandleStores;
@@ -132,7 +132,7 @@ impl<'a> Walker<'a> {
             in_async_body: f.is_async,
             handle_stores,
             destructors: tables.destructors,
-            named_beyond_indexing: collect_named_beyond_indexing(&f.body),
+            index_only: IndexOnlyLocals::of(&f.body),
             rebound_locals,
             owning_enums: tables.owning_enums,
             struct_values: tables.struct_values,

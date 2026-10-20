@@ -14,6 +14,8 @@
 //!   per-block heap-pointer cache lives here too.
 //! * [`struct_init`] — `StructName { f: v, … }` literal.
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
+//! * [`frame_buffer`] — the same buffer when sema placed it in the frame
+//!   instead: an entry-block slot with the header written at the site.
 //! * [`array_size`] — the `header + count * sizeof(T)` byte arithmetic
 //!   both heap-array paths share, and its overflow policy.
 //! * [`array_alloc_guards`] — the runtime `count >= 0` refusal that runs
@@ -34,6 +36,7 @@
 mod array_alloc_guards;
 mod array_size;
 mod field;
+mod frame_buffer;
 mod index;
 mod malloc_array;
 mod object_header;

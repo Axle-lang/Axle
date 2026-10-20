@@ -37,6 +37,7 @@ mod call_target;
 mod closure;
 mod effect;
 mod evaluation;
+mod malloc_array;
 mod payloads;
 mod predicates;
 mod project;

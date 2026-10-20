@@ -185,6 +185,12 @@ The densest group, and the one where a second opinion is most expensive.
 - `escape::classify_escape` says which store targets place a value where it can
   outlive the frame, and `for_each_value_out` says which sub-expressions a
   control-flow form yields as its value.
+- `index_only::IndexOnlyLocals` answers, per local of one body, whether it is
+  never re-bound and only ever indexed or measured. The escape stamp that puts a
+  frame-confined `malloc<T>(k)` buffer in its frame and the release plan that
+  withholds its free read this one answer, so a buffer placed in the frame is
+  never freed. It errs towards no: any appearance it does not recognise names
+  the local.
 - `rc` classifies a strong-refcount binding's co-ownership state, so the
   `RefcountInc` and the scope-exit `RefcountDec` come from one verdict. A dec
   without its inc is a premature free, not a leak.

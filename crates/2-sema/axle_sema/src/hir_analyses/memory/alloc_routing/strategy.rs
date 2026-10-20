@@ -17,6 +17,12 @@
 //!    `malloc<T>(N)` with constant total ≥ huge → [`HirAllocStrategy::HugeAlloc`].
 //! 5. Everything else → [`HirAllocStrategy::LibcMalloc`].
 //!
+//! `malloc<T>(N)` has a rung ahead of all of these: a constant-count buffer of
+//! plain scalars that the escape stamp confined to its frame, and whose region
+//! fits `STACK_ALLOC_BYTES_MAX`, is [`HirAllocStrategy::StackAlloca`]. The
+//! allocation site and the scope-exit release both ask [`decide_malloc_array`],
+//! so a buffer placed in the frame is a buffer nothing frees.
+//!
 //! Shared / arena / FFI-handle allocations always route to their
 //! dedicated variant.
 
@@ -112,6 +118,20 @@ pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBuffe
     const_count(&m.count)
         .and_then(|_| classify_array_buffer_init(init))
         .filter(|plan| plan.huge_size.is_none())
+}
+
+/// `true` when `init` allocates its buffer in the frame — a `malloc<T>(k)`
+/// routed to [`HirAllocStrategy::StackAlloca`].
+///
+/// The release side's question: such a buffer is reclaimed when the frame pops,
+/// so a binding it initialises owes no release at all. Asked of the same
+/// classifier the allocation site reads, never of the stamp alone, so the two
+/// cannot disagree about a stamped node whose shape the tier declines.
+pub(crate) fn allocates_in_frame(init: &HirExpr) -> bool {
+    let HirExprKind::MallocArray(m) = &init.kind else {
+        return false;
+    };
+    decide_malloc_array(m, ArrayHolder::of(&init.ty)).0 == HirAllocStrategy::StackAlloca
 }
 
 /// Alloc tier for an [`HirExprKind::ArrayConcat`]. A spread/concat total is
@@ -356,6 +376,25 @@ pub(super) fn decide_malloc_array(
         });
         return (HirAllocStrategy::SharedAlloc, runtime_check);
     }
+    // The frame holds a buffer the escape stamp confined to it. The node's own
+    // question, so the tier here and the release `drop_insertion` withholds read
+    // one answer; a literal count is non-negative, so no runtime guard follows.
+    if m.lives_in_frame() {
+        let node = m.count.id;
+        record(move || Decision {
+            pass: "alloc_routing",
+            function: None,
+            node: Some(node),
+            subject: Subject::AllocationTier,
+            outcome: Outcome::Applied(Reason::FrameConfinedBuffer),
+            detail: format!(
+                "{:?}, {:?}",
+                HirAllocStrategy::StackAlloca,
+                MallocRuntimeCheck::None
+            ),
+        });
+        return (HirAllocStrategy::StackAlloca, MallocRuntimeCheck::None);
+    }
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
             Some(total) if use_huge_allocator(total) => HirAllocStrategy::HugeAlloc,
@@ -401,7 +440,7 @@ pub(super) fn decide_malloc_array(
 mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, LocalId};
+    use axle_hir::{FrameConfinement, HirNodeId, HirType, LocalId};
 
     use super::*;
 
@@ -510,7 +549,15 @@ mod tests {
             runtime_check: MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
             supersedes: None,
+            confinement: FrameConfinement::default(),
         }
+    }
+
+    /// A `malloc<i64>(count)` the escape stamp confined to its frame.
+    fn confined_malloc_array(count: HirExpr) -> HirMallocArray {
+        let mut m = malloc_array(count);
+        m.set_confinement(FrameConfinement::Confined);
+        m
     }
 
     #[test]
@@ -582,5 +629,73 @@ mod tests {
     fn test_decide_malloc_array_shared_holder_takes_the_shared_tier() {
         let (strat, _) = decide_malloc_array(&malloc_array(int_lit(4)), ArrayHolder::Shared);
         assert_eq!(strat, HirAllocStrategy::SharedAlloc);
+    }
+
+    /// A confined constant-count buffer of plain scalars takes the frame, and a
+    /// literal count needs no runtime guard.
+    #[test]
+    fn test_decide_malloc_array_confined_constant_small_is_stack_alloca() {
+        let (strat, check) = decide_malloc_array_owned(&confined_malloc_array(int_lit(16)));
+        assert_eq!(strat, HirAllocStrategy::StackAlloca);
+        assert_eq!(check, MallocRuntimeCheck::None);
+    }
+
+    /// The verdict alone places nothing: an unstamped buffer keeps the heap, so a
+    /// pass that never ran costs the heap round trip and nothing else.
+    #[test]
+    fn test_decide_malloc_array_unconfined_constant_small_stays_libc() {
+        let (strat, _) = decide_malloc_array_owned(&malloc_array(int_lit(16)));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    /// The shape still gates a verdict: a region past the stack cap, a dynamic
+    /// count and an element that owns storage each keep the heap.
+    #[test]
+    fn test_decide_malloc_array_confined_but_misshapen_stays_libc() {
+        let past_the_cap = int_lit(i128::from(STACK_ALLOC_BYTES_MAX));
+        let (strat, _) = decide_malloc_array_owned(&confined_malloc_array(past_the_cap));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+
+        let (strat, check) = decide_malloc_array_owned(&confined_malloc_array(dynamic_count()));
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
+
+        let mut owning = confined_malloc_array(int_lit(16));
+        owning.elem = HirType::String;
+        let (strat, _) = decide_malloc_array_owned(&owning);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    }
+
+    /// A `Shared<T[]>` handle holds its block in the shared tier whatever the
+    /// verdict says.
+    #[test]
+    fn test_decide_malloc_array_confined_shared_holder_stays_shared() {
+        let (strat, _) =
+            decide_malloc_array(&confined_malloc_array(int_lit(16)), ArrayHolder::Shared);
+        assert_eq!(strat, HirAllocStrategy::SharedAlloc);
+    }
+
+    fn malloc_init(m: HirMallocArray, ty: HirType) -> HirExpr {
+        expr(ty, HirExprKind::MallocArray(m))
+    }
+
+    /// The release side reads the same classifier: a frame buffer owes nothing,
+    /// a heap one does.
+    #[test]
+    fn test_allocates_in_frame_follows_the_tier_the_allocation_site_reads() {
+        let owned = HirType::HeapOwned(Box::new(HirType::I64));
+        assert!(allocates_in_frame(&malloc_init(
+            confined_malloc_array(int_lit(16)),
+            owned.clone()
+        )));
+        assert!(!allocates_in_frame(&malloc_init(
+            malloc_array(int_lit(16)),
+            owned.clone()
+        )));
+        assert!(!allocates_in_frame(&malloc_init(
+            confined_malloc_array(dynamic_count()),
+            owned
+        )));
+        assert!(!allocates_in_frame(&int_lit(16)));
     }
 }

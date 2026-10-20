@@ -495,6 +495,9 @@ mod runtime_decl_ir;
 #[path = "integration/alloc_family_ir.rs"]
 mod alloc_family_ir;
 
+#[path = "integration/frame_buffer_ir.rs"]
+mod frame_buffer_ir;
+
 #[path = "integration/refcount_string_family_ir.rs"]
 mod refcount_string_family_ir;
 

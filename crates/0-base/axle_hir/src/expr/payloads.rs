@@ -33,7 +33,7 @@ use crate::program::{AsyncDropKind, HirAllocStrategy, MallocRuntimeCheck};
 use crate::stamp::Stamped;
 use crate::stmt::{ArrayElementCleanup, SlotOwnership};
 use crate::ty::HirType;
-use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts};
+use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts, FrameConfinement};
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -627,6 +627,19 @@ pub struct HirMallocArray {
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
+    /// Whether the buffer is reachable only from the frame that allocates it —
+    /// see [`FrameConfinement`]. Written through [`Self::set_confinement`] by
+    /// `axle_sema::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
+    /// one classifier, which both the allocation tier and the scope-exit release
+    /// consult.
+    ///
+    /// Persisted, unlike the node-id-bearing stamps beside it: a generic body
+    /// carried in the stdlib metadata already holds the release decided against
+    /// this verdict, so a decoded default would put the buffer back on the heap
+    /// with its release withheld. The default, [`FrameConfinement::Escapes`],
+    /// keeps the heap tier.
+    #[serde(default)]
+    pub confinement: FrameConfinement,
 }
 
 /// `expr as T` — type cast payload.

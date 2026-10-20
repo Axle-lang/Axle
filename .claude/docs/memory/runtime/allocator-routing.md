@@ -52,7 +52,12 @@ element size × count and the shared thresholds
 `axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}` :
 a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
 `LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
-(huge above 2 MiB). For `MallocArray` it also stamps a
+(huge above 2 MiB). A `MallocArray` the escape stamp confined to its frame
+(`HirMallocArray::confinement`) with a constant count of plain scalars within the
+same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
+slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
+of calling an allocator, and `drop_insertion` asks the same classifier
+(`decide_malloc_array`) and files no release. For `MallocArray` it also stamps a
 `MallocRuntimeCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::malloc_check_downgrade` reads later;
 `RequireNonNegative` otherwise — the runtime guard rejects only a
 negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pass **also** stamps

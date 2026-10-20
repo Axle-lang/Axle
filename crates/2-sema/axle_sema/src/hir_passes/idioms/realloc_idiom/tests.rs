@@ -88,6 +88,7 @@ fn malloc_expr(strategy: HirAllocStrategy, zero_data: bool) -> HirExpr {
             runtime_check: MallocRuntimeCheck::None,
             zero_data,
             supersedes: None,
+            confinement: Default::default(),
         }),
     )
 }

@@ -548,6 +548,7 @@ fn malloc_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
                     runtime_check: Default::default(),
                     zero_data: false,
                     supersedes: None,
+                    confinement: Default::default(),
                 }),
             )),
             mutability: Default::default(),

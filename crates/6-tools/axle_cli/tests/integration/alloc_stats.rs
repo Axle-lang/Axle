@@ -690,7 +690,7 @@ fn main() : i32 {
     let mut seen : i64 = 0;
     while (k < 20) {
         try {
-            let mut b = malloc<i64>(4);
+            let mut b = malloc<i64>(5000);
             b[0] = k;
             let r = boom(k);
             b[1] = r;

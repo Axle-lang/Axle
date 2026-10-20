@@ -12,7 +12,8 @@ allocator and about its elements:
 
 | Buffer | Allocator known from | Release | Why |
 |---|---|---|---|
-| Local with a **constant count** below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `free(base)` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
+| Local with a **constant count** whose region (`ARRAY_HEADER_SIZE` + data) fits `STACK_ALLOC_BYTES_MAX`, **never bound again**, **only indexed or measured**, plain **scalar** elements | its initialiser | none — an entry-block slot in the frame | Nothing outside the frame can reach it, so it needs no allocator call and no free. See [The frame-resident buffer](#the-frame-resident-buffer) |
+| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `free(base)` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
 | Local or field `T[]` of any other shape | the buffer's own header, at runtime | `__axle_runtime_huge_free(base, n)` | The slot may hold a libc or an mmap'd huge buffer; the dispatcher `munmap`s the one and `libc::free`s the other |
 | Local with a constant count at or above the huge threshold | its initialiser | `__axle_runtime_huge_free(base, total)` | The huge tier is stamped, so the exact size is known |
 | Elements that own something (`Shared<U>`, a class with `drop()`, an owned `string`) | — | per-element walk, then the buffer free above | See [Element cleanup walk](#element-cleanup-walk) |
@@ -35,11 +36,52 @@ The plan is withheld in four cases, each of which keeps the dispatcher:
 - the local is **bound again** — the buffer it holds at exit is the last
   binding's, not the initialiser's;
 - the local is **named beyond indexing** — a `let` initialiser, an assignment
-  source, an argument, a return or a capture may hand the storage to a name with
-  a different lifetime, and a libc `free` that LLVM can see would turn a read
-  through that name into undefined behaviour the opaque dispatcher used to hide;
+  source, an argument, a return, a capture or an element's address (`&buf[i]`)
+  may hand the storage to a name with a different lifetime, and a libc `free`
+  that LLVM can see would turn a read through that name into undefined behaviour
+  the opaque dispatcher used to hide;
 - the count is **dynamic** or the total reaches the huge threshold;
 - the elements **need a per-slot walk** — that release is a `FreeArray`.
+
+"Never bound again, and only indexed or measured" is one answer for the whole
+compiler, `axle_hir_facts::ownership::index_only::IndexOnlyLocals`: the escape
+stamp below and the release plan above read it, so the two cannot disagree about
+a local.
+
+### The frame-resident buffer
+
+A buffer whose local passes that test **and** whose shape fits a frame slot never
+leaves its frame, so it is not allocated at all:
+
+- **Shape.** A literal non-negative count, plain scalar elements (`bool`, `char`,
+  the integer and float widths — no `string`, no class, no struct, no pointer),
+  and a region of `ARRAY_HEADER_SIZE + count * sizeof(T)` bytes within
+  `limits::STACK_ALLOC_BYTES_MAX`. `HirMallocArray::frame_region_bytes` answers it.
+- **Verdict.** `hir_passes::escape` stamps `HirMallocArray::confinement`
+  ([`FrameConfinement`](../../../../crates/0-base/axle_hir/src/verdict/confinement.rs))
+  `Confined` for such a declaration, in the same mandatory row as the `HeapAlloc`
+  escape stamp. Anything it cannot prove stays `Escapes`: the buffer is then the
+  heap buffer the rest of this page describes. A body that is not the author's
+  synchronous one — a carried generic body, an `async` function, a declaration
+  inside an `async` block — is left unstamped.
+- **One classifier.** `HirMallocArray::lives_in_frame` (verdict and shape) is read
+  by `decide_malloc_array`, which `alloc_routing` calls at the allocation site and
+  `drop_insertion` calls (through `allocates_in_frame`) at the release site. The
+  tier is `StackAlloca` and the declaration files **no release** — a `free` of a
+  frame slot would hand a stack address to the allocator.
+- **Codegen.** `mem::frame_buffer` reserves one entry-block slot of the whole
+  region and lays the `[capacity | length]` header down at the **allocation
+  site**, then returns the pointer past it. The slot is shared by every iteration
+  of an enclosing loop and its header is written again on each; the contents are
+  uninitialised, as a `malloc`'s are. The header is laid out for any reader of
+  the user pointer, but none reads it: `hir_analyses::len_source` states every
+  length of a frame-resident buffer — an index guard and `.length` alike — as the
+  constant count. A header load of a slot shared across loop iterations could be
+  hoisted by LLVM above the store that writes it, so the constant is what keeps
+  the slot sound.
+
+An explicit `free(buf)` names the local, so such a buffer is never confined: a
+hand-freed buffer stays on the heap.
 
 ## Surface syntax
 
@@ -592,8 +634,8 @@ releases) assumes the `[ capacity | length ]` header:
 - a `Checked` index reads the length at `ptr - 8`.
 
 A `malloc<T>(n)` buffer always carries that header — `decide_malloc_array`
-routes the site to the libc or the huge tier and to nothing else, and both
-allocate `payload + ARRAY_HEADER_SIZE` — so a `malloc` binding *is* a `T[]` and
+routes the site to the libc or the huge tier, or to a frame slot, and all three
+hold `payload + ARRAY_HEADER_SIZE` — so a `malloc` binding *is* a `T[]` and
 keeps that type.
 
 An inline `T[N]` constructor is the case that needs routing, because it carries

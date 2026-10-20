@@ -1144,3 +1144,31 @@ it: bincode is positional and reports no missing variant.
 (`Function(FunctionSig)`), and this payload is a `TypeId` beside a `Vec` — a
 variant inserted into an enum is exactly the case the `size_of` canary cannot
 see, so the version is the whole gate here.
+
+## 73 — a `malloc<T>(k)` buffer states whether it lives in its frame
+
+**What changed:** `HirMallocArray` gains `confinement: FrameConfinement`, written after
+`zero_data` (`supersedes` is `#[serde(skip)]` and writes nothing). `FrameConfinement` is the
+two-variant enum `{ Escapes, Confined }`; a buffer is `Confined` when its one binding is never
+re-bound and only indexed or measured, and sema may then place a constant-count, plain-scalar
+buffer in an entry-block slot instead of on the heap.
+
+**Why the bytes move:** a one-byte variant index is inserted in the middle of every `MallocArray`
+expression a carried body holds, so a stale reader takes it for the first byte of the next field
+(the node's trailing fields or the following sibling expression) and decodes the rest of the body
+out of phase.
+
+**What the mis-decode would have cost:** a generic stdlib body is carried with the scope-exit
+release `drop_insertion` already decided against this verdict. A buffer decoded as `Escapes`
+that was stamped `Confined` goes back to the heap with its release withheld — a leak per call;
+the reverse, an `Escapes` buffer decoded as `Confined`, would put a buffer that outlives the frame
+on the stack. `#[serde(default)]` does not save either: bincode is positional.
+
+`Reason` gains `FrameConfinedBuffer`, appended after `AccessorReadOpened`: an append leaves every
+index already written where it was, so only the tag space grows, and the naming here is its record.
+
+**Why it is persisted.** Unlike `supersedes`, the stamp names no node id, and the release it
+gates is carried in the same body, so the two must travel together or not at all.
+
+**Snapshot:** unmoved — a one-byte enum is absorbed by the padding of the widest `HirExprKind`
+variant, and the default `HirFunction` carries no `MallocArray`, so the encoded length is the same.

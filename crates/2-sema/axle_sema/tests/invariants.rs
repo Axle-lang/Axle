@@ -318,7 +318,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         }
 
         fn holder() : void ! RuntimeException {
-            let mut buf : i32[] = malloc<i32>(4);
+            let mut buf : i32[] = malloc<i32>(10000);
             buf[0] = 7;
             let mut b : Bomb = new Bomb(buf[0]);
             b.n = 0;
@@ -1641,7 +1641,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn escapes() : i32 ! IllegalStateException {
-            let mut buf : i8[] = malloc<i8>(32);
+            let mut buf : i8[] = malloc<i8>(40000);
             buf[0] = 3 as i8;
             try {
                 boom();
@@ -1652,7 +1652,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn handled() : i32 ! IllegalStateException {
-            let mut buf : i8[] = malloc<i8>(32);
+            let mut buf : i8[] = malloc<i8>(40000);
             buf[0] = 3 as i8;
             try {
                 boom();

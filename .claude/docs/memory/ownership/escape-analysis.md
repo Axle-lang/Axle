@@ -26,7 +26,9 @@ allocations that escape the block but not the frame onto the function's arena.
 
 ## Where it runs
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/` — the
+`promote_stack_allocations` pass runs after `lower_declarations` and before the
+safety walkers.
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 
@@ -78,7 +80,8 @@ rewrote the node.
 
 ### 1. `EscapeCollector`
 
-Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_id` appears in an **escape position**:
+Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
+`node_id` appears in an **escape position**:
 
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
@@ -91,7 +94,6 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   list either, but its table row declares whether it keeps an argument
   (`BuiltinEffect::retains_arg`), and that row is the answer
 - Stored in a struct field (assignment or `StructInit`)
-
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
@@ -155,13 +157,25 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   declaration value with its finalizer like the stores. The cost is a stack
   promotion the declaration could have had.
 
-Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a borrow stays a stack candidate. What the rule turns on is **survival**, not immutability: `self` and class parameters are written *through* yet read off the same `OwnershipKind`, so the question is whether the referent outlives the call, and the ownership check `hir_checks::ownership::borrow_escape` (**E0513**) is what guarantees no `Borrowed` / `Mutable` parameter does — it refuses a body that returns such a binding or stores it into a field, an array element or through a pointer. Withdraw it and a callee could hold a referent the caller's frame has already promoted and reused.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
+flowing into a borrow stays a stack candidate. What the rule turns on is
+**survival**, not immutability: `self` and class parameters are written
+*through* yet read off the same `OwnershipKind`, so the question is whether the
+referent outlives the call, and the ownership check
+`hir_checks::ownership::borrow_escape` (**E0513**) is what guarantees no
+`Borrowed` / `Mutable` parameter does — it refuses a body that returns such a
+binding or stores it into a field, an array element or through a pointer.
+Withdraw it and a callee could hold a referent the caller's frame has already
+promoted and reused.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 
 ### 2. `StackPromoter`
 
-Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The `HirAllocation` payload is preserved verbatim — codegen dispatches on the variant, not the type.
+Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the
+escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The
+`HirAllocation` payload is preserved verbatim — codegen dispatches on the
+variant, not the type.
 
 ### 2b. `owned_stack` step
 
@@ -244,7 +258,6 @@ container never reach this arm as a `HeapAlloc`: the `owned_stack` step
 above already promoted them to `StackAlloc`. A child that reaches it
 therefore belongs to a container that escaped and correctly stays heap.
 
-
 ### The declared convention is not the whole answer
 
 A parameter's declared `OwnershipKind` answers a different question from the
@@ -282,13 +295,14 @@ longer than the frame that borrowed them. So a parameter this body passes to a
 launch is **retained** in the same table, whatever the launched body does with
 it. The rule lives in `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/launch.rs`.
 
-Left at "keeps nothing", the caller of this function would release, or stack-promote and pop, an object the task still reads, and
-`monitor_exclusion` would read its allocation as confined and drop the lock the
-task also takes. The rung is `Retained`, never `Sole` — the task does not take
-possession of what this body only borrowed — and three kinds of argument are not
-held: a `Shared<T>` (the launch raises its own count), a stdlib handle (an index
-the launch leaves open) and a type with no storage behind it. The price is a leak
-at the caller, where the other reading is a use after free under a live task. The
+Left at "keeps nothing", the caller of this function would release, or
+stack-promote and pop, an object the task still reads, and `monitor_exclusion`
+would read its allocation as confined and drop the lock the task also takes. The
+rung is `Retained`, never `Sole` — the task does not take possession of what
+this body only borrowed — and three kinds of argument are not held: a
+`Shared<T>` (the launch raises its own count), a stdlib handle (an index the
+launch leaves open) and a type with no storage behind it. The price is a leak at
+the caller, where the other reading is a use after free under a live task. The
 *capture* the `spawn` walk performs on a local is another mechanism: it answers
 for the frame's own bindings, and a parameter has none.
 
@@ -377,12 +391,15 @@ would have certified the bug.
 
 ## Why run before checks
 
-If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.
+If escape promotion ran after the checks, the ownership walkers would see
+`HeapAlloc` for allocations that in reality don't leave the frame, and couldn't
+compute the right diagnostics. Running before lets the walkers see the tier
+decision already.
 
-That position is also what keeps the promotion mandatory. It is an
-optimisation — skipping it costs an allocation on the heap and nothing else —
-but every position before `drop_insertion` precedes a verifier, and an optional
-pass there would make a diagnostic depend on the optimisation level.
+That position is also what keeps the promotion mandatory. It is an optimisation
+— skipping it costs an allocation on the heap and nothing else — but every
+position before `drop_insertion` precedes a verifier, and an optional pass there
+would make a diagnostic depend on the optimisation level.
 
 **The fact is separate from the rewrite.** `escape_analyse` stamps
 [`AllocEscape`] on every allocation and closure, in every body — including the
@@ -391,13 +408,27 @@ the stamp, so who owes a release is the same answer at every level. Reading the
 surviving `HeapAlloc` shape instead is what left an owned local in an `async`
 body with no destructor.
 
-[`AllocEscape`]: ../../sema/transforms/escape-promote.md
+**A third verdict, for `malloc<T>(k)`.** The same row also stamps
+[`FrameConfinement`] on each `MallocArray` (`hir_passes::escape::frame_confinement`).
+It is not about a `HeapAlloc`'s release but about a buffer's *placement*: a
+constant-count buffer of plain scalars, bound by its `let` to a local that is
+never re-bound and only indexed or measured, can only be reached from its own
+frame, so `alloc_routing` may place it in an entry-block slot. The "only indexed
+or measured" test is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`,
+shared with `drop_insertion`'s release plan. It declines every body the rewrite
+declines — an `async` body, a carried generic body — and a declaration inside an
+`async` block, and it errs towards `Escapes`. The verdict is persisted with the
+node (stdlib metadata schema 73): a carried generic body keeps the release that
+was decided against it. See
+[`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"The frame-resident buffer".
 
-The exact ordering lives in `hir_passes/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
+The exact ordering lives in `hir_passes/pipeline.rs` — see also
+[`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
 
 ## Downstream
 
-Codegen sees 4 variants in the HIR and routes each via `alloc/heap.rs::lower_alloc` (dispatching on `AllocKind`):
+Codegen sees 4 variants in the HIR and routes each via
+`alloc/heap.rs::lower_alloc` (dispatching on `AllocKind`):
 
 ```
 HirExprKind::HeapAlloc(...)   → AllocKind::Heap   → malloc / huge_alloc
@@ -545,9 +576,21 @@ does.
 
 ## Limits
 
-- Promotion is decided per function. What crosses a call is read off the callee's retention facts (above), and a value passed to a callee the compiler cannot name is considered retained.
-- Doesn't handle dynamic arrays (`MallocArray`) — always heap. Only `HeapAlloc` is rewritten, and `malloc<T>(n)` is its own node kind.
-- Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass promotes a dtor-bearing class too, with a registered finalizer (`Finalization::FieldRelease` / `UserEffecting` → `axle_arena_push_finalizer(ptr, dtor)`, drained LIFO at the rewind); a non-trivial verdict that names no destructor function is the one case that stays on the heap.
+- Promotion is decided per function. What crosses a call is read off the
+  callee's retention facts (above), and a value passed to a callee the compiler
+  cannot name is considered retained.
+- Doesn't rewrite dynamic arrays (`MallocArray`). Only `HeapAlloc` is rewritten,
+  and `malloc<T>(n)` is its own node kind; a frame-confined constant-count
+  buffer is placed by `alloc_routing` from the `FrameConfinement` stamp instead,
+  and every other `MallocArray` stays heap.
+- Classes with a `drop()` destructor stay stack-promotable; this pass does not
+  itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with
+  a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct
+  `<class>::__dtor(ptr)`, no `free`). The arena sub-pass promotes a dtor-bearing
+  class too, with a registered finalizer (`Finalization::FieldRelease` /
+  `UserEffecting` → `axle_arena_push_finalizer(ptr, dtor)`, drained LIFO at the
+  rewind); a non-trivial verdict that names no destructor function is the one
+  case that stays on the heap.
 
 ## See also
 
@@ -562,4 +605,8 @@ does.
 | Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_hir_facts::ownership`, reaching fresh results but not projections. |
 | Releasing the object that held a returned field | Not performed. The object leaks, and the field stays owned by it. | A handover that moves the field out of the object before its teardown. |
 | Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_hir_facts::call`. |
-| Dynamic arrays (`MallocArray`) | Stay heap. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs a stack or arena tier. |
+| Dynamic arrays (`MallocArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; there is no arena tier for it. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
+| A buffer passed to a borrowing callee | Not frame-confined: any appearance beyond an index or `.length` names the local. | A per-callee retention proof in `frame_confinement`, reading `OwnershipFacts` as `collect_escaped_block` does. |
+
+[`AllocEscape`]: ../../sema/transforms/escape-promote.md
+[`FrameConfinement`]: ../../../../crates/0-base/axle_hir/src/verdict/confinement.rs

@@ -286,6 +286,7 @@ pub(crate) fn malloc(
             // known and the dtor set is built.
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     )
 }

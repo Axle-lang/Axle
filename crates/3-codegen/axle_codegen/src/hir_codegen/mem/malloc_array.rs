@@ -8,6 +8,9 @@
 //! lowerings recover the libc allocation base via
 //! [`dynamic_array_alloc_base`] before releasing it.
 //!
+//! A site sema stamped [`HirAllocStrategy::StackAlloca`] is no allocation: the
+//! same header and user pointer, in an entry-block slot — see [`super::frame_buffer`].
+//!
 //! Sema rejects a non-integer count up front. A count of zero is a
 //! valid empty allocation: the buffer always carries the
 //! `[capacity|length]` header, so the real request is `header + 0`
@@ -45,6 +48,7 @@ use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 
+use super::frame_buffer::frame_array;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::array_size::{
@@ -205,6 +209,15 @@ fn malloc_array_core_with<'ctx, 'hir>(
         supersedes,
         bound,
     } = alloc;
+    // A buffer sema kept in the frame is not an allocation at all: no tier, no
+    // allocator call, no release. Both refusals are drift from what sema stamps
+    // for it, which never zeroes a plain scalar region or supersedes a buffer.
+    if matches!(strategy, HirAllocStrategy::StackAlloca) {
+        if zero_data || supersedes.is_some() {
+            return Err(internal_err(msg::MALLOC_ARRAY_FRAME_SLOT_NEEDS_HEAP));
+        }
+        return frame_array(cg, elem, count);
+    }
     // The tier's allocator/deallocator pairing and its `[cap|len]` header
     // prefix both come from the single `resolve_tier` table (CONV-001/005).
     let ops = resolve_tier(strategy)?;
@@ -359,7 +372,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
 /// named offsets the free path and the bounds guard read — one
 /// coordinate system, no raw byte literals. Capacity and length both
 /// equal `count` for a fresh `malloc<T>(n)`.
-fn write_array_header<'ctx, 'hir>(
+pub(super) fn write_array_header<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: Pointer<'ctx>,
     count: Int<'ctx>,

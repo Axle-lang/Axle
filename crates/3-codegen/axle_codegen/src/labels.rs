@@ -263,6 +263,9 @@ pub const LL_INDEX_GEP: &str = "idx";
 pub const LL_UNBOUNDED_INDEX_GEP: &str = "idx.unbounded";
 pub const LL_TUPLE_ALLOCA: &str = "tuple";
 pub const LL_ARRAY_ALLOCA: &str = "arr";
+/// The entry-block slot behind a `malloc<T>(k)` buffer sema kept in the frame:
+/// the `[capacity|length]` header and the data, as one region.
+pub const LL_FRAME_ARRAY_REGION: &str = "frame.arr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────
 /// The lock operand, spilled to a slot when it is not already addressable.

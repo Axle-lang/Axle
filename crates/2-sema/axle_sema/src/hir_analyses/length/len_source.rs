@@ -42,14 +42,25 @@
 //! The decision's `Reason` names which answer won — `DeclaringInitConstCount`
 //! for `Const`, `HeaderedBuffer` for `Header` — and its `Blocker` names the
 //! receiver whose count could not be read.
+//!
+//! ## Frame-resident buffers
+//!
+//! A `malloc<T>(k)` the frame holds
+//! ([`axle_hir::HirMallocArray::lives_in_frame`]) is never re-bound, so its
+//! length is always `k`: its count joins the table whether or not lowering
+//! stamped one, and `.length` on it is completed the same way
+//! ([`FrameLengths`]). Together they leave no header load for the slot, whose
+//! header is written at the allocation site.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::visitor::{
+    walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
+};
 use axle_hir::{
-    collect_binding_writes, BulkBounds, HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram,
-    HirStmt, HirStmtKind, LocalId, Reason,
+    collect_binding_writes, BulkBounds, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource,
+    HirProgram, HirStmt, HirStmtKind, LocalId, Reason,
 };
 
 /// Entry point — complete the length-source stamp across every user function.
@@ -58,11 +69,15 @@ use axle_hir::{
 /// carried / async body reaches codegen like any other.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
-        let buf_counts: HashMap<LocalId, u64> = f
+        let frame = FrameBufferCounts::of(&f.body);
+        let mut buf_counts: HashMap<LocalId, u64> = f
             .locals
             .iter()
             .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
             .collect();
+        // A frame-resident buffer's count is its initialiser's literal even when
+        // lowering stamped none (a count that only became a literal after it).
+        buf_counts.extend(&frame.counts);
         if buf_counts.is_empty() {
             // Skipping is correct — no buffer here whose count this pass could
             // complete — but silence is the wrong report: "it never had a site" and
@@ -83,6 +98,63 @@ pub(crate) fn run(program: &mut HirProgram) {
             rebound: collect_binding_writes(&f.body).0,
         };
         pass.visit_block(&mut f.body);
+        FrameLengths {
+            counts: &frame.counts,
+        }
+        .visit_block(&mut f.body);
+    }
+}
+
+/// The locals a body declares with a `malloc<T>(k)` that the frame holds, with
+/// their `k`.
+#[derive(Default)]
+struct FrameBufferCounts {
+    counts: HashMap<LocalId, u64>,
+}
+
+impl FrameBufferCounts {
+    fn of(body: &HirBlock) -> Self {
+        let mut found = Self::default();
+        found.visit_block(body);
+        found
+    }
+}
+
+impl HirVisit for FrameBufferCounts {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if let Some(HirExprKind::MallocArray(buffer)) = decl.init.as_ref().map(|i| &i.kind) {
+                if let Some(count) = buffer.frame_slots() {
+                    self.counts.insert(decl.local, count);
+                }
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+/// States the length of `.length` on a frame-resident buffer as its constant.
+///
+/// [`Complete`] reaches only the receivers of an element access, and a
+/// `.length` is typed `Header` at lowering. A header read of a frame slot is not
+/// safe to leave: the slot is shared by every iteration of an enclosing loop and
+/// its header is written at the allocation site, so a load carrying
+/// `!invariant.load` may be hoisted above that store and read an unwritten slot.
+/// A constant length leaves no header load to hoist.
+struct FrameLengths<'a> {
+    counts: &'a HashMap<LocalId, u64>,
+}
+
+impl HirVisitMut for FrameLengths<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::ArrayLen(len) = &mut expr.kind {
+            if let HirExprKind::Local(id) = &len.receiver.kind {
+                if let Some(count) = self.counts.get(id) {
+                    len.len_source = HirLenSource::Const(*count);
+                }
+            }
+        }
+        walk_hir_expr_mut(self, expr);
     }
 }
 

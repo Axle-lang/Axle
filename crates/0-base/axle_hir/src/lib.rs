@@ -155,8 +155,8 @@ pub use ty::{
 };
 pub use verdict::{
     AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
-    DtorOrigin, Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
-    RttiLayout, SelfAbiKind,
+    DtorOrigin, Finalization, FrameConfinement, LastDrop, MonitorExclusion, PointerNullability,
+    ProvenRange, Rethrow, RttiLayout, SelfAbiKind,
 };
 
 pub use axle_common::VectorizeHint;

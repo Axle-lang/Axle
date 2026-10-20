@@ -15,14 +15,18 @@
 // a constant and emits nothing. Every checked multiply left in the module
 // would therefore be a free's — which is what the IR guard beside this sample
 // counts.
+//
+// The buffer is larger than a frame slot may be (5000 * 8 bytes against the
+// stack allocation cap): a smaller constant-count buffer that is only indexed
+// lives in the frame and has neither an allocation nor a teardown to inspect.
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(8);
+    let mut a : i64[] = malloc<i64>(5000);
     let mut i : i64 = 0;
-    while (i < 8) {
+    while (i < 5000) {
         a[i] = i;
         i = i + 1;
     }
-    if (a[7] != 7) { return 1; }
+    if (a[4999] != 4999) { return 1; }
     return 0;
 }

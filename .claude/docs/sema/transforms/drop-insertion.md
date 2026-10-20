@@ -72,6 +72,13 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
 | `DisplacedFieldValue` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
+A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
+`alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
+**no** plan at all: the frame reclaims the slot, and the dispatcher free that
+`ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
+or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
+answer the escape stamp that placed it there was given too.
+
 ### Reassignment
 
 `a = c` moves the one name it names. Every other name that reached `a`'s previous

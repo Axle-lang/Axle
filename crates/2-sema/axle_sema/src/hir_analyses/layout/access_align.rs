@@ -299,6 +299,7 @@ mod tests {
                 runtime_check: Default::default(),
                 zero_data: false,
                 supersedes: None,
+                confinement: Default::default(),
             }),
         )
     }

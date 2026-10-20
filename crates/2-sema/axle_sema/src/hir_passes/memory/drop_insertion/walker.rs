@@ -28,6 +28,7 @@ use axle_hir::{
     HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
     UnwindCleanups,
 };
+use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
 
 use super::borrow_alias;
@@ -228,9 +229,10 @@ pub(super) struct Walker<'a> {
     /// not, and the destructor runs over storage this declaration never
     /// allocated — possibly of another tier entirely.
     pub(super) rebound_locals: HashSet<LocalId>,
-    /// Every local the body names anywhere but as the receiver of an index or of
-    /// `.length` — see [`super::collectors::collect_named_beyond_indexing`].
-    pub(super) named_beyond_indexing: HashSet<LocalId>,
+    /// Which locals the body only indexes or measures and never re-binds — the
+    /// one answer the escape stamp that places a buffer in its frame is also
+    /// given.
+    pub(super) index_only: IndexOnlyLocals,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
     /// files no `StackDtor` release for these.
