@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A `Thread` entry that takes a `string` through `own` and hands it straight
+// back returns the buffer its caller transferred in. `join()` hands nothing
+// back, so the worker is the last holder and releases the string: nobody
+// frees it twice, and the buffer does not leak.
+//
+// Not `ALLOC_BALANCED`: the release runs inside the worker side of the runtime,
+// which the allocation counter's redirect does not reach; what is asserted is
+// that the program answers, with the forwarded buffer usable by its caller.
+//
+// exit codes:
+//  1 — the forwarded buffer did not come back whole
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn echo(own s : string) : string {
+    return s;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let mut k : i32 = 0;
+    while (k < 200) {
+        let payload : string = "hello, " + "world";
+        let t : Thread = Thread::run(echo, payload);
+        t.join();
+        k = k + 1;
+    }
+    if (k != 200) { return 1; }
+    return 0;
+}

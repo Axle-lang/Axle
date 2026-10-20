@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A `Thread` entry that mints a fresh `string` hands its caller the buffer:
+// the caller transferred nothing in, so the worker that built the value is its
+// last holder and releases it. Without the release every joined entry leaked
+// one buffer.
+//
+// Not `ALLOC_BALANCED`: the release runs on the worker side of the runtime,
+// which the allocation counter's redirect does not reach.
+//
+// exit codes:
+//  1 — the loop did not run to completion
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn greet(n : i32) : string {
+    return "tick " + "tock";
+}
+
+fn main() : i32 ! IllegalStateException {
+    let mut k : i32 = 0;
+    while (k < 200) {
+        let t : Thread = Thread::run(greet, k);
+        t.join();
+        k = k + 1;
+    }
+    if (k != 200) { return 1; }
+    return 0;
+}

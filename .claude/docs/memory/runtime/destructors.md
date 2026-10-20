@@ -166,10 +166,11 @@ the target returns (`hir_codegen/concurrency/discard.rs`, reading the stamped
 
 The release is owed only when the entry hands its caller ownership of the
 value — `hir_analyses::thread_result_release` reads `returns_fresh_alloc` /
-`returns_owned_string` for that — so an entry that echoes its `string` argument
-leaves it to the frame that passed it, released once. An object argument never
-reaches this question: a class parameter is borrowed, and returning it is
-rejected as an escape from its owner.
+`returns_owned_string` for that — so an entry that echoes a **borrowed**
+`string` argument leaves it to the frame that passed it, released once, while
+one that took the argument through `own` hands the buffer home and the worker
+frees it. An object argument never reaches this question: a class parameter is
+borrowed, and returning it is rejected as an escape from its owner.
 
 Left alone: a shape with no stamped release (a tuple with owned fields, a handle
 class), and an entry not proven to transfer. That is a

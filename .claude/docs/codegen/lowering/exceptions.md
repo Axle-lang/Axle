@@ -470,10 +470,13 @@ per-thread native placeholder, so a cross-call stdlib exception (whose
 #### Who owns the message
 
 The object owns the `message` buffer it holds, and `free_exception` releases it
-before the object. That is sound only because every buffer reaching the field is
-one nobody else owns, which sema guarantees at the sites
-(`hir_passes::string_acquire`, with `ExceptionMessages` naming the field and
-the constructor parameters that reach it):
+before the object. The synthesised destructor releases the slot too, so an
+exception that is never thrown — a local the program drops — frees its message:
+the acquisition pass decided the copy at the `new` site, so the object is the
+slot's single holder whichever constructor wrote it. That is sound only because
+every buffer reaching the field is one nobody else owns, which sema guarantees
+at the sites (`hir_passes::string_acquire`, with `ExceptionMessages` naming the
+field and the constructor parameters that reach it):
 
 - an argument at a message position of `new E(..)` / `super(..)` is handed over
   bare when it is a literal (immortal: the release skips the static tag), a

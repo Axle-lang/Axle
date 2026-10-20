@@ -15,7 +15,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§280` | Abandon d'un handle de tâche : une copie `let h = g;` et un `Future<T>[]` drainé en partie fuient | 🟡 | sema · handle_flow |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
-| `§174` | Résultat `string` d'une entrée `Thread` non couvert, et fuites délibérées (tuple, alias, trait, async) | 🟡 | sema · launch_result |
+| `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§341` | Dette que les règles CONV-041 et 043 exposent | 🟢 | conventions |
@@ -25,11 +25,12 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§346` | Liaison de `for … of` lue après `set.remove(k)` : use-after-free non refusé | 🟡 | sema · stdlib |
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
-| `§348` | Copies de chaîne d'un message d'exception fuyantes (`return`, exception jamais lancée) | 🟢 | sema · string_acquire |
+| `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | 🟢 | sema · string_acquire |
 | `§349` | Vue du message d'une exception non copiée au handler (cinq formes) | 🟡 | sema · string_acquire |
 | `§351` | Un nom d'instance est une chaîne que `resolve_type_in` doit relire | 🟢 | sema · generics |
 | `§353` | Les quatre synthétiseurs de types de la stdlib n'ont pas la même déduplication par programme | 🟢 | sema · stdlib_class |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
+| `§355` | Un appel par une valeur de type trait générique n'est pas substitué | 🟢 | sema · traits |
 
 ## Fuites et libérations de mémoire
 
@@ -157,44 +158,50 @@ fuite se mesure en RSS sur un gradient de résultats écartés, hors processus.
 
 ## Concurrence et runtime
 
-### §174 — Le résultat `string` d'une entrée de `Thread` qu'aucune libération ne couvre fuit 🟡
+### §174 — Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) 🟡
+
+Le résultat `string` d'une entrée de `Thread` est désormais libéré par le worker :
+`returns_owned_string` reconnaît un paramètre `own : string` rendu tel quel, donc
+l'entrée qui rend à l'appelant le tampon qu'il a transféré est prouvée, et le
+thunk le libère par `AsyncDropKind::String`. Les autres formes nommées étaient
+déjà couvertes : `T[]`, struct à destructeur, classe handle et objet possédé
+rendu par un paramètre `own` (`HirSpawn::result_release`).
+
+Quatre formes restent laissées en fuite **délibérément**, car une libération
+fautive serait un double free (`handles::release` reconstruit un `Box`) :
+
+- un tuple à champs possédés (aucune arm de `release_of`, `AsyncDropKind::of_value` rend `None`) ;
+- un retour d'alias `return p;` depuis une entrée dont rien ne prouve la propriété (provenance `Unproven`) ;
+- une entrée par slot de trait ou valeur de fonction (pas de propriétaire unique résolu, E0748) ;
+- une entrée `async fn` (`CoroCreate` que `launched_hands_over` refuse).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/memory/launch_result/proofs.rs`
-(`CalleeVerdicts::new` / `from_stamps`, qui exclut `SoleOwner`) ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/returns_fresh.rs`
-(`sole_owner_fids`) ; `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs` ;
+(`CalleeVerdicts`, `call_hands_over`) ;
+`crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs` ;
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`
 (`thread_result_walk`).
 
 **Docs** : `.claude/docs/concurrency/thread-world.md` (le résultat d'une entrée de
 `Thread`) ; `.claude/docs/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
 
-**Repro** : une entrée de `Thread` qui rend une `string` reçue par `own`
-(`fn forward(own s : string) : string { return s; }`) : personne ne la libère. Le
-résultat objet possédé, `T[]`, struct à destructeur et classe handle sont libérés par
-le thunk (`HirSpawn::result_release`) ; l'échantillon objet est
-`compile_pass/concurrency/thread_entry_returning_its_own_parameter_is_released_by_the_worker.axle`.
+**Repro** : une entrée de `Thread` qui rend un tuple à champs possédés, un alias
+`return p;`, une entrée atteinte par slot de trait, ou une `async fn` : personne
+ne libère le résultat.
 
-**Ce qui bloque** : `CalleeVerdicts::from_stamps` exclut `SoleOwner`, et pour une
-`string` la preuve ne lit que les producteurs de chaînes possédées : `call_hands_over`
-y envoie `String` d'abord (`thread_result_release.rs:31-32`), et `returns_single_owner`
-exclut `String`. Le chemin *escape* a `sole_owner_fids`, mais ce fait ne couvre pas la
-`string`. Il manque un fait « chaîne possédée rendue à l'appelant » que ni
-`returns_owned_string` ni `ReturnedStorage` ne portent.
+**Ce qui bloque** : chaque forme demande le fait de provenance qui manque —
+l'arm de `release_of` pour le tuple, une preuve de propriété unique pour l'alias
+et le slot de trait, et la preuve de cession pour un `CoroCreate` — et chacun va
+dans le sens anti-conservateur s'il est faux : il libère un stockage que
+l'appelant détient encore.
 
-Les autres formes restent en fuite par choix, car une libération fautive serait un
-double free (`handles::release` reconstruit un `Box`) :
-
-- un tuple à champs possédés (aucune arm de `release_of`, `of_value` rend `None`) ;
-- un retour d'alias `return p;` (provenance `Unproven`) ;
-- une entrée par slot de trait ou valeur de fonction (pas de propriétaire unique résolu, E0748) ;
-- une entrée `async fn` (`CoroCreate` que `launched_hands_over` refuse).
-
-**Garde** : pas de marqueur `ALLOC_BALANCED`, car le slot du handle est minté et rendu
-dans la staticlib que le compteur ne voit pas. Tests existants :
+**Garde** : pas de marqueur `ALLOC_BALANCED`, car le slot du handle est minté et
+rendu dans la staticlib que le compteur ne voit pas. Tests existants :
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/tests.rs::test_handover_thread_handle_result_is_walked_by_the_worker`
 et `crates/6-tools/axle_cli/tests/integration/launch_result_ir.rs::test_a_thread_handle_result_is_released_by_its_worker`.
-Un échantillon `string` sous `SoleOwner` reste à écrire.
+Le résultat `string` est tenu par
+`launch_result_ir.rs::test_a_thread_string_result_is_freed_by_its_worker`, sous
+les deux échantillons `thread_result_string_is_released.axle` et
+`thread_entry_forwarding_its_own_string_is_released_by_the_worker.axle`.
 
 **Résidu assumé** : l'appel de libération est émis sans poll d'exception post-appel,
 comme `dtor::emit`, car le shim `__release` est documenté comme ne levant jamais.
@@ -496,25 +503,32 @@ rendre privé retire la surface au code utilisateur.
 
 **Dépendances** : `§346`.
 
-### §348 — Les copies de chaîne d'un message d'exception fuient dans deux formes 🟢
+### §348 — La copie d'une vue de message rendue par une fonction n'a pas de propriétaire 🟢
 
-`returns_owned_string` s'exécute avant `string_acquire`, donc la copie faite à un
-`return` de message d'exception n'a pas de propriétaire ; une exception jamais lancée
-fuit son message copié.
+`returns_owned_string` s'exécute **avant** `string_acquire` : la copie que la
+seconde insère au `return` de `fn msg(e : IOException) : string { return e.message; }`
+n'existe pas encore quand la première classe les producteurs, donc l'appelant
+n'est pas marqué propriétaire et le tampon fuit à chaque appel.
+
+L'autre forme — une exception jamais lancée — est close : le destructeur
+synthétisé libère le slot `message` (possédé par contrat, la copie étant décidée
+au site `new`).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/` (`string_acquire`) ;
 `crates/2-sema/axle_sema/src/hir_analyses/memory/` (`returns_owned_string`).
 
 **Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« Who owns the message »).
 
-**Repro** : `fn msg(e : IOException) : string { return e.message; }` appelé en boucle ;
-et `let e : IOException = new IOException("m");` jamais lancé.
+**Repro** : `fn msg(e : IOException) : string { return e.message; }` appelé en boucle.
 
-**Ce qui bloque** : l'ordre des deux passes ; `returns_owned_string` ne voit pas la copie
-que `string_acquire` introduit après lui.
+**Ce qui bloque** : l'ordre des deux passes. `string_acquire` lit
+`OwnedStringProducers` pour décider à l'aller ce qu'elle peut céder sans copie,
+donc elle doit rester après `returns_owned_string` ; faire reconnaître la copie
+qu'elle insère (`__string_clone`, un tampon neuf par construction) comme
+producteur demande soit une seconde analyse après elle, soit un stamp posé par
+la transformation — une décision de conception, pas un déplacement de ligne.
 
-**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED` pour les deux
-formes.
+**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED`.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 

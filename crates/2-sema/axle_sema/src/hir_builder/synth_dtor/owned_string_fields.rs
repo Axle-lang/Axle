@@ -52,6 +52,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_common::OwnershipKind;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
@@ -61,7 +62,8 @@ use axle_hir::{
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
 
-/// A field key: the type that declares it, and its layout index.
+/// A field key: the type that declares it, and its index in that type's own
+/// field list (the layout index is this plus the base chain's field count).
 type FieldKey = (TypeId, u32);
 
 /// What one store wrote into a `string` field.
@@ -130,6 +132,39 @@ pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
     declared
         .into_iter()
         .filter(|key| !disqualified.contains(key) && confirmed.get(key).copied() == Some(true))
+        .chain(exception_message_fields(program))
+        .collect()
+}
+
+/// The `message` slot of the exception hierarchy's root — owned by contract,
+/// whatever the constructor's own store looks like to the scan above.
+///
+/// Every buffer that reaches the slot is one nobody else owns:
+/// `hir_passes::string_acquire` hands a producer over and clones everything
+/// else **at the `new`/`throw` site**, so the constructor only forwards a
+/// parameter whose copy its caller already decided. The scan reads that forward
+/// as a borrowed store and would leave the field unowned; the object is then
+/// the buffer's only holder and must release it, or an exception never thrown
+/// leaks its message.
+///
+/// Only the root declares the slot: a derived exception's own field 0 is a
+/// different layout position, and it reaches `message` through the destructor
+/// chain.
+fn exception_message_fields(program: &HirProgram) -> HashSet<FieldKey> {
+    program
+        .types
+        .iter()
+        .filter_map(|(tid, def)| match def {
+            HirTypeDef::Exception {
+                base: None, fields, ..
+            } if fields
+                .get(EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+                .is_some_and(|f| matches!(f.ty, HirType::String)) =>
+            {
+                Some((*tid, EXCEPTION_MESSAGE_FIELD_INDEX))
+            }
+            _ => None,
+        })
         .collect()
 }
 
@@ -468,6 +503,37 @@ mod tests {
         assert!(
             !owned.contains(&(class, 0)) && !owned.contains(&(class, 1)),
             "an `own` parameter read twice is not a sole-use producer"
+        );
+    }
+
+    /// The hierarchy root's `message` slot is owned by contract: the
+    /// acquisition pass decides at the `new` site whether to hand a buffer over
+    /// or clone it, so the constructor only forwards a parameter. The store scan
+    /// reads that forward as borrowed, and the object — the slot's only holder —
+    /// must still release it, or an exception that is never thrown leaks its
+    /// message.
+    #[test]
+    fn test_owned_string_fields_exception_message_is_owned() {
+        let program = crate::tests::analyze_code(
+            "exception Boom {
+    constructor(m : string) { self.message = m; }
+}
+fn main() : i32 {
+    let e : Boom = new Boom(\"boom\");
+    return 0;
+}
+",
+        )
+        .expect("the fixture compiles");
+        let root = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == "Exception")
+            .map(|(id, _)| id)
+            .expect("the analyzed program declares the exception root");
+        assert!(
+            owned_string_fields(&program).contains(&(*root, EXCEPTION_MESSAGE_FIELD_INDEX)),
+            "the message slot is the object's, whatever store wrote it"
         );
     }
 }

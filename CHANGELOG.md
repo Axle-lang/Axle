@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **An exception that is never thrown no longer leaks its message.** The
+  message slot was classified as borrowed because the constructor only forwards
+  a parameter, while the copy is decided at the `new` site; the object's
+  synthesised destructor released neither. It now frees the message it holds,
+  the same single release the caught path already made.
+- **A `Thread` entry returning a `string` no longer leaks it.** `join()` hands
+  nothing back, so the worker is the last holder and releases the value — but a
+  string was not recognised as one the entry hands its caller: a minted concat,
+  or an `own : string` parameter handed straight back, was released by nobody,
+  one buffer per joined thread.
 - **A class, struct or enum can inherit a default method of a trait declared in
   a dependency crate.** The default was applied only to implementers in the
   crate that declared the trait, so a class of the dependent crate that omitted

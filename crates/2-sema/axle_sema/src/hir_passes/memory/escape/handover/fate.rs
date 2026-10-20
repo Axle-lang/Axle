@@ -74,6 +74,9 @@ impl FateTables<'_> {
     /// every release of a launch's value reads — so an entry that may return
     /// storage its caller still holds leaks it rather than releasing it twice.
     ///
+    /// A `string` result is not here: `AsyncDropKind` names it, and the
+    /// analyses pass stamps its release.
+    ///
     /// Asked here, beside the argument handovers, because the sole-owner verdict
     /// for an array, a struct or a handle return is computed by this pass's own
     /// tables: the `returns_fresh_alloc` stamp the analyses phase reads covers

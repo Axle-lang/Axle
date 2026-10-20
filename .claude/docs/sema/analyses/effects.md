@@ -598,9 +598,10 @@ function joins once every return path hands back an owned buffer — a
 native `String` shim or an already-classified function, resolved
 through the shared `axle_hir_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
-method are treated identically). `ffi_string_ownership` reads the same
-shared predicate, keeping "who owns this string" in lock-step between
-the two passes.
+method are treated identically) — or a never-written `own : string`
+parameter, whose buffer the caller transferred in and gets back.
+`ffi_string_ownership` reads the same shared predicate, keeping "who
+owns this string" in lock-step between the two passes.
 
 ## `hir_analyses/memory/ffi_string_ownership/`
 

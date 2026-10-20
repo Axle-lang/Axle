@@ -12,7 +12,10 @@
 //!     caller to "free"),
 //!   * a read of a local that *holds owned* — its initialiser is an owning
 //!     producer and it is never reassigned, or it is an accumulator
-//!     ([`super::string_accumulator`]) every store of which is one.
+//!     ([`super::string_accumulator`]) every store of which is one,
+//!   * a never-written `own : string` parameter — the caller transferred its
+//!     buffer into the callee, so the value handed back is that buffer coming
+//!     home and the caller may release it.
 //!
 //! Any other return shape (a parameter read, a field, a reassigned or
 //! borrowed local) leaves the function NOT owning, so a caller never frees
@@ -30,6 +33,7 @@
 
 use std::collections::HashSet;
 
+use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
@@ -124,7 +128,8 @@ impl StringCallees for Callees<'_> {
 
 /// `true` when every return / tail path of `f` is an owning producer.
 fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
-    let holds_owned = holds_owned_locals(f, callees);
+    let handed_back = handed_back_params(f);
+    let holds_owned = holds_owned_locals(f, callees, &handed_back);
 
     // Walk every value that leaves the function — an explicit `return e` anywhere
     // in the body — checking each against `is_owning_producer` inline (the visitor
@@ -132,6 +137,7 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
     struct Returns<'a> {
         callees: &'a Callees<'a>,
         holds_owned: &'a HashSet<u32>,
+        handed_back: &'a HashSet<u32>,
         any: bool,
         all_owning: bool,
     }
@@ -139,7 +145,7 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::Return(Some(e)) = &stmt.kind {
                 self.any = true;
-                if !is_owning_producer(e, self.callees, self.holds_owned) {
+                if !is_owning_producer(e, self.callees, self.holds_owned, self.handed_back) {
                     self.all_owning = false;
                 }
             }
@@ -149,6 +155,7 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
     let mut r = Returns {
         callees,
         holds_owned: &holds_owned,
+        handed_back: &handed_back,
         any: false,
         all_owning: true,
     };
@@ -156,17 +163,37 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
     // The body tail (implicit return) leaves the function too.
     if let Some(tail) = f.body.result.as_ref() {
         r.any = true;
-        if !is_owning_producer(tail, callees, &holds_owned) {
+        if !is_owning_producer(tail, callees, &holds_owned, &handed_back) {
             r.all_owning = false;
         }
     }
     r.any && r.all_owning
 }
 
+/// The `own : string` parameters a function never writes. Returning one hands
+/// the caller's own buffer back, so the result is the caller's to release.
+///
+/// A written parameter is excluded: what it holds at the return may be a
+/// borrowed field or an alias, and a caller freeing that would release storage
+/// it does not own.
+fn handed_back_params(f: &HirFunction) -> HashSet<u32> {
+    let (_, written) = axle_hir::collect_binding_writes(&f.body);
+    f.params
+        .iter()
+        .filter(|p| p.ownership == OwnershipKind::Owned)
+        .filter(|p| matches!(p.ty, HirType::String) && !written.contains(&p.id))
+        .map(|p| p.id.0)
+        .collect()
+}
+
 /// Locals of `f` whose *read* counts as an owning producer: those that hold
 /// an owning producer and are never reassigned, and the accumulators, every
 /// store of which is one.
-fn holds_owned_locals(f: &HirFunction, callees: &Callees<'_>) -> HashSet<u32> {
+fn holds_owned_locals(
+    f: &HirFunction,
+    callees: &Callees<'_>,
+    handed_back: &HashSet<u32>,
+) -> HashSet<u32> {
     let reassigned = reassigned_locals(f);
     let mut holds: HashSet<u32> = accumulator_locals(f, callees)
         .into_iter()
@@ -178,6 +205,7 @@ fn holds_owned_locals(f: &HirFunction, callees: &Callees<'_>) -> HashSet<u32> {
     struct Collect<'a> {
         callees: &'a Callees<'a>,
         reassigned: &'a HashSet<LocalId>,
+        handed_back: &'a HashSet<u32>,
         holds: &'a mut HashSet<u32>,
     }
     impl HirVisit for Collect<'_> {
@@ -185,7 +213,7 @@ fn holds_owned_locals(f: &HirFunction, callees: &Callees<'_>) -> HashSet<u32> {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local) {
                     if let Some(init) = decl.init.as_ref() {
-                        if is_owning_producer(init, self.callees, self.holds) {
+                        if is_owning_producer(init, self.callees, self.holds, self.handed_back) {
                             self.holds.insert(decl.local.0);
                         }
                     }
@@ -197,6 +225,7 @@ fn holds_owned_locals(f: &HirFunction, callees: &Callees<'_>) -> HashSet<u32> {
     let mut c = Collect {
         callees,
         reassigned: &reassigned,
+        handed_back,
         holds: &mut holds,
     };
     walk_hir_block(&mut c, &f.body);
@@ -209,7 +238,12 @@ fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
 }
 
 /// `true` when `expr` produces (or forwards) a freshly-owned string buffer.
-fn is_owning_producer(expr: &HirExpr, callees: &Callees<'_>, holds_owned: &HashSet<u32>) -> bool {
+fn is_owning_producer(
+    expr: &HirExpr,
+    callees: &Callees<'_>,
+    holds_owned: &HashSet<u32>,
+    handed_back: &HashSet<u32>,
+) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::StringLiteral(_) => true,
@@ -219,6 +253,9 @@ fn is_owning_producer(expr: &HirExpr, callees: &Callees<'_>, holds_owned: &HashS
         // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
         HirExprKind::Call(call) => callees.mints(&call.target),
         HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
+        // An `own : string` parameter handed back unmodified: the caller
+        // transferred its buffer in, so the result is the caller's to free.
+        HirExprKind::Param(id) => handed_back.contains(&id.0),
         _ => false,
     }
 }
@@ -357,6 +394,61 @@ fn main() : i32 {
 }
 ",
             "renamed",
+        ));
+    }
+
+    /// An `own : string` parameter handed straight back is the caller's own
+    /// buffer coming home: the caller transferred it in, so it owns the result
+    /// and releases it. Without the fact the caller became nobody's owner and
+    /// every forwarded buffer leaked.
+    #[test]
+    fn test_returns_owned_string_own_parameter_handed_back_is_owned() {
+        assert!(owns_its_result(
+            "fn echo(own s : string) : string {
+    return s;
+}
+fn main() : i32 {
+    let t : string = echo(\"x\" + \"y\");
+    return t.length - 2;
+}
+",
+            "echo",
+        ));
+    }
+
+    /// A **borrowed** parameter handed back is not owned: the caller still
+    /// holds the buffer, and freeing the result would free it twice.
+    #[test]
+    fn test_returns_owned_string_borrowed_parameter_handed_back_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn peek(s : string) : string {
+    return s;
+}
+fn main() : i32 {
+    let t : string = \"x\" + \"y\";
+    return peek(t).length - 2;
+}
+",
+            "peek",
+        ));
+    }
+
+    /// A written `own` parameter is not trusted: what it holds at the return is
+    /// no longer provably the incoming buffer, and a caller freeing it could
+    /// release storage it does not own.
+    #[test]
+    fn test_returns_owned_string_written_own_parameter_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn shout(own s : string) : string {
+    s = s + \"!\";
+    return s;
+}
+fn main() : i32 {
+    let t : string = shout(\"x\" + \"y\");
+    return t.length - 3;
+}
+",
+            "shout",
         ));
     }
 }

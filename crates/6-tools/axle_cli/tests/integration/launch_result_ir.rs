@@ -38,6 +38,13 @@ const THREAD_STRUCT: &str =
 const THREAD_HANDLE: &str =
     "tests/samples/compile_pass/memory/thread_result_handle_is_released.axle";
 
+/// A `Thread` entry minting a fresh `string`, and one handing back the `own`
+/// `string` its caller transferred in. Both results are the worker's to free.
+const THREAD_STRING: &str =
+    "tests/samples/compile_pass/memory/thread_result_string_is_released.axle";
+
+const THREAD_FORWARDED_STRING: &str = "tests/samples/compile_pass/memory/thread_entry_forwarding_its_own_string_is_released_by_the_worker.axle";
+
 /// A task's composite result is boxed and handed over the slot: the consumer's
 /// `await` unboxes it, and only the thunk's own return carries it.
 #[test]
@@ -126,6 +133,23 @@ fn test_a_thread_array_result_is_freed_by_its_worker() {
         thunk.contains("arr.free.guard"),
         "the free must be guarded, or a raised target's undefined value is freed:\n{thunk}"
     );
+}
+
+/// A discarded `string` result is freed by the worker through
+/// `axle_string_free` — the `AsyncDropKind` path, not the walked one. The
+/// buffer is the entry's: a minted concat is freed once, and an `own`
+/// parameter handed back is the caller's buffer coming home.
+#[test]
+fn test_a_thread_string_result_is_freed_by_its_worker() {
+    for sample in [THREAD_STRING, THREAD_FORWARDED_STRING] {
+        let ir = raw_ir(sample);
+        let thunk = spawn_thunk_body(&ir);
+        assert_eq!(
+            call_sites(thunk, &call_needle(symbol::STRING_FREE)).len(),
+            1,
+            "{sample} must free exactly the string it built:\n{thunk}"
+        );
+    }
 }
 
 /// A struct result no `AsyncDropKind` names is released by running its
