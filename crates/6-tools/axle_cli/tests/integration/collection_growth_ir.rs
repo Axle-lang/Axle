@@ -1,19 +1,23 @@
-//! IR guard: the growth path of `ArrayList.add` and `HashMap.put` stays out of line.
+//! IR guards for where a collection's growth path lives.
 //!
-//! The growth helper is declared `@heat(cold)`, so the inline decision answers
-//! `Never` for it and the declaration reaches LLVM as `cold noinline`. Folded
-//! into the hot loop instead, each call site would carry the allocation, the
-//! copy or re-hash loop and the release of the old buffer. Read on the `-O3`
-//! module, where an inlined helper leaves neither a definition nor a call; the
-//! hot half (`add` / `put` folded into the caller) is held by the sample's exit
-//! code, which a growth that lost an element turns red.
+//! `HashMap.__rehashInto` is declared `@heat(cold)`, so the inline decision
+//! answers `Never` for it and the declaration reaches LLVM as `cold noinline`.
+//! Folded into the hot loop instead, each call site would carry the allocation,
+//! the re-hash loop and the release of the old table. Read on the `-O3` module,
+//! where an inlined helper leaves neither a definition nor a call.
+//!
+//! `ArrayList.__growTo` is the opposite decision: an out-of-line helper takes
+//! the list by address, and a list the escape analysis kept on the stack would
+//! then stay in memory, so the guard reads that `main` holds no `alloca` of it.
+//! The hot half (`add` / `put` folded into the caller) is held by the samples'
+//! exit codes, which a growth that lost an element turns red.
 
 use axle_codegen::OptLevel;
 
 use super::support::{attribute_group, emit_ir, workspace_root};
 
 const ARRAYLIST: &str =
-    "tests/samples/compile_pass/collections/arraylist_growth_stays_out_of_line.axle";
+    "tests/samples/compile_pass/collections/arraylist_growth_keeps_the_list_in_registers.axle";
 const HASHMAP: &str =
     "tests/samples/compile_pass/collections/hashmap_growth_stays_out_of_line.axle";
 
@@ -37,9 +41,26 @@ fn assert_helper_is_cold_and_called(sample: &str, helper: &str) {
     );
 }
 
+/// The body of `main`, from its `define` line to the closing brace.
+fn main_body(ir: &str) -> Vec<&str> {
+    ir.lines()
+        .skip_while(|l| !(l.starts_with("define") && l.contains("@main(")))
+        .take_while(|l| *l != "}")
+        .collect()
+}
+
 #[test]
-fn test_collection_growth_arraylist_grow_is_cold_and_out_of_line() {
-    assert_helper_is_cold_and_called(ARRAYLIST, "__growTo");
+fn test_collection_growth_arraylist_stack_list_stays_in_registers() {
+    let ir = emit_ir(&workspace_root().join(ARRAYLIST), OptLevel::O3)
+        .unwrap_or_else(|e| panic!("-O3 emit of {ARRAYLIST}: {e}"));
+    let pinned: Vec<&str> = main_body(&ir)
+        .into_iter()
+        .filter(|l| l.contains(" alloca ") && l.contains("ArrayList"))
+        .collect();
+    assert!(
+        pinned.is_empty(),
+        "the list is held in memory instead of registers: {pinned:?}"
+    );
 }
 
 #[test]

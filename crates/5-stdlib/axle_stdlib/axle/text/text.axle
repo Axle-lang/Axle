@@ -1091,9 +1091,13 @@ class StringBuilder {
      * larger buffer is a fresh `i8[]`; reassigning `self.data` frees
      * the old one.
      *
-     * The growth is the copy `hir_passes::idioms::realloc_idiom` recognises
+     * The live prefix is carried across by a counted `for` into a buffer that
+     * is fresh and unpublished, which `hir_passes::idioms::array_idioms` lowers
+     * to a single non-overlapping `memcpy` rather than a vectorised loop behind
+     * a runtime alias check. A `while` spelling of the same copy is the one
+     * `hir_passes::idioms::realloc_idiom` recognises
      * (`alloc; copy new <- old; free old; publish`), so a program that compiles
-     * this shape from source gets one stamped `realloc`. The shipped stdlib keeps
+     * that shape from source gets one stamped `realloc`. The shipped stdlib keeps
      * the explicit copy on purpose: `branch_outline` moves the growth into the
      * free function `reserve$tail`, which a stdlib build never rewrites, because
      * a fold would withdraw `!invariant.load` from length loads only in the
@@ -1113,12 +1117,10 @@ class StringBuilder {
             newcap = newcap * 2;
         }
         let mut bigger : i8[] = malloc<i8>(newcap);
-        // The explicit copy `realloc_idiom` recognises, kept in the shipped stdlib
-        // on purpose: see the note on `_reserve`.
-        let mut i : i64 = 0;
-        while (i < self.len) {
+        // A counted `for` over a buffer nothing else holds yet, so `array_idioms`
+        // turns it into one `memcpy`; see the note on `_reserve`.
+        for (i of (0 as i64)..self.len) {
             bigger[i] = self.data[i];
-            i = i + 1;
         }
         self.data = bigger;
         self.cap = newcap;

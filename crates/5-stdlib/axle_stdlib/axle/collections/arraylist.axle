@@ -126,10 +126,15 @@ class ArrayList<T> {
      * previous buffer is bound to `oldData` and auto-freed at scope
      * exit, after the copy has read every live slot out of it.
      *
+     * Not declared cold: an out-of-line helper takes `self` by address, and
+     * an `alloca` whose address reaches a call cannot be split into registers.
+     * A list the escape analysis kept on the stack would then reload its
+     * capacity and store its length on every `add`; folded in, the list lives
+     * in registers and the growth is one `realloc` on the rare path.
+     *
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
-    @heat(cold)
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : T[] = self.data;
         self.data = malloc<T>(newCap);

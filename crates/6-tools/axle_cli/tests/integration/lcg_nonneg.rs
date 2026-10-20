@@ -58,11 +58,9 @@ fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     let sample = workspace_root().join(SAMPLE);
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // O3: the guard and the tagged-nullable select fold away. The LCG remainder
-    // stays unsigned. The remainder by `size()` stays signed: the list grows
-    // through an out-of-line `__growTo` call that can touch the list, so LLVM
-    // never learns the length is non-negative. Inlined, the growth lets it, and
-    // both remainders go unsigned.
+    // O3: the guard and the tagged-nullable select fold away, and both
+    // remainders go unsigned: the list's growth is inlined, so LLVM sees the
+    // length only ever grow from a non-negative start.
     assert_eq!(
         count(&o3, "coalesce.select"),
         0,
@@ -70,12 +68,12 @@ fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     );
     assert_eq!(
         count(&o3, "= urem "),
-        1,
-        "the LCG remainder must stay unsigned at O3:\n{o3}"
+        2,
+        "both remainders must be unsigned at O3:\n{o3}"
     );
     assert_eq!(
         count(&o3, "= srem "),
-        1,
-        "the remainder by the unproven `size()` must stay signed at O3:\n{o3}"
+        0,
+        "no signed remainder may survive at O3:\n{o3}"
     );
 }
