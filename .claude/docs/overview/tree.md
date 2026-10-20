@@ -264,9 +264,9 @@ src/
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               51
-  expression/                                564  (5 fichiers)
+  expression/                                568  (5 fichiers)
     lambda.rs                                 17
-    mod.rs                                   427
+    mod.rs                                   431
     operators.rs                              96
     parts.rs                                  24
     tests.rs                                 204  [test]
@@ -375,11 +375,11 @@ src/
     mod.rs                                   132
     repair.rs                                201
     subject.rs                               105
-  expr/                                     5073  (20 fichiers)
+  expr/                                     5132  (20 fichiers)
     access_bytes.rs                          143
     allocation.rs                            112
     arg_mem.rs                               155
-    call_effect.rs                           198
+    call_effect.rs                           191
     call_target.rs                           213
     closure.rs                               148
     effect.rs                                143
@@ -391,7 +391,7 @@ src/
     pure_leaf.rs                              64
     realloc.rs                                73
     signedness.rs                            209
-    unwind_edge.rs                           181
+    unwind_edge.rs                           247
     value_children.rs                        193
     vector_op.rs                             314
     vector_shape.rs                          303

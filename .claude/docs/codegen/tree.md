@@ -279,9 +279,9 @@ src/
     mod.rs                                   391
     parallel.rs                              149
     pipeline.rs                              404
-  error/                                    1891  (15 fichiers)
+  error/                                    1887  (15 fichiers)
     mod.rs                                   152
-    msg/                                    1739  (14 fichiers)
+    msg/                                    1735  (14 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                           103
@@ -290,14 +290,14 @@ src/
       linker.rs                              179
       mod.rs                                  51
       runtime.rs                             145
-      invariants/                            773  (6 fichiers)
+      invariants/                            769  (6 fichiers)
         concurrency.rs                       120
-        control_flow.rs                      170
+        control_flow.rs                      166
         hir_contract.rs                      162
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38573  (275 fichiers)
+  hir_codegen/                             38574  (275 fichiers)
     mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -423,7 +423,7 @@ src/
       failure.rs                             180
       mod.rs                                  17
       termination.rs                          38
-    expr/                                   3435  (25 fichiers)
+    expr/                                   3436  (25 fichiers)
       args.rs                                220
       calls.rs                               280
       casts.rs                               339
@@ -443,7 +443,7 @@ src/
       strings.rs                             109
       stubs.rs                                29
       super_call.rs                           43
-      trait_dispatch.rs                      160
+      trait_dispatch.rs                      161
       leaves/                                350  (5 fichiers)
         globals.rs                            41
         literals.rs                           73

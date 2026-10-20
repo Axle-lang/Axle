@@ -230,7 +230,7 @@ src/
         context.rs                           106
         mod.rs                               195
         teb.rs                                19
-        tests.rs                            2069  [test]
+        tests.rs                            2079  [test]
         x86_64_unix.rs                       182
         x86_64_win64.rs                      367
     sync/                                   1317  (10 fichiers)

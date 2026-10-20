@@ -15,6 +15,40 @@ under **Breaking**.
 
 ### Fixed
 
+- **A class, struct or enum can inherit a default method of a trait declared in
+  a dependency crate.** The default was applied only to implementers in the
+  crate that declared the trait, so a class of the dependent crate that omitted
+  it had no entry in its dispatch row and a call through the trait aborted with
+  "receiver __type_id matched no implementor". The default is now applied
+  across the crate boundary when its body names only literals, `self`, its own
+  parameters and members reached through them; any other body, and a generic
+  trait, is refused with E0026 at the implementer. An implementer left with no
+  body for a method is a compile error instead of a failure when the call runs.
+- **A crate can name a generic instantiation its dependency already made, nested.**
+  With `Model<i32>` instantiated in a library, `Shared<Model<i32>>`,
+  `Model<i32>[]` and `Model<i32>?` in the crate that depends on it were refused
+  with E0014 "Undefined type".
+- **A `finally` runs when a `try` nested in a `catch` body rethrows past it.**
+  The `finally` of a construct abandoned by that rethrow was skipped. Locals
+  declared before the outermost `try` are now released after every `finally`
+  when the exception leaves the function, so a `finally` can still read them.
+- **A local declared before a `try` is released when the exception leaves the
+  function.** When no clause of the `try` accepted the class a call raised, the
+  local was released nowhere and leaked; the release now runs on the way out,
+  after the `finally` bodies the exception crosses.
+- **A callee that parks a fresh buffer in a field and returns it no longer hands
+  its caller a second release of the same block.** A local declared from an
+  allocation was taken as the caller's alone however else the body used it.
+- **A string or `Shared<T>` store in the braced arm of a `match` used as a
+  statement releases the value it replaces again.** The arm was walked as a
+  value position, where the store stayed in the arm's tail and its superseded
+  buffer leaked on every turn of a loop.
+- **A generic class naming a trait on its own type parameter is held to the
+  parameter the clause bound.** `class Pair<K, V> : Iterator<V>` with
+  `next() : K` was accepted because both parameters sat at index `0` in two
+  different scopes; it is now E0029. A clause with the wrong number of type
+  arguments is reported as that alone, without a second error on the method's
+  signature.
 - **A class with several constructors no longer frees an argument its constructor kept.**
   Ownership of a `new Class(..)` argument was read per class, so it answered
   with whichever constructor was declared last; a site running a constructor
