@@ -5,9 +5,9 @@
 // not its sole owner: releasing it as one, and then letting the receiver's
 // teardown free its field, frees one block twice.
 //
-// `park` is not a callee whose every return IS the allocation, and the local it
-// returns is named by the field store as well, so the caller registers no release
-// for the result and the receiver's teardown is the one release the block gets.
+// `park` is not a callee whose every return IS the allocation: its result is the
+// field the local was parked in, so the caller registers no release for it and
+// the receiver's teardown is the one release the block gets.
 // The holder dies at the end of `keep` while the result is still read; the
 // sweep counts the block as freed once.
 //
@@ -24,7 +24,7 @@ class Holder {
         let mut fresh : i8[] = malloc<i8>(64);
         fresh[0] = 7;
         self.buf = fresh;
-        return fresh;
+        return self.buf;
     }
 }
 

@@ -23,13 +23,13 @@ class Holder {
 
     pub fn park(mut self, own b : i8[]) : i8[] {
         self.buf = b;
-        return b;
+        return self.buf;
     }
 
     pub fn park_renamed(mut self, own b : i8[]) : i8[] {
         let c : i8[] = b;
         self.buf = c;
-        return c;
+        return self.buf;
     }
 }
 

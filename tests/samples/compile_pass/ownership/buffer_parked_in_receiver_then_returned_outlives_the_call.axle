@@ -36,7 +36,7 @@ class Holder {
             fresh[i] = 7;
         }
         self.buf = fresh;
-        return fresh;
+        return self.buf;
     }
 }
 
