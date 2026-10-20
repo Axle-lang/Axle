@@ -230,6 +230,28 @@ pub struct HirTraitMethod {
     pub has_default: bool,
 }
 
+impl HirTraitMethod {
+    /// The contract as a receiver's trait arguments make it — `pull(self) : T`
+    /// read over `[i32]` is `pull(self) : i32`.
+    ///
+    /// Only a slot that *is* a type parameter is rewritten; one nested in
+    /// another type is that type's own argument list, which no edge records.
+    pub fn with_type_params_bound(&self, args: &[HirType]) -> HirTraitMethod {
+        HirTraitMethod {
+            params: self
+                .params
+                .iter()
+                .map(|p| HirParameter {
+                    ty: p.ty.with_type_params_bound(args),
+                    ..p.clone()
+                })
+                .collect(),
+            return_type: self.return_type.with_type_params_bound(args),
+            ..self.clone()
+        }
+    }
+}
+
 /// One variant of an `enum`.
 #[derive(Debug, Clone)]
 pub struct HirEnumVariant {

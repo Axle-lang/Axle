@@ -64,6 +64,7 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
         HirType::Future(_)
         | HirType::Function(_)
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::Tuple(_)
         | HirType::Vec { .. }
         | HirType::Range(_) => false,

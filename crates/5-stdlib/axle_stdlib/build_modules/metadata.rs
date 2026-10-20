@@ -754,7 +754,11 @@ pub(crate) fn hir_type_to_ref_with_hir(
     use axle_hir::HirType as T;
 
     match ty {
-        T::User(id) => match type_name_of(hir, *id) {
+        // A trait application encodes as the trait's own name: the wire type
+        // has no slot for the arguments, and the bare form is the encoding that
+        // fails safe — its contract slots have nothing to bind, so a use of one
+        // is refused rather than typed from an argument the blob dropped.
+        T::User(id) | T::TraitObject { trait_id: id, .. } => match type_name_of(hir, *id) {
             Some(name) => R::User(name),
             None => R::Void,
         },
@@ -869,6 +873,10 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),
         T::User(_) => R::Void,
+        // Without the HIR there is no name to resolve the id to, so a trait
+        // application loses it exactly as a bare reference does; the
+        // HIR-aware sibling above is the encoder exported signatures use.
+        T::TraitObject { .. } => R::Void,
         // A function type serializes structurally (its component types
         // recurse, so an inner `TypeParam` survives) — a generic method
         // taking a comparator / callback round-trips.

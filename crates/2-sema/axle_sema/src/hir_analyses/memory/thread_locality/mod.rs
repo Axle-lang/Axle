@@ -112,6 +112,13 @@ pub(in crate::hir_analyses) fn type_field_types(def: &HirTypeDef) -> Vec<&HirTyp
 pub(in crate::hir_analyses) fn collect_nested_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
     match ty {
         HirType::User(id) => out.push(*id),
+        // Under-collecting promotes a shared class to the non-atomic count.
+        HirType::TraitObject { trait_id, args } => {
+            out.push(*trait_id);
+            for arg in args {
+                collect_nested_class_ids(arg, out);
+            }
+        }
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
         | HirType::HeapWeak(inner)
@@ -178,6 +185,12 @@ pub(in crate::hir_analyses) fn collect_shared_weak_class_ids(ty: &HirType, out: 
         HirType::Tuple(elems) => {
             for e in elems {
                 collect_shared_weak_class_ids(e, out);
+            }
+        }
+        // A `Shared<D>` in the arguments co-owns the block as one in a tuple does.
+        HirType::TraitObject { args, .. } => {
+            for arg in args {
+                collect_shared_weak_class_ids(arg, out);
             }
         }
         HirType::User(_)

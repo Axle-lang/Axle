@@ -140,6 +140,8 @@ impl AggregateEquality<'_> {
             | HirType::Ptr(_)
             | HirType::ArenaRef(..)
             | HirType::Function(_)
+            // An applied trait object is an address like the bare one.
+            | HirType::TraitObject { .. }
             // Shapes lowering already refuses to compare, or that never reach
             // a comparison at all: `Unit` is an already-errored operand, a
             // `Range` / `Future` is not `==`-able, a `TypeParam` is

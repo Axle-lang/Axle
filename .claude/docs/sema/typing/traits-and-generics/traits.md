@@ -264,6 +264,15 @@ A `struct` or `enum` clause takes bare names, so type arguments on one are a par
 
 **The edge is conformance's fact.** The `for (x of it)` desugar does not read it: it recognises the protocol by the methods a class declares and types the element by what the method returns, so a class that omits the clause iterates too ([`../../checks/range-and-double-await.md`](../../checks/range-and-double-await.md)). A parameter that appears only in a *supertrait's* contract is not bound: the row belongs to the trait the clause names.
 
+**The application carries the arguments.** `fn drain(s : Source<i32>)` writes the trait applied, and that is a type: `HirType::TraitObject { trait_id, args }`, built by the resolver (`ResolveCtx::trait_application`) wherever the name appears — a parameter, a field, a local, a return, an argument, and nested inside another type (`Source<i32>[]`, `Source<i32> | null`), because the resolver is the one place every position goes through.
+
+- A **bare** reference writes no arguments and stays `HirType::User(trait_id)`: the contract it names is the trait's own, and its `TypeParam` slots have nothing to bind them.
+- A trait is **not monomorphised** the way a class is. `Box<i32>` is a second `HirTypeDef` with its own `TypeId`, which is where its arguments live; a trait application has no such second id — one declaration carries the dispatch rows, the conformance edges and the RTTI path — so the arguments ride on the type instead.
+- A call through the value binds the contract with them (`HirTraitMethod::with_type_params_bound`): `Source<i32>`'s `pull(self) : T` is an `i32` at that site, and `push(self, v : T)` takes one. Only a slot that *is* a type parameter is rewritten; one nested in another type (`Wrapper<T>`) is that type's own argument list, which no edge records — see the Limits table below.
+- A method reached through `extends` is written over the **declaring** trait's parameters, and a supertrait edge records no arguments, so its slots stay unbound.
+- Two applications are one type only when they agree on their arguments (`assignability::rules`, refined by the clause check in `assignability::is_assignable_in_program`, the one door): a `Source<string>` does not reach a `Source<i32>` slot, because the callee would read its contract through arguments the value does not satisfy. A **class** value reaches an applied slot when its own clause bound the same arguments — or through a coercion box, which writes no clause. A **trait** reference reaches one only with its own arguments, so a bare reference and an application of *another* trait reach none: neither states this trait's arguments, a supertrait edge records none (see the Limits table). An applied value reaches a **bare** slot freely: the slots it leaves unbound are the ones the callee cannot type.
+- Codegen adds no case of its own: a trait object lowers to the object pointer either way, and the dispatch still keys on the declaration.
+
 ## See also
 
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on

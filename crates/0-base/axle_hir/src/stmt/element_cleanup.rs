@@ -205,7 +205,8 @@ impl ArrayElementCleanup {
             | HirType::HeapOwned(_)
             | HirType::Nullable(_)
             | HirType::Borrow(_)
-            | HirType::User(_) => Self::None,
+            | HirType::User(_)
+            | HirType::TraitObject { .. } => Self::None,
             // Storage somebody else releases: the arena by resetting, and
             // whoever made what the raw pointer names.
             HirType::ArenaRef(..) | HirType::Ptr(_) => Self::None,

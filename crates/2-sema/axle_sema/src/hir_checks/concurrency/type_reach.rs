@@ -45,6 +45,11 @@ fn reaches_from(
     }
     match ty {
         HirType::User(id) => reaches_user(program, *id, leaf, seen),
+        // A trait-typed value is not looked through — the same reason the
+        // module states: its implementor is chosen at run time. An application's
+        // arguments name what the *contract* carries, not storage the value
+        // holds.
+        HirType::TraitObject { .. } => false,
         // A function value holds code and an environment, not the types its
         // signature names.
         HirType::Function(_) => false,

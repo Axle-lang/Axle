@@ -5,7 +5,7 @@
 //! here. A set this file rebuilt would be a second opinion about inheritance,
 //! and the two would disagree at the first class minted after the analysis.
 
-use axle_hir::{FunctionId, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, HirType, HirTypeDef, TypeId};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -107,16 +107,26 @@ pub(in crate::hir_codegen) fn exception_registrations(
 /// Dropping the implementor instead would leave its instances taking the
 /// default arm, which aborts naming their tag "outside the implementor set" — a
 /// diagnostic about the receiver, for a fault in the table.
+///
+/// When `receiver` is a trait **application** (`Source<i32>`), only the
+/// implementers that bound those arguments stay: another instantiation's body
+/// has a different signature, is unreachable through this receiver, and would
+/// make the case call ill-typed.
 pub(in crate::hir_codegen) fn trait_dispatch_rows(
     cg: &ProgramCodegen<'_, '_>,
     trait_id: TypeId,
     method_index: u32,
+    receiver: &HirType,
 ) -> Result<Vec<(TypeId, FunctionId)>, CodegenError> {
+    let applied = receiver.trait_args_of(trait_id);
     let mut rows: Vec<(TypeId, FunctionId)> = cg
         .hir
         .trait_dispatch_rows
         .iter()
         .filter(|((tid, _), _)| *tid == trait_id)
+        .filter(|((_, class), _)| {
+            applied.is_none_or(|args| cg.hir.serves_trait_application(*class, trait_id, args))
+        })
         .map(|((_, class), fids)| {
             fids.get(method_index as usize)
                 .map(|f| (*class, *f))

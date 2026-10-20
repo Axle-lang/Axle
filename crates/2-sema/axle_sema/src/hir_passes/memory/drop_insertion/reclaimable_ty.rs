@@ -68,6 +68,7 @@ pub(super) fn is_reclaimable_local_ty(ty: &HirType, value_dtors: &HashSet<TypeId
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => false,
     }

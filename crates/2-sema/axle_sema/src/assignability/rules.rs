@@ -45,6 +45,38 @@ pub(super) fn is_assignable_dyn(
         return class_base(*a, *b);
     }
 
+    // A trait **application** names the contract's arguments, and a call
+    // through the value types its result from them: two applications are one
+    // type only when they agree on both, or when the hierarchy relates the
+    // traits. A *bare* reference is a view of the trait that states no
+    // arguments, so it reaches an applied slot only from a class value (below)
+    // — never as another trait reference, which would let the callee read a
+    // contract nothing bound.
+    match (from, to) {
+        (
+            HirType::TraitObject {
+                trait_id: sub,
+                args: sub_args,
+            },
+            HirType::TraitObject {
+                trait_id: sup,
+                args: sup_args,
+            },
+        ) => {
+            return if sub == sup {
+                sub_args == sup_args
+            } else {
+                class_base(*sub, *sup)
+            };
+        }
+        // Into a bare or super-trait slot: the contract's own slots are the
+        // trait's, and a caller that cannot state its arguments reads none.
+        (HirType::TraitObject { trait_id, .. }, HirType::User(sup)) => {
+            return class_base(*trait_id, *sup);
+        }
+        _ => {}
+    }
+
     // The rest peels pointer wrappers; Ternary / MatchArm / ArrayElement /
     // Comparison stop here.
     if !peels_pointers(ctx) {
@@ -85,6 +117,15 @@ fn pointer_wrapper_compatible(
         {
             Some(is_assignable_dyn(a, to, ctx, class_base))
         }
+        // A class value into a trait application: the walker decides on ids
+        // only. Whether the class bound *those* arguments is asked by
+        // `is_assignable_in_program`, which reads the clause these rules
+        // cannot reach.
+        (HirType::HeapOwned(a), HirType::TraitObject { trait_id, .. })
+        | (HirType::HeapShared(a), HirType::TraitObject { trait_id, .. }) => Some(
+            a.peel_class_id()
+                .is_some_and(|id| class_base(id, *trait_id)),
+        ),
         (HirType::HeapOwned(a), b) if a.as_ref() == b => Some(true),
         (a, HirType::HeapOwned(b)) if a == b.as_ref() => Some(true),
         (HirType::HeapShared(a), b) if a.as_ref() == b => Some(true),

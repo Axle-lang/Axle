@@ -121,6 +121,7 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => HirLenSource::Unknown,
     }

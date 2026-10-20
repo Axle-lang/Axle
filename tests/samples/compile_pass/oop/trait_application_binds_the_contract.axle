@@ -1,0 +1,68 @@
+// A trait applied to type arguments is a type the value carries, so a call
+// through it binds the contract's `T`: `pull()` is an `i32` here and a
+// `string` there, from one declaration. Both parameters and returns bind, and
+// an application nested in a `T | null` resolves like a top-level one.
+trait Source<T> {
+    fn pull(self) : T;
+    fn matches(self, candidate : T) : bool;
+}
+
+class Counter : Source<i32> {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+    fn pull(self) : i32 {
+        return self.n;
+    }
+    fn matches(self, candidate : i32) : bool {
+        return self.n == candidate;
+    }
+}
+
+class Label : Source<string> {
+    s : string;
+
+    constructor(s : string) {
+        self.s = s;
+    }
+    fn pull(self) : string {
+        return self.s;
+    }
+    fn matches(self, candidate : string) : bool {
+        return self.s.equals(candidate);
+    }
+}
+
+fn pullOf(source : Source<i32>) : i32 {
+    let v : i32 = source.pull();
+    return v;
+}
+
+fn accepts(source : Source<i32>, candidate : i32) : bool {
+    return source.matches(candidate);
+}
+
+fn pick(source : Source<i32> | null) : i32 {
+    if (source != null) {
+        return source.pull();
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter(41);
+    if (pullOf(c) != 41) { return 1; }
+    if (!accepts(c, 41)) { return 2; }
+    if (accepts(c, 40)) { return 3; }
+    if (pick(c) != 41) { return 4; }
+    if (pick(null) != -1) { return 5; }
+
+    // The same trait at another argument types the same way.
+    let l : Label = new Label("hi");
+    if (!l.pull().equals("hi")) { return 6; }
+    if (!l.matches("hi")) { return 7; }
+
+    return 0;
+}

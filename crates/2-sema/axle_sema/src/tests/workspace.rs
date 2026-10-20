@@ -653,10 +653,10 @@ class Mine : Source<i32> {
 }
 
 fn drain(source : Source<i32>) : i32 {
-    // Naming the trait with its arguments is what this fixture checks. A call
-    // through the value would be typed `T`: `Source<i32>` carries no argument
-    // on `HirType::User`, so the call site has nothing to substitute from.
-    return 0;
+    // Naming the trait with its arguments is what this fixture checks, and the
+    // call through the value is what proves they reached it: the contract's `T`
+    // is bound to `i32` at this site.
+    return source.pull();
 }
 
 fn run() : i32 {

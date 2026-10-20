@@ -783,7 +783,11 @@ fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
     use axle_hir::HirType as T;
 
     match ty {
-        T::User(id) => match type_name_of(hir, *id) {
+        // A trait application encodes as the trait's own name: the wire type
+        // has no slot for the arguments, and the bare form is the encoding that
+        // fails safe — its contract slots have nothing to bind, so a use of one
+        // is refused rather than typed from an argument the blob dropped.
+        T::User(id) | T::TraitObject { trait_id: id, .. } => match type_name_of(hir, *id) {
             Some(name) => R::User(name),
             None => R::Void,
         },
@@ -839,7 +843,7 @@ fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         },
-        // The three the wire type has no slot for. `Void` is what the runtime
+        // The shapes the wire type has no slot for. `Void` is what the runtime
         // surface means by them: a `.axle` declaration carrying one is either
         // already rejected by sema or is a value no exported signature takes,
         // and naming each arm keeps the next `HirType` variant a build failure

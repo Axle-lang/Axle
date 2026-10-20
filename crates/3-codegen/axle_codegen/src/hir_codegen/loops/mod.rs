@@ -324,6 +324,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
         | HirType::Nullable(_)
         | HirType::Vec { .. }
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => Err(error::internal_err(
             msg::FOR_OVER_NON_RANGE_LEAKED_PAST_SEMA,

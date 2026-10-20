@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A trait written with its type arguments is a type, and a call through it
+  types its result from them.** `fn drain(s : Source<i32>) : i32 { return
+  s.pull(); }` was refused — `Source<i32>` resolved to the trait alone, so the
+  contract's `T` had nothing to bind it and the return read as an unbound type
+  parameter. A parameter or a return of that form now carries the arguments, so
+  `pull()` is an `i32` here and a `string` for `Source<string>`, and an
+  argument written `v : T` takes the bound type. Two applications of one trait
+  are the same type only when they agree on their arguments: passing a
+  `Source<string>` where a `Source<i32>` is expected is now an error rather
+  than a silent retyping.
 - **An exception that is never thrown no longer leaks its message.** The
   message slot was classified as borrowed because the constructor only forwards
   a parameter, while the copy is decided at the `new` site; the object's

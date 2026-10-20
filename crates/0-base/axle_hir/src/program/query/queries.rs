@@ -278,6 +278,31 @@ impl HirProgram {
             .map(|edge| edge.args.as_slice())
     }
 
+    /// `true` when a value of `class` can stand behind a slot typed as
+    /// `trait_id` applied to `args` — its own clause bound the same arguments,
+    /// or it is a coercion box (which writes no clause and proves the contract
+    /// by its dispatch row). A struct or enum has no clause to compare.
+    pub fn serves_trait_application(
+        &self,
+        class: TypeId,
+        trait_id: TypeId,
+        args: &[HirType],
+    ) -> bool {
+        if self
+            .trait_box_rows
+            .iter()
+            .any(|row| row.box_class == class && row.trait_id == trait_id)
+        {
+            return true;
+        }
+        match self.types.get(class.0 as usize).map(|(_, def)| def) {
+            Some(HirTypeDef::Class { .. }) | Some(HirTypeDef::Exception { .. }) => {
+                self.edge_args_of(class, trait_id) == Some(args)
+            }
+            _ => true,
+        }
+    }
+
     /// The edge by which `class_id` (or the nearest base in its chain that
     /// lists `trait_id`) lists the trait — the row [`Self::edge_args_of`] reads
     /// the arguments from. Its [`TraitEdgeArgs::class`] is the class that wrote

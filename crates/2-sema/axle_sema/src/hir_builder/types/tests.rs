@@ -1,6 +1,6 @@
 //! Unit tests for `AxleType` → `HirType` resolution.
 
-use axle_hir::ArraySize;
+use axle_hir::{ArraySize, TypeId};
 
 use super::*;
 

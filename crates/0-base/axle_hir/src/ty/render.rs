@@ -56,7 +56,8 @@ impl HirType {
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
-            | HirType::User(_) => false,
+            | HirType::User(_)
+            | HirType::TraitObject { .. } => false,
         }
     }
 }

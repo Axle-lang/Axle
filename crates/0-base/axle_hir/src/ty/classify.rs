@@ -97,6 +97,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }
@@ -178,6 +179,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -222,6 +224,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -261,6 +264,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -353,6 +357,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => EnumPayloadDrop::None,
         }
@@ -393,6 +398,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -433,6 +439,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_) => false,
         }
     }
@@ -488,6 +495,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -515,7 +523,8 @@ impl HirType {
             | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(_, _)
-            | HirType::User(_) => true,
+            | HirType::User(_)
+            | HirType::TraitObject { .. } => true,
             // A nullable reference is still a reference once non-null.
             HirType::Nullable(inner) => inner.is_escapable_ref(),
             HirType::Array { .. }
@@ -592,6 +601,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -677,6 +687,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -767,6 +778,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -817,6 +829,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -854,6 +867,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -917,6 +931,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
@@ -982,6 +997,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_) => false,
         }
     }
@@ -1023,7 +1039,8 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Array { .. }
-            | HirType::User(_) => true,
+            | HirType::User(_)
+            | HirType::TraitObject { .. } => true,
             HirType::Vec { .. }
             | HirType::Function(_)
             | HirType::Range(_)
@@ -1085,6 +1102,7 @@ impl HirType {
             | HirType::Tuple(_)
             | HirType::Array { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Vec { .. }
             | HirType::Function(_)
             | HirType::Range(_)
@@ -1143,6 +1161,9 @@ impl HirType {
             | HirType::Vec { elem: inner, .. } => vec![inner],
             HirType::Ptr(inner) => inner.iter().map(|b| b.as_ref()).collect(),
             HirType::Tuple(parts) => parts.iter().collect(),
+            // The arguments live in the type, so a walk must descend into them:
+            // `Source<T>` in a contract names a type parameter.
+            HirType::TraitObject { args, .. } => args.iter().collect(),
             HirType::Function(sig) => sig
                 .params
                 .iter()

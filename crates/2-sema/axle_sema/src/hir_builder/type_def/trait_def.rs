@@ -291,6 +291,9 @@ fn resolve_trait_supertype(
         HirType::User(id) if matches!(ctx.program.type_def(id), HirTypeDef::Trait { .. }) => {
             Some(id)
         }
+        // A supertrait edge records no arguments: the applied form names the
+        // same declaration as the bare one.
+        HirType::TraitObject { trait_id, .. } => Some(trait_id),
         // `Error` already carries its own diagnostic (E0014 from
         // `resolve_type`) — don't double-report.
         HirType::Error => None,

@@ -162,6 +162,12 @@ impl RegisterVisitor<'_> {
             id,
             span,
         );
+        if matches!(kind, DeclaredKind::Trait) {
+            // Flag it a trait now, so a later signature knows the name denotes
+            // one: an application (`Source<i32>`) resolves to the declaration's
+            // own id, and the resolver has to recognise the kind to build it.
+            ctx.naming.sigs.trait_type_ids.insert(id);
+        }
         Some(id)
     }
 

@@ -46,6 +46,11 @@ impl HirType {
                 is_variadic: sig.is_variadic,
                 abi: sig.abi,
             }),
+            // A contract slot `Source<T>` is `Source<i32>` once the clause binds `T`.
+            HirType::TraitObject { trait_id, args } => HirType::TraitObject {
+                trait_id: *trait_id,
+                args: args.iter().map(|a| a.map_leaves(leaf)).collect(),
+            },
             HirType::Ptr(None)
             | HirType::TypeParam(_)
             | HirType::User(_)

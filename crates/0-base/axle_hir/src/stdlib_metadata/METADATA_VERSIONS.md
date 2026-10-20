@@ -1117,3 +1117,30 @@ mints each entry first; `method_slots` is what re-maps the `MethodId` of a call 
 method table does not share the stdlib build's order.
 
 **Snapshot:** `HirClassExport` 320 → 344, one `Vec`.
+
+## 72 — a trait applied to type arguments is a type of its own
+
+**What changed:** `HirType` gains `TraitObject { trait_id, args }`, declared after
+`User(id)` and before `TypeParam(u32)`. It is the type of a trait *application*
+— `Source<i32>` written in a type position — which the language could not spell
+before: the name resolved to `User(trait_id)` and its arguments were dropped, so
+a call through the value typed its result from an unbound `TypeParam`.
+
+**Why the bytes move:** bincode writes an enum variant **index**, and the variant
+is *inserted* rather than appended, so `TypeParam` and `Error` each move one
+index. `HirType` reaches the blob from every carried signature, field, local and
+expression type — `HirFunctionExport::generic_body` and
+`HirTraitMethodExport::default_body` embed whole `HirFunction`s — so a stale
+reader meeting a `TypeParam` decodes `TraitObject`, and reads a `TypeId` and a
+`Vec<HirType>` out of a `u32`.
+
+**What the mis-decode would have cost:** a stdlib generic body's type-parameter
+slot read as a trait application — the substitution that monomorphises the body
+would find nothing to bind, and the body would be emitted over a type nothing
+substituted, with no diagnostic at either end. `#[serde(default)]` does not save
+it: bincode is positional and reports no missing variant.
+
+**Snapshot:** unmoved. `HirType`'s size is set by its widest variant
+(`Function(FunctionSig)`), and this payload is a `TypeId` beside a `Vec` — a
+variant inserted into an enum is exactly the case the `size_of` canary cannot
+see, so the version is the whole gate here.

@@ -14,7 +14,7 @@ impl HirType {
     /// the caller doing the match itself.
     pub fn peel_class_id(&self) -> Option<TypeId> {
         match self {
-            HirType::User(id) => Some(*id),
+            HirType::User(id) | HirType::TraitObject { trait_id: id, .. } => Some(*id),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)
@@ -56,6 +56,7 @@ impl HirType {
         match self {
             HirType::Nullable(inner) => inner,
             HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
             | HirType::HeapWeak(_)
@@ -87,6 +88,53 @@ impl HirType {
         }
     }
 
+    /// The type arguments a **trait application** wrote for `trait_id` —
+    /// `Source<i32>` yields `[i32]` for `Source` — or `None` for a bare trait
+    /// reference (which wrote none), for another trait, and for every non-trait
+    /// shape.
+    ///
+    /// This is what a call through the value binds the contract's
+    /// `TypeParam(i)` slots with. A wrapper is transparent, exactly as for
+    /// [`Self::peel_class_id`]: the arguments describe the value it names.
+    pub fn trait_args_of(&self, trait_id: TypeId) -> Option<&[HirType]> {
+        match self {
+            HirType::TraitObject { trait_id: id, args } if *id == trait_id => Some(args),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.trait_args_of(trait_id),
+            HirType::ArenaRef(inner, _) => inner.trait_args_of(trait_id),
+            // An application of *another* trait: this value's arguments say
+            // nothing about the contract being asked for.
+            HirType::TraitObject { .. } => None,
+            HirType::User(_)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
     /// Like [`Self::peel_class_id`] but additionally transparent through
     /// `Array` layers, interleaved with the pointer/nullable/arena
     /// wrappers: `Shared<Node[]>`, `Node[]`, and `Node` all peel to
@@ -96,7 +144,7 @@ impl HirType {
     /// itself a class shape.
     pub fn peel_class_id_through_array(&self) -> Option<TypeId> {
         match self {
-            HirType::User(id) => Some(*id),
+            HirType::User(id) | HirType::TraitObject { trait_id: id, .. } => Some(*id),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)
@@ -138,7 +186,9 @@ impl HirType {
     /// shape is returned unchanged.
     pub fn with_class_id(&self, id: TypeId) -> HirType {
         match self {
-            HirType::User(_) => HirType::User(id),
+            // A narrowed view is the class itself; the arguments describe a
+            // contract it no longer reads.
+            HirType::User(_) | HirType::TraitObject { .. } => HirType::User(id),
             HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(inner.with_class_id(id))),
             HirType::HeapShared(inner) => HirType::HeapShared(Box::new(inner.with_class_id(id))),
             HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(inner.with_class_id(id))),
@@ -214,6 +264,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Error
             | HirType::Ptr(_)
             | HirType::TypeParam(_) => self,
@@ -258,6 +309,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Error
             | HirType::Ptr(None)
             | HirType::TypeParam(_) => None,
@@ -299,6 +351,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Error
             | HirType::Ptr(_)
             | HirType::TypeParam(_) => None,

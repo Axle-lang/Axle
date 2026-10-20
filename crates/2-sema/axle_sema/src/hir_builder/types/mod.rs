@@ -43,10 +43,8 @@ pub(crate) use resolve_ctx::UnknownExceptionPolicy;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::HirType;
-#[cfg(test)]
-use axle_hir::TypeId;
 
-use super::ctx::{IdTable, LowerCtx, SignatureTable};
+use super::ctx::LowerCtx;
 use crate::SemanticError;
 
 /// Position of `name` in a positional type-parameter list, as the
@@ -61,11 +59,11 @@ pub(super) fn type_param_index(params: &[String], name: &str) -> Option<u32> {
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
-/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` —
-/// most of the AST→HIR walk holds the full context anyway. Phases
-/// that only need `&IdTable` + `&SignatureTable` (e.g. signature
-/// pre-pass) should call [`resolve_type_in`] directly to avoid the
-/// detour through `LowerCtx`.
+/// The full path: it holds the `&mut LowerCtx` the context-sensitive steps
+/// need — lazy stdlib synthesis, generic-class instantiation — and hands the
+/// structural walk to [`ResolveCtx`]. [`resolve_type_silent`] is the same
+/// resolution with the diagnostics swallowed, for the pre-pass that fills
+/// placeholder signatures.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
@@ -120,7 +118,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             let _ = stdlib_class::synthesize_value_type(ctx, &name, span);
         }
     }
-    // Type parameters resolve in `resolve_type_in` below, threaded
+    // Type parameters resolve in the structural walk below, threaded
     // `ctx.type_param_scope` (a `Named` matching an in-scope parameter becomes
     // `TypeParam` however it nests). A generic-class instantiation
     // (`Name<args>`) resolves its args and returns the cached instance id.
@@ -140,17 +138,17 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // name; otherwise the element keeps the template and every field use is a
     // type error rather than a layout.
     let ty = &instantiate_nested_generics(ctx, ty, span);
-    // Read before the `&mut ctx.errors` borrow starts, not inside the call.
+    // Read before the `&mut ctx.errors` borrow starts, not inside the literal.
     let unknown_exception = ctx.unknown_exception_policy();
-    resolve_type_in(
-        &ctx.naming.ids,
-        &ctx.naming.sigs,
-        &mut ctx.errors,
+    ResolveCtx {
+        ids: &ctx.naming.ids,
+        sigs: &ctx.naming.sigs,
+        errors: &mut ctx.errors,
         unknown_exception,
-        &ctx.type_param_scope,
-        ty,
+        type_params: &ctx.type_param_scope,
         span,
-    )
+    }
+    .resolve(ty)
 }
 
 /// Rewrite `ty` so every **nested** generic application is materialised and
@@ -232,47 +230,15 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, is_dyn: bool, span: Span) 
 /// source of type-resolution diagnostics is pass 3.
 pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
     let mut sink: Vec<SemanticError> = Vec::new();
-    resolve_type_in(
-        &ctx.naming.ids,
-        &ctx.naming.sigs,
-        &mut sink,
-        ctx.unknown_exception_policy(),
-        &ctx.type_param_scope,
-        ty,
+    ResolveCtx {
+        ids: &ctx.naming.ids,
+        sigs: &ctx.naming.sigs,
+        errors: &mut sink,
+        unknown_exception: ctx.unknown_exception_policy(),
+        type_params: &ctx.type_param_scope,
         span,
-    )
-}
-
-/// Resolve an `AxleType` into its `HirType` counterpart with explicit
-/// table references — the canonical implementation.
-///
-/// Phases that only need name + class tables (e.g. signature
-/// collection) can resolve types without holding the whole context.
-///
-/// * `ids` — the program-wide `IdTable` (read-only).
-/// * `sigs` — the program-wide `SignatureTable` (read-only — only
-///   `class_type_ids` is consulted to decide HeapOwned-wrap).
-/// * `errors` — append-only diagnostic sink.
-/// * `unknown_exception` — what an unresolved throwable name costs; see
-///   [`UnknownExceptionPolicy`].
-pub(crate) fn resolve_type_in(
-    ids: &IdTable,
-    sigs: &SignatureTable,
-    errors: &mut Vec<SemanticError>,
-    unknown_exception: UnknownExceptionPolicy,
-    type_params: &[String],
-    ty: &AxleType,
-    span: Span,
-) -> HirType {
-    let mut ctx = ResolveCtx {
-        ids,
-        sigs,
-        errors,
-        unknown_exception,
-        type_params,
-        span,
-    };
-    ctx.resolve(ty)
+    }
+    .resolve(ty)
 }
 
 #[cfg(test)]

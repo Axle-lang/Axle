@@ -27,10 +27,9 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
 | `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | 🟢 | sema · string_acquire |
 | `§349` | Vue du message d'une exception non copiée au handler (cinq formes) | 🟡 | sema · string_acquire |
-| `§351` | Un nom d'instance est une chaîne que `resolve_type_in` doit relire | 🟢 | sema · generics |
+| `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§353` | Les quatre synthétiseurs de types de la stdlib n'ont pas la même déduplication par programme | 🟢 | sema · stdlib_class |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
-| `§355` | Un appel par une valeur de type trait générique n'est pas substitué | 🟢 | sema · traits |
 
 ## Fuites et libérations de mémoire
 
@@ -557,10 +556,10 @@ du message après la sortie du handler.
 
 **Dépendances** : `§348`.
 
-### §351 — Un nom d'instance est une chaîne que `resolve_type_in` doit relire 🟢
+### §351 — Un nom d'instance est une chaîne que le résolveur doit relire 🟢
 
 Une occurrence imbriquée (`Shared<Model<i32>>`, `Model<i32>[]`) est réécrite en nom
-d'instance par `instantiate_nested_generics`, puis `resolve_type_in` cherche ce nom dans la
+d'instance par `instantiate_nested_generics`, puis `ResolveCtx::resolve` cherche ce nom dans la
 table de noms de la crate. La fragilité est cet aller-retour par une chaîne : tout fait
 mémoïsé pour le programme entier dont la projection par crate n'est inscrite que sur le
 chemin de création rouvre le défaut, et il apparaît comme un E0014 sur un type bien écrit.
@@ -641,29 +640,3 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
-### §355 — Un appel par une valeur de type trait générique n'est pas substitué 🟢
-
-`fn drain(source : Source<i32>) : i32 { return source.pull(); }` est refusé :
-`source.pull()` est typé `T` (le paramètre du trait) au lieu de `i32`. `Source<i32>`
-en position de paramètre est abaissé en `HirType::User(Source)` — les arguments n'ont
-aucun porteur — donc la substitution que `signature_matches` fait pour une clause de
-classe n'a rien à lire au site d'appel.
-
-**Où** : `crates/0-base/axle_hir/src/ty/mod.rs` (`HirType::User`), la frappe des
-appels de méthode sur un receveur de type trait (`crates/2-sema/axle_sema/src/hir_builder/expr/`).
-
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (Limits).
-
-**Repro** : le programme de
-`crates/2-sema/axle_sema/src/tests/workspace.rs::test_workspace_generic_trait_declared_by_dependency_is_nameable`,
-dont le `drain` appelle `source.pull()`.
-
-**Ce qui bloque** : porter les arguments d'un type trait-typé jusqu'au site d'appel —
-une variante `HirType` (montée de `CURRENT_SCHEMA_VERSION`) ou une table par paramètre —
-puis substituer dans la frappe de l'appel. Ce n'est pas une correction locale.
-
-**Garde** : à écrire — un `compile_pass` du repro.
-
-**Sévérité** : 🟢 (un programme valide est refusé ; rien n'est mal compilé).
-
-**Dépendances** : `§345`.

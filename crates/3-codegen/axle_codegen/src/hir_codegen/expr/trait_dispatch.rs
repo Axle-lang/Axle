@@ -50,7 +50,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index)?;
+    let receiver = args
+        .first()
+        .map(|arg| &arg.ty)
+        .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?;
+    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index, receiver)?;
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
         // class implements it; an empty dispatch table means the

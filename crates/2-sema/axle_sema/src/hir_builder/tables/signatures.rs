@@ -129,6 +129,15 @@ pub(crate) struct SignatureTable {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+    /// TypeIds that correspond to `trait` declarations. A trait is the one user
+    /// type whose application is *not* monomorphised: `Source<i32>` names the
+    /// same `TypeId` as `Source`, so the resolver has to know the name denotes
+    /// a trait to build the application at all (`HirType::TraitObject`).
+    ///
+    /// Flagged in pass 1 beside `class_type_ids`, for the same reason: a
+    /// declaration below its use is still a reservation, and a reservation
+    /// carries no contents to read the kind from.
+    pub trait_type_ids: HashSet<TypeId>,
     /// Per-class declaration-order map : the i-th entry is the
     /// `FunctionId` reserved by `preregister_ids` for the i-th
     /// `ClassMember::Method` in source order. Consumed by
