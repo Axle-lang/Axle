@@ -251,7 +251,7 @@ src/
   attribution.rs                             148
   bitcode_link.rs                            117
   config.rs                                  271
-  labels.rs                                 1381
+  labels.rs                                 1384
   lib.rs                                      92
   post_link.rs                               240
   target.rs                                  104
@@ -279,9 +279,9 @@ src/
     mod.rs                                   391
     parallel.rs                              149
     pipeline.rs                              404
-  error/                                    1887  (15 fichiers)
+  error/                                    1896  (15 fichiers)
     mod.rs                                   152
-    msg/                                    1735  (14 fichiers)
+    msg/                                    1744  (14 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                           103
@@ -290,14 +290,14 @@ src/
       linker.rs                              179
       mod.rs                                  51
       runtime.rs                             145
-      invariants/                            769  (6 fichiers)
+      invariants/                            778  (6 fichiers)
         concurrency.rs                       120
         control_flow.rs                      166
         hir_contract.rs                      162
-        memory.rs                            201
+        memory.rs                            210
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38598  (275 fichiers)
+  hir_codegen/                             38688  (276 fichiers)
     mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -474,18 +474,19 @@ src/
         lower.rs                             185
         mod.rs                                31
         plan.rs                               81
-    mem/                                    2806  (18 fichiers)
+    mem/                                    2896  (19 fichiers)
       array_alloc_guards.rs                  171
       array_size.rs                          291
       field.rs                               232
-      malloc_array.rs                        378
-      mod.rs                                  62
+      frame_buffer.rs                         74
+      malloc_array.rs                        391
+      mod.rs                                  65
       object_header.rs                       182
       prefetch.rs                            193
       realloc_guard.rs                        95
       reclaim_slot.rs                         95
       struct_init.rs                          67
-      tests.rs                              1747  [test]
+      tests.rs                              1819  [test]
       index/                                1040  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               386

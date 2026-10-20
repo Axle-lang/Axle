@@ -150,7 +150,7 @@ src/
   halt.rs                                     51
   hash.rs                                     89
   lazy_slot.rs                               109
-  lib.rs                                     442
+  lib.rs                                     453
   stackfmt.rs                                115
   strength_reduce.rs                         129
   test_support.rs                             18
@@ -339,7 +339,7 @@ src/
     cpu_count.rs                             260
     llc.rs                                   243
     mod.rs                                    25
-  mem/                                      3802  (16 fichiers)
+  mem/                                      3967  (18 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -347,10 +347,12 @@ src/
       mod.rs                                 391
       slot.rs                                314
       state.rs                               193
-    heap/                                    594  (3 fichiers)
+    heap/                                    759  (5 fichiers)
       global_alloc.rs                        185
-      memory.rs                              358
-      mmap_registry.rs                        51
+      huge_pages.rs                           61
+      mapping_move.rs                         90
+      memory.rs                              326
+      mmap_registry.rs                        97
     recycle/                                 616  (3 fichiers)
       block_cache.rs                         347
       shared_cache.rs                        141

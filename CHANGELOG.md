@@ -13,6 +13,52 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **A `malloc<T>(k)` buffer that only its own function uses now lives in the
+  frame instead of the heap.** When `k` is a literal, `T` is a plain scalar
+  (`bool`, `char`, an integer or a float), the buffer plus its 16-byte
+  `[capacity | length]` header fits in 32 KiB, and the local holding it is never
+  re-assigned and only indexed (`buf[i]`) or measured (`buf.length`), the
+  compiler reserves a slot in the function's frame. No `malloc` runs and
+  nothing is freed. A 16-slot `i64` buffer filled and summed one million times
+  went from about 25 ms to about 7 ms (process start included). The buffer is
+  uninitialised, exactly as `malloc` leaves it, and a declaration inside a loop
+  reuses one slot.
+
+  What keeps the heap, as before: passing the buffer to a function, returning
+  it, storing it in a field or an array, capturing it in a lambda, handing it to
+  `spawn`, taking an element's address (`&buf[i]`), taking a slice (`buf[a..b]`),
+  freeing it by hand with `free(buf)`, re-assigning the local, and any element
+  that is not a plain scalar. `async` functions and the bodies carried inside
+  generic standard-library classes are left on the heap.
+
+  One consequence to know about: the slot is stack space, up to 32 KiB per
+  buffer. A recursive function that holds such a buffer uses that much stack per
+  level, where the heap block used none.
+
+- **`ArrayList` growth is folded into its caller again.** Declaring the growth
+  helper cold and out of line made a list that stays in one function live in
+  memory, so every `add` reloaded the capacity and stored the length; folding it
+  in lets the list live in registers and the growth is one `realloc` on the rare
+  path. `arraylist_intensive` runs about 7 % faster than with the out-of-line
+  helper. `HashMap` growth keeps its out-of-line helper, which measured no
+  difference.
+
+- **`StringBuilder` growth copies the live prefix with one `memcpy`.** The
+  copy was an element loop that the vectoriser could only guard with a runtime
+  overlap check; it is now a counted loop over a fresh buffer, which the
+  compiler recognises and lowers to a single bulk copy.
+
+- **On Linux, freeing an array no longer takes a global lock for a block that
+  cannot be a huge mapping, and a huge buffer that grows moves its pages.**
+  Every array release looked the pointer up in a registry of huge-page mappings
+  behind one mutex; a pointer that is not 2 MiB-aligned cannot be in it, so the
+  lookup now answers without locking. A buffer of 2 MiB or more that doubles
+  used to be copied byte by byte into a new mapping; it is now re-homed with
+  `mremap`, which moves the page tables and keeps the huge pages, and falls back
+  to the copy if the kernel refuses.
+
 ### Fixed
 
 - **A derived constructor that omits `super(...)` runs the base's zero-argument

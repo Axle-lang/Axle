@@ -184,7 +184,11 @@ web:bench:
       while IFS= read -r f; do
         name="$(basename "${f%.axle}")"
         echo "benching $name ($f)"
-        if ! ./target/release/axle bench "$f" --compare cpp,rust --format json \
+        # --target-cpu native: C++ and Rust are always built for the host
+        # (-march=native), so Axle is too, or the ratio measures the
+        # instruction set rather than the compiler.
+        if ! ./target/release/axle bench "$f" --compare cpp,rust \
+            --target-cpu native --format json \
             --output "web/bench-input/$name.json"; then
           echo "axle bench failed for $name — skipped"
           rm -f "web/bench-input/$name.json"

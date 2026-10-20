@@ -369,13 +369,13 @@ src/
     node_builder.rs                           67
     splice.rs                                147
     type_id_rewrite.rs                       331
-  decision/                                 1025  (5 fichiers)
+  decision/                                 1026  (5 fichiers)
     blocker.rs                               293
-    fields.rs                                294
+    fields.rs                                295
     mod.rs                                   132
     repair.rs                                201
     subject.rs                               105
-  expr/                                     5133  (20 fichiers)
+  expr/                                     5207  (21 fichiers)
     access_bytes.rs                          143
     allocation.rs                            112
     arg_mem.rs                               155
@@ -384,8 +384,9 @@ src/
     closure.rs                               148
     effect.rs                                143
     evaluation.rs                             82
-    mod.rs                                   542
-    payloads.rs                             1142
+    malloc_array.rs                           60
+    mod.rs                                   543
+    payloads.rs                             1155
     predicates.rs                            399
     project.rs                               304
     pure_leaf.rs                              64
@@ -399,7 +400,7 @@ src/
   naming/                                    196  (2 fichiers)
     handles.rs                               133
     iteration.rs                              63
-  program/                                  6185  (32 fichiers)
+  program/                                  6189  (32 fichiers)
     analyses_run.rs                          141
     error_mask.rs                            205
     fingerprint.rs                           404
@@ -414,8 +415,8 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       110
       node_id_uniqueness.rs                   66
-    model/                                  2686  (11 fichiers)
-      alloc_strategy.rs                       97
+    model/                                  2690  (11 fichiers)
+      alloc_strategy.rs                      101
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             401
@@ -448,10 +449,10 @@ src/
     return_sites.rs                          137
     span_index.rs                            137
     trip_count.rs                             61
-  stamp/                                     347  (3 fichiers)
+  stamp/                                     354  (3 fichiers)
     mod.rs                                   107
     pass.rs                                   69
-    reason.rs                                171
+    reason.rs                                178
   stdlib_metadata/                          1422  (4 fichiers)
     defaults.rs                               92
     mod.rs                                   207
@@ -492,15 +493,16 @@ src/
     render.rs                                 63
     tier.rs                                  311
     tuple.rs                                 181
-  verdict/                                  1095  (11 fichiers)
+  verdict/                                  1141  (12 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
+    confinement.rs                            44
     ctor.rs                                   46
     div.rs                                   123
     escape.rs                                 60
     last_drop.rs                              31
-    mod.rs                                    69
+    mod.rs                                    71
     monitor.rs                                33
     range.rs                                 100
     rethrow.rs                                28

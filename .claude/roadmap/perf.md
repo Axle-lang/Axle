@@ -23,7 +23,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | 🔴 | sema bornes + transforms |
 | 310 | `default<O3>` n'est pas à point fixe (la queue vectoriseur est livrée, reste la seconde passe) | 🟡 | pipeline LLVM |
 | 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
-| 314 | `huge_free(ptr, 0)` consulte le registre pour une petite table | 🟢 | codegen + runtime |
 | 315 | Indice `i64` vers `i32` : `shl 32` / `ashr` avant le `gep` | 🟢 | sema bornes |
 | 316 | Agrégats par valeur : `extractvalue` et bruit SLP | 🟡 | codegen ABI |
 | 317 | Bruit d'IR : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | 🟢 | codegen |
@@ -37,6 +36,9 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
+| 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
+| 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
+| 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -658,51 +660,6 @@ avant et après la décision.
 
 ---
 
-### 314. `__axle_runtime_huge_free(ptr, 0)` interroge le registre de mappings même pour une table de seize cases 🟢
-
-**Coût** 🟢 (une consultation du registre par libération de table ; une dizaine de sites dans `strmap_intensive`).
-
-**Le fait.** La libération d'un `T[]` dynamique passe par
-`array_free::free_dynamic_array_buffer`, qui appelle `huge_free` ; le runtime
-répond par le registre, pas par la taille (`memory/tiers/huge-alloc.md` §« The
-mismatch in the other direction »). Le `0` passé n'est donc pas un défaut de
-correction, seulement le signe que le chemin de croissance ne sait pas dire « sous
-le seuil huge ».
-
-**Où.** `hir_codegen/alloc/array_free.rs`, `axle_runtime/src/mem/heap/memory.rs`.
-
-**Fait manquant.** Un buffer dont la capacité d'en-tête est sous le seuil huge se
-libère par `libc::free` sans passer par le registre. Le test se fait sur la
-capacité lue dans l'en-tête, déjà chargée.
-
-**Ce qui bloque.** La capacité d'en-tête dit le total du dernier stockage, pas
-l'allocateur qui a servi : un `mmap` qui a replié sur libc reste « huge » en taille.
-Seule une borne inférieure sûre (sous le seuil, jamais `mmap`) autorise le raccourci.
-
-**Établi à l'examen, non implémenté.** La borne est sûre : le seul écrivain de la
-capacité est `write_array_header` (à l'allocation) puis la réécriture qui suit
-`emit_buffer_realloc` ; un bloc n'est cartographié que si le total demandé atteint
-`HUGE_PAGE_MIN_BYTES`, et ce total est celui que l'en-tête enregistre, donc un
-total d'en-tête sous le seuil n'est jamais un `mmap`. Trois raisons de ne pas
-l'écrire sans mesure : (1) le registre n'existe que sous `cfg(target_os = "linux")`,
-ailleurs `huge_free` est un test de nul puis `free`, donc le gain ne se voit que sur
-Linux, où rien ici ne tourne ; (2) la build qui ne rapporte pas la taille évite
-aujourd'hui la lecture de la capacité (`freed_byte_size`), le raccourci la lui
-rendrait avec une comparaison, une branche et un second appel de libération à chaque
-site ; (3) la build `--alloc-stats` doit garder `huge_free`, qui est la seule porte
-à recevoir la taille qu'elle rapporte. L'entrée se ferme avec le bench Linux de
-`strmap_intensive` avant/après.
-
-**Décision.** Non implémenté : hors Linux `huge_free` est déjà un test de nul puis
-`free` (`#[cfg(target_os = "linux")]` sur le registre), donc le raccourci ajouterait
-une lecture, une comparaison et un second appel sur toutes les plateformes pour un
-gain qui n'existe que sur l'une d'elles.
-
-**Garde.** Un échantillon de croissance puis libération d'une table sous le seuil
-et d'une au-dessus ; le contrôle huge doit rester sur le registre.
-
----
-
 ### 315. L'indexation `i32` par un `i64` coûte `shl 32` / `ashr` avant le `gep` 🟢
 
 **Coût** 🟢 (visible dans chaque `heap_push` / `heap_pop` de `dijkstra_heap`, et dans
@@ -1033,6 +990,12 @@ commentaire de `_reserve` corrigé et un test qui épingle l'absence.
 
 **Dépendances.** §329.
 
+**État de la copie.** La copie livrée est un `for` compté sur un tampon frais, que
+`array_idioms` abaisse en un seul `memcpy` (épinglé par `string_builder_grow_ir`) au lieu
+d'une boucle d'éléments gardée par un contrôle de chevauchement à l'exécution. Ce qui reste
+ouvert est l'écart avec un `realloc` sous Linux, où glibc étend un gros bloc par `mremap`
+sans copier ni retoucher de pages ; à mesurer sur la VM de bench.
+
 **Instruction (relecture du code).** La question « pourquoi la passe ne se déclenche pas à
 la construction de la stdlib » est tranchée. `branch_outline` (transformation d'après
 vérification) passe avant la table d'analyses qui porte `realloc_idiom` ; il extrait la
@@ -1152,6 +1115,15 @@ grandit et un tableau local qui ne grandit pas garde la marque sur le second.
 **Dépendances.** §325.
 
 ---
+
+**Étudié, non retenu : un fait par type d'élément.** Un ensemble `realloc_elem_types`
+rendrait le drapeau plus fin, mais il doit voyager dans les métadonnées de la stdlib
+(`CURRENT_SCHEMA_VERSION`, fusion par union), et il reste faux dès qu'un `ptr` ou un cast
+atteint l'en-tête d'un tampon agrandi sous un autre type d'élément, ou que le tampon passe
+par une instanciation générique : la clé devrait être close par les casts. Un fait par
+allocation n'est prouvable que pour un local nu dans une fonction, jamais à travers un
+champ comme `self.data`. L'issue qui retire le danger à la source est de ne plus réutiliser
+le mot d'en-tête (un nouvel en-tête à chaque croissance), pas de retirer la revendication.
 
 ### 330. Les boucles auto-vectorisées n'ont pas de multiversion : la cible de base laisse 3× à 5× à un CPU moderne 🟡
 
@@ -2404,3 +2376,89 @@ une exécution. Le repli unix-non-Linux n'est atteint par aucun gate.
 ---
 
 ---
+
+---
+
+### 356. `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse 🟡
+
+**Coût** 🟡 (visible sur une VM, où chaque violation de table de pages imbriquée coûte cher).
+
+**Le fait.** `__axle_runtime_huge_alloc` et `__axle_runtime_huge_calloc` appliquent la
+même chaîne d'indices (`MADV_HUGEPAGE`, puis `MADV_POPULATE_WRITE`, puis un préchargement
+manuel). Pour `huge_calloc`, cela écrit d'avance les pages que le noyau aurait fournies à
+zéro à la première écriture : une table de 64 Mio dont on n'écrit qu'une part paie 64 Mio
+de pages et de RSS, là où le `calloc` de libc (ou le `vec![0; n]` de Rust) ne paie que ce
+qui est touché.
+
+**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`apply_huge_hints`,
+`mmap_aligned`).
+
+**Docs.** `.claude/docs/memory/tiers/huge-alloc.md`.
+
+**Ce qui bloque.** Une mesure sur la machine de bench (Debian, KVM, THP en `madvise`) : le
+choix actuel a été fait pour des programmes qui remplissent toute la table, et rien ici ne
+tourne hors de WSL, dont le noyau et la mémoire ne sont pas ceux de la VM. Repro à
+mesurer : `gather_sweep` (remplit tout) et un programme qui alloue 64 Mio avec `calloc` et
+n'en touche que 1 Mio, avec et sans `MADV_POPULATE_WRITE`, par `perf stat -e
+page-faults,task-clock`.
+
+**Garde.** À écrire — le bench Linux ci-dessus, avant de toucher à la politique.
+
+**Dépendances.** Aucune.
+
+---
+
+### 358. Un tampon de cadre pèse sur la pile d'une fonction récursive 🟢
+
+**Coût** 🟢 (aucune régression de correction tant que la récursion reste peu profonde).
+
+**Le fait.** Un `malloc<T>(k)` confiné à son cadre prend jusqu'à `STACK_ALLOC_BYTES_MAX`
+(32 Kio) de pile par activation de la fonction, là où le bloc de tas n'en prenait aucune.
+Une fonction récursive qui tient un tel tampon consomme cette pile à chaque niveau ; sur un
+fil dont la pile est petite (une tâche sur pile poolée), la profondeur admissible baisse.
+Le plafond est celui que `T[N]` accepte déjà, mais un `malloc` écrit par l'auteur annonçait
+un bloc de tas.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
+(`frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
+(`STACK_ALLOC_BYTES_MAX`).
+
+**Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §« The frame-resident buffer ».
+
+**Ce qui bloque.** Un plafond propre à ce cas, plus bas que celui des tableaux, ou un
+refus dans une fonction qui s'appelle elle-même, demande une mesure de la profondeur
+réelle des programmes et un fait « cette fonction est récursive » que sema calcule déjà
+pour `self_tail_call`.
+
+**Garde.** À écrire — un sample récursif de profondeur 10 000 dont le cadre tient un
+tampon de 32 Kio, qui doit rester vert.
+
+**Dépendances.** Aucune.
+
+### 359. La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné 🟡
+
+**Coût** 🟡 (un piège de bornes de plus par site inliné ; aucun effet sur la correction).
+
+**Le fait.** `ArrayList.__growTo` copie `self.len` éléments dans un tampon de `newCap`
+éléments ; `array_idioms` en fait un `memcpy` précédé d'un garde de plage (`bulk.shorter`)
+parce que nul fait ne borne `len` par `newCap`. Depuis que la croissance est inlinée dans
+`add` et `reserve`, ce garde existe dans chaque site inliné : `sort_int` O1 porte 3 pièges
+au lieu de 2, et `graph_bfs_hashset` en porte 7 à O2 contre 6 à O1 (LLVM inline `add` en
+plusieurs sites).
+
+**Où.** `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`__growTo`),
+`crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs`.
+
+**Docs.** `.claude/docs/stdlib/collections.md` §« Where growth lives ».
+
+**Repro.** `axle build tests/bench/graphs/graph_bfs_hashset/graph_bfs_hashset.axle
+--emit=llvm -O 2`, compter `@axle_panic_oob`.
+
+**Ce qui bloque.** Un fait « `len <= cap` » stampé sur les champs de la liste, ou une
+croissance écrite en `realloc` (§329 explique pourquoi elle retire `!invariant.load`).
+
+**Garde.** `test_bench_ir_traps_never_grow_from_o1_to_o2` : retirer l'exemption de
+`graph_bfs_hashset` une fois le garde disparu.
+
+**Dépendances.** §329.
+
