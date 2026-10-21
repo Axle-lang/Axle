@@ -365,6 +365,9 @@ mod byte_buffer_size_ir;
 #[path = "integration/narrowing_cast_nsw_ir.rs"]
 mod narrowing_cast_nsw_ir;
 
+#[path = "integration/narrowing_roundtrip_ir.rs"]
+mod narrowing_roundtrip_ir;
+
 #[path = "integration/arraylist_size_truncation_ir.rs"]
 mod arraylist_size_truncation_ir;
 

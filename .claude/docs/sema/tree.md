@@ -145,7 +145,7 @@ alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
 buf_count · field_len · index_signedness · scalar_signedness · div_guard
 range · bounds_dom · bounds_redundancy · template_body · realloc_idiom
 relational · accessor_shape · fault_lower · accessor_coalesce
-may_throw_post_fault · call_effects_post_fault · positive_range · float_divisor
+narrowing_roundtrip · may_throw_post_fault · call_effects_post_fault · positive_range · float_divisor
 loop_invariant_divisor · main_signature · tail_expr · param_abi_attrs
 param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
 trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
@@ -374,10 +374,10 @@ src/
       tuple.rs                                46
       types.rs                               429
       unsupported.rs                         145
-  hir_analyses/                            40900  (266 fichiers)
-    mod.rs                                   128
+  hir_analyses/                            40974  (267 fichiers)
+    mod.rs                                   130
     schedule.rs                              375
-    schedule_bounds.rs                        98
+    schedule_bounds.rs                       108
     schedule_row.rs                           94
     abi/                                    1115  (5 fichiers)
       load_abi_attrs.rs                      228
@@ -412,9 +412,10 @@ src/
         mod.rs                                67
         nonneg.rs                            104
         stamp.rs                              89
-    bounds/                                17716  (110 fichiers)
+    bounds/                                17778  (111 fichiers)
       bounds_dom.rs                          315
-      mod.rs                                  18
+      mod.rs                                  19
+      narrowing_roundtrip.rs                  60
       accessor_coalesce/                     415  (3 fichiers)
         mod.rs                                45
         rewrite.rs                           234
@@ -452,7 +453,7 @@ src/
           tests.rs                           787  [test]
           unbound.rs                          23
           uses.rs                            354
-      relational/                          12525  (77 fichiers)
+      relational/                          12526  (77 fichiers)
         methods.rs                            69
         mod.rs                                96
         run.rs                               260
@@ -467,13 +468,13 @@ src/
           positivity.rs                      269
           positivity_discharge.rs            256
           positivity_local.rs                195
-        dataflow/                           1284  (6 fichiers)
+        dataflow/                           1285  (6 fichiers)
           flow.rs                            419
           mod.rs                              14
           nonneg.rs                          236
           read_solved.rs                     285
           units.rs                           210
-          width_stamp.rs                     120
+          width_stamp.rs                     121
         domain/                              786  (6 fichiers)
           decompose.rs                        25
           mod.rs                              12
@@ -1076,7 +1077,7 @@ src/
       mod.rs                                  12
       nullable_repr.rs                       142
       print_args.rs                           63
-  hir_passes/                              33280  (186 fichiers)
+  hir_passes/                              33293  (186 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1164,7 +1165,7 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         229
-    memory/                                15982  (95 fichiers)
+    memory/                                15995  (95 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  21
@@ -1172,7 +1173,7 @@ src/
       param_rc_convention.rs                 164
       ptr_offset.rs                          252
       refcount_balance.rs                    415
-      drop_insertion/                       9540  (55 fichiers)
+      drop_insertion/                       9553  (55 fichiers)
         acquisition.rs                       226
         awaited_tests.rs                     190  [test]
         block_tail.rs                        277  [test]
@@ -1205,7 +1206,7 @@ src/
         net_zero_alias.rs                     93
         own_params.rs                        279
         owned_object.rs                       43
-        parked_locals.rs                     183
+        parked_locals.rs                     196
         program_facts.rs                     165
         program_tables.rs                     73
         realias.rs                           251

@@ -4,8 +4,9 @@
 //! argument was reached through `size_ctx`'s width-gated narrowing peel *and*
 //! whose `0 <= i < ContainerSize(recv)` obligation the dataflow discharged.
 //! Exit: the truncation inside that argument carrying
-//! [`NarrowingFit::SignedValue`], so codegen emits it as `trunc nsw` and LLVM
-//! folds the surrounding `sext (trunc nsw x)` back to `x`.
+//! [`NarrowingFit::SignedValue`], which `narrowing_roundtrip` reads to drop the
+//! surrounding `sext (trunc x)` from the tree, and which codegen emits as
+//! `trunc nsw` wherever a truncation remains.
 //!
 //! # The premise, and why it is already paid for
 //!

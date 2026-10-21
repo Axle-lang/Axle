@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// A binary heap over an `ArrayList<i64>` is indexed with `i64` positions
+// through the list's `i32` accessors, so every access reads `x as i32 as i64`.
+//
+// Where the relational engine proves an index inside `[0, size())`, the
+// truncation keeps its operand's value and the pair is the identity on `x`.
+// Sema writes it that way: LLVM does not fold `sext (trunc nsw x)` itself, and
+// the pair would otherwise cost two ALU operations on every address of the
+// sift loops.
+//
+// `sift_down`'s `smallest` is the control. It joins two branches and no
+// guard bounds it by the list's size, so its `?? 0` read keeps the plain
+// truncation — a fit nothing proved must not be claimed.
+use std::collections::ArrayList;
+
+fn heap_push(h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBoundsException {
+    if (size < (h.size() as i64)) {
+        h.set(size as i32, value);
+    } else {
+        h.add(value);
+    }
+    let mut i : i64 = size;
+    while (i > 0) {
+        let parent : i64 = (i - 1) / 2;
+        let pv : i64 = h.get(parent as i32) ?? 0;
+        let cv : i64 = h.get(i as i32) ?? 0;
+        if (pv <= cv) {
+            break;
+        }
+        h.set(parent as i32, cv);
+        h.set(i as i32, pv);
+        i = parent;
+    }
+}
+
+fn heap_pop(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
+    let top : i64 = h.get(0) ?? 0;
+    let n : i64 = size - 1;
+    let last : i64 = h.get(n as i32) ?? 0;
+    if (n > 0) {
+        h.set(0, last);
+        let mut i : i64 = 0;
+        while (true) {
+            let l : i64 = 2 * i + 1;
+            if (l >= n) {
+                break;
+            }
+            let mut smallest : i64 = l;
+            let r : i64 = l + 1;
+            if (r < n && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
+                smallest = r;
+            }
+            let sv : i64 = h.get(smallest as i32) ?? 0;
+            let cv : i64 = h.get(i as i32) ?? 0;
+            if (cv <= sv) {
+                break;
+            }
+            h.set(i as i32, sv);
+            h.set(smallest as i32, cv);
+            i = smallest;
+        }
+    }
+    return top;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let heap : ArrayList<i64> = new ArrayList<i64>();
+    let mut size : i64 = 0;
+    let mut seed : i64 = 12345;
+    let mut k : i64 = 0;
+    while (k < 64) {
+        seed = (seed * 48271) % 2147483647;
+        heap_push(heap, size, seed % 1000);
+        size = size + 1;
+        k = k + 1;
+    }
+    let mut previous : i64 = -1;
+    while (size > 0) {
+        let top : i64 = heap_pop(heap, size);
+        size = size - 1;
+        if (top < previous) {
+            return 1;
+        }
+        previous = top;
+    }
+    return 0;
+}

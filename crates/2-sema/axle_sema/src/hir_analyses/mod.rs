@@ -16,8 +16,8 @@
 //! **"Read-only" is about the *program's meaning*, not about `&mut`.** Almost every
 //! pass writes — a stamp is a write — and the guarantee is narrower: a stamp only
 //! ever *adds* an answer, so skipping it leaves the conservative default and cannot
-//! change what the program does. Four rows are not that shape: `realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce` and `trait_box_synth` are built from
+//! change what the program does. Five rows are not that shape: `realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip` and `trait_box_synth` are built from
 //! [`axle_sema_kernel::pass::RewritePass`], which declares what its rewrite
 //! invalidates. A new pass that rewrites the HIR must be one of those, or belongs in
 //! [`crate::hir_passes`] with the structural transforms.
@@ -61,7 +61,9 @@ pub(crate) use arithmetic::{
     assume_utility, div_guard, float_divisor, index_signedness, loop_invariant_divisor,
     nonneg_params, positive_range, scalar_signedness,
 };
-pub(crate) use bounds::{accessor_coalesce, bounds_dom, bounds_redundancy, range, relational};
+pub(crate) use bounds::{
+    accessor_coalesce, bounds_dom, bounds_redundancy, narrowing_roundtrip, range, relational,
+};
 pub(crate) use dispatch::{
     atomic_lowering, inline_decision, intrinsic_lowering, subclass_closure, template_body,
     trait_box_synth, trait_dispatch_rows, trait_impl_closure,

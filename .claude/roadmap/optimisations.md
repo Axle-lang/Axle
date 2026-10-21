@@ -352,7 +352,8 @@ un test `trip_count` qui rend `AtMost`.
 
 Établi : `HirCastExpr::narrowing_fit` (stampé par `hir_analyses/bounds/range/carry.rs`,
 lu par `expr/casts.rs::narrow`) fait émettre `trunc nsw` là où `range` prouve que
-l'opérande tient dans la cible, et LLVM replie alors `sext (trunc nsw x)` en `x`.
+l'opérande tient dans la cible. LLVM ne replie pas `sext (trunc nsw x)` à partir du
+drapeau : `narrowing_roundtrip` (sema) retire la paire de l'arbre.
 **Les sites que les revues d'IR citent n'en font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans
 les deux boucles de sift) et `graph_bfs_hashset` (`queue.size() as i64` par
 tour) gardent leurs comptes inchangés, parce que leurs valeurs viennent de la

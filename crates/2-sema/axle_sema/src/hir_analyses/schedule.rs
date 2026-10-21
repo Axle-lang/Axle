@@ -13,8 +13,8 @@
 //! phase ordering in `orchestrate`, not expressible here.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
-//! by construction ([`StampPass`]). The four that **rewrite** (`realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
+//! by construction ([`StampPass`]). The five that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
 //! "destroys nothing, and here is why" is a different statement from "nobody
 //! looked".
 
@@ -412,6 +412,7 @@ mod tests {
         "accessor_shape",
         "fault_lower",
         "accessor_coalesce",
+        "narrowing_roundtrip",
         "may_throw_post_fault",
         "call_effects_post_fault",
         "positive_range",

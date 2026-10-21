@@ -271,11 +271,11 @@ src/
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1545  (7 fichiers)
-    alloc_stats.rs                            57
+  compiler/                                 1553  (7 fichiers)
+    alloc_stats.rs                            60
     codegen_options.rs                        53
     emit.rs                                  368
-    fold.rs                                  123
+    fold.rs                                  128
     mod.rs                                   391
     parallel.rs                              149
     pipeline.rs                              404
@@ -297,7 +297,7 @@ src/
         memory.rs                            210
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38688  (276 fichiers)
+  hir_codegen/                             38687  (276 fichiers)
     mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -423,10 +423,10 @@ src/
       failure.rs                             180
       mod.rs                                  17
       termination.rs                          38
-    expr/                                   3440  (25 fichiers)
+    expr/                                   3439  (25 fichiers)
       args.rs                                220
       calls.rs                               280
-      casts.rs                               339
+      casts.rs                               338
       control.rs                             220
       dispatcher.rs                          239
       fn_value.rs                            142

@@ -197,6 +197,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
 │    accessor_coalesce                                       │
+│    narrowing_roundtrip                                     │
 │    may_throw_post_fault                                     │
 │    call_effects_post_fault                                 │
 │    positive_range · float_divisor · loop_invariant_divisor │

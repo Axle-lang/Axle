@@ -653,10 +653,10 @@ pub struct HirCastExpr {
     /// codegen's `expr::casts` to emit the truncation with `nsw`.
     ///
     /// The fact is not about the cast, it is about the **round trip**: an API
-    /// narrower than its callers' values produces `sext (trunc x)` once inlining
-    /// brings the two together, and nothing in the IR says the high bits were
-    /// unused, so the pair survives every pipeline. `nsw` is what lets LLVM fold
-    /// it back to `x`. Defaults to [`NarrowingFit::Unknown`]
+    /// narrower than its callers' values produces `x as i32 as i64`, and the
+    /// pair is the identity on `x` exactly when this witness holds. Sema's
+    /// `narrowing_roundtrip` rewrites it that way, since LLVM does not fold
+    /// `sext (trunc nsw x)` from the flag. Defaults to [`NarrowingFit::Unknown`]
     /// (`#[serde(default)]` keeps pre-field `stdlib_meta.bin` blobs
     /// deserialisable), which emits
     /// the plain truncation every cast carried before the stamp existed.

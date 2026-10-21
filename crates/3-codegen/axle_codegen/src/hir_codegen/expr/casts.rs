@@ -114,11 +114,10 @@ fn int_widen<'ctx, 'hir>(
 /// Narrow an integer to `target_ty`, carrying `nsw` when sema proved the operand
 /// fits it.
 ///
-/// The flag is worth nothing at this instruction and everything at the round
-/// trip: a narrow API (`get(i : i32)` reached with an `i64` index) becomes
-/// `sext (trunc x)` once inlining brings the two halves together, and LLVM folds
-/// that back to `x` only when the truncation says the high bits were unused.
-/// Unstamped, the pair survives every optimisation level.
+/// The flag records the witness for what is left after sema's
+/// `narrowing_roundtrip`: the pairs that rewrite finds in the tree are already
+/// gone, and a pair LLVM assembles itself by inlining a narrow API is not folded
+/// from the flag.
 ///
 /// A width that needs no truncation at all (equal, or a widening reached through
 /// this arm) routes to [`width_match`] unchanged — there is no truncation to

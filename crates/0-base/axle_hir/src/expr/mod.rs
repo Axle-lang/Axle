@@ -43,6 +43,7 @@ mod predicates;
 mod project;
 mod pure_leaf;
 mod realloc;
+mod roundtrip;
 mod signedness;
 mod unwind_edge;
 mod value_children;
@@ -69,6 +70,7 @@ pub use payloads::{
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
+pub use roundtrip::FoldedRoundTrip;
 pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,

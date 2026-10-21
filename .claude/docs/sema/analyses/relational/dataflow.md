@@ -334,9 +334,10 @@ reads it (CONV-001). It never re-derives the dataflow.
 ## Width stamping
 
 A narrowing cast `X as TP` can be emitted as a plain truncation or as
-`trunc nsw`. The `nsw` form tells LLVM the truncated value fits, so it can fold
-the `sext (trunc x)` round trip that a narrow API forces on its callers. The
-relational solve justifies `nsw` when it proves the operand's range.
+`trunc nsw`. The `nsw` form records that the truncated value fits, and the
+`sext (trunc x)` round trip a narrow API forces on its callers is then the
+identity on `X`. The relational solve justifies the witness when it proves the
+operand's range.
 
 The chain is:
 
@@ -350,6 +351,21 @@ The chain is:
 5. `relational::dataflow::width_stamp` stamps the cast's `narrowing_fit` witness
    (`HirCastExpr::narrowing_fit`) to `NarrowingFit::SignedValue`. Codegen's
    `expr::casts` reads it and emits `trunc nsw`.
+6. `narrowing_roundtrip` (a row after `accessor_coalesce`) rewrites the pair
+   itself: a sign extension of a truncation stamped `SignedValue`, over an operand
+   of its own type, becomes the operand. `HirExpr::take_proven_round_trip` reads
+   the stamp and nothing else.
+
+### Why the pair is dropped in the HIR
+
+LLVM does not use the flag to fold the pair. Its canonicalisation rewrites
+`sext (trunc nsw x)` into `ashr exact (shl x, 32), 32` and forgets the flag, so
+the round trip survives every optimisation level, as a `shl` + `ashr` on each
+address built through it (checked on LLVM 21.1.8 with `opt -passes=instcombine`
+and `-O3`). The fold therefore has to be written where the fact was proven, and
+it runs after `fault_lower` and `accessor_coalesce`, whose recognisers read the
+pair. A truncation with nothing under it that widens back keeps its `trunc nsw`;
+it is the witness, harmless, and the only form a call argument can take.
 
 The premise is **not** "a length fits in `i32`". It is that `size_ctx` equates
 `recv.size()` with the term `ContainerSize(recv)`. Every `Elided` this engine

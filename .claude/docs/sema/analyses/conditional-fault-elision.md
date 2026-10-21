@@ -328,6 +328,7 @@ raise once the calls are gone.
 ```text
 fault_lower         requires = ["relational", "accessor_shape", "index_signedness"]
 accessor_coalesce   requires = ["fault_lower", "accessor_shape"]     # directly after it
+narrowing_roundtrip requires = ["relational", "fault_lower", "accessor_coalesce"]
 may_throw_post_fault  requires = ["fault_lower", "accessor_coalesce", "error_numbering"]
 call_effects_post_fault  requires = ["may_throw_post_fault"]
 ```
