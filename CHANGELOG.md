@@ -13,6 +13,13 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The generated standard-library reference describes every public method.** A
+  `/** … */` comment written before `pub fn` inside a class was dropped, so the
+  reference listed a method's signature with an empty description; about three
+  hundred methods across the collections and text classes now carry theirs.
+
 ## [0.18.1] - 2026-10-21
 
 ### Changed
