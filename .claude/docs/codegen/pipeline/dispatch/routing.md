@@ -350,8 +350,11 @@ the number `rtti_tag_value` resolves — so the allocation site and this
 `switch` carry the same number — never the `TypeId` itself, since the
 implementer may have been compiled into a different bitcode blob than the
 call site. `hir_checks::traits::trait_conformance` makes the implementor set
-exhaustive, so the `default` arm is reachable only on a
-`trait_dispatch_rows` ↔ live-class-set drift, not on ordinary input.
+exhaustive — a class that implements the trait without a body, own or
+grafted, for every contract method is a compile error (E0026), never a pair
+silently absent from `trait_dispatch_rows` — so the `default` arm is
+reachable only on a `trait_dispatch_rows` ↔ live-class-set drift, not on
+ordinary input.
 
 #### Trait-object arrays (`dyn Trait[]`)
 
@@ -371,8 +374,11 @@ conservatively leaked, the same escaping-box residual the docs record.
 
 #### Drift safeguard
 
-Conformance (`hir_checks::traits::trait_conformance`) makes the implementor set exhaustive,
-so no live tag reaches the `switch` default arm. Should `trait_dispatch_rows` ever
+Conformance (`hir_checks::traits::trait_conformance`) makes the implementor set exhaustive:
+a concrete implementer with no body for a contract method, own or grafted from a
+trait default, is refused at compile time, so no live tag reaches the `switch`
+default arm. (A generic class instance is judged by its template and is the one
+shape the guarantee does not yet cover.) Should `trait_dispatch_rows` ever
 drift from the live class set, the default arm aborts through
 `call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`,
 label `LL_TRAIT_DISPATCH_ABORT`) rather than a bare `build_unreachable` (silent

@@ -305,6 +305,7 @@ mod tests {
         let mut p = HirProgram::new();
         let tr = p.push_type(HirTypeDef::Trait {
             name: "T".into(),
+            type_params: Vec::new(),
             methods: Vec::new(),
             extends: Vec::new(),
             span: Span::dummy(),
@@ -372,6 +373,7 @@ mod tests {
         let mut p = HirProgram::new();
         let tr = p.push_type(HirTypeDef::Trait {
             name: "T".into(),
+            type_params: Vec::new(),
             methods: Vec::new(),
             extends: Vec::new(),
             span: Span::dummy(),

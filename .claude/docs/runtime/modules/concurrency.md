@@ -190,7 +190,7 @@ resumes, and fails on the bitmask of whatever came back changed. A typo caught
 here costs a test rather than a wrong answer in a program that never mentions
 a task.
 
-### The context is five words, and the last three are the reason
+### The context is six words, and the last four are the reason
 
 `TaskContext` is defined beside the assembly that reads it
 (`stack/switch/context.rs`, with the offsets the arms spell asserted on its
@@ -203,6 +203,7 @@ fields) and re-exported by `task::tcb`, whose block heads with one.
 | `stack_base` | the extent of the stack this context describes |
 | `stack_limit` | the other end of that extent — the committed boundary, which moves as the stack grows |
 | `stack_reservation` | the bottom of the reservation, Windows' `DeallocationStack` |
+| `activation_stack` | Windows' `ActivationContextStackPointer`; `ACTIVATION_STACK_UNSET` means the context carries none |
 
 `ctx_extra` is what keeps "what must be saved" from depending on "what the arena
 needs".
@@ -215,7 +216,7 @@ and not passable, and one left stale is a stack the memory manager grows against
 the wrong bounds. So the switch records the extent it is leaving before it
 writes the one it is entering, and `TaskControlBlock::into_stack` reads back the
 limit the platform moved while the task grew. Only the Windows arms consume the
-three words; on unix the platform already knows, and the unix arms leave them
+last four words; on unix the platform already knows, and the unix arms leave them
 unread.
 
 ### The arena rides on `ctx_extra`
@@ -403,17 +404,28 @@ rather than a silent fallback.
   every object carries the `SHSTK` property. The invariant is on the image: a
   program linking this runtime must not opt into a user shadow stack, and
   nothing in the runtime asks the platform whether one is active.
-- **Not the TEB's fiber-local or activation-context words.** A task is not a
-  fiber. Fiber-local storage stays the thread's, as thread-local storage does,
-  since a per-task block would hand the C runtime one that only `DeleteFiber`'s
-  callbacks release.
+- **Not the TEB's fiber-local words.** A task is not a fiber. Fiber-local
+  storage stays the thread's, as thread-local storage does, since a per-task
+  block would hand the C runtime one that only `DeleteFiber`'s callbacks
+  release.
 
-  The activation-context stack is the shared word that can go wrong. Foreign
-  code that activates a context and suspends the task before deactivating it
-  lets another task on the same thread pop the wrong frame. No runtime path
-  suspends inside an activation, and the switch does not claim to cover foreign
-  code that would. The Windows arms rewrite the three stack-extent words and
-  nothing else of the TEB.
+  The activation-context stack is the shared word that would go wrong, so it
+  does travel. Foreign code that activates a context and suspends the task
+  before deactivating it would let another task on the same thread pop the
+  wrong frame. Each task block owns an `ACTIVATION_CONTEXT_STACK`
+  (`stack/switch/activation_stack.rs`), attached once the block's address is
+  final, and the Windows arms exchange `TEB.ActivationContextStackPointer`
+  (offset `0x2C8` of the 64-bit `_TEB`) through the context's
+  `activation_stack` word with the three stack-extent words. A context no switch has
+  saved into holds the `ACTIVATION_STACK_UNSET` marker and leaves the thread's
+  pointer in place; a saved word, zero included, is written back exactly, so a
+  carrier always resumes under the pointer it left. The stack is hand-built:
+  cookie numbering starts at one and each attached stack takes a distinct
+  non-zero id, as the loader's own stacks do. The loader's deallocation never
+  runs over a task's stack, so a task cancelled mid-activation leaks its frames
+  and the frame-list blocks the loader cached on it. The guarding tests are in
+  `stack/switch/tests.rs` (the switch, `enter`, the two-task interleave and the
+  offset) and `task/tcb.rs` (`prepare` names the block's own stack).
 
 ## `concurrency/carrier/` — the loop and its two `extern "C"` entries
 
@@ -1232,7 +1244,9 @@ repeated `malloc`/`free`.
   in `concurrency/thread/spawn_args.rs`. It walks the codegen descriptor and
   skips any entry whose offset falls outside the frame, so a drifted entry cannot
   free an arbitrary address. Each live slot is released by the `SlotDrop` kind its
-  entry names, then nulled.
+  entry names, then nulled. An array slot (`ASYNC_DROP_ARRAY`) is released by
+  calling the function the entry's destructor word names — codegen emitted it,
+  the runtime knows neither the element walk nor the buffer's tier.
 - The coroutine round calls it from its teardown paths (`concurrency/coro/round.rs`).
 
 Its file sits in the `thread/` folder, but it is a crate module of its own
@@ -2047,7 +2061,7 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Windows activation-context stack on a task switch | Not swapped. The switch rewrites the three stack-extent words of the thread environment block and nothing else. Foreign code that activates a context and suspends the task before deactivating it can let another task on the same thread pop the wrong frame. No runtime path suspends inside an activation. | Per-task swapping of the activation-context words in the Windows switch arms (`concurrency/stack/switch/x86_64_win64.rs`, `aarch64_win64.rs`). |
+| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. A task cancelled mid-activation leaks its frames, and frame-list blocks the loader cached on the stack are not freed at teardown. | `concurrency/stack/switch/activation_stack.rs`, if the loader's deallocation were run over a retired stack. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
 | Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 | Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |

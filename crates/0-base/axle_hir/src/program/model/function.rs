@@ -9,7 +9,7 @@ use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use super::async_drop::{AsyncDropKind, AsyncFrameDrop};
+use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
@@ -516,9 +516,18 @@ pub struct HirFunction {
     /// with nothing to release.
     #[serde(default)]
     pub async_result_drop: Option<AsyncDropKind>,
+    /// The owned `T[]` fields of the coroutine frame, with the release the body
+    /// performs on each — the arrays of [`Self::async_frame_drops`]' fact, kept
+    /// apart because the runtime has no primitive for them: codegen emits a
+    /// function per array and names it in the same descriptor. Written by async
+    /// lowering; empty for sync functions and for async fns owning no array.
+    #[serde(default)]
+    pub async_array_drops: Vec<AsyncFrameArrayDrop>,
     /// `true` when this function is a method (instance / static / ctor /
     /// dtor) of an **un-instantiated generic class template** — its owning
-    /// class still carries `type_params` and no `type_args`. Such a body
+    /// class still carries `type_params` and no `type_args` — or of an
+    /// *abstract instance* of one (`Wrapper<T>` named inside `Box<T>`, see
+    /// `HirProgram::class_is_abstract_instance`). Such a body
     /// holds unsubstituted `TypeParam(i)` annotations that have no LLVM
     /// mapping; sema's instantiation has already cloned a fully-substituted
     /// instance per `Class<T1,…>` site, and only the instance is reachable.
@@ -751,6 +760,27 @@ impl HirFunction {
         self.params.first().map(|p| p.id)
     }
 
+    /// The ids of the locals whose `stamp` reads `true`.
+    ///
+    /// The shape every `LocalId`-keyed verdict a pass is handed takes: read off
+    /// each binding's own field, so the fact travels with the node rather than
+    /// being looked up by id in a table a later re-materialisation would leave
+    /// behind.
+    pub fn locals_stamped(&self, stamp: impl Fn(&binding::HirLocal) -> bool) -> HashSet<LocalId> {
+        self.locals
+            .iter()
+            .filter(|local| stamp(local))
+            .map(|local| local.id)
+            .collect()
+    }
+
+    /// `true` when the caller reads what the body evaluates to — its tail
+    /// expression is the returned value, so a pass may not take it out of
+    /// `result` and leave the function without one.
+    pub fn body_yields_value(&self) -> bool {
+        !matches!(self.return_type, HirType::Unit)
+    }
+
     /// `true` when the stamped [`Self::visibility`] is [`Visibility::Private`] —
     /// see the field for why the privacy convention makes a private method's
     /// call sites enumerable. The `__`→`Private` derivation itself happens once,
@@ -846,6 +876,13 @@ impl HirFunction {
     /// the frame.
     pub fn set_async_frame_drops(&mut self, async_frame_drops: Vec<AsyncFrameDrop>) {
         self.async_frame_drops = async_frame_drops;
+    }
+
+    /// Stamp [`Self::async_array_drops`] — the fact's one write door.
+    /// `hir_passes::async_lowering` concludes it from the array releases it finds
+    /// in the frame-rewritten body.
+    pub fn set_async_array_drops(&mut self, async_array_drops: Vec<AsyncFrameArrayDrop>) {
+        self.async_array_drops = async_array_drops;
     }
 
     /// Stamp [`Self::async_result_drop`] — the fact's one write door.

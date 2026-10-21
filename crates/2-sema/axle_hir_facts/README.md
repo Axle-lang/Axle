@@ -168,7 +168,7 @@ The densest group, and the one where a second opinion is most expensive.
   call target and an argument position: does the callee retain it
   (`retains_arg`), does an `async` callee frame it (`retains_arg_async`), does it
   move into an owned container slot (`moves_into_container`), does a constructor
-  keep it (`ctor_retains_arg`).
+  keep it (`allocation_ctor_args`).
 - `param::store_away` (with `param::keep`, the label it saturates) derives, from a callee's **body**, whether it parks a
   parameter somewhere that outlives the call, and `retention` reads that
   *before* the declared convention. The reason is the crux of the whole model:
@@ -185,6 +185,12 @@ The densest group, and the one where a second opinion is most expensive.
 - `escape::classify_escape` says which store targets place a value where it can
   outlive the frame, and `for_each_value_out` says which sub-expressions a
   control-flow form yields as its value.
+- `index_only::IndexOnlyLocals` answers, per local of one body, whether it is
+  never re-bound and only ever indexed or measured. The escape stamp that puts a
+  frame-confined `malloc<T>(k)` buffer in its frame and the release plan that
+  withholds its free read this one answer, so a buffer placed in the frame is
+  never freed. It errs towards no: any appearance it does not recognise names
+  the local.
 - `rc` classifies a strong-refcount binding's co-ownership state, so the
   `RefcountInc` and the scope-exit `RefcountDec` come from one verdict. A dec
   without its inc is a premature free, not a leak.

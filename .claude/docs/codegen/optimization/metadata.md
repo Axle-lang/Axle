@@ -1,6 +1,6 @@
-# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
+# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `!unpredictable` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,align_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 **What.** The `!node` metadata codegen attaches to loads, stores and branches: alias classes (`!tbaa`), value bounds (`!range`), immutability (`!invariant.load`), null and definedness claims, alignment, branch weights and fast-math flags.
 
@@ -30,8 +30,8 @@ inline literals at the attach site. The constants:
   `KIND_NONNULL` (`"nonnull"`), `KIND_NOUNDEF` (`"noundef"`),
   `KIND_INVARIANT_LOAD` (`"invariant.load"`),
   `KIND_DEREFERENCEABLE` (`"dereferenceable"`), `KIND_ALIGN` (`"align"`),
-  `KIND_PROF` (`"prof"`), and the branch-weights tag `BRANCH_WEIGHTS`
-  (`"branch_weights"`);
+  `KIND_PROF` (`"prof"`), `KIND_UNPREDICTABLE` (`"unpredictable"`), and the
+  branch-weights tag `BRANCH_WEIGHTS` (`"branch_weights"`);
 - TBAA node names — `TBAA_ROOT` (`"axle_root"`), the per-scalar leaves
   `TBAA_LEAF_{I8,I16,I32,I64,F32,F64,BOOL,CHAR,PTR,UNKNOWN}`, and the
   struct-path descriptor prefix `TBAA_STRUCT_PREFIX` (`"axle_struct"`,
@@ -432,6 +432,30 @@ cold and hot patterns. The `BranchProfile` enum catalogues seven sites:
 | `NullCheck` | codegen | none | `??` / `?.` null-check branches (true = cold); weight swapped via `attach_flipped` |
 | `UserColdArm` | codegen | `HirProgram::cold_if_arms` | user `if` / `else` arm sema proved always-cold (by exit via throw or cold call, or by position as a fault guard) |
 | `ArenaChunkExhausted` | codegen | none | bump pointer overran the chunk, calls the slow path; weight swapped via `attach_flipped` |
+
+## `!unpredictable` — a branch no predictor can learn
+
+`optimization/metadata/unpredictable_md.rs` — on the conditional `br` of an `if`
+that sema stamped as a data-dependent choice
+(`HirProgram::unpredictable_branches`, read through
+`read::program::branch_predictability` as a `BranchPredictability`; the stamp is
+[`hir_analyses::loops::unpredictable_branch`](../../sema/analyses/lowering-stamps/loops-and-calls.md#unpredictable_branch)).
+The node is `!{}`: its presence is the claim. It is stamped through
+`MdBuilder::stamp` with no operands, which is the whole of the kernel door.
+
+LLVM reads it in two places, and both matter. `SimplifyCFG` folds a diamond of
+cheap arms into a `select` and spends a larger speculation budget on a branch
+carrying it, copying the node from the `br` onto the `select` it builds. The x86
+conditional-move converter then keeps that `select` a `cmov` instead of turning
+it back into a branch, which it prefers when the value sits on a loop-carried
+chain. Neither step ever sees the claim unless the lowerer made it on the `br`,
+because the `if` reaches LLVM as `br` plus a store into the local's slot and
+only becomes a `select` after `mem2reg`.
+
+A hint, never an obligation: on a branch that is in fact predictable it costs a
+conditional move where a predicted branch was cheaper, and nothing else. It is
+never attached to a branch that also carries a cold-arm weight, since an arm
+that leaves the function is not a cheap assignment.
 
 **Sema-stamped profiles**: `UserColdArm` (read by `stmt::if_stmt`) and
 `LoopContinuation` (threaded via `HirLoopBuilder::with_trip_count` /

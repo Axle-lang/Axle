@@ -337,6 +337,11 @@ impl<'a> Walker<'a> {
                     if let Some(field) = self.try_parse_field() {
                         class.fields.push(field);
                     } else {
+                        // A visibility modifier opens a method: the block doc
+                        // sits before `pub`, not before the `fn` that follows.
+                        if matches!(self.tokens[self.idx].token, Token::Pub) {
+                            self.seed_block_doc(self.cur_start());
+                        }
                         self.idx += 1;
                     }
                 }

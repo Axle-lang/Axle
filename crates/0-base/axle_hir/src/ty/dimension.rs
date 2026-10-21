@@ -72,6 +72,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }
@@ -121,6 +122,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => self,
         }
@@ -166,7 +168,8 @@ impl HirType {
             | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
-            | HirType::User(_) => None,
+            | HirType::User(_)
+            | HirType::TraitObject { .. } => None,
             // Structural composites — no flat ABI representation.
             HirType::Unit
             | HirType::Error
@@ -210,6 +213,7 @@ impl HirType {
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Unit
             | HirType::Error
             | HirType::Array { .. }

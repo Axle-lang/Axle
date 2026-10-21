@@ -33,7 +33,7 @@ impl HirType {
     /// leak it causes.
     pub fn sole_owned_class_id(&self) -> Option<TypeId> {
         match self {
-            HirType::User(id) => Some(*id),
+            HirType::User(id) | HirType::TraitObject { trait_id: id, .. } => Some(*id),
             // `own (own T)` is not a shape sema builds; answering through it
             // costs nothing and states the rule rather than a nesting depth.
             HirType::HeapOwned(inner) => inner.sole_owned_class_id(),

@@ -15,7 +15,7 @@
 //! reader describing call sites that no longer exist.
 //!
 //! It carries the raw tables (`param_ownership`, `param_declared`,
-//! `method_fids`, `ctor_declared`, `is_async`, `container_move`) plus the named
+//! `method_fids`, `is_async`, `container_move`) plus the named
 //! predicate *variants* each consumer needs — the predicates genuinely differ
 //! (escape reads `own` **and** the `container_move` move-in edge, so a
 //! `HeapAlloc` stored into an owned container stays heap-resident; the
@@ -23,17 +23,20 @@
 //! site), so the shared part is the tables + resolution, not one merged verdict.
 //!
 //! The move check (`hir_checks::ownership::flow`) reads
-//! [`Self::consumes_arg`] / [`Self::ctor_consumes_arg`], so the declaration
+//! [`Self::consumes_arg`] / [`Self::allocation_ctor_args`], so the declaration
 //! and the body are consulted once, here, rather than re-derived per check.
 //! The [`Self::moves_into_container`] predicate stays the escape reader of the
 //! `container_move` stamp.
+//!
+//! The constructor facts take the **allocation site**, not the class: a class
+//! may declare several constructors, and only the one the site resolved to
+//! ([`HirExpr::allocation_ctor_fid`]) says what happens to its arguments.
 
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{
-    ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
-};
+use axle_hir::{ContainerMove, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId};
 
+use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::ownership::param::keep::{Keep, StoredTypes};
 use crate::ownership::param::store_away;
 
@@ -51,10 +54,6 @@ pub struct OwnershipFacts {
     param_declared: Vec<Vec<Keep>>,
     /// Class method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`.
     method_fids: Vec<Vec<u32>>,
-    /// The constructor projection of [`Self::param_declared`], by `TypeId.0` →
-    /// value-param index. The implicit `self` receiver (param 0) is peeled, so
-    /// a `new Class(a, b)` allocation's `args[i]` maps to entry `[i]`.
-    ctor_declared: Vec<Vec<Keep>>,
     /// `is_async` by `FunctionId.0` — an async callee heap-frames every
     /// argument regardless of the declared convention.
     is_async: Vec<bool>,
@@ -72,14 +71,6 @@ pub struct OwnershipFacts {
     /// answer it: a `borrowed` parameter stored into a field is retained in
     /// fact while declaring that it is not.
     store_away: Vec<Vec<Keep>>,
-    /// The constructor projection of [`Self::store_away`]: `TypeId.0` →
-    /// value-param index, with the implicit `self` receiver peeled so it lines
-    /// up with [`Self::ctor_declared`] and with a `new Class(..)` node's
-    /// `args`. A constructor is where a parameter is parked in a field most
-    /// often of all, so leaving the ctor path on the declared convention alone
-    /// would answer "not retained" for the commonest shape the body-derived
-    /// table exists to catch.
-    ctor_store_away: Vec<Vec<Keep>>,
     /// `TypeId.0` → the id names a value type — a struct or an enum, copied
     /// into the slot it is stored in. The definition half of
     /// [`Keep::of_stored_type`], captured at build time because a later pass
@@ -87,6 +78,33 @@ pub struct OwnershipFacts {
     value_types: Vec<bool>,
     /// …of those, the ones owning nothing, transitively.
     inert_value_types: Vec<bool>,
+}
+
+/// One value argument of a `new Class(..)` site, with what the constructor
+/// that site runs does with it ([`OwnershipFacts::allocation_ctor_args`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ConstructorArgument<'a> {
+    /// The argument expression.
+    pub value: &'a HirExpr,
+    /// The rung the resolved constructor keeps the argument at.
+    keep: Keep,
+    /// Whether the resolved constructor **declared** this parameter `own` —
+    /// the refusal side, which the body-derived rung cannot express.
+    pub declared_own: bool,
+}
+
+impl ConstructorArgument<'_> {
+    /// The constructor keeps the value past the call, so the caller must not
+    /// release it.
+    pub fn retains(self) -> bool {
+        self.keep.retains()
+    }
+
+    /// The constructor takes the value: the caller's binding is dead once the
+    /// call returns.
+    pub fn consumes(self) -> bool {
+        self.keep == Keep::Sole
+    }
 }
 
 impl OwnershipFacts {
@@ -113,23 +131,6 @@ impl OwnershipFacts {
             })
             .collect();
         let store_away = store_away::build(program);
-        let mut ctor_store_away: Vec<Vec<Keep>> = vec![Vec::new(); program.types.len()];
-        let mut ctor_declared: Vec<Vec<Keep>> = vec![Vec::new(); program.types.len()];
-        for (fid, f) in program.functions.iter().enumerate() {
-            if let HirFunctionKind::Constructor { class, .. } = f.kind {
-                if let Some(slot) = ctor_declared.get_mut(class.0 as usize) {
-                    // Param 0 is the implicit `self` receiver; a
-                    // `new Class(..)` allocation's value args start at 1.
-                    *slot = f.params.iter().skip(1).map(Keep::declared).collect();
-                }
-                if let (Some(slot), Some(stored)) = (
-                    ctor_store_away.get_mut(class.0 as usize),
-                    store_away.get(fid),
-                ) {
-                    *slot = stored.iter().skip(1).copied().collect();
-                }
-            }
-        }
         let is_async = program.functions.iter().map(|f| f.is_async).collect();
         let container_move = program
             .functions
@@ -150,11 +151,9 @@ impl OwnershipFacts {
             param_ownership,
             param_declared,
             method_fids,
-            ctor_declared,
             is_async,
             container_move,
             store_away,
-            ctor_store_away,
             value_types,
             inert_value_types,
         }
@@ -328,69 +327,63 @@ impl OwnershipFacts {
         })
     }
 
-    /// The constructor projection of [`Self::declares_own`], for a `new
-    /// Class(..)` allocation, which carries no static call target.
-    pub fn ctor_declares_own(&self, class: u32, i: usize) -> bool {
-        self.ctor_declared
-            .get(class as usize)
-            .and_then(|params| params.get(i))
-            .is_some_and(|keep| *keep == Keep::Sole)
-    }
-
-    /// The constructor projection of [`Self::consumes_arg`], for a `new
-    /// Class(..)` allocation, which carries no static call target.
+    /// The rung constructor `fid` keeps its value argument `i` at. `i` counts
+    /// the value arguments of a `new Class(..)` site, so the implicit receiver
+    /// at parameter 0 is skipped ([`ALLOC_SELF_OFFSET`]).
     ///
-    /// No `container_move` disjunct: that stamp is keyed by `FunctionId` and
-    /// has no constructor projection, so there is nothing to read — and the
-    /// allocation path consumed nothing before this predicate existed, so
-    /// omitting it widens consumption rather than narrowing it.
-    pub fn ctor_consumes_arg(&self, class: u32, i: usize) -> bool {
-        self.ctor_keep_of(class, i) == Keep::Sole
-    }
-
-    /// `true` when the constructor of `class` keeps value argument `i` past
-    /// return — its value parameter is `own`, or its body parks the parameter
-    /// somewhere that outlives the call. A class with no recorded constructor,
-    /// or an out-of-range index, is `false`: the value is a `borrow` / inline
-    /// aggregate child that may share the container's (arena/stack) lifetime —
-    /// the mirror of [`Self::retains_arg`] for a `new Class(..)` allocation,
-    /// which carries no static call target.
-    ///
-    /// The body-derived table is read first, and for the reason it is read
-    /// first in [`Self::retains_arg`]: the convention would answer `false` for
-    /// `constructor(xs : T[]) { this.data = xs; }`, tying the argument to the
-    /// container's arena or promoting it onto the frame while the container's
-    /// teardown still frees it. Answering `true` where nothing is retained
-    /// costs one allocation kept on the heap; answering `false` where it is
-    /// costs a double free or a dangling read.
-    pub fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
-        self.ctor_keep_of(class, i).retains()
-    }
-
-    /// The rung the constructor of `class` keeps value argument `i` at — the
-    /// refinement [`Self::ctor_retains_arg`] collapses to a bit, and the
-    /// mirror of [`Self::keep_of`] for an allocation, which carries no static
-    /// call target.
-    ///
-    /// A class with no recorded constructor, or an out-of-range index, reads
-    /// `Nothing`: the value is a `borrow` / inline aggregate child that may
-    /// share the container's lifetime, so no binding is taken.
-    ///
-    /// Joined rather than shadowed, for the reason given on [`Self::keep_of`].
-    pub fn ctor_keep_of(&self, class: u32, i: usize) -> Keep {
+    /// Read from the **resolved constructor**, never from the class: a class
+    /// may declare several, and a class-keyed answer is whichever of them the
+    /// table happened to record last. Answering with the wrong one is not
+    /// merely imprecise — a site running a constructor that parks its argument
+    /// would be told the value is the caller's to free, and both sides would
+    /// release it.
+    pub fn ctor_keep_of_fid(&self, fid: u32, i: usize) -> Keep {
+        let param = i.saturating_add(ALLOC_SELF_OFFSET);
         let stored = self
-            .ctor_store_away
-            .get(class as usize)
-            .and_then(|params| params.get(i))
+            .store_away
+            .get(fid as usize)
+            .and_then(|p| p.get(param))
             .copied()
             .unwrap_or_default();
         let declared = self
-            .ctor_declared
-            .get(class as usize)
-            .and_then(|params| params.get(i))
+            .param_declared
+            .get(fid as usize)
+            .and_then(|p| p.get(param))
             .copied()
             .unwrap_or(Keep::Nothing);
         stored.join(declared)
+    }
+
+    /// Every value argument a `new Class(..)` site hands its constructor, with
+    /// what the constructor **that site runs** does with it. Empty for an
+    /// expression that is not an allocation.
+    ///
+    /// The verdicts are materialised, so the result borrows the allocation and
+    /// not the tables: a caller holding `&mut` to the program mutates it while
+    /// walking the arguments. One entry point for the constructor facts — the
+    /// site resolves its constructor once ([`HirExpr::allocation_ctor_fid`]) and
+    /// each argument reads the rung of that constructor. A site with no stamped
+    /// constructor reads [`Keep::Retained`]: the edge is unresolved, and the
+    /// direction that leaks is the only safe one, exactly as [`Self::retains_arg`]
+    /// does for a call it cannot name.
+    pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
+        let fid = alloc.allocation_ctor_fid();
+        alloc
+            .allocation_args()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(position, value)| ConstructorArgument {
+                value,
+                keep: fid.map_or(Keep::Retained, |fid| self.ctor_keep_of_fid(fid.0, position)),
+                declared_own: fid.is_some_and(|fid| {
+                    self.param_declared
+                        .get(fid.0 as usize)
+                        .and_then(|p| p.get(position.saturating_add(ALLOC_SELF_OFFSET)))
+                        .is_some_and(|keep| *keep == Keep::Sole)
+                }),
+            })
+            .collect()
     }
 
     /// `true` when a store of a value of type `ty` into a place that outlives
@@ -435,7 +428,10 @@ impl StoredTypes for OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{ArraySize, FunctionId, HirCallTarget, HirProgram, HirType, HirTypeDef, TypeId};
+    use axle_hir::{
+        ArraySize, FunctionId, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef,
+        TypeId,
+    };
 
     use super::OwnershipFacts;
     use crate::ownership::param::keep::Keep;
@@ -463,13 +459,27 @@ mod tests {
             .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
     }
 
+    /// `FunctionId.0` of the constructor `class_name` declares — the ctor the
+    /// facts are keyed by, which is the function's position in the table.
+    fn ctor_fid_of(program: &HirProgram, class_name: &str) -> u32 {
+        let class = class_of(program, class_name);
+        let at = program
+            .functions
+            .iter()
+            .position(
+                |f| matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c.0 == class),
+            )
+            .unwrap_or_else(|| panic!("`{class_name}` declares no constructor"));
+        u32::try_from(at).expect("a function table smaller than u32::MAX")
+    }
+
     /// A constructor that parks a *borrowed* value parameter in a field
-    /// retains it, whatever the convention says. Reading only
-    /// `ctor_declared` answers `false` here, and `false` is the direction
-    /// that ties the argument to the container's arena — or promotes it onto
-    /// the frame — while the container's teardown still frees it.
+    /// retains it, whatever the convention says. Reading only the declared
+    /// convention answers `false` here, and `false` is the direction that ties
+    /// the argument to the container's arena — or promotes it onto the frame —
+    /// while the container's teardown still frees it.
     #[test]
-    fn test_ctor_retains_arg_reads_the_body_when_the_convention_says_borrowed() {
+    fn test_ctor_keep_reads_the_body_when_the_convention_says_borrowed() {
         let src = "class Holder {
     pub(file) data : i64[];
 
@@ -484,9 +494,10 @@ fn main() : void {
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
-        let holder = class_of(&hir, "Holder");
         assert!(
-            facts.ctor_retains_arg(holder, 0),
+            facts
+                .ctor_keep_of_fid(ctor_fid_of(&hir, "Holder"), 0)
+                .retains(),
             "`xs` is parked in `self.data`, so the constructor retains it"
         );
     }
@@ -494,7 +505,7 @@ fn main() : void {
     /// The other half of the same reading: a value parameter the constructor
     /// only reads is not retained, so an argument to it stays promotable.
     #[test]
-    fn test_ctor_retains_arg_is_false_for_a_parameter_the_body_only_reads() {
+    fn test_ctor_keep_is_nothing_for_a_parameter_the_body_only_reads() {
         let src = "class Counter {
     n : i64;
 
@@ -508,15 +519,16 @@ fn main() : void {
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
-        let counter = class_of(&hir, "Counter");
-        assert!(!facts.ctor_retains_arg(counter, 0));
+        assert!(!facts
+            .ctor_keep_of_fid(ctor_fid_of(&hir, "Counter"), 0)
+            .retains());
     }
 
     /// The distinction the boolean cannot make, on the two constructors that
     /// differ only in what they park: a buffer parked in a field is **taken**,
     /// a `Shared` parked in a field is only **co-owned**. Both read `true` from
-    /// `ctor_retains_arg`, and a consumer that consumes on that bit rejects the
-    /// second — every `Shared`-storing constructor there is.
+    /// the retention boolean, and a consumer that consumes on that bit rejects
+    /// the second — every `Shared`-storing constructor there is.
     #[test]
     fn test_ctor_keep_of_distinguishes_a_taken_buffer_from_a_co_owned_shared() {
         let src = "class Holder {
@@ -537,9 +549,12 @@ class Node {
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
 
-        assert_eq!(facts.ctor_keep_of(class_of(&hir, "Holder"), 0), Keep::Sole);
         assert_eq!(
-            facts.ctor_keep_of(class_of(&hir, "Node"), 0),
+            facts.ctor_keep_of_fid(ctor_fid_of(&hir, "Holder"), 0),
+            Keep::Sole
+        );
+        assert_eq!(
+            facts.ctor_keep_of_fid(ctor_fid_of(&hir, "Node"), 0),
             Keep::Retained
         );
     }
@@ -567,11 +582,58 @@ class Counter {
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
 
-        assert_eq!(facts.ctor_keep_of(class_of(&hir, "Taker"), 0), Keep::Sole);
         assert_eq!(
-            facts.ctor_keep_of(class_of(&hir, "Counter"), 0),
+            facts.ctor_keep_of_fid(ctor_fid_of(&hir, "Taker"), 0),
+            Keep::Sole
+        );
+        assert_eq!(
+            facts.ctor_keep_of_fid(ctor_fid_of(&hir, "Counter"), 0),
             Keep::Nothing
         );
+    }
+
+    /// Two constructors of one class, each settling a different parameter: the
+    /// facts answer for the constructor the **site** resolved, so the argument
+    /// of the one that parks it is retained while the other's is not. A
+    /// class-keyed table records whichever constructor was built last and
+    /// answers both questions with it — the direction that frees an argument a
+    /// field still holds.
+    #[test]
+    fn test_ctor_facts_follow_the_constructor_the_site_resolved() {
+        let src = "class Holder {
+    pub(file) data : i64[];
+
+    constructor(xs : i64[]) {
+        self.data = xs;
+    }
+    constructor(seed : i64) {
+        self.data = malloc<i64>(1);
+        self.data[0] = seed;
+    }
+}
+fn main() : void {
+    let mut buf : i64[] = malloc<i64>(2);
+    let a = new Holder(buf);
+    let b = new Holder(7);
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+        let holder = class_of(&hir, "Holder");
+        let mut fids: Vec<u32> = hir
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                matches!(f.kind, HirFunctionKind::Constructor { class: c, .. } if c.0 == holder)
+            })
+            .map(|(at, _)| u32::try_from(at).expect("a function table smaller than u32::MAX"))
+            .collect();
+        fids.sort_unstable();
+        assert_eq!(fids.len(), 2, "the guard class declares two constructors");
+        let (parks, fills) = (fids[0], fids[1]);
+        assert_eq!(facts.ctor_keep_of_fid(parks, 0), Keep::Sole);
+        assert!(!facts.ctor_keep_of_fid(fills, 0).retains());
     }
 
     /// The rung of a declared convention on a plain function, read off the

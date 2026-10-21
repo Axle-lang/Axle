@@ -187,3 +187,24 @@ pub struct GenericParam {
     pub constraints: Vec<String>,
     pub span: Span,
 }
+
+/// A declaration that may carry a type-parameter clause (`<A, B : Bound>`).
+pub trait HasGenericParams {
+    /// The clause as written, in declaration order.
+    fn generic_params(&self) -> &[GenericParam];
+
+    /// The declared names, in declaration order — the positions a
+    /// `TypeParam(i)` indexes.
+    fn generic_param_names(&self) -> Vec<String> {
+        self.generic_params()
+            .iter()
+            .map(|param| param.name.clone())
+            .collect()
+    }
+}
+
+impl HasGenericParams for FunctionDecl {
+    fn generic_params(&self) -> &[GenericParam] {
+        &self.generic_params
+    }
+}

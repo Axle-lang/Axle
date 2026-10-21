@@ -6,19 +6,23 @@ use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::messages::{self, OrphanAnnotationSite};
-use crate::parser::Parser;
+use crate::parser::{Parser, Speculation};
 
 impl Parser {
     /// Parse a single annotation argument: `key = value` (named) or `value` (positional).
     pub(crate) fn parse_annotation_arg(&mut self) -> Result<AnnotationArg, ParseError> {
         if let Token::Identifier(key) = &self.peek() {
             let key = key.clone();
-            if let Ok(value) = self.with_speculation(|p| {
+            match self.with_speculation(|p| {
                 p.advance();
                 p.expect(Token::Assign)?;
                 p.parse_expression()
             }) {
-                return Ok(AnnotationArg::Named { name: key, value });
+                Speculation::Fit(value) => return Ok(AnnotationArg::Named { name: key, value }),
+                Speculation::Refused(e) => return Err(e),
+                // Not a `key = value`: the positional reading re-parses the
+                // same tokens, and reaches whatever the named one refused.
+                Speculation::NoFit => {}
             }
         }
         Ok(AnnotationArg::Positional(self.parse_expression()?))

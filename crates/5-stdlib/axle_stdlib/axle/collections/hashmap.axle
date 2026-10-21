@@ -95,6 +95,41 @@ class HashMap<K, V> {
         return self.len == 0;
     }
 
+    /**
+     * The first occupied slot at or after `start`, or `-1` when none remains.
+     * A slot is occupied when its control byte has the high bit clear (an
+     * empty or tombstoned slot has it set). One half of the pair
+     * `for (key of map)` walks by, with `elementAt`; the order is the table's,
+     * not insertion order.
+     *
+     * The scan is `HashSet.nextSlot`'s, written out in each class over its own
+     * control array: the two tables share the occupancy rule, not the storage.
+     *
+     * @param start  slot to resume the search from; the loop passes the
+     *               slot after the one it just read
+     */
+    pub fn nextSlot(self, start : i64) : i64 {
+        let mut slot : i64 = start;
+        while (slot < self.cap) {
+            let metaByte : i8 = self.meta[slot];
+            if ((metaByte as i32) >= 0) {
+                return slot;
+            }
+            slot = slot + 1;
+        }
+        return -1;
+    }
+
+    /**
+     * The key in `slot`, an occupied slot `nextSlot` returned. Read the value
+     * with `get(key)`.
+     *
+     * @param slot  occupied position to read
+     */
+    pub fn elementAt(self, slot : i64) : K {
+        return self.keys[slot];
+    }
+
     /** Reset every slot to empty and drop all entries and tombstones. */
     pub fn clear(mut self) : void {
         // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
@@ -195,7 +230,7 @@ class HashMap<K, V> {
                     // one key per overwrite.
                     // The store is what makes the element reclaim fire, freeing
                     // the *displaced* key. Both are the container's own by
-                    // then: `hir_passes::container_acquire` copied the argument
+                    // then: `hir_passes::string_acquire` copied the argument
                     // at the call site unless its source was already dying, so
                     // there is no caller still pointing at either.
                     self.keys[slot] = key;

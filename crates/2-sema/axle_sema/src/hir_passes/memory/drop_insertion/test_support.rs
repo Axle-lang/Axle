@@ -2,31 +2,30 @@
 //!
 //! A [`Walker`] borrows half a dozen tables, so a test cannot own one: the
 //! tables have to outlive it. [`Fixture`] owns them, and every test module in
-//! the pass builds its walker from one — a second copy of this construction is
-//! a second model of the pass's state, and it drifts the way any duplicated
-//! fact does.
+//! the pass builds its walker from one through [`Walker::for_function`] — the
+//! construction the pass itself uses. A second copy of it would be a second
+//! model of the pass's state, and it drifts the way any duplicated fact does.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType, LocalId, NodeIdAllocator,
-    TypeId, UnwindCleanups,
+    FunctionId, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType, HirTypeDef,
+    LocalId, NodeIdAllocator, TypeId, UnwindCleanups,
 };
-
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_sema_kernel::ownership::ReleaseLedger;
 
-use super::borrow_alias;
 use super::closure_env::ClosureEnvDrop;
+use super::exit_retention::ExitRetention;
 use super::field_plan::FieldPlan;
-use super::field_store::FieldStoreRule;
+use super::fresh_arrays::FreshArrayProducers;
+use super::program_tables::ProgramTables;
 use super::returns_fresh::ReturnedStorage;
-use super::{ScopeSerial, Walker};
+use super::unwind_reach::Raised;
+use super::Walker;
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
-use crate::hir_passes::LocalMinter;
+use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
 /// The program-level tables a bare [`Walker`] borrows, owned so a test can read
 /// what the walk wrote — its diagnostics, its unwind stamps — once the walker
@@ -46,7 +45,12 @@ pub(super) struct Fixture {
     handle_teardowns: HashMap<TypeId, FunctionId>,
     native_fns: HashSet<u32>,
     opaque_returns: HashSet<u32>,
+    raw_index_fns: HashSet<u32>,
+    /// What each function declares it throws, indexed by function id.
+    pub(super) declared_throws: Vec<Raised>,
+    types: Vec<(TypeId, HirTypeDef)>,
     strings: OwnedStringProducers,
+    fresh_arrays: FreshArrayProducers,
     callees: CalleeVerdicts,
 }
 
@@ -67,69 +71,58 @@ impl Fixture {
             handle_teardowns: HashMap::new(),
             native_fns: HashSet::new(),
             opaque_returns: HashSet::new(),
+            raw_index_fns: HashSet::new(),
+            declared_throws: Vec::new(),
+            types: Vec::new(),
             strings: OwnedStringProducers::build(&HirProgram::new()),
+            fresh_arrays: FreshArrayProducers::default(),
             callees: CalleeVerdicts::new(&HirProgram::new(), HashSet::new()),
         }
     }
 
-    /// A walker over these tables, with no scope open and no local typed.
+    /// A walker over these tables for a function with no body, no scope open and
+    /// no local typed.
     pub(super) fn walker(&mut self) -> Walker<'_> {
-        Walker {
-            ids: &mut self.ids,
-            self_param: None,
-            adopted_params: HashSet::new(),
-            scopes: Vec::new(),
-            abandoned_futures: HashSet::new(),
-            next_scope_serial: ScopeSerial(0),
-            local_tys: HashMap::new(),
-            local_nullability: HashMap::new(),
-            net_zero_pairs: HashSet::new(),
-            net_zero_sources: Default::default(),
-            shared_roots: HashMap::new(),
-            ruled_out: HashSet::new(),
-            unwind_sets: HashMap::new(),
-            errors: &mut self.errors,
-            fn_span: Span::new(0, 1),
-            loop_scope_depth: Vec::new(),
-            try_frames: Vec::new(),
-            declared_throws: &[],
-            types: &[],
-            handed_on: HashSet::new(),
-            decl_scope: HashMap::new(),
-            borrow_aliases: borrow_alias::BorrowAliases::default(),
-            field_aliases: HashMap::new(),
+        let empty = HirFunction {
+            span: Span::new(0, 1),
+            ..Default::default()
+        };
+        self.walker_for(&empty)
+    }
+
+    /// A walker over these tables for `f`, with no scope open.
+    pub(super) fn walker_for(&mut self, f: &HirFunction) -> Walker<'_> {
+        let tables = ProgramTables {
             field_plan: &self.field_plan,
-            field_stores: FieldStoreRule::General {
-                inlined_containers: HashSet::new(),
-                initialized: HashSet::new(),
-            },
-            handle_teardowns: &self.handle_teardowns,
             destructors: &self.destructors,
-            rebound_locals: HashSet::new(),
-            named_beyond_indexing: HashSet::new(),
-            dtor_elided_containers: HashSet::new(),
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,
-            sole_use_temps: Default::default(),
-            minter: LocalMinter::from_seed(0),
-            releases: ReleaseLedger::new(),
-            facts: &self.facts,
+            exit_retention: ExitRetention {
+                facts: &self.facts,
+                strings: &self.strings,
+                fresh_arrays: &self.fresh_arrays,
+            },
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
+            raw_index_fns: &self.raw_index_fns,
+            declared_throws: &self.declared_throws,
+            types: &self.types,
             opaque_returns: &self.opaque_returns,
-            strings: &self.strings,
-            unwind_stamps: &mut self.unwind_stamps,
-            reclaim_locals: HashSet::new(),
-            string_accumulators: Default::default(),
-            reclaim_flow_sites: HashSet::new(),
-            sole_object_owners: HashSet::new(),
-            awaited: AwaitedValues::untraced(ResultProofs {
+            handle_teardowns: &self.handle_teardowns,
+            results: ResultProofs {
                 ownership: &self.facts,
                 strings: &self.strings,
                 callees: &self.callees,
-            }),
-        }
+            },
+        };
+        Walker::for_function(
+            f,
+            tables,
+            &mut self.ids,
+            &mut self.errors,
+            &mut self.unwind_stamps,
+        )
     }
 }
 
@@ -149,12 +142,18 @@ pub(super) fn with_field_plan(
     fx.errors
 }
 
+/// A dynamic `i8[]`: what a call hands back when it names storage, and the type
+/// of every local operand the tests build.
+pub(super) fn owned_buffer() -> HirType {
+    HirType::HeapOwned(Box::new(HirType::I8))
+}
+
 /// A `Local` operand, the shape a `free(a)` carries.
 pub(super) fn local_operand(slot: u32) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(slot),
         Span::new(0, 1),
-        HirType::HeapOwned(Box::new(HirType::I8)),
+        owned_buffer(),
         HirExprKind::Local(LocalId::new(slot)),
     )
 }

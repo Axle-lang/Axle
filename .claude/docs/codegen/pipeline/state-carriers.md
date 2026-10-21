@@ -174,10 +174,11 @@ reset.
 The opposite imbalance is the one `assert_clean` cannot see, because it
 surfaces on the pop itself: a pop with no matching push, a scope removed one
 time too many. Every stack is therefore popped through a typed door on
-`ScopeStacks` (`pop_loop`, `pop_try_catch`, `pop_finally`, `pop_cleanup`,
-`pop_caught_exception_owner`), each returning `Result<Frame, CodegenError>` and
-raising an `Internal` error naming the stack and the lowering that closed it when
-the stack is empty. A bare `Vec::pop` would return `None` in silence, and the
+`ScopeStacks` (`pop_loop`, `close_try`, `pop_finally`, `pop_cleanup`,
+`pop_caught_exception_owner`), each returning `Result<Frame, CodegenError>`
+(`close_try` returns `Result<Vec<ExitRelease>, _>`, the releases its sites
+registered) and raising an `Internal` error naming the stack and the lowering
+that closed it when the stack is empty. A bare `Vec::pop` would return `None` in silence, and the
 imbalance would read downstream as a fact that was never established rather than
 as a fault.
 
@@ -200,8 +201,14 @@ as a fault.
   leaked unlock deadlocks on the post-loop `synchronized`.
   `LoopContext` also snapshots `caught_exception_depth`, so a `break` out of a
   catch handler releases the handler's object.
-- `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes
-  (value slot + class slot + dispatch BB + cleanup depth snapshot).
+- `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes: value slot,
+  class slot, `exit_release_slot`, dispatch BB, and the three depth floors
+  (`cleanup_depth`, `finally_depth`, `caught_exception_depth`).
+- `exit_releases: Vec<Vec<ExitRelease>>` and `last_exit_release` — the releases
+  the raising sites routed into each open `try` registered, and the last
+  `ExitReleaseId` handed out. `exit_releases` always has the same depth as
+  `try_catch_stack`: `open_try`, `close_try` and `adopt_exit_releases` are the
+  only doors, and an out-of-step stack is an `Internal` error.
 - `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
   on `return` / `throw` (e.g. mutex unlock).
 - `finally_stack: Vec<HirBlock>` — active `finally` blocks, re-lowered

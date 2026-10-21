@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0517
+// A class that declares half of a protocol iterates nothing: `hasNext()`
+// without `next()` has no element to bind, and `nextSlot()` without
+// `elementAt()` has no slot to read. Both loops are refused with the diagnostic
+// that names the protocols, rather than being half-lowered into a `while` whose
+// body has nothing to read.
+
+class Guard {
+    constructor() { }
+
+    pub fn hasNext(self) : bool {
+        return false;
+    }
+}
+
+class Slots {
+    constructor() { }
+
+    pub fn nextSlot(self, start : i64) : i64 {
+        return -1;
+    }
+}
+
+fn main() : i32 {
+    let g : Guard = new Guard();
+    for (x of g) {
+        return 1;
+    }
+    let s : Slots = new Slots();
+    for (y of s) {
+        return 2;
+    }
+    return 0;
+}

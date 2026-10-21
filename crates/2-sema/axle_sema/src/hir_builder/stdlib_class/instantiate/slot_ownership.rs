@@ -96,6 +96,7 @@ pub(super) fn classify(
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => SlotOwnership::Unowned,
     }

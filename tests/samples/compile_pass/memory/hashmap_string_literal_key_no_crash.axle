@@ -3,7 +3,7 @@
 // Freeing a *literal* string key must be a no-op, never a crash.
 //
 // A literal is the one source a container mutator receives **bare**:
-// `container_acquire` hands it over without a `__string_clone`, because a static
+// `string_acquire` hands it over without a `__string_clone`, because a static
 // buffer has no owner to conflict with and copying it would allocate for
 // nothing. So the map's key slots hold pointers into read-only data.
 //

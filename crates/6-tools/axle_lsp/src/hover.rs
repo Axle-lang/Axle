@@ -14,7 +14,7 @@ mod kinds;
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
+use axle_hir::{naming, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
 
 use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
@@ -125,7 +125,9 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
                 return Some(binding_hover(hir, &p.ty, "parameter", mem, ctx));
             }
         }
-        for l in &f.locals {
+        // A binding the compiler wrote into a loop's own AST carries the span of
+        // the loop head; it is nothing the author can hover.
+        for l in f.locals.iter().filter(|l| !naming::is_internal(&l.name)) {
             if span_contains(l.span, source, offset) {
                 let mem = memory::describe(&HirExprKind::Local(l.id), f);
                 return Some(binding_hover(hir, &l.ty, "local binding", mem, ctx));

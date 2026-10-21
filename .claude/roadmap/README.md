@@ -53,7 +53,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 
 | id | Sujet | Fichier |
 |---|---|---|
-| `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
+| `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
@@ -140,7 +140,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
-| `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`tooling.md`](tooling.md) |
 | `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
 | `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
@@ -163,8 +162,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§93` | Aucune sortie machine sur la CLI | [`tooling.md`](tooling.md) |
 | `§94` | Un symbole étranger lié deux fois, des deux côtés d'une frontière | [`tooling.md`](tooling.md) |
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
-| `§103` | Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre | [`bugs.md`](bugs.md) |
-| `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
 | `§116` | Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable | [`features.md`](features.md) |
@@ -183,8 +180,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§150` | Le garde du seam d'environnement ne voit pas un lecteur qui ne cache pas | [`tooling.md`](tooling.md) |
 | `§165` | Un handle de tâche est un `i64` nu dans tout le runtime | [`refactor.md`](refactor.md) |
 | `§168` | Depuis la réservation des porteurs, une équipe de tâches lancée en rafale se tasse de nouveau | [`perf.md`](perf.md) |
-| `§174` | Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit | [`bugs.md`](bugs.md) |
-| `§177` | Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur | [`bugs.md`](bugs.md) |
+| `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | [`bugs.md`](bugs.md) |
 | `§179` | La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements | [`perf.md`](perf.md) |
 | `§180` | Une échéance de tâche n'est pas retirée quand la tâche repart avant elle | [`perf.md`](perf.md) |
 | `§181` | Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements | [`perf.md`](perf.md) |
@@ -213,8 +209,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§212` | Le moteur d'invariants n'a pas de forme « un champ ≤ une constante » | [`perf.md`](perf.md) |
 | `§213` | Le noyau de différences ne sait pas énoncer un invariant de produit | [`perf.md`](perf.md) |
 | `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
-| `§226` | Le tampon `message` d'une exception attrapée n'est libéré par personne | [`bugs.md`](bugs.md) |
-| `§227` | Les tests d'`axle_stdlib` deadlockent en exécution parallèle | [`bugs.md`](bugs.md) |
 | `§228` | La discipline de traversée HIR : trou de walk, audit de `matches!`, parité de descente | [`refactor.md`](refactor.md) |
 | `§229` | `for_lsp()` est une liste d'exclusion, et un commentaire a survécu à sa fonction | [`refactor.md`](refactor.md) |
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
@@ -237,9 +231,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
-| `§280` | La libération d'un handle abandonné est un ensemble *must*, donc elle laisse fuir | [`bugs.md`](bugs.md) |
-| `§281` | Deux trous de la revue du langage : les exemples de `docs/src` que rien ne compile, et des mots réservés sans contexte | [`bugs.md`](bugs.md) |
-| `§283` | Un refus nommé survit à la spéculation à un seul des sept sites | [`bugs.md`](bugs.md) |
+| `§280` | Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
+| `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
@@ -264,7 +257,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§309` | Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | [`perf.md`](perf.md) |
 | `§310` | `default<O3>` n'est pas à point fixe : une seconde passe replie encore des gardes (la queue vectoriseur est livrée) | [`perf.md`](perf.md) |
 | `§312` | `floorToInt() as i32` paie une conversion saturante 64 bits suivie d'une troncature | [`perf.md`](perf.md) |
-| `§314` | `__axle_runtime_huge_free(ptr, 0)` interroge le registre de mappings même pour une petite table | [`perf.md`](perf.md) |
 | `§315` | L'indexation `i32` par un `i64` coûte `shl 32` / `ashr` avant le `gep` | [`perf.md`](perf.md) |
 | `§316` | Les agrégats passés par valeur multiplient les `extractvalue` et le bruit SLP | [`perf.md`](perf.md) |
 | `§317` | Du bruit d'IR que personne ne lit : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | [`perf.md`](perf.md) |
@@ -277,6 +269,31 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§328` | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | [`perf.md`](perf.md) |
 | `§329` | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | [`perf.md`](perf.md) |
 | `§330` | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | [`perf.md`](perf.md) |
+| `§332` | Ordre des phases : écoulement des perfs, perfs, nettoyage, puis fonctions CLI | [`tooling.md`](tooling.md) |
+| `§333` | Pas de débogueur : ni DWARF (`-g`), ni adaptateur DAP | [`tooling.md`](tooling.md) |
+| `§334` | Pas de playground web, et pas de cible WebAssembly | [`tooling.md`](tooling.md) |
+| `§335` | La doc n'est ni embarquée dans le compilateur, ni versionnée, ni servie en `.md` aux agents | [`tooling.md`](tooling.md) |
+| `§336` | Un hôte Windows doit installer à la main l'éditeur de liens système (CRT, SDK) | [`tooling.md`](tooling.md) |
+| `§337` | Les changelogs ne sont pas publiés sur le site | [`tooling.md`](tooling.md) |
+| `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | [`tooling.md`](tooling.md) |
+| `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | [`bugs.md`](bugs.md) |
+| `§341` | Dette que les règles CONV-041 et 043 exposent | [`bugs.md`](bugs.md) |
+| `§342` | Un `throw`, une allocation, un `await`, une `async fn` ou un local déclaré dans le `try` extérieur fuient encore au-delà d'un `finally` | [`bugs.md`](bugs.md) |
+| `§343` | Une tâche annulée en pleine activation fuit ses frames et les blocs de liste en cache du chargeur | [`bugs.md`](bugs.md) |
+| `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
+| `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |
+| `§346` | Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free que le compilateur ne refuse pas | [`bugs.md`](bugs.md) |
+| `§347` | `elementAt(slot)` est public et non validé sur `ArrayList`, `HashSet` et `HashMap` | [`bugs.md`](bugs.md) |
+| `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | [`bugs.md`](bugs.md) |
+| `§349` | Une vue du message d'une exception gardée dans un `string?`, un élément, une capture, un `super(e.message)` ou lue par `e?.message` n'est pas copiée au handler | [`bugs.md`](bugs.md) |
+| `§351` | Une occurrence imbriquée d'une instance générique est réécrite en nom puis relue dans la table de noms de la crate : l'aller-retour par une chaîne est la fragilité | [`bugs.md`](bugs.md) |
+| `§353` | `synthesize` et `synthesize_trait` ne dédupliquent pas par nom à l'échelle du programme, quand `synthesize_struct` et `synthesize_enum` le font chacun avec une copie du même balayage | [`bugs.md`](bugs.md) |
+| `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |
+| `§356` | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | [`perf.md`](perf.md) |
+| `§358` | Un tampon de cadre pèse sur la pile d'une fonction récursive | [`perf.md`](perf.md) |
+| `§359` | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | [`perf.md`](perf.md) |
+| `§360` | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | [`perf.md`](perf.md) |
+| `§361` | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 
@@ -299,4 +316,4 @@ plus dans lequel il est.
 | [`../audit/README.md`](../audit/README.md) | les campagnes d'audit, par thème — l'argument derrière une ligne de ledger |
 | `../docs/` | les specs internes du compilateur (la conception, pas le reste-à-faire) |
 | `../../CLAUDE.md` | navigation, build, test, délégation |
-| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…039) |
+| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…044) |

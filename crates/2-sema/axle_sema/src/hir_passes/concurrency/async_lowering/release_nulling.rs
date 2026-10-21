@@ -35,33 +35,55 @@ use axle_diagnostics::Span;
 use axle_hir::naming::async_throw_temp_name;
 use axle_hir::visitor::{self, HirVisit, HirVisitMut};
 use axle_hir::{
-    AccessBytes, AsyncDropKind, AsyncFrameDrop, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder,
-    NodeIdAllocator, ParamId, TypeId,
+    AsyncFrameArrayDrop, AsyncFrameDrop, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, NodeIdAllocator,
 };
 
 use axle_hir_facts::cfg::unwind;
 
+use super::frame_release::{FrameSlots, ReleasedSlot};
 use crate::hir_passes::LocalMinter;
+
+/// The frame fields a body releases: the ones a runtime primitive frees, and the
+/// owned arrays whose release codegen emits.
+#[derive(Debug, Default)]
+pub(super) struct ReleasedFields {
+    pub(super) values: Vec<AsyncFrameDrop>,
+    pub(super) arrays: Vec<AsyncFrameArrayDrop>,
+}
+
+impl ReleasedFields {
+    /// Keep only the fields `kept` admits.
+    pub(super) fn retain_fields(&mut self, kept: impl Fn(u32) -> bool) {
+        self.values.retain(|drop| kept(drop.field));
+        self.arrays.retain(|drop| kept(drop.field));
+    }
+
+    /// File `slot` under the list its release belongs to.
+    fn record(&mut self, slot: ReleasedSlot) {
+        match slot {
+            ReleasedSlot::Value(drop) => self.values.push(drop),
+            ReleasedSlot::Array(drop) => self.arrays.push(drop),
+        }
+    }
+}
 
 /// Record every owned frame field and null it where the body releases it.
 ///
-/// `frame_param` is the rewritten body's sole parameter — the frame pointer
-/// every field read is rooted at.
+/// A field the body releases from several places is recorded once per release;
+/// the caller names each field once.
 pub(super) fn run(
     body: &mut HirBlock,
-    frame_param: ParamId,
-    frame_ty: TypeId,
+    slots: FrameSlots,
     ids: &mut NodeIdAllocator,
-) -> Vec<AsyncFrameDrop> {
+) -> ReleasedFields {
     let mut walk = Nuller {
-        frame_param,
-        frame_ty,
+        slots,
         ids,
-        drops: Vec::new(),
+        released: ReleasedFields::default(),
     };
     walk.visit_block(body);
-    walk.finish()
+    walk.released
 }
 
 /// The frame fields `body` reads as a whole value outside their own releases —
@@ -72,29 +94,19 @@ pub(super) fn run(
 /// release a value its new owner still holds. Which way it errs: towards a leak
 /// on cancel. A projection (`p.a`, `p[i]`) reads through the payload and hands
 /// nothing on, so it does not count.
-pub(super) fn handed_on_fields(body: &HirBlock, frame_param: ParamId) -> HashSet<u32> {
+pub(super) fn handed_on_fields(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
     let mut walk = HandedOn {
-        frame_param,
+        slots,
         fields: HashSet::new(),
     };
     walk.visit_block(body);
     walk.fields
 }
 
-impl Nuller<'_> {
-    /// The fields this walk found, each named once.
-    fn finish(mut self) -> Vec<AsyncFrameDrop> {
-        self.drops.sort_by_key(|d| d.field);
-        self.drops.dedup();
-        self.drops
-    }
-}
-
 struct Nuller<'a> {
-    frame_param: ParamId,
-    frame_ty: TypeId,
+    slots: FrameSlots,
     ids: &'a mut NodeIdAllocator,
-    drops: Vec<AsyncFrameDrop>,
+    released: ReleasedFields,
 }
 
 impl NodeBuilder for Nuller<'_> {
@@ -110,12 +122,12 @@ impl HirVisitMut for Nuller<'_> {
         // already nulled by the time this level re-indexes around its own.
         let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
         for stmt in block.stmts.drain(..) {
-            let nulled = released_field(&stmt, self.frame_param);
+            let nulled = self.slots.released_slot(&stmt);
             let span = stmt.span;
             out.push(stmt);
-            if let Some(drop) = nulled {
-                out.push(self.null_store(drop.field, span));
-                self.drops.push(drop);
+            if let Some(slot) = nulled {
+                out.push(self.slots.null_store(self, slot.field(), span));
+                self.released.record(slot);
             }
         }
         block.stmts = out;
@@ -136,57 +148,39 @@ impl HirVisitMut for Nuller<'_> {
     }
 }
 
-impl Nuller<'_> {
-    /// `frame.field#idx = null` — the store that makes the teardown's walk a
-    /// no-op for a payload the body already released.
-    fn null_store(&mut self, idx: u32, span: Span) -> HirStmt {
-        let null = self.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
-        let frame_ty = HirType::HeapOwned(Box::new(HirType::User(self.frame_ty)));
-        let frame = self.build_expr(span, frame_ty, HirExprKind::Param(self.frame_param));
-        let origin = self.frame_ty;
-        let assign = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(frame),
-                    index: idx,
-                    origin,
-                    bytes: AccessBytes::default(),
-                },
-                value: Box::new(null),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(assign), span)
-    }
-}
-
 struct HandedOn {
-    frame_param: ParamId,
+    slots: FrameSlots,
     fields: HashSet<u32>,
 }
 
 impl HirVisit for HandedOn {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // A release's operand is the release, not a hand-off.
-        if released_field(stmt, self.frame_param).is_none() {
+        if self.slots.released_slot(stmt).is_none() {
             visitor::walk_hir_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(field) = frame_field_of(expr, self.frame_param) {
+        if let Some(field) = self.slots.field_of(expr) {
             self.fields.insert(field);
             return;
         }
         if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &expr.kind {
-            if frame_field_of(&f.receiver, self.frame_param).is_some() {
+            if self.slots.is_field(&f.receiver) {
                 return;
             }
         }
         if let HirExprKind::Index(i) = &expr.kind {
-            if frame_field_of(&i.receiver, self.frame_param).is_some() {
+            if self.slots.is_field(&i.receiver) {
                 self.visit_expr(&i.idx);
+                return;
+            }
+        }
+        // The count of an array field is read off its header; the pointer goes
+        // nowhere.
+        if let HirExprKind::ArrayLen(len) = &expr.kind {
+            if self.slots.is_field(&len.receiver) {
                 return;
             }
         }
@@ -195,11 +189,8 @@ impl HirVisit for HandedOn {
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
-            HirLValue::Field { receiver, .. }
-                if frame_field_of(receiver, self.frame_param).is_some() => {}
-            HirLValue::Index { receiver, idx, .. }
-                if frame_field_of(receiver, self.frame_param).is_some() =>
-            {
+            HirLValue::Field { receiver, .. } if self.slots.is_field(receiver) => {}
+            HirLValue::Index { receiver, idx, .. } if self.slots.is_field(receiver) => {
                 self.visit_expr(idx);
             }
             HirLValue::Local(_)
@@ -212,83 +203,43 @@ impl HirVisit for HandedOn {
     }
 }
 
-/// The frame field `stmt` releases, for the three releases the runtime can
-/// perform on its own.
+/// The frame fields a `throw` hands to its exception, and the frame they live in.
 ///
-/// The kind is read off the **statement** — the release `drop_insertion`
-/// chose — not re-derived from the field's type (CONV-001). A shape with no
-/// runtime counterpart (a `T[]`'s header-bearing buffer, an enum payload)
-/// gets no entry: a leak on cancel, never a double free.
-fn released_field(stmt: &HirStmt, frame_param: ParamId) -> Option<AsyncFrameDrop> {
-    let (operand, kind) = match &stmt.kind {
-        HirStmtKind::StringFree(e) => (e, AsyncDropKind::String),
-        HirStmtKind::DropOwnedObject {
-            class_id: Some(class),
-            ptr,
-            ..
-        } => (ptr, AsyncDropKind::Owned(Some(*class))),
-        HirStmtKind::Expression(e) => match &e.kind {
-            HirExprKind::RefcountDec {
-                class_id: Some(class),
-                inner,
-                ..
-            } => (inner.as_ref(), AsyncDropKind::Shared(Some(*class))),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    Some(AsyncFrameDrop {
-        field: frame_field_of(operand, frame_param)?,
-        kind,
-    })
+/// `owned` is the set the descriptor frees unconditionally (the
+/// `owns_ffi_string` fields of the layout); a field with a release statement is
+/// left to [`handed_on_fields`], which keeps it off the descriptor.
+pub(super) struct ThrownFields<'a> {
+    pub(super) owned: &'a HashSet<u32>,
+    pub(super) slots: FrameSlots,
 }
 
-/// The frame-field index `expr` reads, when it is a direct read of one.
-///
-/// Deliberately not peeled through a projection: `frame.obj.inner` names a
-/// field of the *object*, which that object's own teardown releases, and
-/// nulling the frame slot for it would both mis-record the descriptor and
-/// leave the real owner's field dangling.
-fn frame_field_of(expr: &HirExpr, frame_param: ParamId) -> Option<u32> {
-    let HirExprKind::Field(f) = &expr.kind else {
-        return None;
-    };
-    match &f.receiver.kind {
-        HirExprKind::Param(p) if *p == frame_param => Some(f.index),
-        _ => None,
+impl ThrownFields<'_> {
+    /// Hoist every direct read of an owned frame field out of a `throw`'s value
+    /// and null the slot before the exception leaves, so the teardown descriptor
+    /// that frees the field on the paths that do not throw — and on a cancel —
+    /// cannot also free, in the exception's hands, the buffer the exception now
+    /// owns.
+    ///
+    /// The read is hoisted, not dropped: `throw E(field)` must still build the
+    /// exception from the buffer, and the null lands after it does. The minted
+    /// temps are plain locals — they never cross a suspension — appended to
+    /// `f.locals`.
+    pub(super) fn null_in(
+        &self,
+        body: &mut HirBlock,
+        ids: &mut NodeIdAllocator,
+        f: &mut HirFunction,
+    ) {
+        let mut hoist = ThrowHoist {
+            thrown: self,
+            ids,
+            minter: LocalMinter::for_function(f),
+            capturing: false,
+            caps: Vec::new(),
+        };
+        hoist.visit_block(body);
+        hoist.minter.commit_to(f);
     }
-}
-
-/// Hoist every direct read of an owned frame field out of a `throw`'s value and
-/// null the slot before the exception leaves, so the teardown descriptor that
-/// frees the field on the paths that do not throw — and on a cancel — cannot
-/// also free, in the exception's hands, the buffer the exception now owns.
-///
-/// The read is hoisted, not dropped: `throw E(field)` must still build the
-/// exception from the buffer, and the null lands after it does. `owned` is the
-/// set the descriptor frees unconditionally (the `owns_ffi_string` fields of the
-/// layout); a field with a release statement is left to [`handed_on_fields`],
-/// which keeps it off the descriptor. The minted temps are plain locals — they
-/// never cross a suspension — appended to `f.locals`.
-pub(super) fn null_thrown_owned_fields(
-    body: &mut HirBlock,
-    owned: &HashSet<u32>,
-    frame_param: ParamId,
-    frame_ty: TypeId,
-    ids: &mut NodeIdAllocator,
-    f: &mut HirFunction,
-) {
-    let mut hoist = ThrowHoist {
-        owned,
-        frame_param,
-        frame_ty,
-        ids,
-        minter: LocalMinter::for_function(f),
-        capturing: false,
-        caps: Vec::new(),
-    };
-    hoist.visit_block(body);
-    hoist.minter.commit_to(f);
 }
 
 /// A frame-field read lifted out of a `throw`'s value, with the slot it names.
@@ -301,9 +252,7 @@ struct Handoff {
 }
 
 struct ThrowHoist<'a> {
-    owned: &'a HashSet<u32>,
-    frame_param: ParamId,
-    frame_ty: TypeId,
+    thrown: &'a ThrownFields<'a>,
     ids: &'a mut NodeIdAllocator,
     minter: LocalMinter,
     /// Set while walking a `throw`'s value, so only its reads are captured.
@@ -337,8 +286,8 @@ impl HirVisitMut for ThrowHoist<'_> {
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if self.capturing {
-            if let Some(index) = frame_field_of(expr, self.frame_param) {
-                if self.owned.contains(&index) {
+            if let Some(index) = self.thrown.slots.field_of(expr) {
+                if self.thrown.owned.contains(&index) {
                     let ty = expr.ty.clone();
                     let span = expr.span;
                     let local =
@@ -388,39 +337,18 @@ impl ThrowHoist<'_> {
                 }),
                 span,
             ));
-            nulls.push(self.field_null_store(index, span));
+            nulls.push(self.thrown.slots.null_store(self, index, span));
         }
         out.extend(nulls);
         out
-    }
-
-    /// `__frame.<index> = null;` — the store that makes the teardown's walk a
-    /// no-op for a field the exception now holds.
-    fn field_null_store(&mut self, index: u32, span: Span) -> HirStmt {
-        let null = self.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
-        let frame_ty = HirType::HeapOwned(Box::new(HirType::User(self.frame_ty)));
-        let frame = self.build_expr(span, frame_ty, HirExprKind::Param(self.frame_param));
-        let origin = self.frame_ty;
-        let assign = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(frame),
-                    index,
-                    origin,
-                    bytes: AccessBytes::default(),
-                },
-                value: Box::new(null),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(assign), span)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId};
+    use axle_hir::{
+        AccessBytes, ArrayRelease, HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId,
+    };
 
     use super::*;
     use crate::hir_passes::concurrency::async_lowering::FRAME_PARAM;
@@ -474,7 +402,7 @@ mod tests {
     /// A body holding one `await` whose unwind edge replays a release of frame
     /// field `3`. The release is reachable from no statement of the body, so
     /// only the node-carrying walk finds it.
-    fn body_with_an_await_unwind_release(frame_ty: TypeId) -> (HirBlock, ParamId) {
+    fn body_with_an_await_unwind_release(frame_ty: TypeId) -> HirBlock {
         let mut awaited = HirExpr::new(
             HirNodeId::new(4),
             sp(),
@@ -494,11 +422,10 @@ mod tests {
             &[release_stmt(3, frame_ty)],
             axle_hir::CleanupSetId::UNSHAREABLE,
         );
-        let body = HirBlock::new(
+        HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(awaited), sp())],
             sp(),
-        );
-        (body, FRAME_PARAM)
+        )
     }
 
     /// A release living in a raising node's unwind edge must be nulled exactly
@@ -509,13 +436,13 @@ mod tests {
     #[test]
     fn test_run_nulls_a_release_in_a_node_unwind_edge() {
         let frame_ty = TypeId::new(9);
-        let (mut body, frame_param) = body_with_an_await_unwind_release(frame_ty);
+        let mut body = body_with_an_await_unwind_release(frame_ty);
         let mut ids = NodeIdAllocator::new(0);
 
-        let drops = run(&mut body, frame_param, frame_ty, &mut ids);
+        let drops = run(&mut body, FrameSlots::of(frame_ty), &mut ids);
 
         assert!(
-            drops.iter().any(|d| d.field == 3),
+            drops.values.iter().any(|d| d.field == 3),
             "the frame field the unwind release frees must be recorded: {drops:?}"
         );
         let HirStmtKind::Expression(e) = &body.stmts[0].kind else {
@@ -543,5 +470,111 @@ mod tests {
             matches!(assign.value.kind, HirExprKind::NullLiteral),
             "the store writes null into the slot"
         );
+    }
+
+    /// `frame.<index>` typed as a dynamic `i64[]`.
+    fn array_field_read(index: u32, frame_ty: TypeId) -> HirExpr {
+        let mut read = frame_field_read(index, frame_ty);
+        read.ty = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: axle_hir::ArraySize::Dynamic,
+        };
+        read
+    }
+
+    fn body_of(stmt: HirStmt) -> HirBlock {
+        HirBlock::new(vec![stmt], sp())
+    }
+
+    /// The frame struct of the array fixtures, and the fields they release.
+    const ARRAY_FRAME_TYPE: u32 = 9;
+    const BUFFER_FIELD: u32 = 4;
+    const WALKED_FIELD: u32 = 2;
+
+    /// A buffer-only release of an array field is a frame entry that carries the
+    /// release the body chose, and the slot is nulled where it runs.
+    #[test]
+    fn test_run_records_a_drop_array_release_as_an_array_entry() {
+        let frame_ty = TypeId::new(ARRAY_FRAME_TYPE);
+        let mut body = body_of(HirStmt::new(
+            HirStmtKind::DropArray {
+                ptr: array_field_read(BUFFER_FIELD, frame_ty),
+                has_header: true,
+                free_size: None,
+            },
+            sp(),
+        ));
+        let mut ids = NodeIdAllocator::new(0);
+
+        let released = run(&mut body, FrameSlots::of(frame_ty), &mut ids);
+
+        assert_eq!(
+            released.arrays,
+            vec![AsyncFrameArrayDrop {
+                field: BUFFER_FIELD,
+                release: ArrayRelease::Buffer {
+                    has_header: true,
+                    free_size: None,
+                },
+            }]
+        );
+        assert!(released.values.is_empty());
+        assert_eq!(body.stmts.len(), 2, "the release and the null after it");
+    }
+
+    /// A walked release keeps the element cleanup and the array's type: the
+    /// function codegen emits needs both, and neither is recoverable from the
+    /// frame.
+    #[test]
+    fn test_run_records_a_free_array_release_with_its_cleanup_and_type() {
+        let frame_ty = TypeId::new(ARRAY_FRAME_TYPE);
+        let read = array_field_read(WALKED_FIELD, frame_ty);
+        let array = read.ty.clone();
+        let mut body = body_of(HirStmt::new(
+            HirStmtKind::FreeArray {
+                ptr: read,
+                element_cleanup: axle_hir::ArrayElementCleanup::FreeString,
+            },
+            sp(),
+        ));
+        let mut ids = NodeIdAllocator::new(0);
+
+        let released = run(&mut body, FrameSlots::of(frame_ty), &mut ids);
+
+        assert_eq!(
+            released.arrays,
+            vec![AsyncFrameArrayDrop {
+                field: WALKED_FIELD,
+                release: ArrayRelease::Walked {
+                    array,
+                    element_cleanup: axle_hir::ArrayElementCleanup::FreeString,
+                },
+            }]
+        );
+    }
+
+    /// Reading the length of an array field hands nothing on; reading the field
+    /// whole does.
+    #[test]
+    fn test_handed_on_fields_treats_an_array_length_as_a_projection() {
+        let frame_ty = TypeId::new(ARRAY_FRAME_TYPE);
+        let length = HirExpr::new(
+            HirNodeId::new(6),
+            sp(),
+            HirType::I64,
+            HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+                receiver: Box::new(array_field_read(BUFFER_FIELD, frame_ty)),
+                len_source: Default::default(),
+            }),
+        );
+        let len_only = body_of(HirStmt::new(HirStmtKind::Expression(length), sp()));
+        let slots = FrameSlots::of(frame_ty);
+        assert!(handed_on_fields(&len_only, slots).is_empty());
+
+        let whole = body_of(HirStmt::new(
+            HirStmtKind::Expression(array_field_read(BUFFER_FIELD, frame_ty)),
+            sp(),
+        ));
+        assert!(handed_on_fields(&whole, slots).contains(&BUFFER_FIELD));
     }
 }

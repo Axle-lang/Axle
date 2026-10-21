@@ -13,6 +13,13 @@
 
 | id | titre | sévérité | catégorie |
 |---|---|---|---|
+| `§332` | Ordre des phases : écoulement des perfs, perfs, nettoyage, puis fonctions CLI | 🟠 | Feuille de route et surface CLI à venir |
+| `§333` | Pas de débogueur : ni DWARF (`-g`), ni adaptateur DAP | 🟡 | Feuille de route et surface CLI à venir |
+| `§334` | Pas de playground web, et pas de cible WebAssembly | 🟡 | Feuille de route et surface CLI à venir |
+| `§335` | La doc n'est ni embarquée dans le compilateur, ni versionnée, ni servie en `.md` aux agents | 🟡 | Feuille de route et surface CLI à venir |
+| `§336` | Un hôte Windows doit installer à la main l'éditeur de liens système (CRT, SDK) | 🟡 | Feuille de route et surface CLI à venir |
+| `§337` | Les changelogs ne sont pas publiés sur le site | 🟢 | Feuille de route et surface CLI à venir |
+| `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | 🟢 | Feuille de route et surface CLI à venir |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit | 🟠 | Tests, fuzzing et CI |
 | `§X8` | `axle test` : trancher §74, et décider d'abord où tournent les tests | 🟠 | Tests, fuzzing et CI |
 | `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | 🟡 | Tests, fuzzing et CI |
@@ -85,6 +92,200 @@
 | `§X14` | `llms.txt` et doc condensée, tenus par `axle_doccheck` | 🟢 | Gates de documentation et de lint |
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | — | Gates de documentation et de lint |
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
+
+---
+
+## Feuille de route et surface CLI à venir
+
+L'ordre de travail annoncé, et ce que la CLI et le site n'ont pas encore. Les trois premières phases tirent dans les autres fichiers du ledger ; la quatrième est ce fichier.
+
+### §332 — Ordre des phases : écoulement des perfs, perfs, nettoyage, puis fonctions CLI 🟠
+
+Quatre phases, dans cet ordre, chacune fermée avant la suivante :
+
+1. **Écoulement des perfs** — écouler le reliquat de [`perf.md`](perf.md) et le catalogue de
+   [`optimisations.md`](optimisations.md) qui est déjà établi et seulement non livré : les
+   entrées dont le prérequis est levé passent d'abord, celles qui attendent un fait de sema
+   restent. Sortie : plus aucune entrée de `perf.md` dont le blocage est levé.
+2. **Perfs** — la phase d'optimisation proprement dite : réduire l'écart avec C++ et Rust, puis
+   le dépasser. Se mesure avec `axle bench --compare cpp,rust`, jamais à l'œil (§18.2, §18.5,
+   §82). Sortie : la suite nommée de §18.2 existe et le cliquet de §18.5 tient la position
+   acquise.
+3. **Nettoyage du code** — [`cleanup.md`](cleanup.md) puis [`refactor.md`](refactor.md), à
+   comportement constant. Sortie : le chantier de `cleanup.md` clos, ses entrées supprimées.
+4. **Fonctions CLI** — la surface de ce fichier : §X4, §93, §X8/§74, §X5, §333 à §337.
+   Ordre proposé par dépendance, à confirmer : §X4 (codes de sortie, S, débloque §X5 et §X8) →
+   §93 → §X8 → §X5 → §336 → §333 → §334 → §335 → §337.
+
+Pourquoi cet ordre : une surface CLI figée avant l'optimisation gèle des formats (`--emit`,
+rapports, lockfile) que les phases 1 à 3 font encore bouger ; l'inverse ne coûte rien. Le
+nettoyage passe avant les fonctions parce qu'il touche les cinq crates du cœur que toute
+sous-commande nouvelle traverse.
+
+> **À reconfirmer :** « écoulement de perfs » est lu ici comme « écouler le reliquat de
+> `perf.md` » ; si le sens voulu est autre, la phase 1 est à redéfinir.
+
+Où chaque point de la feuille de route fonctionnelle vit :
+
+| Point annoncé | Où |
+|---|---|
+| Réduire l'écart avec C++/Rust, puis le dépasser | phases 1 et 2 ; [`perf.md`](perf.md), [`optimisations.md`](optimisations.md) |
+| Système de tests unitaires | §X8, §74, §X9 |
+| Gestionnaire de paquets sur dépôt git | §X5, §X6, §X19 |
+| Débogueur | §333 ; `-g` dans §9 ; DAP dans [`lsp-roadmap.md`](lsp-roadmap.md) |
+| Profileur, compteurs matériels | existe (`axle profile`) ; compteurs dans §9 ; tableau de bord §18.4 |
+| LSP VS Code à consolider, plugin JetBrains | §7.1, §7, [`lsp-roadmap.md`](lsp-roadmap.md) |
+| Playground web, cible WebAssembly limitée | §334 |
+| Docs embarquées, versionnées, lisibles par les agents | §335, §X14, §X11 |
+| Setup de l'éditeur de liens système depuis Axle | §336, §25, §X18 |
+| Changelogs sur le site | §337 |
+| Macros, annotations, IR inline, JSON, intervalles numériques, GPU, runtime dynamique | §338 |
+
+Ce qui figure comme livré dans la feuille de route (compilation Windows/Linux, banc embarqué,
+flamegraph alpha, stdlib native puis réécrite en Axle, docs consolidées, documentation du
+langage) n'a pas d'entrée : il n'y a rien d'ouvert à y suivre.
+
+**Où** : ce dossier ; aucun code.
+**Docs** : [`README.md`](README.md).
+**Taille** : S (l'ordre), les phases portent leur propre taille.
+**Dépendances** : aucune.
+
+**Ce qui bloque** : rien pour poser l'ordre. Chaque phase se ferme sur ses propres sorties
+ci-dessus, pas sur une date.
+
+**Garde** : aucune mécanique ; l'entrée disparaît quand la phase 4 est ouverte.
+
+### §333 — Pas de débogueur : ni DWARF (`-g`), ni adaptateur DAP 🟡
+
+Aucun appel à `inkwell::debug_info::DebugInfoBuilder` n'existe côté codegen (§9) : ni table
+ligne↔source, ni description de types, ni portée de variable. Sans DWARF, ni gdb, ni lldb, ni
+`perf` n'ont rien à lire, et le profileur ne symbolise que par les symboles de l'exécutable.
+Côté éditeur, l'extension VS Code ne contribue aucun débogueur (`package.json` sans section
+`debuggers`, voir `lsp-roadmap.md`). Un débogueur est donc deux chantiers empilés : l'émission
+(codegen) puis l'adaptateur (DAP, qui lance gdb/lldb ou parle à un stub).
+
+**Où** : `crates/3-codegen/axle_codegen/` (émetteur de debug-info),
+`crates/6-tools/axle_cli/src/cli_args.rs` (`-g`), `editors/vscode/package.json`.
+**Docs** : `.claude/docs/codegen/binary/linker.md` ; [`lsp-roadmap.md`](lsp-roadmap.md).
+**Taille** : L (DWARF), M (DAP). **Dépendances** : §9 (`--no-strip`), §X15 (les chemins absolus
+du DWARF cassent la reproductibilité).
+
+**Ce qui bloque** : décider quels faits sema portent la portée des variables, car un local que
+l'inlining ou `inline_trivial` fait disparaître n'a plus de portée à décrire ; et les nœuds
+synthétisés (`Span::RuntimeSynth`) n'ont pas de ligne source.
+
+**Garde** : un échantillon compilé avec `-g` dont `llvm-dwarfdump --debug-line` rend une
+table non vide pointant le `.axle`, et le même sans `-g` qui n'en rend aucune.
+
+### §334 — Pas de playground web, et pas de cible WebAssembly 🟡
+
+Le playground voulu suppose de pouvoir viser WebAssembly, ou de compiler côté serveur. Aucune
+cible wasm n'existe : `target.rs` ne cite `wasm32` que dans un commentaire, les runtimes
+(`axle_runtime`, `axle_stdlib`) sont des archives natives, et les tâches empilées changent de
+pile par assembleur propre à l'architecture (`concurrency/stack/switch/`). Deux formes, à
+trancher :
+
+- **côté serveur** : le site envoie la source, un service compile et exécute en bac à sable.
+  Aucun travail de cible, mais une surface d'exécution de code arbitraire à isoler ;
+- **dans le navigateur** : le compilateur cible wasm et s'exécute dans la page. Il faut une
+  cible `--target wasm32` limitée (sans `spawn` empilé, sans FFI libc) **et** un compilateur qui
+  tourne dans le navigateur, ce que LLVM 21 lié statiquement rend lourd.
+
+**Où** : `crates/3-codegen/axle_codegen/src/target.rs` (`TargetSpec`),
+`crates/4-runtime/axle_runtime/src/concurrency/stack/switch/`, `web/apps/`.
+**Docs** : `.claude/docs/overview/ports.md` (le mécanisme de cible).
+**Taille** : L. **Dépendances** : §204 (la même frontière de cible pour les blobs), §88.
+
+**Ce qui bloque** : la décision serveur ou navigateur, qui décide si la cible wasm est un
+préalable ou un second chantier ; et ce qu'un « mode limité » refuse, qui doit être une liste
+de diagnostics nommés, pas un échec au lien.
+
+**Garde** : pour la cible, un échantillon `compile_pass` qui produit un module wasm valide
+(`wasm-validate`) et un `compile_fail` par construction refusée en mode limité.
+
+### §335 — La doc n'est ni embarquée dans le compilateur, ni versionnée, ni servie en `.md` aux agents 🟡
+
+`docs/src/` est la source, rendue par `web/apps/docs` (`web/tools/gen-docs.mjs` la régénère au
+`prebuild`). Rien ne la met dans le binaire, rien n'en garde une version par release, et un agent
+sans accès au site n'a que le dépôt. Trois demandes, un même manque :
+
+- **embarquée** : `axle docs <sujet>` sert la page livrée avec ce binaire, dont le contenu est
+  celui de la version qui l'embarque, comme le blob de la stdlib ;
+- **versionnée** : le site garde les pages de chaque release ;
+- **accessible en `.md`** : les sources telles quelles, sans passer par le rendu.
+
+L'embarquée résout les deux autres pour un agent, et §X11 (`docs.concept`) en est la façade
+MCP. Le piège est celui de §210 et §255 : une doc embarquée qui ne dit pas sa version est un
+artefact qui ne dit pas son âge.
+
+**Où** : `crates/6-tools/axle_cli/src/cli_args.rs` (sous-commande), `docs/src/`,
+`web/tools/gen-docs.mjs`, `crates/6-tools/axle_stdlib_drift/` (l'empreinte à réutiliser).
+**Docs** : `.claude/docs/overview/doc-integrity.md` ; `docs/src/toolchain/cli.md`.
+**Taille** : M (embarquée), M (versionnée). **Dépendances** : §X14, §X11, §X2 (l'en-tête de version).
+
+**Ce qui bloque** : la taille ajoutée au binaire et si les pages sont comprimées ; et que les
+blocs ` ```axle ` embarqués sont tenus par le gate `doc_blocks`, donc la copie livrée est une
+copie qui compile.
+
+**Garde** : `axle docs` rend, pour chaque page de `docs/src/`, le texte de cette page et la
+version du binaire ; un build dont la doc embarquée diffère de `docs/src/` échoue.
+
+### §336 — Un hôte Windows doit installer à la main l'éditeur de liens système (CRT, SDK) 🟡
+
+LLD est lié dans le processus (`axle_codegen_kernel::lld::link`) : l'utilisateur n'installe pas
+`lld-link.exe`. Reste ce qu'un lien MSVC demande en plus, les bibliothèques C d'exécution et du
+SDK Windows, que `SETUP-WINDOWS.md` fait installer à la main par les Build Tools de Visual
+Studio. Voulu : que `axle` les récupère lui-même (par exemple en pilotant `msvc-kit`, un
+téléchargeur de la chaîne MSVC sans Visual Studio) et écrive les chemins pour le lien. Le dépôt
+ne mentionne `msvc-kit` nulle part : c'est une piste, pas une dépendance.
+
+**Où** : `crates/3-codegen/axle_codegen/src/binary/linker.rs` et `binary/linker/argv.rs`
+(la ligne de lien et ses `/LIBPATH:`), `SETUP-WINDOWS.md`.
+**Docs** : `.claude/docs/codegen/binary/linker.md`.
+**Taille** : M. **Dépendances** : §25 (la même sonde de chaînes), §X18 (épingler la version).
+
+**Ce qui bloque** : un téléchargement tiers que le compilateur ne doit pas faire sans que
+l'utilisateur l'ait demandé (`axle setup`, jamais `axle build`) ; et le principe de §X5 : le
+compilateur ne fait pas de réseau.
+
+**Garde** : sur un hôte sans Visual Studio, `axle setup` puis `axle build` d'un `hello` rendent
+un exécutable qui tourne ; `axle build` seul, sans `setup`, refuse avec un diagnostic qui nomme
+la commande à lancer.
+
+### §337 — Les changelogs ne sont pas publiés sur le site 🟢
+
+`CHANGELOG.md` est écrit pour les utilisateurs du langage (Keep a Changelog), et aucune route de
+`web/apps/landing/src/routes/` ni de `web/apps/docs` ne le rend. Il doit être **généré** depuis
+le fichier, jamais recopié (§209) : une page par version, l'ancre stable.
+
+**Où** : `CHANGELOG.md`, `web/apps/landing/src/routes/`, `web/tools/gen-docs.mjs`.
+**Docs** : aucune.
+**Taille** : S. **Dépendances** : aucune.
+
+**Garde** : la page liste chaque version de `CHANGELOG.md` ; en ajouter une sans régénérer
+rougit le build du site.
+
+### §338 — Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger 🟢
+
+Annoncés pour après la production et absents de [`features.md`](features.md) : un système de
+macros à la Rust ; des annotations définies par l'utilisateur (Java/TS) ; l'écriture d'IR LLVM
+inline, lue et injectée par codegen ; des intervalles numériques à la Ada avec preuve exigée à
+la compilation ; un runtime d'exécution dynamique qui importe des `.axle` au run. Deux autres ont
+une trace : le GPU (spécifié, aucun code, `.claude/docs/gpu/`) et le JSON natif (`JsonValue`
+attend l'allocation dynamique et les génériques, voir `features.md`).
+
+Pas d'entrée détaillée ici : ce sont des changements de langage, qui relèvent de `features.md`
+et d'une spécification (`@planner`) avant toute ligne de Rust. Cette entrée ne fait que garder
+la liste jusqu'à ce que chacun ait la sienne.
+
+**Où** : [`features.md`](features.md) ; `.claude/docs/gpu/`.
+**Docs** : `.claude/docs/language.md`.
+**Taille** : L chacun. **Dépendances** : phase 4 de §332 pour ce qui touche la CLI.
+
+**Ce qui bloque** : une spécification par sujet. Les intervalles numériques demandent en plus
+une preuve de sema (les analyses de bornes de `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md` en sont le point de départ), les IR inline un contrat avec l'optimiseur.
+
+**Garde** : aucune ; chaque sujet obtient la sienne quand il quitte cette liste.
 
 ---
 
@@ -351,7 +552,34 @@ allocation dans les builds ordinaires.
 **Garde** : le balayage vert, et un échantillon « string » marqué qui reste
 équilibré — sans quoi la voie 2 se vérifie sur du vide.
 
+**Le balayage est rouge sur cinq autres échantillons** (mesuré à `HEAD` propre, avant
+tout changement de la branche) : `arrays/concat_chained_rvalue` (320 allocations pour
+256 libérations), `exceptions/unwind_edge_and_rethrow_tail_release_a_local_once` (2/1),
+`loops/for_of_iterator_throws` (2/0), `loops/for_of_mutates_collection` (10/17) et
+`loops/for_of_owning_collections` (14/19). Pour `for_of_iterator_throws` l'IR à `-O1`
+montre que l'objet itéré est promu sur la pile : les deux allocations comptées sont les
+exceptions lancées, que le runtime libère par `axle_exception_free`, un chemin que la
+redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
+échantillons libèrent plus qu'ils n'allouent et sont à regarder séparément : un excès de
+libérations n'a pas la même cause qu'un tampon que le runtime libère.
+**Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
+
 ---
+
+**Mesuré à `HEAD` propre (`621c9d41f`, arbre neuf, sans aucune modification de travail).**
+Le balayage est rouge sur cinq autres échantillons marqués, tous issus de la
+boucle `for … of` et des exceptions, pas de la famille « string » :
+
+| échantillon | allocations | libérations |
+|---|---|---|
+| `compile_pass/arrays/concat_chained_rvalue.axle` | 320 | 256 |
+| `compile_pass/exceptions/unwind_edge_and_rethrow_tail_release_a_local_once.axle` | 2 | 1 |
+| `compile_pass/loops/for_of_iterator_throws.axle` | 2 | 0 |
+| `compile_pass/loops/for_of_mutates_collection.axle` | 10 | 17 |
+| `compile_pass/loops/for_of_owning_collections.axle` | 14 | 19 |
+
+Les trois premiers fuient, les deux derniers libèrent plus qu'ils n'allouent (une double
+libération possible). **Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
 
 ### 16.2 Property-based tests (proptest)
 

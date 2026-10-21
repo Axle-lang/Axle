@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use crate::ids::TypeId;
 use crate::program::HirProgram;
 use crate::program::HirTypeDef;
+use crate::ty::HirType;
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and
@@ -80,6 +81,41 @@ impl HirProgram {
             f.return_type.collect_class_ids(&mut out);
         }
         out
+    }
+
+    /// `true` when `ty` still depends on a type parameter — named outright, or
+    /// reached through a generic instantiation applied to one (see
+    /// [`Self::class_is_abstract_instance`]).
+    ///
+    /// Asked of the program rather than of the type because a `User(id)` does
+    /// not carry its arguments: whether `Wrapper<T>` is still open is a fact of
+    /// the definition `id` names.
+    pub fn type_is_abstract(&self, ty: &HirType) -> bool {
+        if ty.contains_type_param() {
+            return true;
+        }
+        let mut classes = HashSet::new();
+        ty.collect_class_ids(&mut classes);
+        classes
+            .into_iter()
+            .any(|id| self.class_is_abstract_instance(id))
+    }
+
+    /// `true` when `id` is a generic instantiation applied to a type parameter
+    /// of the template that names it — `Wrapper<T>` written inside `Box<T>`.
+    ///
+    /// Such an instance is typed in its enclosing template's parameter space, so
+    /// it has no layout and no emitted body: it stands for the concrete
+    /// instantiation each instance of the enclosing template resolves it to.
+    /// Closed over nested applications, so `Wrapper<Pair<T, T>>` answers `true`
+    /// through its argument.
+    pub fn class_is_abstract_instance(&self, id: TypeId) -> bool {
+        match self.types.get(id.0 as usize) {
+            Some((_, HirTypeDef::Class { type_args, .. })) => {
+                type_args.iter().any(|arg| self.type_is_abstract(arg))
+            }
+            _ => false,
+        }
     }
 }
 
@@ -229,5 +265,50 @@ mod tests {
             .filter(|(_, def)| def.class_fields().is_none())
             .all(|(_, def)| def.base_class().is_none());
         assert!(taxonomy_agrees);
+    }
+
+    fn instance_of(template: TypeId, arg: HirType) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: "Wrapper<arg>".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: vec![arg],
+            template_id: Some(template),
+            facts: ClassFacts::default(),
+            span: Span::dummy(),
+        }
+    }
+
+    /// An instance applied to a parameter is abstract, one applied to a ground
+    /// type is not, and the verdict follows a nested application — the shape a
+    /// `User(id)` hides, since it carries no arguments of its own.
+    #[test]
+    fn test_class_is_abstract_instance_follows_nested_applications() {
+        let (mut p, root, _, _) = fixture();
+        let open = p.push_type(instance_of(root, HirType::TypeParam(0)));
+        let ground = p.push_type(instance_of(root, HirType::I32));
+        let nested = p.push_type(instance_of(
+            root,
+            HirType::HeapOwned(Box::new(HirType::User(open))),
+        ));
+        assert!(p.class_is_abstract_instance(open));
+        assert!(!p.class_is_abstract_instance(ground));
+        assert!(p.class_is_abstract_instance(nested));
+        assert!(!p.class_is_abstract_instance(root));
+    }
+
+    /// A type is abstract through a bare parameter and through a class that is
+    /// itself an open instance, but not through a ground one.
+    #[test]
+    fn test_type_is_abstract_sees_through_an_open_instance() {
+        let (mut p, root, _, _) = fixture();
+        let open = p.push_type(instance_of(root, HirType::TypeParam(1)));
+        let ground = p.push_type(instance_of(root, HirType::I64));
+        assert!(p.type_is_abstract(&HirType::TypeParam(0)));
+        assert!(p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(open)))));
+        assert!(!p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(ground)))));
     }
 }

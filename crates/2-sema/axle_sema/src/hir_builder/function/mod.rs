@@ -13,6 +13,7 @@
 pub(super) mod builder;
 mod declared;
 mod field_defaults;
+mod implicit_super;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
 pub(in crate::hir_builder) mod lower_param;
 mod receiver;
@@ -23,11 +24,12 @@ mod upsert_role;
 use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 pub(crate) use trait_methods::{
-    convert_default_method, convert_default_method_value, convert_impl_self_method,
+    convert_default_method, convert_default_method_value, convert_dependency_default_method,
+    convert_impl_self_method, DefaultReceiver, DependencyDefault,
 };
 
 use axle_ast::declaration::{
-    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter,
+    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
 };
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{ExternLink, OwnershipKind};
@@ -57,7 +59,7 @@ pub(crate) fn convert(
     // A generic free function (`fn id<T>(…)`) binds its type parameters in a
     // scope so `T` in the signature/body resolves to `HirType::TypeParam`
     // instead of E0014 — the same mechanism a generic class uses for its body.
-    let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+    let type_params = decl.generic_param_names();
     ctx.with_type_param_scope(&type_params, |ctx| {
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);
@@ -232,8 +234,10 @@ pub(crate) fn convert_constructor(
     // A field's `= expr` is source the author would otherwise have written in
     // every constructor; it is prepended here so it lowers in this scope, with
     // `self` pinned, and the body below is free to overwrite what it set.
-    let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, &decl.body);
-    let body = with_defaults.as_ref().unwrap_or(&decl.body);
+    let with_super = implicit_super::with_implicit_super(ctx, class_type_id, &decl.body);
+    let opened = with_super.as_ref().unwrap_or(&decl.body);
+    let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, opened);
+    let body = with_defaults.as_ref().unwrap_or(opened);
     HirFunctionBuilder::new(ctx, fn_name.to_string(), span)
         // A constructor initialises the fresh object — an implicitly mutable
         // receiver (it writes every field), never subject to the `self`

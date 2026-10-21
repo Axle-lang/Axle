@@ -41,6 +41,20 @@ pub struct Expression {
 }
 
 impl Expression {
+    /// `true` for a path to an existing binding — `it`, `self`, `self.items` —
+    /// which can be written again at each use without evaluating anything twice.
+    pub fn is_place_path(&self) -> bool {
+        match &self.kind {
+            ExpressionKind::Identifier(_) | ExpressionKind::SelfExpr => true,
+            ExpressionKind::FieldAccess { object, .. } => object.is_place_path(),
+            // Every other kind is deliberately outside: it yields a value rather
+            // than naming a binding, so writing it again would evaluate an
+            // operand twice — a call, a literal, an `IndexAccess`'s index, a
+            // `SafeFieldAccess`'s null guard.
+            _ => false,
+        }
+    }
+
     pub fn new(kind: ExpressionKind, span: Span, id: NodeId) -> Self {
         Self {
             kind,

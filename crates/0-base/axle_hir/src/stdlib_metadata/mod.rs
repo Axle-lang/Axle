@@ -241,6 +241,7 @@ mod tests {
                 classes: vec![],
                 traits: vec![HirTraitExport {
                     name: "Runnable".into(),
+                    generic_params: vec![],
                     methods: vec![HirTraitMethodExport {
                         name: "run".into(),
                         params: vec![],
@@ -440,6 +441,7 @@ mod tests {
                     generic_params: vec![],
                     method_docs: vec![],
                     method_slots: vec![],
+                    abstract_instances: vec![],
                     doc: None,
                     is_exception: false,
                 }],
@@ -465,6 +467,7 @@ mod tests {
                     generic_params: vec![],
                     method_docs: vec![],
                     method_slots: vec![],
+                    abstract_instances: vec![],
                     doc: None,
                     is_exception: false,
                 }],

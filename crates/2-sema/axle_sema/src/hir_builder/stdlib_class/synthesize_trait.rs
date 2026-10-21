@@ -46,11 +46,15 @@ pub(in crate::hir_builder) fn synthesize_trait(
     // or sibling traits that mutually reference each other).
     let type_id = ctx.program.push_type(HirTypeDef::Trait {
         name: iface_name.to_string(),
+        type_params: export.generic_params.clone(),
         methods: Vec::new(),
         extends: Vec::new(),
         span,
     });
     ctx.naming.ids.insert_type(iface_name.to_string(), type_id);
+    // Flagged like a declared trait, so a later signature knows the name
+    // denotes one and builds its application (`HirType::TraitObject`).
+    ctx.naming.sigs.trait_type_ids.insert(type_id);
 
     // Lower each method signature, reinjecting `self` at index 0 typed
     // `User(type_id)` — `HirTraitMethodExport.params` excludes self (mirrors the

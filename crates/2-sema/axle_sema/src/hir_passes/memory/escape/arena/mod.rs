@@ -436,7 +436,7 @@ mod tests {
     /// A `new Inner()` passed as the `own` argument of a `new Box(..)`
     /// allocation must stay `HeapAlloc`: the box's destructor will
     /// `libc::free` the field, so an arena pointer there would double-free
-    /// at the per-frame arena reset. Drives the `ctor_retains_arg` path.
+    /// at the per-frame arena reset. Drives the constructor-argument retention path.
     #[test]
     fn own_ctor_arg_child_stays_heap() {
         let box_ty = TypeId::new(0);
@@ -448,7 +448,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
-                ctor_fid: None,
+                ctor_fid: Some(FunctionId::new(1)),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
@@ -520,7 +520,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
-                ctor_fid: None,
+                ctor_fid: Some(FunctionId::new(1)),
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),

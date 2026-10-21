@@ -15,7 +15,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{
+    AllocationShape, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+};
 
 use axle_hir_facts::place::addr_taken;
 
@@ -229,10 +231,7 @@ impl HirVisit for UseOrder {
 /// `true` for an init that produces a self-contained fresh array
 /// buffer — a distinct allocation no other prior binding can alias.
 fn is_fresh_array_alloc(init: &HirExpr) -> bool {
-    matches!(
-        &init.kind,
-        HirExprKind::ArrayRepeat { .. } | HirExprKind::MallocArray(_) | HirExprKind::ArrayInit(_)
-    )
+    init.allocation_shape() == Some(AllocationShape::ArrayBuffer)
 }
 
 /// Peel `Cast` / re-bind wrappers to the bare source local of an

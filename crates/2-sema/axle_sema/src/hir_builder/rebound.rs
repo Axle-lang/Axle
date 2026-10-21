@@ -42,10 +42,11 @@ use std::collections::HashSet;
 
 use axle_ast::declaration::FunctionDecl;
 use axle_ast::expression::{Expression, ExpressionKind};
-use axle_ast::statement::{Block, Statement};
+use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::types::AxleType;
 use axle_ast::visitor::{walk_block, AstVisitor};
 use axle_ast::{declaration::Declaration, program::Program};
+use axle_hir::naming;
 
 /// Whether a binding is ever re-bound as a whole in the body being lowered.
 ///
@@ -81,7 +82,15 @@ impl AstVisitor for ReboundNames {
     fn visit_program(&mut self, _: &Program) {}
     fn visit_declaration(&mut self, _: &Declaration) {}
     fn visit_function(&mut self, _: &FunctionDecl) {}
-    fn visit_statement(&mut self, _: &Statement) {}
+    /// A `for-of` over a class that speaks the slot protocol is lowered to a
+    /// loop that assigns its own cursor — an assignment this walk cannot see in
+    /// the source. Listing the cursor's name for every `for-of` costs nothing:
+    /// no source name can equal it.
+    fn visit_statement(&mut self, stmt: &Statement) {
+        if matches!(stmt.kind, StatementKind::ForOf { .. }) {
+            self.names.insert(naming::FOR_CURSOR_LOCAL.to_string());
+        }
+    }
 
     fn visit_expression(&mut self, expr: &Expression) {
         // Only a bare name is a re-binding. `a[i] = v` and `a.f = v` write
@@ -153,6 +162,21 @@ mod tests {
                 value: Box::new(value),
             },
         )))
+    }
+
+    /// A `for-of` lowers, for a slot-protocol class, to a loop that assigns its
+    /// own cursor; the pre-scan lists that name so its initial value is never
+    /// recorded as the value it always holds.
+    #[test]
+    fn test_rebound_names_for_of_lists_the_loop_cursor() {
+        let looped = stmt(StatementKind::ForOf {
+            pattern: axle_ast::pattern::ForPattern::Identifier("x".into()),
+            iterable: ident("xs"),
+            body: block(vec![]),
+            vectorize_hint: None,
+        });
+        let names = rebound_names(&block(vec![looped]));
+        assert!(names.contains(naming::FOR_CURSOR_LOCAL), "{names:?}");
     }
 
     #[test]

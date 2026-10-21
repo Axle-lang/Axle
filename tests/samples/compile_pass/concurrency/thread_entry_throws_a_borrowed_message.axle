@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// A thread's entry throws a message it read from its own parameter, and the
+// throw re-raises at `join`. The exception owns its message, so the worker must
+// hand it a copy of the parameter rather than the parameter itself: the
+// argument block is the launcher's to release. The loop gives a buffer released
+// twice the chance to be handed to the next string built.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — the join returned without the throw
+//  2 — the message changed on its way to the catch
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+exception Bloom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn throwsItsArgument(tag : string) : void ! Bloom {
+    throw Bloom(tag);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let mut k : i32 = 0;
+    while (k < 200) {
+        try {
+            let t : Thread = Thread::run(throwsItsArgument, "tagged");
+            t.join();
+            return 1;
+        } catch e : Bloom {
+            if (e.message != "tagged") {
+                return 2;
+            }
+        }
+        k = k + 1;
+    }
+    return 0;
+}

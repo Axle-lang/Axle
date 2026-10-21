@@ -1,0 +1,90 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `for … of` over the stdlib collections whose elements OWN something:
+// `HashSet<string>`, `HashMap<string, i32>` (over its keys) and
+// `ArrayList<Shared<Cell>>`.
+//
+// The loop binding is a borrow of the slot, not a second owner. If it were
+// treated as owning, the loop's scope exit would release an element the
+// collection still holds and the collection's own teardown would release it
+// again — a double free that shows as a wrong exit code or a crash. If a
+// refcounted element's binding took no reference while the loop released one,
+// the drop counter below would run ahead of the number of cells.
+//
+// exit codes: 1..5 — the loop number that disagreed
+
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::text::StringBuilder;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Cell {
+    pub(file) n : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.n = v;
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn word(text : string) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append(text);
+    return sb.toString();
+}
+
+fn main() : i32 {
+    let names : HashSet<string> = new HashSet<string>();
+    names.add(word("alpha"));
+    names.add(word("beta"));
+    names.add(word("gamma"));
+    let mut chars : i32 = 0;
+    for (round of 0..3) {
+        for (n of names) {
+            chars = chars + n.length;
+        }
+    }
+    // (5 + 4 + 5) per round
+    if (chars != 42) { return 1; }
+
+    let ages : HashMap<string, i32> = new HashMap<string, i32>();
+    ages.put(word("ann"), 30);
+    ages.put(word("bob"), 41);
+    let mut keyChars : i32 = 0;
+    let mut sum : i32 = 0;
+    for (k of ages) {
+        keyChars = keyChars + k.length;
+        sum = sum + (ages.get(k) ?? 0);
+    }
+    if (keyChars != 6) { return 2; }
+    if (sum != 71) { return 3; }
+
+    let ctr : Shared<Counter> = new shared Counter();
+    let mut total : i32 = 0;
+    for (round of 0..4) {
+        let cells : ArrayList<Shared<Cell>> = new ArrayList<Shared<Cell>>();
+        cells.add(new shared Cell(1, ctr));
+        cells.add(new shared Cell(2, ctr));
+        for (c of cells) {
+            total = total + c.n;
+        }
+    }
+    if (total != 12) { return 4; }
+    // Two cells per round, each destructed once when its list goes.
+    if (ctr.hits != 8) { return 5; }
+
+    return 0;
+}

@@ -28,6 +28,7 @@
 //! leaks into the module path.
 
 mod abi64_map;
+mod array_drop;
 mod await_op;
 mod coro_create;
 mod discard;
@@ -50,6 +51,7 @@ mod handover_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use array_drop::ArrayDropThunks;
 pub(super) use await_op::await_expr;
 pub(super) use await_op::await_timeout;
 pub(super) use await_op::handle_is_alive;

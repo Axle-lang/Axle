@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository. This file is the
 | Question | Canonical source |
 |---|---|
 | How is the compiler structured? (pipeline, 26 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| How do I write the code? (CONV-001…039, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
+| How do I write the code? (CONV-001…044, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
@@ -324,6 +324,25 @@ renames, test counts. The git tag annotation may carry that detail.
   is one, then local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.
+- **A function has a receiver.** Behaviour is a method on the type that owns the
+  answer — `decl.generic_param_names()`, `exit_retention.locals_kept_by(result)` —
+  not a free `fn helper(&value)` made up at the call site. The lowerers and
+  dispatchers `fn lower(cg, node)` stay free: the node is their subject and `cg`
+  is threaded context. So do stateless helpers with no subject value
+  (CONV-011, CONV-012, CONV-041).
+- **Build with named fields.** A struct is built as a literal —
+  `AsyncFrameDrop { field: index, kind: AsyncDropKind::String }` — not through a
+  positional `T::new(a, b, c)` that only fills fields. A constructor earns its
+  place by enforcing an invariant or computing a field (CONV-042).
+- **A field has a name.** No tuple struct read through `.0` (`self.0.iter()`): a
+  wrapper's field says what it holds. Only id newtypes (`TypeId(u32)`) keep a
+  positional field (CONV-043).
+- **No magic number.** A literal other than `0`, `1` or a plain index is a named
+  `const` whose doc says what it measures — a byte offset, a width, a tag, a
+  count — and it lives beside the thing it describes (an ABI offset next to the
+  struct, a label in `labels.rs`, a shared threshold in `axle_common::limits`). Assembly
+  takes its offsets as `const` operands computed with `offset_of!`, never as
+  digits in the string (CONV-044).
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`
   that names it. The cap is a symptom; mixed responsibilities are the defect.
 - **Leave no shadow.** No dead code kept "in case", no half-applied rename, no
@@ -354,6 +373,12 @@ Each rule was paid for by a real bug that a green gate, test or comment hid.
 - **Say which way "conservative" runs.** A defaulting rule names the failure it
   protects against *and* the one it opens (`retains_arg`'s `None => true`: safe
   against double-free, anti-conservative for leaks).
+- **A cache hit must leave the same trace as a miss.** When a memoised
+  fact is program-wide and its projection is per scope (an instance cached for
+  the merged program, its name bound per crate), registering the projection
+  belongs to the lookup door, not to the code that produced the fact. A
+  registration done only on a miss is silent until a second scope reads the hit.
+  (A dependency's `Model<i32>` could not be named nested by its dependents.)
 - **A justification that names a mechanism dies with it.** Removing a mechanism →
   grep for the comments that justified working around it.
 - **A map keyed by `HirNodeId` couples you to every pass that rebuilds a node.** A

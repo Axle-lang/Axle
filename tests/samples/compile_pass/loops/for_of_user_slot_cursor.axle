@@ -1,0 +1,87 @@
+// EXPECTED_EXIT: 0
+// `for (x of c)` over a collection the PROGRAM declares, walked by slot: a class
+// that lists `Iterable<i32>` and spells `nextSlot(start)` / `elementAt(slot)`.
+//
+// `Sparse` keeps its values in a fixed run of cells where zero means "empty",
+// so the live slots have holes and the loop has to search past them — which is
+// what `nextSlot` is for, and what an index loop over `0..size` could not do.
+// The cursor lives in the loop, not in the collection, so two loops over the
+// same `Sparse` are independent: the nested loop below walks it once per outer
+// element.
+//
+// exit codes: 1..5 — the loop number that disagreed
+
+use std::collections::Iterable;
+
+class Sparse : Iterable<i32> {
+    cells : i32[];
+
+    constructor() {
+        self.cells = malloc<i32>(6);
+        let mut i : i64 = 0;
+        while (i < 6) {
+            self.cells[i] = 0;
+            i = i + 1;
+        }
+    }
+    pub fn put(mut self, slot : i64, value : i32) : void {
+        self.cells[slot] = value;
+    }
+    pub fn nextSlot(self, start : i64) : i64 {
+        let mut slot : i64 = start;
+        while (slot < 6) {
+            if (self.cells[slot] != 0) {
+                return slot;
+            }
+            slot = slot + 1;
+        }
+        return -1;
+    }
+    pub fn elementAt(self, slot : i64) : i32 {
+        return self.cells[slot];
+    }
+}
+
+fn main() : i32 {
+    let empty : Sparse = new Sparse();
+    let mut none : i32 = 0;
+    for (v of empty) {
+        none = none + 1;
+    }
+    if (none != 0) { return 1; }
+
+    let s : Sparse = new Sparse();
+    s.put(1, 10);
+    s.put(3, 20);
+    s.put(4, 30);
+
+    let mut total : i32 = 0;
+    for (v of s) {
+        total = total + v;
+    }
+    if (total != 60) { return 2; }
+
+    let mut beforeBreak : i32 = 0;
+    for (v of s) {
+        if (v == 30) { break; }
+        beforeBreak = beforeBreak + v;
+    }
+    if (beforeBreak != 30) { return 3; }
+
+    let mut skipped : i32 = 0;
+    for (v of s) {
+        if (v == 20) { continue; }
+        skipped = skipped + v;
+    }
+    if (skipped != 40) { return 4; }
+
+    let mut pairs : i32 = 0;
+    for (a of s) {
+        for (b of s) {
+            pairs = pairs + 1 + (a - a) + (b - b);
+        }
+    }
+    if (pairs != 9) { return 5; }
+
+    return 0;
+}

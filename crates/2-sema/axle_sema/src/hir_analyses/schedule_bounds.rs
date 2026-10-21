@@ -80,6 +80,16 @@ pub(super) fn fault_rows() -> Vec<Row> {
             destroys = FactSet::NONE,
             requires = &["fault_lower", "accessor_shape"]
         )),
+        // `x as i32 as i64` under a proven fit is `x`. After both rewrites above,
+        // whose recognisers read the pair. Destroys nothing: a node is replaced
+        // by its own operand, no storage moves and no id is minted. Skipped at
+        // the floor, where the pair is the conservative answer.
+        optional(rewrite!(
+            "narrowing_roundtrip",
+            narrowing_roundtrip::run,
+            destroys = FactSet::NONE,
+            requires = &["relational", "fault_lower", "accessor_coalesce"]
+        )),
         // `fault_lower` and `accessor_coalesce` remove calls: recompute what may
         // raise, then re-project it onto each call.
         optional(analysis!(

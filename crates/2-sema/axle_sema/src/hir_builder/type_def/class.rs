@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassBody, ClassDecl, ClassMember, ExceptionDecl};
+use axle_ast::declaration::{ClassBody, ClassDecl, ClassMember, ExceptionDecl, HasGenericParams};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
@@ -64,7 +64,7 @@ fn lower_shared_body(
     // Resolve inheritance *before* recording the field layout so the base's
     // fields can be prepended. Resolving the base may lazily synthesise a
     // stdlib type — fine, since only the base's layout matters here.
-    let (base, traits) = class_inherit::lower_class_inheritance(ctx, decl, span);
+    let (base, traits) = class_inherit::lower_class_inheritance(ctx, id, decl, span);
 
     // A derived type inherits its base's fields and adds its own. Re-declared names
     // dedupe (own shadows inherited) so each name keeps one slot, holding the
@@ -163,7 +163,7 @@ pub(in crate::hir_builder) fn class_def(
     );
     let body = lower_shared_body(ctx, id, class_body(decl), span);
 
-    let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+    let type_params = decl.generic_param_names();
 
     // Resolve each type parameter's trait bounds to trait ids, recorded
     // for the instantiation-time bound check (E0601). Only stored when at

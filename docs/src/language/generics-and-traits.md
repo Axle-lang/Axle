@@ -168,6 +168,41 @@ fn main() : i32 {
 }
 ```
 
+### A generic class holding another
+
+A generic class may name another generic class on its own type parameter. The
+instantiation follows the argument: `Box<i32>` holds a `Wrapper<i32>`, and
+`Box<string>` a `Wrapper<string>`, each allocated, read and torn down like any
+other instance. The class it names must be declared **above** it, as for any
+generic class a body uses:
+
+```axle
+class Wrapper<T> {
+    value : T;
+    constructor(value : T) {
+        self.value = value;
+    }
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+class Box<T> {
+    inner : Wrapper<T>;
+    constructor(value : T) {
+        self.inner = new Wrapper<T>(value);
+    }
+    pub fn get(self) : T {
+        return self.inner.get();
+    }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(7);
+    return b.get();                      // 7
+}
+```
+
 ## Generic bounds — `<T : A + B>`
 
 A type parameter may carry one or more **bounds**: constraints that
@@ -476,10 +511,85 @@ hand-written method the trait would have synthesised — `equals` for `Eq`,
 `compareTo` for `Ord`, `hashCode` for `Hashable`, `toString` for
 `ToString`, `clone` for `Clone`.
 
+## Generic traits — `class C : Iterator<i32>`
+
+A trait takes type parameters the way a class does, and a class that lists it states what they are. `trait Iterator<T>` declares `fn next(self) : T`; `class Counter : Iterator<i32>` makes that `fn next(self) : i32`.
+
+The compiler checks the class's `next` against the contract **with `T` replaced by the `i32` you wrote**:
+
+- the wrong return type is refused (**E0029**);
+- the wrong number of arguments is refused (**E0001**), and so is none at all (`: Iterator`).
+
+```axle
+use std::collections::Iterator;
+
+class Counter : Iterator<i32> {
+    cursor : i32;
+    stop   : i32;
+
+    constructor(lo : i32, hi : i32) {
+        self.cursor = lo;
+        self.stop = hi;
+    }
+
+    pub fn hasNext(self) : bool {
+        return self.cursor < self.stop;
+    }
+
+    pub fn next(mut self) : i32 {
+        let v : i32 = self.cursor;
+        self.cursor = v + 1;
+        return v;
+    }
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    for (x of new Counter(0, 4)) {
+        total = total + x;
+    }
+    return total;                        // 6
+}
+```
+
+## Iterating your own types
+
+`for (x of it)` works over any class that declares an **iteration protocol**,
+and the stdlib's `Iterator<T>` and `Iterable<T>` are those protocols written as
+traits:
+
+| Protocol | Methods | `for (x of it)` is |
+|---|---|---|
+| `Iterator<T>` | `hasNext() : bool` and `next() : T` | `while (it.hasNext()) { let x = it.next(); … }` |
+| `Iterable<T>` | `nextSlot(start : i64) : i64` and `elementAt(slot : i64) : T` | search a slot from the cursor, stop on a negative one, read it with `elementAt` |
+
+`Counter` above is iterable, and `x` is an `i32` because that is what `next`
+returns:
+
+```axle
+// doc-check: skip — an excerpt continuing the `Counter` block above, which compiles the same loop
+let mut c : Counter = new Counter(0, 4);
+for (x of c) { println(x.toString()); }      // 0 1 2 3
+```
+
+The loop is the `while` written out:
+
+- the iterable advances in place: a `break` leaves it where it stopped and a second loop resumes there;
+- `return`, `continue` and nested loops behave as in any loop;
+- a tuple element takes a name list: `for ([a, b] of pairs)` is `let (a, b) = pairs.next();`;
+- an iterable that is a call (`for (x of makeCounter())`) is evaluated once and released when the loop ends.
+
+Listing `: Iterator<T>` or `: Iterable<T>` is optional. The loop recognises the methods and their shapes; writing the clause has the compiler check them against the contract.
+
+`Iterable` is the form for elements that live in storage with holes (a hash table, a sparse array): `nextSlot` skips them. `ArrayList`, `HashSet` and `HashMap` (over its keys) declare it, which is why `for (x of list)` works.
+
+A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take the concrete class.
+
 ## Limits / Uncabled
 
 | Feature | State | Detail / workaround |
 |---|---|---|
+| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Refused (**E0517**) | Take the concrete class as the parameter type |
 | `@derive` on a generic class | Refused by the parser | Write the members by hand |
 | `@derive` on an `exception` or on a `struct` / `enum` | Refused (**E0012** for struct / enum) | Write the members by hand |
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
@@ -493,6 +603,7 @@ hand-written method the trait would have synthesised — `equals` for `Eq`,
 | `when T : Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
 | Type argument on a non-generic function (`f<i32>()`) | Refused (**E0608**) | Drop the turbofish |
 | Type parameter not inferable from the arguments | Refused (**E0603**) | Supply it with a turbofish: `make<i32>()` |
+| Generic function called with a value typed by a generic class applied to the enclosing class's `T` (`show(self.inner)` where `inner : Wrapper<T>`) | Refused (**E0001**) | Call a method of the value, or give the function a concrete parameter type |
 
 ## See also
 

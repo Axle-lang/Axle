@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// `for (s of names)` over an `ArrayList<string>`: the elements are strings the
+// LIST owns, so the loop binding is a borrow of a slot, not a second owner.
+//
+// The hazard here is the one `ArrayList.get` already guards: if the binding were
+// treated as owning its string, the loop's scope exit would free a payload the
+// list still holds and the list's own teardown would free it again.
+// The loop runs several rounds over the same list so the imbalance compounds
+// rather than hiding in one pass, and the final reads — after every loop — would
+// see a freed or recycled payload.
+//
+// exit codes: 1 — a loop read a wrong length
+//             2 — the list lost or altered an element across the loops
+
+use std::collections::ArrayList;
+use std::text::StringBuilder;
+
+fn build(word : string) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append(word);
+    return sb.toString();
+}
+
+fn main() : i32 {
+    let names : ArrayList<string> = new ArrayList<string>();
+    names.add(build("alpha"));
+    names.add(build("beta"));
+    names.add(build("gamma"));
+
+    let mut chars : i32 = 0;
+    for (round of 0..4) {
+        for (n of names) {
+            chars = chars + n.length;
+        }
+    }
+    if (chars != 56) { return 1; }
+
+    // The list still holds exactly what it was given.
+    if (names.size() != 3) { return 2; }
+    if (!(names.get(0) ?? "").equals("alpha")) {
+        return 2;
+    }
+    if (!(names.get(2) ?? "").equals("gamma")) {
+        return 2;
+    }
+    return 0;
+}

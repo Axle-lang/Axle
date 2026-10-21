@@ -130,38 +130,103 @@ fn demo(list : ArrayList<i32>) : i32 {
 ```
 
 When the call *does* produce the value you want, `expr catch e { … }` folds
-the handler into the expression. The trailing `;` is required: `expr catch e
-{ … }` is an expression, and the statement still needs its terminator. The
-handler must either end on a value of the guarded type or leave with `return`
-or `throw`; it cannot fall through, because the value it would have produced
-is the one the binding reads.
+the handler into the expression.
+
+The trailing `;` is required: `expr catch e { … }` is an expression, and the
+statement still needs its terminator.
+
+The handler must either end on a value of the guarded type or leave with
+`return` or `throw`. It cannot fall through, because the value it would have
+produced is the one the binding reads.
 
 ### Iteration
 
-`for (x of list)` does not work over a collection. The compiler rejects it
-with **E0517**, because a collection has no iterator protocol that `for … of`
-can lower. Explicit index loops are the idiom:
+`for (x of collection)` walks an `ArrayList`, a `HashSet` or a `HashMap`
+(over its keys). `x` is each element in turn, and `break`, `continue` and
+`return` leave the loop as they do in any other:
 
 ```axle
 use std::collections::ArrayList;
+use std::collections::HashMap;
 
 fn sum(list : ArrayList<i64>) : i64 {
-    let total : i64 = 0;
-    let i : i32 = 0;
-    while (i < list.size()) {
-        total = total + (list.get(i) ?? 0);
-        i = i + 1;
+    let mut total : i64 = 0;
+    for (x of list) {
+        total = total + x;
     }
     return total;
 }
+
+fn describe(ages : HashMap<string, i32>, names : ArrayList<string>) : void {
+    for (name of names) {
+        println(name);
+    }
+    for (key of ages) {                  // a map yields its keys…
+        println(key);
+        println((ages.get(key) ?? 0).toString());   // …and `get` reads the value
+    }
+}
+
+fn main() : i32 {
+    let list : ArrayList<i64> = new ArrayList<i64>();
+    list.add(1);
+    list.add(2);
+    if (sum(list) != 3) { return 1; }
+
+    let ages : HashMap<string, i32> = new HashMap<string, i32>();
+    ages.put("alice", 30);
+    let names : ArrayList<string> = new ArrayList<string>();
+    names.add("alice");
+    describe(ages, names);
+    return 0;
+}
 ```
 
-`list.get(i)` returns `T | null` and `?? 0` unwraps it. Read as written, each
-access is a bounds check plus a nullable. The compiler removes both when its
-value-range analysis can **prove the index is in range**. That happens for the
-two shapes you actually write: a `i < list.size()` loop guard (as above), and
-an index it can bound on its own, such as `(seed % list.size())`. The read then
-compiles to a plain indexed load, with no branch and no tag.
+#### What the loop does
+
+The loop is the `while` you would otherwise write over the collection's own
+`nextSlot` / `elementAt` methods. Three things follow from that:
+
+- **Independent loops.** The cursor lives in the loop, so two loops over the
+  same list do not affect each other.
+- **Empty collections.** An empty collection never runs its body.
+- **Order.** A list is walked in its own order. A set or a map is walked in the
+  table's order, not in insertion order.
+
+Adding or removing elements from inside a loop over the collection does not
+corrupt memory, but which elements the loop then visits is unspecified. The loop
+variable borrows the element: do not read it after the body removed or
+overwrote that element (take what you need, such as its length, first).
+
+#### Iterating your own class
+
+A class of your own is iterable the same way. Declare either pair of methods:
+
+- `hasNext() : bool` with `next() : T`;
+- `nextSlot(start : i64) : i64` with `elementAt(slot : i64) : T`.
+
+Then `for (x of it)` works over it, with `x` typed by what the second method
+returns.
+
+Listing `: Iterator<T>` or `: Iterable<T>` (from `std::collections`) is
+optional. It only has the compiler check your methods against the contract.
+
+See [Iterating your own types](../language/generics-and-traits.md#iterating-your-own-types).
+
+#### Reading by position
+
+When you need the position as well, or a different order, index with a `while`
+and `get(i) ?? fallback`. `list.get(i)` returns `T | null`, and `?? 0` unwraps
+it.
+
+Read as written, each access is a bounds check plus a nullable. The compiler
+removes both when its value-range analysis can **prove the index is in range**.
+That happens for the two shapes you actually write:
+
+- a `i < list.size()` loop guard;
+- an index it can bound on its own, such as `(seed % list.size())`.
+
+The read then compiles to a plain indexed load, with no branch and no tag.
 
 When the index cannot be proven safe, the check and the `?? fallback` stay
 exactly as written. You never lose the safety, only the cost when the check is
@@ -253,10 +318,11 @@ The algorithm depends on the element type:
 | `i8`, `i16`, `i32`, `i64`, `bool`, `char`, `f32`, `f64` | LSD radix sort: one counting pass per key byte that varies | linear in the key bytes |
 | `u8`, `u16`, `u32`, `u64`, `string`, and class instances | introsort: median-of-3 quicksort, heapsort past a `2 * floor(log2 n)` depth budget, insertion sort on small ranges (up to 17 elements) | O(n log n) |
 
-Neither path indexes out of range, so neither carries a `!` error set. A
-`string` sorts by its characters, never by pointer identity, and a class
-instance sorts by an unspecified but stable identity order. Sort by a
-projected key when you need a meaningful order for objects.
+Neither path indexes out of range, so neither carries a `!` error set.
+
+A `string` sorts by its characters, never by pointer identity. A class instance
+sorts by an unspecified but stable identity order, so sort by a projected key
+when you need a meaningful order for objects.
 
 > **Note**
 > `sort()` orders `string` elements *lexicographically*. A bare `>` on two
@@ -411,9 +477,11 @@ fn main() : i32 {
 
 `Session` owns a heap `string`, so `HashMap<i64, Session>` is refused with
 **E0604**: a by-value owned element has no per-element store increment, and
-the map would leak it. Wrapping the element in `Shared<U>` makes the
-co-ownership explicit. The map increments the count on every store, and its
-destructor decrements every live slot.
+the map would leak it.
+
+Wrapping the element in `Shared<U>` makes the co-ownership explicit. The map
+increments the count on every store, and its destructor decrements every live
+slot.
 
 ## `HashSet<T>`: unique values
 
@@ -476,10 +544,11 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
 ## Strings are copied on store
 
 A collection **copies** a `string` element on store: `ArrayList.add` and
-`HashMap.put` take their own copy of the payload. The caller keeps its
-binding, so the same `v` above can go into the set and the list on one path
-without any `v + ""`. Mutating your binding afterwards does not change what
-was stored.
+`HashMap.put` take their own copy of the payload.
+
+The caller keeps its binding, so the same `v` above can go into the set and the
+list on one path without any `v + ""`. Mutating your binding afterwards does not
+change what was stored.
 
 A `Shared<U>` element is the exception. It is referenced, not copied, so the
 container only increments its count.
@@ -516,9 +585,10 @@ fn main() : i32 {
 ```
 
 Lifetime: the `ArrayList` co-owns each element. The store increments the count,
-and the list's destructor decrements every live slot. An entry stays alive
-while the list holds it, and it is freed at the last release, whether that is
-the list or a handle you kept.
+and the list's destructor decrements every live slot.
+
+An entry stays alive while the list holds it. It is freed at the last release,
+whether that is the list or a handle you kept.
 
 ## Building a small index
 
@@ -567,7 +637,7 @@ invariant, so route every mutation through one helper, as `add` does here.
 
 ```axle
 fn main() : i32 {
-    let buf : i32[16] = i32[16](0);              // 16 zeros
+    let mut buf : i32[16] = i32[16](0);          // 16 zeros
     buf[0] = 7;
     buf[15] = 42;
     return buf[0] + buf[15];                     // 49
@@ -587,8 +657,9 @@ time.
 
 | Feature | State | Detail or workaround |
 |---|---|---|
-| `for (x of collection)` | Rejected with **E0517** | Index with `while` and `get(i) ?? fallback` |
-| `Iterator`, `Collection`, `List`, `Set`, `Map` contracts | Declared in the stdlib, not adopted by `ArrayList`, `HashMap` or `HashSet` (no `: Trait` clause on them) | Use the concrete methods listed above |
+| `for (entry of map)` over key and value together | A map yields its keys | Read the value with `map.get(key)` |
+| `list.iterator()` returning an iterator object | Not provided: a collection is walked by the loop itself | `for (x of list)`, or write your own `Iterator<T>` class |
+| `Collection`, `List`, `Set`, `Map` contracts | Declared in the stdlib, not adopted by `ArrayList`, `HashMap` or `HashSet` (no `: Trait` clause on them) | Use the concrete methods listed above |
 | Map and filter combinators | Not provided | Write the loop, as in [Filtering and mapping](#filtering-and-mapping) |
 | `sort(dir : Sort)` | The `Sort` enum (`Sort::Up`, `Sort::Down`) names the direction; no sample exercises it | Use `sort()` and `sortDescending()` |
 | `f64` elements of a `HashSet`, keys of a `HashMap` | Refused by `hash_key` | Use an `ArrayList<f64>`, or key by a `string` or `i64` form of the value |

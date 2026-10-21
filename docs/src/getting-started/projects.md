@@ -98,6 +98,7 @@ const SCREEN_W : i32 = 960;
 ```
 
 ```axle
+// doc-check: skip — one file of the multi-file project shown above, not a standalone program
 // src/main.axle
 use crate::config::SCREEN_W;     // import one symbol …
 use crate::config;               // … or bind the module: config::SCREEN_W
@@ -365,6 +366,7 @@ pub fn clampI32(v : i32, lo : i32, hi : i32) : i32 {   // `pub` = importable
 ```
 
 ```axle
+// doc-check: skip — one file of the multi-file project shown above, not a standalone program
 // app/src/main.axle
 use mathx::clampI32;
 

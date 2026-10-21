@@ -11,9 +11,10 @@
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
 
+use super::if_stmt::{self, IfHints};
 use super::{
-    break_continue, cleanup, dispatch_expr as expr, drop_enum, exceptions, free_stmt, if_stmt,
-    loops, return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
+    break_continue, cleanup, dispatch_expr as expr, drop_enum, exceptions, free_stmt, loops,
+    return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
@@ -57,10 +58,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
 
         HirStmtKind::If(i) => {
-            // The cold-arm hint is stamped by sema (`hir_analyses::cold_fn`),
-            // keyed by the condition node; an absent key is `Neither`.
-            let cold_arm = read::program::cold_if_arm(cg, i.condition.id);
-            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_branch(), cold_arm)
+            // Both hints are stamped by sema, keyed by the condition node: the
+            // cold arm by `hir_analyses::cold_fn`, the predictability by
+            // `hir_analyses::loops::unpredictable_branch`. An absent key is the
+            // neutral value of each.
+            let hints = IfHints {
+                cold_arm: read::program::cold_if_arm(cg, i.condition.id),
+                predictability: read::program::branch_predictability(cg, i.condition.id),
+            };
+            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_branch(), hints)
         }
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),

@@ -14,7 +14,9 @@ below are the only place those facts are written.
 function:
 
 ```text
-alloc_routing ─┬─▶ HirAllocation.strategy / HirMallocArray.strategy ─▶ mem::malloc_array, alloc::tier_resolver
+escape_analyse ───▶ HirMallocArray.confinement                       ─▶ (read by alloc_routing and drop_insertion, not codegen)
+
+alloc_routing ─┬─▶ HirAllocation.strategy / HirMallocArray.strategy ─▶ mem::malloc_array, mem::frame_buffer, alloc::tier_resolver
                └─▶ ArrayRepeat.strategy + fill_byte + headered       ─▶ aggregates/array/{repeat,fill}.rs
 
 realloc_idiom ─┬─▶ HirMallocArray.supersedes                          ─▶ mem::malloc_array (grow via the runtime)
@@ -28,7 +30,8 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | Field | Type | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `HirAllocation.strategy`, `HirArenaAllocation.strategy` | `HirAllocStrategy` | `alloc_routing` | `alloc::tier_resolver` | the tier of a single-object allocation |
-| `HirMallocArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::malloc_array` | the tier of `malloc<T>(n)` |
+| `HirMallocArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirMallocArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirMallocArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
+| `HirMallocArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::malloc_array`, `mem::frame_buffer` | the tier of `malloc<T>(n)` |
 | `HirMallocArray.runtime_check` | `MallocRuntimeCheck` | `alloc_routing`, downgraded by `malloc_check_downgrade` | `mem::malloc_array` | emit the `count >= 0` guard or not |
 | `HirMallocArray.zero_data` | `bool` | `alloc_routing` | `mem::malloc_array` | zero the payload on allocation |
 | `HirMallocArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::malloc_array` | this allocation replaces an older buffer; the copy and the free are gone |
@@ -39,7 +42,9 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::malloc_check_downgrade`, `hir_passes::idioms::realloc_idiom`
-and `hir_analyses::memory::zero_init`.
+and `hir_analyses::memory::zero_init`. `alloc_routing` also reads one input the
+escape row writes, `HirMallocArray.confinement`, from
+`hir_passes::memory::escape::frame_confinement`.
 
 ## `alloc_routing`
 
@@ -62,8 +67,13 @@ the pass sets only a default strategy:
 the classifier and the runtime huge-page allocator read the same constants.
 
 - `MallocArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
-  handle owns the header); otherwise `HugeAlloc` above the huge threshold, and
-  `LibcMalloc` below it or on a non-constant size.
+  handle owns the header); `StackAlloca` when `lives_in_frame` holds — stamped
+  `Confined` and a constant count of plain scalars whose header-plus-data region
+  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; otherwise `HugeAlloc` above
+  the huge threshold, and `LibcMalloc` below it or on a non-constant size.
+  `decide_malloc_array` is the single classifier: the allocation site and the
+  scope-exit release (`allocates_in_frame`, read by `drop_insertion`) both call
+  it, so a buffer the frame holds is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
   threshold, `LibcCalloc` or `HugeCalloc` for a zero fill above it, and
   `LibcMalloc` or `HugeAlloc` otherwise. An `uninit_ok` buffer skips the fill and

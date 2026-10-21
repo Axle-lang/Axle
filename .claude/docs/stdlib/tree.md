@@ -156,19 +156,19 @@ src/
 
 ```
 axle/
-  collections/                              1908  (4 fichiers)
-    arraylist.axle                           692
-    collections.axle                         129
-    hashmap.axle                             695
-    hashset.axle                             392
+  collections/                              2027  (4 fichiers)
+    arraylist.axle                           721
+    collections.axle                         150
+    hashmap.axle                             730
+    hashset.axle                             426
   concurrent/                                657  (1 fichiers)
     concurrent.axle                          657
-  core/                                     1049  (5 fichiers)
+  core/                                     1086  (5 fichiers)
     ascii.axle                               230
     bits.axle                                224
     bytes.axle                               385
     checks.axle                              132
-    util.axle                                 78
+    util.axle                                115
   ffi/                                       854  (6 fichiers)
     libm.axle                                197
     runtime.axle                             296
@@ -207,7 +207,7 @@ axle/
     target.axle                               43
   system/                                    111  (1 fichiers)
     log.axle                                 111
-  text/                                     5502  (12 fichiers)
+  text/                                     5504  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             98
     csv.axle                                 248
@@ -216,7 +216,7 @@ axle/
     hashing.axle                             306
     json.axle                                842
     regex.axle                               169
-    text.axle                               1399
+    text.axle                               1401
     url.axle                                 455
     uuid.axle                                 93
     version.axle                             489

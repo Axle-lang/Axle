@@ -14,10 +14,12 @@ use axle_common::abi::stdlib_symbol;
 use axle_diagnostics::Span;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::stdlib_metadata::{
-    GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef, InternalRole, StdlibMetadata,
+    AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
+    InternalRole, StdlibMetadata,
 };
 use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
 
+use super::abstract_instances::abstract_instances_of;
 use super::generic_body_refs::collect_generic_body_refs;
 use super::method_links::LinkedMethod;
 use super::wait_export::{agreed_wait, frames_by_module, CompiledModule};
@@ -157,6 +159,7 @@ pub(crate) fn build_stdlib_metadata(
             .filter_map(|(_, def)| match def {
                 HirTypeDef::Trait {
                     name,
+                    type_params,
                     methods,
                     extends,
                     ..
@@ -202,6 +205,7 @@ pub(crate) fn build_stdlib_metadata(
                         .collect();
                     Some(HirTraitExport {
                         name: name.clone(),
+                        generic_params: type_params.clone(),
                         methods: method_exports,
                         extends: extends_names,
                     })
@@ -385,6 +389,7 @@ fn class_export(
         generic_params: type_params.clone(),
         method_docs,
         method_slots: generic_method_slots(hir, methods, type_params),
+        abstract_instances: generic_abstract_instances(hir, fields, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
         is_exception,
     })
@@ -488,13 +493,35 @@ fn generic_method_slots(
     if type_params.is_empty() {
         return Vec::new();
     }
-    let mut slots = vec![String::new(); methods.len()];
-    for (slot, &fid) in methods.iter().enumerate() {
-        if let Some(f) = hir.functions.get(fid.0 as usize) {
-            slots[slot] = naming::short_method_name(&f.name).to_string();
-        }
+    method_slot_names(hir, methods)
+}
+
+/// The abstract instances a generic class names (empty for any other class).
+fn generic_abstract_instances(
+    hir: &axle_hir::HirProgram,
+    fields: &[axle_hir::HirField],
+    methods: &[axle_hir::FunctionId],
+    type_params: &[String],
+) -> Vec<AbstractInstanceExport> {
+    if type_params.is_empty() {
+        return Vec::new();
     }
-    slots
+    abstract_instances_of(hir, fields, methods)
+}
+
+/// Short member names in slot order — the table a `MethodId` indexes. A slot
+/// whose function is absent keeps an empty name, so positions never shift.
+pub(crate) fn method_slot_names(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir::FunctionId],
+) -> Vec<String> {
+    methods
+        .iter()
+        .map(|&fid| match hir.functions.get(fid.0 as usize) {
+            Some(f) => naming::short_method_name(&f.name).to_string(),
+            None => String::new(),
+        })
+        .collect()
 }
 
 /// Re-root every span carried by a generic method body on a single
@@ -719,12 +746,19 @@ fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>
 /// `HirTypeRef::User(name)` by looking the id up in the HIR. Used
 /// for fields/params/returns of exported classes so
 /// cross-class references don't collapse to `Void`.
-fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) -> HirTypeRef {
+pub(crate) fn hir_type_to_ref_with_hir(
+    hir: &axle_hir::HirProgram,
+    ty: &axle_hir::HirType,
+) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
 
     match ty {
-        T::User(id) => match type_name_of(hir, *id) {
+        // A trait application encodes as the trait's own name: the wire type
+        // has no slot for the arguments, and the bare form is the encoding that
+        // fails safe — its contract slots have nothing to bind, so a use of one
+        // is refused rather than typed from an argument the blob dropped.
+        T::User(id) | T::TraitObject { trait_id: id, .. } => match type_name_of(hir, *id) {
             Some(name) => R::User(name),
             None => R::Void,
         },
@@ -839,6 +873,10 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),
         T::User(_) => R::Void,
+        // Without the HIR there is no name to resolve the id to, so a trait
+        // application loses it exactly as a bare reference does; the
+        // HIR-aware sibling above is the encoder exported signatures use.
+        T::TraitObject { .. } => R::Void,
         // A function type serializes structurally (its component types
         // recurse, so an inner `TypeParam` survives) — a generic method
         // taking a comparator / callback round-trips.

@@ -15,12 +15,14 @@
 //! codegen exactly like a template; the instantiation that makes the caller
 //! concrete re-specialises the call through [`super::respecialise`].
 
+use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirExpr, HirFunction, HirType, TypeId};
 
 use super::body_subst::BodySubstituter;
+use super::rebinding::Rebinding;
 use super::subst::{contains_type_param, substitute};
 use super::{match_type_fold, respecialise};
 use crate::error::SemanticError;
@@ -53,7 +55,27 @@ pub(in crate::hir_builder) fn monomorphise_call(
             concrete
         }
     };
+    // The copy would be typed over an abstract instance whose bodies are never
+    // emitted, and re-cutting it per instantiation of the calling class would
+    // have to rebind it too; the call is refused rather than miscompiled.
+    if concrete.iter().any(|arg| names_abstract_instance(ctx, arg)) {
+        let name = ctx.program.function(template_fid).name.clone();
+        ctx.err(SemanticError::generic_call_on_open_class_argument(
+            &name, span,
+        ));
+        return None;
+    }
     Some(instantiate(ctx, template_fid, &concrete))
+}
+
+/// Whether `ty` names a class that is an abstract instance — a generic class
+/// applied to a type parameter of the class being lowered.
+fn names_abstract_instance(ctx: &LowerCtx, ty: &HirType) -> bool {
+    let mut classes = HashSet::new();
+    ty.collect_class_ids(&mut classes);
+    classes
+        .into_iter()
+        .any(|id| ctx.program.class_is_abstract_instance(id))
 }
 
 /// Solve each type parameter from the call arguments. Returns `None` when any
@@ -98,7 +120,7 @@ pub(super) fn instantiate(
     concrete: &[HirType],
 ) -> FunctionId {
     let key = (template_fid, InstantiationKey::of(concrete));
-    if let Some(&fid) = ctx.generics.free_fns.get(&key) {
+    if let Some(fid) = ctx.generics.cached_free_fn(&key) {
         return fid;
     }
     let abstract_args = concrete.iter().any(contains_type_param);
@@ -118,11 +140,15 @@ pub(super) fn instantiate(
         .first()
         .map(|(id, _)| *id)
         .unwrap_or_else(|| TypeId::new(1));
+    // A free function names no abstract instance of its own: a call that would
+    // is refused in `monomorphise_call`.
+    let no_rebinding = Rebinding::default();
     let failures = ctx.with_node_ids(|ids| {
         let mut subst = BodySubstituter {
             args: concrete,
             template_id: identity,
             instance_id: identity,
+            rebinding: &no_rebinding,
             ids: &mut *ids,
             failures: Vec::new(),
         };
@@ -145,11 +171,11 @@ pub(super) fn instantiate(
         f.type_params = Vec::new();
     }
     f.link_symbol = None;
-    f.name = format!("{}$mono{}", f.name, ctx.generics.free_fns.len());
+    f.name = format!("{}$mono{}", f.name, ctx.generics.free_fn_count());
     let fid = ctx.program.push_function(f);
     // Cached before the body is walked below: a generic function that calls
     // itself re-specialises through this same key, and the walk must find it.
-    ctx.generics.free_fns.insert(key, fid);
+    ctx.generics.remember_free_fn(key, fid);
 
     // A concrete body may still call a generic function it was handed an
     // abstract argument for at lowering; those calls are cut to the concrete

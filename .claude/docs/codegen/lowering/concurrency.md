@@ -256,7 +256,8 @@ its caller ownership of that value. Stamped `None` instead:
 - a shape no release is stamped for — a tuple with owned fields.
 
 A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
-released by the walk `HirSpawn::result_release` stamps (below); a task's is not.
+released by the walk `HirSpawn::result_release` stamps (below), and so is an owned
+object the entry took through `own` and handed back; a task's is not.
 A handle's release is not a `free`: its value is an `i64` registry index, so the
 walk carries a `HandedRelease::Handle` and the worker calls the class's native
 `__release` — the same call `drop_insertion` stamps at a handle local's scope
@@ -341,9 +342,19 @@ the result may alias stays with the caller and gets no entry.
   because both sides read the same bytes with no type between them.
 - **One builder lays it out**, `concurrency/drop_table.rs`, for the coroutine
   and the join alike. Its `SlotRelease` is the one place an entry's kind is
-  spelled: `Value(AsyncDropKind)` for a coroutine's fields, `JoinCollector` for
-  the join's slot. The runtime never re-derives a kind — see
-  `axle_runtime::coro::types::ResultDrop`.
+  spelled: `Value(AsyncDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
+  for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
+  re-derives a kind — see `axle_runtime::coro::types::SlotDrop`.
+- **An owned `T[]` is `ASYNC_DROP_ARRAY`, and its destructor word is a function
+  codegen emits** (`concurrency/array_drop.rs`, named by
+  `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:
+  the element walk and the buffer's header and allocator tier depend on the
+  element type and on the evidence the body's release was chosen under. Sema
+  records that release whole (`AsyncFrameArrayDrop`, from the body's `FreeArray` /
+  `DropArray`), and the function is the same lowering the scope-exit statement
+  gets (`lower_free_array_ptr` / `lower_drop_array_ptr`), opening with the same
+  null guard. The runtime calls it on a non-null slot; an entry that names none
+  leaks.
 - **It is a constant global** named via `labels::ll_frame_drops(resume_fid)`.
 - **Codegen nulls every field it names at frame creation**: `frame_pool`
   recycles frames, so a stale pointer there would be released twice.
@@ -373,11 +384,11 @@ discriminant and read back through the `ResultDrop::from_abi` value door:
 `result_dtor` is the class `__dtor` for the kind's class, null when there is
 none.
 
-A join frame's descriptor names one further kind the result pair never uses:
-`JOIN_STATE`, the collector that owns the whole join. Only the frame teardown
-decodes it (`SlotDrop::from_abi`, wrapping the value door); a result or
-join-element kind carrying it decodes to `NONE`, so a value is never treated as
-a collector. See [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
+A frame's descriptor names two further kinds the result pair never uses:
+`JOIN_STATE`, the collector that owns the whole join, and `ARRAY`, an owned
+`T[]`. Only the frame teardown decodes them (`SlotDrop::from_abi`, wrapping the
+value door); a result or join-element kind carrying either decodes to `NONE`, so
+a value is never treated as a collector or an array. See [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
 ### The resume function
 

@@ -21,7 +21,7 @@
 mod rules;
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Detects the unsound "plain `new` into a `Shared<T>` slot" shape: a
 /// value that is a non-shared heap allocation (`HirExprKind::HeapAlloc`,
@@ -56,6 +56,58 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
 /// implementation (and one depth cap) instead of two drifting copies.
 pub use axle_hir::program::class_implements;
 use axle_hir::program::{base_chain_of, trait_chain_reaches};
+
+/// `true` when a value of type `from` reaches a slot of type `to` as far as
+/// the **arguments of a trait application** are concerned — `true` for every
+/// pair this question does not settle.
+///
+/// The hierarchy walker answers "does this class implement this trait", which
+/// is the whole question for a bare trait slot. An applied one (`Source<i32>`)
+/// is read by the callee as a *contract*: it types `pull()` from the slot's
+/// arguments. So a class that bound other arguments would have its result typed
+/// from a contract it does not satisfy, and a `trait`-typed value states no
+/// arguments at all — only its own, which must be the slot's.
+///
+/// This is not the walker's question: it compares two `TypeId`s, and the
+/// arguments a class bound live in its clause, inside the program. Two shapes
+/// are left to the rules — a value with no user id (nothing to compare), and a
+/// bare reference or a struct, which the rules already answer (a bare `User`
+/// reaches no application, and a struct reaches one only boxed).
+fn reaches_trait_application(program: &HirProgram, from: &HirType, to: &HirType) -> bool {
+    // The nullable layer is peeled: a value reaching `Source<i32> | null` is
+    // reaching the same contract, and the rules absorb the layer themselves.
+    let HirType::TraitObject { trait_id, args } = to.peel_nullable() else {
+        return true;
+    };
+    // A trait-typed value carries its own arguments — the ones its own
+    // application wrote, whatever trait the slot names.
+    if let HirType::TraitObject {
+        trait_id: source,
+        args: source_args,
+    } = from
+    {
+        return source == trait_id && source_args == args;
+    }
+    let Some(class) = from.peel_class_id() else {
+        return true;
+    };
+    program.serves_trait_application(class, *trait_id, args)
+}
+
+/// Assignability against a whole program: the class hierarchy walk plus the
+/// trait-application check the walker cannot answer. Every caller holding a
+/// `HirProgram` goes through here, so no door can forget the arguments.
+pub fn is_assignable_in_program(
+    program: &HirProgram,
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+) -> bool {
+    reaches_trait_application(program, from, to)
+        && is_assignable_checked(from, to, ctx, |sub, sup| {
+            is_subclass_of(&program.types, sub, sup)
+        })
+}
 
 /// The *subtype* relation, despite the name: returns `true` for
 /// identity (`sub == sup`), a (transitive) subclass of a class `sup`,

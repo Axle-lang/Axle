@@ -1,11 +1,11 @@
 //! IR-text guard: a narrowing cast carries `nsw` exactly where sema proved its
 //! operand fits.
 //!
-//! The flag's whole value is downstream of the truncation. An API narrower than
-//! its callers' values (`get(i : i32)` reached with an `i64`) becomes
-//! `sext (trunc x)` once inlining brings the halves together, and nothing in the
-//! IR says the high bits were unused — so the pair survives every optimisation
-//! level. `trunc nsw` is what lets LLVM fold it back to `x`.
+//! The flag is the witness the truncation carries: an API narrower than its
+//! callers' values (`get(i : i32)` reached with an `i64`) forms a
+//! `sext (trunc x)` pair, and `trunc nsw` records that the pair reads `x` back.
+//! Sema drops the pairs it can see in the tree (`narrowing_roundtrip_ir.rs`);
+//! the truncation of a call argument, as here, keeps the flag.
 //!
 //! Read at `-O1` on the raw module, because `-O1` is the only level where both
 //! truncations are still present to be counted: the sample's two loops fold away

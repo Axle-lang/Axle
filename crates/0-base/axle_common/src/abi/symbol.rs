@@ -71,6 +71,11 @@ pub const STATS_BUFFER_REALLOC: &str = "__axle_stats_buffer_realloc";
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
 
+// A thrown exception is a module `malloc` and its release is a runtime function
+// (`EXCEPTION_FREE`): the `free` it performs happens inside the staticlib, so
+// without this pair every caught exception reads as a leak.
+pub const STATS_EXCEPTION_FREE: &str = "__axle_stats_exception_free";
+
 // The typed printf family, stdout and stderr alike. Re-exported from
 // [`super::fn_name`] rather than restated: the Axle-visible name and the
 // linked symbol are the same string for this family, and two copies of it are
@@ -291,7 +296,7 @@ pub const STRING_CONCAT_N: &str = "axle_string_concat_n";
 /// [`STRING_FREE`] path as every other owned buffer.
 ///
 /// The runtime implementation of the [`crate::abi::fn_name::STRING_CLONE`]
-/// builtin. `hir_passes::container_acquire` emits that builtin at a
+/// builtin. `hir_passes::string_acquire` emits that builtin at a
 /// container-mutator **call site**, so the container receives a payload no
 /// caller still names; codegen inlines the copy and reaches this shim only on
 /// its cold edges (`builtins::string_clone`). In the runtime rather than open-coded in
@@ -556,6 +561,17 @@ pub fn fnval_adapter_name(fid: u32) -> String {
     format!("{}{}", FNVAL_ADAPTER_PREFIX, fid)
 }
 
+/// Prefix for the internal-linkage functions that release an owned `T[]`
+/// coroutine frame slot. The teardown descriptor names one in the entry's
+/// destructor word ([`super::ASYNC_DROP_ARRAY`]); it walks the elements the
+/// array owns and frees the buffer, so the runtime needs to know neither.
+pub const ARRAY_DROP_THUNK_PREFIX: &str = "__axle_array_drop_";
+
+/// Build the array-release symbol for a given index.
+pub fn array_drop_thunk_name(idx: u32) -> String {
+    format!("{}{}", ARRAY_DROP_THUNK_PREFIX, idx)
+}
+
 // ── SIMD multi-version dispatch (see `axle_runtime::simd_dispatch`).
 //
 // Codegen emits a `call` to the matching trampoline for each
@@ -598,6 +614,8 @@ mod tests {
         assert!(spawn_thunk_name(0).starts_with(SPAWN_THUNK_PREFIX));
         assert_eq!(fnval_adapter_name(7), "__axle_fnval_adapter_7");
         assert!(fnval_adapter_name(0).starts_with(FNVAL_ADAPTER_PREFIX));
+        assert_eq!(array_drop_thunk_name(2), "__axle_array_drop_2");
+        assert!(array_drop_thunk_name(0).starts_with(ARRAY_DROP_THUNK_PREFIX));
         assert_eq!(simd_fma_symbol("f32", 4), "__axle_simd_fma_f32x4");
         assert_eq!(
             simd_reduce_symbol("fadd", "f64", 2),

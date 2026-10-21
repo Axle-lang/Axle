@@ -32,7 +32,14 @@ pub(super) fn template_origin(ctx: &LowerCtx, template: TypeId) -> ClassOrigin {
 /// instance, so the returned `type_args` are this exact instance's
 /// arguments (`ArrayList<Socket>` returns `[Socket]`, not whatever class
 /// of the same FFI dimension was seen first).
+///
+/// `None` as well for an abstract instance: its signatures were substituted
+/// when it was cut, in the enclosing class's parameter space, so substituting
+/// its `type_args` again would index a parameter space that is not theirs.
 pub(crate) fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
+    if ctx.program.class_is_abstract_instance(receiver) {
+        return None;
+    }
     let def = ctx
         .program
         .types

@@ -19,6 +19,7 @@ use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::steps;
+use crate::hir_codegen::ctx::{ExitRelease, PendingException};
 use crate::hir_codegen::exit::FailureTag;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
@@ -105,22 +106,40 @@ pub(super) fn emit_failure_exit<'ctx>(
 /// `synchronized` englobing the rethrown try is still pending and would
 /// otherwise leak. The abort that ends the path never returns, so this is the
 /// last chance to release them before the frame is unwound.
+///
+/// `releases` are the exit releases of the sites routed into the `try` being
+/// left: they travel with the exception to the scope that now holds it, or are
+/// replayed when it leaves the frame.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: Pointer<'ctx>,
-    class_id: Int<'ctx>,
+    exception: PendingException<'ctx>,
+    releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
-    if let Some(outer) = cg.state.scopes.try_catch_stack.last().copied() {
-        // Cleanups registered between the outer try and this rethrow site are
-        // leaving their scope, so the catch handler must see them gone;
-        // cleanups englobing the outer try stay pending.
-        cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
-        // A caught object abandoned between the rethrow site and the outer try
-        // is released here; one whose handler sits *inside* the outer try is
-        // below its floor and keeps its own exit.
-        cg.emit_caught_exception_frees_above_depth(outer.caught_exception_depth)?;
-        return outer.store_and_branch(cg, value, class_id);
+    let target_scope = cg.state.scopes.innermost_try();
+    // The `finally` of every construct this rethrow abandons runs first: a `try`
+    // nested in a catch body of a `try … finally` leaves that construct's
+    // protected region, whose scope is already popped, so the dispatch blocks
+    // cannot reach its `finally`.
+    cg.emit_finallies_above_depth(target_scope.map_or(0, |scope| scope.finally_depth))?;
+    if cg.current_block_is_terminated() {
+        return Ok(());
     }
-    // No outer try: the same chain the standalone post-call propagation runs.
-    emit_unwind_propagation(cg, value, class_id)
+    let Some(outer) = target_scope else {
+        // No outer try: the exception leaves the frame, so what its site withheld
+        // is owed now — after the `finally` bodies that ran before this point.
+        cg.emit_exit_release(exception.exit_release, &releases)?;
+        // The same chain the standalone post-call propagation runs.
+        return emit_unwind_propagation(cg, exception.object, exception.class_id);
+    };
+    // Cleanups registered between the outer try and this rethrow site are
+    // leaving their scope, so the catch handler must see them gone;
+    // cleanups englobing the outer try stay pending.
+    cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
+    // A caught object abandoned between the rethrow site and the outer try
+    // is released here; one whose handler sits *inside* the outer try is
+    // below its floor and keeps its own exit.
+    cg.emit_caught_exception_frees_above_depth(outer.caught_exception_depth)?;
+    // The sites whose exception this was now belong to the scope holding it.
+    cg.state.scopes.adopt_exit_releases(releases)?;
+    outer.receive(cg, exception)
 }

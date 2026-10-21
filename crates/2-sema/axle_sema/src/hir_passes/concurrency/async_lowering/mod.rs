@@ -22,6 +22,7 @@
 
 mod extract;
 mod frame;
+mod frame_release;
 mod normalize;
 mod release_nulling;
 mod rewrite;
@@ -34,13 +35,16 @@ use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    AsyncDropKind, AsyncFrameDrop, FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr,
-    HirExprKind, HirFunction, HirParameter, HirProgram, HirType, HirTypeDef, MethodId,
-    NodeIdAllocator, ParamId, Stamped, TypeId,
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionId, HirBlock, HirCallTarget,
+    HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirType,
+    HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
 };
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
+
+use frame_release::{FieldRelease, FrameSlots};
+use release_nulling::ThrownFields;
 
 /// The rewritten resume function's sole parameter — the frame
 /// pointer. Original parameter references are all rewritten to frame
@@ -126,26 +130,24 @@ fn lower_one(
     // 3b. Record what the frame owns and null each field at its releases — in
     //     the body and in the raising nodes' unwind-cleanup lists — while a
     //     release and its null are still adjacent (`release_nulling`'s `//!`).
-    let mut released = release_nulling::run(&mut body, FRAME_PARAM, layout.type_id, ids);
+    let slots = FrameSlots::of(layout.type_id);
+    let mut released = release_nulling::run(&mut body, slots, ids);
     // The fields the descriptor frees unconditionally — the `owns_ffi_string`
     // locals — are the ones a `throw` must clear from the frame as it hands them
     // to its exception, or the teardown frees the buffer under the caught
     // exception. A field with a release statement keeps the omission path
     // (`handed_on_fields`), so only these are cleared here.
     let sole_owned: HashSet<u32> = layout.sole_owned_fields.iter().map(|d| d.field).collect();
-    release_nulling::null_thrown_owned_fields(
-        &mut body,
-        &sole_owned,
-        FRAME_PARAM,
-        layout.type_id,
-        ids,
-        &mut program.functions[idx],
-    );
-    let handed_on = release_nulling::handed_on_fields(&body, FRAME_PARAM);
-    released.retain(|d| !handed_on.contains(&d.field));
+    ThrownFields {
+        owned: &sole_owned,
+        slots,
+    }
+    .null_in(&mut body, ids, &mut program.functions[idx]);
+    let handed_on = release_nulling::handed_on_fields(&body, slots);
+    released.retain_fields(|field| !handed_on.contains(&field));
     // The layout's fields have no release in the body to find.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
-    frame_drops.extend(released);
+    frame_drops.extend(released.values);
     // 3c. An argument moved into the frame is the frame's to release only when
     //     the callee's result cannot name it. A result that may alias an
     //     argument (`return h.n;`) leaves that argument with its caller, who
@@ -172,7 +174,8 @@ fn lower_one(
             }
         }
     }
-    let frame_drops = one_drop_per_field(frame_drops);
+    let frame_drops = AsyncFrameDrop::one_per_field(frame_drops);
+    let array_drops = AsyncFrameArrayDrop::one_per_field(released.arrays);
 
     // 4. Split at the awaits and assemble the dispatch machine.
     let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);
@@ -201,6 +204,7 @@ fn lower_one(
     f.set_returns_fresh_alloc(Stamped::conservative(false));
     f.async_frame = Some(layout.type_id);
     f.set_async_frame_drops(frame_drops);
+    f.set_async_array_drops(array_drops);
     f.set_async_result_drop(result_drop);
     layout.type_id
 }
@@ -219,23 +223,6 @@ fn hands_result_over(f: &HirFunction) -> bool {
     value.is_strong_refcounted()
         || (matches!(value, HirType::String) && f.returns_owned_string)
         || *f.returns_fresh_alloc
-}
-
-/// `drops` ordered by field, each field named once.
-///
-/// A field both sources name is one payload: a second entry is a double free.
-/// The sources agree on the kind, so the layout's entry (first in the stable
-/// sort) is kept, and the assertion holds that agreement.
-fn one_drop_per_field(mut drops: Vec<AsyncFrameDrop>) -> Vec<AsyncFrameDrop> {
-    drops.sort_by_key(|d| d.field);
-    debug_assert!(
-        drops
-            .windows(2)
-            .all(|pair| pair[0].field != pair[1].field || pair[0].kind == pair[1].kind),
-        "one frame field was given two different release kinds: {drops:?}"
-    );
-    drops.dedup_by_key(|d| d.field);
-    drops
 }
 
 /// The `(class, slot)` index of every frame minted above.

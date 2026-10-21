@@ -44,15 +44,13 @@
 use std::os::raw::c_void;
 use std::ptr;
 
-use axle_common::limits;
-
+use crate::huge_pages::HUGE_THRESHOLD;
+#[cfg(target_os = "linux")]
+use crate::huge_pages::{apply_huge_hints, round_up_to_huge};
+#[cfg(target_os = "linux")]
+use crate::mapping_move;
 #[cfg(target_os = "linux")]
 use crate::mmap_registry;
-
-/// Allocator threshold, derived from the shared SSOT so the codegen
-/// routing decision (`limits::HUGE_PAGE_MIN_BYTES`) and the runtime
-/// allocator can never disagree on which sizes take the huge-page path.
-const HUGE_THRESHOLD: usize = limits::HUGE_PAGE_MIN_BYTES as usize;
 
 /// Drop-in `malloc(size)` replacement for a heap allocation sema routed to the
 /// huge tier. Returns a pointer the caller treats as opaque.
@@ -173,16 +171,6 @@ unsafe fn malloc_fallback(size: usize, zeroed: bool) -> *mut c_void {
     p as *mut c_void
 }
 
-/// Round `size` up to a multiple of `HUGE_THRESHOLD` (2 MiB). Saturating
-/// so a `size` near `usize::MAX` can't wrap to a tiny value — allocation
-/// would under-map and the paired free would `munmap` a mismatched length.
-/// Alloc and free share this so their rounding can never diverge.
-#[cfg(target_os = "linux")]
-#[inline]
-fn round_up_to_huge(size: usize) -> usize {
-    size.saturating_add(HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1)
-}
-
 #[cfg(target_os = "linux")]
 unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
     let aligned_size = round_up_to_huge(size);
@@ -247,39 +235,6 @@ unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
     aligned_ptr
 }
 
-/// Apply the THP hint chain to a 2 MiB-aligned region: madvise
-/// HUGEPAGE → madvise POPULATE_WRITE → manual prefault. Each step
-/// is best-effort; failures degrade to the next.
-#[cfg(target_os = "linux")]
-unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
-    // Step 1: mark the VMA huge-page-eligible. Required under
-    // `transparent_hugepage/enabled=madvise`, harmless under `always`.
-    let _ = libc::madvise(ptr, size, libc::MADV_HUGEPAGE);
-
-    // Step 2: force eager population. On success (0) the kernel has
-    // already faulted in every page honouring the hugepage hint, so the
-    // manual prefault below is redundant — skip it and save one volatile
-    // write per 2 MiB. Pre-5.14 returns EINVAL (and other configs may
-    // no-op with a non-zero result), where step 3 covers the gap.
-    let populated = libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE) == 0;
-    if populated {
-        return;
-    }
-
-    // Manual prefault: one volatile zero-write per huge-page slot faults each
-    // in before the timed hot path runs, and works where `MADV_POPULATE_WRITE`
-    // is unavailable or a no-op (pre-5.14, virtualised, containerised).
-    let mut offset = 0usize;
-    while offset < size {
-        // SAFETY: `[ptr, ptr + size)` is a valid writable mmap'd
-        // region we own. `write_volatile` of zero doesn't change
-        // observable contents (mmap returns zero pages already);
-        // its sole purpose is forcing the page in.
-        std::ptr::write_volatile((ptr as *mut u8).add(offset), 0u8);
-        offset += HUGE_THRESHOLD;
-    }
-}
-
 /// Pair of [`__axle_runtime_huge_alloc`] for an explicit free path. The
 /// dynamic-array teardown (`FreeArray` in codegen) routes every array-buffer
 /// release here, so one entry point frees both tiers: a recorded mapping is
@@ -312,8 +267,9 @@ pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize)
 }
 
 /// Grow the array block at `ptr` to `new_size` bytes, carrying its contents
-/// across, and answer the new base — `realloc` where the block is libc's, an
-/// allocate-copy-release where it is one of the huge tier's mappings.
+/// across, and answer the new base — `realloc` where the block is libc's, a
+/// page move (or, failing that, allocate-copy-release) where it is one of the
+/// huge tier's mappings.
 ///
 /// `libc::realloc` is the wrong door for a mapping whatever the size: that base
 /// is not a block libc handed out, so it aborts or corrupts the allocator's own
@@ -336,6 +292,18 @@ pub unsafe extern "C" fn __axle_runtime_buffer_realloc(
     #[cfg(target_os = "linux")]
     {
         if let Some(mapped) = mmap_registry::take(ptr) {
+            if new_size >= HUGE_THRESHOLD {
+                let target = round_up_to_huge(new_size);
+                if target <= mapped {
+                    // The mapping already spans the request.
+                    mmap_registry::record(ptr, mapped);
+                    return ptr;
+                }
+                let moved = mapping_move::relocate(ptr, mapped, target);
+                if !moved.is_null() {
+                    return moved;
+                }
+            }
             // The mapping's own length, not the caller's size: it is what was
             // actually mapped, so the copy reads only pages we own.
             let new = if new_size >= HUGE_THRESHOLD {
@@ -358,6 +326,8 @@ pub unsafe extern "C" fn __axle_runtime_buffer_realloc(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits;
+
     use super::*;
 
     #[test]
@@ -540,6 +510,98 @@ mod tests {
             assert!(!grown.is_null());
             assert_eq!(ptr::read_volatile(grown), 0x11);
             libc::free(grown as *mut c_void);
+        }
+    }
+
+    /// Byte `i` of the pattern the growth tests write and check.
+    #[cfg(target_os = "linux")]
+    fn pattern_byte(i: usize) -> u8 {
+        (i % 251) as u8
+    }
+
+    /// Several doublings through the page-move path: every byte written before
+    /// a grow reads back after it, the registry keeps exactly one entry for the
+    /// result, and the huge free releases that entry.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_buffer_realloc_grows_a_mapping_across_doublings_keeping_every_byte() {
+        const DOUBLINGS: usize = 4;
+        // SAFETY: each pointer is the live block the previous call answered; the
+        // slices cover exactly the bytes written (never past the size the block
+        // was grown to), and the final block is released once.
+        unsafe {
+            let mut size = HUGE_THRESHOLD;
+            let mut block = __axle_runtime_huge_alloc(size) as *mut u8;
+            assert!(!block.is_null());
+            for i in 0..size {
+                ptr::write(block.add(i), pattern_byte(i));
+            }
+            for _ in 0..DOUBLINGS {
+                let grown_size = size * 2;
+                let grown = __axle_runtime_buffer_realloc(block as *mut c_void, grown_size);
+                assert!(!grown.is_null());
+                let grown = grown as *mut u8;
+                let kept = std::slice::from_raw_parts(grown, size);
+                assert!(
+                    kept.iter().enumerate().all(|(i, b)| *b == pattern_byte(i)),
+                    "a byte changed across the grow to {grown_size}"
+                );
+                assert_eq!(
+                    mmap_registry::entries_within(grown as *mut c_void, grown_size),
+                    1,
+                    "the grown mapping must be recorded exactly once"
+                );
+                let tail = std::slice::from_raw_parts(grown.add(size), size);
+                assert!(tail.iter().all(|b| *b == 0), "the new tail must read zero");
+                for i in size..grown_size {
+                    ptr::write(grown.add(i), pattern_byte(i));
+                }
+                block = grown;
+                size = grown_size;
+            }
+            __axle_runtime_huge_free(block as *mut c_void, size);
+            assert!(
+                !mmap_registry::contains(block as *mut c_void),
+                "the huge free must release the record"
+            );
+        }
+    }
+
+    /// A request the mapping already spans answers the same base.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_buffer_realloc_within_the_mapped_length_keeps_the_base() {
+        // SAFETY: the block is a live mapping grown once to a size inside its
+        // own length, then released once.
+        unsafe {
+            // One byte past the threshold maps two huge pages, so a request for
+            // exactly that span fits the mapping already held.
+            let block = __axle_runtime_huge_alloc(HUGE_THRESHOLD + 1) as *mut c_void;
+            assert!(!block.is_null());
+            let same = __axle_runtime_buffer_realloc(block, HUGE_THRESHOLD * 2);
+            assert_eq!(same, block);
+            assert!(mmap_registry::contains(block));
+            __axle_runtime_huge_free(block, HUGE_THRESHOLD * 2);
+        }
+    }
+
+    /// A small libc block grown to a huge size stays on `libc::realloc`: the
+    /// result is libc's, so the registry never learns of it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_buffer_realloc_of_a_libc_block_to_a_huge_size_stays_with_libc() {
+        // SAFETY: `malloc`'d at 16, grown through the entry point, released
+        // once through the same allocator.
+        unsafe {
+            let old = libc::malloc(16) as *mut c_void;
+            assert!(!old.is_null());
+            let grown = __axle_runtime_buffer_realloc(old, HUGE_THRESHOLD);
+            assert!(!grown.is_null());
+            assert!(
+                !mmap_registry::contains(grown),
+                "a libc block is in no mapping registry: {grown:p}"
+            );
+            libc::free(grown);
         }
     }
 

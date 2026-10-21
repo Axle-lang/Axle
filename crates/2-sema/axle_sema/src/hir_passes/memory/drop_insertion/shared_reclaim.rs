@@ -19,7 +19,7 @@
 //! Entry: the author's body, with `refcount_balance` already run. Exit: every
 //! qualifying store is followed by the release of the reference it displaced.
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId, NodeBuilder};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
 
 use super::Walker;
@@ -69,25 +69,6 @@ impl Walker<'_> {
         self.handle_stmt(store, out);
         let release = self.mk_dec_stmt(superseded, span);
         out.push(release);
-    }
-
-    /// Move a store parked in `block`'s result into its statements, where
-    /// [`Walker::handle_accumulator_stmt`] reaches it. The store is `Unit`, so
-    /// the block yields the same value without it.
-    pub(super) fn settle_shared_tail(&self, block: &mut HirBlock) {
-        let parked = block
-            .result
-            .as_deref()
-            .and_then(|result| self.superseding_shared_store(result));
-        if parked.is_none() {
-            return;
-        }
-        if let Some(result) = block.result.take() {
-            let span = result.span;
-            block
-                .stmts
-                .push(HirStmt::new(HirStmtKind::Expression(*result), span));
-        }
     }
 }
 

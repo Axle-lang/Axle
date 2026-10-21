@@ -1,13 +1,14 @@
 // EXPECTED_EXIT: 9
 // ALLOC_BALANCED
-// A `malloc<T>(k)` local with a constant count is a libc buffer by construction,
+// A `malloc<T>(k)` local with a constant count too large for a frame slot (9000
+// * 4 bytes against the stack allocation cap) is a libc buffer by construction,
 // so its scope-exit release is the libc `free` that pairs with the `malloc`, and
 // LLVM deletes the pair when nothing keeps the buffer observable. `pair` reads
 // back only what it just wrote, so after inlining `main` holds no allocation at
 // all; the IR guard `alloc_family_ir` reads that off the optimised module.
 
 fn pair(k : i32) : i32 {
-    let mut a : i32[] = malloc<i32>(4);
+    let mut a : i32[] = malloc<i32>(9000);
     a[0] = k;
     a[1] = k + 1;
     return a[0] + a[1];

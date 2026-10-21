@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A callee that builds a buffer, parks it in a field of its receiver and returns
+// it hands back storage the receiver also owns. The caller binding the result is
+// not its sole owner: releasing it as one, and then letting the receiver's
+// teardown free its field, frees one block twice.
+//
+// `park` is not a callee whose every return IS the allocation: its result is the
+// field the local was parked in, so the caller registers no release for it and
+// the receiver's teardown is the one release the block gets.
+// The holder dies at the end of `keep` while the result is still read; the
+// sweep counts the block as freed once.
+//
+// exit codes: 1 — the parked buffer lost its contents
+class Holder {
+    buf : i8[];
+
+    constructor() {
+        self.buf = malloc<i8>(4);
+        self.buf[0] = 1;
+    }
+
+    pub fn park(mut self) : i8[] {
+        let mut fresh : i8[] = malloc<i8>(64);
+        fresh[0] = 7;
+        self.buf = fresh;
+        return self.buf;
+    }
+}
+
+fn keep() : i32 {
+    let h : Holder = new Holder();
+    let parked : i8[] = h.park();
+    return parked[0] as i32;
+}
+
+fn main() : i32 {
+    if (keep() != 7) {
+        return 1;
+    }
+    return 0;
+}

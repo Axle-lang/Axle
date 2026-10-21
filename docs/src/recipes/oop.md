@@ -117,7 +117,8 @@ The hierarchy reads like this. Each arrow points from a subclass to its base:
 
 - The base is the first entry of the `:` list.
 - `super(...)` calls the base constructor. Call it first in a derived
-  constructor. Skipping it leaves the base fields zero-initialised.
+  constructor. Skipping it runs the base's zero-argument constructor; a base
+  with none to name makes the omission E0777.
 - A derived method with the same signature replaces the base's, **for receivers
   of the derived type**: `circle.area()` finds `Circle.area`.
 - A value held as `Shape` sees only `Shape`'s methods. A base method that calls
@@ -328,6 +329,14 @@ boundary. A default body on a trait imported from another crate, including the
 stdlib's `Rankable`, travels in the package metadata and is grafted onto the
 implementer the same way.
 
+A default body on a trait from a **dependency crate of your workspace** is
+grafted onto your class, struct or enum when it names only literals, `self`, its
+own parameters and the methods and fields reached through them. A default that
+calls a free function of the trait's crate, writes a type by name, or declares a
+local is refused with **E0026** at the implementer; write the method there, or
+reduce the default. A class that implements a trait but ends up with no body
+for a method is always a compile error, never a failure when the call runs.
+
 ### `impl Self`: a type satisfies a trait without declaring it
 
 An `impl Self` block lets concrete types satisfy a trait **without a `: Trait`
@@ -526,8 +535,11 @@ Rules:
   entry. Then a derived constructor that never reaches a `super(...)` is
   **E0777**. The object is allocated zeroed, so the inherited fields would read
   as `0` or `null`.
-- A class with no base in its `:` list needs no `super()` call. A base with a
-  zero-argument constructor, or with no constructor at all, needs none either.
+- A class with no base in its `:` list needs no `super()` call. A base with no
+  constructor at all needs none either.
+- A derived constructor that does not start with `super(...)` runs the nearest
+  ancestor's zero-argument constructor first, as if `super()` were written.
+  Write `super(...)` yourself to pick another constructor or its arguments.
 
 ## Field access and `self`
 
@@ -988,7 +1000,7 @@ fn main() : i32 {
 | Multiple base classes | Not supported: a class has one base | Put shared capabilities in traits |
 | Virtual dispatch through a base-typed class variable | Not provided: class calls resolve on the declared type | Narrow with `is`, or model the capability as a `trait` |
 | `impl Self` on a trait with two or more methods | The table is dropped without a diagnostic at the table; the call reports the method as not found | Declare the trait with one method, or give the implementer a `: Trait` clause |
-| `for (x of collection)` over a user collection | Rejected with **E0517** | Index loops, as in [Collections](./collections.md) |
+| `for (x of collection)` over a user collection without a protocol | Rejected with **E0517** | Declare `hasNext()` / `next()` or `nextSlot()` / `elementAt()` ([Iterating your own types](../language/generics-and-traits.md#iterating-your-own-types)), or write an index loop |
 | Heap `T[]` literal of owning objects | Not offered: an array of classes with destructors, `Shared<U>`, or owned strings stays inline | Use `ArrayList<Shared<T>>` for a growable collection of owned objects |
 | A boxed primitive escaping through a trait-typed binding | Kept alive once, not freed (a bounded leak) | Return the primitive by value where the trait boundary is not needed |
 | Unchecked downcast | Not provided: `as` downcast needs a covering `is` | Test with `is` first |

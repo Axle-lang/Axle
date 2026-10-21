@@ -18,7 +18,7 @@ use axle_codegen_kernel::ir::{Block, Cond, Int, Pointer};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cache::block_cache_state::{FailureSource, SharedArm};
 use crate::hir_codegen::ctx::cleanup::steps;
-use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::ctx::{PendingException, TryScope};
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime::returned;
@@ -58,10 +58,8 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
         return Ok(());
     }
 
-    let UnwindReplay {
-        stmts: unwind_cleanups,
-        set,
-    } = replay;
+    let unwind_cleanups = replay.stmts;
+    let set = replay.set;
     let shareable = frame_allows_shared_arm(cg, set);
 
     if shareable {
@@ -100,10 +98,15 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     // (non-clearing), then `take_exception` (clearing) — so the thread-local is
     // clear before any `finally` runs; otherwise a call inside it re-observes
     // this exception via its own poll and spuriously unwinds.
-    let (ptr_val, class_val) = take_failure(cg, source)?;
-    match cg.state.scopes.try_catch_stack.last().copied() {
-        Some(scope) => route_into_try_scope(cg, scope, unwind_cleanups, ptr_val, class_val)?,
-        None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
+    let (object, class_id) = take_failure(cg, source)?;
+    let failure = PendingException {
+        object,
+        class_id,
+        exit_release: cg.owes_nothing_selector(),
+    };
+    match cg.state.scopes.innermost_try() {
+        Some(scope) => route_into_try_scope(cg, scope, replay, failure)?,
+        None => propagate_out_of_frame(cg, unwind_cleanups, failure)?,
     }
 
     if shareable {
@@ -204,17 +207,20 @@ fn weight_unwind_edge(
 }
 
 /// Hand the exception to the enclosing `try`'s dispatch chain — the same shape
-/// a direct in-scope `throw` takes through `TryScope::store_and_branch`.
+/// a direct in-scope `throw` takes through `TryScope::receive`.
 ///
-/// `unwind_cleanups` are the owned locals the `try` body declared and still
-/// holds at this site. Sema bounded them at the body's first scope, so the
-/// catch keeps everything declared before the `try`.
+/// `replay.stmts` are the owned locals the `try` body declared and still holds at
+/// this site. Sema bounded them at the body's first scope, so the catch keeps
+/// everything declared before the `try`.
+///
+/// `replay.withheld` is the rest of the frame's owned locals, owed only if the
+/// exception finds no handler and leaves: the site registers it and the
+/// exception carries the selector that names it ([`super::exit_release`]).
 fn route_into_try_scope<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     scope: TryScope<'ctx>,
-    unwind_cleanups: &[HirStmt],
-    ptr_val: Pointer<'ctx>,
-    class_val: Int<'ctx>,
+    replay: UnwindReplay<'_>,
+    failure: PendingException<'ctx>,
 ) -> Result<(), CodegenError> {
     // The `finally` of any construct abandoned between this call and the
     // target scope — a call in a catch body whose own try-scope was already
@@ -224,7 +230,7 @@ fn route_into_try_scope<'ctx>(
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
+    emit_call_site_unwind_cleanups(cg, replay.stmts)?;
     if cg.current_block_is_terminated() {
         return Ok(());
     }
@@ -237,7 +243,11 @@ fn route_into_try_scope<'ctx>(
     // their caught objects are released; the scope's floor keeps a handler's
     // object that the routing call is *inside* of.
     cg.emit_caught_exception_frees_above_depth(scope.caught_exception_depth)?;
-    scope.store_and_branch(cg, ptr_val, class_val)
+    let exception = PendingException {
+        exit_release: cg.register_exit_release(replay.withheld)?,
+        ..failure
+    };
+    scope.receive(cg, exception)
 }
 
 /// No enclosing try-scope: run every active `finally` with the thread-local
@@ -246,8 +256,7 @@ fn route_into_try_scope<'ctx>(
 fn propagate_out_of_frame<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     unwind_cleanups: &[HirStmt],
-    ptr_val: Pointer<'ctx>,
-    class_val: Int<'ctx>,
+    failure: PendingException<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.emit_finallies_above_depth(0)?;
 
@@ -263,7 +272,7 @@ fn propagate_out_of_frame<'ctx>(
         // Re-stash into the runtime thread-local — cleared above so the
         // finallies ran clean — right before the propagation terminator hands
         // control back to the caller's poll.
-        emit_unwind_propagation(cg, ptr_val, class_val)?;
+        emit_unwind_propagation(cg, failure.object, failure.class_id)?;
     }
     Ok(())
 }
@@ -279,15 +288,16 @@ fn propagate_out_of_frame<'ctx>(
 /// * an active `finally` body is arbitrary user code, and it must not
 ///   re-observe the in-flight exception through its own post-call poll —
 ///   that is the whole reason the take happens before it;
-/// * a call-site unwind cleanup releases the owned locals live here;
-/// * a failure sitting somewhere this frame's caller does not look has to be
-///   moved first ([`failure_is_where_the_caller_looks`]);
 /// * a non-empty [`steps`] runs `synchronized` unlocks,
 ///   owned-FFI-string frees, the caught objects of the handlers the exception
-///   is leaving, or the arena rewind.
+///   is leaving, or the arena rewind;
+/// * a call-site unwind cleanup releases the owned locals live here;
+/// * a failure sitting somewhere this frame's caller does not look has to be
+///   moved first ([`failure_is_where_the_caller_looks`]).
 ///
-/// Any one of them makes the take load-bearing. All four absent, and the take
-/// plus its matching `__axle_throw` cancel out.
+/// The first three are about the frame ([`frame_contributes_no_cleanup`]), the
+/// last two about the site. Any one of the five makes the take load-bearing; with
+/// all five absent, the take plus its matching `__axle_throw` cancel out.
 fn is_bare_unwind_edge(
     cg: &ProgramCodegen,
     unwind_cleanups: &[HirStmt],
@@ -300,8 +310,8 @@ fn is_bare_unwind_edge(
 
 /// Whether a failure found at `source` is already what this frame's caller
 /// reads: the runtime slot for a frame the caller polls, the record for a frame
-/// that returns the tag. The fifth conjunct of [`is_bare_unwind_edge`], and the
-/// only one about the failure rather than the frame.
+/// that returns the tag. The last conjunct of [`is_bare_unwind_edge`], and the
+/// only one about the failure rather than the frame or the cleanup list.
 fn failure_is_where_the_caller_looks(cg: &ProgramCodegen, source: FailureSource) -> bool {
     match source {
         FailureSource::RuntimeSlot => !cg.current_fn_takes_failure_slot(),
@@ -309,19 +319,17 @@ fn failure_is_where_the_caller_looks(cg: &ProgramCodegen, source: FailureSource)
     }
 }
 
-/// The three conjuncts above that are about the **frame** rather than about the
-/// site's own cleanup list: no enclosing `try`, no active `finally`, an empty
-/// [`steps`] chain.
+/// The three conjuncts of [`is_bare_unwind_edge`] that are about the **frame**
+/// rather than about the site's own cleanup list: no enclosing `try`, no active
+/// `finally`, an empty [`steps`] chain.
 ///
 /// Read by [`is_bare_unwind_edge`] and by [`frame_allows_shared_arm`], and it is one
 /// function for the reason the two asks agree: both answer "is there anything
-/// here besides the cleanups". A fifth contributor written into one caller and
+/// here besides the cleanups". A further contributor written into one caller and
 /// not the other is a site sharing an arm built without it — a `synchronized`
 /// unlock, say, emitted by the arm of a `synchronized`-free site.
 fn frame_contributes_no_cleanup(cg: &ProgramCodegen) -> bool {
-    cg.state.scopes.try_catch_stack.is_empty()
-        && cg.current_finally_depth() == 0
-        && steps::is_empty(cg)
+    !cg.state.scopes.has_open_try() && cg.current_finally_depth() == 0 && steps::is_empty(cg)
 }
 
 /// The pending failure as SSA values, from wherever `source` keeps it.
@@ -363,7 +371,7 @@ pub(super) fn take_exception_into_ssa<'ctx>(
 /// Re-emit the owned-local scope-exit cleanups sema stamped for the
 /// throwing site, in LIFO drop order, on the post-call unwind edge. An
 /// empty list (nothing owned at that point) is a no-op.
-fn emit_call_site_unwind_cleanups(
+pub(super) fn emit_call_site_unwind_cleanups(
     cg: &mut ProgramCodegen,
     stmts: &[HirStmt],
 ) -> Result<(), CodegenError> {

@@ -23,7 +23,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::lower_param::lower_param;
+use crate::hir_builder::function::lower_param::{bind_param, lower_param};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// A declared object receiver: which class it points at, and how it was
@@ -35,6 +35,16 @@ pub(super) struct SelfBinding {
     /// `Mutable`, `own self` → `Owned`). Stamped on the injected receiver
     /// param so the receiver const-correctness check reads it.
     pub(super) ownership: axle_common::OwnershipKind,
+}
+
+/// The user parameters that follow the receiver, and where their types come from.
+pub(super) enum UserParams<'a> {
+    /// Written in the function's own source: the types are resolved by name here.
+    Declared(&'a [Parameter]),
+    /// Already resolved where the function was declared. A trait default body
+    /// lowered in another crate takes them as they are, because the names its
+    /// signature writes mean nothing in the implementer's crate.
+    Resolved(&'a [HirParameter]),
 }
 
 /// What injecting the receiver produced: the full parameter list, and the
@@ -64,7 +74,7 @@ pub(super) fn inject(
     ctx: &mut LowerCtx,
     self_class: Option<SelfBinding>,
     value_self: Option<HirType>,
-    user_params: &[Parameter],
+    user_params: UserParams<'_>,
     span: Span,
 ) -> InjectedReceiver {
     // A value-self receiver (primitive `impl Self`) injects a leading
@@ -127,7 +137,19 @@ pub(super) fn inject(
         .into_iter()
         .chain(value_self_param.map(|(p, _, _)| p))
         .collect();
-    params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
+    match user_params {
+        UserParams::Declared(declared) => {
+            params.extend(declared.iter().map(|p| lower_param(ctx, p)));
+        }
+        UserParams::Resolved(resolved) => {
+            for p in resolved {
+                let id = ctx.alloc_param_id();
+                bind_param(ctx, &p.name, id, &p.ty, p.span);
+                // The contract keeps its own copy; this function owns a fresh id.
+                params.push(HirParameter { id, ..p.clone() });
+            }
+        }
+    }
 
     InjectedReceiver {
         params,

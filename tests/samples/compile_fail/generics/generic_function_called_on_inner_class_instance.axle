@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0001
+// A generic function called with a value whose type is a generic class applied
+// to the enclosing class's own type parameter (`Wrapper<T>` inside `Box<T>`)
+// is refused by name: the specialised copy would be typed over a class that has
+// no layout until `Box` is instantiated.
+
+class Wrapper<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+}
+
+fn show<U>(x : U) : i32 {
+    return 1;
+}
+
+class Box<T> {
+    inner : Wrapper<T>;
+
+    constructor(value : T) {
+        self.inner = new Wrapper<T>(value);
+    }
+
+    pub fn probe(self) : i32 {
+        return show(self.inner);
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

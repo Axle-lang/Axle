@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A name list in a `for … of` binds the elements of a tuple an iterator returns:
+// `for ([index, value] of it)` is `let (index, value) = it.next();` at the top of
+// each pass, the destructuring `let` an author would write.
+//
+// The iterator below yields `(position, square)` pairs, so a wrong binding order
+// or a pair read from the wrong element changes the sums.
+//
+// exit codes: 1 — the positions disagreed
+//             2 — the squares disagreed
+
+class Squares {
+    position : i32;
+    stop     : i32;
+
+    constructor(stop : i32) {
+        self.position = 0;
+        self.stop = stop;
+    }
+    pub fn hasNext(self) : bool {
+        return self.position < self.stop;
+    }
+    pub fn next(mut self) : (i32, i32) {
+        let p : i32 = self.position;
+        self.position = p + 1;
+        return (p, p * p);
+    }
+}
+
+fn main() : i32 {
+    let mut positions : i32 = 0;
+    let mut squares : i32 = 0;
+    let mut source : Squares = new Squares(5);
+    for ([index, square] of source) {
+        positions = positions + index;
+        squares = squares + square;
+    }
+    if (positions != 10) { return 1; }
+    if (squares != 30) { return 2; }
+    return 0;
+}

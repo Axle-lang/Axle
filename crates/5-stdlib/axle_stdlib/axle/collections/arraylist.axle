@@ -90,6 +90,30 @@ class ArrayList<T> {
     }
 
     /**
+     * The first live slot at or after `start`: `start` itself while it is a
+     * position of the list, `-1` once the walk has passed the last element.
+     * One half of the pair `for (x of list)` walks by, with `elementAt`.
+     *
+     * @param start  slot to resume the search from; the loop passes the
+     *               slot after the one it just read
+     */
+    pub fn nextSlot(self, start : i64) : i64 {
+        if (start < self.len) {
+            return start;
+        }
+        return -1;
+    }
+
+    /**
+     * The element in `slot`, a value `nextSlot` returned.
+     *
+     * @param slot  position to read, in `[0, size)`
+     */
+    pub fn elementAt(self, slot : i64) : T {
+        return self.data[slot];
+    }
+
+    /**
      * Drop every element. Resets the length to zero but keeps the
      * backing buffer, so subsequent `add`s reuse the existing capacity.
      */
@@ -102,10 +126,15 @@ class ArrayList<T> {
      * previous buffer is bound to `oldData` and auto-freed at scope
      * exit, after the copy has read every live slot out of it.
      *
+     * Not declared cold: an out-of-line helper takes `self` by address, and
+     * an `alloca` whose address reaches a call cannot be split into registers.
+     * A list the escape analysis kept on the stack would then reload its
+     * capacity and store its length on every `add`; folded in, the list lives
+     * in registers and the growth is one `realloc` on the rare path.
+     *
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
-    @heat(cold)
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : T[] = self.data;
         self.data = malloc<T>(newCap);

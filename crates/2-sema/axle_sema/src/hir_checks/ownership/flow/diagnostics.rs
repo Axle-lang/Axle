@@ -111,25 +111,24 @@ pub(super) fn apply_call_consume(
 /// use-after-move.
 pub(super) fn apply_alloc_consume(
     t: &mut Tracker<'_>,
-    class: TypeId,
-    args: &[HirExpr],
+    alloc: &HirExpr,
     span: Span,
     state: &mut State,
 ) {
-    for (i, arg) in args.iter().enumerate() {
-        let Some(source) = transfer_source(arg) else {
+    for arg in t.facts.allocation_ctor_args(alloc) {
+        let Some(source) = transfer_source(arg.value) else {
             continue;
         };
-        if t.facts.ctor_declares_own(class.0, i) {
+        if arg.declared_own {
             reject_borrow_transfer(t, source.root(), span, state);
         }
-        if t.facts.ctor_consumes_arg(class.0, i) {
+        if arg.consumes() {
             apply_transfer(
                 t,
                 source,
                 TransferSite {
                     at: span,
-                    value: arg.span,
+                    value: arg.value.span,
                 },
                 state,
             );

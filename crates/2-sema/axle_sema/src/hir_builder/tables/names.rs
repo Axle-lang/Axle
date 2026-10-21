@@ -206,12 +206,17 @@ impl IdTable {
         m.types_by_name.insert(name, id);
     }
 
-    /// Insert `name → id` for a **generic instantiation's pretty name**
-    /// (`HashMap<i64, i64>`), so a nested occurrence of that application
-    /// resolves by name.
-    pub(crate) fn insert_instance_type_name(&mut self, name: String, id: TypeId) {
-        self.assert_unfrozen(&format!("insert_instance_type_name({:?})", name));
-        self.writable().types_by_name.insert(name, id);
+    /// The one door for a **generic instantiation's pretty name**
+    /// (`HashMap<i64, i64>`): bind it in the active view so a nested occurrence
+    /// of that application resolves by name. Idempotent, and a name either view
+    /// already holds is kept. Called for a minted instance and for a reused one
+    /// alike, because the instance cache spans the program while the view is
+    /// cleared between crates.
+    pub(crate) fn bind_instance_name(&mut self, name: String, id: TypeId) {
+        self.assert_unfrozen(&format!("bind_instance_name({:?})", name));
+        if self.lookup_type(&name).is_none() {
+            self.writable().types_by_name.insert(name, id);
+        }
     }
 
     /// Insert `name → id` and return `true` when the name was
@@ -363,6 +368,29 @@ mod tests {
     /// the contract is that no name → id mapping is added after the
     /// pre-passes. Regressions that bypass `insert_*` would break this,
     /// but the helpers themselves must catch the case.
+    /// A name held by the shared base stays bound there; one absent from both
+    /// views lands in the current crate view and vanishes with it.
+    #[test]
+    fn test_bind_instance_name_binds_only_an_absent_name() {
+        let mut t = IdTable::default();
+        t.bind_instance_name("Model<i32>".into(), TypeId::new(4));
+        assert_eq!(t.lookup_type("Model<i32>"), Some(TypeId::new(4)));
+        t.bind_instance_name("Model<i32>".into(), TypeId::new(9));
+        assert_eq!(t.lookup_type("Model<i32>"), Some(TypeId::new(4)));
+        t.clear_crate_view();
+        assert_eq!(t.lookup_type("Model<i32>"), None);
+        t.bind_instance_name("Model<i32>".into(), TypeId::new(4));
+        assert_eq!(t.lookup_type("Model<i32>"), Some(TypeId::new(4)));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn bind_instance_name_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.bind_instance_name("Late<i32>".into(), TypeId::new(0));
+    }
+
     #[test]
     #[should_panic(expected = "IdTable mutated after freeze")]
     fn insert_function_after_freeze_panics() {

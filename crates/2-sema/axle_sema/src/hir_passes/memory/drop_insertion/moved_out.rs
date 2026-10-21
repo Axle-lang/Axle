@@ -175,18 +175,21 @@ impl MovedOutCollector<'_> {
             .is_none_or(|l| !self.teardown.rebound_locals.contains(&l))
     }
 
-    fn note_ctor_args(&mut self, class: TypeId, args: &[HirExpr]) {
+    fn note_ctor_args(&mut self, alloc: &HirExpr) {
+        let Some(class) = alloc.allocation_ctor_type() else {
+            return;
+        };
         if !self.teardown_will_run(class) {
             return;
         }
-        for (i, a) in args.iter().enumerate() {
-            let HirExprKind::Local(id) = a.kind else {
+        for arg in self.facts.allocation_ctor_args(alloc) {
+            let HirExprKind::Local(id) = arg.value.kind else {
                 continue;
             };
-            if a.ty.is_strong_refcounted() {
+            if arg.value.ty.is_strong_refcounted() {
                 continue;
             }
-            if self.facts.ctor_retains_arg(class.0, i) {
+            if arg.retains() {
                 self.moved.insert(id);
             }
         }
@@ -239,10 +242,10 @@ impl HirVisit for MovedOutCollector<'_> {
             // outlives the call, so a scope-exit free of the source would
             // double-free — the `own`-argument rule, independent of where the
             // object lives.
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => self.note_ctor_args(a.ty, &a.args),
-            HirExprKind::ArenaAlloc(a) => self.note_ctor_args(a.ty, &a.args),
+            HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_) => self.note_ctor_args(expr),
+            HirExprKind::ArenaAlloc(_) => self.note_ctor_args(expr),
             // An argument handed to the task (or left open for it) is the
             // worker's to release; codegen reads the same stamp.
             HirExprKind::Spawn(spawn) => {
@@ -465,8 +468,8 @@ fn main() : i32 {
 
     /// The reading itself: the buffer handed to the constructor is moved out,
     /// so no scope-exit `free_array` races `Holder`'s teardown. Without the
-    /// `ctor_retains_arg` consult the set is empty here and the sample's
-    /// binary double-frees.
+    /// constructor-argument verdict the set is empty here and the
+    /// sample's binary double-frees.
     #[test]
     fn test_collect_moved_out_moves_a_buffer_parked_by_a_constructor() {
         let hir =

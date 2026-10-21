@@ -38,6 +38,10 @@ What stays in codegen is what the kernel has no view on:
 - the branch-weight profile when sema stamped an arm cold (`ColdArm` →
   `attach_cold_arm`, which uses `branch_weights::attach_flipped` for an
   else-cold arm);
+- `!unpredictable` when sema stamped the choice data-dependent
+  (`BranchPredictability::Unpredictable` → `unpredictable_md::attach`). Both
+  verdicts reach `lower_if` as one `IfHints`, read off the condition's node id
+  in the dispatcher;
 - `seal_merge`, which terminates the merge with `unreachable` when every arm
   returned. The merge is the site's own block, never shared with a sibling
   `if`, so that `unreachable` cannot cut a live edge.

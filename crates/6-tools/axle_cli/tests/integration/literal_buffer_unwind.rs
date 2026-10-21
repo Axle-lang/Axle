@@ -12,15 +12,15 @@
 //! sample corpus asserts exit codes, and a leak changes no answer and crashes
 //! nothing, so it passes over the whole family without a word.
 //!
-//! **Counted, not balanced.** The counter is blind to the exception object,
-//! which the runtime allocates through the same redirect and frees itself, so
-//! `allocs == frees` is unachievable on a program that throws at all. Each case
-//! below states the buffer count it owes instead — and the shapes differ in one
+//! **Buffers, not every release.** The report counts the exception object a
+//! turn raises on both sides, allocated through the redirect and released by
+//! the runtime, so a raising turn reads one release more than the buffers the
+//! program freed. Each case below states the buffer count it owes, read through
+//! [`releases_excluding_exceptions`] so the exception is named where it is
+//! taken off rather than folded into the expectation. The shapes differ in one
 //! element expression and in nothing else, so the numbers are comparable.
 
-use axle_common::abi::alloc_report::FREES;
-
-use super::alloc_stats::{build_source_and_run, field};
+use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions};
 
 /// Turns of the loop every shape runs. The buffers owed are this many and
 /// nothing else — one literal per turn.
@@ -68,6 +68,15 @@ impl Raise {
         }
     }
 
+    /// Exceptions one turn of this shape raises: the element's call throws, or
+    /// it does not.
+    fn raises_per_turn(&self) -> u64 {
+        match self {
+            Raise::Direct | Raise::Nested => 1,
+            Raise::Quiet => 0,
+        }
+    }
+
     /// Distinguishes this shape's built binary from another's.
     fn tag(&self) -> &'static str {
         match self {
@@ -79,7 +88,7 @@ impl Raise {
 }
 
 /// Build and run one shape, checking it answers correctly, and report how many
-/// blocks it handed back.
+/// buffers it handed back: every release but the exception objects it raised.
 fn frees_of(raise: Raise) -> u64 {
     let source = PROGRAM
         .replace("@TURNS@", &TURNS.to_string())
@@ -91,7 +100,7 @@ fn frees_of(raise: Raise) -> u64 {
         "the shape must still answer correctly — {}:\n{report}",
         raise.tag()
     );
-    field(&report, FREES)
+    releases_excluding_exceptions(&report, TURNS * raise.raises_per_turn())
 }
 
 /// A literal whose element throws releases its buffer on the edge that element

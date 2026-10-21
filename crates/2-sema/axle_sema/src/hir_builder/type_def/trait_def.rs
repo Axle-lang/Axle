@@ -8,7 +8,7 @@
 //! (the method signatures) lowers here.
 
 use axle_ast::declaration::{
-    ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
+    HasGenericParams, ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
 };
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
@@ -260,6 +260,7 @@ pub(in crate::hir_builder) fn trait_def(
         .collect();
     HirTypeDef::Trait {
         name: decl.name.clone(),
+        type_params: decl.generic_param_names(),
         methods,
         extends,
         span,
@@ -290,6 +291,9 @@ fn resolve_trait_supertype(
         HirType::User(id) if matches!(ctx.program.type_def(id), HirTypeDef::Trait { .. }) => {
             Some(id)
         }
+        // A supertrait edge records no arguments: the applied form names the
+        // same declaration as the bare one.
+        HirType::TraitObject { trait_id, .. } => Some(trait_id),
         // `Error` already carries its own diagnostic (E0014 from
         // `resolve_type`) — don't double-report.
         HirType::Error => None,

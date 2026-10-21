@@ -200,8 +200,9 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
 
 /// Build `fn f() { new Pair(new Wrap()); }` where `Pair`'s constructor
 /// takes its `Wrap` argument with ownership `arg_own`. `Pair` is registered
-/// as a class + its constructor as a `HirFunction` so `ctor_retains_arg`
-/// (via `OwnershipFacts::ctor_ownership`) sees the param ownership.
+/// as a class + its constructor as a `HirFunction`, and the site is stamped
+/// with that constructor (`ctor_fid`) exactly as the front-end stamps a real
+/// one, so the constructor-argument verdict reads its params.
 fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
     use axle_common::OwnershipKind;
     use axle_hir::{HirFunctionKind, HirParameter, HirTypeDef, ParamId};
@@ -231,7 +232,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
-            ctor_fid: None,
+            ctor_fid: Some(FunctionId::new(1)),
             ty: pair,
             args: vec![inner],
             strategy: HirAllocStrategy::default(),
@@ -295,9 +296,10 @@ fn ctor_arg0_kind(prog: &HirProgram) -> &HirExprKind {
 }
 
 /// A `borrow` (read-through) constructor argument is a frame-local
-/// temporary and MUST stack-promote — the whole point of consulting
-/// `ctor_retains_arg`. Without the consult the `Wrap` stayed a `HeapAlloc`
-/// and fell through to the (opaque) arena tier instead of the stack.
+/// temporary and MUST stack-promote — the whole point of consulting the
+/// constructor-argument verdict. Without the consult the `Wrap` stayed a
+/// `HeapAlloc` and fell through to the (opaque) arena tier instead of the
+/// stack.
 #[test]
 fn borrow_ctor_arg_becomes_stack_alloc() {
     let mut prog = pair_wrap_prog(OwnershipKind::Borrowed);

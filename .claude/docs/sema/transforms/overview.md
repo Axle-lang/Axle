@@ -117,6 +117,11 @@ Per-row constraints beyond the table:
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
   `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
   order.
+- A rewrite that needs a proof from the analyses phase cannot be a row of this
+  table: `range` has not run yet. `mersenne_modulo` (`x % (2^k - 1)` on a
+  dividend proven inside `[0, 2^(2k) - 2]`) is a `rewrite!` row of the analyses
+  table instead; see
+  [`arithmetic-folds.md`](arithmetic-folds.md#mersenne_modulo).
 
 ## Why the split
 
@@ -161,7 +166,7 @@ annotation runs after the post-inline rows.
 Six transforms run directly from `SemaPipeline`
 (`hir_builder/pipeline/orchestrate.rs`). Two run before the pre-check half
 (`synth-destructors`, `prim-bound-dispatch`). Four run after it and before the
-blocking checks: `returns-owned-string`, `upsert-idiom`, `container-acquire`,
+blocking checks: `returns-owned-string`, `upsert-idiom`, `string-acquire`,
 `materialize-temps`. A seventh, `ffi_string_ownership::compute_array_elems`, runs
 after the checks and upgrades a local `string[]`'s release once `drop_insertion`
 has emitted it.
@@ -170,11 +175,11 @@ Each of these has an ordering constraint against a *neighbour*, not against a
 half. The last three are the clearest case:
 
 - `upsert_idiom` fuses a container's lookup and insert into one probe. It must
-  precede `container_acquire`, which inserts the key copy at the `put` site.
-  Running first means the `put` that `container_acquire` sees is already the one
+  precede `string_acquire`, which inserts the key copy at the `put` site.
+  Running first means the `put` that `string_acquire` sees is already the one
   inside the miss arm, so the copy lands on the insert path without either pass
   moving anything.
-- `container_acquire` precedes `materialize_temps`, which binds nested
+- `string_acquire` precedes `materialize_temps`, which binds nested
   temporaries to names. Reversing the pair would mean finding a clone, moving it
   into a branch, and keeping its release in step.
 

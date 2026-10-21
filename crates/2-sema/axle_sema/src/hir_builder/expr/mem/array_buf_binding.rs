@@ -121,6 +121,7 @@ fn malloc_decl(
             runtime_check: MallocRuntimeCheck::default(),
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     HirStmt::new(

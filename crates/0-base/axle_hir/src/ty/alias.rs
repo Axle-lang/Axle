@@ -126,6 +126,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => AliasClass::Unknown,
         }
@@ -186,6 +187,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }

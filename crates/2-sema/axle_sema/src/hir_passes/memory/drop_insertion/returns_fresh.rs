@@ -46,6 +46,7 @@ use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
+use super::parked_locals::{ParkedLocals, RetainsArgument};
 use super::sole_use_temps::SoleUseTemps;
 use super::transferred::Transferred;
 
@@ -69,6 +70,7 @@ pub(in crate::hir_passes) fn compute(
 ) -> Vec<ReturnedStorage> {
     let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
     let resolve = |target: &HirCallTarget| facts.resolve(target);
+    let retains = |target: &HirCallTarget, position: usize| facts.retains_arg(target, position);
     // The temps a struct literal on a return path may take a buffer over from
     // — the reading `acquisition` gives the same literal bound by a `let`.
     let strings = OwnedStringProducers::build(program);
@@ -85,7 +87,15 @@ pub(in crate::hir_passes) fn compute(
             .zip(&temps)
             .zip(verdicts.iter().copied())
             .map(|((f, temps), verdict)| {
-                verdict.max(returned_storage_under(f, temps, verdicts, &resolve))
+                verdict.max(returned_storage_under(
+                    f,
+                    temps,
+                    verdicts,
+                    CalleeFacts {
+                        resolve: &resolve,
+                        retains: &retains,
+                    },
+                ))
             })
             .collect()
     })
@@ -124,7 +134,23 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
 /// is known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
-    returned_storage_under(f, &SoleUseTemps::default(), &[], &|_| None)
+    returned_storage_under(
+        f,
+        &SoleUseTemps::default(),
+        &[],
+        CalleeFacts {
+            resolve: &|_| None,
+            retains: &|_, _| true,
+        },
+    )
+}
+
+/// What the path analysis asks about a callee: which function a call names, and
+/// whether it keeps an argument past the call.
+#[derive(Clone, Copy)]
+struct CalleeFacts<'a> {
+    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
+    retains: RetainsArgument<'a>,
 }
 
 /// What a call's result leaves the caller holding.
@@ -154,6 +180,14 @@ impl ReturnedStorage {
     /// `true` when the caller is the result's only owner and owes its release.
     pub(in crate::hir_passes) fn caller_solely_owns(self) -> bool {
         !matches!(self, ReturnedStorage::Unproven)
+    }
+
+    /// `true` when the caller is the sole owner of storage that is not a fresh
+    /// allocation of the callee — at least one path hands back an `own`
+    /// parameter. `returns_fresh_alloc` is `false` for it, since that stamp
+    /// licenses `noalias`.
+    pub(in crate::hir_passes) fn is_sole_owner_but_not_fresh(self) -> bool {
+        matches!(self, ReturnedStorage::SoleOwner)
     }
 
     /// `true` when the result is also based on no pointer that existed before
@@ -216,19 +250,21 @@ fn returned_storage_under(
     f: &HirFunction,
     temps: &SoleUseTemps,
     proven: &[ReturnedStorage],
-    resolve: &dyn Fn(&HirCallTarget) -> Option<u32>,
+    callees: CalleeFacts<'_>,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
     }
     let (written_locals, written_params) = collect_binding_writes(&f.body);
     let transferred = Transferred::of(f, &written_locals, &written_params);
+    let parked = ParkedLocals::of(&f.body, callees.retains);
     let mut ctx = PathCtx {
         proven,
-        resolve,
+        resolve: callees.resolve,
         temps,
         transferred: &transferred,
         written: &written_locals,
+        parked: &parked,
         fresh_locals: HashMap::new(),
     };
     // The locals that hold a proven value: declared from one and never
@@ -236,20 +272,16 @@ fn returned_storage_under(
     // another proven local is proven too.
     let mut binder = FreshLocals { ctx: &mut ctx };
     visitor::walk_hir_block(&mut binder, &f.body);
-    let mut v = FreshReturnVisitor {
-        ctx: &ctx,
-        verdict: ReturnedStorage::FreshAlloc,
-        saw_return: false,
-    };
-    visitor::walk_hir_block(&mut v, &f.body);
-    // The function body's own tail expression is a return value too;
-    // nested block tails are intermediate values and are not.
-    if let Some(tail) = &f.body.result {
-        v.saw_return = true;
-        v.verdict = v.verdict.meet(path_storage(tail, &ctx));
-    }
-    if v.saw_return {
-        v.verdict
+    // Explicit returns and the body's own tail; nested block tails are
+    // intermediate values and are not enumerated.
+    let mut verdict = ReturnedStorage::FreshAlloc;
+    let mut saw_return = false;
+    f.for_each_return_value(|value| {
+        saw_return = true;
+        verdict = verdict.meet(path_storage(value, &ctx));
+    });
+    if saw_return {
+        verdict
     } else {
         ReturnedStorage::Unproven
     }
@@ -266,6 +298,9 @@ struct PathCtx<'a> {
     temps: &'a SoleUseTemps,
     transferred: &'a Transferred,
     written: &'a HashSet<LocalId>,
+    /// The locals and parameters the body hands to a second owner: one of them
+    /// is not the caller's alone however it was declared or transferred in.
+    parked: &'a ParkedLocals,
     /// `LocalId.0` → the verdict of the value it was declared from.
     fresh_locals: HashMap<u32, ReturnedStorage>,
 }
@@ -295,13 +330,15 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         HirExprKind::Local(id) => {
             if let Some(v) = ctx.fresh_locals.get(&id.0) {
                 *v
-            } else if ctx.transferred.locals.contains(&id.0) {
+            } else if ctx.transferred.locals.contains(&id.0) && !ctx.parked.contains(*id) {
                 ReturnedStorage::SoleOwner
             } else {
                 ReturnedStorage::Unproven
             }
         }
-        HirExprKind::Param(id) if ctx.transferred.params.contains(&id.0) => {
+        HirExprKind::Param(id)
+            if ctx.transferred.params.contains(&id.0) && !ctx.parked.contains_param(*id) =>
+        {
             ReturnedStorage::SoleOwner
         }
         HirExprKind::Call(call) => (ctx.resolve)(&call.target)
@@ -321,7 +358,7 @@ impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = &d.init {
-                if !self.ctx.written.contains(&d.local) {
+                if !self.ctx.written.contains(&d.local) && !self.ctx.parked.contains(d.local) {
                     let v = path_storage(init, self.ctx);
                     if v.caller_solely_owns() {
                         self.ctx.fresh_locals.insert(d.local.0, v);
@@ -334,24 +371,6 @@ impl HirVisit for FreshLocals<'_, '_> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         walk_hir_expr(self, expr);
-    }
-}
-
-struct FreshReturnVisitor<'a, 'b> {
-    ctx: &'a PathCtx<'b>,
-    /// The weakest verdict seen so far — [`ReturnedStorage::FreshAlloc`] until
-    /// a path says otherwise.
-    verdict: ReturnedStorage,
-    saw_return: bool,
-}
-
-impl HirVisit for FreshReturnVisitor<'_, '_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            self.saw_return = true;
-            self.verdict = self.verdict.meet(path_storage(e, self.ctx));
-        }
-        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -582,6 +601,92 @@ mod tests {
             reassign(0, param_read()),
             return_local(0),
         ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `self.f = l<id>;` — stores the local in a field of the receiver.
+    fn store_in_receiver_field(id: u32) -> HirStmt {
+        store_in_receiver_field_of(HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Local(LocalId::new(id)),
+        ))
+    }
+
+    /// `self.f = <value>;`
+    fn store_in_receiver_field_of(value: HirExpr) -> HirStmt {
+        let receiver = HirExpr::new(HirNodeId::new(0), sp(), box_ty(), HirExprKind::SelfExpr);
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                box_ty(),
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(receiver),
+                        index: 0,
+                        origin: TypeId::new(1),
+                        bytes: AccessBytes::default(),
+                    },
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// `let m = new Box(); self.f = m; return m;` — the receiver's field and the
+    /// caller would both own the block, so the caller must not be told it is the
+    /// sole owner: its release and the receiver's teardown free one block.
+    #[test]
+    fn test_returns_fresh_local_parked_in_a_field_is_not_fresh() {
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            store_in_receiver_field(0),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `fn park(mut self, own b) { self.buf = b; return b; }` — the receiver's
+    /// field and the caller would both own the block the parameter carried in.
+    #[test]
+    fn test_returns_fresh_own_param_parked_in_a_field_is_not_transferred() {
+        let f = owned_fn_with(
+            vec![parameter(0, OwnershipKind::Owned)],
+            vec![store_in_receiver_field_of(param_read()), return_param(0)],
+        );
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `let c = b; self.buf = c; return c;` — the transferred local is parked
+    /// under its own name.
+    #[test]
+    fn test_returns_fresh_transferred_local_parked_in_a_field_is_not_transferred() {
+        let f = owned_fn_with(
+            vec![parameter(0, OwnershipKind::Owned)],
+            vec![
+                let_decl(0, param_read()),
+                store_in_receiver_field(0),
+                return_local(0),
+            ],
+        );
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `self.buf = b; let c = b; return c;` — the parameter was parked before
+    /// the re-bind, and the new name holds the same block.
+    #[test]
+    fn test_returns_fresh_rebind_of_a_parked_param_is_not_transferred() {
+        let f = owned_fn_with(
+            vec![parameter(0, OwnershipKind::Owned)],
+            vec![
+                store_in_receiver_field_of(param_read()),
+                let_decl(0, param_read()),
+                return_local(0),
+            ],
+        );
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
     }
 

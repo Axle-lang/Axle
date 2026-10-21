@@ -142,6 +142,15 @@ pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
 pub const MALLOC_ARRAY_UNEXPECTED_TIER: &str =
     "malloc_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
      malloc<T>(n) site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
+pub const MALLOC_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
+    "malloc_array: sema placed the buffer in the frame but its byte size is not a compile-time \
+     constant — a frame slot is sized at compile time";
+pub const MALLOC_ARRAY_FRAME_SLOT_PAST_STACK_CAP: &str =
+    "malloc_array: sema placed the buffer in the frame but its region exceeds the stack \
+     allocation cap";
+pub const MALLOC_ARRAY_FRAME_SLOT_NEEDS_HEAP: &str =
+    "malloc_array: sema placed the buffer in the frame but also asked for a zeroed data region \
+     or a realloc of a superseded buffer, both of which need a heap block";
 pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
     "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
      HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \

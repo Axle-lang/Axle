@@ -83,6 +83,59 @@ fn errors_returned_in_source_order() {
     }
 }
 
+/// **Invariant**: an exception's physical field 0 is a `string`.
+///
+/// The throw path reads that slot as the message and the catch frees it as a
+/// string buffer, so an exception declaring `message` after another field would
+/// hand its first field to the string allocator. The control declares the
+/// message first and is accepted.
+#[test]
+fn exception_message_must_be_the_first_field() {
+    let refused = analyze(
+        r#"
+        exception Coded {
+            code : i32;
+            message : string;
+
+            constructor(c : i32, m : string) {
+                self.code = c;
+                self.message = m;
+            }
+        }
+
+        fn main() : void {
+        }
+    "#,
+    )
+    .expect_err("the integer sits in the message slot");
+    assert!(
+        refused.iter().any(|e| {
+            format!("{}", e.code) == "E0001"
+                && e.message.contains("`exception Coded` starts with a `")
+                && e.message.contains("first field is its `message : string`")
+        }),
+        "expected the message-slot diagnostic for `Coded`. Got: {:?}",
+        refused.iter().map(|e| &e.message).collect::<Vec<_>>()
+    );
+    analyze(
+        r#"
+        exception Coded {
+            message : string;
+            code : i32;
+
+            constructor(c : i32, m : string) {
+                self.code = c;
+                self.message = m;
+            }
+        }
+
+        fn main() : void {
+        }
+    "#,
+    )
+    .expect("the message first is the supported layout");
+}
+
 /// **Invariant**: `const_fold` runs before `range_check` so
 /// `arr[2 + 3]` against a 5-element array fires E0293 (out of
 /// range) rather than passing through unfolded.
@@ -265,7 +318,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         }
 
         fn holder() : void ! RuntimeException {
-            let mut buf : i32[] = malloc<i32>(4);
+            let mut buf : i32[] = malloc<i32>(10000);
             buf[0] = 7;
             let mut b : Bomb = new Bomb(buf[0]);
             b.n = 0;
@@ -480,11 +533,11 @@ fn nullable_shared_alias_emits_balancing_inc() {
 ///
 /// The `string` row is the one that moved. The callee **takes** the payload, so
 /// its parameter is consumed; what makes that sound is that
-/// `hir_passes::container_acquire` clones the argument at the call site whenever
+/// `hir_passes::string_acquire` clones the argument at the call site whenever
 /// its source survives, and hands a dying producer's buffer over bare. Three
 /// regressions fail here:
 ///
-/// * **the stamp disappearing** — `container_acquire` gates the clone on it, so
+/// * **the stamp disappearing** — `string_acquire` gates the clone on it, so
 ///   an unstamped parameter means no clone is ever inserted and the container
 ///   frees a buffer the caller still holds;
 /// * **the clone disappearing from a surviving-source call site** — same
@@ -535,14 +588,14 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
     let params = || hir.functions.iter().flat_map(|f| f.params.iter());
 
     // The callee takes the payload, so its element parameter is consumed —
-    // and that stamp is what `container_acquire` gates the call-site clone on.
+    // and that stamp is what `string_acquire` gates the call-site clone on.
     let string_consumed = params().any(|p| {
         matches!(p.ty, HirType::String) && matches!(p.container_move, ContainerMove::Consumes)
     });
     assert!(
         string_consumed,
         "the instantiated string-element mutator's parameter must stay stamped \
-         ContainerMove::Consumes — `container_acquire` gates the call-site clone \
+         ContainerMove::Consumes — `string_acquire` gates the call-site clone \
          on it, so without the stamp no clone is inserted and the container frees \
          a buffer the caller still holds"
     );
@@ -1304,17 +1357,19 @@ fn a_refused_declaration_leaves_the_library_class_intact() {
 }
 
 /// **Invariant**: the `CancelFutureHandle` drop-insertion stamps names a handle
-/// **no** path reads — the must-polarity dual of the some-path set `E0769`
-/// refuses on. A handle read on one path only (stored into a place that outlives
-/// the frame) is read on that path, so the release must not be emitted: it fires
-/// once at a shared exit and would free the row the surviving owner still names.
+/// no path gives away. A handle stored into a place that outlives the frame on
+/// one path only is cancelled at the shared exit all the same, but the store
+/// clears the local (`g = 0`), so the cancel finds no row on the path that
+/// stored it and abandons the task on the path that did not. A handle read in
+/// any other way (here, awaited on one path) is outside that scheme and is not
+/// cancelled: its exit cancel would release a row a path's owner still holds.
 ///
-/// Both halves are asserted, because the some-path set alone satisfies either
-/// one: the conditional store must leave `g` uncancelled, and an unconditionally
-/// abandoned handle must still be cancelled — a release set the pass emptied
-/// entirely would pass the first half vacuously.
+/// Both halves are asserted, because either alone is satisfied by a pass that
+/// does nothing: a release set emptied entirely would pass the "not cancelled"
+/// half vacuously, and an unconditionally abandoned handle must still be
+/// cancelled.
 #[test]
-fn a_conditionally_handed_on_handle_is_not_cancelled() {
+fn a_conditionally_stored_handle_is_cleared_by_the_store() {
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 
@@ -1359,6 +1414,29 @@ fn a_conditionally_handed_on_handle_is_not_cancelled() {
             .unwrap_or_else(|| panic!("`{name}` must be a local of `{}`", f.name))
     }
 
+    /// The locals a body overwrites with the literal `0`.
+    fn cleared(f: &axle_hir::HirFunction) -> Vec<LocalId> {
+        #[derive(Default)]
+        struct Clears {
+            ids: Vec<LocalId>,
+        }
+        impl HirVisit for Clears {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Assign(a) = &expr.kind {
+                    if let (axle_hir::HirLValue::Local(id), HirExprKind::IntLiteral(0)) =
+                        (&a.target, &a.value.kind)
+                    {
+                        self.ids.push(*id);
+                    }
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        let mut c = Clears::default();
+        c.visit_block(&f.body);
+        c.ids
+    }
+
     let hir = analyze_hir(
         r#"
         fn work() : i32 { return 1; }
@@ -1373,6 +1451,21 @@ fn a_conditionally_handed_on_handle_is_not_cancelled() {
             let g : Future<i32> = spawn work();
             if (take) { b.f = g; }
             return b;
+        }
+
+        fn stored_twice() : i32 {
+            let mut a : Box = new Box();
+            let mut b : Box = new Box();
+            let g : Future<i32> = spawn work();
+            a.f = g;
+            b.f = g;
+            return 0;
+        }
+
+        fn awaited_on_one_path(c : bool) : i32 {
+            let g : Future<i32> = spawn work();
+            if (c) { return await g; }
+            return 0;
         }
 
         fn drop_always() : i32 {
@@ -1411,11 +1504,43 @@ fn a_conditionally_handed_on_handle_is_not_cancelled() {
         .expect("the fixture declares `run`");
     let g = local_named(run, "g");
     assert!(
-        !cancelled(run).contains(&g),
-        "a handle one path stores into a surviving place must not be cancelled \
-         — the cancel fires at the shared exit and would free the row that \
-         store's owner still holds. got {:?}",
+        cancelled(run).contains(&g),
+        "a handle one path stores away is still owed a cancel on the path that \
+         does not. got {:?}",
         cancelled(run)
+    );
+    assert!(
+        cleared(run).contains(&g),
+        "the store must clear the local, or the exit cancel reaches the row the \
+         store's owner holds. got {:?}",
+        cleared(run)
+    );
+
+    // A second store would put the cleared `0` into its place: the handle is
+    // then neither cleared nor cancelled, and both places keep it.
+    let twice = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "stored_twice")
+        .expect("the fixture declares `stored_twice`");
+    let twice_handle = local_named(twice, "g");
+    assert!(
+        !cleared(twice).contains(&twice_handle) && !cancelled(twice).contains(&twice_handle),
+        "a handle stored twice must be left to its owners. cleared {:?}, cancelled {:?}",
+        cleared(twice),
+        cancelled(twice)
+    );
+
+    let awaited = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "awaited_on_one_path")
+        .expect("the fixture declares `awaited_on_one_path`");
+    assert!(
+        !cancelled(awaited).contains(&local_named(awaited, "g")),
+        "a handle one path awaits is not cleared by anything, so a cancel at the \
+         shared exit would release a row that path consumed. got {:?}",
+        cancelled(awaited)
     );
 
     // Non-vacuity: a handle no path reads is still cancelled, so a release set
@@ -1447,5 +1572,125 @@ fn a_conditionally_handed_on_handle_is_not_cancelled() {
             "`{name}` is declared in a branch or loop body and never read;              the join with the path that skips its scope must not clear it. got {:?}",
             cancelled(f)
         );
+    }
+}
+
+/// **Invariant**: no local is released both by a call site's own unwind list and
+/// by its withheld list.
+///
+/// The own list runs on the post-call edge and the withheld one at the rethrow
+/// tail of the outermost `try`, on the same path when no `try` receives the
+/// exception, so a local in both is released twice. `escapes` is that shape: the
+/// clause names a sibling class, the site's floor is the whole frame, and the
+/// buffer declared before the `try` belongs to the own list alone. `handled` is
+/// the control: its clause receives the class, the own list stops at the `try`,
+/// and the buffer is withheld — without it the check passes over an empty list.
+#[test]
+fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
+    use std::collections::HashSet;
+
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId};
+
+    #[derive(Default)]
+    struct LocalReads {
+        read: HashSet<LocalId>,
+    }
+    impl HirVisit for LocalReads {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Local(id) = &expr.kind {
+                self.read.insert(*id);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    fn locals_read_by(stmts: &[HirStmt]) -> HashSet<LocalId> {
+        let mut reads = LocalReads::default();
+        for stmt in stmts {
+            reads.visit_stmt(stmt);
+        }
+        reads.read
+    }
+
+    #[derive(Default)]
+    struct Sites {
+        overlapping: usize,
+        withholding: usize,
+    }
+    impl HirVisit for Sites {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(call) = &expr.kind {
+                let replay = call.effect.unwind_replay();
+                if !replay.withheld.is_empty() {
+                    self.withholding += 1;
+                }
+                let own = locals_read_by(replay.stmts);
+                let withheld = locals_read_by(replay.withheld);
+                if !own.is_disjoint(&withheld) {
+                    self.overlapping += 1;
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let hir = analyze_hir(
+        r#"
+        fn boom() : void ! IllegalStateException {
+            throw IllegalStateException("raised");
+        }
+
+        fn escapes() : i32 ! IllegalStateException {
+            let mut buf : i8[] = malloc<i8>(40000);
+            buf[0] = 3 as i8;
+            try {
+                boom();
+            } catch e : IllegalArgumentException {
+                return 1;
+            }
+            return buf[0] as i32;
+        }
+
+        fn handled() : i32 ! IllegalStateException {
+            let mut buf : i8[] = malloc<i8>(40000);
+            buf[0] = 3 as i8;
+            try {
+                boom();
+            } catch e : IllegalStateException {
+                return buf[0] as i32;
+            }
+            return 0;
+        }
+
+        fn main() : i32 {
+            try {
+                escapes();
+                handled();
+            } catch e : IllegalStateException {
+            }
+            return 0;
+        }
+        "#,
+    );
+    for name in ["escapes", "handled"] {
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the fixture declares `{name}`"));
+        let mut sites = Sites::default();
+        axle_hir::walk_hir_function(&mut sites, f);
+        assert_eq!(
+            sites.overlapping, 0,
+            "`{name}`: a local released on the unwind edge must not be withheld to \
+             the rethrow tail as well"
+        );
+        if name == "handled" {
+            assert!(
+                sites.withholding > 0,
+                "`handled` must withhold the buffer its handler reads, or the \
+                 disjointness above holds over nothing"
+            );
+        }
     }
 }

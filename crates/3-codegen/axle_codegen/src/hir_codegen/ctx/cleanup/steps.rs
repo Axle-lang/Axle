@@ -74,7 +74,7 @@ const STEPS: &[Step] = &[
 /// Every caller reaches it with no enclosing `try` scope on the stack: the
 /// exception leaves the frame, so *every* live `catch` handler is abandoned and
 /// the caught-object sweep runs at floor `0`. A throw routed to an enclosing
-/// scope takes the `store_and_branch` paths instead and sweeps against that
+/// scope takes the `TryScope::receive` paths instead and sweeps against that
 /// scope's floor.
 pub(in crate::hir_codegen) fn emit(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     for step in STEPS {

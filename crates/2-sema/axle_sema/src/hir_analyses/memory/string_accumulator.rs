@@ -166,7 +166,7 @@ impl Scan<'_> {
 impl HirVisit for Scan<'_> {
     fn visit_block(&mut self, block: &HirBlock) {
         // A store in a block's result position is moved into its statements by
-        // the rewrite (`settle_accumulator_tail`), so it counts as one.
+        // the rewrite (`Walker::settle_tail_stores`), so it counts as one.
         if let Some(result) = block.result.as_deref() {
             self.note_owning_store(result);
         }

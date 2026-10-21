@@ -42,6 +42,11 @@ class MyClass : Parent, Iface1, Iface2 {
   value that selects a single candidate, or give the constructors
   different arities. A call whose argument count matches no candidate is
   **E0006** (wrong argument count).
+- A derived constructor that does not open with `super(…)` runs the nearest
+  ancestor's zero-argument constructor first (`crates/2-sema/axle_sema/src/hir_builder/function/implicit_super.rs`),
+  as if `super()` were written, so the defaults that constructor sets up are
+  never skipped. An ancestor with no zero-argument constructor has nothing to
+  name: the omission is E0777.
 - `super(args)` resolves against the **base's** constructor set by the
   same rule, walking the base chain to the nearest base that declares a
   constructor.

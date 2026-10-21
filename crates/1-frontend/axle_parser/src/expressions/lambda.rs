@@ -9,18 +9,18 @@ use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::messages;
-use crate::parser::Parser;
+use crate::parser::{Parser, Speculation};
 
 impl Parser {
     pub(super) fn parse_paren_or_tuple_or_lambda(&mut self) -> Result<Expression, ParseError> {
         let start: Span = self.current_span();
         match self.with_speculation(|p| p.try_parse_lambda(start)) {
-            Ok(lambda) => Ok(lambda),
-            // A signposted refusal is the author's fault, not a shape this
-            // `(` turned out not to be: the fallback would report "expected
-            // `)`" at the parameter list, blaming a token nobody wrote.
-            Err(e) if e.is_signposted() => Err(e),
-            Err(_) => self.parse_paren_or_tuple(),
+            Speculation::Fit(lambda) => Ok(lambda),
+            // A refusal is the author's fault, not a shape this `(` turned out
+            // not to be: the fallback would report "expected `)`" at the
+            // parameter list, blaming a token nobody wrote.
+            Speculation::Refused(e) => Err(e),
+            Speculation::NoFit => self.parse_paren_or_tuple(),
         }
     }
 
@@ -72,7 +72,7 @@ impl Parser {
         if !self.check(&Token::LParen) {
             return Err(self.error(messages::ERR_NOT_A_LAMBDA));
         }
-        self.with_speculation(|p| {
+        match self.with_speculation(|p| {
             p.advance();
             let mut params = vec![];
             if !p.check(&Token::RParen) {
@@ -101,7 +101,11 @@ impl Parser {
                 return Err(p.error(messages::ERR_NOT_A_LAMBDA));
             }
             p.finish_lambda(params, start)
-        })
+        }) {
+            Speculation::Fit(lambda) => Ok(lambda),
+            Speculation::Refused(e) => Err(e),
+            Speculation::NoFit => Err(self.error(messages::ERR_NOT_A_LAMBDA)),
+        }
     }
 
     /// Try to parse lambda expression (single or multi-param variants)

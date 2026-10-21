@@ -66,7 +66,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 68;
+pub const CURRENT_SCHEMA_VERSION: u32 = 73;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -338,6 +338,18 @@ pub struct HirClassExport {
     /// non-generic classes (their bodies link externally, no remap needed).
     #[serde(default)]
     pub method_slots: Vec<String>,
+    /// The abstract instances the class's carried bodies, fields and signatures
+    /// name (`ArrayListIterator<T0>` inside `ArrayList<T>`), dependencies first.
+    /// Empty for a class that applies no generic class to its own parameters.
+    ///
+    /// A carried body names such an instance by its declared name, which no
+    /// stdlib class carries: synthesis mints each entry before it resolves the
+    /// class's fields and methods, so those names resolve.
+    ///
+    /// `#[serde(default)]` keeps the derive total; it is not a
+    /// wire-compatibility mechanism (see the schema-version note above).
+    #[serde(default)]
+    pub abstract_instances: Vec<AbstractInstanceExport>,
     /// Which type circuit the declaration belongs to: `true` for an
     /// `exception`, `false` for a `class`. Written from the keyword — a
     /// [`crate::HirTypeDef::Exception`] on the lowered side, the AST's own
@@ -357,6 +369,23 @@ pub struct HirClassExport {
     pub is_exception: bool,
 }
 
+/// A generic class applied to type parameters of the class that names it —
+/// `ArrayListIterator<T>` written inside `ArrayList<T>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AbstractInstanceExport {
+    /// The instance's declared name (`ArrayListIterator<T0>`), the key the
+    /// carried bodies' name tables use for it.
+    pub name: String,
+    /// The generic class it instantiates.
+    pub template: String,
+    /// Its arguments, naming the enclosing class's parameters as
+    /// `HirTypeRef::TypeParam` and an earlier entry by its `name`.
+    pub args: Vec<HirTypeRef>,
+    /// Its method names in the stdlib build's slot order: what the `MethodId`
+    /// of a call on it indexes, which the user-side table does not share.
+    pub method_slots: Vec<String>,
+}
+
 /// A trait declared in a stdlib module — exposes the method
 /// signatures sema needs to validate `class X implements Y` and to
 /// type-check arguments to functions taking the trait (`Channel`
@@ -371,6 +400,12 @@ pub struct HirClassExport {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HirTraitExport {
     pub name: String,
+    /// Type parameter names the trait declares (`["T"]` for
+    /// `trait Iterator<T>`). A method slot naming one is exported as
+    /// `HirTypeRef::TypeParam(i)` at that position; the importing side keeps the
+    /// names so a class that lists the trait with arguments can be held to the
+    /// trait's arity.
+    pub generic_params: Vec<String>,
     pub methods: Vec<HirTraitMethodExport>,
     /// Parent traits, flattened transitively (immediate parent
     /// first). Empty for root traits.

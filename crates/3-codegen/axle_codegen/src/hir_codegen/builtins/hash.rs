@@ -104,7 +104,9 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // A user-class instance is an LLVM pointer: pointer identity IS the hash
         // basis, so distinct sites hash apart even with equal fields. `ptrtoint`
         // widens to i64; the mix smears low bits to keep monotonic addresses sane.
-        HirType::User(_) => {
+        // A trait-typed value is the same pointer, whatever contract it is viewed
+        // through.
+        HirType::User(_) | HirType::TraitObject { .. } => {
             let ptr_v =
                 downcast::expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
             let i64_ty = cg.types().int(IntBits::B64);

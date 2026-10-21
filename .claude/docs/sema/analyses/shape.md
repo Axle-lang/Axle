@@ -124,7 +124,11 @@ class template**, i.e. its owning `HirTypeDef::Class` still carries
 `type_params` and no `type_args`. Such a body holds unsubstituted
 `TypeParam(i)` annotations with no LLVM mapping; `stdlib_class::instantiate`
 has already cloned a fully-substituted instance per `Class<T1,…>` site, and
-only the instance is reachable.
+only the instance is reachable. The same holds for a method of an **abstract
+instance** — a class applied to a type parameter of the template that names it
+(`Wrapper<T>` inside `Box<T>`), which has empty `type_params` and non-empty
+`type_args`, so `HirProgram::class_is_abstract_instance` decides it rather than
+the shape above.
 
 Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen/src/units.rs`,
 `!f.is_native && !f.is_template_body`), so a template body is planned into no unit and

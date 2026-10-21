@@ -215,6 +215,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         .types
         .iter()
         .filter_map(|(tid, def)| {
+            // Like a template, an abstract instance is never a value: its
+            // fields are typed over the enclosing template's parameters.
+            if program.class_is_abstract_instance(*tid) {
+                return None;
+            }
             let base = bases.get(tid).copied().flatten();
             let own_from = base.and_then(|b| fields_len.get(&b).copied()).unwrap_or(0);
             let chain_base = nearest_dtor_base(*tid);

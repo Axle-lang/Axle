@@ -1,6 +1,6 @@
 //! Unit tests for `AxleType` → `HirType` resolution.
 
-use axle_hir::ArraySize;
+use axle_hir::{ArraySize, TypeId};
 
 use super::*;
 
@@ -84,6 +84,32 @@ fn array_static_and_dynamic() {
             size: ArraySize::Dynamic,
         }
     );
+}
+
+/// An instance name the table does not hold is an internal fault, not the
+/// user-facing "undefined type" on a type written correctly.
+#[test]
+fn test_named_instance_unregistered_name_reports_internal_error() {
+    let mut c = ctx();
+    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), false, sp());
+    assert!(matches!(occurrence, AxleType::Error));
+    assert_eq!(c.errors.len(), 1);
+    assert_eq!(c.errors[0].code, crate::ErrorCode::E0001);
+    assert!(c.errors[0].message.contains("Model<i32>"));
+}
+
+#[test]
+fn test_named_instance_registered_name_keeps_the_occurrence() {
+    let mut c = ctx();
+    c.naming
+        .ids
+        .bind_instance_name("Model<i32>".to_string(), TypeId::new(3));
+    let occurrence = named_instance(&mut c, "Model<i32>".to_string(), false, sp());
+    assert!(matches!(
+        occurrence,
+        AxleType::Named { ref name, .. } if name == "Model<i32>"
+    ));
+    assert!(c.errors.is_empty());
 }
 
 #[test]

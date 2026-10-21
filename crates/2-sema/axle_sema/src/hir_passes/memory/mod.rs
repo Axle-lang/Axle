@@ -7,12 +7,13 @@
 //! lives: these decide what the emitted code must do about a value that
 //! already has a tier.
 
-pub mod container_acquire;
+pub(crate) mod exception_message;
 pub mod materialize_temps;
 pub mod own_arg_temps;
 pub(crate) mod param_rc_convention;
 pub mod ptr_offset;
 pub mod refcount_balance;
+pub mod string_acquire;
 
 pub mod drop_insertion;
 pub mod escape;

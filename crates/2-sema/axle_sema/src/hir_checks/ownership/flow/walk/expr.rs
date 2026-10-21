@@ -175,13 +175,13 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
-            apply_alloc_consume(t, a.ty, &a.args, expr.span, state);
+            apply_alloc_consume(t, expr, expr.span, state);
         }
         HirExprKind::ArenaAlloc(a) => {
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
-            apply_alloc_consume(t, a.ty, &a.args, expr.span, state);
+            apply_alloc_consume(t, expr, expr.span, state);
         }
         HirExprKind::MallocArray(m) => walk_expr(t, &m.count, state),
         HirExprKind::StructInit(s) => {

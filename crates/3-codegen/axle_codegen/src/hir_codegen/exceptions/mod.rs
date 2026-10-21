@@ -16,15 +16,17 @@
 //!   escaping a catch body) emit `F` inline via
 //!   `ProgramCodegen::emit_finallies`.
 //!
-//! Module map: [`throw`] lowers `throw` + the runtime-stash helper;
+//! Module map: [`throw`] lowers the `throw` statement;
 //! [`try_catch`] orchestrates `try / catch`; [`try_layout`] owns the
 //! `TryCatchLayout` allocas + BBs; [`finally`] the `finally` push / pop /
 //! lower protocol; [`dispatch`] the body / dispatch-chain / handler emission;
-//! [`unwind`] the unwind terminator, propagation and rethrow;
+//! [`unwind`] the unwind terminator, propagation and rethrow; [`exit_release`]
+//! the cleanups an exception leaving the frame owes after its `finally` bodies;
 //! [`post_call_check`] the failure check a site emits after a call that can
 //! raise.
 
 pub(super) mod dispatch;
+mod exit_release;
 pub(super) mod finally;
 pub(super) mod post_call_check;
 pub(super) mod throw;

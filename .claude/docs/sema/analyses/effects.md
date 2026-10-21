@@ -598,9 +598,10 @@ function joins once every return path hands back an owned buffer — a
 native `String` shim or an already-classified function, resolved
 through the shared `axle_hir_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
-method are treated identically). `ffi_string_ownership` reads the same
-shared predicate, keeping "who owns this string" in lock-step between
-the two passes.
+method are treated identically) — or a never-written `own : string`
+parameter, whose buffer the caller transferred in and gets back.
+`ffi_string_ownership` reads the same shared predicate, keeping "who
+owns this string" in lock-step between the two passes.
 
 ## `hir_analyses/memory/ffi_string_ownership/`
 
@@ -659,8 +660,8 @@ concatenation on the way out, and the handler read a released buffer.
 For a callee with no body the *result* is classified by signature: an `is_native`
 function returning `String` hands back a fresh malloc'd buffer. That is right for
 a shim and wrong for a stdlib method whose Axle body was compiled into
-`stdlib.bc` / `runtime.bc` — `Exception::getMessage` returns `self.message`, and
-freeing it frees the exception's own field. The build that *did* see the body
+`stdlib.bc` / `runtime.bc` and whose body returns a field of its receiver
+uncopied: freeing the result frees the receiver's own field. The build that *did* see the body
 stamps `HirFunctionExport::returns_borrowed_field`
 (`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
 `HirProgram::stdlib_opaque_returns`, and `ownership::strings::native_string_fns`
@@ -669,11 +670,11 @@ Axle-bodied method that really allocates its result leaks it rather than crashin
 
 That exclusion is only worth the number of places the predicate is written.
 The producer question is two id sets read together, and a consumer that rebuilds
-them inline gets one of them subtly wrong — `hir_passes::container_acquire` did,
-and `m.put(e.getMessage(), v)` then handed the container the exception's own
-`message` field, which both freed (exit 127, silent on Windows). So the pair is
-`ownership::strings::OwnedStringProducers`, built once, and there is no loose `filter`
-left to copy: `ffi_string_ownership` and `container_acquire` both go through it.
+them inline gets one of them subtly wrong: `m.put(e.getMessage(), v)` then hands
+the container the exception's own `message` field, which both free (exit 127,
+silent on Windows). So the pair is `ownership::strings::OwnedStringProducers`,
+built once, and there is no loose `filter` left to copy: `ffi_string_ownership`
+and `hir_passes::string_acquire` both go through it.
 Locked by `ownership::strings`' own unit pair and by
 `compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
 which aborts without the exclusion.

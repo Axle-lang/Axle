@@ -85,7 +85,7 @@ impl Stores {
 /// address anything.
 fn names_class_object(ty: &HirType) -> bool {
     match ty {
-        HirType::User(_) => true,
+        HirType::User(_) | HirType::TraitObject { .. } => true,
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
         | HirType::Borrow(inner)
@@ -356,6 +356,7 @@ mod tests {
                 runtime_check: MallocRuntimeCheck::None,
                 zero_data: false,
                 supersedes,
+                confinement: Default::default(),
             }),
         ))
     }

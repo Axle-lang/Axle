@@ -177,12 +177,13 @@ impl RefcountAtomicity {
 
 /// What sema proved about a **narrowing** integer cast's operand.
 ///
-/// Stamped by `axle_sema::hir_analyses::range` on `HirCastExpr::narrowing_fit`
-/// and read by `axle_codegen`'s `expr::casts`, which turns the proven case into
-/// LLVM's `trunc nsw`. The value it unlocks is not in the cast itself but in the
-/// round trip a narrow API forces on its callers: `sext (trunc x)` folds to `x`
-/// only when the truncation is flagged, and stays otherwise, at every
-/// optimisation level.
+/// Stamped by `axle_sema::hir_analyses::range` (a value premise) and by the
+/// relational width stamp on `HirCastExpr::narrowing_fit`, and read by
+/// `axle_codegen`'s `expr::casts`, which turns the proven case into LLVM's
+/// `trunc nsw`. The value it unlocks is not in the cast itself but in the round
+/// trip a narrow API forces on its callers, `sext (trunc x)`: sema's
+/// `narrowing_roundtrip` drops the pair from the tree on this witness, because
+/// LLVM does not fold it from the flag.
 ///
 /// **Which way the error runs, and it is asymmetric here.** A missing stamp
 /// costs the fold — a truncation and a sign-extension per call. A *wrong* stamp

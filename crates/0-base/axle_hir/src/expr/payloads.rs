@@ -33,7 +33,7 @@ use crate::program::{AsyncDropKind, HirAllocStrategy, MallocRuntimeCheck};
 use crate::stamp::Stamped;
 use crate::stmt::{ArrayElementCleanup, SlotOwnership};
 use crate::ty::HirType;
-use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts};
+use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts, FrameConfinement};
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -627,6 +627,19 @@ pub struct HirMallocArray {
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
+    /// Whether the buffer is reachable only from the frame that allocates it —
+    /// see [`FrameConfinement`]. Written through [`Self::set_confinement`] by
+    /// `axle_sema::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
+    /// one classifier, which both the allocation tier and the scope-exit release
+    /// consult.
+    ///
+    /// Persisted, unlike the node-id-bearing stamps beside it: a generic body
+    /// carried in the stdlib metadata already holds the release decided against
+    /// this verdict, so a decoded default would put the buffer back on the heap
+    /// with its release withheld. The default, [`FrameConfinement::Escapes`],
+    /// keeps the heap tier.
+    #[serde(default)]
+    pub confinement: FrameConfinement,
 }
 
 /// `expr as T` — type cast payload.
@@ -640,10 +653,10 @@ pub struct HirCastExpr {
     /// codegen's `expr::casts` to emit the truncation with `nsw`.
     ///
     /// The fact is not about the cast, it is about the **round trip**: an API
-    /// narrower than its callers' values produces `sext (trunc x)` once inlining
-    /// brings the two together, and nothing in the IR says the high bits were
-    /// unused, so the pair survives every pipeline. `nsw` is what lets LLVM fold
-    /// it back to `x`. Defaults to [`NarrowingFit::Unknown`]
+    /// narrower than its callers' values produces `x as i32 as i64`, and the
+    /// pair is the identity on `x` exactly when this witness holds. Sema's
+    /// `narrowing_roundtrip` rewrites it that way, since LLVM does not fold
+    /// `sext (trunc nsw x)` from the flag. Defaults to [`NarrowingFit::Unknown`]
     /// (`#[serde(default)]` keeps pre-field `stdlib_meta.bin` blobs
     /// deserialisable), which emits
     /// the plain truncation every cast carried before the stamp existed.
@@ -879,18 +892,10 @@ pub struct HirSpawn {
     #[serde(skip)]
     pub unclaimed_release: Option<AsyncDropKind>,
     /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]`, a struct
-    /// with a destructor, or a stdlib handle, whose teardown is a walk by
-    /// element, a call by address, or a call to the class's native `__release`
-    /// rather than a runtime primitive. Kept only when the entry is proven to
-    /// hand its caller ownership of the value. `None` for a task, for a value
-    /// [`SpawnResult::Discarded`] already releases, and for an unproven entry.
-    /// Written through [`Self::set_result_release`] by the escape pass's
-    /// handover stamp, which holds the sole-owner verdict for array, struct and
-    /// handle returns; read by codegen, which releases the value in the worker.
-    ///
-    /// Not persisted: the pass rewrites it on every body of every compilation
-    /// before codegen reads it.
+    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it, kept only for an entry
+    /// proven to hand its caller the value, written by
+    /// [`Self::set_result_release`] from the escape pass's handover stamp and not
+    /// persisted.
     #[serde(skip)]
     pub result_release: Option<HandedRelease>,
     /// The cleanups the frame's unwind edge must replay when the launch is

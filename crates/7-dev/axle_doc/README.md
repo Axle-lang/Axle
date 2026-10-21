@@ -24,7 +24,7 @@ Two comment styles are recognised:
 - `///` line runs (the lexer surfaces these as tokens), and
 - `/** … */` JSDoc / TS-doc blocks. The lexer *skips* block comments, so `axle_doc` re-reads the raw source to recover
   them (`extract/block_doc.rs`) and binds each block to the declaration it immediately precedes — reaching across an
-  `@link(…)` annotation when one sits between. The whole stdlib documents with these blocks, so this is the primary
+  `@link(…)` annotation or a visibility modifier (`pub`, `pub(file)`) when one sits between. The whole stdlib documents with these blocks, so this is the primary
   channel.
 
 The first block in a file is taken as the **module header**.

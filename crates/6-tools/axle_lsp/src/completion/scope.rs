@@ -309,7 +309,8 @@ fn append_scope_symbols(
     }
     for l in &func.locals {
         // Only locals already declared at the cursor are in scope.
-        if l.span.source() == source_id && l.span.start() <= offset {
+        let in_scope = l.span.source() == source_id && l.span.start() <= offset;
+        if in_scope && !naming::is_internal(&l.name) {
             out.push(ranked(
                 CompletionItem {
                     label: l.name.clone(),

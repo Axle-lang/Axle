@@ -134,9 +134,23 @@ impl SemanticError {
     );
 
     def_error!(
+        drop_insertion_without_escape_verdict() = E0001,
+        "internal: `drop_insertion` ran before the escape analysis, so no \
+         allocation carries a verdict to read; the pass schedule is out of \
+         order. This is a compiler bug — please report it"
+    );
+
+    def_error!(
         lowering_invariant_broken(pass: &str, detail: &str) = E0001,
         "internal: `{pass}` found its input breaking an invariant an earlier \
          stage establishes ({detail}). This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        handle_store_not_cleared(handle: &str) = E0001,
+        "internal: a store of launch handle `{handle}` was not followed by the \
+         statement clearing it, so the exit cancel would abandon a task its new \
+         holder still awaits. This is a compiler bug — please report it"
     );
 
     def_error!(
@@ -152,6 +166,13 @@ impl SemanticError {
          shape that is neither `User` / `HeapOwned` / `HeapShared` nor a \
          reported `Error`; the allocation site cannot reduce it to a class \
          `TypeId`. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        instance_name_not_registered(instance: &str) = E0001,
+        "internal: generic instance `{instance}` was instantiated but its name \
+         was not registered for the crate being lowered, so a nested occurrence \
+         of it cannot be resolved. This is a compiler bug — please report it"
     );
 
     def_error!(

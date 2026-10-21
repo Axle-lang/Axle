@@ -1,11 +1,12 @@
 //! The read-only structural walk: one `AxleType` variant to its `HirType`
 //! counterpart, recursing on component types.
 //!
-//! Entry is [`super::resolve_type_in`], which builds the context and calls
-//! [`ResolveCtx::resolve`]. Everything context-*sensitive* stays in the parent
-//! module — lazy stdlib synthesis, generic-class instantiation — so this file
-//! decides nothing that depends on what has been registered so far beyond the
-//! two tables it is handed.
+//! Entry is [`ResolveCtx`], built by the parent module's `resolve_type` /
+//! `resolve_type_silent` and driven through [`ResolveCtx::resolve`].
+//! Everything context-*sensitive* stays in the parent module — lazy stdlib
+//! synthesis, generic-class instantiation — so this file decides nothing that
+//! depends on what has been registered so far beyond the two tables it is
+//! handed.
 
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
@@ -18,10 +19,10 @@ use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, 
 use crate::hir_builder::ctx::{IdTable, SignatureTable};
 use crate::SemanticError;
 
-/// Bundle of context threaded through every recursive `resolve_type_in`
-/// call. The recursion is dense (every type constructor recurses on its
-/// component types), so carrying the four references as fields lets each
-/// recursion site stay a single-argument `self.resolve(inner)` call.
+/// Bundle of context threaded through every recursive resolution call. The
+/// recursion is dense (every type constructor recurses on its component
+/// types), so carrying the references as fields lets each recursion site stay a
+/// single-argument `self.resolve(inner)` call.
 pub(super) struct ResolveCtx<'a> {
     pub(super) ids: &'a IdTable,
     pub(super) sigs: &'a SignatureTable,
@@ -156,7 +157,8 @@ impl<'a> ResolveCtx<'a> {
     ///    surfaced as `HirType` variants directly.
     /// 2. Known user type id — looked up in `IdTable`. Class types
     ///    auto-wrap in `HeapOwned` because Axle classes are reference
-    ///    types.
+    ///    types; a trait carrying arguments becomes a
+    ///    [`HirType::TraitObject`].
     /// 3. Unknown name — `E0014` with `HirType::Error`, except
     ///    inside stdlib sources where implicit exception types
     ///    (IOException, …) fall back to `Unit`.
@@ -177,9 +179,39 @@ impl<'a> ResolveCtx<'a> {
             }
         }
         match tables::resolve_user_type_in(self.ids, self.sigs, name) {
-            Some(ty) => ty,
+            Some(ty) => self.trait_application(ty, generic_args),
             None => self.resolve_unknown_named(name),
         }
+    }
+
+    /// `resolved` as the **trait application** `generic_args` makes of it, or
+    /// `resolved` itself for every other application — a class or struct is
+    /// monomorphised by `stdlib_class::try_instantiate` (a distinct `TypeId`
+    /// holds its arguments, so the resolver never sees it), and a bare name
+    /// writes none.
+    ///
+    /// A trait is not monomorphised — one declaration carries the dispatch
+    /// rows, the conformance edges and the RTTI path — so its arguments have
+    /// nowhere else to live than the type. Building it here rather than at the
+    /// entry point is what makes a *nested* application (`Source<i32>[]`,
+    /// `Source<i32> | null`) resolve like a top-level one: this is the one
+    /// place every position goes through.
+    ///
+    /// The arguments resolve in the position's own scope, so a `Source<T>`
+    /// written inside a generic declaration carries `TypeParam(i)` and is bound
+    /// where that declaration is instantiated.
+    fn trait_application(&mut self, resolved: HirType, generic_args: &[AxleType]) -> HirType {
+        if generic_args.is_empty() {
+            return resolved;
+        }
+        let Some(trait_id) = resolved.peel_class_id() else {
+            return resolved;
+        };
+        if !self.sigs.trait_type_ids.contains(&trait_id) {
+            return resolved;
+        }
+        let args = generic_args.iter().map(|arg| self.resolve(arg)).collect();
+        HirType::TraitObject { trait_id, args }
     }
 
     /// Resolve a builtin wrapper `Future<T>` / `Shared<T>` / `Weak<T>`.

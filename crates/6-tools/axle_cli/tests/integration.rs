@@ -16,6 +16,9 @@
 //! - [`samples`] — the dynamic `tests/samples/{compile_pass,compile_fail}`
 //!   harnesses (the executable language contract), fanned out across the
 //!   pool.
+//! - [`doc_blocks`] — every fenced `axle` block of `docs/src` that is a
+//!   complete program compiles, and every block carrying a `✗ E0NNN` marker
+//!   fails with that code: the half `axle_doccheck` does not run.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`profile_deadline`] — `axle profile` returns on its deadline for a
@@ -28,6 +31,9 @@
 //!   could only ever check the parser's half: a sample that linked a real
 //!   library would be testing the machine's linker, so the test asks for one
 //!   that does not exist and reads the name back out of the failure.
+//! - [`workspace_trait_default`] — a class of one crate that implements a trait
+//!   of another and omits a defaulted method is built and run through a trait
+//!   typed receiver: the default body, not an abort, answers.
 //! - [`realias_matrix`] — the reassignment matrix, counted: `a = c` moves one
 //!   name, and every buffer it leaves behind is released at most once. The
 //!   `tests/samples` half of the matrix asserts the crash; this half asserts
@@ -110,6 +116,9 @@ mod run;
 
 #[path = "integration/samples.rs"]
 mod samples;
+
+#[path = "integration/doc_blocks.rs"]
+mod doc_blocks;
 
 #[path = "integration/opt_floor_equivalence.rs"]
 mod opt_floor_equivalence;
@@ -356,6 +365,18 @@ mod byte_buffer_size_ir;
 #[path = "integration/narrowing_cast_nsw_ir.rs"]
 mod narrowing_cast_nsw_ir;
 
+#[path = "integration/narrowing_roundtrip_ir.rs"]
+mod narrowing_roundtrip_ir;
+
+#[path = "integration/relational_join_ir.rs"]
+mod relational_join_ir;
+
+#[path = "integration/mersenne_modulo_ir.rs"]
+mod mersenne_modulo_ir;
+
+#[path = "integration/unpredictable_select_ir.rs"]
+mod unpredictable_select_ir;
+
 #[path = "integration/arraylist_size_truncation_ir.rs"]
 mod arraylist_size_truncation_ir;
 
@@ -433,6 +454,9 @@ mod incremental_workspace;
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
 
+#[path = "integration/workspace_trait_default.rs"]
+mod workspace_trait_default;
+
 #[path = "integration/rtti_descendant_set_ir.rs"]
 mod rtti_descendant_set_ir;
 
@@ -482,6 +506,9 @@ mod runtime_decl_ir;
 
 #[path = "integration/alloc_family_ir.rs"]
 mod alloc_family_ir;
+
+#[path = "integration/frame_buffer_ir.rs"]
+mod frame_buffer_ir;
 
 #[path = "integration/refcount_string_family_ir.rs"]
 mod refcount_string_family_ir;

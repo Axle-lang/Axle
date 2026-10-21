@@ -71,8 +71,13 @@ impl Compiler {
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
         // The machine pipeline folds and hoists these leaves, and the IR
-        // carries the host layout.
-        if !self.opt_level.runs_optimiser() || self.effective_target() != TargetSpec::host() {
+        // carries the host layout. A measured build keeps them out of line: an
+        // allocation made inside an inlined leaf is a call the counting
+        // redirect never sees, while its release from compiled code is counted.
+        if !self.opt_level.runs_optimiser()
+            || self.effective_target() != TargetSpec::host()
+            || self.alloc_stats()
+        {
             return Ok(());
         }
         if !self.native_ir.is_empty() {

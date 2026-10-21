@@ -108,16 +108,10 @@ impl FreshTemps for NoTemps {
 /// [`is_fresh_owned_alloc`], with what the caller knows about the temps a
 /// lowering introduced between a producer and the place that takes it over.
 pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool {
+    if expr.allocation_shape().is_some() {
+        return true;
+    }
     match &expr.kind {
-        HirExprKind::HeapAlloc(_)
-        | HirExprKind::MallocArray(_)
-        | HirExprKind::ArrayInit(_)
-        | HirExprKind::HeapArrayInit { .. }
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. }
-        // A `StringConcat` mints a fresh `AxleString` buffer, exactly as an
-        // array concat mints a fresh array one.
-        | HirExprKind::StringConcat { .. } => true,
         // A struct literal is fresh only when the storage its fields hold was
         // allocated here too: the value itself has no header and no counter, so
         // "fresh" can only mean every pointer inside it was obtained at this
@@ -379,6 +373,7 @@ mod tests {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }))
     }
 

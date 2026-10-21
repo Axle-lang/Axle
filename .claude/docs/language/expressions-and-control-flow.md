@@ -118,31 +118,48 @@ this page.
 
 `if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`finally`/`throw`, `defer`, `synchronized`.
 
-### `for … of` iterates ranges and arrays
+### `for … of` iterates ranges, arrays and iteration protocols
 
-`for (x of iter)` accepts a **range** (`0..n`, `0..=n`) or an **array** —
-`T[N]` or `T[]`, in every shape a type says so: an array literal, a static
-array, an array parameter, an array-returning call.
+`for (x of iter)` accepts three kinds of iterable:
+
+- a **range** (`0..n`, `0..=n`);
+- an **array** (`T[N]`, `T[]`) in every shape a type says so: a literal, a static array, a parameter, a call result;
+- a **class that declares an iteration protocol**.
 
 ```axle
 for (v of xs) { … }
 // is exactly
-for (__for_index of 0..xs.length) { let v = xs[__for_index]; … }
+for ($for_index of 0..xs.length) { let v = xs[$for_index]; … }
 ```
 
-That equivalence is the definition, not an illustration: the array form is
-desugared to the counted form in sema, so `v` binds what `xs[i]` reads, the
-element's ownership behaves as it does on that line, and the iterable is
-evaluated once — a call is bound to a temporary first, a binding is re-read
-as written.
+That equivalence is the definition of the array form. Sema desugars it, so `v` binds what `xs[i]` reads and the iterable is evaluated once.
 
-Everything else is **E0517**. A collection (`ArrayList<T>`, `HashMap<K, V>`)
-has no iterator protocol, and a `string` is iterated by index — index those over
-`0..items.length` instead. See the limits table at the end of this page.
+The loop takes what the type *says* is a run of elements. A `malloc<T>(n)` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
 
-What the loop accepts is what the type *says* is a run of elements. That
-includes a `malloc<T>(n)` buffer, which is a `T[]`, and excludes a pointer to
-one heap object: iterating the latter would walk off the end of it.
+#### The two protocols
+
+A class is iterable when it **declares the methods** of one protocol, with their shapes. Listing `: Iterator<T>` or `: Iterable<T>` is optional; when written it is checked against the contract.
+
+| Protocol | Methods | `for (x of it)` is |
+|---|---|---|
+| `Iterator<T>` | `hasNext() : bool`, `next() : T` | `while (it.hasNext()) { let x = it.next(); … }` |
+| `Iterable<T>` | `nextSlot(start : i64) : i64`, `elementAt(slot : i64) : T` | search a slot, stop on a negative one, `let x = it.elementAt(slot);` |
+
+Sema writes both as ordinary AST, so:
+
+- the element type is what `next()` / `elementAt()` returns;
+- a tuple element destructures (`for ([a, b] of it)`);
+- `break`, `continue`, `return` and nesting behave as in the hand-written loop.
+
+The desugar and its evaluation rules are in [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md).
+
+`ArrayList<T>`, `HashSet<T>` and `HashMap<K, V>` (over its keys) declare the `Iterable` pair:
+
+- the cursor lives in the loop, so two loops over one collection are independent;
+- a loop over an empty collection never runs its body;
+- the binding borrows the element: do not read it after the body removed or overwrote that element ([`../stdlib/collections.md`](../stdlib/collections.md#the-binding-after-a-mutation)).
+
+Everything else is **E0517**: a `string`, a `T | null`, a trait-typed iterator, and a buffer held through a plain pointer. The first and last are iterated by index over `0..items.length`.
 
 ### `defer` is block-scoped
 
@@ -223,7 +240,7 @@ escape, and the block then emits its body alone.
 | `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) |
 | `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) |
 | `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) |
-| `for (x of list)` | not a range or an array | E0517 |
+| `for (x of obj)` | not a range, an array, or a type with an iteration protocol | E0517 |
 | `for (f of 0.0..2.0)` | range element is not an integer | E0518 |
 | `synchronized (n)` on an `i32` | operand has no address | E0770 |
 
@@ -240,5 +257,8 @@ escape, and the block then emits its body alone.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `obj?.[i]`, the safe-navigation index form | Not implemented. Chain through a non-null binding instead. | The postfix index path in `axle_parser` and its lowering in sema. |
-| `for … of` over a collection or a string | Rejected with E0517: no iterator protocol for arbitrary iterables. | The iterator-protocol lowering beside `stmt/loops/for_of_array.rs`. |
+| `for … of` over a string | Rejected with E0517: a `string` declares neither protocol. | `nextSlot` / `elementAt` on a string surface, once a character read exists. |
+| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
+| `@vectorize` on a protocol `for … of` | Rejected with E0292. | The loop is a `while` over method calls. |
+| `for … of` over a map's entries | A `HashMap` iterates its keys; the value is `get(key)`. | A tuple-returning `elementAt` on the map. |
 

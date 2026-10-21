@@ -366,10 +366,16 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
 }
 
 /// Append every `User(id)` reachable in `ty`'s tree to `f`.
-fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)) {
+pub(crate) fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)) {
     use axle_hir::HirType as T;
     match ty {
         T::User(id) => f(*id),
+        // The contract is an id the consumer must remap like any other, and so
+        // is every argument.
+        T::TraitObject { trait_id, args } => {
+            f(*trait_id);
+            args.iter().for_each(|a| collect_user_ids(a, f));
+        }
         T::HeapOwned(i)
         | T::HeapShared(i)
         | T::HeapWeak(i)

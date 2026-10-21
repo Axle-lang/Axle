@@ -10,10 +10,11 @@
 //! written instead.
 //!
 //! Which transfers count is not decided here: the three verdicts are
-//! [`OwnershipFacts`]'s — `consumes_arg` for a call, `ctor_consumes_arg` for a
-//! constructor, `store_consumes` for a store into a place that outlives the
-//! binding — the ones the flow tracker applies, so the two rules agree on what
-//! moved. A `Shared<T>` handed on is co-ownership, never a sole transfer, and
+//! [`OwnershipFacts`]'s — `consumes_arg` for a call,
+//! `allocation_ctor_args` for a constructor, `store_consumes` for a
+//! store into a place that outlives the binding — the ones the flow tracker
+//! applies, so the two rules agree on what moved. A `Shared<T>` handed on is
+//! co-ownership, never a sole transfer, and
 //! never reaches here.
 //!
 //! A local bound to such a field (`let s = self.store;`, `s = self.store;`, or
@@ -146,11 +147,9 @@ impl HirVisit for ReceiverMove<'_> {
                 }
             }
         }
-        if let (Some(class), Some(args)) = (expr.allocation_ctor_type(), expr.allocation_args()) {
-            for (i, arg) in args.iter().enumerate() {
-                if self.facts.ctor_consumes_arg(class.0, i) {
-                    self.refuse_if_receiver_field(arg);
-                }
+        for arg in self.facts.allocation_ctor_args(expr) {
+            if arg.consumes() {
+                self.refuse_if_receiver_field(arg.value);
             }
         }
         if let HirExprKind::Assign(a) = &expr.kind {

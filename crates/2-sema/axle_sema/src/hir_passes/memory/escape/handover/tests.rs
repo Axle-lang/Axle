@@ -329,6 +329,74 @@ fn start() : i32 ! IllegalStateException {
     );
 }
 
+const OBJECT_ENTRIES: &str = "use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn forward(own b : Box) : Box { return b; }
+fn fresh(v : i32) : Box { return new Box(v); }
+";
+
+/// An entry that hands back the object it was given through `own` leaves its
+/// caller the sole owner, but not a fresh allocation: the worker is the last
+/// holder, and the walk is the only release that reaches it.
+#[test]
+fn test_handover_thread_object_handed_back_from_an_own_parameter_is_walked() {
+    let src = format!(
+        "{OBJECT_ENTRIES}fn start() : i32 ! IllegalStateException {{
+    let mut t : Thread = Thread::run(forward, new Box(3));
+    t.join();
+    return 0;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let walks = result_walks(&hir, "start");
+    assert!(
+        matches!(walks.first(), Some(Some(HandedRelease::Object(Some(_))))),
+        "the object result must be released by the worker: {walks:?}"
+    );
+}
+
+/// A fresh object is released through the kind the analyses phase stamps, so no
+/// second release is stamped here.
+#[test]
+fn test_handover_thread_control_fresh_object_result_is_left_to_its_kind() {
+    let src = format!(
+        "{OBJECT_ENTRIES}fn start() : i32 ! IllegalStateException {{
+    let mut t : Thread = Thread::run(fresh, 3);
+    t.join();
+    return 0;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(result_walks(&hir, "start"), vec![None]);
+}
+
+/// A borrowed object handed back is refused by E0513 before the worker could
+/// release it, so no entry of that shape reaches the walk. The array entry
+/// below is the borrowed-alias shape that still compiles.
+#[test]
+fn test_handover_thread_object_returned_from_a_borrow_is_refused() {
+    let src = format!(
+        "{OBJECT_ENTRIES}fn same(b : Box) : Box {{ return b; }}
+fn start() : i32 ! IllegalStateException {{
+    let b : Box = new Box(3);
+    let mut t : Thread = Thread::run(same, b);
+    t.join();
+    return b.v;
+}}
+"
+    );
+    let errors = tests::analyze_code(&src).expect_err("a returned borrow is refused");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code == crate::error::ErrorCode::E0513),
+        "{errors:?}"
+    );
+}
+
 /// The error side: an entry that may hand back storage its caller holds is not
 /// proven to transfer, so its result is left alone.
 #[test]

@@ -168,6 +168,86 @@ impl HirExpr {
     pub fn allocation_args(&self) -> Option<&[HirExpr]> {
         self.as_allocation().map(|(_, _, args, _)| args)
     }
+
+    /// Mutable counterpart of [`Self::allocation_args`], for a rewrite of the
+    /// arguments a constructor receives.
+    ///
+    /// Enumerated with **no wildcard**, like [`Self::as_allocation`] it must
+    /// agree with: a fifth tier answers here or fails to compile.
+    pub fn allocation_args_mut(&mut self) -> Option<&mut Vec<HirExpr>> {
+        match &mut self.kind {
+            HirExprKind::StackAlloc(a)
+            | HirExprKind::HeapAlloc(a)
+            | HirExprKind::SharedAlloc(a) => Some(&mut a.args),
+            HirExprKind::ArenaAlloc(a) => Some(&mut a.args),
+            HirExprKind::Prefetch(_)
+            | HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => None,
+        }
+    }
 }
 
 impl HirType {
@@ -222,6 +302,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }

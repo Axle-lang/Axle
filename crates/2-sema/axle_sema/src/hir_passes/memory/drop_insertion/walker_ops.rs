@@ -8,6 +8,7 @@
 //! and the owning-type predicates stay in [`super`].
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -21,6 +22,15 @@ use axle_hir_facts::cfg::unwind;
 
 use super::unwind_reach::{self, Raised};
 use super::{terminates, CleanupEntry, Walker};
+use crate::error::SemanticError;
+
+/// What a raising site releases itself: its list, the set that list is, and the
+/// first scope it starts at.
+struct ActiveUnwind {
+    stmts: Vec<HirStmt>,
+    set: CleanupSetId,
+    floor: usize,
+}
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
@@ -37,15 +47,37 @@ impl Walker<'_> {
     /// is source the user wrote for this exit, and the escape analysis that
     /// spares a binding the exit value aliases has nothing to say about it.
     /// Shared core of the three scope-exit emitters.
-    fn entries_to_emit(&self, from: usize, keep: impl Fn(LocalId) -> bool) -> Vec<CleanupEntry> {
-        self.scopes[from..]
-            .iter()
-            .rev()
-            .flat_map(|s| s.entries.iter().rev().cloned())
+    fn entries_to_emit(
+        &mut self,
+        from: usize,
+        keep: impl Fn(LocalId) -> bool,
+    ) -> Vec<CleanupEntry> {
+        let depth = self.scopes.len();
+        self.entries_lifo(from..depth)
+            .into_iter()
             .filter(|e| match e {
                 CleanupEntry::Release(id) => keep(*id),
                 CleanupEntry::Defer(_) => true,
             })
+            .collect()
+    }
+
+    /// The entries of the scopes in `range`, innermost scope first and last
+    /// registration first within each — the order they run on an exit.
+    ///
+    /// A range the scope stack does not hold is a drifted stack: it is reported
+    /// as `drop_insertion_scope_imbalance` and nothing is released from it,
+    /// never clamped.
+    pub(super) fn entries_lifo(&mut self, range: Range<usize>) -> Vec<CleanupEntry> {
+        let Some(scopes) = self.scopes.get(range) else {
+            self.errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
+            return Vec::new();
+        };
+        scopes
+            .iter()
+            .rev()
+            .flat_map(|s| s.entries.iter().rev().cloned())
             .collect()
     }
 
@@ -118,7 +150,8 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        for entry in self.batch(self.entries_to_emit(floor, |id| !skip.contains(&id))) {
+        let entries = self.entries_to_emit(floor, |id| !skip.contains(&id));
+        for entry in self.batch(entries) {
             if self.push_entry(out, entry, span) {
                 return;
             }
@@ -131,17 +164,15 @@ impl Walker<'_> {
     /// either dispatches into a `try` of this frame or propagates out of it —
     /// the floor is what makes the one list right for both. Each call mints
     /// fresh node ids, so two sites get independent statement copies.
-    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> (Vec<HirStmt>, CleanupSetId) {
+    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> ActiveUnwind {
         let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
         let entries = self.entries_to_emit(floor, |_| true);
         let set = self.cleanup_set_of(&entries);
-        let mut out = Vec::new();
-        for entry in self.batch(entries) {
-            if self.push_entry(&mut out, entry, span) {
-                break;
-            }
+        ActiveUnwind {
+            stmts: self.release_batch(entries, span),
+            set,
+            floor,
         }
-        (out, set)
     }
 
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
@@ -158,15 +189,39 @@ impl Walker<'_> {
     pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
         let mut collector = CallIdCollector { ids: Vec::new() };
         collector.visit_expr(expr);
-        for (id, raised) in collector.ids {
+        for (id, target) in collector.ids {
             if self.unwind_stamps.contains_key(&id) {
                 continue;
             }
-            let raised = self.raised_at(raised);
-            let (stmts, set) = self.active_unwind_decs(&raised, span);
-            self.unwind_stamps
-                .insert(id, UnwindCleanups { stmts, id: set });
+            let is_call = target.is_some();
+            let raised = self.raised_at(target);
+            let active = self.active_unwind_decs(&raised, span);
+            let withheld = if is_call {
+                self.withheld_unwind_decs(active.floor, span)
+            } else {
+                Vec::new()
+            };
+            self.unwind_stamps.insert(
+                id,
+                UnwindCleanups {
+                    stmts: active.stmts,
+                    id: active.set,
+                    withheld,
+                },
+            );
         }
+    }
+
+    /// The statements that release `entries` in order, up to the first that
+    /// leaves the function.
+    pub(super) fn release_batch(&mut self, entries: Vec<CleanupEntry>, span: Span) -> Vec<HirStmt> {
+        let mut out = Vec::new();
+        for entry in self.batch(entries) {
+            if self.push_entry(&mut out, entry, span) {
+                break;
+            }
+        }
+        out
     }
 
     /// What a collected site can raise: a call's callee declares it, and every
@@ -174,7 +229,7 @@ impl Walker<'_> {
     /// nothing.
     fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
-            .and_then(|t| self.facts.resolve(&t))
+            .and_then(|t| self.exit_retention.facts.resolve(&t))
             .and_then(|fid| self.declared_throws.get(fid as usize))
             .cloned()
             .unwrap_or(Raised::Unknown)
@@ -201,12 +256,14 @@ impl Walker<'_> {
         let Some(&floor) = self.loop_scope_depth.last() else {
             return;
         };
-        for entry in self.batch(self.entries_to_emit(floor, |_| true)) {
+        let entries = self.entries_to_emit(floor, |_| true);
+        for entry in self.batch(entries) {
             if self.push_entry(out, entry, span) {
                 return;
             }
         }
     }
+
     /// Mint a fresh local of type `ty`, registering it for append to the
     /// function's `locals`. Used to hoist a return value before the
     /// scope-exit frees.
@@ -302,7 +359,7 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
-        let fid = self.facts.resolve(&call.target);
+        let fid = self.exit_retention.facts.resolve(&call.target);
         fid.is_some_and(|f| {
             self.returns_owned_fresh
                 .get(f as usize)
@@ -330,7 +387,7 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init?.kind else {
             return None;
         };
-        let fid = self.facts.resolve(&call.target)?;
+        let fid = self.exit_retention.facts.resolve(&call.target)?;
         self.returns_owned_closure.get(fid as usize)?.clone()
     }
 }
@@ -368,9 +425,10 @@ impl HirVisit for CallIdCollector {
 mod tests {
     use axle_hir::{
         CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
-        HirCallTarget, TypeId,
+        HirCallTarget, HirCatchClause, TypeId,
     };
 
+    use super::super::unwind_reach::TryFrame;
     use super::super::ScopeSerial;
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
@@ -542,6 +600,142 @@ mod tests {
         w.next_scope_serial = ScopeSerial(w.scopes.len() as u32);
         w.local_tys = local_tys.into_iter().collect();
         w
+    }
+
+    /// Three scopes under two nested `try`s: the outer opened with one scope
+    /// already open, the inner with two. What a leaving exception owes is the
+    /// locals declared before the **outermost** `try` — the only ones whose
+    /// definition reaches the point codegen replays them at.
+    fn scopes_under_two_nested_tries(fx: &mut Fixture) -> Walker<'_> {
+        let locals: Vec<LocalId> = (0..3).map(LocalId::new).collect();
+        let mut w = walker_with(
+            fx,
+            locals.iter().map(|local| vec![*local]).collect(),
+            locals.iter().map(|local| (*local, shared_ty())).collect(),
+        );
+        w.try_frames.push(TryFrame::open(1, &[], true));
+        w.try_frames.push(TryFrame::open(2, &[], true));
+        w
+    }
+
+    fn released_locals(stmts: &[HirStmt]) -> Vec<LocalId> {
+        stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::Expression(e) => match &e.kind {
+                    HirExprKind::RefcountDec { inner, .. } => match inner.kind {
+                        HirExprKind::Local(local) => Some(local),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The floor the inner `try` of [`scopes_under_two_nested_tries`] gives a
+    /// site it receives.
+    const INNER_TRY_FLOOR: usize = 2;
+
+    #[test]
+    fn test_withheld_unwind_decs_stops_at_the_outermost_try() {
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        let withheld = w.withheld_unwind_decs(INNER_TRY_FLOOR, sp());
+        assert_eq!(released_locals(&withheld), vec![LocalId::new(0)]);
+    }
+
+    /// A site no `try` receives has floor `0`: its own list already releases
+    /// every scope, so a withheld list would release the locals before the `try`
+    /// twice.
+    #[test]
+    fn test_withheld_unwind_decs_for_a_site_no_try_receives_is_empty() {
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        assert!(w.withheld_unwind_decs(0, sp()).is_empty());
+    }
+
+    /// With no `try` in the frame nothing is owed after the fact: the site's own
+    /// list already covers every scope.
+    #[test]
+    fn test_withheld_unwind_decs_without_a_try_is_empty() {
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        w.try_frames.clear();
+        assert!(w.withheld_unwind_decs(INNER_TRY_FLOOR, sp()).is_empty());
+    }
+
+    /// An `async fn`'s locals move into the coroutine frame after this pass, so a
+    /// list naming them would address storage that no longer exists.
+    #[test]
+    fn test_withheld_unwind_decs_in_an_async_body_is_empty() {
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        w.in_async_body = true;
+        assert!(w.withheld_unwind_decs(INNER_TRY_FLOOR, sp()).is_empty());
+    }
+
+    /// A `try` frame opened deeper than the scopes the walk holds is a drifted
+    /// scope stack: it is reported, not clamped.
+    #[test]
+    fn test_withheld_unwind_decs_reports_a_try_deeper_than_the_scope_stack() {
+        const BEYOND_THE_STACK: usize = 9;
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        w.try_frames.clear();
+        w.try_frames
+            .push(TryFrame::open(BEYOND_THE_STACK, &[], true));
+        assert!(w.withheld_unwind_decs(BEYOND_THE_STACK, sp()).is_empty());
+        assert_eq!(fx.errors.len(), 1);
+    }
+
+    /// A catch clause accepting exactly the class `class`.
+    fn catch_clause(class: TypeId) -> HirCatchClause {
+        HirCatchClause {
+            exception_types: vec![HirType::User(class)],
+            variable: LocalId::new(0),
+            variable_name: "e".to_string(),
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            frame_field: None,
+            binding_owned: false,
+        }
+    }
+
+    /// The `try` receives `B` and the call declares `A`, which no clause names:
+    /// the site leaves the frame, its own list releases every scope, and the
+    /// withheld list must release none of them again.
+    #[test]
+    fn test_stamp_throwing_calls_never_withholds_what_the_site_already_releases() {
+        const RAISED: TypeId = TypeId::new(1);
+        const CAUGHT: TypeId = TypeId::new(2);
+        let mut fx = Fixture::new();
+        fx.declared_throws = vec![Raised::These(vec![RAISED])];
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        w.try_frames.clear();
+        w.try_frames
+            .push(TryFrame::open(1, &[catch_clause(CAUGHT)], false));
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
+        assert_eq!(released_locals(&stamp.stmts).len(), 3);
+        assert!(
+            stamp.withheld.is_empty(),
+            "a site the try does not receive releases the whole frame itself"
+        );
+    }
+
+    /// A call stamps its withheld list; a node that is not a call does not.
+    #[test]
+    fn test_stamp_throwing_calls_stamps_withheld_on_a_call_only() {
+        let mut fx = Fixture::new();
+        let mut w = scopes_under_two_nested_tries(&mut fx);
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        w.stamp_throwing_calls(&heap_alloc_expr(8), sp());
+        let call = &fx.unwind_stamps[&HirNodeId::new(7)];
+        let alloc = &fx.unwind_stamps[&HirNodeId::new(8)];
+        assert_eq!(released_locals(&call.withheld), vec![LocalId::new(0)]);
+        assert!(alloc.withheld.is_empty());
     }
 
     /// A `Call` executed while an owned (`Shared`) binding is in scope is

@@ -19,9 +19,7 @@
 //! all read them.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    CallEffect, CleanupSetId, HirExpr, HirExprKind, HirStmt, UnwindCleanups, UnwindEdge,
-};
+use axle_hir::{CallEffect, CleanupSetId, HirExpr, HirExprKind, HirStmt, UnwindEdge};
 
 /// Whether `expr` is a raising site — one whose unwind edge must replay the
 /// owned-local cleanups live around it.
@@ -85,10 +83,11 @@ pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt], id: Clean
     match carrier_mut(&mut expr.kind) {
         CarrierMut::Call(effect) => {
             if !stmts.is_empty() {
-                effect.site_mut().unwind_cleanups = UnwindCleanups {
-                    stmts: stmts.to_vec(),
-                    id,
-                };
+                // Only the replayed statements and their set are replaced: the
+                // withheld list is a separate fact a later restamp must keep.
+                let cleanups = &mut effect.site_mut().unwind_cleanups;
+                cleanups.stmts = stmts.to_vec();
+                cleanups.id = id;
             }
         }
         CarrierMut::Edge(edge) => edge.set(stmts.to_vec(), id),
@@ -109,7 +108,10 @@ pub fn node_unwind_cleanups(expr: &HirExpr) -> Option<&[HirStmt]> {
     match carrier(&expr.kind) {
         Carrier::Call(effect) => {
             let site = effect.site.as_ref()?;
-            if site.unwind_cleanups.stmts.is_empty() {
+            // The withheld list is part of the replay, so a site carrying only
+            // one is stamped: the edge carrier answers the same question, and
+            // the two must not disagree about whether a site carries a list.
+            if site.unwind_cleanups.is_empty() {
                 return None;
             }
             Some(site.unwind_cleanups.stmts.as_slice())
@@ -157,7 +159,9 @@ fn stamped_list_mut(expr: &mut HirExpr, identity: SetIdentity) -> Option<&mut Ve
     match carrier_mut(&mut expr.kind) {
         CarrierMut::Call(effect) => {
             let site = effect.site.as_mut()?;
-            if site.unwind_cleanups.stmts.is_empty() {
+            // Same question as the edge carrier below: a site carrying only a
+            // withheld list is stamped, and its statement list is still editable.
+            if site.unwind_cleanups.is_empty() {
                 return None;
             }
             if matches!(identity, SetIdentity::Drop) {

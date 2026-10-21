@@ -18,6 +18,7 @@ use axle_common::abi::fn_name;
 use crate::LocalId;
 
 mod handles;
+mod iteration;
 
 // Named one by one: the row type `COMPILER_STATICS` is built from is read
 // through the table, never named by a caller.
@@ -25,6 +26,11 @@ pub use handles::{
     ASYNC_ALL_METHOD, CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME, COMPILER_STATICS,
     HANDLE_RAW_INDEX_METHOD, HANDLE_RELEASE_METHOD, IS_ALIVE_METHOD, THREAD_CREATE_METHOD,
     THREAD_JOIN_METHOD, THREAD_RUN_METHOD, TIMEOUT_METHOD,
+};
+pub use iteration::{
+    ELEMENT_AT_METHOD, FOR_ARRAY_LOCAL, FOR_CURSOR_LOCAL, FOR_INDEX_LOCAL, FOR_ITERATOR_LOCAL,
+    FOR_SLOT_LOCAL, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
+    NEXT_SLOT_METHOD, SYNTHETIC_LOCAL_PREFIX,
 };
 
 /// Separator between a class name and a member name in a qualified key.
@@ -255,9 +261,11 @@ pub fn is_qualified_method_key(name: &str) -> bool {
     name.contains(LLVM_SEP)
 }
 
-/// Return `true` if `name` is an internal/synthetic name (starts with `__`).
+/// Return `true` if `name` is an internal/synthetic name: it starts with `__`,
+/// or with the [`SYNTHETIC_LOCAL_PREFIX`] of a local the compiler writes into a
+/// loop's own AST.
 pub fn is_internal(name: &str) -> bool {
-    name.starts_with(INTERNAL_PREFIX)
+    name.starts_with(INTERNAL_PREFIX) || name.starts_with(SYNTHETIC_LOCAL_PREFIX)
 }
 
 /// Return `true` if `name` is a compiler-synthesised ctor or dtor

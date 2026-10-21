@@ -61,8 +61,8 @@ pub(super) fn classify_user_cast(
     if from_id == to_id {
         return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
     }
-    let from_trait = is_trait_type(ctx, from_id);
-    let to_trait = is_trait_type(ctx, to_id);
+    let from_trait = ctx.program.is_trait(from_id);
+    let to_trait = ctx.program.is_trait(to_id);
     // Both sides are classes — the class `base` chain decides.
     if !from_trait && !to_trait {
         // Upcast: `to` is in `from`'s base chain — child as Parent.
@@ -87,16 +87,6 @@ pub(super) fn classify_user_cast(
     // query (`dyn Mob as Flies`) accepted only once a covering `is` has
     // proven it (the `is`-narrowing then makes this the identity case).
     Some(UserCastVerdict::Reject(UserCastReject::Downcast))
-}
-
-/// `true` when `id` names a `trait` type def. Bounds-safe: an
-/// out-of-range id (malformed / minimal program) degrades to `false`
-/// rather than panicking.
-fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
-    matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(HirTypeDef::Trait { .. })
-    )
 }
 
 /// Decide which [`CastKind`] lowers `from → to`, or `None` if the

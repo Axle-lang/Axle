@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A stdlib exception takes its message through a constructor the compiler
+// synthesises, which forwards to the stdlib base. The exception frees what it
+// holds, so a borrowed source must reach it as a copy: the caller still owns
+// `keep` after every throw, and the loop gives a buffer released twice, or under
+// a live reader, the chance to be handed to the next string built.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — the message changed on its way to the catch
+//  2 — the borrowed source no longer holds its value: the exception released it
+//  3 — a string built after the catch overwrote the borrowed source
+use std::lang::IllegalStateException;
+
+fn refuse(reason : string) : void ! IllegalStateException {
+    throw IllegalStateException(reason);
+}
+
+fn main() : i32 {
+    let keep : string = "reason-" + "kept";
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        try {
+            refuse(keep);
+        } catch e : IllegalStateException {
+            if (e.message != "reason-kept") {
+                return 1;
+            }
+        }
+        if (keep != "reason-kept") {
+            return 2;
+        }
+        let noise : string = "noise-" + i.toString();
+        if (noise != "noise-" + i.toString()) {
+            return 3;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

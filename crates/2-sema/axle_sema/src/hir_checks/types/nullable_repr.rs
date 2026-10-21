@@ -134,5 +134,9 @@ fn type_children(ty: &HirType) -> Vec<&HirType> {
         | HirType::Vec { .. }
         | HirType::TypeParam(_)
         | HirType::Error => Vec::new(),
+        // A trait application's arguments describe the contract, not the
+        // storage: the value is the object pointer whatever they name, so a
+        // nullable inside one is not the shape this check refuses.
+        HirType::TraitObject { .. } => Vec::new(),
     }
 }

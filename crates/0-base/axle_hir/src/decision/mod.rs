@@ -91,6 +91,12 @@ impl Outcome {
     pub fn applied(self) -> bool {
         matches!(self, Outcome::Applied(_))
     }
+
+    /// Whether this is a refusal that points at something to make true, as
+    /// opposed to an access the domain never saw.
+    pub fn names_missing_premise(self) -> bool {
+        matches!(self, Outcome::Declined(blocker) if blocker != Blocker::ObligationNeverPosed)
+    }
 }
 
 thread_local! {

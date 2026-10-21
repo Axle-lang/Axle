@@ -2,7 +2,7 @@
 // The other half of the acquisition rule: when the argument is a **producer**
 // with no name, its buffer is handed over and nothing is copied.
 //
-// `container_acquire` inserts a `__string_clone` only when the argument's source
+// `string_acquire` inserts a `__string_clone` only when the argument's source
 // survives the call. `i.toString()` is a fresh buffer no binding holds, so
 // the container takes it directly — one allocation per stored key instead of
 // two, and no transient copy to free.

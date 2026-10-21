@@ -167,6 +167,13 @@ fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
         ("Ptr", HirType::Ptr(None)),
         ("User", HirType::User(user)),
         (
+            "TraitObject",
+            HirType::TraitObject {
+                trait_id: user,
+                args: Vec::new(),
+            },
+        ),
+        (
             "Array",
             HirType::Array {
                 elem: Box::new(HirType::I32),
@@ -310,7 +317,7 @@ fn test_abi64_map_classifies_every_hir_type_variant() {
     // lint rule: the rule reads the source, this reads the list the test ran.
     assert_eq!(
         variants.len(),
-        30,
+        31,
         "one row per HirType variant — grow this count in lock-step with the enum"
     );
 }
@@ -370,7 +377,7 @@ fn test_handle_slot_accepts_exactly_the_variants_the_gate_admits() {
     }
 
     assert_eq!(
-        admitted, 23,
+        admitted, 24,
         "the portable half of HirType: every scalar, pointer-shaped and boxable composite"
     );
     assert_eq!(

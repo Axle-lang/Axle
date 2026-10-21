@@ -282,7 +282,7 @@ that can free what it still holds.
 
 | Source | How it is found |
 |---|---|
-| a release in the body — `drop_insertion`'s verdict that this scope is the last owner | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
+| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
 | an `owns_ffi_string` local — no release in the body at all, the frame being its sole releaser | the layout records it directly |
 
 **The null is what lets one descriptor serve every path.** A completed
@@ -297,12 +297,35 @@ one path, `drop` on the other — leaves the frame on a path with no release and
 no null, and an entry would have the teardown release what the caller now
 holds. `release_nulling::handed_on_fields` names every field read that way
 outside its releases (a projection `p.a` does not count), and those stay off
-the descriptor: a leak on cancel, never a double free.
+the descriptor: a leak on cancel, never a double free. For a `T[]` field the
+projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
+reads it whole.
+
+**An owned `T[]` field is released by a function codegen emits for it.** The
+runtime has no primitive for an array (the element walk and the buffer's
+header and allocator tier are the compiler's), so the entry is
+`AsyncFrameArrayDrop` (the function's `async_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
+the descriptor's destructor word points at the emitted function
+(`ASYNC_DROP_ARRAY`). A result or a join element of array type stays
+unclassified: no statement in a frame says how its release was chosen.
+A field two statements release differently (a hand `free` on one path, the scope's
+slot walk on another) is filed once, as the slot walk, when the hand free is one
+the walk repeats: a buffer with a header and a tier that tracks no size. The walk
+then frees the same buffer from the same pointer and also releases what the slots
+own (`frame_release::FieldRelease::preferred`).
+
+- A headerless or size-tracked buffer is not covered by the walk, so neither
+  release is filed: a leak on cancel, never a buffer freed from the wrong pointer.
+- Two different kinds of value release on one field are not reconciled either:
+  neither is filed, and a third entry does not revive the field.
+- Entries are gathered layout first, body second, then the own-parameter drops.
+Guards: `tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle`,
+`tests/samples/compile_pass/concurrency/async_frame_array_released_by_hand_on_one_path.axle`.
 
 **A field handed to a `throw` is the exception's, and its slot is cleared —
 not omitted.** `throw E(field)` is the one hand-off the frame survives: the
 teardown still runs, so dropping the entry would leak the buffer on the path
-that returns instead. `release_nulling::null_thrown_owned_fields` hoists the
+that returns instead. `release_nulling::ThrownFields::null_in` hoists the
 read into a temp and nulls the field after the exception is built — the throw
 reads the temp, so the exception stays whole — and the descriptor keeps its
 entry for the paths that do not throw and for a cancel. The FFI-string

@@ -123,6 +123,12 @@ pub enum HirTypeDef {
         /// Indexed in the same order as the template's
         /// `type_params` — `type_args[i]` is the substitution for
         /// `TypeParam(i)`.
+        ///
+        /// An argument may still name a type parameter, or another such
+        /// instance: `Wrapper<T>` written inside `Box<T>` is an *abstract*
+        /// instance, typed in `Box`'s parameter space and replaced by
+        /// `Wrapper<i32>` in `Box<i32>` (see
+        /// `HirProgram::class_is_abstract_instance`).
         type_args: Vec<HirType>,
         /// For an instantiation, points back to its template's
         /// `TypeId`. `None` for templates and non-generic classes.
@@ -163,6 +169,13 @@ pub enum HirTypeDef {
     },
     Trait {
         name: String,
+        /// Type parameter names the trait declares (`["T"]` for
+        /// `trait Iterator<T>`). A contract slot naming one is
+        /// `TypeParam(i)` at that parameter's position, and a class that lists
+        /// the trait binds them through [`HirProgram::edge_args_of`].
+        ///
+        /// [`HirProgram::edge_args_of`]: crate::HirProgram::edge_args_of
+        type_params: Vec<String>,
         /// Method signatures the trait requires.
         methods: Vec<HirTraitMethod>,
         /// Supertraits (`trait X : A, B { ... }`).
@@ -202,188 +215,6 @@ pub enum HirTypeDef {
     },
 }
 
-impl HirTypeDef {
-    /// The functions a definition's method table names, in [`MethodId`] order.
-    /// Empty for a trait, whose `methods` are contract signatures rather than
-    /// bodies, and for an alias.
-    ///
-    /// [`MethodId`]: crate::ids::MethodId
-    pub fn method_slots(&self) -> &[FunctionId] {
-        match self {
-            HirTypeDef::Class { methods, .. }
-            | HirTypeDef::Exception { methods, .. }
-            | HirTypeDef::Struct { methods, .. }
-            | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => &[],
-        }
-    }
-
-    /// The empty definition pass 1 reserves for a declaration of `kind`.
-    ///
-    /// **Kind-correct on purpose.** A reservation that claimed to be a struct
-    /// whatever the declaration said made two rules answer wrongly for any type
-    /// declared below its use: `b as i32` on an `enum` became a hard "invalid
-    /// cast", and a brace-initialised `class` slipped past the refusal that
-    /// exists because brace-init cannot populate a runtime type tag — the
-    /// object came out untagged and `c is C` answered `false`.
-    ///
-    /// Its **contents** are still empty, and that is why
-    /// [`HirProgram::resolved_def`] refuses to hand a reservation out: an
-    /// emptiness read as data is the permissive answer everywhere
-    /// (`variants.iter().all(…)` over no variants is `true`), and for
-    /// `is_inert_value_type` the permissive answer is a double free.
-    ///
-    /// [`HirProgram::resolved_def`]: crate::HirProgram::resolved_def
-    pub fn reserved(kind: DeclaredKind, name: &str, span: Span) -> Self {
-        let name = name.to_string();
-        match kind {
-            DeclaredKind::Struct => HirTypeDef::Struct {
-                name,
-                fields: Vec::new(),
-                implements: Vec::new(),
-                methods: Vec::new(),
-                type_params: Vec::new(),
-                type_args: Vec::new(),
-                template_id: None,
-                span,
-            },
-            DeclaredKind::Class => HirTypeDef::Class {
-                name,
-                base: None,
-                traits: Vec::new(),
-                fields: Vec::new(),
-                methods: Vec::new(),
-                type_params: Vec::new(),
-                type_args: Vec::new(),
-                template_id: None,
-                facts: Default::default(),
-                span,
-            },
-            DeclaredKind::Exception => HirTypeDef::Exception {
-                name,
-                base: None,
-                traits: Vec::new(),
-                fields: Vec::new(),
-                methods: Vec::new(),
-                span,
-            },
-            DeclaredKind::Trait => HirTypeDef::Trait {
-                name,
-                methods: Vec::new(),
-                extends: Vec::new(),
-                span,
-            },
-            DeclaredKind::Enum => HirTypeDef::Enum {
-                name,
-                // The declared backing is read off the `: T` annotation during
-                // lowering; a reservation has not seen it. Nothing may read it
-                // from here — `scalar_signedness` collects it from the
-                // completed table, which is the only place it is true.
-                backing: crate::HirType::I32,
-                variants: Vec::new(),
-                implements: Vec::new(),
-                methods: Vec::new(),
-                span,
-            },
-            DeclaredKind::Alias => HirTypeDef::Alias {
-                name,
-                target: crate::HirType::Error,
-                span,
-            },
-        }
-    }
-
-    /// The declared name, which every shape carries.
-    ///
-    /// Total rather than fallible: a definition with no name cannot be
-    /// built, so a caller that wants to print one has nothing to handle.
-    pub fn name(&self) -> &str {
-        match self {
-            HirTypeDef::Class { name, .. }
-            | HirTypeDef::Struct { name, .. }
-            | HirTypeDef::Exception { name, .. }
-            | HirTypeDef::Trait { name, .. }
-            | HirTypeDef::Enum { name, .. }
-            | HirTypeDef::Alias { name, .. } => name,
-        }
-    }
-
-    /// The declared fields of a class-like definition, or `None` for a shape
-    /// that has none.
-    ///
-    /// [`HirTypeDef::Class`] and [`HirTypeDef::Exception`] are the two that
-    /// carry them: an exception is a structural twin of a class, laid out the
-    /// same way. A struct's members are a different list with a different
-    /// contract, and trait, enum and alias declare no storage at all.
-    pub fn class_fields(&self) -> Option<&[HirField]> {
-        match self {
-            HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => Some(fields),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
-    }
-
-    /// The fields a value of this definition stores, in declaration order — the
-    /// list a field expression's `index` counts into. Empty for trait, enum and
-    /// alias, which declare no storage.
-    pub fn declared_fields(&self) -> &[HirField] {
-        match self {
-            HirTypeDef::Struct { fields, .. }
-            | HirTypeDef::Class { fields, .. }
-            | HirTypeDef::Exception { fields, .. } => fields,
-            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
-        }
-    }
-
-    /// The base this definition extends, or `None` for a root or a shape that
-    /// cannot extend one. Reads the same field [`Self::class_fields`] reads
-    /// its list from, for the same two variants.
-    pub fn base_class(&self) -> Option<TypeId> {
-        match self {
-            HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. } => *base,
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
-    }
-
-    /// The sema-decided facts of a class definition, or `None` for a type
-    /// that carries none.
-    ///
-    /// Only [`HirTypeDef::Class`] carries them. [`HirTypeDef::Exception`] is a
-    /// structural twin but a distinct circuit — it is never dispatched through
-    /// an RTTI tag, its hierarchy is rooted at `Exception`, and its layout is
-    /// fixed by the runtime `ExceptionPayload` ABI — so none of the layout
-    /// decisions in [`ClassFacts`] apply to it. Struct, trait, enum and alias
-    /// are not heap aggregates at all.
-    pub fn class_facts(&self) -> Option<&ClassFacts> {
-        match self {
-            HirTypeDef::Class { facts, .. } => Some(facts),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
-    }
-
-    /// Mutable mirror of [`Self::class_facts`] — the way a sema pass stamps a
-    /// class fact without re-matching the variant at every writer.
-    pub fn class_facts_mut(&mut self) -> Option<&mut ClassFacts> {
-        match self {
-            HirTypeDef::Class { facts, .. } => Some(facts),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
-    }
-}
-
 /// One method signature on a `trait`.
 #[derive(Debug, Clone)]
 pub struct HirTraitMethod {
@@ -397,6 +228,28 @@ pub struct HirTraitMethod {
     /// grafted onto the class as its own method during lowering); the body
     /// itself stays on the AST `TraitDecl`, lowered per implementing class.
     pub has_default: bool,
+}
+
+impl HirTraitMethod {
+    /// The contract as a receiver's trait arguments make it — `pull(self) : T`
+    /// read over `[i32]` is `pull(self) : i32`.
+    ///
+    /// Only a slot that *is* a type parameter is rewritten; one nested in
+    /// another type is that type's own argument list, which no edge records.
+    pub fn with_type_params_bound(&self, args: &[HirType]) -> HirTraitMethod {
+        HirTraitMethod {
+            params: self
+                .params
+                .iter()
+                .map(|p| HirParameter {
+                    ty: p.ty.with_type_params_bound(args),
+                    ..p.clone()
+                })
+                .collect(),
+            return_type: self.return_type.with_type_params_bound(args),
+            ..self.clone()
+        }
+    }
 }
 
 /// One variant of an `enum`.

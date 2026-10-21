@@ -1,10 +1,9 @@
 // EXPECTED_EXIT: 0
-// `ArrayList.add` grows its buffer through `__growTo`, declared `@heat(cold)`:
-// the growth stays one out-of-line function and every inlined `add` carries only
-// the capacity test and a call. `arraylist_growth_ir` holds the placement; this
-// sample holds the result, since a growth that lost live elements shows as a
-// wrong sum here. `argc()` keeps the element count opaque so the loop is not
-// folded away.
+// `ArrayList.add` grows its buffer through `__growTo`, which is folded into the
+// caller so a list that never escapes lives in registers. `collection_growth_ir`
+// holds the placement (no `alloca` of the list in `main` at `-O3`); this sample
+// holds the result, since a growth that lost live elements shows as a wrong sum
+// here. `argc()` keeps the element count opaque so the loop is not folded away.
 //
 // exit codes:
 //  101 — the list did not hold every added element

@@ -6,9 +6,9 @@
 
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
-    AsyncDropKind, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout, FunctionId, HirBlock,
-    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, InlineRequest,
-    IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
+    FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint,
+    InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -150,6 +150,13 @@ pub(in crate::hir_codegen) fn async_frame(f: &HirFunction) -> Option<TypeId> {
 /// the frame, so the list is read and never rebuilt.
 pub(in crate::hir_codegen) fn async_frame_drops(f: &HirFunction) -> &[AsyncFrameDrop] {
     &f.async_frame_drops
+}
+
+/// The owned `T[]` fields of the frame, each with the release the body performs
+/// on it — the arrays of the same teardown, which the runtime releases through a
+/// function codegen emits.
+pub(in crate::hir_codegen) fn async_array_drops(f: &HirFunction) -> &[AsyncFrameArrayDrop] {
+    &f.async_array_drops
 }
 
 /// How a coroutine's *result* is released when a cancel discards it unawaited,

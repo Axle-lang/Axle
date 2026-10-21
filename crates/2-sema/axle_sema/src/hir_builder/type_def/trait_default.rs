@@ -21,25 +21,33 @@
 //! - pass 3 ([`fill_trait_default_bodies`], from `lower_decls::on_class`)
 //!   lowers each reserved entry's body, once the class's members exist.
 //!
-//! A second source is a **stdlib trait** the class `implements`: its default
-//! bodies are carried in the metadata (`HirTraitMethodExport::default_body`),
-//! so the same two-pass graft reconstructs them cross-crate
-//! ([`reserve_metadata_grafts`] / [`fill_metadata_default`]). That path
-//! relocates only the self-referential primitive bodies the build carries
-//! (guarded by `default_body_graftable`); richer ones need a shared remapper.
+//! A trait comes from one of three places, read through one [`TraitScope`] so
+//! pass 1 and pass 3 cannot disagree:
+//! - the unit itself — the body is lowered as written;
+//! - a **dependency crate** — its declaration is kept in the export table and the
+//!   body is lowered by [`DependencyGraft`] against the trait's resolved
+//!   contract; a body the implementing crate would read differently is refused
+//!   with a typed error at the implementer, never dropped;
+//! - a **stdlib trait** — the body travels in the metadata
+//!   (`HirTraitMethodExport::default_body`) and is reconstructed
+//!   ([`reserve_metadata_grafts`] / [`fill_metadata_default`]), but only for the
+//!   self-referential primitive bodies the build admits
+//!   (`default_body_graftable`); richer ones need a shared id remapper.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl, TraitMethod};
+use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, visitor, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
     NodeIdAllocator, TraitDefaultImpl, TypeId,
 };
 
+use super::trait_default_carry::DependencyGraft;
+use super::trait_source::{TraitScope, VisibleTrait};
 use super::{as_named, supertypes};
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
+use crate::hir_builder::function::{self, DefaultReceiver};
 
 /// Reserve a `FunctionId` and record a `trait_default_impls` entry for every
 /// defaulted trait method `c` omits. Called from pass 1 (`preregister_ids`):
@@ -55,12 +63,13 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
     classes: &HashMap<&str, &ClassDecl>,
     span: Span,
 ) {
-    // Collect the names up front so the borrow of the AST maps is released
+    // Collect the names up front so the borrow of the context is released
     // before the placeholder pushes below.
-    let methods: Vec<String> = defaulted_grafts(c, traits, classes)
-        .iter()
-        .map(|m| m.name.clone())
-        .collect();
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let methods = defaulted_grafts(c, &scope, classes);
     for method_name in methods {
         let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
@@ -84,7 +93,11 @@ fn reserve_metadata_grafts(
     classes: &HashMap<&str, &ClassDecl>,
     span: Span,
 ) {
-    let names = metadata_default_method_names(ctx, c, traits, classes);
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let names = metadata_default_method_names(c, &scope, classes);
     for method_name in names {
         let already = ctx
             .program
@@ -105,12 +118,12 @@ fn reserve_metadata_grafts(
 }
 
 /// Names of the defaulted methods the class omits across every stdlib trait
-/// it implements (trait plus transitive `extends`). A name already in the AST
-/// trait map is skipped — that trait grafts via the AST path.
+/// it implements (trait plus transitive `extends`). A name the scope already
+/// resolves — a trait of this unit or of a dependency crate — is skipped: that
+/// trait grafts via the AST path.
 fn metadata_default_method_names(
-    ctx: &LowerCtx,
     c: &ClassDecl,
-    ast_traits: &HashMap<&str, &TraitDecl>,
+    scope: &TraitScope<'_, '_>,
     classes: &HashMap<&str, &ClassDecl>,
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -125,10 +138,10 @@ fn metadata_default_method_names(
         if !visited.insert(name.clone()) {
             continue;
         }
-        if ast_traits.contains_key(name.as_str()) {
+        if scope.node_named(&name).is_some() {
             continue; // an AST trait grafts via the AST path
         }
-        let Some((_, export)) = ctx.stdlib_meta.find_trait_any_module(&name) else {
+        let Some((_, export)) = scope.ctx.stdlib_meta.find_trait_any_module(&name) else {
             continue;
         };
         for m in &export.methods {
@@ -149,20 +162,20 @@ fn metadata_default_method_names(
     out
 }
 
-/// The defaulted trait methods class `c` omits, deduped by name — the set to
-/// graft. Decided purely from the AST (the trait map for default bodies, the
+/// The names of the defaulted trait methods class `c` omits, deduped — the set
+/// to graft. Decided purely from the AST (the scope for default bodies, the
 /// class map for the base chain), so pass 1 can reserve a `FunctionId` for
 /// each before any class HIR exists. A method the class provides (own member
 /// or inherited from a base class) is left out: the class body wins.
-fn defaulted_grafts<'a>(
+fn defaulted_grafts(
     c: &ClassDecl,
-    traits: &HashMap<&str, &'a TraitDecl>,
+    scope: &TraitScope<'_, '_>,
     classes: &HashMap<&str, &ClassDecl>,
-) -> Vec<&'a TraitMethod> {
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut out: Vec<&'a TraitMethod> = Vec::new();
-    for tdecl in supertypes::class_traits(c, traits) {
-        for m in &tdecl.methods {
+) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for visible in supertypes::class_traits(c, scope) {
+        for m in &visible.decl().methods {
             if m.default_body.is_none() {
                 continue;
             }
@@ -170,8 +183,8 @@ fn defaulted_grafts<'a>(
                 continue;
             }
             // Reachable through several supertraits — graft only once.
-            if seen.insert(m.name.as_str()) {
-                out.push(m);
+            if seen.insert(m.name.clone()) {
+                out.push(m.name.clone());
             }
         }
     }
@@ -202,21 +215,44 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
     if pending.is_empty() {
         return;
     }
-    let impl_traits = supertypes::class_traits(c, traits);
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let impl_traits = supertypes::class_traits(c, &scope);
     for (fid, method_name) in pending {
         let ast_method = impl_traits
             .iter()
-            .flat_map(|t| &t.methods)
-            .find(|m| m.name == method_name && m.default_body.is_some());
+            .find_map(|visible| Some((visible, visible.defaulted_method(&method_name)?)));
         match ast_method {
-            Some(m) => {
+            Some((visible, m)) => {
                 let Some(default_body) = &m.default_body else {
                     continue;
                 };
-                let key = naming::qualify(&c.name, &m.name);
-                let hir_fn =
-                    function::convert_default_method(ctx, &key, class_id, m, default_body, span);
-                ctx.program.set_function(fid, hir_fn);
+                let lowered = match visible {
+                    VisibleTrait::Local(_) => {
+                        let key = naming::qualify(&c.name, &m.name);
+                        Some(function::convert_default_method(
+                            ctx,
+                            &key,
+                            class_id,
+                            m,
+                            default_body,
+                            span,
+                        ))
+                    }
+                    VisibleTrait::Dependency { id, .. } => DependencyGraft {
+                        owner_name: &c.name,
+                        owner: class_id,
+                        receiver: DefaultReceiver::Pointer,
+                        trait_id: *id,
+                        method: m,
+                    }
+                    .lower(ctx, span),
+                };
+                if let Some(hir_fn) = lowered {
+                    ctx.program.set_function(fid, hir_fn);
+                }
             }
             // No AST default — the reserved graft came from a stdlib trait;
             // reconstruct the carried metadata body.

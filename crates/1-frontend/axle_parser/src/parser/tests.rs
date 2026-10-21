@@ -301,6 +301,44 @@ fn test_parse_question_in_a_lambda_body_names_the_operator() {
     );
 }
 
+#[test]
+fn test_parse_question_in_a_for_of_header_names_the_operator() {
+    // The untyped `for (… of …)` form is one of three speculative attempts; a
+    // named refusal raised while parsing its iterable must be reported rather
+    // than discarded for the classic-`for` branch's error about the pattern.
+    let tokens = axle_lexer::tokenize("fn main() : i32 { for (x of g(x)?) { } return 0; }")
+        .expect("tokenize");
+    let errors = crate::parse(tokens).expect_err("`?` in propagation position is refused");
+    assert_eq!(
+        errors.len(),
+        1,
+        "the named refusal is the only error, got {errors:?}"
+    );
+    assert!(
+        errors[0].is_signposted() && errors[0].message.contains("`?`"),
+        "the error names the operator, got {errors:?}"
+    );
+}
+
+#[test]
+fn test_parse_question_in_an_annotation_argument_names_the_operator() {
+    // A `key = value` annotation argument is speculative too. Here the
+    // positional fallback re-parses the whole `x = g(y)?` and reaches the same
+    // refusal, so the test locks the site's verdict rather than pinning a loss:
+    // the named refusal must be the one error, whichever arm produced it.
+    let tokens = axle_lexer::tokenize("@foo(x = g(y)?) fn main() { }").expect("tokenize");
+    let errors = crate::parse(tokens).expect_err("`?` in propagation position is refused");
+    assert_eq!(
+        errors.len(),
+        1,
+        "the named refusal is the only error, got {errors:?}"
+    );
+    assert!(
+        errors[0].is_signposted() && errors[0].message.contains("`?`"),
+        "the error names the operator, got {errors:?}"
+    );
+}
+
 // ============================================================================
 // SINGLE BRANCHING CONSTRUCT — `match` is the only cases form; no `switch`
 // ============================================================================

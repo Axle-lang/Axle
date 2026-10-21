@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A generic stdlib class that names another generic stdlib class on its own
+// type parameter: `OptionalCell<T>` holds an `Optional<T>`. The carried
+// constructor and methods are monomorphised in this module, so
+// `OptionalCell<i32>` allocates and reads an `Optional<i32>` rather than the
+// template.
+
+use std::core::util::OptionalCell;
+
+fn main() : i32 {
+    let full : OptionalCell<i32> = new OptionalCell<i32>(true, 7);
+    let empty : OptionalCell<i32> = new OptionalCell<i32>(false, 0);
+    if (!full.isPresent()) {
+        return 1;
+    }
+    return (full.orElse(0) - 7) + (empty.orElse(5) - 5);
+}

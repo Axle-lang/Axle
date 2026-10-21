@@ -41,6 +41,9 @@ It works in two steps, and the steps are separate rows of the schedule:
   `escape_analyse` row.
 - `handover/` writes each launch's argument handover. It is also part of
   `escape_analyse`.
+- `frame_confinement.rs` writes `HirMallocArray::confinement` on each
+  `malloc<T>(k)` buffer that only its own frame reaches. It is also part of
+  `escape_analyse`; see below.
 - `owned_util.rs` holds the destructor-class lookup and the teardown table.
 - `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
   the heap-to-stack pass, then `owned_stack`, then the arena pass. It also holds
@@ -140,7 +143,7 @@ generics are not rewritten at all. The arena pass only visits rewritable bodies.
 
 | Row | Tier | Answers |
 |---|---|---|
-| `escape_analyse` | `Lower` | Does this allocation outlive its scope? It stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body, including the bodies the promotion declines. It also stamps each launch's argument handover (`hir_passes::escape::handover`), which says what a task keeps alive past its scope. The release of an unconsumed task result is `thread_result_release`'s, in the analyses phase. |
+| `escape_analyse` | `Lower` | Does this allocation outlive its scope? It stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body, including the bodies the promotion declines. It also stamps each launch's argument handover (`hir_passes::escape::handover`), which says what a task keeps alive past its scope, and each `malloc<T>(k)` buffer's `FrameConfinement` (`hir_passes::escape::frame_confinement`), which says whether the frame alone reaches it. The release of an unconsumed task result is `thread_result_release`'s, in the analyses phase. |
 | `escape_promote` | `Lower` | Should a confined allocation live on the stack, or in the arena instead? It rewrites the kind. |
 
 Read as one pass, the rewrite would itself be the fact. A surviving `HeapAlloc`
@@ -178,9 +181,10 @@ It has two entry points that matter here:
 
 - `retains_arg_async` answers for a call argument. An `async` callee retains
   **every** argument, because the arguments move into a heap coroutine frame.
-- `ctor_retains_arg` answers for the value arguments of a `new Class(...)`
-  allocation. A constructor has no static call target, so it is answered per
-  class and per argument position.
+- `allocation_ctor_args` answers for the value arguments of a
+  `new Class(...)` allocation. A constructor has no static call target, so the
+  site's resolved constructor (`HirExpr::allocation_ctor_fid`) is the subject:
+  each argument is read at that `FunctionId`, the implicit `self` skipped.
 
 ### Phase 1: escape collection (`collect_escaped_block`)
 
@@ -242,4 +246,4 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
-| Dynamic arrays (`MallocArray`) | Not promoted. Only `HeapAlloc` is rewritten, so a dynamic array always stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |
+| Dynamic arrays (`MallocArray`) | Not promoted by this pass. Only `HeapAlloc` is rewritten; a frame-confined constant-count buffer of plain scalars is placed by `alloc_routing` from the `FrameConfinement` stamp, and any other dynamic array stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |

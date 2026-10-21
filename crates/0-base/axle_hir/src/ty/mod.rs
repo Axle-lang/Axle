@@ -37,6 +37,7 @@ mod classify;
 mod dimension;
 mod indexable;
 mod layout_repr;
+mod leaves;
 pub mod nullable;
 mod ownership;
 mod param_abi;
@@ -236,6 +237,28 @@ pub enum HirType {
     // === User-defined types ===
     /// Reference to a Struct/Class/Trait/Enum/Alias by interned id.
     User(TypeId),
+
+    /// A **trait applied to type arguments** — `Source<i32>` written in a
+    /// type position (a parameter, a field, a local, a return, an argument).
+    ///
+    /// A class application is monomorphised: `Box<i32>` is a second
+    /// `HirTypeDef` with its own `TypeId`, which is where its arguments live.
+    /// A trait application has no such second id — one declaration carries the
+    /// dispatch rows, the conformance edges and the RTTI path, and every
+    /// implementer's clause binds to it — so the arguments ride here, on the
+    /// type, and are what a call through the value substitutes into the
+    /// contract's `TypeParam(i)` slots.
+    ///
+    /// A *bare* trait reference writes no arguments and stays
+    /// [`HirType::User`]: the contract it names is the trait's own, and its
+    /// `TypeParam` slots have nothing to bind them.
+    ///
+    /// The value is a plain object pointer either way — this variant types it,
+    /// it does not change its representation.
+    TraitObject {
+        trait_id: TypeId,
+        args: Vec<HirType>,
+    },
 
     // === Generics ===
     /// Reference to a type parameter declared on the enclosing

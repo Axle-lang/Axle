@@ -13,4 +13,5 @@ pub mod destructors;
 pub mod dispatch_tables;
 pub mod function;
 pub mod type_def;
+mod type_def_accessors;
 pub mod value_type;

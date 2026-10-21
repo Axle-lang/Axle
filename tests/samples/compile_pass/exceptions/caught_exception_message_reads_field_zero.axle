@@ -2,20 +2,18 @@
 // root declares is inherited by the whole hierarchy.
 //
 // `IllegalStateException` declares no `getMessage`, so the call resolves only
-// if the root it descends from carries the method surface — before the
-// hierarchy gained a real root it resolved on nothing at all. The read itself
+// because the root it descends from carries the method surface. The read itself
 // is what pins the layout: an exception keeps its `__type_id` tag in the
 // trailing slot, leaving `message` at field 0, where the throw path's bare
 // load and the native `ExceptionPayload` both expect it. A leading tag would
 // shift it by one and the load would return the type tag.
 //
-// `getMessage()`'s result is *borrowed* — it is the exception's own field, not a
-// fresh buffer — and it is **bound to a local** here on purpose. `is_native`
-// spells a synthesised stdlib method the same whether it is a Rust shim or an
-// Axle body, and reading that spelling as "returns a fresh buffer" makes the
-// caller free the exception's own field: a glibc abort, and only when the result
-// is bound, so comparing it in place would never show it. The bind is what keeps
-// `HirFunctionExport::returns_borrowed_field` load-bearing.
+// `getMessage()` returns a *copy* of the exception's field (`__string_clone`
+// of `self.message`): the object releases its own `message` with itself, so a
+// view of it could not outlive the handler. The result is **bound to a local**
+// here on purpose. The caller frees what it binds, and the copy is what makes
+// that sound: freeing the exception's own field would be a glibc abort, and only
+// when the result is bound, so comparing it in place would never show it.
 //
 // EXPECTED_EXIT: 7
 

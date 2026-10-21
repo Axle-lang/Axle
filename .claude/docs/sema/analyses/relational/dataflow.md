@@ -125,6 +125,7 @@ policy. The sibling `dataflow/mod.rs` only declares the modules:
 | `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
 | `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
 | `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
+| `merge.rs` | the pinned merge and the in-state read, shared by the solve and its reader |
 | `read_solved.rs` | the single reader of a converged state |
 | `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
 
@@ -297,6 +298,21 @@ both.
 The cost is confined to merge nodes: about `O((idx + bound) · hops)` per merge.
 Doing the same close-over at every node is what costs compile time.
 
+**The reader meets the same way.** A statement that follows a branch is itself
+the merge node: the CFG wires the next statement to the union of the branch
+exits, with no separate join node. An access in that statement
+(`h.get(smallest)` right after `if (…) { smallest = r; }`) reads the node's
+in-state, so that read must be the pinned meet the solve computed, not a plain
+intersection. With a plain one the access loses the relation the solve had just
+materialised, while an access one statement later, reading the node's out-state,
+still has it — the two accesses disagreed on one fact. `dataflow/merge.rs` holds
+the one door (`in_state`, with the `MergePins` the solve also builds);
+`read_solved` reads through it. The pinned meet only materialises bounds each
+predecessor already entails, so reading through it proves nothing the solve did
+not. Samples: `relational_join_covered`, with `relational_join_upper_uncovered`
+(a branch value that can reach the bound) and `relational_join_lower_uncovered`
+(one that can go negative) keeping their checks.
+
 ### The per-statement CFG-granularity wall
 
 The counter in the dijkstra sift loop advances by a *rebind*, `i = parent` (with
@@ -334,9 +350,10 @@ reads it (CONV-001). It never re-derives the dataflow.
 ## Width stamping
 
 A narrowing cast `X as TP` can be emitted as a plain truncation or as
-`trunc nsw`. The `nsw` form tells LLVM the truncated value fits, so it can fold
-the `sext (trunc x)` round trip that a narrow API forces on its callers. The
-relational solve justifies `nsw` when it proves the operand's range.
+`trunc nsw`. The `nsw` form records that the truncated value fits, and the
+`sext (trunc x)` round trip a narrow API forces on its callers is then the
+identity on `X`. The relational solve justifies the witness when it proves the
+operand's range.
 
 The chain is:
 
@@ -350,6 +367,21 @@ The chain is:
 5. `relational::dataflow::width_stamp` stamps the cast's `narrowing_fit` witness
    (`HirCastExpr::narrowing_fit`) to `NarrowingFit::SignedValue`. Codegen's
    `expr::casts` reads it and emits `trunc nsw`.
+6. `narrowing_roundtrip` (a row after `accessor_coalesce`) rewrites the pair
+   itself: a sign extension of a truncation stamped `SignedValue`, over an operand
+   of its own type, becomes the operand. `HirExpr::take_proven_round_trip` reads
+   the stamp and nothing else.
+
+### Why the pair is dropped in the HIR
+
+LLVM does not use the flag to fold the pair. Its canonicalisation rewrites
+`sext (trunc nsw x)` into `ashr exact (shl x, 32), 32` and forgets the flag, so
+the round trip survives every optimisation level, as a `shl` + `ashr` on each
+address built through it (checked on LLVM 21.1.8 with `opt -passes=instcombine`
+and `-O3`). The fold therefore has to be written where the fact was proven, and
+it runs after `fault_lower` and `accessor_coalesce`, whose recognisers read the
+pair. A truncation with nothing under it that widens back keeps its `trunc nsw`;
+it is the witness, harmless, and the only form a call argument can take.
 
 The premise is **not** "a length fits in `i32`". It is that `size_ctx` equates
 `recv.size()` with the term `ContainerSize(recv)`. Every `Elided` this engine

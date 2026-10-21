@@ -6,6 +6,7 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers, by the
 //! unwind edge, and by the metadata attachers.
 
+use axle_hir::stmt::BranchPredictability;
 use axle_hir::{ColdArm, HirGlobal, HirNodeId, Interval};
 
 use crate::hir_codegen::ProgramCodegen;
@@ -81,6 +82,20 @@ pub(in crate::hir_codegen) fn array_header_is_write_once(cg: &ProgramCodegen<'_,
 /// stamp costs a layout hint and never correctness.
 pub(in crate::hir_codegen) fn cold_if_arm(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> ColdArm {
     cg.hir.cold_if_arms.get(&id).copied().unwrap_or_default()
+}
+
+/// Whether sema judged the branch on condition `id` data-dependent, keyed by the
+/// condition's node id.
+///
+/// Stamped by `hir_analyses::loops::unpredictable_branch`. An absent key is
+/// `Unknown` — no `!unpredictable`, which is the shape LLVM assumes anyway, so a
+/// missing stamp costs a branch LLVM might have made a conditional move and
+/// never correctness.
+pub(in crate::hir_codegen) fn branch_predictability(
+    cg: &ProgramCodegen<'_, '_>,
+    id: HirNodeId,
+) -> BranchPredictability {
+    cg.hir.branch_predictability(id)
 }
 
 /// The largest value sema proved an allocation's element count can take, keyed by

@@ -198,10 +198,10 @@ promoted to the stack or the arena across the suspension.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An owned `T[]` local live across a suspension | No frame entry. `AsyncDropKind` has no array arm, and a `T[]` buffer's header is not released by any runtime primitive. The buffer leaks when the coroutine is cancelled mid-suspend. | `AsyncDropKind` (a new arm), `release_nulling::released_field`, and the runtime's `ResultDrop` / `SlotDrop` decode in `concurrency/coro/types.rs` |
-| `DropOwnedObject` whose pointee is not a class | `released_field` returns `None` for it, so there is no entry. A cancel leaks the object. | `release_nulling::released_field`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
-| `RefcountDec` whose class is absent | No entry, so a cancel leaks the count. | `release_nulling::released_field` |
-| An enum payload held across a suspension | No entry (the release has no runtime counterpart). A cancel leaks it. | a runtime release for enum payloads, then `released_field` |
+| An owned `T[]` result of a coroutine, or the element of a join, discarded unawaited | `AsyncDropKind::of_value` classifies an array as nothing: unlike a frame field, no statement in the frame says how its release was chosen, so it leaks. A frame's own `T[]` field is released (`AsyncFrameArrayDrop`). | a release carried with the launch, as `HirSpawn::result_release` does for a thread's result |
+| `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry. A cancel leaks the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
+| `RefcountDec` whose class is absent | No entry, so a cancel leaks the count. | `frame_release::FrameSlots::released_slot` |
+| An enum payload held across a suspension | No entry (the release has no runtime counterpart). A cancel leaks it. | a runtime release for enum payloads, then `released_slot` |
 | A result that may alias another owner's storage (`return h.n;`) cancelled after it resolved | `async_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof in `launch_result`; only a proof that the value is fresh would lift it |
 | `finally` across a suspension | Gated by E0722 and not modelled. | the `finally` replay on the suspend and resume edges in `async_lowering` |
 | A stackful task that is cancelled | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |

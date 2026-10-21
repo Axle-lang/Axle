@@ -31,7 +31,7 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ## `MallocArray` — dynamic-size arrays
 
-`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`.
+`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Heap, except a constant-count buffer of plain scalars that only its own frame reaches, which sema places in the frame (`HirAllocStrategy::StackAlloca`, no allocator call and no release — see [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"); everything below describes the heap buffer. A `count` of zero is a valid empty allocation: the buffer always carries the `[capacity|length]` header, so the real request is `header + 0` bytes, never a platform-dependent `malloc(0)`.
 
 ### Size and overflow guards
 

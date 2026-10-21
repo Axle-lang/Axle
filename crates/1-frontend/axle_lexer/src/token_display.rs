@@ -300,6 +300,7 @@ mod tests {
         (Token::AndAssign, "`&&=`"),
         (Token::OrAssign, "`||=`"),
         (Token::CoalesceAssign, "`??=`"),
+        (Token::DotDotDot, "`...`"),
         (Token::DotDotEq, "`..=`"),
         (Token::DotDot, "`..`"),
         (Token::ColonColon, "`::`"),
@@ -334,12 +335,51 @@ mod tests {
         }
     }
 
+    /// How far a variant of `Token` is indented in its declaration.
+    const VARIANT_INDENT: &str = "    ";
+
+    /// The names of the payload-free variants of `Token`, read off the enum's
+    /// declaration: a variant line is its name and a trailing comma, which no
+    /// attribute, doc line or payload variant is.
+    fn declared_unit_variants() -> Vec<&'static str> {
+        let declaration = include_str!("token.rs")
+            .split_once("pub enum Token {")
+            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .map(|(body, _)| body)
+            .expect("token.rs declares `pub enum Token { … }`");
+        declaration
+            .lines()
+            // The declaration is cut at `\n}`, which leaves a carriage return
+            // on the last variant's line when the file is checked out with
+            // CRLF endings.
+            .map(|line| line.trim_end_matches('\r'))
+            .filter_map(|line| line.strip_prefix(VARIANT_INDENT))
+            .filter_map(|rest| rest.strip_suffix(','))
+            .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect()
+    }
+
     #[test]
     fn test_unit_tokens_table_is_exhaustive_against_the_enum() {
-        // Every unit variant of `Token` but the data-carrying ones (identifier,
-        // literals, doc comment), which the dedicated tests below cover. A variant
-        // added or removed without updating this table makes the assertion stale.
-        assert_eq!(UNIT_TOKENS.len(), 126);
+        // A variant added to the enum with no row here would render correctly
+        // today and drift unnoticed tomorrow; the declaration is the list the
+        // table is held to, in both directions.
+        let tabulated: Vec<String> = UNIT_TOKENS
+            .iter()
+            .map(|(tok, _)| format!("{tok:?}"))
+            .collect();
+        let declared = declared_unit_variants();
+        for name in &declared {
+            assert!(
+                tabulated.iter().any(|row| row == name),
+                "`Token::{name}` has no row in UNIT_TOKENS"
+            );
+        }
+        assert_eq!(
+            tabulated.len(),
+            declared.len(),
+            "UNIT_TOKENS names a variant the enum does not declare, or twice"
+        );
     }
 
     #[test]

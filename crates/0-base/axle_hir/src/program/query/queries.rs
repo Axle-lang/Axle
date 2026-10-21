@@ -5,12 +5,12 @@
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
-
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::naming;
-use crate::program::HirProgram;
-use crate::program::{HirFunction, HirLambda, HirTypeDef};
+use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitEdgeArgs};
+use crate::ty::HirType;
+
+use super::trait_queries::{class_implements, collect_trait_closure};
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -202,6 +202,16 @@ impl HirProgram {
         )
     }
 
+    /// Every `exception` type the program declares, in id order — the
+    /// enumeration form of [`Self::class_is_throwable`], read off the same
+    /// stamped variant.
+    pub fn exception_types(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.types
+            .iter()
+            .filter(|(_, def)| matches!(def, HirTypeDef::Exception { .. }))
+            .map(|(id, _)| *id)
+    }
+
     /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
     /// `class_extends(id, id) == false`.
     pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
@@ -243,6 +253,66 @@ impl HirProgram {
             }
         }
         out
+    }
+
+    /// `true` when `id` names a `trait`. Bounds-safe: an out-of-range id
+    /// degrades to `false`.
+    pub fn is_trait(&self, id: TypeId) -> bool {
+        matches!(
+            self.types.get(id.0 as usize).map(|(_, def)| def),
+            Some(HirTypeDef::Trait { .. })
+        )
+    }
+
+    /// The type arguments `class_id` (or the nearest base in its chain that
+    /// lists `trait_id`) wrote for that trait — `[i32]` for
+    /// `class Counter : Iterator<i32>`. `Some(&[])` for a bare `: Iterator`
+    /// edge, `None` when no class in the chain lists the trait.
+    ///
+    /// Walks the chain because conformance asks about a subclass for the
+    /// contracts a base declared: the arguments belong to the class that wrote
+    /// the edge, not to the one being checked. The rows are few and read only
+    /// by the conformance check, so the lookup is a scan.
+    pub fn edge_args_of(&self, class_id: TypeId, trait_id: TypeId) -> Option<&[HirType]> {
+        self.edge_of(class_id, trait_id)
+            .map(|edge| edge.args.as_slice())
+    }
+
+    /// `true` when a value of `class` can stand behind a slot typed as
+    /// `trait_id` applied to `args` — its own clause bound the same arguments,
+    /// or it is a coercion box (which writes no clause and proves the contract
+    /// by its dispatch row). A struct or enum has no clause to compare.
+    pub fn serves_trait_application(
+        &self,
+        class: TypeId,
+        trait_id: TypeId,
+        args: &[HirType],
+    ) -> bool {
+        if self
+            .trait_box_rows
+            .iter()
+            .any(|row| row.box_class == class && row.trait_id == trait_id)
+        {
+            return true;
+        }
+        match self.types.get(class.0 as usize).map(|(_, def)| def) {
+            Some(HirTypeDef::Class { .. }) | Some(HirTypeDef::Exception { .. }) => {
+                self.edge_args_of(class, trait_id) == Some(args)
+            }
+            _ => true,
+        }
+    }
+
+    /// The edge by which `class_id` (or the nearest base in its chain that
+    /// lists `trait_id`) lists the trait — the row [`Self::edge_args_of`] reads
+    /// the arguments from. Its [`TraitEdgeArgs::class`] is the class that wrote
+    /// the clause, which is not `class_id` for an inherited edge.
+    pub fn edge_of(&self, class_id: TypeId, trait_id: TypeId) -> Option<&TraitEdgeArgs> {
+        self.base_chain(class_id).find_map(|cls| {
+            self.trait_edge_args
+                .iter()
+                .find(|edge| edge.class == cls && edge.trait_id == trait_id)
+        })
     }
 
     /// The `FunctionId` of the method named `method` reachable on `class_id`
@@ -309,106 +379,6 @@ fn simple_method_name(name: &str) -> &str {
     match name.rsplit_once(naming::LLVM_SEP) {
         Some((_, m)) => m,
         None => name,
-    }
-}
-
-/// `true` iff `class_id` (or any base class) implements `iface`,
-/// walking transitively through `trait … extends …` chains.
-///
-/// Slice-based form — the single source of truth shared by
-/// [`HirProgram::class_implements`] and the late sema checkers that
-/// hold only the bare `&[(TypeId, HirTypeDef)]` type table. The class
-/// `base` chain is depth-capped by `axle_common::limits::MAX_INHERITANCE_DEPTH`
-/// against a malformed cyclic HIR; the trait `extends` graph terminates
-/// by visited-set in [`trait_chain_reaches`], matching
-/// [`collect_trait_closure`] so the two never disagree on trait reachability.
-pub fn class_implements(types: &[(TypeId, HirTypeDef)], class_id: TypeId, iface: TypeId) -> bool {
-    let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
-    let mut cur = Some(class_id);
-    for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-        let Some(class) = cur else { return false };
-        let Some(
-            HirTypeDef::Class { traits, base, .. } | HirTypeDef::Exception { traits, base, .. },
-        ) = def(class)
-        else {
-            return false;
-        };
-        if traits.iter().any(|&i| trait_chain_reaches(types, i, iface)) {
-            return true;
-        }
-        cur = *base;
-    }
-    false
-}
-
-/// `true` iff walking `extends` from trait `start` reaches
-/// `target` (reflexive). Slice-based companion to [`class_implements`].
-///
-/// Termination is by visited-set, matching [`collect_trait_closure`]
-/// exactly: the two MUST agree on which traits a starting trait reaches,
-/// or assignability/bound-checking (this) and conformance/vtable-build
-/// (the closure) disagree about "implements I" — a silent miscompile. A
-/// depth counter would diverge on a *wide* closure (`trait I : A, B, C, …`
-/// with >`MAX_INHERITANCE_DEPTH` parents), abandoning it mid-way; the
-/// visited-set is complete and still terminates on a cyclic graph (each
-/// trait is pushed once).
-pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target: TypeId) -> bool {
-    let mut stack = vec![start];
-    let mut visited: Vec<TypeId> = Vec::new();
-    while let Some(i) = stack.pop() {
-        if i == target {
-            return true;
-        }
-        if visited.contains(&i) {
-            continue;
-        }
-        visited.push(i);
-        if let Some(HirTypeDef::Trait { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d) {
-            stack.extend_from_slice(extends);
-        }
-    }
-    false
-}
-
-/// Collect `start` and every trait reachable from it through `extends`
-/// into `out` (visit order, each trait once) — the single source of truth
-/// shared by sema's conformance check (`hir_checks::trait_conformance`)
-/// and its trait-vtable build (`hir_analyses::trait_dispatch_rows`).
-///
-/// Both passes must agree on exactly which traits a starting trait pulls
-/// in transitively: conformance decides which contract methods a class
-/// must provide, and the vtable build emits one dispatch row per
-/// `(trait, class)` pair over the same set. A divergence is a silent
-/// miscompile — conformance accepts a class while the vtable omits a row,
-/// leaving codegen's per-row `switch` short of a dispatch line and
-/// indexing out of bounds. Funnelling both through this one function
-/// makes the divergence unrepresentable.
-///
-/// `out` doubles as the visited set: a trait already collected is skipped
-/// *before* its parents are pushed, so a cyclic `extends` graph
-/// (`trait A : B` / `trait B : A`) drains the stack instead of re-feeding
-/// it forever. The traversal is unbounded on purpose — a *wide* closure
-/// (`trait I : A, B, C, …` with many direct parents) is collected in
-/// full, where a depth-counter cap would abandon it mid-way and silently
-/// drop contract methods (a false-negative E0026, a missing dispatch row).
-pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
-    // LIFO, the order the readers resolve a name in: the last-named supertype
-    // wins. `walk_ordered` owns the visited set that ends a cycle; the `contains`
-    // below is the *other* dedup — `out` accumulates one entry per implemented
-    // trait, and a trait reached from two of them belongs in the list once.
-    let order = walk_ordered([start], Order::Depth, |i| match program.type_def(i) {
-        HirTypeDef::Trait { extends, .. } => extends.clone(),
-        // Only a trait carries `extends`; every other definition ends the walk.
-        HirTypeDef::Struct { .. }
-        | HirTypeDef::Class { .. }
-        | HirTypeDef::Exception { .. }
-        | HirTypeDef::Enum { .. }
-        | HirTypeDef::Alias { .. } => Vec::new(),
-    });
-    for i in order {
-        if matches!(program.type_def(i), HirTypeDef::Trait { .. }) && !out.contains(&i) {
-            out.push(i);
-        }
     }
 }
 
@@ -670,6 +640,7 @@ mod tests {
         let mut p = HirProgram::new();
         let iface = p.push_type(HirTypeDef::Trait {
             name: "Closeable".into(),
+            type_params: Vec::new(),
             extends: Vec::new(),
             methods: Vec::new(),
             span: Span::dummy(),
@@ -742,10 +713,52 @@ mod tests {
     fn trait_def(name: &str, extends: Vec<TypeId>) -> HirTypeDef {
         HirTypeDef::Trait {
             name: name.into(),
+            type_params: Vec::new(),
             methods: Vec::new(),
             extends,
             span: Span::dummy(),
         }
+    }
+
+    /// The arguments a class wrote for a trait are found on the class that
+    /// wrote the edge, and a subclass reads its base's — conformance asks
+    /// about the subclass for the contracts the base declared.
+    #[test]
+    fn test_trait_edge_args_resolve_along_the_base_chain() {
+        let mut p = HirProgram::new();
+        let iface = p.push_type(trait_def("Iterator", Vec::new()));
+        let other = p.push_type(trait_def("Other", Vec::new()));
+        let class = |base: Option<TypeId>, traits: Vec<TypeId>| HirTypeDef::Class {
+            name: "C".into(),
+            base,
+            traits,
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        };
+        let base = p.push_type(class(None, vec![iface]));
+        let derived = p.push_type(class(Some(base), Vec::new()));
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class: base,
+            trait_id: iface,
+            args: vec![HirType::I32],
+        });
+        assert_eq!(p.edge_args_of(base, iface), Some(&[HirType::I32][..]));
+        assert_eq!(p.edge_args_of(derived, iface), Some(&[HirType::I32][..]));
+        assert_eq!(
+            p.edge_of(derived, iface).map(|edge| edge.class),
+            Some(base),
+            "the edge is owned by the class that wrote the clause"
+        );
+        assert_eq!(
+            p.edge_args_of(derived, other),
+            None,
+            "an edge states arguments for its own trait only"
+        );
     }
 
     /// A wide closure (one trait extending many direct parents) is

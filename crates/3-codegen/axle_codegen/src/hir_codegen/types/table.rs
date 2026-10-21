@@ -212,6 +212,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
             Ptr(_) => self.pointer_type().into(),
 
             User(id) => self.user_value_type(*id)?,
+            // A trait-typed value is the object pointer whatever contract it is
+            // viewed through — the arguments are a typing fact, not a shape.
+            TraitObject { trait_id, .. } => self.user_value_type(*trait_id)?,
             Array { elem, size } => self.array_type(elem, *size)?,
             Tuple(fields) => self.tuple_type(fields)?,
             Vec { elem, lanes, .. } => self.vector_type(elem, *lanes)?,

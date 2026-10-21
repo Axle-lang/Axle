@@ -1049,3 +1049,126 @@ the tag space grew and nothing mechanical can see it.
 
 `PINNED_SCHEMA_VERSION` moves with it. The canary compares that constant to the
 current version, so a bump that leaves it behind is a red test rather than a note.
+
+## 69 — a stdlib trait states the type parameters it declares
+
+**What changed:** `HirTraitExport` gains `generic_params: Vec<String>`, written after
+`name` and before `methods`. A trait method slot that names one was already exported as
+`HirTypeRef::TypeParam(i)`; the names now cross with it.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every
+trait entry of every module, so `methods` and `extends` of each trait, and every module
+after the first trait, read one position out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte
+for the first byte of `methods` — a trait's contract decoded as a different list, so a
+class that conforms is refused (or a wrong signature accepted) with the stdlib's own
+traits as the source of the confusion.
+
+**Why the field exists.** `trait Iterator<T>` was imported with `next : TypeParam(0)` and
+nothing to bind it, so conformance compared an unbound parameter against the class's
+concrete return type and refused every implementer. The names let the importing side
+hold a class's `: Iterator<i32>` clause to the trait's arity; the arguments themselves
+live on `HirProgram::trait_edge_args` (read through `edge_args_of`), which is never serialised.
+
+**Snapshot:** `HirTraitExport` 72 → 96, one `Vec<String>`.
+
+## 70 — a coroutine frame lists its owned `T[]` fields
+
+**What changed:** `HirFunction` gains `async_array_drops: Vec<AsyncFrameArrayDrop>`, written
+after `async_result_drop`. `AsyncFrameArrayDrop` is `{ field: u32, release: ArrayRelease }`,
+and `ArrayRelease` is `Walked { array: HirType, element_cleanup: ArrayElementCleanup }` or
+`Buffer { has_header, free_size }` — the body's own `FreeArray` or `DropArray`, carried
+whole. `AsyncFrameDrop` and `AsyncDropKind` are unchanged.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every
+serialised `HirFunction` (a carried `default_body` / `generic_body`), so each field after
+`async_result_drop` — `is_template_body`, the type parameters, the body — reads one position
+out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte for
+the next field's first byte: a carried coroutine's body decoded out of phase, which for a
+stdlib generic would surface as a wrong release or a wrong guard in code nobody sees.
+
+**Snapshot:** the `Vec` is 24 bytes inline in the struct, so `HirFunction` 528 → 552 and the
+two exports that carry one by value follow: `HirFunctionExport` 816 → 840,
+`HirTraitMethodExport` 712 → 736. The encoded length of a default `HirFunction` moves
+74 → 75, the empty sequence's length byte. The nodes behind the `Vec` (`ArrayRelease`'s
+`HirType`) move nothing pinned.
+
+## 71 — a generic class lists the abstract instances it names
+
+**What changed:** `HirClassExport` gains `abstract_instances: Vec<AbstractInstanceExport>`, written
+after `method_slots`. An entry is `{ name, template, args: Vec<HirTypeRef>, method_slots }` — a
+generic class applied to type parameters of the class that names it (`ArrayListIterator<T0>` inside
+`ArrayList<T>`), dependencies first.
+
+**Why the bytes move:** a length-prefixed sequence is inserted in the middle of every class entry of
+every module, so `is_exception` and every class after the first read one position out.
+
+**What the mis-decode would have cost:** a stale reader takes the sequence's length byte for
+`is_exception` — a class's circuit flipped, so a throwable is laid out with its tag in the wrong slot
+and `message` is no longer physical field 0 — and every later entry of the module is decoded out of
+phase.
+
+**Why the field exists.** A carried generic body names an abstract instance by a declared name no stdlib
+class has, so the user side could not resolve the class's own fields, signatures or bodies. Synthesis
+mints each entry first; `method_slots` is what re-maps the `MethodId` of a call on it, since the user-side
+method table does not share the stdlib build's order.
+
+**Snapshot:** `HirClassExport` 320 → 344, one `Vec`.
+
+## 72 — a trait applied to type arguments is a type of its own
+
+**What changed:** `HirType` gains `TraitObject { trait_id, args }`, declared after
+`User(id)` and before `TypeParam(u32)`. It is the type of a trait *application*
+— `Source<i32>` written in a type position — which the language could not spell
+before: the name resolved to `User(trait_id)` and its arguments were dropped, so
+a call through the value typed its result from an unbound `TypeParam`.
+
+**Why the bytes move:** bincode writes an enum variant **index**, and the variant
+is *inserted* rather than appended, so `TypeParam` and `Error` each move one
+index. `HirType` reaches the blob from every carried signature, field, local and
+expression type — `HirFunctionExport::generic_body` and
+`HirTraitMethodExport::default_body` embed whole `HirFunction`s — so a stale
+reader meeting a `TypeParam` decodes `TraitObject`, and reads a `TypeId` and a
+`Vec<HirType>` out of a `u32`.
+
+**What the mis-decode would have cost:** a stdlib generic body's type-parameter
+slot read as a trait application — the substitution that monomorphises the body
+would find nothing to bind, and the body would be emitted over a type nothing
+substituted, with no diagnostic at either end. `#[serde(default)]` does not save
+it: bincode is positional and reports no missing variant.
+
+**Snapshot:** unmoved. `HirType`'s size is set by its widest variant
+(`Function(FunctionSig)`), and this payload is a `TypeId` beside a `Vec` — a
+variant inserted into an enum is exactly the case the `size_of` canary cannot
+see, so the version is the whole gate here.
+
+## 73 — a `malloc<T>(k)` buffer states whether it lives in its frame
+
+**What changed:** `HirMallocArray` gains `confinement: FrameConfinement`, written after
+`zero_data` (`supersedes` is `#[serde(skip)]` and writes nothing). `FrameConfinement` is the
+two-variant enum `{ Escapes, Confined }`; a buffer is `Confined` when its one binding is never
+re-bound and only indexed or measured, and sema may then place a constant-count, plain-scalar
+buffer in an entry-block slot instead of on the heap.
+
+**Why the bytes move:** a one-byte variant index is inserted in the middle of every `MallocArray`
+expression a carried body holds, so a stale reader takes it for the first byte of the next field
+(the node's trailing fields or the following sibling expression) and decodes the rest of the body
+out of phase.
+
+**What the mis-decode would have cost:** a generic stdlib body is carried with the scope-exit
+release `drop_insertion` already decided against this verdict. A buffer decoded as `Escapes`
+that was stamped `Confined` goes back to the heap with its release withheld — a leak per call;
+the reverse, an `Escapes` buffer decoded as `Confined`, would put a buffer that outlives the frame
+on the stack. `#[serde(default)]` does not save either: bincode is positional.
+
+`Reason` gains `FrameConfinedBuffer`, appended after `AccessorReadOpened`: an append leaves every
+index already written where it was, so only the tag space grows, and the naming here is its record.
+
+**Why it is persisted.** Unlike `supersedes`, the stamp names no node id, and the release it
+gates is carried in the same body, so the two must travel together or not at all.
+
+**Snapshot:** unmoved — a one-byte enum is absorbed by the padding of the widest `HirExprKind`
+variant, and the default `HirFunction` carries no `MallocArray`, so the encoded length is the same.

@@ -13,6 +13,27 @@ placeholder. Template method bodies still carry `TypeParam`; they are never
 emitted — codegen skips them via the `is_template_body` flag
 (`hir_analyses::template_body`).
 
+### A generic class naming another on its own parameter
+
+`class Box<T> { inner : Wrapper<T>; … }` is instantiated as a whole:
+`Box<i32>` holds a `Wrapper<i32>`, allocated by its constructor and read through
+its methods, each resolved from the same cache as a `Wrapper<i32>` the program
+names directly. While `Box<T>` is lowered, `Wrapper<T>` is an *abstract instance*
+— `Wrapper` cut over `Box`'s parameters, so the body type-checks against
+`Wrapper`'s real members and is never emitted; each instantiation of `Box`
+**rebinds** it to the concrete instance its arguments determine
+(`stdlib_class::instantiate::rebinding`). The chain has any depth (`Outer<T>` → `Mid<T>` →
+`Leaf<T>`), the inner class may take a different parameter than the outer one
+(`Pair<K, V>` holding `Wrapper<V>`), and the instances are per argument, so
+`Box<i32>`, `Box<string>` and `Box<Tag>` each own theirs. The mechanism, and
+what stays answered by the template, is in
+[`../../lowering/stdlib-class-synthesis.md`](../../lowering/stdlib-class-synthesis.md).
+
+The class named must be declared **above** the class that applies it to a type
+parameter, the same ordering a concrete `Wrapper<i32>` already needs: a template
+is instantiable once its members are lowered. A bound on the inner class
+(`Wrapper<U: Ord>`) is checked when `Box<C>` is instantiated, at that site.
+
 ### Generic stdlib classes monomorphise user-side
 
 A pure-Axle generic stdlib class (`HashMap<K, V>`, `ArrayList<T>`,
@@ -46,6 +67,12 @@ build's drop-insertion / refcount statements (type-substituted per instance);
 the `HirFunction::carried_body` flag makes `hir_passes::{drop_insertion,
 refcount_balance}` skip it so they are not inserted twice (a double free). See
 `stdlib_class/generic_template.rs` and `instantiate/subst.rs::map_user_ids`.
+
+A library class that names another generic class on its own `T` (`OptionalCell<T>` holds
+an `Optional<T>`) lists that application in `HirClassExport::abstract_instances`.
+Synthesis mints each entry before it resolves the class, so the carried bodies'
+name tables find the instance, and each user instantiation rebinds it to the
+concrete one (`OptionalCell<i32>` → `Optional<i32>`), as for a user class.
 
 ## Bounds `<T: A + B>`
 
@@ -135,3 +162,7 @@ parameter inferable from no argument is `E0603`.
 | Bound satisfied by a primitive only through a blanket `_` branch of `impl Self` | fails the bound: a blanket branch has an unbounded covered set, so exact membership cannot record it | a per-type membership test in `bounds::satisfies` that consults the blanket branch's pattern |
 | Structural primitive satisfying a multi-method trait bound | rejected with E0601: the flat `impl Self` table records one body per type | a per-method mapping for `impl Self`, so each contract method has its own body |
 | Per-instance cleanup of a generic stdlib collection's owned elements | gated with E0604 for by-value owned class elements | the owned-collections design (see [`../../lowering/stdlib-generic-monomorphisation.md`](../../lowering/stdlib-generic-monomorphisation.md)) |
+| A library class that holds another generic class which in turn holds it back (`ArrayList<T>` and an iterator over it) | refused like any cycle between generic classes (next row) | completing an abstract instance after both classes are lowered |
+| A generic function called with a value typed `Wrapper<T>` inside `Box<T>` | refused by name (`generic_call_on_open_class_argument`) | rebinding the function's specialised copy per instantiation of the class, as `instantiate::free_fn` already re-cuts one for a bare `T` |
+| Two generic classes naming each other on their parameters (`List<T>` and `ListIterator<T>`, each holding the other) | the one declared first reads the other as a reservation and is refused with E0001 (`class … is not generic`), the answer any use of a generic class above its declaration gets | completing an abstract instance after both classes are lowered, instead of cutting it from members that are not lowered yet |
+| A method signature naming a generic class, called above its own declaration | the call sees the signature recorded before bodies lower, which names the template | resolving class-member signatures with instantiation enabled before the first body of the class lowers |

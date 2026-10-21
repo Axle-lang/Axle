@@ -26,7 +26,7 @@ use super::emit_state::EmitState;
 use super::module_target;
 use crate::error::CodegenError;
 use crate::hir_codegen::builtins::{self, BuiltinRouter};
-use crate::hir_codegen::concurrency::SpawnThunks;
+use crate::hir_codegen::concurrency::{ArrayDropThunks, SpawnThunks};
 use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::{
@@ -123,6 +123,9 @@ pub(crate) struct ModuleCg<'ctx> {
     /// The spawn thunks built so far, so two launches of one shape share one
     /// body ([`SpawnThunks`]).
     pub(crate) spawn_thunks: SpawnThunks<'ctx>,
+    /// The functions releasing an owned `T[]` coroutine frame slot, one per
+    /// distinct release ([`ArrayDropThunks`]).
+    pub(crate) array_drop_thunks: ArrayDropThunks<'ctx>,
     /// Monotonic counter for the read-only globals backing all-constant array
     /// literals. Each is a distinct symbol even when two hold equal bytes —
     /// `unnamed_addr` is what licenses the linker to fold them, and numbering is
@@ -242,6 +245,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 arena_globals: None,
                 thunk_counter: 0,
                 spawn_thunks: SpawnThunks::default(),
+                array_drop_thunks: ArrayDropThunks::default(),
                 const_array_counter: 0,
                 cstring_cache: HashMap::new(),
                 tbaa: TbaaTree::new(MdBuilder::new(context)),

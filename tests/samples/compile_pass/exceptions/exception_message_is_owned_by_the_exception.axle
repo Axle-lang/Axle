@@ -1,0 +1,130 @@
+// EXPECTED_EXIT: 0
+// An exception owns its `message` and releases it when the handler that caught it
+// lets go. That is sound only if every buffer reaching the field is one nobody
+// else owns, so each way of filling it is exercised in a loop long enough for a
+// buffer released twice, or released under a live reader, to be handed to the
+// next string built and show as a corrupted comparison:
+//
+//  - a fresh concatenation, handed to the exception whole;
+//  - a borrowed source (`keep`), which the exception must copy and the caller
+//    must still own afterwards;
+//  - a name that dies at the throw, handed over;
+//  - a source forwarded through `super(..)`, copied exactly once;
+//  - a literal, which is immortal and which the release must skip;
+//  - a read of the field that outlives the handler (`return e.message`,
+//    `getMessage()`), which must be a copy, since the object is released first.
+//
+// The release itself happens inside the runtime and is invisible to
+// `--alloc-stats`, so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — a message built for the throw changed on its way to the catch
+//  2 — a borrowed message changed on its way to the catch
+//  3 — a message from a dying name changed on its way to the catch
+//  4 — a message forwarded through `super` changed on its way to the catch
+//  5 — a literal message changed on its way to the catch
+//  6 — the borrowed source no longer holds its value: the exception released it
+//  7 — a message returned out of the handler no longer holds its value
+//  8 — a message read through `getMessage()` no longer holds its value
+
+exception Mine {
+    pub(file) message : string;
+    pub(file) code    : i64;
+
+    constructor(m : string, c : i64) {
+        self.message = m;
+        self.code = c;
+    }
+}
+
+exception Wrapped : Mine {
+    constructor(m : string) {
+        super(m, 1);
+    }
+}
+
+fn labelled(i : i64) : string {
+    return "label-" + i.toString();
+}
+
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine("bad " + i.toString(), i);
+}
+
+fn throwBorrowed(s : string, i : i64) : void ! Mine {
+    throw Mine(s, i);
+}
+
+fn throwNamed(i : i64) : void ! Mine {
+    let t : string = labelled(i);
+    throw Mine(t, i);
+}
+
+fn throwDerived(s : string) : void ! Wrapped {
+    throw Wrapped(s);
+}
+
+fn throwLiteral() : void ! Mine {
+    throw Mine("literal", 0);
+}
+
+fn describe(i : i64) : string {
+    try {
+        throwBuilt(i);
+    } catch e : Mine {
+        return e.message;
+    }
+    return "";
+}
+
+fn main() : i32 {
+    let keep : string = labelled(9000);
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        try {
+            throwBuilt(i);
+        } catch e : Mine {
+            if (e.message != "bad " + i.toString()) {
+                return 1;
+            }
+        }
+        try {
+            throwBorrowed(keep, i);
+        } catch e : Mine {
+            if (e.message != "label-9000") { return 2; }
+        }
+        try {
+            throwNamed(i);
+        } catch e : Mine {
+            if (e.message != "label-" + i.toString()) {
+                return 3;
+            }
+        }
+        try {
+            throwDerived(keep);
+        } catch e : Mine {
+            if (e.message != "label-9000") { return 4; }
+        }
+        try {
+            throwLiteral();
+        } catch e : Mine {
+            if (e.message != "literal") { return 5; }
+        }
+        if (keep != "label-9000") { return 6; }
+
+        let described : string = describe(i);
+        if (described != "bad " + i.toString()) {
+            return 7;
+        }
+
+        let mut got : string = "";
+        try {
+            throwBuilt(i);
+        } catch e : Mine {
+            got = e.getMessage();
+        }
+        if (got != "bad " + i.toString()) { return 8; }
+        i = i + 1;
+    }
+    return 0;
+}

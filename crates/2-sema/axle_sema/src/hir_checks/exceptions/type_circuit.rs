@@ -19,6 +19,11 @@
 //! - an `exception` whose base is a plain class — the throwable circuit
 //!   is rooted at `Exception`, which derives nothing.
 //!
+//! The same layout contract has a third face: whatever a throwable declares,
+//! its physical field 0 is read as the `message` string by the throw path and
+//! released as one when the object is freed. An `exception` whose first field
+//! is anything else (`code : i32` declared before `message`) is rejected.
+//!
 //! It reads the stamped variant
 //! ([`HirProgram::class_is_throwable`]), never a name, so it sees a base
 //! synthesised from `stdlib_meta.bin` exactly as it sees one declared in
@@ -27,14 +32,18 @@
 //! before lowering; this one owns the circuit question, because only the
 //! lowered program knows which circuit a cross-crate base belongs to.
 
+use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
+use crate::pretty;
 
-/// Reject every `base` edge that crosses the class / exception circuits.
+/// Reject every `base` edge that crosses the class / exception circuits, and
+/// every exception whose physical field 0 is not a `string`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for (id, def) in &program.types {
+        check_message_slot(program, def, errors);
         match def {
             HirTypeDef::Class { name, span, .. } => {
                 // The whole chain, not just the immediate base: `class A : B`
@@ -62,6 +71,24 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             }
             _ => {}
         }
+    }
+}
+
+/// Reject an exception whose field at `EXCEPTION_MESSAGE_FIELD_INDEX` is not a
+/// `string`. A field-less throwable has no slot to misread and passes.
+fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<SemanticError>) {
+    let HirTypeDef::Exception {
+        name, fields, span, ..
+    } = def
+    else {
+        return;
+    };
+    let Some(slot) = fields.get(EXCEPTION_MESSAGE_FIELD_INDEX as usize) else {
+        return;
+    };
+    if !slot.ty.is_string() {
+        let found = pretty::pretty_type(&program.types, &slot.ty);
+        errors.push(SemanticError::exception_message_slot(name, &found, *span));
     }
 }
 
@@ -93,6 +120,7 @@ fn type_name_of(program: &HirProgram, id: TypeId) -> &str {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::{HirField, HirType, Visibility};
 
     use super::*;
 
@@ -120,6 +148,58 @@ mod tests {
             methods: Vec::new(),
             span: Span::dummy(),
         }
+    }
+
+    /// An exception declaring `fields` in that physical order, over `Exception`.
+    fn exception_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
+        let fields = fields
+            .into_iter()
+            .map(|(field, ty)| HirField {
+                name: field.into(),
+                ty,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            })
+            .collect();
+        HirTypeDef::Exception {
+            name: name.into(),
+            base: None,
+            traits: Vec::new(),
+            fields,
+            methods: Vec::new(),
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn test_type_circuit_exception_with_a_non_string_first_field_is_rejected() {
+        let mut p = HirProgram::default();
+        p.push_type(exception_with_fields(
+            "Coded",
+            vec![("code", HirType::I32), ("message", HirType::String)],
+        ));
+
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(
+            errors.len(),
+            1,
+            "the integer sits where the message is read"
+        );
+    }
+
+    #[test]
+    fn test_type_circuit_exception_with_the_message_first_is_accepted() {
+        let mut p = HirProgram::default();
+        p.push_type(exception_with_fields(
+            "Coded",
+            vec![("message", HirType::String), ("code", HirType::I32)],
+        ));
+        p.push_type(exception_with_fields("Bare", Vec::new()));
+
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{}", errors.len());
     }
 
     #[test]

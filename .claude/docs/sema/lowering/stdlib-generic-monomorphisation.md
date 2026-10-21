@@ -186,7 +186,7 @@ element-teardown gaps:
   `Weak<U>` are taken from the caller, so the parameter is stamped
   `ContainerMove::Consumes` and a caller's use-after-move fires E0501. What makes
   the `string` case sound is not here but upstream —
-  `hir_passes::memory::container_acquire` reads that stamp and clones the argument at the
+  `hir_passes::memory::string_acquire` reads that stamp and clones the argument at the
   call site whenever its source survives, so this store never takes a payload
   someone else still names. The internal-helper gate keeps the reclaim out of
   rehash moves, exactly like the store-inc gate.
@@ -206,7 +206,7 @@ per instance from the concrete fields, and `owned_field_cleanup` hands
 so an instance whose element is `Shared<U>` already emits a per-slot walk, which
 the emitted IR shows. What the element's life still lacks is everything around
 that teardown: the caller-side sole-ownership guarantee covers only a `string`
-(`hir_passes::memory::container_acquire` detaches nothing else), `get` hands back a slot
+(`hir_passes::memory::string_acquire` detaches nothing else), `get` hands back a slot
 the collection still owns, and `clear` resets `len` without releasing one. The
 design that lifts this is a collection-level teardown that walks `len` slots through the per-slot release, with sole ownership on `get` and `clear`.
 
@@ -217,7 +217,7 @@ not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's
 parameter ownership off the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts::ctor_retains_arg`) and the
+`axle_hir_facts::ownership::retention::OwnershipFacts::allocation_ctor_args`) and the
 synthesised destructor frees the concrete field exactly once. Only the
 per-element cleanup of a *stdlib collection* remains open.
 

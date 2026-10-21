@@ -12,10 +12,10 @@ use crate::ownership::param::keep::Keep;
 
 impl OwnershipFacts {
     /// Build directly from the two core tables, every parameter typed as a
-    /// scalar — where the declared rung is the keyword's alone. Constructors,
-    /// async flags and the store-away table default empty (their predicates
-    /// then answer the no-record default, which for `store_away` is "no body
-    /// was scanned", not "nothing escapes").
+    /// scalar — where the declared rung is the keyword's alone. Async flags and
+    /// the store-away table default empty (their predicates then answer the
+    /// no-record default, which for `store_away` is "no body was scanned", not
+    /// "nothing escapes").
     pub fn from_tables(
         param_ownership: Vec<Vec<OwnershipKind>>,
         method_fids: Vec<Vec<u32>>,
@@ -50,8 +50,6 @@ impl OwnershipFacts {
             param_declared,
             method_fids,
             store_away: Vec::new(),
-            ctor_declared: Vec::new(),
-            ctor_store_away: Vec::new(),
             is_async: Vec::new(),
             container_move: Vec::new(),
             value_types: Vec::new(),

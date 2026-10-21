@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// `Pair<K, V>` names `Wrapper` on its *second* parameter only. The inner
+// class follows `V` — a position that differs from `Wrapper`'s own `T` — so
+// `Pair<i32, i64>` holds a `Wrapper<i64>`, and reading it back returns the
+// `i64`, not the `i32` key.
+
+class Wrapper<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+class Pair<K, V> {
+    key : K;
+    cell : Wrapper<V>;
+
+    constructor(key : K, value : V) {
+        self.key = key;
+        self.cell = new Wrapper<V>(value);
+    }
+
+    pub fn getKey(self) : K {
+        return self.key;
+    }
+
+    pub fn getValue(self) : V {
+        return self.cell.get();
+    }
+}
+
+fn main() : i32 {
+    let p : Pair<i32, i64> = new Pair<i32, i64>(3, 100);
+    let value : i32 = p.getValue() as i32;
+    return (value - 100) + (p.getKey() - 3);
+}

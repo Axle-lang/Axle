@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 6
+// The sift-down child pick. `smallest` is the left child `l` (guarded by
+// `l < n`) or, when the branch assigns it, the right child `r` (guarded by
+// `r < n`). The read `h.get(smallest)` follows the branch, so the statement
+// holding it is the join of the two paths. Each path reaches `n` and the floor
+// through a different name, so the read must see the relations the join pins, not
+// a plain intersection that dropped them: `0 <= smallest < h.size()` discharges
+// the nullable read. Paired with `relational_join_upper_uncovered` and
+// `relational_join_lower_uncovered`, whose branch assigns a value one of the
+// two bounds does not cover.
+use std::collections::ArrayList;
+
+fn descend(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
+    let mut acc : i64 = 0;
+    if (size <= (h.size() as i64) && size > 0) {
+        let n : i64 = size - 1;
+        let mut i : i64 = 0;
+        while (true) {
+            let l : i64 = 2 * i + 1;
+            if (l >= n) {
+                break;
+            }
+            let mut smallest : i64 = l;
+            let r : i64 = l + 1;
+            if (r < n && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
+                smallest = r;
+            }
+            acc = acc + (h.get(smallest as i32) ?? 0);
+            i = smallest;
+        }
+    }
+    return acc;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    let mut k : i64 = 1;
+    while (k <= 7) {
+        h.add(k);
+        k = k + 1;
+    }
+    return descend(h, 7) as i32;   // ascending data: l=1 (2), then l=3 (4), then l=7 >= n
+}

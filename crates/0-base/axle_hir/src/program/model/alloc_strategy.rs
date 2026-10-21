@@ -16,9 +16,13 @@
 pub enum HirAllocStrategy {
     /// Entry-block `alloca [N x T]` (+ optional memset). Reserved
     /// for `T[N](v)` arrays where N is constant and
-    /// `N * sizeof(T) <= axle_common::limits::STACK_ALLOC_BYTES_MAX`.
-    /// Escape analysis must have proved the buffer does not outlive
-    /// its frame before this strategy becomes eligible.
+    /// `N * sizeof(T) <= axle_common::limits::STACK_ALLOC_BYTES_MAX`,
+    /// and for a `malloc<T>(N)` buffer of plain scalars that
+    /// [`crate::FrameConfinement`] proved reachable only from its
+    /// frame — there the slot also holds the `[capacity|length]`
+    /// header, within the same bound. Escape analysis must have
+    /// proved the buffer does not outlive its frame before this
+    /// strategy becomes eligible.
     StackAlloca,
 
     /// libc `calloc(count, size)` — zero-initialised in one call.

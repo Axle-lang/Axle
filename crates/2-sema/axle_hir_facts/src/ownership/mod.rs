@@ -18,6 +18,9 @@
 //!   walk, read by the refcount convention and the ABI-attribute stamp.
 //! - [`escape`] — which store targets place a value where it can outlive the
 //!   frame, and which sub-expressions a control-flow form yields as its value.
+//! - [`index_only`] — the locals a body only indexes or measures, so a buffer
+//!   bound to one can live in its frame and its release is withheld by the same
+//!   answer that placed it there.
 //! - [`rc`] — a strong-refcount binding's co-ownership state, so the
 //!   `RefcountInc` and the scope-exit `RefcountDec` are decided by one verdict.
 //!   A dec without its inc is a premature free, not a leak.
@@ -35,6 +38,7 @@
 //! symmetric, so anything unrecognised widens the retained set.
 
 pub mod escape;
+pub mod index_only;
 pub mod param;
 pub mod rc;
 pub mod reclaim;

@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// A callee that builds a buffer, parks it in a field of its receiver and returns
+// it hands back storage the receiver still owns. It is not a callee whose every
+// return IS the allocation, so the exit that returns its result must keep the
+// receiver alive: releasing it frees the buffer the caller was just handed.
+//
+// The receiver counts its own teardown in a cell the caller owns, so the check
+// does not depend on the allocator handing a freed block out again: a receiver
+// torn down while its result is still in use has run `drop()`.
+//
+// exit codes: 1 — the receiver was torn down under the returned buffer
+//             2 — the returned buffer lost its contents
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Holder {
+    buf  : i8[];
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+        self.buf = malloc<i8>(64);
+        for (i of 0..64) {
+            self.buf[i] = 1;
+        }
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+    pub fn park(mut self) : i8[] {
+        let mut fresh : i8[] = malloc<i8>(64);
+        for (i of 0..64) {
+            fresh[i] = 7;
+        }
+        self.buf = fresh;
+        return self.buf;
+    }
+}
+
+fn viaPark(cell : i64) : i8[] {
+    let h : Holder = new Holder(cell);
+    return h.park();
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    let result : i8[] = viaPark(cell);
+
+    let mut torn_down : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        torn_down = *read;
+        libc_free(cell as ptr);
+    }
+    if (torn_down != 0) {
+        return 1;
+    }
+    if (result[0] != 7 || result[63] != 7) {
+        return 2;
+    }
+    return 0;
+}

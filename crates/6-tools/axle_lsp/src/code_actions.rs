@@ -28,7 +28,7 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_common::edit_distance;
-use axle_hir::{naming, HirProgram};
+use axle_hir::HirProgram;
 
 use axle_lexer::token::kw;
 use axle_sema::{ErrorCode, SemanticErrorData};
@@ -306,16 +306,8 @@ fn suggest_replacements(
     uri: &Url,
     hir: &HirProgram,
 ) -> Vec<CodeAction> {
-    let names = hir
-        .functions
-        .iter()
-        .filter(|f| !naming::is_synthetic_function(&f.name))
-        .flat_map(|f| {
-            let params = f.params.iter().map(|p| &p.name);
-            let locals = f.locals.iter().map(|l| &l.name);
-            std::iter::once(&f.name).chain(params).chain(locals)
-        });
-    let mut candidates: Vec<(usize, String)> = names
+    let mut candidates: Vec<(usize, String)> = hir
+        .spelled_names()
         .filter_map(|name| Some((edit_distance::typo_distance(undefined, name)?, name.clone())))
         .collect();
     // Distance 0 is the name itself: offering it back replaces nothing.

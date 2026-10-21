@@ -237,7 +237,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
                 && !wraps_handle_class(inner, &ids.handle)
         }
         HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, &ids.handle),
-        HirType::User(id) => ids.class_ptr.contains(id),
+        HirType::User(id) | HirType::TraitObject { trait_id: id, .. } => ids.class_ptr.contains(id),
         // Passed by value. A function value is the fat `{ ptr code, ptr env }`
         // struct — it *carries* pointers without being one, which is what
         // [`param_carries_pointer`] exists to say.
@@ -294,7 +294,8 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         | HirType::Borrow(_)
         | HirType::Nullable(_)
         | HirType::ArenaRef(..)
-        | HirType::User(_) => param_lowers_to_pointer(ty, ids),
+        | HirType::User(_)
+        | HirType::TraitObject { .. } => param_lowers_to_pointer(ty, ids),
         // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }

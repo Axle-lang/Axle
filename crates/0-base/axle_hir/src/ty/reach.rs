@@ -30,6 +30,14 @@ impl HirType {
             HirType::User(id) => {
                 out.insert(*id);
             }
+            // Both the contract and its arguments name types a value of this
+            // shape travels as.
+            HirType::TraitObject { trait_id, args } => {
+                out.insert(*trait_id);
+                for arg in args {
+                    arg.collect_class_ids(out);
+                }
+            }
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)

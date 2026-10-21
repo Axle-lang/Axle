@@ -16,7 +16,15 @@
 //! `test_switch_moves_the_tib_with_the_stack_pointer` covers the round trip's
 //! blind spot on Windows: a switch can restore every register while leaving
 //! the TEB describing the stack the thread just left. Gated (and so not
-//! linked) because the three words exist on no other target.
+//! linked) because the words exist on no other target.
+//!
+//! The activation-context stack pointer, the fourth word the Windows arms move,
+//! has its own tests: that the task sees its pointer and the thread gets its own
+//! back, that a context no switch has saved into leaves the thread's pointer
+//! alone, that a saved zero is restored exactly, that `enter` installs the
+//! context's word before the entry runs, that two tasks interleaving an
+//! activation each deactivate on their own stack, and that the offset names the
+//! stack an activation pushes on.
 //!
 //! # Why the second context starts from a laid frame
 //!
@@ -37,9 +45,9 @@
 //! The `arm` module below is gated to the arm this build targets, so these
 //! tests exercise exactly one ABI: the host's. The other three arms are
 //! compiled on their own targets and their coverage is the same set, but
-//! nothing on a host of a different architecture runs them. The third test is
-//! the exception in the other direction — every x86-64 or aarch64 Windows host
-//! runs it, and no host of either unix architecture compiles it.
+//! nothing on a host of a different architecture runs them. The Windows tests
+//! are the exception in the other direction — every x86-64 or aarch64 Windows
+//! host runs them, and no host of either unix architecture compiles them.
 
 use alloc::alloc::{alloc, dealloc, Layout};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +55,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::stack::switch::{
     axle_task_switch, init_resume_context, TaskContext, CONTEXT_WORDS, RESUME_ALIGNMENT,
 };
+#[cfg(target_family = "windows")]
+use crate::stack::switch::{ActivationContextStack, ACTIVATION_STACK_UNSET};
 
 /// The bytes of stack each synthetic context runs on. Deep enough for an entry
 /// that overwrites registers and makes one call — all either test asks.
@@ -103,8 +113,8 @@ fn context(sp: usize) -> TaskContext {
     }
 }
 
-/// Publish `stack`'s extent on `ctx`: the three words the Windows arms write
-/// into the TEB. Every context switched *to* gets it; the POSIX arms ignore it.
+/// Publish `stack`'s extent on `ctx`: the three stack-extent words the Windows
+/// arms write into the TEB. Every context switched *to* gets it; the POSIX arms ignore it.
 fn publish_bounds(ctx: &mut TaskContext, stack: &TestStack) {
     ctx.stack_base = stack.top();
     ctx.stack_limit = stack.base as usize;
@@ -174,6 +184,18 @@ struct EnterProbe {
     low: usize,
     high: usize,
     on_stack: *const AtomicBool,
+    /// The activation-context stack word the entry must find live, and whether
+    /// it did.
+    #[cfg(target_family = "windows")]
+    activation: ExpectedActivationStack,
+}
+
+/// The activation-context stack word `enter` must install before the entry
+/// runs, and the entry's verdict on it.
+#[cfg(target_family = "windows")]
+struct ExpectedActivationStack {
+    word: usize,
+    matched: AtomicBool,
 }
 
 /// The entry `enter` is pointed at. It records whether it is running on the
@@ -184,6 +206,11 @@ extern "C" fn enter_entry(arg: *mut u8) {
     // is the `EnterProbe` the test keeps alive across the whole exchange.
     let probe = unsafe { &*(arg as *const EnterProbe) };
     let sp = arm::current_sp();
+    #[cfg(target_family = "windows")]
+    probe.activation.matched.store(
+        arm::live_activation_stack() == probe.activation.word,
+        Ordering::SeqCst,
+    );
     // SAFETY: `task_ctx` and `resume` are the two contexts the test set up, and
     // `task_ctx`'s `sp` is a stale stack top this save overwrites.
     unsafe {
@@ -239,6 +266,16 @@ fn test_enter_runs_the_entry_on_the_target_stack() {
     let on_stack = AtomicBool::new(false);
     publish_bounds(&mut task_ctx, &task_stack);
     publish_bounds(&mut bridge_ctx, &bridge_stack);
+    #[cfg(target_family = "windows")]
+    let mut task_activation = ActivationContextStack::empty();
+    #[cfg(target_family = "windows")]
+    let task_word = task_activation.attach();
+    #[cfg(target_family = "windows")]
+    {
+        task_ctx.activation_stack = task_word;
+    }
+    #[cfg(target_family = "windows")]
+    let thread_activation = arm::live_activation_stack();
 
     let probe = EnterProbe {
         task_ctx: &mut task_ctx,
@@ -246,6 +283,11 @@ fn test_enter_runs_the_entry_on_the_target_stack() {
         low: task_stack.base as usize,
         high: task_stack.top(),
         on_stack: &on_stack,
+        #[cfg(target_family = "windows")]
+        activation: ExpectedActivationStack {
+            word: task_word,
+            matched: AtomicBool::new(false),
+        },
     };
     let enter = EnterArgs {
         to: &task_ctx,
@@ -270,9 +312,32 @@ fn test_enter_runs_the_entry_on_the_target_stack() {
     // `main_ctx` this switch saves.
     unsafe { axle_task_switch(&mut main_ctx, &bridge_ctx) };
 
+    // The switch's save half recorded the word this thread was running under on
+    // `main_ctx`, so the resume half wrote it back to the TEB: a carrier always
+    // resumes under the pointer it left, the property `ACTIVATION_STACK_UNSET`
+    // documents. `main_ctx` was created carrying none, which the save overwrote.
+    #[cfg(target_family = "windows")]
+    assert_eq!(
+        main_ctx.activation_stack, thread_activation,
+        "the save half did not record the word the thread was running under"
+    );
+    // Belt-and-braces, not the restore itself: the resume half already put the
+    // word back, and this rewrites the value the TEB holds so the thread's word
+    // does not depend on that half writing it.
+    #[cfg(target_family = "windows")]
+    // SAFETY: restores the word read before the exchange, before anything that
+    // reaches the loader runs on this thread.
+    unsafe {
+        arm::set_live_activation_stack(thread_activation);
+    }
     assert!(
         on_stack.load(Ordering::SeqCst),
         "the entry ran outside the stack `enter` was pointed at"
+    );
+    #[cfg(target_family = "windows")]
+    assert!(
+        probe.activation.matched.load(Ordering::SeqCst),
+        "`enter` did not install the context's activation-context stack before the entry ran"
     );
 }
 
@@ -340,6 +405,447 @@ fn test_switch_moves_the_tib_with_the_stack_pointer() {
         (live_base, live_limit, live_reservation),
         "the thread came back to a stack its own bounds do not describe"
     );
+}
+
+/// What the entry of [`probe_activation_switch`] needs: where to park itself,
+/// where to resume, and the word it observed.
+#[cfg(target_family = "windows")]
+struct ActivationProbeArgs {
+    park_into: *mut TaskContext,
+    resume: *const TaskContext,
+    seen: usize,
+}
+
+/// Record the activation-context stack pointer the thread runs under on the
+/// task's stack, then switch back and never return.
+///
+/// # Safety
+///
+/// `arg` must point at a live [`ActivationProbeArgs`] whose two contexts are
+/// live and writable by this thread.
+#[cfg(target_family = "windows")]
+unsafe extern "C" fn read_activation_stack_entry(arg: *mut u8) {
+    let args = arg.cast::<ActivationProbeArgs>();
+    // SAFETY: the caller guarantees `args` and both contexts it names are live;
+    // the entry is only ever reached by the switch the test performs.
+    unsafe {
+        (*args).seen = arm::live_activation_stack();
+        axle_task_switch((*args).park_into, (*args).resume);
+    }
+}
+
+/// What one [`probe_activation_switch`] observed.
+#[cfg(target_family = "windows")]
+struct ActivationOutcome {
+    /// The thread's word when the probe started, before any override.
+    thread_before: usize,
+    /// The word the task read while it ran.
+    seen: usize,
+    /// The word the switch stored on the context it left.
+    saved_from: usize,
+    /// The word the switch back out of the task stored on the task's context.
+    saved_to: usize,
+    /// The thread's word right after the switch back.
+    live_after: usize,
+}
+
+/// Switch from a fresh context into a task carrying `task_word`, let it read the
+/// live word and switch back.
+///
+/// With `thread_word`, the thread's own word is replaced by it just before the
+/// switch, so the outgoing word is a value the test chose. The thread's original
+/// word is put back before this returns, whatever the switch left behind.
+#[cfg(target_family = "windows")]
+fn probe_activation_switch(task_word: usize, thread_word: Option<usize>) -> ActivationOutcome {
+    let stack = TestStack::new();
+    let thread_before = arm::live_activation_stack();
+    let mut from = context(0);
+    let mut to = context(0);
+    publish_bounds(&mut to, &stack);
+    to.activation_stack = task_word;
+    let from_ptr: *mut TaskContext = &mut from;
+    let to_ptr: *mut TaskContext = &mut to;
+    let mut args = ActivationProbeArgs {
+        park_into: to_ptr,
+        resume: from_ptr,
+        seen: 0,
+    };
+    // SAFETY: `args` and `stack` outlive the exchange below, and the entry the
+    // frame points at never returns to the trampoline that calls it.
+    let sp = unsafe {
+        lay_resume(
+            &stack,
+            read_activation_stack_entry,
+            core::ptr::addr_of_mut!(args).cast::<u8>(),
+        )
+    };
+    // SAFETY: `to_ptr` names this frame's own live context.
+    unsafe { (*to_ptr).sp = sp };
+
+    if let Some(word) = thread_word {
+        // SAFETY: restored below, before anything but the switch pair and plain
+        // loads runs on this thread.
+        unsafe { arm::set_live_activation_stack(word) };
+    }
+    // SAFETY: both contexts are this frame's, `to` carries the frame
+    // `lay_resume` wrote, and the entry switches back through `from`.
+    unsafe { axle_task_switch(from_ptr, to_ptr) };
+    let live_after = arm::live_activation_stack();
+    // SAFETY: puts back the word read at the start of this function.
+    unsafe { arm::set_live_activation_stack(thread_before) };
+
+    // SAFETY: the task is parked, so nothing else touches these words; the
+    // reads are volatile because the writes happened inside the switch.
+    let (seen, saved_from, saved_to) = unsafe {
+        (
+            core::ptr::read_volatile(core::ptr::addr_of!(args.seen)),
+            core::ptr::read_volatile(core::ptr::addr_of!((*from_ptr).activation_stack)),
+            core::ptr::read_volatile(core::ptr::addr_of!((*to_ptr).activation_stack)),
+        )
+    };
+    ActivationOutcome {
+        thread_before,
+        seen,
+        saved_from,
+        saved_to,
+        live_after,
+    }
+}
+
+/// The activation-context stack is the thread-shared word that foreign code
+/// pushes frames on: a switch that left it alone lets one task pop another's
+/// frame. The task must see its own pointer, the thread must get its own back,
+/// and each context must hold the pointer it left under.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_switch_moves_the_activation_stack_word_with_the_stack_pointer() {
+    let mut task_activation = ActivationContextStack::empty();
+    let task_word = task_activation.attach();
+    let outcome = probe_activation_switch(task_word, None);
+    assert_ne!(outcome.thread_before, 0, "a live thread has a word");
+    assert_ne!(
+        task_word, outcome.thread_before,
+        "the probe needs two distinct pointers"
+    );
+    assert_eq!(
+        outcome.seen, task_word,
+        "the task ran under the thread's activation stack, not its own"
+    );
+    assert_eq!(
+        outcome.saved_from, outcome.thread_before,
+        "the switch did not store the pointer the thread was running under"
+    );
+    assert_eq!(
+        outcome.saved_to, task_word,
+        "the switch back out of the task lost the pointer it ran under"
+    );
+    assert_eq!(
+        outcome.live_after, outcome.thread_before,
+        "the thread came back under another context's activation stack"
+    );
+}
+
+/// A context no switch has saved into carries no activation stack and must
+/// leave the thread's pointer where it is.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_switch_keeps_the_thread_activation_stack_for_a_context_without_one() {
+    let before = arm::live_activation_stack();
+    assert_ne!(before, 0, "a live thread has a word");
+    let outcome = probe_activation_switch(ACTIVATION_STACK_UNSET, None);
+    assert_eq!(
+        outcome.seen, before,
+        "a context without an activation stack replaced the thread's pointer"
+    );
+    assert_eq!(outcome.live_after, before);
+    assert_eq!(
+        outcome.saved_from, before,
+        "the outgoing context did not store the thread's pointer"
+    );
+    assert_eq!(
+        outcome.saved_to, before,
+        "the unset context left under another pointer than the thread's"
+    );
+}
+
+/// A saved word is written back exactly, zero included: the carrier that left
+/// under a zero word must resume under it, not under the task's pointer. Runs
+/// on a thread of its own, whose word the probe overwrites and restores.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_switch_restores_a_saved_zero_activation_stack_word_exactly() {
+    let (task_word, outcome) = std::thread::spawn(|| {
+        let mut task_activation = ActivationContextStack::empty();
+        let task_word = task_activation.attach();
+        let outcome = probe_activation_switch(task_word, Some(0));
+        (task_word, outcome)
+    })
+    .join()
+    .expect("the probe thread ran to completion");
+    assert_eq!(
+        outcome.seen, task_word,
+        "the task ran under its own pointer"
+    );
+    assert_eq!(outcome.saved_from, 0, "the outgoing zero was not stored");
+    assert_eq!(
+        outcome.live_after, 0,
+        "the thread did not get its saved zero back and kept the task's pointer"
+    );
+}
+
+/// What the activation functions of `kernel32` need, declared here because the
+/// offset test is the one place that drives them.
+#[cfg(target_family = "windows")]
+#[allow(non_snake_case, reason = "the kernel32 import names")]
+mod activation_api {
+    use core::ffi::c_void;
+
+    /// `ACTCTXW`.
+    #[repr(C)]
+    pub(super) struct ActivationContextRequest {
+        pub(super) size: u32,
+        pub(super) flags: u32,
+        pub(super) source: *const u16,
+        pub(super) processor_architecture: u16,
+        pub(super) language_id: u16,
+        pub(super) assembly_directory: *const u16,
+        pub(super) resource_name: *const u16,
+        pub(super) application_name: *const u16,
+        pub(super) module: *mut c_void,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub(super) fn CreateActCtxW(request: *const ActivationContextRequest) -> *mut c_void;
+        pub(super) fn ActivateActCtx(handle: *mut c_void, cookie: *mut usize) -> i32;
+        pub(super) fn DeactivateActCtx(flags: u32, cookie: usize) -> i32;
+        pub(super) fn ReleaseActCtx(handle: *mut c_void);
+    }
+
+    /// What `CreateActCtxW` returns on failure.
+    const INVALID_HANDLE_VALUE: isize = -1;
+
+    const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="1.0.0.0" processorArchitecture="*" name="axle.runtime.probe" type="win32"/>
+</assembly>
+"#;
+
+    /// Distinguishes the manifest files of tests running in parallel.
+    static MANIFEST_SEQUENCE: core::sync::atomic::AtomicUsize =
+        core::sync::atomic::AtomicUsize::new(0);
+
+    /// A fresh activation context built from an empty manifest, for the caller
+    /// to release with `ReleaseActCtx`.
+    pub(super) fn create_probe_context() -> *mut c_void {
+        use std::os::windows::ffi::OsStrExt;
+
+        let sequence = MANIFEST_SEQUENCE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "axle_runtime_activation_probe_{}_{sequence}.manifest",
+            std::process::id()
+        ));
+        std::fs::write(&path, MANIFEST).expect("the temp directory takes the probe manifest");
+        let source: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let request = ActivationContextRequest {
+            size: core::mem::size_of::<ActivationContextRequest>() as u32,
+            flags: 0,
+            source: source.as_ptr(),
+            processor_architecture: 0,
+            language_id: 0,
+            assembly_directory: core::ptr::null(),
+            resource_name: core::ptr::null(),
+            application_name: core::ptr::null(),
+            module: core::ptr::null_mut(),
+        };
+        // SAFETY: `request` is a fully initialised `ACTCTXW` whose `source` is a
+        // NUL-terminated wide path that outlives the call.
+        let handle = unsafe { CreateActCtxW(&request) };
+        std::fs::remove_file(&path).expect("the probe manifest was written above");
+        assert_ne!(
+            handle as isize, INVALID_HANDLE_VALUE,
+            "the loader refused the probe manifest"
+        );
+        handle
+    }
+}
+
+/// How a task of the interleave probe ends its activation.
+#[cfg(target_family = "windows")]
+#[derive(Clone, Copy)]
+enum Deactivation {
+    /// Before it first switches out.
+    BeforeSwitchingOut,
+    /// After it is resumed.
+    AfterResume,
+}
+
+/// What one task of the interleave probe needs, and what it observed.
+#[cfg(target_family = "windows")]
+struct InterleaveArgs {
+    handle: *mut core::ffi::c_void,
+    park_into: *mut TaskContext,
+    resume: *const TaskContext,
+    deactivation: Deactivation,
+    cookie: usize,
+    activated: i32,
+    deactivated: i32,
+}
+
+/// Activate the context on the stack the task runs under, deactivate it where
+/// `deactivation` says, and switch back.
+///
+/// # Safety
+///
+/// `arg` must point at a live [`InterleaveArgs`] whose two contexts are live
+/// and writable by this thread.
+#[cfg(target_family = "windows")]
+unsafe extern "C" fn interleave_entry(arg: *mut u8) {
+    let args = arg.cast::<InterleaveArgs>();
+    // SAFETY: the caller guarantees `args` and both contexts it names are live;
+    // the entry is only reached by the switches the test performs.
+    unsafe {
+        (*args).activated =
+            activation_api::ActivateActCtx((*args).handle, core::ptr::addr_of_mut!((*args).cookie));
+        if let Deactivation::BeforeSwitchingOut = (*args).deactivation {
+            (*args).deactivated = activation_api::DeactivateActCtx(0, (*args).cookie);
+        }
+        axle_task_switch((*args).park_into, (*args).resume);
+        (*args).deactivated = activation_api::DeactivateActCtx(0, (*args).cookie);
+        axle_task_switch((*args).park_into, (*args).resume);
+    }
+}
+
+/// Task A activates and suspends; task B activates and deactivates; A resumes
+/// and deactivates. Each task owns an activation stack, so both deactivations
+/// succeed and both stacks end with no active frame; tasks sharing the thread's
+/// stack would pop each other's frame.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_switch_interleaved_activations_each_deactivate_on_their_own_stack() {
+    let handle = activation_api::create_probe_context();
+    let stack_a = TestStack::new();
+    let stack_b = TestStack::new();
+    let mut activation_a = ActivationContextStack::empty();
+    let mut activation_b = ActivationContextStack::empty();
+    let word_a = activation_a.attach();
+    let word_b = activation_b.attach();
+    let mut main = context(0);
+    let mut task_a = context(0);
+    let mut task_b = context(0);
+    publish_bounds(&mut task_a, &stack_a);
+    publish_bounds(&mut task_b, &stack_b);
+    task_a.activation_stack = word_a;
+    task_b.activation_stack = word_b;
+    let main_ptr: *mut TaskContext = &mut main;
+    let a_ptr: *mut TaskContext = &mut task_a;
+    let b_ptr: *mut TaskContext = &mut task_b;
+    let mut args_a = InterleaveArgs {
+        handle,
+        park_into: a_ptr,
+        resume: main_ptr,
+        deactivation: Deactivation::AfterResume,
+        cookie: 0,
+        activated: 0,
+        deactivated: 0,
+    };
+    let mut args_b = InterleaveArgs {
+        handle,
+        park_into: b_ptr,
+        resume: main_ptr,
+        deactivation: Deactivation::BeforeSwitchingOut,
+        cookie: 0,
+        activated: 0,
+        deactivated: 0,
+    };
+    // SAFETY: both argument blocks and both stacks outlive the exchanges below,
+    // and the entry never returns to the trampoline that calls it.
+    unsafe {
+        (*a_ptr).sp = lay_resume(
+            &stack_a,
+            interleave_entry,
+            core::ptr::addr_of_mut!(args_a).cast::<u8>(),
+        );
+        (*b_ptr).sp = lay_resume(
+            &stack_b,
+            interleave_entry,
+            core::ptr::addr_of_mut!(args_b).cast::<u8>(),
+        );
+    }
+    // SAFETY: the three contexts are this frame's; each task switches back
+    // through `main`, which every switch out of it saves first.
+    unsafe {
+        axle_task_switch(main_ptr, a_ptr);
+        axle_task_switch(main_ptr, b_ptr);
+        axle_task_switch(main_ptr, a_ptr);
+    }
+
+    // SAFETY: each word names a stack that outlives the test; the first member
+    // is the pointer-sized `ActiveFrame`.
+    let (frame_a, frame_b) = unsafe {
+        (
+            core::ptr::read_volatile(word_a as *const usize),
+            core::ptr::read_volatile(word_b as *const usize),
+        )
+    };
+    // SAFETY: `handle` was created above and no task has it active any more.
+    unsafe { activation_api::ReleaseActCtx(handle) };
+
+    assert_ne!(args_a.activated, 0, "task A's activation failed");
+    assert_ne!(args_b.activated, 0, "task B's activation failed");
+    assert_ne!(
+        args_b.deactivated, 0,
+        "task B could not deactivate while A was suspended mid-activation"
+    );
+    assert_ne!(
+        args_a.deactivated, 0,
+        "task A could not deactivate after B ran: its frame was popped or lost"
+    );
+    assert_eq!(frame_a, 0, "task A's stack kept a frame");
+    assert_eq!(frame_b, 0, "task B's stack kept a frame");
+}
+
+/// The offset the switch writes is the OS's, not a neighbouring field's: an
+/// activation pushes a frame on the stack the word names, so the structure the
+/// word points at must see its `ActiveFrame` change across an activation and
+/// come back after the deactivation, and the word itself must not move. A wrong
+/// offset reads some other pointer-shaped field, whose target does neither.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_teb_activation_stack_word_names_the_stack_an_activation_pushes_on() {
+    use activation_api::{ActivateActCtx, DeactivateActCtx, ReleaseActCtx};
+
+    let handle = activation_api::create_probe_context();
+
+    let word = arm::live_activation_stack();
+    assert_ne!(
+        word, 0,
+        "the thread has no activation-context stack pointer"
+    );
+    // SAFETY: a live thread's word points at its `ACTIVATION_CONTEXT_STACK`,
+    // whose first member `ActiveFrame` is a readable pointer-sized word.
+    let active_frame = || unsafe { core::ptr::read_volatile(word as *const usize) };
+    let frame_before = active_frame();
+    let mut cookie = 0usize;
+    // SAFETY: `handle` is the context created above and `cookie` is writable.
+    let activated = unsafe { ActivateActCtx(handle, &mut cookie) };
+    let frame_during = active_frame();
+    let word_during = arm::live_activation_stack();
+    // SAFETY: undoes the activation above with the cookie it returned.
+    let deactivated = unsafe { DeactivateActCtx(0, cookie) };
+    let frame_after = active_frame();
+    // SAFETY: `handle` was created above and is no longer active.
+    unsafe { ReleaseActCtx(handle) };
+
+    assert_ne!(activated, 0, "the activation failed");
+    assert_ne!(deactivated, 0, "the deactivation failed");
+    assert_eq!(word_during, word, "the word moved during an activation");
+    assert_ne!(
+        frame_during, frame_before,
+        "an activation did not change the `ActiveFrame` the word points at: \
+         the offset names another field"
+    );
+    assert_eq!(frame_after, frame_before, "the deactivation left a frame");
 }
 
 #[cfg(all(target_arch = "x86_64", target_family = "unix"))]
@@ -531,12 +1037,51 @@ mod arm {
 #[cfg(all(target_arch = "x86_64", target_family = "windows"))]
 mod arm {
     use crate::stack::switch::tests::{GARBAGE, PATTERN};
-    use crate::stack::switch::TaskContext;
+    use crate::stack::switch::{
+        TaskContext, TEB_ACTIVATION_CONTEXT_STACK_OFFSET, TEB_DEALLOCATION_STACK_OFFSET,
+        TEB_STACK_BASE_OFFSET, TEB_STACK_LIMIT_OFFSET,
+    };
 
     const MXCSR_PROBE: usize = 0x5f80;
     const FCW_PROBE: usize = 0x0b7f;
     const MXCSR_DEFAULT: usize = 0x1f80;
     const FCW_DEFAULT: usize = 0x037f;
+
+    /// The activation-context stack pointer the OS currently holds for this
+    /// thread: `TEB.ActivationContextStackPointer`.
+    pub(super) fn live_activation_stack() -> usize {
+        let word: usize;
+        // SAFETY: reads a word of the current thread's TEB at the offset the
+        // structure defines for `ActivationContextStackPointer`.
+        unsafe {
+            core::arch::asm!(
+                "mov {}, qword ptr gs:[{offset}]",
+                out(reg) word,
+                offset = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+                options(nostack, preserves_flags)
+            );
+        }
+        word
+    }
+
+    /// Overwrite the activation-context stack pointer of this thread.
+    ///
+    /// # Safety
+    ///
+    /// The caller restores the word it replaced before anything that reaches the
+    /// loader runs on this thread — a thread exit included.
+    pub(super) unsafe fn set_live_activation_stack(word: usize) {
+        // SAFETY: writes the one TEB word the contract above names; the caller
+        // owns restoring it.
+        unsafe {
+            core::arch::asm!(
+                "mov qword ptr gs:[{offset}], {}",
+                in(reg) word,
+                offset = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+                options(nostack, preserves_flags)
+            );
+        }
+    }
 
     pub(super) fn current_sp() -> usize {
         let sp: usize;
@@ -549,12 +1094,12 @@ mod arm {
     pub(super) fn live_stack_base() -> usize {
         let base: usize;
         // SAFETY: reads `NT_TIB.StackBase` of the current thread. `gs` is the
-        // segment the OS keeps the TIB on and `0x08` is the structure's own
-        // offset, not a value this file chose.
+        // segment the OS keeps the TIB on and the offset is the structure's own.
         unsafe {
             core::arch::asm!(
-                "mov {}, qword ptr gs:[0x08]",
+                "mov {}, qword ptr gs:[{offset}]",
                 out(reg) base,
+                offset = const TEB_STACK_BASE_OFFSET,
                 options(nostack, preserves_flags)
             );
         }
@@ -567,8 +1112,9 @@ mod arm {
         // SAFETY: as `live_stack_base`, one word later in the same structure.
         unsafe {
             core::arch::asm!(
-                "mov {}, qword ptr gs:[0x10]",
+                "mov {}, qword ptr gs:[{offset}]",
                 out(reg) limit,
+                offset = const TEB_STACK_LIMIT_OFFSET,
                 options(nostack, preserves_flags)
             );
         }
@@ -583,8 +1129,9 @@ mod arm {
         // structure defines for `DeallocationStack`.
         unsafe {
             core::arch::asm!(
-                "mov {}, qword ptr gs:[0x1478]",
+                "mov {}, qword ptr gs:[{offset}]",
                 out(reg) reservation,
+                offset = const TEB_DEALLOCATION_STACK_OFFSET,
                 options(nostack, preserves_flags)
             );
         }
@@ -1191,11 +1738,50 @@ mod arm {
 #[cfg(all(target_arch = "aarch64", target_family = "windows"))]
 mod arm {
     use crate::stack::switch::tests::{GARBAGE, PATTERN};
-    use crate::stack::switch::TaskContext;
+    use crate::stack::switch::{
+        TaskContext, TEB_ACTIVATION_CONTEXT_STACK_OFFSET, TEB_DEALLOCATION_STACK_OFFSET,
+        TEB_STACK_BASE_OFFSET, TEB_STACK_LIMIT_OFFSET,
+    };
 
     /// The FP control bit this arm's probe installs to prove `fpcr` is saved.
     const FPCR_PROBE: usize = 0x0100_0000;
     const FPSR_PROBE: usize = 1;
+
+    /// The activation-context stack pointer the OS currently holds for this
+    /// thread — `TEB.ActivationContextStackPointer`.
+    pub(super) fn live_activation_stack() -> usize {
+        let word: usize;
+        // SAFETY: reads a word of the TEB `x18` holds, at the offset the
+        // structure defines for `ActivationContextStackPointer`.
+        unsafe {
+            core::arch::asm!(
+                "ldr {}, [x18, #{offset}]",
+                out(reg) word,
+                offset = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+                options(nostack, preserves_flags)
+            );
+        }
+        word
+    }
+
+    /// Overwrite the activation-context stack pointer of this thread.
+    ///
+    /// # Safety
+    ///
+    /// The caller restores the word it replaced before anything that reaches the
+    /// loader runs on this thread — a thread exit included.
+    pub(super) unsafe fn set_live_activation_stack(word: usize) {
+        // SAFETY: writes the one TEB word the contract above names; the caller
+        // owns restoring it.
+        unsafe {
+            core::arch::asm!(
+                "str {}, [x18, #{offset}]",
+                in(reg) word,
+                offset = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+                options(nostack, preserves_flags)
+            );
+        }
+    }
 
     pub(super) fn current_sp() -> usize {
         let sp: usize;
@@ -1208,12 +1794,12 @@ mod arm {
     pub(super) fn live_stack_base() -> usize {
         let base: usize;
         // SAFETY: reads `NtTib.StackBase` of the current thread. `x18` is the
-        // TEB on this platform and `0x08` is the structure's own offset, not a
-        // value this file chose.
+        // TEB on this platform and the offset is the structure's own.
         unsafe {
             core::arch::asm!(
-                "ldr {}, [x18, #0x08]",
+                "ldr {}, [x18, #{offset}]",
                 out(reg) base,
+                offset = const TEB_STACK_BASE_OFFSET,
                 options(nostack, preserves_flags)
             );
         }
@@ -1226,8 +1812,9 @@ mod arm {
         // SAFETY: as `live_stack_base`, one word later in the same structure.
         unsafe {
             core::arch::asm!(
-                "ldr {}, [x18, #0x10]",
+                "ldr {}, [x18, #{offset}]",
                 out(reg) limit,
+                offset = const TEB_STACK_LIMIT_OFFSET,
                 options(nostack, preserves_flags)
             );
         }
@@ -1242,8 +1829,9 @@ mod arm {
         // structure defines for `DeallocationStack`.
         unsafe {
             core::arch::asm!(
-                "ldr {}, [x18, #0x1478]",
+                "ldr {}, [x18, #{offset}]",
                 out(reg) reservation,
+                offset = const TEB_DEALLOCATION_STACK_OFFSET,
                 options(nostack, preserves_flags)
             );
         }

@@ -42,6 +42,7 @@
 
 mod arena;
 mod collector;
+mod frame_confinement;
 mod handover;
 mod origin;
 mod owned_stack;
@@ -57,6 +58,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use arena::promote_arena_allocations;
 use collector::collect_escaped_block;
+use frame_confinement::stamp_frame_confinement;
 use promoter::StackPromoter;
 use stamp::EscapeStamper;
 
@@ -113,7 +115,9 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 ///
 /// The same row writes each launch's argument handover ([`handover`]): what a
 /// task keeps alive past the launching statement is the other half of what
-/// outlives its scope, and `drop_insertion` reads both.
+/// outlives its scope, and `drop_insertion` reads both. It also writes the
+/// frame confinement of each `malloc<T>(k)` buffer ([`frame_confinement`]),
+/// which `drop_insertion` and `alloc_routing` read through one classifier.
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
     {
@@ -130,6 +134,7 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
         }
     }
     handover::stamp_handovers(program, &facts);
+    stamp_frame_confinement(program);
 }
 
 pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {

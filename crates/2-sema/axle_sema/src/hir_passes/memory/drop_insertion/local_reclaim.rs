@@ -437,6 +437,7 @@ mod tests {
                 runtime_check: MallocRuntimeCheck::None,
                 zero_data: false,
                 supersedes: None,
+                confinement: Default::default(),
             }),
             arr_ty(),
         )

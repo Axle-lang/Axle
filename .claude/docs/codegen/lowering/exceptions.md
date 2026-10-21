@@ -51,7 +51,7 @@ them as string literals.
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
 | `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
 | `symbol::REGISTER_EXCEPTION_CLASSES` | `axle_register_exception_classes` | `(table_ptr, count) → void` — emitted once at `main`'s prologue, over a `.rodata` array of `(class_name_ptr, class_id)` rows covering every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. `symbol::REGISTER_EXCEPTION_CLASS` is the same registration for one class, kept for the runtime's own tests. |
-| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on every exit that abandons the catch binding (normal completion, `return` / `break` / `continue`, or a `throw` that leaves the handler) — the catch binding is the caught object's single owner. Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. |
+| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on every exit that abandons the catch binding (normal completion, `return` / `break` / `continue`, or a `throw` that leaves the handler) — the catch binding is the caught object's single owner. Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. It first releases the `message` buffer at field 0 (`axle_string_free`: null- and literal-safe), which the object owns — see [Who owns the message](#who-owns-the-message). |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
@@ -161,7 +161,7 @@ whose slot is emptied into the record at once.
 
 `throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
-is on the stack) and branches to its dispatch BB. When no try-scope
+is on the stack, through `TryScope::receive`) and branches to its dispatch BB. When no try-scope
 is on the stack, `lower_throw` first runs every active `finally`
 (`emit_finallies_above_depth(0)`) then the `cleanup::steps::emit` cleanup
 chain, then takes the runtime path `__axle_throw(value, class_id)` — it
@@ -170,10 +170,10 @@ that reaches `main` aborts via `axle_unhandled_exception`.
 
 **Cross-module stdlib-exception throws.** A throw whose class is a
 **stdlib** exception (the thrown type is in `HirProgram::stdlib_exception_classes`,
-read by `throw::stdlib_exception_name`) does *not* use the
+read by `read::class::stdlib_exception_name`) does *not* use the
 raw-`class_id` path: `lower_throw` routes it through
 `axle_native_throw(class_name, message)` instead
-(`emit_native_throw_and_unwind`). A stdlib exception's `TypeId` differs
+(`Thrown::abort_by_class_name`). A stdlib exception's `TypeId` differs
 between the stdlib bitcode module (where the throw may be emitted) and
 the user program (where the `catch` clause matches), so raw ids would
 miss; canonicalising through the runtime's name→id registry (populated
@@ -183,7 +183,7 @@ raw-`class_id` path (same id on both sides).
 
 This is the one throw lowering that hands **no pointer** on: the runtime gets
 the message and the `catch` downstream binds the per-thread placeholder, so the
-thrown instance has no later owner. `emit_native_throw_and_unwind` releases it
+thrown instance has no later owner. `Thrown::abort_by_class_name` releases it
 there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on
 whether the throwing frame was that object's sole owner, read off the drop-insertion verdict.
 
@@ -293,7 +293,7 @@ The unwind branch of the post-call check
                          scope.cleanup_depth          cleanups (LIFO)
                                      │                        │
                                      ▼                        ▼
-                       TryScope::store_and_branch   emit_unwind_propagation
+                       TryScope::receive            emit_unwind_propagation
                        (ptr, class) → dispatch BB   (__axle_throw + return-undef
                                                      chain, or axle_unhandled_
                                                      exception in main)
@@ -331,7 +331,7 @@ and spuriously unwind. They then diverge:
   declared before the `try`), run the cleanups registered *inside* the try body
   (`emit_cleanups_above_depth(scope.cleanup_depth)` — a `synchronized`
   lock pushed inside the try must not leak), and route into the
-  dispatch chain via `TryScope::store_and_branch` with the SSA
+  dispatch chain via `TryScope::receive` with the SSA
   `(ptr, class)`.
 - **No enclosing try.** Run every active `finally`
   (`emit_finallies_above_depth(0)`) — with the thread-local
@@ -467,6 +467,36 @@ same storage `bind_caught_exception` wrote. `axle_exception_free` skips the
 per-thread native placeholder, so a cross-call stdlib exception (whose
 `value_slot` holds the placeholder, not a heap object) is a no-op.
 
+#### Who owns the message
+
+The object owns the `message` buffer it holds, and `free_exception` releases it
+before the object. The synthesised destructor releases the slot too, so an
+exception that is never thrown — a local the program drops — frees its message:
+the acquisition pass decided the copy at the `new` site, so the object is the
+slot's single holder whichever constructor wrote it. That is sound only because
+every buffer reaching the field is one nobody else owns, which sema guarantees
+at the sites (`hir_passes::string_acquire`, with `ExceptionMessages` naming the
+field and the constructor parameters that reach it):
+
+- an argument at a message position of `new E(..)` / `super(..)` is handed over
+  bare when it is a literal (immortal: the release skips the static tag), a
+  concatenation, a call proven to mint an owned `string`, or a dying name;
+  anything else is wrapped in `__string_clone`. A position is a message position
+  when the constructor stores that parameter, read exactly once and never
+  written, into field 0 or forwards it to a base constructor's message position.
+  An unresolved constructor or base reads as taking every `string` position;
+- a store into the field from anything but such a parameter is copied the same
+  way;
+- a **view** of the field dies with the object, so a view that outlives the
+  handler is copied: returned (`getMessage()` is `return self.message`, so its
+  caller owns a copy), assigned, or passed to a parameter or constructor that
+  keeps it. A local initialised from a read is a view too, and is copied where
+  it leaves. The copy is made at each leaf of the leaving value, so a view in a
+  ternary branch, a block tail or an array element is found as well.
+
+A native (placeholder) exception is the other owner of its message: the
+thread's `MsgBuf` recycles it, and the free skips the placeholder as a whole.
+
 **The un-caught / abandoned cases are freed on the runtime side**, under the
 same single-owner rule:
 
@@ -500,8 +530,8 @@ the construct. Codegen splits those paths in two:
   escaping a *catch* body runs `F` inline via
   `ProgramCodegen::emit_finallies_above_depth` before the transfer.
 
-The active `finally` bodies live on `EmitState`'s `finally_stack`
-(cloned from the HIR — `EmitState` is `'ctx`-only). `TryScope` and
+The active `finally` bodies live on `ScopeStacks`' `finally_stack`
+(cloned from the HIR — the scope stacks are `'ctx`-only). `TryScope` and
 `LoopContext` each snapshot the stack depth so an abrupt exit runs
 only the `finally` of the constructs it actually leaves. The helper
 detaches the frames it runs (restoring them after) so a `return` /
@@ -524,14 +554,17 @@ catch frame, so an uncaught checked throw there is **E0005**.
 - A `try` carrying a `finally` receives **every** class: the `finally` runs on
   the way out and may read a binding declared before the `try`. The site's
   floor is that `try` body's first scope, so the owned locals declared
-  *before* the `try` (scopes `[0..floor]`) are **withheld** on its unwind
-  edge.
+  *before* the `try` (scopes `[0..floor)`) are **withheld** on its unwind
+  edge; the list the exit release replays is the part below both that floor
+  and the outermost `try`, so it never overlaps the site's own list. A site no
+  `try` receives has floor `0`, releases every scope itself, and withholds
+  nothing.
 - On the path where no clause accepts the class and the exception leaves the
-  frame, those withheld locals are released nowhere: the allocation is
-  counted and no release is.
+  frame, those withheld locals are released by the **exit release** (below), after the
+  `finally`.
   `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` pins it
   with an mmap-tier buffer, so a floor that moved faults inside the `finally`
-  rather than quietly reading freed storage.
+  rather than quietly reading freed storage, and counts the one release.
 
 **Why the release cannot ride the entry edge.**
 
@@ -561,45 +594,64 @@ catch frame, so an uncaught checked throw there is **E0005**.
   - The `finally` (arbitrary user code) is emitted once per raising site and
     the chain once per site: a body with N raising sites and C clauses writes
     O(N·(C+1)) blocks where the shared chain writes O(C).
-- **A landing pad.**
-  - A per-frame selector slot beside the value/class slots: each raising site
+- **A selector at the rethrow.**
+  - A selector slot beside each `try`'s value/class slots: each raising site
     stores its own index before branching into the dispatch chain, and the
-    rethrow, after the `finally`, runs a `switch` on it (`i32 k → %cont_k`,
-    default → the propagation), with `%cont_k` running that site's withheld
+    rethrow, after the `finally`, switches on it (`selector == k → %site_k`,
+    any other value rejoining), with `%site_k` running that site's withheld
     release before rejoining.
-  - One slot, one store per site, one block per site, one `switch` per
-    rethrow.
-  - The `switch` over an integer is the kernel's `TagSwitch`
-    (`axle_codegen_kernel`), already emitted for trait dispatch
-    (`expr/trait_dispatch.rs`) and enum teardown (`stmt/drop_enum.rs`), so no
-    new IR construct.
+  - One slot, one store per site, one block per site, one case per site per
+    rethrow. It is a kernel `TagSwitch`, the region every other n-way tag
+    branch uses.
   - It reuses the single `finally` emission and the shared chain, and is the
-    shape that fits this codegen.
+    shape that fits this codegen. **This is the one built.**
 - **The existing routing.** None affords it: the release has to follow the
   `finally`, and nothing after the `finally` knows the site.
 
-**The landing pad is not built** (see Limits / Uncabled). Both of its inputs are sema's and
-live in `hir_passes::memory::drop_insertion`:
+**The exit release is built** (`exceptions/exit_release.rs`). Its input is sema's
+and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
 
-1. the **withheld list** — the owned locals in scopes `[0..floor]`, which only
-   the walker that holds the scope entries can build
-   (`walker_ops::stamp_throwing_calls`); codegen re-deriving them would be the
-   fact-derivation the pipeline forbids;
-2. the **floor** — `unwind_reach::floor_for` computes it, but the walker does
-   not carry it out of the walk: the site's `UnwindEdge::cleanups` hold only
-   `[floor..]`.
+- It is the owned locals in the scopes below both the site's floor and the
+  **outermost** `try` of the frame, which only the walker that holds the scope
+  entries can build (`unwind_withheld::withheld_unwind_decs`); codegen
+  re-deriving them would be the fact-derivation the pipeline forbids.
+- Only those locals are listed because only they are defined on every path to
+  the rethrow tail the list is replayed at; a local declared inside the
+  outermost `try`'s body is left to leak.
+- It is stamped on a call site as `UnwindCleanups::withheld` and handed to
+  codegen as `UnwindReplay::withheld`, beside the `[floor..]` list the site
+  replays on its own edge.
+- A body that is an `async fn` stamps none: its locals become coroutine-frame
+  fields afterwards.
+
+**How it runs.**
+
+- Every `try` scope owns an `exit_release_slot` beside its value and class slots,
+  and `PendingException` carries the selector, so no route into a scope can leave
+  the previous exception's selector behind. A call site that registers a withheld
+  list stores its function-unique `ExitReleaseId`; a `throw` statement, and a site
+  with nothing withheld, store `0`.
+- The releases registered by the sites routed into a scope are kept in
+  `ScopeStacks`, one list per open `try`. When the rethrow tail hands the
+  exception to an enclosing `try`, its releases and its selector move to that
+  scope with it, after the `finally` bodies of the constructs the rethrow
+  abandons have run.
+- When the rethrow tail finds no enclosing scope, the exception is leaving the
+  frame: after the `finally` bodies it has just run,
+  `ProgramCodegen::emit_exit_release` switches on the selector over the
+  registered sites and replays the matching list, then the propagation continues.
+- The case blocks of that switch are named by the site's selector
+  (`labels::ll_try_exit_release_site(selector)`), not by list position, so the
+  IR reads the same whichever scope adopted the list.
 
 **When the release is owed.**
 
 - Only on the path where the exception **leaves the frame**. A rethrow that
   routes into an enclosing `try` must not run it, because that handler reads
   below the outer floor and the withheld locals are still live.
-- The selector is consumed where `rethrow_exception` decides there is no outer
-  scope, and the withheld list it names is delayed until the last `finally` on
-  that path has run.
-- Until the two facts are stamped and read there, a `try` with a `finally`
-  keeps the floor and leaks what it was entered with when the exception
-  leaves. This is the current behaviour.
+- A `throw` statement registers nothing, so a throw past a `finally` still
+  leaves what the `try` was entered with unreleased, as does any other raising
+  node (an allocation, an `await`) — only a call carries the list.
 
 ## Class registration
 
@@ -684,6 +736,6 @@ emits no debug info.
 | item | state | where it would plug in |
 |---|---|---|
 | Strict LLVM-EH (`invoke` / `landingpad` / `resume`, with MSVC SEH funclets) | not built; the kernel opens no catch pad, catch switch or cleanup pad | a kernel door for the EH pads, then the call sites in `expr/calls.rs` and `exceptions/post_call_check.rs` emitting `invoke` where a poll is emitted today |
-| Landing pad for the release a `finally` withholds (a per-frame selector slot, one store per raising site, a `switch` at the rethrow that runs each site's withheld release after the `finally`) | specced, not built; the current behaviour leaks the withheld locals when the exception leaves the frame | the two sema stamps in `hir_passes::memory::drop_insertion`: the withheld list (`walker_ops::stamp_throwing_calls`) and the floor the walk does not yet carry out (`unwind_reach::floor_for`, `UnwindEdge::cleanups`), read by `exceptions/dispatch.rs::emit_rethrow_tail` through the kernel `TagSwitch` |
+| The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call in a synchronous body; open for a `throw` statement, an allocation, an `await`, an `async fn`, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
 | A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
 | An indirect call through a fat function value keeps the runtime-slot poll, because no callee id classifies it | conservative: a closure that cannot throw still pays the probe | a points-to or effect summary over function values, read by `expr/calls.rs` in place of the unconditional poll |

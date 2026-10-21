@@ -55,6 +55,7 @@ fn malloc_expr(count: Box<HirExpr>) -> HirExpr {
             runtime_check: MallocRuntimeCheck::default(),
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     )
 }

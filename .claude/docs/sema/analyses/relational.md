@@ -113,7 +113,8 @@ sat before; that re-export list is the one place the layout meets the paths.
 | `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine) |
 | `relational/graph/cfg_types.rs` | the per-node [`Payload`] the builder produces and the solver reads — data only |
 | `relational/graph/{extract,record,seed}.rs` | shape extraction, access records, assign seeds |
-| `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow` + transfer, meet/widen, `node_kills`, `in_state`, `converged_out`, the `cs >= 0` floor |
+| `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow` + transfer, meet/widen, `node_kills`, `converged_out`, the `cs >= 0` floor |
+| `relational/dataflow/merge.rs` | the pinned merge and `in_state`, the in-state read the solve and `read_solved` share |
 | `relational/dataflow/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
 | `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
 | `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |

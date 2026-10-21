@@ -254,6 +254,33 @@ mod tests {
     }
 
     #[test]
+    fn test_extract_block_doc_attaches_to_public_method() {
+        let src = "/** Module header. */\n\n\
+                   class Box {\n\
+                   \x20   /** Number of items. */\n\
+                   \x20   pub fn size(self) : i32 { return 0; }\n\
+                   \x20   /** Visible to the file only. */\n\
+                   \x20   pub(file) fn count(self) : i32 { return 0; }\n\
+                   \x20   fn hidden(self) : i32 { return 0; }\n\
+                   }";
+        let module = extract_module("std/test", src).expect("extract");
+        let methods = &module.classes[0].methods;
+        let doc_of = |name: &str| {
+            methods
+                .iter()
+                .find(|m| m.signature.starts_with(&format!("fn {name}(")))
+                .map(|m| m.doc.join(" "))
+                .unwrap_or_default()
+        };
+        assert!(doc_of("size").contains("Number of items"));
+        assert!(doc_of("count").contains("Visible to the file only"));
+        assert!(
+            doc_of("hidden").is_empty(),
+            "a neighbour's block must not bleed forward"
+        );
+    }
+
+    #[test]
     fn test_extract_first_block_is_header_even_when_adjacent() {
         // No blank line / `use` / banner between the header and the
         // first declaration: the block is still the module header, not

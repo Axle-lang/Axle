@@ -149,6 +149,7 @@ fn contains_error(ty: &HirType) -> bool {
             sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
         }
         HirType::Vec { elem, .. } => contains_error(elem),
+        HirType::TraitObject { args, .. } => args.iter().any(contains_error),
         HirType::Ptr(Some(inner)) => contains_error(inner),
         HirType::Ptr(None) => false,
         HirType::I8

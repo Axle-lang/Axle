@@ -5,8 +5,8 @@
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, LocalId,
-    MallocRuntimeCheck,
+    FrameConfinement, HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType,
+    LocalId, MallocRuntimeCheck,
 };
 
 use super::strategy::{
@@ -179,6 +179,7 @@ fn malloc_array_positive_literal_skips_runtime_check() {
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
         supersedes: None,
+        confinement: Default::default(),
     };
     let (_, check) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(check, MallocRuntimeCheck::None);
@@ -198,6 +199,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
         supersedes: None,
+        confinement: Default::default(),
     };
     let (_, check) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
@@ -213,9 +215,61 @@ fn malloc_array_huge_total_routes_huge_alloc() {
         runtime_check: MallocRuntimeCheck::default(),
         zero_data: false,
         supersedes: None,
+        confinement: Default::default(),
     };
     let (strat, _) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);
+}
+
+fn confined_malloc(elem: HirType, count: HirExpr) -> HirMallocArray {
+    HirMallocArray {
+        elem,
+        count: Box::new(count),
+        strategy: HirAllocStrategy::default(),
+        runtime_check: MallocRuntimeCheck::default(),
+        zero_data: false,
+        supersedes: None,
+        confinement: FrameConfinement::Confined,
+    }
+}
+
+#[test]
+fn malloc_array_confined_small_constant_routes_stack_alloca() {
+    let m = confined_malloc(HirType::I64, lit_int(16, HirType::I64));
+    let (strat, check) = decide_malloc_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::StackAlloca);
+    assert_eq!(check, MallocRuntimeCheck::None);
+}
+
+#[test]
+fn malloc_array_confined_past_the_stack_cap_routes_libc_malloc() {
+    // One element over the cap once the header is counted: the stamp is a
+    // verdict about the buffer, the threshold is still the tier's to apply.
+    let count = lit_int(i128::from(STACK_ALLOC_BYTES_MAX / 8), HirType::I64);
+    let m = confined_malloc(HirType::I64, count);
+    let (strat, _) = decide_malloc_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+}
+
+#[test]
+fn malloc_array_confined_dynamic_count_routes_libc_malloc() {
+    let count = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    let m = confined_malloc(HirType::I64, count);
+    let (strat, check) = decide_malloc_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
+}
+
+#[test]
+fn malloc_array_confined_owning_element_routes_libc_malloc() {
+    let m = confined_malloc(HirType::String, lit_int(16, HirType::I64));
+    let (strat, _) = decide_malloc_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
 }
 
 // --- Router-level tests: the `HirVisitMut` that *stamps* the strategy
@@ -315,6 +369,20 @@ mod router {
             ty,
             HirExprKind::IntLiteral(v),
         )
+    }
+
+    #[test]
+    fn test_router_confined_malloc_array_stamps_stack_alloca() {
+        // The verdict the escape stamp wrote is the only input the router adds to
+        // the shape; the tier and the guard both land on the node.
+        let confined = super::confined_malloc(HirType::I64, int_lit(16, HirType::I64));
+        let e = route(HirExprKind::MallocArray(confined));
+        let HirExprKind::MallocArray(m) = e.kind else {
+            panic!("expected MallocArray");
+        };
+        assert_eq!(m.strategy, HirAllocStrategy::StackAlloca);
+        assert_eq!(m.runtime_check, axle_hir::MallocRuntimeCheck::None);
+        assert!(!m.zero_data, "a plain scalar buffer needs no zeroing");
     }
 
     fn array_repeat(value: HirExpr, count: HirExpr) -> HirExprKind {

@@ -6,7 +6,7 @@ use super::annotation::Annotation;
 use super::extern_abi::ExternAbi;
 use super::function::FunctionDecl;
 use super::variable::Mutability;
-use super::{GenericParam, Visibility};
+use super::{GenericParam, HasGenericParams, Visibility};
 use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
@@ -27,6 +27,12 @@ pub struct StructDecl {
     /// consumer holding only the `StructDecl` — sema's type lowering — reads
     /// them the same way it reads a class's.
     pub annotations: Vec<Annotation>,
+}
+
+impl HasGenericParams for StructDecl {
+    fn generic_params(&self) -> &[GenericParam] {
+        &self.generic_params
+    }
 }
 
 #[derive(Debug, Clone)]

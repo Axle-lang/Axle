@@ -196,6 +196,10 @@ fn blocking_checks(
         // Capturing-closure concurrency gate (E0734). Runs after the
         // other concurrency checks; no hard data dependency.
         check("closure_capture", &[], checks::closure_capture::check),
+        // The clause arity is its own row: `trait_conformance` reads the same
+        // edges to know which signatures it may not judge, and neither owns the
+        // other's diagnostic.
+        check("trait_edge_arity", &[], checks::edge_arity::check),
         check("trait_conformance", &[], checks::trait_conformance::check),
         check("type_circuit", &[], checks::type_circuit::check),
         check("enum_payload", &[], checks::enum_payload::check),
@@ -282,6 +286,7 @@ mod tests {
         "async_check",
         "closeable_check",
         "closure_capture",
+        "trait_edge_arity",
         "trait_conformance",
         "type_circuit",
         "enum_payload",

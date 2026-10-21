@@ -202,6 +202,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("count_check", format!("{:?}", m.runtime_check)));
             f(Field::bare("zero_data", format!("{}", m.zero_data)));
             f(Field::bare("supersedes", format!("{:?}", m.supersedes)));
+            f(Field::bare("confinement", format!("{:?}", m.confinement)));
         }
         HirExprKind::HeapArrayInit { strategy, .. } => {
             f(Field::bare("alloc", format!("{strategy:?}")));

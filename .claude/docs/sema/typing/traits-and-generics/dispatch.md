@@ -66,7 +66,9 @@ The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
 a trait-typed value already dispatches dynamically (a trait *is* the
 trait contract), the parser stamps an `is_dyn` marker on the named type, and
 resolution drops it, leaving the named trait type — reusing the existing dispatch, assignability, and
-conformance machinery with no new HIR type variant and no ABI change. A
+conformance machinery with no new HIR type variant of its own and no ABI change. (A trait
+written *with arguments* is `HirType::TraitObject` whether or not it is spelled `dyn` — that
+variant is the application's, not `dyn`'s: see [`traits.md`](traits.md).) A
 `dyn Trait` slot only accepts a value whose class satisfies the trait; the
 existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
@@ -86,8 +88,9 @@ against an implementor in another unit, not a local dispatch table.
 
 A trait-typed **field** (`source : Trait`, including the `own` / `shared`
 spellings) splits into two cases the field storage cannot distinguish (both
-lower to a guarded opaque pointer — `decl_types` / `types/table.rs` route
-`User(trait)` through `trait_type_ids`):
+lower to a guarded opaque pointer — `decl_types` / `types/table.rs` route a
+trait reference through `trait_type_ids`, which is seeded from the declarations,
+so an applied `TraitObject` reaches the same lowering):
 
 - A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
   at the argument / var-init / return / element boundary (`calls::traits::trait_box`),

@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 7
+// A trait applied to type arguments names the same contract wherever the trait
+// is expected: as an array element, whose literal members are coerced into the
+// trait slot, and as the supertype a trait extends. The supertrait edge records
+// no arguments, so the sub-trait is reached through its own methods.
+trait Source<T> {
+    fn pull(self) : T;
+}
+
+trait Counted : Source<i32> {
+    fn bump(self) : i32;
+}
+
+class Counter : Counted {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+    fn pull(self) : i32 {
+        return self.n;
+    }
+    fn bump(self) : i32 {
+        return self.n + 1;
+    }
+}
+
+class Fixed : Source<i32> {
+    constructor() {}
+    fn pull(self) : i32 {
+        return 3;
+    }
+}
+
+fn total(sources : Source<i32>[]) : i32 {
+    let mut sum : i32 = 0;
+    for (let mut i : i32 = 0; i < sources.length; i = i + 1) {
+        sum = sum + sources[i].pull();
+    }
+    return sum;
+}
+
+fn bumped(c : Counted) : i32 {
+    return c.bump();
+}
+
+fn main() : i32 {
+    let a : Fixed = new Fixed();
+    let b : Fixed = new Fixed();
+    let both : Source<i32>[] = [a, b];
+    let c : Counter = new Counter(0);
+    return total(both) + bumped(c);
+}

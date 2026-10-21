@@ -72,6 +72,13 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
 | `DisplacedFieldValue` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
+A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
+`alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
+**no** plan at all: the frame reclaims the slot, and the dispatcher free that
+`ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
+or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
+answer the escape stamp that placed it there was given too.
+
 ### Reassignment
 
 `a = c` moves the one name it names. Every other name that reached `a`'s previous
@@ -133,17 +140,35 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
 `HeapShared<T>` is the first off-ledger release. A `Future<T>` handle is the second:
 
 - **Selected:** a handle that a launch (`spawn` or a direct `async fn` call) minted,
-  and that **no path leaving the body reads**. `future_handle::abandoned_future_handles`
-  computes the set.
+  and that **no path leaving the body reads**, plus the handles only a store reads
+  (below). `future_handle::abandoned_future_handles` computes the first set.
 - **Why the must-polarity:** this set is the *must* dual of the set E0769 reads. A
   refusal may rest on one path that abandons a borrow. A release may not, because it
   is emitted at every exit.
 - **Emitted:** `emit_dec` builds a scope-exit `CancelFutureHandle` for the handle.
   Codegen lowers it to `axle_coro_cancel`, which abandons a live task so that its
   settled result is released, or releases a settled one outright.
-- **Left alone:** a handle that **any** path reads (awaited, stored, returned, or
-  passed) is absent from the set. It is left to that owner. It leaks where a path
-  abandons it, rather than being cancelled under a surviving owner.
+- **Handed over by a store:** a launch-minted handle whose only reads are
+  statement-position stores into a place joins the set
+  (`future_handle::HandleStoreScan::stores_by_handle`).
+  - Each store is followed by `x = NO_TASK_HANDLE` (`axle_common::abi`, the value the
+    runtime never mints), so the exit cancel reaches only a handle still owned here.
+  - A relaunch (`x = spawn …`) cancels the old handle first.
+  - The scan counts the stores and the walk counts the clearings (`HandleStores`).
+    A mismatch is one reported invariant break per handle, naming it, never a silent
+    cancel under a surviving owner.
+  - A store parked in a block's tail (`if (c) { g = h; }`) is lifted into the
+    statements first — by `settle_tail_stores`, which does the same for a string
+    accumulator and a `Shared<T>` store — but only where nobody reads the block's
+    value: an assignment is typed by its target, so a block in value position (and
+    the body of a function that returns a value) keeps its tail, and the scan refuses
+    a handle stored there.
+  - Not eligible: a handle stored more than once, a store deeper in a loop than the
+    declaration, a store in a `defer`, an async block or a value-position block, a
+    store into another local.
+- **Left alone:** a handle that any other path reads (awaited, returned, passed,
+  copied) is absent from the set and left to that owner. It leaks where a path
+  abandons it, instead of being cancelled under a surviving owner.
 
 ## Field reclaim
 
@@ -255,6 +280,19 @@ the site.
 - A list that holds a `defer` body is never interned. A `defer` body is user code, and
   a second site would run it against its own frame. Such a list gets an arm of its own.
 - Codegen emits one unwind arm per set. Sites that carry the same id share one arm.
+- A **call** inside a `try` also carries `UnwindCleanups::withheld`: the cleanups of
+  the scopes below both the floor the site's own list stops at and the frame's
+  outermost `try`. Those are the only locals defined on every path to the point where
+  codegen replays them, and the only ones the site's own list does not release.
+  - A site no `try` receives has floor `0`: its own list releases every scope, so
+    its withheld list is empty and nothing is released twice.
+  - They are owed only if the exception is not handled and leaves the frame, and
+    then after every `finally` it crosses. Codegen's exit release replays them there
+    (see [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
+  - A `try` deeper than the scope stack is a drifted stack and is reported as
+    `drop_insertion_scope_imbalance`, never clamped.
+  - They follow the batch order of the site's own list.
+  - An `async fn` has none: its locals move into the coroutine frame after this pass.
 
 ## Value-position blocks
 
@@ -270,6 +308,20 @@ so an owning binding declared inside it is cleaned up.
   binds no temporary, and its operands may carry a raw address into a buffer that the
   frame frees (`addrAsPtr(bufferAddr(buf))`). No `LocalId` test can see that address.
 
+A block is a value only where something reads it. The braced arms of a `match` or
+`match type` whose value is dropped are walked in statement position
+(`block_tail::reach_discarded_expr`). Two places drop it: an expression statement, and
+the tail of a block that is itself in statement position (a loop, `if` or `try` body,
+the body of a function that returns `Unit`).
+
+- Their tail stores are lifted into statements, so a string accumulator or a
+  `Shared<T>` store there still releases the value it supersedes.
+- The scrutinee and the guards are read, and stay value positions.
+- A block expression in those places (what a `match type` over a concrete type folds
+  to) is walked in statement position as well.
+- A block whose value is read (`let r = match …`, a function that returns a value)
+  keeps its arms as values.
+
 The same rules govern the `Return` path (`handle_return.rs`, which names
 `block_tail` as its mirror). Which tails run first is decided by
 `block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
@@ -284,4 +336,5 @@ that reads through a released local.
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
 | A launch-minted handle that some path reads, or a handle whose registry index was read as a number | Not cancelled. It leaks where a path abandons it, because the owner or the withholding decides. | `future_handle::abandoned_future_handles` (the must-polarity walk) |
+| A value read out of a parked name by index or field (`self.buf = b[0]`-shaped reads, `self.f = b.f`) | Not counted as parking the name: the read is the value, not the name | `parked_locals` |
 | Unwind release of a `Future<T>` handle that is cancelled only on the normal exit | Unverified: whether `CancelFutureHandle` is replayed on the unwind edge. | `stamp_throwing_calls` and the cleanup batch in `release_order.rs` |

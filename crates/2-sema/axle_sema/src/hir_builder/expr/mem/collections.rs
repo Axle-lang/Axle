@@ -202,13 +202,16 @@ pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     elem.is_value_primitive() || elem.is_future_handle()
 }
 
-/// `true` when `ty` is a bare trait reference — the element type of a
-/// `dyn Trait[]`. A trait-typed slot is `HirType::User(id)` whose
-/// definition is [`HirTypeDef::Trait`]; every other shape (a class, a
-/// value type, a primitive) resolves the array through the homogeneous
-/// path.
+/// `true` when `ty` is a trait reference — the element type of a
+/// `dyn Trait[]`, bare (`HirType::User` over a [`HirTypeDef::Trait`]) or applied
+/// (`HirType::TraitObject`). Every other shape (a class, a value type, a
+/// primitive) resolves the array through the homogeneous path.
 pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
-    matches!(ty, HirType::User(id) if matches!(ctx.program.type_def(*id), HirTypeDef::Trait { .. }))
+    match ty {
+        HirType::User(id) => matches!(ctx.program.type_def(*id), HirTypeDef::Trait { .. }),
+        HirType::TraitObject { .. } => true,
+        _ => false,
+    }
 }
 
 /// Coerce each element of a `dyn Trait[]` literal into the trait slot:

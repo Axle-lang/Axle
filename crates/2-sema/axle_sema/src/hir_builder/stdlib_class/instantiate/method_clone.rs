@@ -7,7 +7,8 @@
 //! methods** ship a real HIR body: the symbol gets a mono-dim suffix so distinct
 //! instantiations do not collide in `naming.ids.functions_by_name`, then the body
 //! is walked through [`super::body_subst::BodySubstituter`], substituting
-//! `TypeParam(i) → args[i]` and `User(template) → User(instance)`.
+//! `TypeParam(i) → args[i]` and `User(template) → User(instance)`, and
+//! rebinding the template's abstract instances ([`super::rebinding`]).
 
 use std::collections::HashSet;
 use std::mem;
@@ -16,6 +17,7 @@ use axle_common::abi::stdlib_symbol;
 use axle_hir::{HirFunction, HirType, HirTypeDef, TypeId};
 
 use super::body_subst::BodySubstituter;
+use super::rebinding::Rebinding;
 use super::subst::{rebind_kind_class, remap_user_id, substitute};
 use super::{element_ownership, element_reclaim, match_type_fold, respecialise};
 use crate::hir_builder::ctx::LowerCtx;
@@ -46,6 +48,13 @@ pub(super) struct Instantiation<'a> {
     /// `string`. Computed once per site by
     /// [`super::element_ownership::owned_string_array_fields`].
     pub(super) owned_string_fields: &'a HashSet<u32>,
+    /// What the template's abstract instances resolve to under `resolved_args`.
+    pub(super) rebinding: &'a Rebinding,
+    /// `true` when `resolved_args` still name a type parameter, so the clone
+    /// is itself a template-shaped body: nothing is emitted from it, and the
+    /// element-ownership rewrites a concrete element type calls for do not
+    /// apply.
+    pub(super) abstract_args: bool,
 }
 
 /// Clone `template_fid` for `inst`: substituted signature, FFI symbol regenerated,
@@ -64,7 +73,9 @@ pub(super) fn clone_method_for_instance(
         template_id,
         instance_id,
         internal_helpers,
-        owned_string_fields,
+        rebinding,
+        abstract_args,
+        ..
     } = *inst;
     let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
 
@@ -110,7 +121,11 @@ pub(super) fn clone_method_for_instance(
     // `kind: Free`, so we can't read it back from the kind; the caller hands us `template_id`
     // explicitly).
     let map_ty = |t: &HirType| -> HirType {
-        remap_user_id(&substitute(t, resolved_args), template_id, instance_id)
+        rebinding.ty(&remap_user_id(
+            &substitute(t, resolved_args),
+            template_id,
+            instance_id,
+        ))
     };
     let new_params: Vec<axle_hir::HirParameter> = template_fn
         .params
@@ -147,27 +162,26 @@ pub(super) fn clone_method_for_instance(
         // with a moved element must not inc or it double-counts. Computed from
         // the call graph, never a collection's name.
         let store_inc_allowed = !internal_helpers.contains(&template_fid);
-        substitute_body_types(
-            ctx,
-            &mut new_fn,
-            resolved_args,
-            template_id,
-            instance_id,
-            store_inc_allowed,
-            owned_string_fields,
-        );
+        substitute_body_types(ctx, &mut new_fn, inst, store_inc_allowed);
     }
 
     let new_fid = ctx.program.push_function(new_fn);
 
-    ctx.naming.ids.insert_function(new_symbol, new_fid);
+    // An abstract instance's native shim would take the name of the concrete
+    // instance's, so it is left unregistered; nothing resolves a function of
+    // an abstract instance by name.
+    if !(abstract_args && template_fn.is_native) {
+        ctx.naming.ids.insert_function(new_symbol, new_fid);
+    }
 
     Some(new_fid)
 }
 
 /// Walk the cloned body, substituting `TypeParam(i) → args[i]` and
-/// `User(template) → User(instance)` through every `HirExpr` it carries,
-/// then advance the node-id counter past the ids the walk consumed.
+/// `User(template) → User(instance)` through every `HirExpr` it carries — and
+/// rebinding each abstract instance the template names (`Wrapper<T>` inside
+/// `Box<T>`) to its concrete counterpart, class and function ids alike — then
+/// advance the node-id counter past the ids the walk consumed.
 ///
 /// The clone gets a fresh node-id range before anything reads it: the
 /// identity-keyed analyses (`nonneg_values`, codegen's per-node caches) rest on
@@ -192,12 +206,18 @@ pub(super) fn clone_method_for_instance(
 fn substitute_body_types(
     ctx: &mut LowerCtx,
     new_fn: &mut HirFunction,
-    resolved_args: &[HirType],
-    template_id: TypeId,
-    instance_id: TypeId,
+    inst: &Instantiation<'_>,
     store_inc_allowed: bool,
-    owned_string_fields: &HashSet<u32>,
 ) {
+    let Instantiation {
+        resolved_args,
+        template_id,
+        instance_id,
+        owned_string_fields,
+        rebinding,
+        abstract_args,
+        ..
+    } = *inst;
     // Which of this instance's own element classes owe a teardown. Asked here,
     // once, because `class_needs_teardown` reads the program and the closure
     // below holds it mutably; the answer is per-instantiation, and a class that
@@ -205,8 +225,11 @@ fn substitute_body_types(
     let needs_teardown: HashSet<TypeId> = resolved_args
         .iter()
         .filter_map(|a| a.peel_class_id())
-        .filter(|c| super::bounds::class_needs_teardown(ctx, *c))
+        .filter(|c| !abstract_args && super::bounds::class_needs_teardown(ctx, *c))
         .collect();
+    // The element-ownership rewrites answer for a concrete element; an
+    // abstract instance has none, and its body is never emitted.
+    let rewrites_elements = new_fn.carried_body && !abstract_args;
     let failures = ctx.with_node_ids(|ids| {
         // Fresh node-id range first; the doc above says why uniqueness matters.
         axle_hir::refresh_block_ids(&mut new_fn.body, ids);
@@ -214,6 +237,7 @@ fn substitute_body_types(
             args: resolved_args,
             template_id,
             instance_id,
+            rebinding,
             ids: &mut *ids,
             failures: Vec::new(),
         };
@@ -231,7 +255,7 @@ fn substitute_body_types(
         // A source-spelled `releaseSlot` runs first: it is the container
         // asking, present with its disposition undecided, whereas the reclaim
         // inserted below is born resolved by the compiler.
-        if new_fn.carried_body {
+        if rewrites_elements {
             // The return half of the refcount pairing, which the stdlib build
             // concluded on an abstract element and so never wrote. Ungated by
             // the store gate below: a helper that returns a stored element
@@ -244,7 +268,7 @@ fn substitute_body_types(
                 &needs_teardown,
             );
         }
-        if new_fn.carried_body && store_inc_allowed {
+        if rewrites_elements && store_inc_allowed {
             element_ownership::insert_element_incs(&mut new_fn.body, ids);
             // Sibling of the store-inc: drop the displaced element before each
             // move-in / co-own store (closing the put-overwrite / slot-reuse

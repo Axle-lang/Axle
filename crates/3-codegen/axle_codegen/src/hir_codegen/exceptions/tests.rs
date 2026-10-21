@@ -10,7 +10,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
     HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirType,
-    LocalId, TypeId,
+    HirTypeDef, LocalId, Rethrow, TypeId,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -136,9 +136,14 @@ fn test_dispatch_chain_empty_catches_routes_to_rethrow() {
         rethrow: Default::default(),
     };
     let ir = compile_try(try_stmt);
+    let rethrow = labels::LL_TRY_RETHROW;
     assert!(
-        ir.contains("try.rethrow") || ir.contains("rethrow"),
-        "an empty-catch try must keep a rethrow block reachable — IR:\n{ir}"
+        ir.contains(&format!("{rethrow}:")),
+        "an empty-catch try must lay out its rethrow block — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains(&format!("label %{rethrow}")),
+        "the dispatch block must branch to the rethrow block — IR:\n{ir}"
     );
 }
 
@@ -592,6 +597,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
         c.effect.site_mut().unwind_cleanups = axle_hir::UnwindCleanups {
             stmts: vec![expr_stmt(unit_call(1))],
             id: axle_hir::CleanupSetId::UNSHAREABLE,
+            ..Default::default()
         };
     }
     let try_stmt = HirTryCatchStmt {
@@ -617,6 +623,369 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     });
     let tail = &ir[unwind_at..];
     pos_of(tail, "@cleanup_marker", &ir);
+}
+
+/// A program whose `f` raises through calls to a may-throw callee, some of which
+/// owe a cleanup once their exception leaves the frame.
+///
+/// The callee is function 0 and `cleanup_marker`, which stands in for the owed
+/// release, is function 1: its call sites in the IR are the releases. Function 2,
+/// `finally_marker`, stands in for a `finally` body.
+struct ExitReleaseScene {
+    hir: HirProgram,
+}
+
+/// The ids of the functions an [`ExitReleaseScene`] declares ahead of `f`.
+const THROWER: u32 = 0;
+const CLEANUP_MARKER: u32 = 1;
+const FINALLY_MARKER: u32 = 2;
+
+/// The selectors the first two sites of a function register under: ids count
+/// from one because `0` is the selector of an exception that owes nothing.
+const FIRST_SITE_SELECTOR: u32 = 1;
+const SECOND_SITE_SELECTOR: u32 = 2;
+
+impl ExitReleaseScene {
+    fn new() -> Self {
+        let mut hir = HirProgram::new();
+        let thrower = hir.push_function(unit_fn("thrower"));
+        hir.push_function(unit_fn("cleanup_marker"));
+        hir.push_function(unit_fn("finally_marker"));
+        hir.may_throw.insert(thrower);
+        Self { hir }
+    }
+
+    /// A call to the callee whose exception, if it leaves the frame, owes the
+    /// marker's release.
+    fn call_owing_a_release(&self) -> HirExpr {
+        self.call_owing(vec![expr_stmt(unit_call(CLEANUP_MARKER))])
+    }
+
+    /// A call to the callee whose exception, if it leaves the frame, owes
+    /// `withheld`.
+    fn call_owing(&self, withheld: Vec<HirStmt>) -> HirExpr {
+        let mut call = unit_call(THROWER);
+        if let HirExprKind::Call(c) = &mut call.kind {
+            c.effect.site_mut().unwind_cleanups.withheld = withheld;
+        }
+        call
+    }
+
+    /// `try { body } catch (E) {} finally { finally_marker(); }`.
+    fn try_over_finally(&self, body: Vec<HirStmt>) -> HirStmt {
+        let try_stmt = HirTryCatchStmt {
+            try_block: block(body),
+            catches: vec![catch_clause(owned_class_ty(1), block(vec![]))],
+            finally_block: Some(block(vec![expr_stmt(unit_call(FINALLY_MARKER))])),
+            rethrow: Default::default(),
+        };
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp())
+    }
+
+    /// A call to the callee that owes nothing.
+    fn call_owing_nothing(&self) -> HirExpr {
+        unit_call(THROWER)
+    }
+
+    /// `try { body } catch (E) {}`, whose clause accepts none of what is thrown
+    /// here, so the exception may reach the rethrow tail.
+    fn try_over(&self, body: Vec<HirStmt>) -> HirStmt {
+        let try_stmt = HirTryCatchStmt {
+            try_block: block(body),
+            catches: vec![catch_clause(owned_class_ty(1), block(vec![]))],
+            finally_block: None,
+            rethrow: Default::default(),
+        };
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp())
+    }
+
+    /// Compile `f` with `statements` followed by `return 0`, verify the module,
+    /// and answer its IR text.
+    fn ir_of_f(mut self, statements: Vec<HirStmt>) -> String {
+        let mut stmts = statements;
+        stmts.push(HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()));
+        self.hir
+            .push_function(fn_from_stmts("f", HirType::I32, stmts));
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&self.hir, &ctx, "t")
+            .expect("a function with an exit release must compile");
+        module.verify().expect("emitted IR must verify");
+        module.ir_text()
+    }
+}
+
+/// The releases sema withheld below a `try` run at the rethrow that leaves the
+/// frame — in the block for the site that registered them — and not on the edge
+/// into the dispatch chain.
+///
+/// The site's own list is empty here, so the only call to `cleanup_marker` the
+/// program can contain is the exit release's; its position after the site's
+/// label is what says the release follows the dispatch rather than precedes it.
+#[test]
+fn test_post_call_withheld_releases_run_in_the_exit_release_of_the_leaving_rethrow() {
+    let scene = ExitReleaseScene::new();
+    let try_stmt = scene.try_over(vec![expr_stmt(scene.call_owing_a_release())]);
+    let ir = scene.ir_of_f(vec![try_stmt]);
+
+    let site_label = format!("{}:", labels::ll_try_exit_release_site(FIRST_SITE_SELECTOR));
+    let site_at = ir.find(&site_label).unwrap_or_else(|| {
+        panic!("the site must register an exit-release block `{site_label}` — IR:\n{ir}")
+    });
+    assert!(
+        !ir[..site_at].contains("call void @cleanup_marker"),
+        "nothing runs the withheld release before the exit release — IR:\n{ir}"
+    );
+    pos_of(&ir[site_at..], "call void @cleanup_marker", &ir);
+}
+
+/// Two sites of one `try` each get a block of their own, told apart by the
+/// selector the exception carries: a list shared by both would run the second
+/// site's release for the first site's exception.
+#[test]
+fn test_post_call_two_sites_owing_a_release_get_one_block_each() {
+    let scene = ExitReleaseScene::new();
+    let try_stmt = scene.try_over(vec![
+        expr_stmt(scene.call_owing_a_release()),
+        expr_stmt(scene.call_owing_a_release()),
+    ]);
+    let ir = scene.ir_of_f(vec![try_stmt]);
+
+    for selector in [FIRST_SITE_SELECTOR, SECOND_SITE_SELECTOR] {
+        let label = format!("{}:", labels::ll_try_exit_release_site(selector));
+        assert!(ir.contains(&label), "missing `{label}` — IR:\n{ir}");
+    }
+    let third = format!(
+        "{}:",
+        labels::ll_try_exit_release_site(SECOND_SITE_SELECTOR + 1)
+    );
+    assert!(
+        !ir.contains(&third),
+        "only two sites owe a release — IR:\n{ir}"
+    );
+}
+
+/// A `try` none of whose sites owes a release emits no exit-release block at
+/// all: the selector slot is written, but nothing branches on it.
+#[test]
+fn test_post_call_sites_owing_nothing_emit_no_exit_release_block() {
+    let scene = ExitReleaseScene::new();
+    let try_stmt = scene.try_over(vec![expr_stmt(scene.call_owing_nothing())]);
+    let ir = scene.ir_of_f(vec![try_stmt]);
+
+    let site_label = format!("{}:", labels::ll_try_exit_release_site(FIRST_SITE_SELECTOR));
+    assert!(
+        !ir.contains(&site_label),
+        "a site that owes nothing registers nothing — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains(labels::LL_TRY_EXIT_RELEASE_JOIN),
+        "with nothing registered there is nothing to join — IR:\n{ir}"
+    );
+}
+
+/// A site inside a `try` nested in another hands its release to the outer `try`
+/// along with the exception: the release runs once, at the outer rethrow that
+/// leaves the frame, and the module verifies.
+#[test]
+fn test_post_call_withheld_release_of_a_nested_try_moves_to_the_outer_rethrow() {
+    let scene = ExitReleaseScene::new();
+    let inner = scene.try_over(vec![expr_stmt(scene.call_owing_a_release())]);
+    let outer = scene.try_over(vec![inner]);
+    let ir = scene.ir_of_f(vec![outer]);
+
+    assert_eq!(
+        ir.matches("call void @cleanup_marker").count(),
+        1,
+        "the release is replayed at one rethrow only — IR:\n{ir}"
+    );
+}
+
+/// The instructions of the block labelled `label`, up to the blank line that
+/// ends it.
+fn block_text<'a>(ir: &'a str, label: &str) -> &'a str {
+    let header = format!("{label}:");
+    let start = ir
+        .find(&header)
+        .unwrap_or_else(|| panic!("expected a block `{header}` in the IR:\n{ir}"));
+    let body = &ir[start + header.len()..];
+    &body[..body.find("\n\n").unwrap_or(body.len())]
+}
+
+/// The `finally` of the `try` an exception leaves the frame through runs in the
+/// rethrow block, and the releases the site withheld run after it, in the
+/// site's own block. A release ahead of the `finally` would free locals the
+/// `finally` body still reads.
+#[test]
+fn test_rethrow_leaving_the_frame_runs_the_finally_before_the_exit_release() {
+    let scene = ExitReleaseScene::new();
+    let try_stmt = scene.try_over_finally(vec![expr_stmt(scene.call_owing_a_release())]);
+    let ir = scene.ir_of_f(vec![try_stmt]);
+
+    let rethrow = block_text(&ir, labels::LL_TRY_RETHROW);
+    assert!(
+        rethrow.contains("call void @finally_marker"),
+        "the finally runs inline in the rethrow block — IR:\n{ir}"
+    );
+    assert!(
+        !rethrow.contains("call void @cleanup_marker"),
+        "the withheld release is not run before the finally — IR:\n{ir}"
+    );
+    let site = block_text(&ir, &labels::ll_try_exit_release_site(FIRST_SITE_SELECTOR));
+    assert!(
+        site.contains("call void @cleanup_marker"),
+        "the withheld release runs in the site's exit-release block — IR:\n{ir}"
+    );
+}
+
+/// An exit release whose own statements leave the block (a `return`) lowers
+/// nothing after that statement and does not branch on to the join: the module
+/// verifies and the dead release never appears.
+#[test]
+fn test_exit_release_that_returns_skips_what_follows_it() {
+    let scene = ExitReleaseScene::new();
+    let withheld = vec![
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(1))), sp()),
+        expr_stmt(unit_call(CLEANUP_MARKER)),
+    ];
+    let try_stmt = scene.try_over(vec![expr_stmt(scene.call_owing(withheld))]);
+    let ir = scene.ir_of_f(vec![try_stmt]);
+
+    let site = block_text(&ir, &labels::ll_try_exit_release_site(FIRST_SITE_SELECTOR));
+    assert!(
+        site.contains("ret i32 1"),
+        "the release returns — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains("call void @cleanup_marker"),
+        "a statement after the return is unreachable and not lowered — IR:\n{ir}"
+    );
+}
+
+/// A `throw` routed into a `try` of the same frame registers no exit release, so
+/// it writes the selector that says so beside the exception: a slot left at the
+/// previous exception's selector would replay another site's release.
+#[test]
+fn test_throw_into_a_try_stores_the_owes_nothing_selector() {
+    let rethrown = HirStmt::new(
+        HirStmtKind::Throw(HirThrowStmt {
+            value: HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                owned_class_ty(2),
+                HirExprKind::Local(LocalId::new(0)),
+            ),
+            thrown_class: Some(TypeId::new(2)),
+            value_owned: false,
+        }),
+        sp(),
+    );
+    let inner = HirTryCatchStmt {
+        try_block: block(vec![rethrown]),
+        catches: vec![HirCatchClause {
+            variable: LocalId::new(1),
+            ..catch_clause(owned_class_ty(2), block(vec![]))
+        }],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let outer = compile_try(HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![HirCatchClause {
+            body: block(vec![HirStmt::new(HirStmtKind::TryCatch(inner), sp())]),
+            ..catch_clause(owned_class_ty(1), block(vec![]))
+        }],
+        finally_block: None,
+        rethrow: Default::default(),
+    });
+    assert!(
+        outer.contains("store i32 0, ptr %try.exit_release"),
+        "the throw must write the owes-nothing selector — IR:\n{outer}"
+    );
+}
+
+/// Whether `ir` holds a call instruction to the runtime symbol `symbol`; a
+/// declaration of it is not a call.
+fn calls_runtime_symbol(ir: &str, symbol: &str) -> bool {
+    let callee = format!("@{symbol}(");
+    ir.lines()
+        .any(|line| line.trim_start().starts_with("call ") && line.contains(&callee))
+}
+
+/// `fn f() : i32 { try {} catch e : C { throw e; } return 0; }` where `C` is an
+/// exception class, registered as a stdlib one or not. The throw sits in the
+/// catch body, so no `try` encloses it and it leaves the frame.
+fn uncaught_throw_ir(class_is_stdlib: bool) -> String {
+    let mut hir = HirProgram::new();
+    let class = hir.push_type(HirTypeDef::Exception {
+        name: "IoError".into(),
+        base: None,
+        traits: vec![],
+        fields: vec![],
+        methods: vec![],
+        span: sp(),
+    });
+    if class_is_stdlib {
+        hir.add_stdlib_exception_class(class);
+    }
+    let thrown = HirStmt::new(
+        HirStmtKind::Throw(HirThrowStmt {
+            value: HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                owned_class_ty(class.0),
+                HirExprKind::Local(LocalId::new(0)),
+            ),
+            thrown_class: Some(class),
+            value_owned: false,
+        }),
+        sp(),
+    );
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![catch_clause(owned_class_ty(class.0), block(vec![thrown]))],
+        finally_block: None,
+        // No rethrow tail: its propagation re-arms the runtime slot with the
+        // by-id symbol, which would mask which route the throw itself took.
+        rethrow: Rethrow::Never,
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("an uncaught throw must compile");
+    module.verify().expect("emitted IR must verify");
+    module.ir_text()
+}
+
+/// A stdlib exception thrown out of the frame goes by name, because its
+/// `TypeId` here differs from the stdlib build's; any other class goes by id.
+/// Without the by-name route the first half emits `__axle_throw`, and without
+/// the registry check the control emits `axle_native_throw`.
+#[test]
+fn test_throw_out_of_frame_routes_a_stdlib_exception_by_name_and_others_by_id() {
+    let by_name = uncaught_throw_ir(true);
+    assert!(
+        calls_runtime_symbol(&by_name, symbol::NATIVE_THROW),
+        "a stdlib exception must leave through `{}` — IR:\n{by_name}",
+        symbol::NATIVE_THROW
+    );
+    assert!(
+        !calls_runtime_symbol(&by_name, symbol::THROW),
+        "a stdlib exception must not leave by class id — IR:\n{by_name}"
+    );
+
+    let by_id = uncaught_throw_ir(false);
+    assert!(
+        calls_runtime_symbol(&by_id, symbol::THROW),
+        "a user exception must leave through `{}` — IR:\n{by_id}",
+        symbol::THROW
+    );
+    assert!(
+        !calls_runtime_symbol(&by_id, symbol::NATIVE_THROW),
+        "a user exception must not leave by name — IR:\n{by_id}"
+    );
 }
 
 /// A `spawn` replays the owned-local releases sema stamped on its own node

@@ -167,6 +167,83 @@ fn test_len_source_rebound_buffer_falls_back_to_the_header() {
     );
 }
 
+/// `.length` on a frame-resident buffer is its constant count: a header read of
+/// a slot re-initialised in a loop is one LLVM may hoist above the store that
+/// writes it. A neighbour's buffer keeps the header reading it was lowered with.
+#[test]
+fn test_len_source_frame_buffer_length_is_its_constant_count() {
+    let counts: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
+    let length_of = |id: u32| {
+        let mut expr = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+                receiver: Box::new(local_expr(id, HirType::HeapOwned(Box::new(HirType::I32)))),
+                len_source: HirLenSource::Header,
+            }),
+        );
+        FrameLengths { counts: &counts }.visit_expr(&mut expr);
+        match &expr.kind {
+            HirExprKind::ArrayLen(len) => len.len_source,
+            _ => HirLenSource::Unknown,
+        }
+    };
+    assert_eq!(length_of(3), HirLenSource::Const(16));
+    assert_eq!(length_of(9), HirLenSource::Header);
+}
+
+/// Only a declaration whose `malloc<T>(k)` the frame holds names a count: the
+/// verdict alone is not enough, and neither is the shape.
+#[test]
+fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
+    use axle_hir::{FrameConfinement, HirAllocStrategy, HirMallocArray, MallocRuntimeCheck};
+
+    let declare = |local: u32, confinement: FrameConfinement, count: i128| {
+        let init = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I64)),
+            HirExprKind::MallocArray(HirMallocArray {
+                elem: HirType::I64,
+                count: Box::new(HirExpr::new(
+                    HirNodeId::new(2),
+                    Span::dummy(),
+                    HirType::I64,
+                    HirExprKind::IntLiteral(count),
+                )),
+                strategy: HirAllocStrategy::default(),
+                runtime_check: MallocRuntimeCheck::default(),
+                zero_data: false,
+                supersedes: None,
+                confinement,
+            }),
+        );
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: LocalId::new(local),
+                name: "buf".into(),
+                ty: HirType::HeapOwned(Box::new(HirType::I64)),
+                init: Some(init),
+                mutability: axle_common::Mutability::Immutable,
+            }),
+            Span::dummy(),
+        )
+    };
+    let body = HirBlock::new(
+        vec![
+            declare(1, FrameConfinement::Confined, 16),
+            declare(2, FrameConfinement::Escapes, 16),
+            declare(3, FrameConfinement::Confined, 1 << 20),
+        ],
+        Span::dummy(),
+    );
+    let found = FrameBufferCounts::of(&body);
+    assert_eq!(found.counts.get(&LocalId::new(1)), Some(&16));
+    assert_eq!(found.counts.get(&LocalId::new(2)), None);
+    assert_eq!(found.counts.get(&LocalId::new(3)), None);
+}
+
 #[test]
 fn test_len_source_rebinding_another_local_does_not_downgrade_this_one() {
     // The downgrade is keyed on the receiver's own local — a neighbour's

@@ -1,7 +1,7 @@
 /**
- * std/core/util — small utilities (Optional / Pair).
+ * std/core/util — small utilities (Optional / Pair / OptionalCell).
  *
- * `Optional<T>` and `Pair<A, B>` are implementable in pure Axle
+ * `Optional<T>`, `Pair<A, B>` and `OptionalCell<T>` are implementable in pure Axle
  * without any FFI: they're tiny generic classes whose methods are
  * straight assignments / branches over their fields. The richer
  * `Optional::map(fn)` / `filter(fn)` variants require lambda
@@ -74,5 +74,42 @@ class Optional<T> {
     pub fn orElse(self, fallback : T) : T {
         if (self.has) { return self.value; }
         return fallback;
+    }
+}
+
+// ─── OptionalCell<T> — an `Optional<T>` held by a class of its own ────
+
+/**
+ * A cell that may be empty, kept in an `Optional<T>` of its own: a generic
+ * class naming another generic class on its type parameter.
+ * `OptionalCell<i32>` holds an `Optional<i32>`, built by its constructor and
+ * read through its methods.
+ */
+class OptionalCell<T> {
+    held : Optional<T>;
+
+    /**
+     * Cell holding `v` when `present`, empty otherwise.
+     *
+     * @param present   `true` if `v` is a real value, `false` for an empty cell
+     * @param v         the held value; ignored placeholder when `present` is false
+     */
+    constructor(present : bool, v : T) {
+        self.held = new Optional<T>(present, v);
+    }
+
+    /** `true` when the cell holds a value. */
+    pub fn isPresent(self) : bool {
+        return self.held.isPresent();
+    }
+
+    /**
+     * The held value if present, otherwise `fallback`.
+     *
+     * @param fallback   value returned when the cell is empty
+     * @return the held value when present, otherwise `fallback`
+     */
+    pub fn orElse(self, fallback : T) : T {
+        return self.held.orElse(fallback);
     }
 }

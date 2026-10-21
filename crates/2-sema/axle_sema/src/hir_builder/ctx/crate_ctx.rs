@@ -21,10 +21,10 @@
 
 use std::collections::HashMap;
 
-use axle_hir::CrateId;
+use axle_hir::{CrateId, TypeId};
 
 use super::lower_ctx::LowerCtx;
-use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic};
+use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic, TraitSource};
 
 /// The per-crate state of one lowering run: which crate is being lowered, the
 /// `use <alias>::…` names it maps to a dependency's [`CrateId`], and the
@@ -72,6 +72,12 @@ impl LowerCtx {
     pub(crate) fn resolve_crate_item(&self, alias: &str, item: &str) -> Option<CrateItem> {
         let dep = *self.crate_ctx.dep_aliases.get(alias)?;
         Some(self.crate_ctx.exports.resolve(dep, item))
+    }
+
+    /// The declaration of trait `id` when a workspace crate declares it — the
+    /// source a default method body is grafted from.
+    pub(crate) fn trait_source(&self, id: TypeId) -> Option<&TraitSource> {
+        self.crate_ctx.exports.trait_source(id)
     }
 
     /// The `pub static` fields a dependency's class publishes, for a `use`

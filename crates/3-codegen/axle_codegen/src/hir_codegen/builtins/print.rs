@@ -264,6 +264,7 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }

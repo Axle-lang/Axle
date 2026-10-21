@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A callee whose every return builds a new buffer of scalars hands back
+// nothing its receiver owns, so the exit that returns the call's result is free
+// to release the receiver. Holding it for the sake of a result that names none
+// of its storage leaks the object and the buffer it owns on every call.
+//
+// The callee is not a trivial body, so it is a real call at the return and not
+// an expression the caller already holds. Its result is a projection of
+// nothing: `returned_field_of_a_borrowed_arg_outlives_the_call`,
+// `returned_element_of_a_borrowed_container_outlives_the_call` and
+// `getter_result_relayed_through_a_local`, which return a field or an element of
+// an operand, stay the proof that a projection is held.
+//
+// exit codes: 1 — the buffer's contents were lost
+class Holder {
+    buf : i8[];
+
+    constructor() {
+        self.buf = malloc<i8>(64);
+        for (i of 0..64) {
+            self.buf[i] = 3;
+        }
+    }
+    pub fn snapshot(self) : i8[] {
+        let mut sum : i64 = 0;
+        for (i of 0..64) {
+            sum = sum + (self.buf[i] as i64);
+        }
+        return malloc<i8>(32 + (sum & 1));
+    }
+}
+
+fn viaFresh() : i8[] {
+    let h : Holder = new Holder();
+    return h.snapshot();
+}
+
+fn main() : i32 {
+    let mut a : i8[] = viaFresh();
+    a[0] = 5;
+    if (a[0] != 5) {
+        return 1;
+    }
+    return 0;
+}

@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Mutating a collection of owned strings from inside a `for … of` over it.
+//
+// The binding is a borrow of the slot's element. The loop stays memory-safe
+// when the body removes or overwrites the element it is looking at — the
+// search before each read validates the position against the collection as it
+// stands — but the binding must not be READ after that: the slot's string has
+// been released, so the binding names freed storage. Each loop below takes what
+// it needs from the element (its length) before it mutates, which is the
+// discipline the loop asks of its author.
+//
+// A binding the compiler treated as an owner would release the string a second
+// time at the end of the iteration; the exit code would be non-zero and
+// `ALLOC_BALANCED` would be red.
+//
+// exit codes: 1 — the set loop saw the wrong elements
+//             2 — the set was not emptied
+//             3 — the list loop saw the wrong elements
+//             4 — the list lost its replacement
+
+use std::collections::ArrayList;
+use std::collections::HashSet;
+use std::text::StringBuilder;
+
+fn word(text : string) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append(text);
+    return sb.toString();
+}
+
+fn main() : i32 {
+    let names : HashSet<string> = new HashSet<string>();
+    names.add(word("alpha"));
+    names.add(word("beta"));
+    names.add(word("gamma"));
+
+    let mut seen : i32 = 0;
+    for (k of names) {
+        let length : i32 = k.length;
+        names.remove(k);
+        seen = seen + length;
+    }
+    if (seen != 14) { return 1; }
+    if (!names.isEmpty()) { return 2; }
+
+    let list : ArrayList<string> = new ArrayList<string>();
+    list.add(word("one"));
+    list.add(word("three"));
+    let mut lengths : i32 = 0;
+    for (s of list) {
+        lengths = lengths + s.length;
+        list.set(0, word("zero"));
+    }
+    // "one" then "three": each is read before the overwrite releases it.
+    if (lengths != 8) { return 3; }
+    if (!(list.get(0) ?? "").equals("zero")) { return 4; }
+
+    return 0;
+}

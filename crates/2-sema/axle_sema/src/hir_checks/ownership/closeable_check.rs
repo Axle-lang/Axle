@@ -322,6 +322,7 @@ mod tests {
         };
         let closeable_id = prog.add_type(HirTypeDef::Trait {
             name: CLOSEABLE_TRAIT_NAME.to_string(),
+            type_params: vec![],
             methods: vec![close_member],
             extends: vec![],
             span: sp(),
@@ -528,6 +529,7 @@ mod tests {
         };
         let closeable_id = prog.add_type(HirTypeDef::Trait {
             name: CLOSEABLE_TRAIT_NAME.to_string(),
+            type_params: vec![],
             methods: vec![close_member],
             extends: vec![],
             span: sp(),

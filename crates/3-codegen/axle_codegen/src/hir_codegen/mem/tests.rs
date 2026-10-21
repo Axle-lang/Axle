@@ -232,6 +232,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -269,6 +270,69 @@ fn malloc_array_lowers_to_heap_not_stack() {
     );
 }
 
+/// A fixture program whose one function binds `malloc<i32>(16)` stamped `strategy`
+/// to a local it never returns.
+fn frame_buffer_program(strategy: HirAllocStrategy, zero_data: bool) -> HirProgram {
+    let malloc_arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(int(16)),
+            strategy,
+            runtime_check: MallocRuntimeCheck::None,
+            zero_data,
+            supersedes: None,
+            confinement: Default::default(),
+        }),
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(malloc_arr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    hir
+}
+
+/// A `malloc<T>(count)` sema placed in the frame is an entry-block slot and
+/// never a call to the allocator: the frame reclaims it, so nothing frees it.
+#[test]
+fn malloc_array_stack_tier_lowers_to_an_entry_slot_and_no_allocator_call() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, false);
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.ir_text();
+    assert!(
+        ir.lines().any(|l| l.contains(" = alloca ")),
+        "a frame buffer is an alloca — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains("@malloc"),
+        "a frame buffer must not reach the allocator — IR was:\n{ir}",
+    );
+}
+
+/// The frame slot honours no zeroing: sema stamps it only for plain scalars, so
+/// a request for one is drift and is refused rather than silently ignored.
+#[test]
+fn malloc_array_stack_tier_refuses_a_zeroed_region() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, true);
+    let ctx = Context::new();
+    assert!(compile_hir_to_module(&hir, &ctx, "t").is_err());
+}
+
 /// `malloc<T>(count)` prepends a 16-byte `[ capacity | length ]`
 /// header: for a const `malloc<i32>(16)` the byte size folds to
 /// `16 * 4 + 16 = 80`, and the returned pointer is the user offset
@@ -287,6 +351,7 @@ fn malloc_array_writes_capacity_length_header() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -357,6 +422,7 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
             runtime_check: MallocRuntimeCheck::RequireNonNegative,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -418,6 +484,7 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -467,6 +534,7 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let f = HirFunction {
@@ -677,6 +745,7 @@ fn heap_ptr_load_is_cached_within_block() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let read = |i: i64| -> HirExpr {
@@ -900,6 +969,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let read = HirExpr::new(
@@ -1048,6 +1118,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: true,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let place = HirExpr::new(
@@ -1690,6 +1761,7 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
+            confinement: Default::default(),
         }),
     );
     let rebind = HirExpr::new(

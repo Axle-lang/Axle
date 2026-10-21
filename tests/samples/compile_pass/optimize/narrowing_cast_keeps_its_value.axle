@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // A narrowing cast whose operand provably fits the target carries `nsw`.
 //
-// The flag buys nothing at the truncation itself. It buys the fold of the
-// *round trip*: an API narrower than its callers' values becomes
-// `sext (trunc x)` once inlining brings the two halves together, and nothing in
-// the IR says the high bits were unused, so the pair survives every
-// optimisation level. `trunc nsw` is what lets LLVM fold it back to `x`.
+// The flag is the witness that the *round trip* is the identity: an API
+// narrower than its callers' values forms `sext (trunc x)`, and `trunc nsw`
+// records that the high bits were unused. Here the truncation is a call
+// argument, so it keeps the flag; `narrowing_roundtrip_folds.axle` is the shape
+// sema rewrites.
 //
 // Two halves, and the second is what gives the first its meaning:
 //

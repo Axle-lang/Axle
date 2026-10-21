@@ -96,7 +96,7 @@ fn test_array_mixed_types_fails() {
 }
 
 /// `for x of arr` over an array lowers: sema desugars it to the counted loop
-/// `for (__for_index of 0..arr.length) { let x = arr[__for_index]; … }`, so it
+/// `for ($for_index of 0..arr.length) { let x = arr[$for_index]; … }`, so it
 /// never reaches the `Range`-only check.
 #[test]
 fn test_array_for_loop_desugars_to_a_counted_loop() {
@@ -110,12 +110,12 @@ fn test_array_for_loop_desugars_to_a_counted_loop() {
     );
 }
 
-/// The desugar is gated on the type *saying* array. A class handle types as a
-/// pointer to its class — the same shape a heap buffer of that class has — so
-/// it keeps its E0517 until an iterator protocol ships, rather than being
-/// walked as if it were a run of elements.
+/// The array desugar is gated on the type *saying* array. A class handle types
+/// as a pointer to its class — the same shape a heap buffer of that class has —
+/// so a class that declares no iteration protocol keeps its E0517, rather than
+/// being walked as if it were a run of elements.
 #[test]
-fn test_class_handle_for_loop_rejected_until_iterator_protocol() {
+fn test_class_handle_without_an_iteration_protocol_for_loop_is_rejected() {
     let result = analyze_code(
         "class Bag { n : i32; constructor() { self.n = 0; } } \
          fn main() : void { let mut b = new shared Bag(); for x of b { } }",

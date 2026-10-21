@@ -18,11 +18,13 @@
 //! its classifier requires live in [`element_cleanup`], for the same reason
 //! and with the same re-export.
 
+mod block;
 mod bounds_precheck;
 mod element_cleanup;
 mod loop_unroll;
 mod loops;
 mod payloads;
+mod select_diamond;
 mod trip_count;
 
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
@@ -35,14 +37,14 @@ pub use payloads::{
     HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirSuperCall, HirSynchronizedStmt,
     HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
+pub use select_diamond::BranchPredictability;
 pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
 
-use crate::expr::{EnvTier, HirAssignExpr, HirExpr, HirExprKind, OwnedEnvField};
+use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
-use crate::visitor::{self, HirVisit};
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
@@ -59,80 +61,6 @@ pub struct HirBlock {
     /// `None` for statement-position blocks.
     pub result: Option<Box<HirExpr>>,
     pub span: Span,
-}
-
-impl HirBlock {
-    /// Statements at **every nesting depth** — a loop body, both `if` arms and a
-    /// nested block all count. Rides [`crate::visitor::HirVisit`], so a new
-    /// `HirStmtKind` is counted without anyone editing this (CONV-028).
-    ///
-    /// A property of the block, not of an analysis, which is why it lives here:
-    /// two analyses asking a body's size must get one answer. When the count and
-    /// a threshold it feeds are read in two places, the two can disagree about
-    /// what a body costs while both look right.
-    pub fn stmt_count(&self) -> usize {
-        struct Counter {
-            count: usize,
-        }
-        impl HirVisit for Counter {
-            fn visit_stmt(&mut self, stmt: &HirStmt) {
-                self.count += 1;
-                visitor::walk_hir_stmt(self, stmt);
-            }
-        }
-        let mut c = Counter { count: 0 };
-        visitor::walk_hir_block(&mut c, self);
-        c.count
-    }
-
-    /// The assignment a block holds when it is exactly one expression
-    /// statement and no tail expression, or `None` for any other shape.
-    ///
-    /// The shape of the *body*, not of the target: the caller still decides
-    /// whether the assignment it gets is the one it wants. A property of the
-    /// block, not of an analysis, which is why it lives here — two passes
-    /// asking "is this body one assignment?" must get one answer.
-    pub fn single_assign(&self) -> Option<&HirAssignExpr> {
-        if self.stmts.len() != 1 || self.result.is_some() {
-            return None;
-        }
-        let HirStmtKind::Expression(e) = &self.stmts[0].kind else {
-            return None;
-        };
-        let HirExprKind::Assign(a) = &e.kind else {
-            return None;
-        };
-        Some(a)
-    }
-
-    /// An empty statement-position block (no statements, no tail
-    /// expression) carrying `span`.
-    pub fn empty(span: Span) -> Self {
-        Self {
-            stmts: Vec::new(),
-            result: None,
-            span,
-        }
-    }
-
-    /// A statement-position block holding `stmts` with no tail
-    /// expression (its value is `Unit`).
-    pub fn new(stmts: Vec<HirStmt>, span: Span) -> Self {
-        Self {
-            stmts,
-            result: None,
-            span,
-        }
-    }
-
-    /// Construct a block with a trailing expression.
-    pub fn with_result(stmts: Vec<HirStmt>, result: HirExpr, span: Span) -> Self {
-        Self {
-            stmts,
-            result: Some(Box::new(result)),
-            span,
-        }
-    }
 }
 
 /// A typed statement — carries a span plus its variant-specific data.
@@ -446,6 +374,7 @@ pub enum HirStmtKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::expr::{HirAssignExpr, HirExprKind};
     use crate::ids::{HirNodeId, LocalId};
     use crate::HirLValue;
 
@@ -467,6 +396,46 @@ mod tests {
     fn for_pattern_variants() {
         let _ = HirForPattern::Identifier(LocalId::new(0));
         let _ = HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]);
+    }
+
+    fn int_literal(n: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    /// An accepted tail becomes the last statement and the block yields nothing.
+    #[test]
+    fn test_settle_result_as_statement_moves_an_accepted_tail() {
+        let leading = HirStmt::new(HirStmtKind::Break, Span::dummy());
+        let mut block = HirBlock::with_result(vec![leading], int_literal(1), Span::dummy());
+        block.settle_result_as_statement(|_| true);
+        assert!(block.result.is_none());
+        assert!(matches!(
+            block.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Expression(_))
+        ));
+        assert_eq!(block.stmts.len(), 2, "the tail goes after what was there");
+    }
+
+    /// A refused tail stays: the block's value is not the caller's to take.
+    #[test]
+    fn test_settle_result_as_statement_keeps_a_refused_tail() {
+        let mut block = HirBlock::with_result(Vec::new(), int_literal(1), Span::dummy());
+        block.settle_result_as_statement(|_| false);
+        assert!(block.result.is_some());
+        assert!(block.stmts.is_empty());
+    }
+
+    /// A block with no tail has nothing to settle and never asks.
+    #[test]
+    fn test_settle_result_as_statement_without_a_tail_asks_nothing() {
+        let mut block = HirBlock::empty(Span::dummy());
+        block.settle_result_as_statement(|_| true);
+        assert!(block.stmts.is_empty());
     }
 
     /// `single_assign` answers the body's shape only — one expression

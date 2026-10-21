@@ -1,4 +1,4 @@
-//! Trait-conformance enforcement — `E0026`, `E0029`.
+//! Trait-conformance enforcement — `E0026` and `E0029`.
 //!
 //! A `class C implements I` promises a concrete body for every method
 //! `I` (and every trait `I` transitively `extends`) declares. Axle
@@ -12,16 +12,28 @@
 //!
 //! - **E0026** — the class (or a base) provides no method of that name.
 //! - **E0029** — a same-named method exists but its parameter types or
-//!   return type do not match the contract.
+//!   return type do not match the contract. Not asked of an edge whose clause
+//!   gives the trait the wrong number of type arguments
+//!   ([`super::edge_arity`] reports that one): the contract slots are bound to
+//!   arguments that are not there, and a signature read against them says
+//!   nothing about the class.
 //!
-use axle_hir::program::collect_trait_closure;
-use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
+//! A contract slot naming a trait parameter the class's clause gives no argument
+//! for is not compared (`trait_binding`): a trait reached only through
+//! another's closure carries no arguments, so no type is decided for it.
 
+use axle_diagnostics::Span;
+use axle_hir::program::collect_trait_closure;
+use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef, TypeId};
+
+use super::edge_arity::MismatchedEdges;
+use super::trait_binding::{signature_matches, TraitBinding};
 use crate::error::SemanticError;
 use crate::hir_checks::exception_check::{thrown_name_chain, type_name};
 
 /// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    let mismatched = MismatchedEdges::of(program);
     for (id, def) in &program.types {
         // Exceptions ride the same loop as classes so the throwable-with-trait
         // rejection (E0609) below still fires on an `exception Foo : SomeTrait`;
@@ -70,8 +82,15 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // overrides with an incompatible signature must be re-verified here (an
         // ABI miscompile otherwise). Shares `implemented_trait_closure` with the
         // vtable build, so both take the contract over one identical set.
+        let implementer = TraitImplementer {
+            program,
+            mismatched: &mismatched,
+            id: *id,
+            name: class_name,
+            span: *class_span,
+        };
         for iface in program.implemented_trait_closure(*id) {
-            check_type_against_trait(program, *id, class_name, *class_span, iface, errors);
+            implementer.check_against(iface, errors);
         }
     }
     // A struct / enum is a value type: no base chain, reaching a trait-typed slot
@@ -84,12 +103,33 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             HirTypeDef::Struct { name, span, .. } | HirTypeDef::Enum { name, span, .. } => {
                 (name, *span)
             }
-            _ => continue,
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => continue,
+        };
+        let implementer = TraitImplementer {
+            program,
+            mismatched: &mismatched,
+            id: *id,
+            name,
+            span,
         };
         for iface in program.value_type_trait_closure(*id) {
-            check_type_against_trait(program, *id, name, span, iface, errors);
+            implementer.check_against(iface, errors);
         }
     }
+}
+
+/// The concrete type a conformance check is run for: a class, a struct or an
+/// enum, with the name and span its diagnostics point at, and the program and
+/// clause-arity verdicts its contracts are read against.
+struct TraitImplementer<'a> {
+    program: &'a HirProgram,
+    mismatched: &'a MismatchedEdges<'a>,
+    id: TypeId,
+    name: &'a str,
+    span: Span,
 }
 
 /// Whether `class_id` was synthesised from stdlib metadata rather than
@@ -108,52 +148,86 @@ fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
         .is_some_and(|f| f.origin.is_stdlib_synthesized())
 }
 
-/// Check that concrete type `type_id` (a class, struct, or enum) provides a
-/// matching body for every method declared by `iface`.
-fn check_type_against_trait(
-    program: &HirProgram,
-    type_id: TypeId,
-    type_name: &str,
-    type_span: axle_diagnostics::Span,
-    iface: TypeId,
-    errors: &mut Vec<SemanticError>,
-) {
-    let HirTypeDef::Trait {
-        name: iface_name,
-        methods,
-        ..
-    } = program.type_def(iface)
-    else {
-        return;
-    };
-    for contract in methods {
-        match resolve_type_method(program, type_id, &contract.name) {
-            // A method the type omits but the trait supplies a default for
-            // is satisfied: lowering grafts the default body onto it.
-            None if contract.has_default => {}
-            None => errors.push(SemanticError::class_missing_trait_method(
-                type_name,
-                iface_name,
-                &contract.name,
-                type_span,
-            )),
-            Some(func) if !signature_matches(contract, func, iface, type_id) => {
-                errors.push(SemanticError::trait_method_signature_mismatch(
+impl TraitImplementer<'_> {
+    /// Whether this type is an instantiation of a generic class — a clone of
+    /// the template's methods that carries no graft of its own.
+    fn is_generic_instance(&self) -> bool {
+        matches!(
+            self.program.type_def(self.id),
+            HirTypeDef::Class {
+                template_id: Some(_),
+                ..
+            }
+        )
+    }
+
+    /// Check that this type provides a matching body for every method declared
+    /// by `iface`.
+    fn check_against(&self, iface: TypeId, errors: &mut Vec<SemanticError>) {
+        let Self {
+            program,
+            mismatched,
+            id: type_id,
+            name: type_name,
+            span: type_span,
+        } = *self;
+        let HirTypeDef::Trait {
+            name: iface_name,
+            methods,
+            ..
+        } = program.type_def(iface)
+        else {
+            return;
+        };
+        let binding = TraitBinding {
+            id: iface,
+            args: program.edge_args_of(type_id, iface).unwrap_or(&[]),
+        };
+        for contract in methods {
+            match resolve_type_method(program, type_id, &contract.name) {
+                // A method the type omits but the trait supplies a default for
+                // is satisfied only by the graft lowering recorded for it, which
+                // `resolve_type_method` already consults. Without one the
+                // dispatch row for this type is short and the pair is dropped,
+                // so a call through the trait would reach no implementation.
+                // A generic instance is judged by its template, whose graft is
+                // typed in the template's parameters and is not reused.
+                None if contract.has_default && self.is_generic_instance() => {}
+                None if contract.has_default => {
+                    errors.push(SemanticError::trait_default_unavailable(
+                        type_name,
+                        iface_name,
+                        &contract.name,
+                        type_span,
+                    ))
+                }
+                None => errors.push(SemanticError::class_missing_trait_method(
                     type_name,
                     iface_name,
                     &contract.name,
-                    func.span,
-                ))
+                    type_span,
+                )),
+                Some(func)
+                    if !mismatched.contains(type_id, iface)
+                        && !signature_matches(contract, func, binding, type_id) =>
+                {
+                    errors.push(SemanticError::trait_method_signature_mismatch(
+                        type_name,
+                        iface_name,
+                        &contract.name,
+                        func.span,
+                    ))
+                }
+                Some(func) if !impl_throws_within_contract(program, func, contract) => {
+                    errors.push(SemanticError::impl_throws_beyond_contract(
+                        type_name,
+                        iface_name,
+                        &contract.name,
+                        func.span,
+                    ))
+                }
+                Some(_) => {}
             }
-            Some(func) if !impl_throws_within_contract(program, func, contract) => {
-                errors.push(SemanticError::impl_throws_beyond_contract(
-                    type_name,
-                    iface_name,
-                    &contract.name,
-                    func.span,
-                ))
-            }
-            Some(_) => {}
         }
     }
 }
@@ -230,9 +304,13 @@ fn class_conforms(
         let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
             continue;
         };
+        let binding = TraitBinding {
+            id: iface,
+            args: program.edge_args_of(class_id, iface).unwrap_or(&[]),
+        };
         for contract in methods {
             match resolve_class_method(program, class_id, &contract.name) {
-                Some(func) if signature_matches(contract, func, iface, class_id) => {}
+                Some(func) if signature_matches(contract, func, binding, class_id) => {}
                 None if matches!(mode, Conformance::Structural) && contract.has_default => {}
                 _ => return false,
             }
@@ -271,12 +349,16 @@ pub(crate) fn class_provides_all_trait_methods(
     class_conforms(program, class_id, iface_id, Conformance::Complete)
 }
 
-/// The declared name of trait `iface`, or `""` when the id is not a
-/// trait (the conformance pass only ever passes real trait ids here).
+/// The declared name of the type `iface` names — a trait, wherever the
+/// conformance pass asks.
 fn trait_name_of(program: &HirProgram, iface: TypeId) -> &str {
     match program.type_def(iface) {
-        HirTypeDef::Trait { name, .. } => name,
-        _ => "",
+        HirTypeDef::Trait { name, .. }
+        | HirTypeDef::Struct { name, .. }
+        | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Exception { name, .. }
+        | HirTypeDef::Enum { name, .. }
+        | HirTypeDef::Alias { name, .. } => name,
     }
 }
 
@@ -314,92 +396,6 @@ fn resolve_type_method<'p>(
         .map(|fid| program.function(fid))
 }
 
-/// Number of leading `self`-receiver slots an instance method carries
-/// before its user-visible parameters (a static method carries none).
-const SELF_PARAM_SLOTS: usize = 1;
-
-/// Does the class method `func` honour the `iface`-declared trait
-/// `contract`? The class method carries an implicit `self` at `params[0]`;
-/// the contract declares only the user-visible params.
-///
-/// Matching is **invariant** modulo `Self`: exact equality on every user
-/// param type and on the return type, except that a contract slot naming
-/// the trait itself (`Self`, which a trait resolves to as `User(iface_id)`)
-/// is honoured by the implementing class's own reference type
-/// (`HeapOwned(User(class_id))`). Invariance is intentional, not a missing
-/// subtype check: Axle dispatches a trait call by selecting the class body
-/// directly (no thunk), so a covariant return or contravariant param would
-/// need a bridging shim codegen does not emit. The `Self` relaxation is not
-/// variance — it rewrites the contract's `Self` to the one concrete type the
-/// body is selected for, keeping the selected body ABI-identical to the
-/// contract the caller sees.
-fn signature_matches(
-    contract: &HirTraitMethod,
-    func: &HirFunction,
-    iface_id: TypeId,
-    class_id: TypeId,
-) -> bool {
-    // A trait method dispatches on a receiver, so its implementer must be an
-    // instance method with a leading `self`; selecting a static method would leave
-    // the call-site's prepended receiver no parameter to land in (an ABI mismatch).
-    if func.kind.is_static_method() {
-        return false;
-    }
-    let user_params: Vec<&HirType> = func
-        .params
-        .iter()
-        .skip(SELF_PARAM_SLOTS)
-        .map(|p| &p.ty)
-        .collect();
-    if user_params.len() != contract.params.len() {
-        return false;
-    }
-    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
-    let params_ok = user_params
-        .iter()
-        .zip(contract.params.iter())
-        .all(|(got, want)| slot_matches(&want.ty, got, iface_id, &self_ty));
-    params_ok && slot_matches(&contract.return_type, &func.return_type, iface_id, &self_ty)
-}
-
-/// A class slot `got` honours a contract slot `want` when it equals it
-/// verbatim — a genuine trait-typed param the class also wrote as the trait —
-/// or equals it after rewriting `Self` (`User(iface_id)`) to the concrete
-/// class type. The verbatim branch is what keeps an existing trait whose
-/// method really takes another trait (`Collection.addAll(Collection)`) matched
-/// normally: only the trait *currently being verified* is the `Self` to remap.
-fn slot_matches(want: &HirType, got: &HirType, iface_id: TypeId, self_ty: &HirType) -> bool {
-    got == want || *got == subst_self(want, iface_id, self_ty)
-}
-
-/// Rewrite every `User(iface_id)` leaf in `ty` to `self_ty` (the concrete
-/// implementing class's reference type), descending through the type
-/// wrappers a contract slot can carry. Any other `User` — a sibling trait,
-/// a class — is left untouched.
-fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
-    let rec = |inner: &HirType| Box::new(subst_self(inner, iface_id, self_ty));
-    match ty {
-        HirType::User(id) if *id == iface_id => self_ty.clone(),
-        HirType::ArenaRef(inner, arena) => HirType::ArenaRef(rec(inner), *arena),
-        HirType::HeapOwned(inner) => HirType::HeapOwned(rec(inner)),
-        HirType::HeapShared(inner) => HirType::HeapShared(rec(inner)),
-        HirType::HeapWeak(inner) => HirType::HeapWeak(rec(inner)),
-        HirType::Borrow(inner) => HirType::Borrow(rec(inner)),
-        HirType::Nullable(inner) => HirType::Nullable(rec(inner)),
-        HirType::Future(inner) => HirType::Future(rec(inner)),
-        HirType::Range(inner) => HirType::Range(rec(inner)),
-        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(rec(inner))),
-        HirType::Array { elem, size } => HirType::Array {
-            elem: rec(elem),
-            size: *size,
-        },
-        HirType::Tuple(parts) => {
-            HirType::Tuple(parts.map_elems(|p| subst_self(p, iface_id, self_ty)))
-        }
-        other => other.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::iter;
@@ -410,6 +406,7 @@ mod tests {
         naming, FunctionId, HirBlock, HirParameter, HirTraitMethod, HirType, ParamId, TypeId,
     };
 
+    use super::super::edge_arity;
     use super::*;
     use crate::error::ErrorCode;
 
@@ -473,10 +470,248 @@ mod tests {
     fn iface(name: &str, methods: Vec<HirTraitMethod>) -> HirTypeDef {
         HirTypeDef::Trait {
             name: name.into(),
+            type_params: Vec::new(),
             methods,
             extends: Vec::new(),
             span: sp(),
         }
+    }
+
+    /// A generic trait: `type_params` names what its contract slots bind.
+    fn generic_iface(name: &str, params: &[&str], methods: Vec<HirTraitMethod>) -> HirTypeDef {
+        HirTypeDef::Trait {
+            name: name.into(),
+            type_params: params.iter().map(|p| p.to_string()).collect(),
+            methods,
+            extends: Vec::new(),
+            span: sp(),
+        }
+    }
+
+    fn edge(class: TypeId, trait_id: TypeId, args: Vec<HirType>) -> axle_hir::TraitEdgeArgs {
+        axle_hir::TraitEdgeArgs {
+            class,
+            trait_id,
+            args,
+        }
+    }
+
+    /// `trait Source<T> { next(self) : T }` and `class Counter : Source<i32>`
+    /// with `next(self) : i32`: the contract's `TypeParam(0)` is the `i32` the
+    /// class wrote, so the implementer conforms. Without the edge's arguments the
+    /// slot would compare an unbound parameter against `i32`.
+    #[test]
+    fn test_generic_trait_bound_by_edge_args_conforms() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["T"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn("Counter", "next", vec![], HirType::I32));
+        let counter = p.push_type(class("Counter", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(counter, source, vec![HirType::I32]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// The same class listing the trait at `string` while its `next` returns
+    /// `i32` is the mismatch the binding exists to expose: E0029, not a pass.
+    #[test]
+    fn test_generic_trait_bound_to_the_wrong_argument_emits_e0029() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["T"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn("Counter", "next", vec![], HirType::I32));
+        let counter = p.push_type(class("Counter", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(counter, source, vec![HirType::String]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    fn class_based_on(name: &str, base: TypeId) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: name.into(),
+            base: Some(base),
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        }
+    }
+
+    /// Listing a one-parameter trait with two arguments is refused by name,
+    /// once, however many instantiations the class has. The class's `next`
+    /// returns `string` against the first argument `i32`, so only the arity
+    /// guard keeps a signature error off the clause the other diagnostic owns.
+    #[test]
+    fn test_generic_trait_listed_with_the_wrong_arity_is_refused() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["T"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn("Counter", "next", vec![], HirType::String));
+        let counter = p.push_type(class("Counter", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(counter, source, vec![HirType::I32, HirType::I32]));
+        let mut errors = Vec::new();
+        edge_arity::check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.code == ErrorCode::E0001 && e.message.contains("it declares 1,")),
+            "{:?}",
+            errors
+        );
+        let mut conformance = Vec::new();
+        check(&p, &mut conformance);
+        assert!(
+            conformance.is_empty(),
+            "the wrong count is reported once, with no signature cascade: {:?}",
+            conformance
+        );
+    }
+
+    /// A bare clause on a one-parameter trait gives the slot no argument, so the
+    /// signature is not compared and the arity diagnostic stands alone.
+    #[test]
+    fn test_generic_trait_listed_bare_reports_no_signature_error() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["T"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn("Counter", "next", vec![], HirType::String));
+        let counter = p.push_type(class("Counter", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(counter, source, Vec::new()));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+        let mut arity = Vec::new();
+        edge_arity::check(&p, &mut arity);
+        assert_eq!(arity.len(), 1, "{:?}", arity);
+    }
+
+    /// A subclass reads the clause its base wrote: the base's wrong count keeps
+    /// the signature error off the subclass too, not only off the base.
+    #[test]
+    fn test_subclass_of_a_class_with_a_wrong_clause_reports_no_signature_error() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["T"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn("Base", "next", vec![], HirType::String));
+        let base = p.push_type(class("Base", vec![source], vec![next]));
+        p.push_type(class_based_on("Sub", base));
+        p.record_trait_edge_args(edge(base, source, vec![HirType::I32, HirType::I32]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// `trait Source<E>`, `trait Sub : Source`, `class Pair<K, V> : Sub`: the
+    /// supertrait edge carries no arguments, so the slot `E` has nothing to be
+    /// bound to. Either class parameter is accepted rather than one by index
+    /// coincidence — the known limit of an argument-less edge.
+    #[test]
+    fn test_edge_less_closure_trait_accepts_either_class_parameter() {
+        const CLASS_FIRST_PARAM: u32 = 0;
+        const CLASS_SECOND_PARAM: u32 = 1;
+        for returned in [CLASS_FIRST_PARAM, CLASS_SECOND_PARAM] {
+            let mut p = HirProgram::new();
+            let source = p.push_type(generic_iface(
+                "Source",
+                &["E"],
+                vec![contract("next", vec![], HirType::TypeParam(0))],
+            ));
+            let sub = p.push_type(HirTypeDef::Trait {
+                name: "Sub".into(),
+                type_params: Vec::new(),
+                methods: Vec::new(),
+                extends: vec![source],
+                span: sp(),
+            });
+            let next = p.push_function(method_fn(
+                "Pair",
+                "next",
+                vec![],
+                HirType::TypeParam(returned),
+            ));
+            p.push_type(class("Pair", vec![sub], vec![next]));
+            let mut errors = Vec::new();
+            check(&p, &mut errors);
+            assert!(errors.is_empty(), "param {returned}: {errors:?}");
+        }
+    }
+
+    /// `class Pair<K, V> : Source<V>` whose `next` returns `K`: the class's
+    /// `TypeParam(0)` equals the trait's `TypeParam(0)` by index only, and the
+    /// slot is bound to the class's `V`, so the signature is refused.
+    #[test]
+    fn test_generic_class_returning_the_wrong_type_parameter_emits_e0029() {
+        const CLASS_FIRST_PARAM: u32 = 0;
+        const CLASS_SECOND_PARAM: u32 = 1;
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["E"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn(
+            "Pair",
+            "next",
+            vec![],
+            HirType::TypeParam(CLASS_FIRST_PARAM),
+        ));
+        let pair = p.push_type(class("Pair", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(
+            pair,
+            source,
+            vec![HirType::TypeParam(CLASS_SECOND_PARAM)],
+        ));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// The control: `next` returning the parameter the clause bound is accepted.
+    #[test]
+    fn test_generic_class_returning_the_bound_type_parameter_conforms() {
+        const CLASS_SECOND_PARAM: u32 = 1;
+        let mut p = HirProgram::new();
+        let source = p.push_type(generic_iface(
+            "Source",
+            &["E"],
+            vec![contract("next", vec![], HirType::TypeParam(0))],
+        ));
+        let next = p.push_function(method_fn(
+            "Pair",
+            "next",
+            vec![],
+            HirType::TypeParam(CLASS_SECOND_PARAM),
+        ));
+        let pair = p.push_type(class("Pair", vec![source], vec![next]));
+        p.record_trait_edge_args(edge(
+            pair,
+            source,
+            vec![HirType::TypeParam(CLASS_SECOND_PARAM)],
+        ));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 
     fn contract(name: &str, params: Vec<HirType>, ret: HirType) -> HirTraitMethod {
@@ -602,6 +837,7 @@ mod tests {
         // `Combined` extends every parent directly (wide, depth 1).
         let combined = p.push_type(HirTypeDef::Trait {
             name: "Combined".into(),
+            type_params: Vec::new(),
             methods: Vec::new(),
             extends: parents,
             span: sp(),
@@ -645,22 +881,46 @@ mod tests {
     }
 
     /// A contract method the class omits, but for which the trait supplies
-    /// a default body (`has_default: true`), is satisfied without a
-    /// diagnostic — lowering grafts the default (`trait_default_impls`),
-    /// so conformance must not double-report a method it will inherit.
+    /// a default body (`has_default: true`) that lowering grafted onto the class
+    /// (`trait_default_impls`), is satisfied without a diagnostic.
     #[test]
-    fn test_class_omits_defaulted_method_is_clean() {
+    fn test_class_omits_defaulted_method_with_graft_is_clean() {
         let mut p = HirProgram::new();
         let mut describe = contract("describe", vec![], HirType::I32);
         describe.has_default = true;
         let area = p.push_type(iface("Area", vec![describe]));
-        // The class provides no `describe` at all.
-        p.push_type(class("Shape", vec![area], vec![]));
+        let shape = p.push_type(class("Shape", vec![area], vec![]));
+        let graft = p.push_function(method_fn("Shape", "describe", vec![], HirType::I32));
+        p.trait_default_impls.push(axle_hir::TraitDefaultImpl {
+            class_id: shape,
+            method_name: "describe".into(),
+            function: graft,
+        });
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(
             errors.is_empty(),
-            "a defaulted-but-omitted method must not fire E0026: {:?}",
+            "a defaulted-but-omitted method with a graft must not fire E0026: {:?}",
+            errors
+        );
+    }
+
+    /// The same omission with no graft recorded leaves the type's dispatch row
+    /// short, so it is refused: the check and the row build resolve a slot
+    /// through the one graft table.
+    #[test]
+    fn test_class_omits_defaulted_method_without_graft_emits_e0026() {
+        let mut p = HirProgram::new();
+        let mut describe = contract("describe", vec![], HirType::I32);
+        describe.has_default = true;
+        let area = p.push_type(iface("Area", vec![describe]));
+        p.push_type(class("Shape", vec![area], vec![]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
+        assert!(
+            errors[0].message.contains("default was not applied"),
+            "{:?}",
             errors
         );
     }

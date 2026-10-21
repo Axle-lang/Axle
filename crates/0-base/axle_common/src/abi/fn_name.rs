@@ -177,7 +177,7 @@ pub const DISCARD_PARAM: &str = "_";
 /// A container acquires its own reference to every element it keeps
 /// and never takes the caller's: a `Shared<U>` element is acquired
 /// with a `RefcountInc`, and a `string` — which has no refcount — is
-/// acquired by copying its bytes. `hir_passes::container_acquire` emits
+/// acquired by copying its bytes. `hir_passes::string_acquire` emits
 /// this call **at the call site**, wrapping the argument whenever its
 /// source survives the call, so `m.put(k, v); k.length` is correct while
 /// a dying producer's buffer is handed over untouched.

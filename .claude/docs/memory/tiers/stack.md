@@ -8,12 +8,12 @@ and no syscall. Escape analysis sends here every object that provably does not
 outlive its frame.
 
 **How.** Sema rewrites a `HeapAlloc` to `StackAlloc` when no escape position
-reaches it. Sema also stamps a stack-or-heap decision on fixed-size arrays. Codegen
-emits the `alloca`.
+reaches it. Sema also stamps a stack-or-heap decision on fixed-size arrays and on
+frame-confined constant-count `malloc<T>(k)` buffers. Codegen emits the `alloca`.
 
 ## When an object lands on the stack
 
-Two paths:
+Three paths:
 
 ### 1. Escape analysis (default path for `new T(...)`)
 
@@ -38,6 +38,27 @@ The stack-alloc byte threshold lives in `axle_common::limits::STACK_ALLOC_BYTES_
 - `i32[100](42)` (400 B but `42` not byte-rep) → heap
 
 Larger or non-byte-rep arrays stay on the heap.
+
+### 3. Constant-count `malloc<T>(k)`
+
+A `malloc<T>(k)` bound by a `let` to a local that the body never re-binds and only
+indexes or measures — not passed, returned, stored, captured, spawned, freed by
+hand or addressed — is reachable from its own frame alone. When `k` is a literal,
+the elements are plain scalars and the region (`ARRAY_HEADER_SIZE` plus the data)
+is within `STACK_ALLOC_BYTES_MAX`, it is placed in the frame:
+
+- `hir_passes::escape` stamps `HirMallocArray::confinement = Confined`;
+- `alloc_routing`'s `decide_malloc_array` turns that into
+  `HirAllocStrategy::StackAlloca`, and `drop_insertion` asks the same classifier
+  and files no release;
+- codegen reserves one entry-block `alloca` for the whole region, writes the
+  `[capacity | length]` header at the allocation site — a declaration in a loop
+  re-initialises it each iteration over the one slot — and returns the pointer
+  past the header.
+
+The contents are uninitialised, as a heap `malloc`'s are. Details, and the cases
+that keep the heap, are in [`dynamic-arrays.md`](dynamic-arrays.md) §"The
+frame-resident buffer".
 
 ### Two independent stack decisions (do not conflate the thresholds)
 
@@ -86,7 +107,7 @@ path does not have.
 
 ## Limits
 
-- Dynamic-size arrays (`malloc<T>(count)` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::MallocArray`, and the stack pass rewrites only `HeapAlloc`.
+- Dynamic-size arrays (`malloc<T>(count)` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::MallocArray`, and the stack pass rewrites only `HeapAlloc`. A `malloc<T>(k)` with a **constant** `k` reaches the stack by a third path: when its local is only indexed or measured and its elements are plain scalars, the frame holds it — path 3 above.
 - Recursive types (struct that indirectly contains itself) can't stack-allocate. **Unverified:** the refusal was not traced to a sema check.
 - Classes with non-trivial destructors are less natural for the stack, but can stack-allocate if escape analysis validates.
 

@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 
 use crate::ids::TypeId;
-use crate::HirType;
+use crate::{ArrayElementCleanup, HirType};
 
 /// One owned field of a coroutine frame.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -22,6 +22,78 @@ pub struct AsyncFrameDrop {
     pub kind: AsyncDropKind,
 }
 
+/// One owned `T[]` field of a coroutine frame.
+///
+/// A list of its own beside [`AsyncFrameDrop`]'s, because the runtime releases a
+/// value with a null-safe primitive of its own ([`AsyncDropKind`]) but has none
+/// for an array: the element walk and the buffer's header and allocator tier are
+/// the compiler's to emit, so the entry carries the release the body chose and
+/// codegen turns it into a function the descriptor names.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AsyncFrameArrayDrop {
+    /// Index of the field in the frame struct, as for [`AsyncFrameDrop::field`].
+    pub field: u32,
+    /// The release the body performs on the array.
+    pub release: ArrayRelease,
+}
+
+/// The release `drop_insertion` chose for an owned `T[]` frame field, read off
+/// the statement that performs it in the body.
+///
+/// Carried whole rather than re-classified from the field's type: whether the
+/// elements are the array's own to release is evidence a type does not hold
+/// (`ArrayElementCleanup::classify`), and a buffer's tier is a plan of the
+/// declaration.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ArrayRelease {
+    /// `FreeArray`: the per-slot walk the cleanup selects, then the buffer.
+    /// `array` is the field's `T[]` type, which sizes the buffer's free.
+    Walked {
+        /// The field's `T[]` type.
+        array: HirType,
+        /// The per-slot cleanup the walk applies before the buffer is freed.
+        element_cleanup: ArrayElementCleanup,
+    },
+    /// `DropArray`: the buffer only, from the plan the declaration classified.
+    Buffer {
+        /// Whether the buffer carries the `[capacity|length]` header, which
+        /// moves the pointer the free is handed.
+        has_header: bool,
+        /// The byte size a size-tracked allocator tier is freed with, `None`
+        /// for a tier that does not need it.
+        free_size: Option<u64>,
+    },
+}
+
+impl ArrayRelease {
+    /// `true` for a release that walks the slots before freeing the buffer.
+    ///
+    /// That release is a superset of [`Self::Buffer`] over the same field: it
+    /// frees the same buffer from the same header and tier, and also releases
+    /// what the slots own.
+    pub fn walks_slots(&self) -> bool {
+        match self {
+            Self::Walked { .. } => true,
+            Self::Buffer { .. } => false,
+        }
+    }
+
+    /// `true` when a slot walk over the same field frees exactly what `self`
+    /// frees: a walk is its own coverage, and a bare buffer free is covered only
+    /// when the buffer carries its header and its tier needs no tracked size —
+    /// any other buffer is freed from a different pointer or with a size the
+    /// walk does not repeat.
+    pub fn is_covered_by_walk(&self) -> bool {
+        match self {
+            Self::Walked { .. } => true,
+            Self::Buffer {
+                has_header,
+                free_size,
+            } => *has_header && free_size.is_none(),
+        }
+    }
+}
+
 /// How one owned payload is released, in the vocabulary the runtime reads.
 ///
 /// An enum rather than the `i64` that crosses the ABI (CONV-015), spelled once
@@ -29,7 +101,10 @@ pub struct AsyncFrameDrop {
 /// for it (`async_lowering::release_nulling` reads it off that statement); a
 /// value's kind is [`Self::of_value`]'s reading of its type. A payload with no
 /// runtime counterpart — a `T[]`'s header-bearing buffer — gets no kind rather
-/// than a wrong one: a leak on cancel, never a double free.
+/// than a wrong one: a leak on cancel, never a double free. An array that is a
+/// *frame field* is released through [`AsyncFrameArrayDrop`] instead, because
+/// there the body's own release statement says how; a result or a join element
+/// has no such statement and stays unclassified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AsyncDropKind {
     /// An owned `string` — `axle_string_free`.
@@ -100,6 +175,7 @@ impl AsyncDropKind {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }

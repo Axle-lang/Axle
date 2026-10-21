@@ -392,11 +392,16 @@ fn main() : i32 {
 `break` and `continue` work in any loop; a `break` or `continue` applies to
 the innermost enclosing loop.
 
-The `for … of` head iterates a **range** (`0..n`, `0..=n`) or an **array**
-(`T[N]`, `T[]`). `for (v of xs)` binds `v` to each element in turn, and is
-the same as `for (i of 0..xs.length) { let v = xs[i]; … }`. Iterating a
-collection or a string directly is refused (**E0517**): index over a range
-instead, as in `for (i of 0..items.size()) { … }`.
+The `for … of` head iterates:
+
+- a **range** (`0..n`, `0..=n`);
+- an **array** (`T[N]`, `T[]`);
+- an `ArrayList`, a `HashSet` or a `HashMap` (over its keys);
+- a class of your own that declares an iteration protocol ([Iterating your own types](./generics-and-traits.md#iterating-your-own-types)).
+
+`for (v of xs)` binds `v` to each element in turn. Over an array it is the same as `for (i of 0..xs.length) { let v = xs[i]; … }`.
+
+A string is not iterable directly (**E0517**): index over a range instead, as in `for (i of 0..s.length) { … }`.
 
 `match` is a rich construct in its own right — literal, binding, range,
 or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
@@ -1407,7 +1412,7 @@ fn main() : i32 {
     @vectorize
     for (i of 0..n) { out[i] = a[i] + b[i]; }
 
-    @vectorize(width: 8)
+    @vectorize(width: 4)
     for (i of 0..n) { out[i] = a[i] * b[i]; }
 
     @vectorize(disable)
@@ -1437,7 +1442,8 @@ states is enforced at compile time unless marked otherwise.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| `for … of` over a collection or a string | Refused (**E0517**) | Index over a range: `for (i of 0..items.size()) { … }`. Arrays (`T[]`, `T[N]`) do iterate directly |
+| `for … of` over a string | Refused (**E0517**) | Index over a range: `for (i of 0..s.length) { … }` |
+| `for … of` over a `T \| null` | Refused (**E0517**) | Narrow the value first |
 | Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |
 | `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
 | `@derive` on a generic class | Unsupported | Write the members by hand |

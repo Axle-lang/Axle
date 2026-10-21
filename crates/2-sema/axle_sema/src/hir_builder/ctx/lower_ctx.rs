@@ -327,20 +327,15 @@ impl LowerCtx {
         assignability::is_subclass_of(&self.program.types, sub, sup)
     }
 
-    /// Context-aware assignability check that knows about the class
-    /// hierarchy — delegates to
-    /// [`crate::assignability::is_assignable_checked`] so the
-    /// User↔User arm walks the `base` chain via
-    /// [`Self::is_subclass_or_same`].
+    /// Context-aware assignability against the program being built, through
+    /// [`crate::assignability::is_assignable_in_program`].
     pub(crate) fn is_assignable_in(
         &self,
         from: &HirType,
         to: &HirType,
         ctx: AssignContext,
     ) -> bool {
-        assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
-            self.is_subclass_or_same(sub, sup)
-        })
+        assignability::is_assignable_in_program(&self.program, from, to, ctx)
     }
 }
 

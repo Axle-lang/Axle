@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// A read of an exception's `message` is a view of a buffer the exception frees
+// with itself. Binding the read to a local does not detach it: the local is the
+// same view under another name, so returning it, storing it in a name that
+// outlives the handler, or choosing it in a branch of the returned value must
+// each hand the caller a copy. Without the copy the caller reads a freed buffer,
+// which a loop long enough for the allocator to reuse it turns into a corrupted
+// comparison.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally.
+//
+// exit codes:
+//  1 — a message returned through a local changed after the handler ended
+//  2 — a message stored through a local into an outer name changed
+//  3 — a message chosen in a branch of the returned value changed
+//  4 — a string built after the handler overwrote a returned message
+
+exception Mine {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine("bad " + i.toString());
+}
+
+fn returnedThroughLocal(i : i64) : string {
+    try {
+        throwBuilt(i);
+    } catch e : Mine {
+        let m : string = e.message;
+        return m;
+    }
+    return "";
+}
+
+fn storedThroughLocal(i : i64) : string {
+    let mut got : string = "";
+    try {
+        throwBuilt(i);
+    } catch e : Mine {
+        let m : string = e.message;
+        got = m;
+    }
+    return got;
+}
+
+fn chosenInBranch(i : i64) : string {
+    let flag : bool = i % 2 == 0;
+    try {
+        throwBuilt(i);
+    } catch e : Mine {
+        let m : string = e.message;
+        return flag ? m : e.message;
+    }
+    return "";
+}
+
+fn main() : i32 {
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        let expected : string = "bad " + i.toString();
+        let first : string = returnedThroughLocal(i);
+        let second : string = storedThroughLocal(i);
+        let third : string = chosenInBranch(i);
+        let noise : string = "noise-" + i.toString();
+        if (first != expected) { return 1; }
+        if (second != expected) { return 2; }
+        if (third != expected) { return 3; }
+        if (noise != "noise-" + i.toString()) { return 4; }
+        i = i + 1;
+    }
+    return 0;
+}

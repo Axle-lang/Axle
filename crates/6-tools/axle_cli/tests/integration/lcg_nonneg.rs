@@ -37,14 +37,19 @@ fn lcg_nonneg_read_stamps_unsigned_remainders_in_the_emitted_module() {
         "the `get(idx) ?? -1` read must be opened into its guard:\n{emitted}"
     );
 
-    // The LCG's `% M` is proven non-negative on both sides and lowers unsigned.
-    // The read's `% size64` keeps the signed form: `size()` truncates an `i64`
-    // length, so nothing bounds the divisor's sign.
+    // The LCG's `% M` is proven non-negative and bounded, and `M = 2^31 - 1` is
+    // Mersenne, so the remainder is the mask-and-shift fold and no `urem`
+    // survives for it. The read's `% size64` keeps the signed form: `size()`
+    // truncates an `i64` length, so nothing bounds the divisor's sign.
     let main = function_body(&emitted, "main");
     assert_eq!(
         count(main, "= urem "),
-        1,
-        "the LCG remainder must be lowered unsigned by the non-negativity proof:\n{main}"
+        0,
+        "the LCG remainder must be the Mersenne fold, not a reciprocal `urem`:\n{main}"
+    );
+    assert!(
+        main.contains("lshr i64 ") && main.contains("and i64 "),
+        "the fold needs a logical shift and a mask:\n{main}"
     );
     assert_eq!(
         count(main, "= srem "),
@@ -58,11 +63,10 @@ fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     let sample = workspace_root().join(SAMPLE);
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // O3: the guard and the tagged-nullable select fold away. The LCG remainder
-    // stays unsigned. The remainder by `size()` stays signed: the list grows
-    // through an out-of-line `__growTo` call that can touch the list, so LLVM
-    // never learns the length is non-negative. Inlined, the growth lets it, and
-    // both remainders go unsigned.
+    // O3: the guard and the tagged-nullable select fold away, and the `% size`
+    // remainder goes unsigned: the list's growth is inlined, so LLVM sees the
+    // length only ever grow from a non-negative start. The LCG remainder is the
+    // Mersenne fold and carries none.
     assert_eq!(
         count(&o3, "coalesce.select"),
         0,
@@ -71,11 +75,11 @@ fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     assert_eq!(
         count(&o3, "= urem "),
         1,
-        "the LCG remainder must stay unsigned at O3:\n{o3}"
+        "the `% size` remainder must be unsigned at O3:\n{o3}"
     );
     assert_eq!(
         count(&o3, "= srem "),
-        1,
-        "the remainder by the unproven `size()` must stay signed at O3:\n{o3}"
+        0,
+        "no signed remainder may survive at O3:\n{o3}"
     );
 }

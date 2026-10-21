@@ -72,6 +72,11 @@ fn pretty_with(
         HirType::Unit => "void".into(),
         HirType::Error => "<type error>".into(),
         HirType::User(id) => pretty_type_id(types, *id),
+        // In the source form the user wrote: `Source<i32>`.
+        HirType::TraitObject { trait_id, args } => {
+            let parts: Vec<String> = args.iter().map(&rec).collect();
+            format!("{}<{}>", pretty_type_id(types, *trait_id), parts.join(", "))
+        }
         HirType::HeapOwned(inner) => format!("{}*", rec(inner)),
         HirType::HeapShared(inner) => format!("Shared<{}>", rec(inner)),
         HirType::HeapWeak(inner) => format!("Weak<{}>", rec(inner)),

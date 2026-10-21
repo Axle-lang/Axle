@@ -13,13 +13,15 @@
 //! `(base, traits)` pair, and a field list in base-first offset order.
 
 use axle_ast::declaration::ClassBody;
+use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, TypeId};
+use axle_hir::{HirField, TraitEdgeArgs, TypeId};
 
 use super::{as_named, layout};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::stdlib_class;
+use crate::hir_builder::types::resolve_type;
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
 /// so a derived-class instance can read/write inherited fields (e.g.
@@ -69,9 +71,11 @@ pub(super) fn prepend_base_fields(
 /// preregister; emitting again here would double-report.
 pub(super) fn lower_class_inheritance(
     ctx: &mut LowerCtx,
+    class_id: TypeId,
     decl: ClassBody<'_>,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
+    let edges = ClassEdges { class_id, span };
     // An `exception` states its base; a `class`'s `: …` clause leaves the base
     // unset and lists every supertype in `traits`, each classified by the
     // `class_type_ids` flag stamped at preregister (reliable for a forward ref).
@@ -80,7 +84,8 @@ pub(super) fn lower_class_inheritance(
         let traits = decl
             .traits
             .iter()
-            .filter_map(|t| resolve_inherited_type(ctx, t, span))
+            .filter_map(|t| edges.resolve(ctx, t))
+            .map(|supertype| supertype.id)
             .collect();
         // The `extends Exception` (E0001) and cycle (E0032) rejections need
         // the complete base chain (a forward-referenced base is still a
@@ -92,20 +97,81 @@ pub(super) fn lower_class_inheritance(
     let mut base: Option<TypeId> = None;
     let mut traits: Vec<TypeId> = Vec::new();
     for t in decl.traits {
-        let Some(id) = resolve_inherited_type(ctx, t, span) else {
+        let Some(supertype) = edges.resolve(ctx, t) else {
             continue;
         };
-        if ctx.naming.sigs.class_type_ids.contains(&id) {
-            if base.is_some() {
+        match supertype.kind {
+            SupertypeKind::Class if base.is_some() => {
                 ctx.err(SemanticError::multiple_base_classes(decl.name, span));
-            } else {
-                base = Some(id);
             }
-        } else {
-            traits.push(id);
+            SupertypeKind::Class => base = Some(supertype.id),
+            SupertypeKind::Trait => traits.push(supertype.id),
         }
     }
     (base, traits)
+}
+
+/// The class whose `:` clause is being lowered: the edges it writes to the
+/// traits it lists.
+struct ClassEdges {
+    class_id: TypeId,
+    span: Span,
+}
+
+/// One resolved entry of a `:` clause, classified by what it names.
+struct Supertype {
+    id: TypeId,
+    kind: SupertypeKind,
+}
+
+/// What a `:` clause entry names.
+#[derive(Clone, Copy)]
+enum SupertypeKind {
+    /// A class: the base.
+    Class,
+    /// A trait.
+    Trait,
+}
+
+impl ClassEdges {
+    /// Resolve one entry of the clause. A trait's edge is recorded here, with
+    /// the type arguments the entry wrote, so the class and the `exception`
+    /// branch share one path.
+    fn resolve(&self, ctx: &mut LowerCtx, ty: &AxleType) -> Option<Supertype> {
+        let id = resolve_inherited_type(ctx, ty, self.span)?;
+        let kind = if ctx.naming.sigs.class_type_ids.contains(&id) {
+            SupertypeKind::Class
+        } else {
+            SupertypeKind::Trait
+        };
+        if matches!(kind, SupertypeKind::Trait) {
+            self.record_args(ctx, id, ty);
+        }
+        Some(Supertype { id, kind })
+    }
+
+    /// Record the type arguments the clause entry `ty` wrote for `trait_id`
+    /// (`Iterator<i32>` records `[i32]`, a bare `Iterator` records none), so
+    /// conformance can bind the trait's parameters and the arity check can
+    /// count them.
+    ///
+    /// The arguments resolve in the class's own parameter scope, so
+    /// `class Box<T> : Iterator<T>` records `TypeParam(0)`, which an
+    /// instantiation substitutes.
+    fn record_args(&self, ctx: &mut LowerCtx, trait_id: TypeId, ty: &AxleType) {
+        let AxleType::Named { generic_args, .. } = ty else {
+            return;
+        };
+        let args = generic_args
+            .iter()
+            .map(|arg| resolve_type(ctx, arg, self.span))
+            .collect();
+        ctx.program.record_trait_edge_args(TraitEdgeArgs {
+            class: self.class_id,
+            trait_id,
+            args,
+        });
+    }
 }
 
 /// Resolve a base-class / trait reference to a registered
@@ -113,11 +179,7 @@ pub(super) fn lower_class_inheritance(
 /// pushes E0001 and an unknown named base pushes E0014; both return
 /// `None` so the caller keeps walking the rest of the inheritance
 /// list without poisoning the HIR.
-fn resolve_inherited_type(
-    ctx: &mut LowerCtx,
-    ty: &axle_ast::AxleType,
-    span: Span,
-) -> Option<TypeId> {
+fn resolve_inherited_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Option<TypeId> {
     let Some(name) = as_named(ty) else {
         ctx.err(SemanticError::class_base_not_named(span));
         return None;
@@ -158,7 +220,6 @@ fn resolve_inherited_type(
 mod tests {
     use std::sync::Arc;
 
-    use axle_ast::AxleType;
     use axle_hir::stdlib_metadata::StdlibModule;
 
     use super::*;
@@ -168,7 +229,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn named(name: &str) -> axle_ast::AxleType {
+    fn named(name: &str) -> AxleType {
         AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),

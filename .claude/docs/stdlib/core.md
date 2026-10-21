@@ -90,7 +90,7 @@ The naming follows the usual split. `require*` is a precondition on an argument,
 
 ## `std/core/util`
 
-Two small generic classes. Both are written in pure Axle, with no native.
+Three small generic classes. All are written in pure Axle, with no native.
 
 ```axle
 use std::core::util::Optional;
@@ -128,6 +128,20 @@ A value or an absence. The `map`, `filter` and `ifPresent` methods take a functi
 | `constructor(present, v)` | `(bool, T)` | `present` says whether `v` is a real value |
 | `isPresent` / `isEmpty` | `() : bool` | the two halves of the same test |
 | `orElse(fallback)` | `(T) : T` | the contained value when present, else `fallback` |
+
+### `class OptionalCell<T>`
+
+A cell that may be empty, kept in an `Optional<T>` of its own. It is the library's example of a generic class naming another on its type parameter: `OptionalCell<i32>` holds an `Optional<i32>`. The class exports that application in `HirClassExport::abstract_instances`, so a user compilation mints it before it resolves the carried bodies (see [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md)).
+
+| Field | Type |
+|---|---|
+| `held` | `Optional<T>` |
+
+| Method | Signature | Notes |
+|---|---|---|
+| `constructor(present, v)` | `(bool, T)` | builds the held `Optional<T>` |
+| `isPresent` | `() : bool` | forwards to the held value |
+| `orElse(fallback)` | `(T) : T` | the held value when present, else `fallback` |
 
 ## See also
 

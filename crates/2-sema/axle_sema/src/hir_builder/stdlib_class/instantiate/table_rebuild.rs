@@ -6,27 +6,32 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::TypeId;
 
+use super::method_clone::Instantiation;
 use super::subst::substitute;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 
 /// Clone the template's field layout into the instantiation, mapping
-/// each entry type through the type-argument substitution.
-pub(super) fn clone_field_layout(
-    ctx: &mut LowerCtx,
-    template_id: TypeId,
-    instance_id: TypeId,
-    resolved_args: &[HirType],
-) {
-    let Some(layout) = ctx.naming.sigs.field_layouts.get(&template_id).cloned() else {
+/// each entry type through the type-argument substitution and the rebinding
+/// of the template's abstract instances.
+pub(super) fn clone_field_layout(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
+    let Some(layout) = ctx
+        .naming
+        .sigs
+        .field_layouts
+        .get(&inst.template_id)
+        .cloned()
+    else {
         return;
     };
     let substituted_layout: Vec<_> = layout
         .into_iter()
         .map(|entry| FieldLayoutEntry {
             name: entry.name,
-            ty: substitute(&entry.ty, resolved_args),
+            ty: inst
+                .rebinding
+                .ty(&substitute(&entry.ty, inst.resolved_args)),
             visibility: entry.visibility,
             declared_in: entry.declared_in,
             declared_by: entry.declared_by,
@@ -37,7 +42,7 @@ pub(super) fn clone_field_layout(
     ctx.naming
         .sigs
         .field_layouts
-        .insert(instance_id, substituted_layout);
+        .insert(inst.instance_id, substituted_layout);
 }
 
 /// Build the instantiation's dispatch table from the template's: the

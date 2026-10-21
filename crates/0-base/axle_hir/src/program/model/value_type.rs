@@ -79,6 +79,10 @@ impl HirProgram {
             HirType::User(id) => {
                 !self.is_value_type(*id) && !self.stdlib_handle_classes.contains(id)
             }
+            // A trait object is an address whatever its arguments name: the
+            // dispatch reads the object's own tag, and no argument changes how
+            // the value is reached.
+            HirType::TraitObject { .. } => true,
             HirType::I8
             | HirType::I16
             | HirType::I32

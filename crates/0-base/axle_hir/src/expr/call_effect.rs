@@ -14,9 +14,8 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
-use super::unwind_edge::{UnwindCleanups, UnwindReplay};
+use super::unwind_edge::{UnwindCleanups, UnwindReplay, NOTHING_TO_REPLAY};
 use super::AccessBytes;
-use crate::ids::CleanupSetId;
 use crate::stmt::HirStmt;
 use crate::verdict::ProvenRange;
 
@@ -159,15 +158,27 @@ impl CallEffect {
         self.site.as_ref().map_or(&[], |f| &f.unwind_cleanups.stmts)
     }
 
-    /// [`Self::unwind_cleanups`] with the set it belongs to — the one value an
-    /// unwind-arm emitter takes.
+    /// [`Self::unwind_cleanups`] with the set it belongs to and the withheld
+    /// list — the one value an unwind-arm emitter takes, built through the same
+    /// [`UnwindCleanups::replay`] a raising node's edge uses.
     pub fn unwind_replay(&self) -> UnwindReplay<'_> {
-        UnwindReplay {
-            stmts: self.unwind_cleanups(),
-            set: self
-                .site
-                .as_ref()
-                .map_or(CleanupSetId::UNSHAREABLE, |f| f.unwind_cleanups.id),
+        match self.site.as_deref() {
+            Some(facts) => facts.unwind_cleanups.replay(),
+            None => NOTHING_TO_REPLAY,
+        }
+    }
+
+    /// Stamp the cleanups this call owes once its exception has crossed every
+    /// `finally` and leaves the frame. Only a call carries them — the other
+    /// raising shapes leave the owed locals unreleased on that path, a leak.
+    ///
+    /// Replaces what the call carried, so an empty list clears an earlier stamp;
+    /// a call that carries no site facts yet allocates none for an empty list.
+    pub fn set_unwind_withheld(&mut self, withheld: &[HirStmt]) {
+        match self.site.as_mut() {
+            Some(site) => site.unwind_cleanups.withheld = withheld.to_vec(),
+            None if withheld.is_empty() => {}
+            None => self.site_mut().unwind_cleanups.withheld = withheld.to_vec(),
         }
     }
 
@@ -180,9 +191,11 @@ impl CallEffect {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
     use axle_sema_kernel::interval::Interval;
 
     use super::*;
+    use crate::stmt::HirStmtKind;
     use crate::verdict::ProvenRange;
 
     #[test]
@@ -203,5 +216,19 @@ mod tests {
         e.site_mut().arg_ranges = vec![ProvenRange::Proven(Interval::range(0, 4))];
         assert_eq!(e.arg_range(0), ProvenRange::Proven(Interval::range(0, 4)));
         assert_eq!(e.arg_range(1), ProvenRange::Unknown);
+    }
+
+    /// A restamp replaces the list: an empty one clears what an earlier reading
+    /// left, and on a call with no site facts it allocates none.
+    #[test]
+    fn test_set_unwind_withheld_with_an_empty_list_clears_an_earlier_stamp() {
+        let owed = [HirStmt::new(HirStmtKind::Break, Span::dummy())];
+        let mut e = CallEffect::default();
+        e.set_unwind_withheld(&[]);
+        assert!(e.site.is_none(), "an empty list stamps nothing");
+        e.set_unwind_withheld(&owed);
+        assert_eq!(e.unwind_replay().withheld.len(), 1);
+        e.set_unwind_withheld(&[]);
+        assert!(e.unwind_replay().withheld.is_empty());
     }
 }

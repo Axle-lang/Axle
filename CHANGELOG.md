@@ -13,6 +13,144 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The generated standard-library reference describes every public method.** A
+  `/** … */` comment written before `pub fn` inside a class was dropped, so the
+  reference listed a method's signature with an empty description; about three
+  hundred methods across the collections and text classes now carry theirs.
+
+## [0.18.1] - 2026-10-21
+
+### Changed
+
+- **A `malloc<T>(k)` buffer that only its own function uses now lives in the
+  frame instead of the heap.** When `k` is a literal, `T` is a plain scalar
+  (`bool`, `char`, an integer or a float), the buffer plus its 16-byte
+  `[capacity | length]` header fits in 32 KiB, and the local holding it is never
+  re-assigned and only indexed (`buf[i]`) or measured (`buf.length`), the
+  compiler reserves a slot in the function's frame. No `malloc` runs and
+  nothing is freed. A 16-slot `i64` buffer filled and summed one million times
+  went from about 25 ms to about 7 ms (process start included). The buffer is
+  uninitialised, exactly as `malloc` leaves it, and a declaration inside a loop
+  reuses one slot.
+
+  What keeps the heap, as before: passing the buffer to a function, returning
+  it, storing it in a field or an array, capturing it in a lambda, handing it to
+  `spawn`, taking an element's address (`&buf[i]`), taking a slice (`buf[a..b]`),
+  freeing it by hand with `free(buf)`, re-assigning the local, and any element
+  that is not a plain scalar. `async` functions and the bodies carried inside
+  generic standard-library classes are left on the heap.
+
+  One consequence to know about: the slot is stack space, up to 32 KiB per
+  buffer. A recursive function that holds such a buffer uses that much stack per
+  level, where the heap block used none.
+
+- **`ArrayList` growth is folded into its caller again.** Declaring the growth
+  helper cold and out of line made a list that stays in one function live in
+  memory, so every `add` reloaded the capacity and stored the length; folding it
+  in lets the list live in registers and the growth is one `realloc` on the rare
+  path. `arraylist_intensive` runs about 7 % faster than with the out-of-line
+  helper. `HashMap` growth keeps its out-of-line helper, which measured no
+  difference.
+
+- **`StringBuilder` growth copies the live prefix with one `memcpy`.** The
+  copy was an element loop that the vectoriser could only guard with a runtime
+  overlap check; it is now a counted loop over a fresh buffer, which the
+  compiler recognises and lowers to a single bulk copy.
+
+- **On Linux, freeing an array no longer takes a global lock for a block that
+  cannot be a huge mapping, and a huge buffer that grows moves its pages.**
+  Every array release looked the pointer up in a registry of huge-page mappings
+  behind one mutex; a pointer that is not 2 MiB-aligned cannot be in it, so the
+  lookup now answers without locking. A buffer of 2 MiB or more that doubles
+  used to be copied byte by byte into a new mapping; it is now re-homed with
+  `mremap`, which moves the page tables and keeps the huge pages, and falls back
+  to the copy if the kernel refuses.
+
+### Fixed
+
+- **A derived constructor that omits `super(...)` runs the base's zero-argument
+  constructor.** The object is allocated zeroed and the base constructor sets
+  the inherited fields, but a derived constructor that never wrote `super()`
+  completed without running it: the defaults the base establishes (`enabled =
+  true` in a widget base, say) read as `0` / `false`, with no diagnostic. The
+  call is now implied when the nearest ancestor that declares constructors has a
+  zero-argument one; a base with only parameterised constructors is still
+  E0777. A base whose zero-argument constructor throws now needs the derived
+  constructor to declare it, as a written `super()` would.
+
+- **A trait written with its type arguments is a type, and a call through it
+  types its result from them.** `fn drain(s : Source<i32>) : i32 { return
+  s.pull(); }` was refused — `Source<i32>` resolved to the trait alone, so the
+  contract's `T` had nothing to bind it and the return read as an unbound type
+  parameter. A parameter or a return of that form now carries the arguments, so
+  `pull()` is an `i32` here and a `string` for `Source<string>`, and an
+  argument written `v : T` takes the bound type. Two applications of one trait
+  are the same type only when they agree on their arguments: passing a
+  `Source<string>` where a `Source<i32>` is expected is now an error rather
+  than a silent retyping.
+- **An exception that is never thrown no longer leaks its message.** The
+  message slot was classified as borrowed because the constructor only forwards
+  a parameter, while the copy is decided at the `new` site; the object's
+  synthesised destructor released neither. It now frees the message it holds,
+  the same single release the caught path already made.
+- **A `Thread` entry returning a `string` no longer leaks it.** `join()` hands
+  nothing back, so the worker is the last holder and releases the value — but a
+  string was not recognised as one the entry hands its caller: a minted concat,
+  or an `own : string` parameter handed straight back, was released by nobody,
+  one buffer per joined thread.
+- **A class, struct or enum can inherit a default method of a trait declared in
+  a dependency crate.** The default was applied only to implementers in the
+  crate that declared the trait, so a class of the dependent crate that omitted
+  it had no entry in its dispatch row and a call through the trait aborted with
+  "receiver __type_id matched no implementor". The default is now applied
+  across the crate boundary when its body names only literals, `self`, its own
+  parameters and members reached through them; any other body, and a generic
+  trait, is refused with E0026 at the implementer. An implementer left with no
+  body for a method is a compile error instead of a failure when the call runs.
+- **A crate can name a generic instantiation its dependency already made, nested.**
+  With `Model<i32>` instantiated in a library, `Shared<Model<i32>>`,
+  `Model<i32>[]` and `Model<i32>?` in the crate that depends on it were refused
+  with E0014 "Undefined type".
+- **A `finally` runs when a `try` nested in a `catch` body rethrows past it.**
+  The `finally` of a construct abandoned by that rethrow was skipped. Locals
+  declared before the outermost `try` are now released after every `finally`
+  when the exception leaves the function, so a `finally` can still read them.
+- **A local declared before a `try` is released when the exception leaves the
+  function.** When no clause of the `try` accepted the class a call raised, the
+  local was released nowhere and leaked; the release now runs on the way out,
+  after the `finally` bodies the exception crosses.
+- **A callee that parks a fresh buffer in a field and returns it no longer hands
+  its caller a second release of the same block.** A local declared from an
+  allocation was taken as the caller's alone however else the body used it.
+- **A string or `Shared<T>` store in the braced arm of a `match` used as a
+  statement releases the value it replaces again.** The arm was walked as a
+  value position, where the store stayed in the arm's tail and its superseded
+  buffer leaked on every turn of a loop.
+- **A generic class naming a trait on its own type parameter is held to the
+  parameter the clause bound.** `class Pair<K, V> : Iterator<V>` with
+  `next() : K` was accepted because both parameters sat at index `0` in two
+  different scopes; it is now E0029. A clause with the wrong number of type
+  arguments is reported as that alone, without a second error on the method's
+  signature.
+- **A class with several constructors no longer frees an argument its constructor kept.**
+  Ownership of a `new Class(..)` argument was read per class, so it answered
+  with whichever constructor was declared last; a site running a constructor
+  that parks its buffer in a field was told the caller still owned it, and both
+  sides released it. The verdict now follows the constructor the site resolved.
+- **The generated standard-library reference describes every public method.** A
+  `/** … */` comment written before `pub fn` inside a class was dropped, so the
+  reference listed a method's signature with an empty description; about three
+  hundred methods across the collections and text classes now carry theirs.
+- **A `?` in a `for … of` header is now refused by name.** The operator is the
+  absence family's glyph, not a failure marker, and the parser says so — but the
+  header is parsed speculatively before the loop's shape is known, and a refusal
+  raised there was discarded in favour of the classic-`for` branch's
+  "expected `;`", which blamed a token nobody wrote. The same loss affected the
+  other speculative shapes (a `(…)`-lambda, a turbofish, a generic path, an
+  annotation argument).
+
 ## [0.18.0] - 2026-10-18
 
 ### Added

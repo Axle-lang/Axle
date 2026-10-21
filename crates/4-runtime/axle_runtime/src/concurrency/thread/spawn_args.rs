@@ -215,22 +215,44 @@ mod tests {
         e
     }
 
+    /// Frame geometry shared by the tests: the state word, then one pointer slot.
+    const STATE_WORD_SLOT: i64 = 0;
+    const FIRST_SLOT: i64 = 8;
+    const SECOND_SLOT: i64 = 16;
+    const ONE_SLOT_FRAME: i64 = 16;
+    const TWO_SLOT_FRAME: i64 = 24;
+    const TWO_ENTRIES: i64 = 2;
+    const THREE_ENTRIES: i64 = 3;
+    /// Bytes of the heap payloads the teardown frees after its destructor.
+    const PAYLOAD_BYTES: usize = 32;
+    /// A pointer the recording release only counts, never follows.
+    const ARRAY_POINTER: i64 = 0x5eed;
+    /// A kind word no codegen emits.
+    const UNKNOWN_KIND: i64 = 4242;
+    /// A slot offset far beyond any frame.
+    const OFFSET_PAST_FRAME: i64 = 1_000_000;
+    /// How far a slot straddling the frame end starts before it: less than the
+    /// slot's width, so the slot's tail falls outside.
+    const STRADDLE_BYTES: i64 = 4;
+
     /// A frame holding one live owned object — the mid-suspend cancel. Nothing
     /// else will release it, so the teardown must.
     #[test]
     fn test_teardown_releases_an_owned_field_the_body_never_reached() {
         reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made and is
+        // torn down once; the payload is a real `malloc` block the `Owned` arm
+        // frees after the destructor, exactly once.
         unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
-            ptr::write_bytes(frame, 0, frame_size as usize);
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
             // A real allocation, because the `Owned` arm frees it after the
             // destructor: a fabricated address would be a wild free.
-            let payload = libc::malloc(32) as i64;
-            ptr::write_unaligned(frame.add(8) as *mut i64, payload);
+            let payload = libc::malloc(PAYLOAD_BYTES) as i64;
+            ptr::write_unaligned(frame.add(FIRST_SLOT as usize) as *mut i64, payload);
 
-            let d = entry(8, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
-            teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
+            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(
             dtor_calls(),
@@ -246,14 +268,91 @@ mod tests {
     #[test]
     fn test_teardown_releases_nothing_for_a_field_the_body_already_nulled() {
         reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made, zeroed
+        // so every slot is null, and torn down once.
         unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
-            ptr::write_bytes(frame, 0, frame_size as usize);
-            let d = entry(8, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
-            teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
+            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(dtor_calls(), 0, "a nulled slot holds nothing to release");
+    }
+
+    /// An owned array slot is released by the function its entry names, once,
+    /// and only while the slot still holds the array: the runtime knows neither
+    /// the element walk nor the buffer's tier, so it hands the pointer over and
+    /// does nothing else with it.
+    #[test]
+    fn test_teardown_releases_an_array_slot_through_the_function_its_entry_names() {
+        reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made and is
+        // torn down once; the recording release never follows the array pointer.
+        unsafe {
+            let frame = axle_spawn_args_alloc(TWO_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, TWO_SLOT_FRAME as usize);
+            // A live array in the first slot; the second was released and nulled
+            // by the body, the completion path.
+            ptr::write_unaligned(frame.add(FIRST_SLOT as usize) as *mut i64, ARRAY_POINTER);
+            let mut d = Vec::new();
+            d.extend_from_slice(&entry(
+                FIRST_SLOT,
+                abi::ASYNC_DROP_ARRAY,
+                Some(recording_dtor),
+            ));
+            d.extend_from_slice(&entry(
+                SECOND_SLOT,
+                abi::ASYNC_DROP_ARRAY,
+                Some(recording_dtor),
+            ));
+            teardown_coro_frame(frame, TWO_SLOT_FRAME, d.as_ptr(), TWO_ENTRIES);
+        }
+        assert_eq!(
+            dtor_calls(),
+            1,
+            "a live array is released once and a cleared slot not at all"
+        );
+    }
+
+    /// An array entry that names no function decodes to the leak-only release.
+    #[test]
+    fn test_from_abi_array_without_a_function_decodes_to_the_leak_only_release() {
+        assert!(matches!(
+            SlotDrop::from_abi(abi::ASYNC_DROP_ARRAY, None),
+            SlotDrop::Array(None)
+        ));
+        assert!(matches!(
+            SlotDrop::from_abi(abi::ASYNC_DROP_ARRAY, Some(recording_dtor)),
+            SlotDrop::Array(Some(_))
+        ));
+    }
+
+    /// Control: an array entry that names no function leaks the array. Without
+    /// the compiler's release there is no way to tell where its buffer starts,
+    /// so the teardown must not follow the slot. The slot holds a stack address,
+    /// so any free of it aborts the process, and the word it names reads back
+    /// unchanged.
+    #[test]
+    fn test_teardown_control_does_not_follow_an_array_slot_with_no_release_function() {
+        const SENTINEL: i64 = 0x7e57;
+        let mut word = SENTINEL;
+        let word_address = ptr::addr_of_mut!(word);
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made, torn
+        // down once; the slot holds the address of a live local that nothing in
+        // the teardown may free or write.
+        unsafe {
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
+            ptr::write_unaligned(
+                frame.add(FIRST_SLOT as usize) as *mut i64,
+                word_address as i64,
+            );
+            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_ARRAY, None);
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
+        }
+        // SAFETY: `word_address` names the live local above.
+        let survivor = unsafe { word_address.read_volatile() };
+        assert_eq!(survivor, SENTINEL, "the teardown wrote through the slot");
     }
 
     /// A discriminant this runtime does not know — an older runtime paired
@@ -262,19 +361,23 @@ mod tests {
     #[test]
     fn test_teardown_leaves_an_unknown_kind_alone() {
         reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made and is
+        // torn down once; the slot's fabricated pointer is never followed for an
+        // unknown kind.
         unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
-            ptr::write_bytes(frame, 0, frame_size as usize);
-            ptr::write_unaligned(frame.add(8) as *mut i64, 0x5eed);
-            let d = entry(8, 4242, Some(recording_dtor));
-            teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
+            ptr::write_unaligned(frame.add(FIRST_SLOT as usize) as *mut i64, ARRAY_POINTER);
+            let d = entry(FIRST_SLOT, UNKNOWN_KIND, Some(recording_dtor));
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(dtor_calls(), 0);
     }
 
     #[test]
-    fn raw_alloc_zero_size_returns_null() {
+    fn test_spawn_args_alloc_non_positive_size_returns_null() {
+        // SAFETY: a non-positive size is the documented refusal; nothing is
+        // allocated or dereferenced.
         unsafe {
             assert!(axle_spawn_args_alloc(0).is_null());
             assert!(axle_spawn_args_alloc(-1).is_null());
@@ -286,46 +389,44 @@ mod tests {
     #[test]
     fn test_teardown_refuses_the_state_word_offset() {
         reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made and is
+        // torn down once; the state word holds a real `malloc` block that a
+        // wrongly followed entry would free, and this test frees it once.
         unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
-            ptr::write_bytes(frame, 0, frame_size as usize);
-            // A real allocation, because a wrongly-followed entry would free it.
-            let word = libc::malloc(32) as i64;
-            ptr::write_unaligned(frame as *mut i64, word);
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
+            let word = libc::malloc(PAYLOAD_BYTES) as i64;
+            ptr::write_unaligned(frame.add(STATE_WORD_SLOT as usize) as *mut i64, word);
 
-            let d = entry(0, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
-            teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
+            let d = entry(STATE_WORD_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
             libc::free(word as *mut libc::c_void);
         }
         assert_eq!(dtor_calls(), 0, "the state word is not a payload");
     }
 
+    /// A drifted descriptor whose offset lands at or after the frame end, or
+    /// straddles it, must be skipped, not dereferenced: the release would act on
+    /// an arbitrary address. Every offset is out of range, so the teardown
+    /// touches none and releases the shell.
     #[test]
     fn test_teardown_ignores_offset_past_frame_end() {
-        // A drifted descriptor whose offset lands at/after the frame end (or
-        // straddles it) must be skipped, not dereferenced — otherwise the
-        // release acts on an arbitrary address. Every offset here is out of
-        // range, so the teardown touches none and releases the shell.
         reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made, zeroed
+        // so an erroneously followed slot reads null, and torn down once.
         unsafe {
-            let frame_size = 16i64;
-            let frame = axle_spawn_args_alloc(frame_size);
+            let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
             assert!(!frame.is_null());
-            // Zero the frame so an erroneously-followed slot reads null (a
-            // benign release) rather than garbage — keeps the test about the
-            // bound, not about heap contents.
-            ptr::write_bytes(frame, 0, frame_size as usize);
-            // off == frame_size: slot fully past the end.
-            // off == frame_size - 4: slot (8 bytes) straddles the end.
-            // off way past the end: clearly out of bounds.
+            ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
             let mut d = Vec::new();
-            for off in [frame_size, frame_size - 4, 1_000_000] {
+            for off in [
+                ONE_SLOT_FRAME,
+                ONE_SLOT_FRAME - STRADDLE_BYTES,
+                OFFSET_PAST_FRAME,
+            ] {
                 d.extend_from_slice(&entry(off, abi::ASYNC_DROP_OWNED, Some(recording_dtor)));
             }
-            // Must not panic, segfault, or release out-of-bounds; it only
-            // releases the frame shell.
-            teardown_coro_frame(frame, frame_size, d.as_ptr(), 3);
+            teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), THREE_ENTRIES);
         }
         assert_eq!(dtor_calls(), 0);
     }

@@ -7,6 +7,7 @@ use axle_hir::CrateId;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
+use crate::hir_builder::stdlib_class::TemplateKind;
 use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode};
 
 fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInput {
@@ -78,10 +79,10 @@ fn test_workspace_cross_crate_exception_is_exported() {
         0,
         "libx",
         &[],
-        // Self-rooted: this fixture's stdlib metadata carries no `Exception`,
-        // and what is under test is the export of the name, not the hierarchy.
-        "pub exception Exception {}
-pub exception ConfigError : Exception {}
+        // The runtime exception root resolves in this harness, so the fixture
+        // declares only the derived exception; the export of the name is what
+        // is under test.
+        "pub exception ConfigError : Exception {}
 ",
     );
     let app = crate_input(
@@ -259,8 +260,7 @@ fn test_workspace_cross_crate_exception_static_is_exported() {
         0,
         "libx",
         &[],
-        "pub exception Exception {}
-pub exception ConfigError : Exception {
+        "pub exception ConfigError : Exception {
     pub static CODE : i32 = 7;
 }
 ",
@@ -404,4 +404,268 @@ fn test_workspace_reexported_function_still_reaches_the_dependent() {
     );
     let hir = analyze(vec![lib, facade, app]).expect("a re-exported function resolves");
     assert!(hir.functions.iter().any(|f| f.name == "run"));
+}
+
+/// Every template shape a dependency can instantiate. A shape added to
+/// `TemplateShape` breaks the exhaustive matches below until it has a row.
+const ALL_KINDS: [TemplateKind; 2] = [TemplateKind::Class, TemplateKind::Struct];
+
+/// The generic type each shape's fixture declares.
+fn template_name(kind: TemplateKind) -> &'static str {
+    match kind {
+        TemplateKind::Class => "Model",
+        TemplateKind::Struct => "Cell",
+    }
+}
+
+/// A library that declares a generic of the given shape and instantiates it
+/// over `i32`, nested, in a signature of its own.
+fn dependency_source(kind: TemplateKind) -> &'static str {
+    match kind {
+        TemplateKind::Class => {
+            "pub class Model<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+pub fn made(items : Model<i32>[]) : Shared<Model<i32>> {
+    return new shared Model<i32>(1);
+}
+"
+        }
+        TemplateKind::Struct => {
+            "pub struct Cell<T> { value : T; }
+
+pub fn made(items : Cell<i32>[]) : i32 {
+    return 0;
+}
+"
+        }
+    }
+}
+
+/// The type forms that can nest an instance.
+#[derive(Clone, Copy)]
+enum NestingForm {
+    Shared,
+    Weak,
+    Array,
+    Nullable,
+}
+
+const ALL_FORMS: [NestingForm; 4] = [
+    NestingForm::Shared,
+    NestingForm::Weak,
+    NestingForm::Array,
+    NestingForm::Nullable,
+];
+
+impl NestingForm {
+    /// The spelling of this form around `inner`.
+    fn around(self, inner: &str) -> String {
+        match self {
+            Self::Shared => format!("Shared<{inner}>"),
+            Self::Weak => format!("Weak<{inner}>"),
+            Self::Array => format!("{inner}[]"),
+            // Nullable is spelled `T | null`; `?` is an expression operator.
+            Self::Nullable => format!("{inner} | null"),
+        }
+    }
+}
+
+/// A dependent that names `nested` in a field, a parameter, a return type and a
+/// `let`. No value of the type is built, so the program stays valid whatever
+/// the form: the two positions that keep the value (the field and the return)
+/// take it with `own`, since a borrowed one may not escape its owner.
+fn dependent_source(import: &str, nested: &str) -> String {
+    format!(
+        "{import}
+
+class Holder {{
+    held : {nested};
+
+    constructor(own value : {nested}) {{
+        self.held = value;
+    }}
+}}
+
+fn in_parameter(value : {nested}) : i32 {{ return 0; }}
+
+fn in_return(own value : {nested}) : {nested} {{ return value; }}
+
+fn in_let(value : {nested}) : i32 {{
+    let copy : {nested} = value;
+    return 0;
+}}
+"
+    )
+}
+
+/// The instance cache spans the merged program while the name table is per
+/// crate, so a nested occurrence of an instantiation the dependency already made
+/// must resolve by name in the dependent — for every shape and every form.
+#[test]
+fn test_workspace_nested_instantiation_made_by_dependency_resolves() {
+    for kind in ALL_KINDS {
+        let template = template_name(kind);
+        for form in ALL_FORMS {
+            let nested = form.around(&format!("{template}<i32>"));
+            let lib = crate_input(0, "dep", &[], dependency_source(kind));
+            let app = crate_input(
+                1,
+                "app",
+                &[("dep", 0)],
+                &dependent_source(&format!("use dep::{template};"), &nested),
+            );
+            if let Err(errors) = analyze(vec![lib, app]) {
+                panic!("`{nested}` ({kind:?}) must resolve, got {errors:?}");
+            }
+        }
+    }
+}
+
+/// Control: an instantiation the dependency never made takes the mint path.
+#[test]
+fn test_workspace_nested_instantiation_unseen_by_dependency_resolves() {
+    for kind in ALL_KINDS {
+        let template = template_name(kind);
+        for form in ALL_FORMS {
+            let nested = form.around(&format!("{template}<i16>"));
+            let lib = crate_input(0, "dep", &[], dependency_source(kind));
+            let app = crate_input(
+                1,
+                "app",
+                &[("dep", 0)],
+                &dependent_source(&format!("use dep::{template};"), &nested),
+            );
+            if let Err(errors) = analyze(vec![lib, app]) {
+                panic!("`{nested}` ({kind:?}) must resolve, got {errors:?}");
+            }
+        }
+    }
+}
+
+/// A stdlib generic the dependency instantiated is reused by the dependent.
+#[test]
+fn test_workspace_nested_stdlib_instantiation_made_by_dependency_resolves() {
+    let lib = crate_input(
+        0,
+        "dep",
+        &[],
+        "use std::collections::ArrayList;
+
+pub fn made(items : ArrayList<i32>[], shared : Shared<ArrayList<string>>) : i32 {
+    return 0;
+}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("dep", 0)],
+        &format!(
+            "use std::collections::ArrayList;
+
+{}",
+            dependent_source("", "ArrayList<i32>[]")
+                + &dependent_source("", "Shared<ArrayList<string>>")
+                    .replace("Holder", "SharedHolder")
+                    .replace("in_parameter", "shared_in_parameter")
+                    .replace("in_return", "shared_in_return")
+                    .replace("in_let", "shared_in_let")
+        ),
+    );
+    if let Err(errors) = analyze(vec![lib, app]) {
+        panic!("a stdlib instance the dependency made must resolve, got {errors:?}");
+    }
+}
+
+/// The instance is minted two crates away and handed on by a façade the
+/// application alone depends on.
+#[test]
+fn test_workspace_nested_instantiation_made_by_transitive_dependency_resolves() {
+    for kind in ALL_KINDS {
+        let template = template_name(kind);
+        for form in ALL_FORMS {
+            let nested = form.around(&format!("{template}<i32>"));
+            let origin = crate_input_in(0, "origin", &[], false, dependency_source(kind));
+            let facade = crate_input_in(
+                1,
+                "facade",
+                &[("origin", 0)],
+                false,
+                &format!("pub use origin::{template};\n"),
+            );
+            let app = crate_input_in(
+                2,
+                "app",
+                &[("facade", 1)],
+                true,
+                &dependent_source(&format!("use facade::{template};"), &nested),
+            );
+            if let Err(errors) = analyze(vec![origin, facade, app]) {
+                panic!("`{nested}` ({kind:?}) must resolve through a façade, got {errors:?}");
+            }
+        }
+    }
+}
+
+/// A generic trait is not a template: it resolves by its bare name and its
+/// arguments ride the program-wide edge table, so no per-crate name is involved.
+#[test]
+fn test_workspace_generic_trait_declared_by_dependency_is_nameable() {
+    let lib = crate_input(
+        0,
+        "dep",
+        &[],
+        "pub trait Source<T> {
+    fn pull(self) : T;
+}
+
+pub class Counter : Source<i32> {
+    n : i32;
+
+    constructor() { self.n = 0; }
+
+    pub fn pull(self) : i32 { return self.n; }
+}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("dep", 0)],
+        "use dep::{Source, Counter};
+
+class Mine : Source<i32> {
+    n : i32;
+
+    constructor() { self.n = 1; }
+
+    pub fn pull(self) : i32 { return self.n; }
+}
+
+fn drain(source : Source<i32>) : i32 {
+    // Naming the trait with its arguments is what this fixture checks, and the
+    // call through the value is what proves they reached it: the contract's `T`
+    // is bound to `i32` at this site.
+    return source.pull();
+}
+
+fn run() : i32 {
+    let mine : Mine = new Mine();
+    return drain(mine);
+}
+",
+    );
+    if let Err(errors) = analyze(vec![lib, app]) {
+        panic!("a dependency's generic trait must be nameable, got {errors:?}");
+    }
 }

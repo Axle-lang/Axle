@@ -27,22 +27,24 @@
 
 use core::sync::atomic::{AtomicI64, Ordering};
 
+use axle_common::abi::NO_TASK_HANDLE;
+
 use crate::carrier_id::CarrierId;
 use crate::carrier_registry::peek_carrier;
 
 /// Where a handle's owner tag starts. The bits below are the sequence number:
 /// room for more handles than a process mints, with the tag's fifteen bits
 /// above it far wider than the carrier count, and bit 63 left clear so every
-/// handle is positive and `0` stays the "no handle" value generated code uses
-/// for a failed launch.
+/// handle is positive and [`NO_TASK_HANDLE`] stays the "no handle" value
+/// generated code uses for a failed launch.
 pub(crate) const OWNER_SHIFT: u32 = 48;
 
 /// The sequence-number bits of a handle.
 const SEQUENCE_MASK: i64 = (1 << OWNER_SHIFT) - 1;
 
-/// The next sequence number the process will mint. Starts at 1, so no handle
-/// is `0`.
-static NEXT_SEQUENCE: AtomicI64 = AtomicI64::new(1);
+/// The next sequence number the process will mint. Starts just above
+/// [`NO_TASK_HANDLE`], so no handle is it.
+static NEXT_SEQUENCE: AtomicI64 = AtomicI64::new(NO_TASK_HANDLE + 1);
 
 /// Which carrier owns a handle.
 ///

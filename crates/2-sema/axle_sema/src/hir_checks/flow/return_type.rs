@@ -7,11 +7,9 @@
 //! honours the class `base` chain.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType};
 
-use crate::assignability::{
-    is_assignable_checked, is_subclass_of, plain_new_into_shared, AssignContext,
-};
+use crate::assignability::{is_assignable_in_program, plain_new_into_shared, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 use crate::pretty::{pretty_type, pretty_type_id};
@@ -20,8 +18,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
         ReturnTypeChecker {
             expected: &f.return_type,
-            types: &program.types,
-            boxes: &program.trait_box_rows,
+            program,
             errors,
         }
         .visit_block(&f.body);
@@ -30,11 +27,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 struct ReturnTypeChecker<'a> {
     expected: &'a HirType,
-    types: &'a [(TypeId, HirTypeDef)],
-    /// Primitive→trait coercion boxes, so a `return <boxed primitive>;` into a
-    /// trait-typed slot is accepted: the box's dispatch row is the proof it
-    /// satisfies the trait (the box class lists no `traits`, by design).
-    boxes: &'a [axle_hir::TraitBoxRow],
+    /// The whole program, for the two questions the return slot asks beyond the
+    /// type table: the trait application's arguments (the class's clause), and
+    /// the coercion box's dispatch row.
+    program: &'a HirProgram,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -44,15 +40,20 @@ impl<'a> ReturnTypeChecker<'a> {
     /// `expected` (`User(trait)`). Such a box is built by the return-site
     /// coercion and dispatches the trait through its unbox shims.
     fn is_coercion_box_for(&self, found: &HirType, expected: &HirType) -> bool {
-        let HirType::User(trait_id) = expected else {
-            return false;
+        // A box reaches the trait whatever arguments the slot names: the box is
+        // synthesised per `(trait, value type)` and its dispatch row is the
+        // proof it satisfies the contract.
+        let trait_id = match expected {
+            HirType::User(trait_id) | HirType::TraitObject { trait_id, .. } => *trait_id,
+            _ => return false,
         };
         let Some(box_id) = found.peel_class_id() else {
             return false;
         };
-        self.boxes
+        self.program
+            .trait_box_rows
             .iter()
-            .any(|r| r.box_class == box_id && r.trait_id == *trait_id)
+            .any(|r| r.box_class == box_id && r.trait_id == trait_id)
     }
 }
 
@@ -65,7 +66,7 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // type keeps a redundant `Shared<T*>` layer), so reject it here with
             // the `new shared` hint before the generic check waves it through.
             if let Some(class_id) = plain_new_into_shared(e, self.expected) {
-                let name = pretty_type_id(self.types, class_id);
+                let name = pretty_type_id(&self.program.types, class_id);
                 self.errors
                     .push(SemanticError::plain_new_into_shared(&name, e.span));
                 walk_hir_stmt(self, stmt);
@@ -74,17 +75,12 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // When both sides are user types, walk the class `base`
             // chain so `return subclass_instance;` into a superclass
             // slot is accepted but unrelated classes are rejected.
-            let types = self.types;
+            let program = self.program;
             let ok = self.is_coercion_box_for(&e.ty, self.expected)
-                || is_assignable_checked(
-                    &e.ty,
-                    self.expected,
-                    AssignContext::Return,
-                    |sub, sup| is_subclass_of(types, sub, sup),
-                );
+                || is_assignable_in_program(program, &e.ty, self.expected, AssignContext::Return);
             if !ok {
-                let found = pretty_type(self.types, &e.ty);
-                let expected = pretty_type(self.types, self.expected);
+                let found = pretty_type(&self.program.types, &e.ty);
+                let expected = pretty_type(&self.program.types, self.expected);
                 // `return <float>;` into an integer slot is the lossy conversion
                 // the surface `as` cast rejects: give it the dedicated diagnostic
                 // so the implicit and explicit paths stay consistent.
@@ -104,7 +100,8 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, StringId,
+        HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirTypeDef, StringId,
+        TypeId,
     };
 
     use super::*;
@@ -150,11 +147,15 @@ mod tests {
         body: &HirBlock,
         types: &[(TypeId, HirTypeDef)],
     ) -> Vec<SemanticError> {
+        // A program holding the fixture's type table: the checker asks it for
+        // the class hierarchy, and for the trait edges and coercion boxes a
+        // trait-typed slot needs. The fixtures declare neither.
+        let mut program = HirProgram::default();
+        program.types = types.to_vec();
         let mut errors = Vec::new();
         ReturnTypeChecker {
             expected,
-            types,
-            boxes: &[],
+            program: &program,
             errors: &mut errors,
         }
         .visit_block(body);

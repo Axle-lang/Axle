@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `Shared<T>` replaced in a braced `match` arm that ends a function returning
+// nothing releases the value it displaces.
+//
+// A `Unit` function body is in statement position, and its trailing `match` is
+// the body's tail. The arms keep statement position, so the store is lifted
+// into the arm and the block bound at the top of the function comes back before
+// the scope exit releases the new one. Every `new shared` is a heap block the
+// allocation counter reaches.
+//
+// exit codes: none — a leak shows as an unbalanced allocation count
+class Wrap {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn replace(turn : i32) {
+    let mut held : Shared<Wrap> = new shared Wrap(0);
+    match turn % 2 {
+        0 => {
+            held = new shared Wrap(turn);
+        },
+        _ => {
+            held = new shared Wrap(turn + 100);
+        },
+    }
+}
+
+fn main() : i32 {
+    for (i of 0..6) {
+        replace(i);
+    }
+    return 0;
+}

@@ -64,6 +64,13 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
             elem: Box::new(map_user_ids(elem, f)),
             lanes: *lanes,
         },
+        // The trait's own id is remapped like any other: synthesis carries a
+        // contract from the stdlib build's program into the user's, where the
+        // same trait answers to a different `TypeId`.
+        HirType::TraitObject { trait_id, args } => HirType::TraitObject {
+            trait_id: f(*trait_id),
+            args: args.iter().map(|a| map_user_ids(a, f)).collect(),
+        },
         // `ptr<Self>` — `Ptr(Some(User(template)))` must retarget just
         // like every other wrapper, or the cloned signature keeps naming
         // the source `TypeId` behind the pointer.
@@ -145,6 +152,14 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         },
         HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(substitute(inner, args)))),
         HirType::Ptr(None) => HirType::Ptr(None),
+        // The arguments substitute; the trait's own id is not a parameter.
+        HirType::TraitObject {
+            trait_id,
+            args: applied,
+        } => HirType::TraitObject {
+            trait_id: *trait_id,
+            args: applied.iter().map(|a| substitute(a, args)).collect(),
+        },
         // Ground types unchanged.
         HirType::I8
         | HirType::I16

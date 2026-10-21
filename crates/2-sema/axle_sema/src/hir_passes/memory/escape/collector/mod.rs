@@ -122,13 +122,10 @@ impl<'a> EscapeCollector<'a> {
     /// arm's retention consult — the shared rule across the `HeapAlloc` /
     /// `StackAlloc` / `SharedAlloc` / `ArenaAlloc` nodes, whose payload
     /// structs differ but both carry `(ty, args)`.
-    fn mark_retained_ctor_args(&mut self, class: axle_hir::TypeId, args: &[HirExpr]) {
-        for (i, arg) in args.iter().enumerate() {
-            if self.facts.ctor_retains_arg(class.0, i) {
-                self.mark_if_heap(arg);
-            }
-            if matches!(arg.ty, HirType::Function(_)) {
-                self.mark_if_heap(arg);
+    fn mark_retained_ctor_args(&mut self, alloc: &HirExpr) {
+        for arg in self.facts.allocation_ctor_args(alloc) {
+            if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
+                self.mark_if_heap(arg.value);
             }
         }
     }

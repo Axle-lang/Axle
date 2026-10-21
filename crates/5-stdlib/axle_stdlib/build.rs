@@ -36,7 +36,7 @@ use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use axle_ast::declaration::{StructDecl, VariableDecl};
+use axle_ast::declaration::{HasGenericParams, StructDecl, VariableDecl};
 use axle_ast::expression::Expression;
 use axle_ast::{AxleType, ExternLink, Mutability};
 use axle_common::abi::stdlib_symbol;
@@ -117,6 +117,8 @@ pub(crate) struct ModuleOwnNames {
     pub(crate) bindings: DeclaredBindings,
 }
 
+#[path = "build_modules/abstract_instances.rs"]
+mod abstract_instances;
 #[path = "build_modules/doc_index.rs"]
 mod doc_index;
 // Also compiled into the crate proper (`src/lib.rs`), where the run-time
@@ -384,7 +386,22 @@ fn emit_stdlib_artifacts(
 /// - bare name — a top-level free function or factory. Mangled
 ///   via `stdlib_symbol::mangle`.
 fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
+    // An abstract instance (`Optional<T0>` named inside `OptionalCell<T>`) is never
+    // emitted or linked, and its argument is a type parameter, not an FFI
+    // dimension: its functions keep their names.
+    let abstract_classes: HashSet<axle_hir::TypeId> = hir
+        .types
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| hir.class_is_abstract_instance(*id))
+        .collect();
     for f in hir.functions.iter_mut() {
+        if f.kind
+            .class()
+            .is_some_and(|c| abstract_classes.contains(&c))
+        {
+            continue;
+        }
         // `@link(symbol = "...")` overrides the standard mangling — the
         // symbol is whatever the user wrote. Used by stdlib FFI modules
         // (`std/ffi/libc/*`) to declare direct libc / libm bindings
@@ -850,9 +867,9 @@ fn prediscover_stdlib_classes(
             // module sema'd during this same build must see an exception as an
             // exception, and the two facts only the keyword gives — the
             // generic clause and the circuit — are read here beside the body.
-            let (generic_params, is_exception) = match &decl.kind {
-                DeclarationKind::Class(k) => (k.generic_params.as_slice(), false),
-                DeclarationKind::Exception(k) => (k.generic_params.as_slice(), true),
+            let (generic_param_names, is_exception) = match &decl.kind {
+                DeclarationKind::Class(k) => (k.generic_param_names(), false),
+                DeclarationKind::Exception(k) => (k.generic_param_names(), true),
                 _ => continue,
             };
             let Some(c) = decl.class_body() else {
@@ -880,7 +897,7 @@ fn prediscover_stdlib_classes(
             // A generic class's ctor body travels in the metadata so user
             // compilation monomorphises it locally; registering its canonical
             // `Class::__ctor` name keeps the lowered ctor in the export.
-            if !generic_params.is_empty() && ctor.is_some() {
+            if !generic_param_names.is_empty() && ctor.is_some() {
                 own.functions.insert(naming::ctor_of(c.name));
             }
             let fields: Vec<HirFieldExport> = c
@@ -978,11 +995,12 @@ fn prediscover_stdlib_classes(
                 ctor_param_names,
                 ctor_throws,
                 ctor_doc: None,
-                generic_params: generic_params.iter().map(|g| g.name.clone()).collect(),
+                generic_params: generic_param_names,
                 method_docs: Vec::new(),
                 // Prediscovery is AST-shallow; the lowered slot table is
                 // attached in `build_modules::metadata`.
                 method_slots: Vec::new(),
+                abstract_instances: Vec::new(),
                 doc: None,
                 // The keyword is known at parse time, so a sibling module
                 // sema'd during the stdlib's own build sees an exception as
@@ -1157,6 +1175,7 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
     };
     HirTraitExport {
         name: t.name.clone(),
+        generic_params: t.generic_param_names(),
         methods: t
             .methods
             .iter()

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Three generic classes, each naming the next on its own type parameter:
+// `Outer<T>` holds `Mid<T>` holds `Leaf<T>`. Instantiating `Outer<i32>`
+// instantiates `Mid<i32>` and `Leaf<i32>` in turn, so the value travels the
+// whole chain through concrete constructors and accessors.
+
+class Leaf<T> {
+    value : T;
+
+    constructor(value : T) {
+        self.value = value;
+    }
+
+    pub fn get(self) : T {
+        return self.value;
+    }
+}
+
+class Mid<T> {
+    leaf : Leaf<T>;
+
+    constructor(value : T) {
+        self.leaf = new Leaf<T>(value);
+    }
+
+    pub fn get(self) : T {
+        return self.leaf.get();
+    }
+}
+
+class Outer<T> {
+    mid : Mid<T>;
+
+    constructor(value : T) {
+        self.mid = new Mid<T>(value);
+    }
+
+    pub fn get(self) : T {
+        return self.mid.get();
+    }
+}
+
+fn main() : i32 {
+    let o : Outer<i32> = new Outer<i32>(41);
+    return o.get() - 41;
+}

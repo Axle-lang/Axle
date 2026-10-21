@@ -10,7 +10,7 @@
 
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, AsyncFrameDrop, HirCoroCreate};
+use axle_hir::{AsyncDropKind, HirCoroCreate};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{Pointer, Value};
@@ -79,8 +79,11 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 
     let hir_fn = read::function::definition(cg, resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
-    let frame_drops = read::function::async_frame_drops(hir_fn);
-    null_owned_fields(cg, frame_st, frame_ptr, frame_drops)?;
+    let entries = DropEntry::of_frame(
+        read::function::async_frame_drops(hir_fn),
+        read::function::async_array_drops(hir_fn),
+    );
+    null_owned_fields(cg, frame_st, frame_ptr, &entries)?;
 
     // The coroutine's *result* is invisible to `drop_insertion`, which only
     // sees the frame: its release on a cancel that discards it unawaited is
@@ -99,7 +102,6 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         cg.ir().store_at(gep, *value)?;
     }
 
-    let entries: Vec<DropEntry> = frame_drops.iter().map(DropEntry::from).collect();
     let (drops_ptr, drops_len) =
         drop_table::define(cg, &labels::ll_frame_drops(resume.0), frame_st, &entries)?;
 
@@ -140,15 +142,15 @@ fn null_owned_fields<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame_st: StructRepr<'ctx>,
     frame_ptr: Pointer<'ctx>,
-    frame_drops: &[AsyncFrameDrop],
+    entries: &[DropEntry<'_>],
 ) -> Result<(), CodegenError> {
     let null_ptr = cg.pointer_type().const_null();
-    for drop in frame_drops {
+    for entry in entries {
         let gep = cg.ir().struct_gep(
             frame_st,
             frame_ptr,
-            drop.field,
-            &labels::ll_field_gep(drop.field),
+            entry.field,
+            &labels::ll_field_gep(entry.field),
         )?;
         cg.ir().store_at(gep, null_ptr)?;
     }

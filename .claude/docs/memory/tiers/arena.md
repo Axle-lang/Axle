@@ -182,7 +182,7 @@ Sema runs two escape passes back-to-back inside
    parameter stored into a field): a `borrow` read-through argument is a
    frame-local temporary and stays stack-promotable, mirroring the arena
    pass's `place_ctor_arg` and the plain-call retention check
-   (`collector::mark_retained_ctor_args`, gated on `ctor_retains_arg`).
+   (`collector::mark_retained_ctor_args`, gated on `allocation_ctor_args`).
 2. **Arena promotion** ([`arena::promote_arena_allocations`]) — for
    every `HeapAlloc` that survived the stack pass (so it escapes
    *somewhere*), computes a **frame-escape** fixpoint over the alloc

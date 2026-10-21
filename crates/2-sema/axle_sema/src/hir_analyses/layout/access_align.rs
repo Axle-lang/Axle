@@ -216,6 +216,7 @@ fn scalar_bytes(ty: &HirType) -> Option<u32> {
         | HirType::Range(_)
         | HirType::Vec { .. }
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => None,
     }
@@ -298,6 +299,7 @@ mod tests {
                 runtime_check: Default::default(),
                 zero_data: false,
                 supersedes: None,
+                confinement: Default::default(),
             }),
         )
     }

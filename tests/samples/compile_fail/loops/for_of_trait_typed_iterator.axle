@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0517
+// A trait-typed iterator is not iterable by `for … of`. Its calls dispatch
+// through the trait's contract, and the contract names the element type only as
+// the trait's own parameter — which a trait-typed value does not carry — so the
+// loop could not type `x`. Take the concrete class as the parameter type.
+
+trait Source {
+    fn hasNext(self) : bool;
+    fn next(self) : i32;
+}
+
+fn drain(s : Source) : i32 {
+    let mut total : i32 = 0;
+    for (x of s) {
+        total = total + x;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    return 0;
+}

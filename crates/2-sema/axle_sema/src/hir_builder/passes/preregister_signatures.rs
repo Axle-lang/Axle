@@ -8,7 +8,7 @@
 //! `E0006 Wrong number of arguments`.
 
 use axle_ast::declaration::{
-    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter, StructDecl,
+    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter, StructDecl,
 };
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
@@ -267,7 +267,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // signature resolves to `TypeParam` (mirrors `function::convert`'s
         // body scope); the recorded signature drives forward-ref resolution
         // and the per-call instantiation.
-        let names: Vec<String> = f.generic_params.iter().map(|p| p.name.clone()).collect();
+        let names = f.generic_param_names();
         ctx.with_type_param_scope(&names, |ctx| {
             let ty = types::resolve_type_silent(ctx, &f.return_type, span);
             Self::record(ctx, &f.name, ty, &f.params, span, f.is_async);
@@ -292,8 +292,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // a function type — resolves to `TypeParam`, exactly as `convert_method`'s body scope
         // does. Without it the provisional signature a *forward* call checks against would
         // disagree with the body-lowered one, spuriously failing E0001.
-        let type_param_names: Vec<String> =
-            c.generic_params.iter().map(|p| p.name.clone()).collect();
+        let type_param_names = c.generic_param_names();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
             let mut ctor_index = 0usize;
             for m in &c.members {
@@ -316,8 +315,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         let Some(self_class) = ctx.naming.ids.declared_type(&s.name) else {
             return;
         };
-        let type_param_names: Vec<String> =
-            s.generic_params.iter().map(|p| p.name.clone()).collect();
+        let type_param_names = s.generic_param_names();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
             for m in &s.methods {
                 record_method(ctx, &s.name, Some(self_class), span, m);

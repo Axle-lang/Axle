@@ -30,23 +30,29 @@
 //! unchanged.
 
 mod access_bytes;
+mod allocation;
 mod arg_mem;
 mod call_effect;
 mod call_target;
 mod closure;
 mod effect;
 mod evaluation;
+mod malloc_array;
 mod payloads;
 mod predicates;
 mod project;
+mod pure_leaf;
 mod realloc;
+mod roundtrip;
 mod signedness;
 mod unwind_edge;
+mod value_children;
 mod vector_op;
 mod vector_shape;
 mod writes;
 
 pub use access_bytes::{AccessBytes, ProvenAlign};
+pub use allocation::AllocationShape;
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
@@ -64,6 +70,7 @@ pub use payloads::{
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
+pub use roundtrip::FoldedRoundTrip;
 pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,

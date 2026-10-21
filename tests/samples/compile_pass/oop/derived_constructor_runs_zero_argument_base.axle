@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A derived constructor that never writes `super(...)` still runs the nearest
+// ancestor's zero-argument constructor: the object is allocated zeroed, and the
+// defaults that constructor sets up are the inherited half of the object.
+// `Plain` is the control — a class with no constructor of its own already
+// reached its ancestor's — and `Explicit` proves the written call is unchanged
+// (the base constructor runs once, not twice).
+//
+// exit codes: 1 — `Derived` lost the base defaults
+//             2 — `Plain` lost them
+//             3 — `Explicit` ran the base constructor twice
+//             4 — a grandchild lost them across two levels (each level implied)
+class Base {
+    pub enabled : bool;
+    pub runs : i32;
+
+    constructor() {
+        self.enabled = true;
+        self.runs = self.runs + 1;
+    }
+}
+
+class Derived : Base {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+class Plain : Base { }
+
+class Explicit : Base {
+    constructor() {
+        super();
+    }
+}
+
+class Middle : Base {
+    constructor() { }
+}
+
+class Grandchild : Middle {
+    constructor() { }
+}
+
+fn main() : i32 {
+    let d : Derived = new Derived(3);
+    if (!d.enabled) { return 1; }
+    let p : Plain = new Plain();
+    if (!p.enabled) { return 2; }
+    let e : Explicit = new Explicit();
+    if (e.runs != 1) { return 3; }
+    let g : Grandchild = new Grandchild();
+    if (!g.enabled) { return 4; }
+    return 0;
+}

@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0029
+// `Pair<K, V> : Iterator<V>` binds the trait's element to the class's `V`, so
+// `next` has to return a `V`. Returning the `K` is a different type that happens
+// to share a position: the trait's first parameter and the class's first
+// parameter are index `0` in two different scopes, and equal indices say nothing.
+// Only the slot the clause bound is the contract.
+
+use std::collections::Iterator;
+
+class Pair<K, V> : Iterator<V> {
+    key : K;
+    value : V;
+
+    constructor(key : K, value : V) {
+        self.key = key;
+        self.value = value;
+    }
+
+    pub fn hasNext(self) : bool {
+        return true;
+    }
+
+    pub fn next(mut self) : K {
+        return self.key;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

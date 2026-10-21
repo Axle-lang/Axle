@@ -211,6 +211,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         symbol::SPAWN_ARGS_ALLOC,
         symbol::TASK_SPAWN_RELEASING,
         symbol::SPAWN_ARGS_FREE,
+        // The copy an acquiring call site makes of a `string` it is handed (a
+        // stdlib exception's message, a container element): the inlined fast
+        // path allocates from the string pool and the cold edge calls the clone.
+        // Defined in `axle_runtime::marshal`.
+        symbol::STRING_POOL_ALLOC,
+        symbol::STRING_CLONE,
     ];
     // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
@@ -285,6 +291,9 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
+                // The release of an owned `T[]` coroutine frame slot, defined
+                // for the same reason and named by the same builder family.
+                && !n.starts_with(symbol::ARRAY_DROP_THUNK_PREFIX)
                 // The variadic concatenation a `+` chain of enough parts folds
                 // to: a runtime entry point like the string runtime names in
                 // `RUNTIME_EXTERNS`, spelled by the ABI table.
@@ -325,6 +334,42 @@ fn stdlib_meta_deserializes_with_current_schema() {
             paths,
         );
     }
+}
+
+/// A generic stdlib class that applies another generic class to its own type
+/// parameter exports the abstract instance it names, with the arguments and the
+/// method slots a user compilation mints it from. `OptionalCell<T>` holds an
+/// `Optional<T>`, so the entry is `Optional<T0>`.
+#[test]
+fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
+    use axle_hir::stdlib_metadata::{HirTypeRef, StdlibMetadata};
+
+    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let (_, cell) = meta
+        .find_class_any_module("OptionalCell")
+        .expect("std/core/util declares `OptionalCell`");
+    let [entry] = cell.abstract_instances.as_slice() else {
+        panic!(
+            "`OptionalCell` names one abstract instance, it exports {:?}",
+            cell.abstract_instances
+        );
+    };
+    assert_eq!(entry.name, "Optional<T0>");
+    assert_eq!(entry.template, "Optional");
+    assert!(matches!(entry.args.as_slice(), [HirTypeRef::TypeParam(0)]));
+    assert!(
+        entry.method_slots.iter().any(|name| name == "isPresent"),
+        "the slots name the template's methods: {:?}",
+        entry.method_slots
+    );
+    let (_, optional) = meta
+        .find_class_any_module("Optional")
+        .expect("std/core/util declares `Optional`");
+    assert!(
+        optional.abstract_instances.is_empty(),
+        "a class that applies no generic class to its parameters exports none"
+    );
 }
 
 /// The reserved `Closeable` contract is declared in the runtime source exactly
@@ -370,6 +415,63 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
         "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`; \
          it declares {names:?}"
     );
+}
+
+/// The iteration protocol is declared in the stdlib exactly as the compiler
+/// spells it.
+///
+/// `axle_hir::naming::{ITERATOR_TRAIT_NAME, HAS_NEXT_METHOD, NEXT_METHOD,
+/// ITERABLE_TRAIT_NAME, NEXT_SLOT_METHOD, ELEMENT_AT_METHOD}` are the names
+/// `for (x of it)` recognises a type by and writes its loop in. **Nothing else
+/// would notice them drifting**: rename a method on one side and the loop is
+/// refused as not iterable, or a collection stops being walkable, with every
+/// other check still green.
+#[test]
+fn test_reserved_iteration_contract_is_declared_as_written() {
+    use axle_hir::naming::{
+        ELEMENT_AT_METHOD, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
+        NEXT_SLOT_METHOD,
+    };
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let declared_methods = |trait_name: &str| -> Vec<String> {
+        meta.modules
+            .iter()
+            .flat_map(|m| m.hir.traits.iter())
+            .find(|t| t.name == trait_name)
+            .map(|t| t.methods.iter().map(|m| m.name.clone()).collect())
+            .unwrap_or_default()
+    };
+    for (trait_name, required) in [
+        (ITERATOR_TRAIT_NAME, [HAS_NEXT_METHOD, NEXT_METHOD]),
+        (ITERABLE_TRAIT_NAME, [NEXT_SLOT_METHOD, ELEMENT_AT_METHOD]),
+    ] {
+        let declared = declared_methods(trait_name);
+        for method in required {
+            assert!(
+                declared.iter().any(|m| m == method),
+                "the stdlib must declare `{trait_name}.{method}`; it declares {declared:?}"
+            );
+        }
+    }
+    for class in ["ArrayList", "HashSet", "HashMap"] {
+        let methods: Vec<&str> = meta
+            .modules
+            .iter()
+            .flat_map(|m| m.hir.classes.iter())
+            .filter(|c| c.name == class)
+            .flat_map(|c| c.methods.iter().map(String::as_str))
+            .collect();
+        for method in [NEXT_SLOT_METHOD, ELEMENT_AT_METHOD] {
+            assert!(
+                methods.contains(&method),
+                "`{class}` must declare the cursor method `{method}` its `for-of` walks by; \
+                 it declares {methods:?}"
+            );
+        }
+    }
 }
 
 /// The reserved `Thread.join` verb is declared with the exact spelling the
@@ -442,7 +544,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 68;
+    const PINNED_SCHEMA_VERSION: u32 = 73;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -494,12 +596,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 120),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 320),
-        ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 712),
+        ("HirClassExport", 344),
+        ("HirTraitExport", 96),
+        ("HirTraitMethodExport", 736),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 816),
-        ("HirFunction", 528),
+        ("HirFunctionExport", 840),
+        ("HirFunction", 552),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),
         ("HirType", 40),
@@ -546,7 +648,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
             )),
         ),
     ];
-    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 74), ("CallEffect", 3)];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 75), ("CallEffect", 3)];
     assert_eq!(
         encoded, EXPECTED_ENCODED,
         "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \

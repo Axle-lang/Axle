@@ -11,18 +11,39 @@
  *
  * The traits below name the shared contracts; a class opts into one
  * with `: Trait` and the conformance check enforces it.
+ *
+ * `Iterator` and `Iterable` are the two protocols `for (x of it)` walks:
+ * a type that declares the methods of either is iterable, whether or not
+ * it lists the trait, and `ArrayList`, `HashSet` and `HashMap` declare the
+ * methods of `Iterable`.
  */
 
 /**
  * One-directional cursor over a sequence of `T`. Drive it with the
  * `hasNext()` guard before each `next()`; the two together walk the
- * elements exactly once, in order.
+ * elements exactly once, in order. `for (x of it)` writes that loop.
  */
 trait Iterator<T> {
     /** True while at least one element remains to be returned. */
     fn hasNext(self) : bool;
     /** Advance and return the next element. Call only after `hasNext()`. */
     fn next(self) : T;
+}
+
+/**
+ * A collection of `T` that `for (x of c)` walks by slot, leaving the cursor
+ * in the loop. A slot is a position in the collection's own storage; the
+ * loop searches from where the previous slot ended, so each element is read
+ * against the collection as it is at that moment.
+ */
+trait Iterable<T> {
+    /**
+     * The first live slot at or after `start`, or a negative number when
+     * none remains.
+     */
+    fn nextSlot(self, start : i64) : i64;
+    /** The element held in `slot`, a value `nextSlot` returned. */
+    fn elementAt(self, slot : i64) : T;
 }
 
 /**

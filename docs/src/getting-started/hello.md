@@ -79,16 +79,18 @@ fn main() : i32 {
     }
 
     let mut sum : i32 = 0;
-    for (j of 0..squares.size()) {
-        sum = sum + (squares.get(j) ?? 0);   // in range, so never null
+    for (s of squares) {
+        sum = sum + s;
     }
     println(sum);                            // 285
     return 0;
 }
 ```
 
-`for (i of 0..n)` walks a range. It is the idiomatic loop in Axle. To visit a
-collection, index it over `0..xs.size()`, as above.
+`for (i of 0..n)` walks a range. It is the idiomatic loop in Axle. The same
+`for (s of squares)` head visits the elements of a collection, an array, or a
+class of your own that declares `hasNext() : bool` and `next()`. When
+you need the position too, index it over `0..xs.size()` and read `xs.get(j)`.
 
 `println` is **one** prelude builtin, not a family of overloads. It is variadic,
 and the compiler picks the format from the argument's static type at the call
@@ -141,7 +143,7 @@ system (`struct` value types, `trait` contracts, generics and `@derive`) is in t
 |---|---|---|
 | `println` of a `struct` value | Refused (**E0775**) | A value-type `struct` has no text form. Print its fields (`p.x`), or a `toString` that the struct provides |
 | `println` of a class instance | Prints its address | The output is a pointer, not a rendering. Give the class a `toString` and print that when the address is not what you meant |
-| `for (v of xs)` over a collection | Refused (**E0517**) | `for ... of` takes a range, or a fixed array. Walk a collection by index: `for (j of 0..squares.size())` |
+| `for (c of s)` over a `string` | Refused (**E0517**) | `for ... of` takes a range, an array, a collection, or a class that declares `hasNext` and `next`. Walk a string by index: `for (j of 0..s.length)` |
 
 ## See also
 

@@ -43,7 +43,7 @@ use libc::c_void;
 use axle_common::abi::alloc_report::{self, LINE_PREFIX};
 
 use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
-use crate::{diag, memory, profile, string_cache};
+use crate::{diag, exception, memory, profile, string_cache};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last
@@ -270,6 +270,26 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
     FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
     // SAFETY: forwarded verbatim.
     unsafe { string_cache::axle_string_pool_free(base as *mut u8, total) }
+}
+
+/// Counting stand-in for `axle_exception_free`.
+///
+/// A thrown exception is a module `malloc`, counted, and its release happens
+/// inside the staticlib, where the libc `free` redirect cannot reach it; left
+/// out, every caught exception reads as a leak. Null and the native-throw
+/// placeholder free nothing and count nothing.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the exception free's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_exception_free(ptr: *mut u8) {
+    if exception::is_heap_exception(ptr) {
+        note_free();
+        track_free(ptr as *mut c_void);
+    }
+    // SAFETY: forwarded verbatim.
+    unsafe { exception::axle_exception_free(ptr) }
 }
 
 /// Write the tally to stderr.

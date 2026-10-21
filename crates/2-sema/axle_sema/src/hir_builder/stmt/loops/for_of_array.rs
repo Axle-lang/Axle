@@ -13,8 +13,8 @@
 //! ```text
 //! for (v of arr) { … }
 //! ⇒  {
-//!        for (__for_index of 0..arr.length) {
-//!            let v = arr[__for_index];
+//!        for ($for_index of 0..arr.length) {
+//!            let v = arr[$for_index];
 //!            …
 //!        }
 //!    }
@@ -32,22 +32,17 @@
 //! owns something.
 
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::Mutability;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirType,
-    LocalId, RangeSignedness,
+    naming, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
+    HirType, LocalId, RangeSignedness,
 };
 
+use super::synthetic::LoopLocal;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::builtin_property_lowering::array_len_of;
 use crate::hir_builder::expr::mem::collections;
-
-/// The slot holding a computed iterable, evaluated once before the loop.
-const ITER_NAME: &str = "__for_iter";
-/// The induction variable of the desugared loop.
-const INDEX_NAME: &str = "__for_index";
 
 /// `true` when `ty` is something this desugar can count over: a type that
 /// *says* it is a run of elements — `T[N]` or `T[]`, including behind a
@@ -84,9 +79,10 @@ pub(super) fn desugar(
         // inclusive one would admit `length`, one past the end.
         let range = index_range(ctx, &iter, span);
 
-        let index_local = declare_synthetic(ctx, INDEX_NAME, &HirType::I64, span);
+        let index_local =
+            LoopLocal::immutable(naming::FOR_INDEX_LOCAL, HirType::I64, span).register(ctx);
         let pattern = HirForPattern::Identifier(index_local);
-        // Pins `0 <= __for_index` and records `__for_index < length(arr)`
+        // Pins `0 <= $for_index` and records `$for_index < length(arr)`
         // *before* the element read is built, which is what lets
         // `bounds::check_index_access` stamp that read `Elided`.
         super::bind_induction_range(ctx, &pattern, &range);
@@ -94,7 +90,8 @@ pub(super) fn desugar(
         let elem_local = super::declare_iter_binding(ctx, name, &elem_ty);
         ctx.push_local(elem_local, name, elem_ty.clone(), span);
         let element = index_element(ctx, &iter, index_local, span);
-        let elem_decl = let_stmt(elem_local, name, &elem_ty, Some(element), span);
+        let elem_decl = LoopLocal::immutable(name, elem_ty.clone(), span)
+            .declaration(elem_local, Some(element));
 
         let mut body_hir = super::lower_body_same_scope(ctx, body);
         body_hir.stmts.insert(0, elem_decl);
@@ -130,6 +127,13 @@ pub(super) fn desugar(
 /// `malloc<T>(16)` local from a constant bound to a header load. So a pure
 /// leaf is re-read as written, and only a computed iterable is evaluated once
 /// into a binding — exactly what an author would have to write.
+///
+/// "Pure leaf" is the HIR-side question (`HirExpr::is_pure_leaf`: a local, a
+/// parameter, `self`), asked of a node that is re-materialised per use. The
+/// protocol desugar asks the AST-side one (`Expression::is_place_path`), because
+/// it re-lowers source and a field path is as re-readable there as a local; the
+/// array form cannot, since a nested HIR node carries its own `HirNodeId` and
+/// would be shared between the two reads.
 struct IterSource {
     /// Emitted before the loop when the iterable had to be evaluated; `None`
     /// when it was already a binding.
@@ -151,9 +155,10 @@ impl IterSource {
                 ty,
             };
         }
-        let local = declare_synthetic(ctx, ITER_NAME, &ty, span);
+        let slot = LoopLocal::immutable(naming::FOR_ARRAY_LOCAL, ty.clone(), span);
+        let local = slot.register(ctx);
         Self {
-            decl: Some(let_stmt(local, ITER_NAME, &ty, Some(array), span)),
+            decl: Some(slot.declaration(local, Some(array))),
             leaf: HirExprKind::Local(local),
             ty,
         }
@@ -183,7 +188,7 @@ fn index_range(ctx: &mut LowerCtx, iter: &IterSource, span: Span) -> HirExpr {
     )
 }
 
-/// `<array>[__for_index]`, through the same producer a written `arr[i]` goes
+/// `<array>[$for_index]`, through the same producer a written `arr[i]` goes
 /// through, so it inherits that access's bounds verdict and element ownership.
 fn index_element(
     ctx: &mut LowerCtx,
@@ -194,33 +199,4 @@ fn index_element(
     let receiver = iter.read(ctx, span);
     let idx = ctx.make_expr(span, HirType::I64, HirExprKind::Local(index_local));
     collections::index_of_lowered(ctx, receiver, idx, span)
-}
-
-/// Allocate and register a compiler-written local. The `__` prefix is the
-/// reserved one (`naming::is_internal`), so nothing that reports on user
-/// bindings names it.
-fn declare_synthetic(ctx: &mut LowerCtx, name: &str, ty: &HirType, span: Span) -> LocalId {
-    let id = ctx.alloc_local_id();
-    ctx.push_local(id, name, ty.clone(), span);
-    id
-}
-
-/// `let <name> : <ty> = <init>;`
-fn let_stmt(
-    local: LocalId,
-    name: &str,
-    ty: &HirType,
-    init: Option<HirExpr>,
-    span: Span,
-) -> HirStmt {
-    HirStmt::new(
-        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-            local,
-            name: name.to_string(),
-            ty: ty.clone(),
-            init,
-            mutability: Mutability::Immutable,
-        }),
-        span,
-    )
 }

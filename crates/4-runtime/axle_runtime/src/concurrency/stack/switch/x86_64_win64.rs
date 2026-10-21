@@ -24,8 +24,8 @@
 //! past its initial commit ends the process.
 //!
 //! The three words therefore travel *on* the context, at `stack_base` /
-//! `stack_limit` / `stack_reservation` — offsets 16, 24 and 32, asserted in
-//! `context` — since the outgoing bounds exist only in the live TIB. Each
+//! `stack_limit` / `stack_reservation`, whose offsets the assembly takes from
+//! `context_offsets` — since the outgoing bounds exist only in the live TIB. Each
 //! routine saves the live TIB into `from` **first** and only then writes
 //! `to`'s: in the other order the thread resumes believing it is on the stack
 //! it just left, and fails on its first deep call, far from the switch.
@@ -39,23 +39,32 @@
 //! both paths, but by arithmetic two other places own, and the unaligned form
 //! costs nothing on an aligned address.
 //!
-//! **The TEB words the switch leaves alone.** `SwitchToFiber` trades more of the
-//! TEB than the three bounds — the fiber-local storage block, the
-//! activation-context stack, the fiber data pointer — and this switch trades
-//! none of them, because a task is not a fiber. Fiber-local storage stays the
+//! **The activation-context stack travels too.** `TEB.ActivationContextStackPointer`
+//! is a fourth word, kept at `activation_stack`. Foreign
+//! code that activates a side-by-side context and suspends its task before
+//! deactivating would otherwise let another task of the same thread pop the
+//! wrong frame, so each task owns a stack (`activation_stack.rs`) and
+//! the switch exchanges the pointer with the bounds. A context no switch has saved
+//! into holds `ACTIVATION_STACK_UNSET` and carries none: the thread's own
+//! pointer is left in place. Any saved word, zero included, is written back
+//! exactly, which is what lets a carrier resume under the pointer it left.
+//!
+//! **The TEB words the switch leaves alone.** `SwitchToFiber` also trades the
+//! fiber-local storage block and the fiber data pointer, and this switch trades
+//! neither, because a task is not a fiber. Fiber-local storage stays the
 //! thread's, as thread-local storage does: every task a thread carries shares
 //! the C runtime's per-thread block, which is what a thread-shaped program
 //! expects, and a block per task would be one only `DeleteFiber` knows how to
-//! release. The activation-context stack is the shared word that can go wrong:
-//! foreign code that activates a context and suspends the task before
-//! deactivating it lets another task on the same thread pop the wrong frame. No
-//! runtime path suspends inside an activation, and the switch does not claim to
-//! cover foreign code that would. The stack guarantee is per thread by design —
-//! the fault path arms it once for every stack the thread carries.
+//! release. The stack guarantee is per thread by design — the fault path arms
+//! it once for every stack the thread carries.
 
 #[cfg(test)]
 use super::NEG_RESUME_ALIGNMENT;
-use super::{TaskContext, RESUME_ALIGNMENT};
+use super::{
+    context_offsets, TaskContext, ACTIVATION_STACK_UNSET, RESUME_ALIGNMENT,
+    TEB_ACTIVATION_CONTEXT_STACK_OFFSET, TEB_DEALLOCATION_STACK_OFFSET, TEB_STACK_BASE_OFFSET,
+    TEB_STACK_LIMIT_OFFSET,
+};
 
 /// Words in the block [`axle_task_switch`] writes into a context and pops back
 /// out of one: ten xmm registers, the control pair, the eight callee-saved
@@ -67,6 +76,20 @@ pub(crate) const CONTEXT_WORDS: usize = 30;
 /// *below* the frame, because the frame sits at the very top of the stack and
 /// the room this ABI asks for would otherwise fall off the end of the mapping.
 const SHADOW_SPACE: usize = 32;
+
+/// Bytes the ten saved xmm registers occupy at the bottom of the switch's frame.
+const XMM_AREA_BYTES: usize = 10 * 16;
+
+/// Frame offset of the saved `mxcsr`, right above the xmm area.
+const MXCSR_SLOT: usize = XMM_AREA_BYTES;
+
+/// Frame offset of the saved x87 control word, in the same word as `mxcsr`
+/// four bytes on.
+const FCW_SLOT: usize = MXCSR_SLOT + 4;
+
+/// Bytes the switch carves below the pushed registers: the xmm area plus the
+/// word holding the control pair.
+const FRAME_BYTES: usize = XMM_AREA_BYTES + 8;
 
 /// Lay the resume frame of a task that has never run, so that a context whose
 /// `sp` is `base` resumes by calling `entry(arg)`.
@@ -164,27 +187,33 @@ pub(crate) unsafe extern "C" fn resume_trampoline() {
 /// them as registers because a naked function cannot name its arguments.
 ///
 /// On return the caller is running on `to`'s stack, this thread's TEB describes
-/// it, and `from`'s three bound words hold the ones the outgoing stack had, so
+/// it, and `from`'s four bound words (the three stack-extent words and the
+/// activation-context stack pointer) hold the ones the outgoing stack had, so
 /// that resuming `from` restores them.
 ///
 /// # Safety
 ///
 /// `from` must be a live `TaskContext` this thread may write, and `to` one
 /// whose `sp` is a frame this same routine saved or a resume frame
-/// [`init_resume_context`] laid, with its three bound words describing the
-/// stack that `sp` is on.
+/// [`init_resume_context`] laid, with its three extent words describing the
+/// stack that `sp` is on and its `activation_stack` either
+/// `ACTIVATION_STACK_UNSET` or the address of a live
+/// `ACTIVATION_CONTEXT_STACK` that outlives every switch that exposes it.
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *const TaskContext) {
     // SAFETY: the ABI facts relied on are the ones the module header names —
-    // arguments in `rcx` / `rdx`, the callee-saved set above, `NT_TIB` at
-    // `gs:[0x08]` / `gs:[0x10]` and `TEB.DeallocationStack` at `gs:[0x1478]`,
-    // and `TaskContext.stack_base` / `.stack_limit` / `.stack_reservation` at
-    // offsets 16 / 24 / 32. The frame written is the frame the restore half
-    // reads: 160 bytes of xmm registers, 8 bytes of control words, eight
-    // callee-saved words, then the return address. `r10` / `r11` are the two
-    // scratch registers this ABI leaves free, which is why the TIB words go
-    // through them and not through a register the pops are about to restore;
-    // `rcx` still holds `from` throughout, since only `rsp` is reloaded.
+    // arguments in `rcx` / `rdx`, the callee-saved set above, the TEB words at
+    // the `TEB_*_OFFSET` constants on `gs`, and `TaskContext.sp` /
+    // `.stack_base` / `.stack_limit` / `.stack_reservation` /
+    // `.activation_stack` at the `context_offsets` operands. The frame written
+    // is the frame the restore half reads: `XMM_AREA_BYTES` of xmm registers,
+    // the control word, eight callee-saved words, then the return address.
+    // `ACTIVATION_STACK_UNSET as isize` renders -1, which `cmp` encodes as a
+    // sign-extended 32-bit immediate; the unsigned `usize::MAX` would not
+    // assemble. `r10` / `r11` are the two scratch
+    // registers this ABI leaves free, which is why the TIB words go through
+    // them and not through a register the pops are about to restore; `rcx`
+    // still holds `from` throughout, since only `rsp` is reloaded.
     core::arch::naked_asm!(
         // ── save ───────────────────────────────────────────────────────────
         "push rbp",
@@ -195,7 +224,7 @@ pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *
         "push r13",
         "push r14",
         "push r15",
-        "sub rsp, 168",
+        "sub rsp, {frame_bytes}",
         "movups xmmword ptr [rsp], xmm6",
         "movups xmmword ptr [rsp + 16], xmm7",
         "movups xmmword ptr [rsp + 32], xmm8",
@@ -206,29 +235,38 @@ pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *
         "movups xmmword ptr [rsp + 112], xmm13",
         "movups xmmword ptr [rsp + 128], xmm14",
         "movups xmmword ptr [rsp + 144], xmm15",
-        "stmxcsr dword ptr [rsp + 160]",
-        "fnstcw word ptr [rsp + 164]",
-        // `from.sp` — offset 0, asserted in `context`.
-        "mov qword ptr [rcx], rsp",
+        "stmxcsr dword ptr [rsp + {mxcsr_slot}]",
+        "fnstcw word ptr [rsp + {fcw_slot}]",
+        "mov qword ptr [rcx + {ctx_sp}], rsp",
         // ── restore on the target's stack ──────────────────────────────────
         // The outgoing bounds first, while this task is still on its own stack:
         // the writes that follow are what would otherwise destroy them.
-        "mov r10, qword ptr gs:[0x08]",
-        "mov qword ptr [rcx + 16], r10",
-        "mov r11, qword ptr gs:[0x10]",
-        "mov qword ptr [rcx + 24], r11",
-        "mov r10, qword ptr gs:[0x1478]",
-        "mov qword ptr [rcx + 32], r10",
+        "mov r10, qword ptr gs:[{teb_stack_base}]",
+        "mov qword ptr [rcx + {ctx_stack_base}], r10",
+        "mov r11, qword ptr gs:[{teb_stack_limit}]",
+        "mov qword ptr [rcx + {ctx_stack_limit}], r11",
+        "mov r10, qword ptr gs:[{teb_deallocation_stack}]",
+        "mov qword ptr [rcx + {ctx_stack_reservation}], r10",
+        "mov r11, qword ptr gs:[{teb_activation_stack}]",
+        "mov qword ptr [rcx + {ctx_activation_stack}], r11",
         // Then the stack, with the TIB rewrite right behind it: from here to the
-        // two writes below, `rsp` is on a stack the TIB does not describe yet,
+        // TEB writes below, `rsp` is on a stack the TIB does not describe yet,
         // and that window is as short as the ordering allows.
-        "mov rsp, qword ptr [rdx]",
-        "mov r10, qword ptr [rdx + 16]",
-        "mov qword ptr gs:[0x08], r10",
-        "mov r11, qword ptr [rdx + 24]",
-        "mov qword ptr gs:[0x10], r11",
-        "mov r10, qword ptr [rdx + 32]",
-        "mov qword ptr gs:[0x1478], r10",
+        "mov rsp, qword ptr [rdx + {ctx_sp}]",
+        "mov r10, qword ptr [rdx + {ctx_stack_base}]",
+        "mov qword ptr gs:[{teb_stack_base}], r10",
+        "mov r11, qword ptr [rdx + {ctx_stack_limit}]",
+        "mov qword ptr gs:[{teb_stack_limit}], r11",
+        "mov r10, qword ptr [rdx + {ctx_stack_reservation}]",
+        "mov qword ptr gs:[{teb_deallocation_stack}], r10",
+        // A context no switch has saved into carries no activation stack and
+        // leaves the thread's own word in place; any saved word, a zero one
+        // included, is written back exactly.
+        "mov r11, qword ptr [rdx + {ctx_activation_stack}]",
+        "cmp r11, {activation_stack_unset}",
+        "je 2f",
+        "mov qword ptr gs:[{teb_activation_stack}], r11",
+        "2:",
         "movups xmm6, xmmword ptr [rsp]",
         "movups xmm7, xmmword ptr [rsp + 16]",
         "movups xmm8, xmmword ptr [rsp + 32]",
@@ -239,9 +277,9 @@ pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *
         "movups xmm13, xmmword ptr [rsp + 112]",
         "movups xmm14, xmmword ptr [rsp + 128]",
         "movups xmm15, xmmword ptr [rsp + 144]",
-        "ldmxcsr dword ptr [rsp + 160]",
-        "fldcw word ptr [rsp + 164]",
-        "add rsp, 168",
+        "ldmxcsr dword ptr [rsp + {mxcsr_slot}]",
+        "fldcw word ptr [rsp + {fcw_slot}]",
+        "add rsp, {frame_bytes}",
         "pop r15",
         "pop r14",
         "pop r13",
@@ -251,6 +289,19 @@ pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *
         "pop rbx",
         "pop rbp",
         "ret",
+        frame_bytes = const FRAME_BYTES,
+        mxcsr_slot = const MXCSR_SLOT,
+        fcw_slot = const FCW_SLOT,
+        ctx_sp = const context_offsets::SAVED_STACK_POINTER,
+        ctx_stack_base = const context_offsets::STACK_BASE,
+        ctx_stack_limit = const context_offsets::STACK_LIMIT,
+        ctx_stack_reservation = const context_offsets::STACK_RESERVATION,
+        ctx_activation_stack = const context_offsets::ACTIVATION_STACK,
+        teb_stack_base = const TEB_STACK_BASE_OFFSET,
+        teb_stack_limit = const TEB_STACK_LIMIT_OFFSET,
+        teb_deallocation_stack = const TEB_DEALLOCATION_STACK_OFFSET,
+        teb_activation_stack = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+        activation_stack_unset = const ACTIVATION_STACK_UNSET as isize,
     );
 }
 
@@ -263,9 +314,10 @@ pub(crate) unsafe extern "C" fn axle_task_switch(_from: *mut TaskContext, _to: *
 /// `to.sp` must be the 16-byte-aligned top of a stack this thread owns and
 /// nothing else is running on, with room for `entry`'s frame *and* the
 /// `SHADOW_SPACE` bytes a Win64 caller owes its callee; `entry` must not
-/// return; `to`'s three bound words must describe that stack, since they
-/// become the TEB's before `entry` runs. Nothing saves the live TIB: this
-/// routine never comes back.
+/// return; `to`'s three extent words must describe that stack, since they
+/// become the TEB's before `entry` runs, and its `activation_stack` must be
+/// `ACTIVATION_STACK_UNSET` or the address of a live `ACTIVATION_CONTEXT_STACK`.
+/// Nothing saves the live TIB: this routine never comes back.
 #[cfg(test)]
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn axle_task_enter(
@@ -274,26 +326,42 @@ pub(crate) unsafe extern "C" fn axle_task_enter(
     _arg: *mut u8,
 ) -> ! {
     // SAFETY: arguments in `rcx` / `rdx` / `r8` per the ABI named in the module
-    // header, `NT_TIB` at `gs:[0x08]` / `gs:[0x10]` and `DeallocationStack` at
-    // `gs:[0x1478]`, the stack bounds at `TaskContext` offsets 16 / 24 / 32. The
-    // mask drops at most 15 unused bytes below the caller's `to.sp` and buys the
-    // alignment this ABI requires before a `call`; `SHADOW_SPACE` is then taken
-    // for the callee's spills. `rcx` is loaded from `r8` only once `[rcx]` and
-    // the bound words are consumed, and `ud2` traps an `entry` that returns.
+    // header, the TEB words at the `TEB_*_OFFSET` constants on `gs`, the stack
+    // bounds and activation-stack word at the `context_offsets` operands. The
+    // mask drops at most 15 unused bytes below the caller's `to.sp`
+    // and buys the alignment this ABI requires before a `call`; `SHADOW_SPACE`
+    // is then taken for the callee's spills. `rcx` is loaded from `r8` only
+    // once `[rcx]` and the bound words are consumed, and `ud2` traps an
+    // `entry` that returns.
     core::arch::naked_asm!(
-        "mov rsp, qword ptr [rcx]",
+        "mov rsp, qword ptr [rcx + {ctx_sp}]",
         "and rsp, {neg}",
-        "mov r10, qword ptr [rcx + 16]",
-        "mov qword ptr gs:[0x08], r10",
-        "mov r11, qword ptr [rcx + 24]",
-        "mov qword ptr gs:[0x10], r11",
-        "mov r10, qword ptr [rcx + 32]",
-        "mov qword ptr gs:[0x1478], r10",
+        "mov r10, qword ptr [rcx + {ctx_stack_base}]",
+        "mov qword ptr gs:[{teb_stack_base}], r10",
+        "mov r11, qword ptr [rcx + {ctx_stack_limit}]",
+        "mov qword ptr gs:[{teb_stack_limit}], r11",
+        "mov r10, qword ptr [rcx + {ctx_stack_reservation}]",
+        "mov qword ptr gs:[{teb_deallocation_stack}], r10",
+        "mov r11, qword ptr [rcx + {ctx_activation_stack}]",
+        "cmp r11, {activation_stack_unset}",
+        "je 2f",
+        "mov qword ptr gs:[{teb_activation_stack}], r11",
+        "2:",
         "sub rsp, {shadow}",
         "mov rcx, r8",
         "call rdx",
         "ud2",
         shadow = const SHADOW_SPACE,
         neg = const NEG_RESUME_ALIGNMENT,
+        ctx_sp = const context_offsets::SAVED_STACK_POINTER,
+        ctx_stack_base = const context_offsets::STACK_BASE,
+        ctx_stack_limit = const context_offsets::STACK_LIMIT,
+        ctx_stack_reservation = const context_offsets::STACK_RESERVATION,
+        ctx_activation_stack = const context_offsets::ACTIVATION_STACK,
+        teb_stack_base = const TEB_STACK_BASE_OFFSET,
+        teb_stack_limit = const TEB_STACK_LIMIT_OFFSET,
+        teb_deallocation_stack = const TEB_DEALLOCATION_STACK_OFFSET,
+        teb_activation_stack = const TEB_ACTIVATION_CONTEXT_STACK_OFFSET,
+        activation_stack_unset = const ACTIVATION_STACK_UNSET as isize,
     );
 }

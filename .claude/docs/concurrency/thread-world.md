@@ -60,10 +60,14 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
   caller ownership of the value (a fresh object, an owned `string`, a `Shared`
   strong count).
 - **Shapes `AsyncDropKind` cannot name.** A `T[]`, a destructor-bearing struct
-  or a stdlib handle is named instead by the escape pass's
-  `HirSpawn::result_release`. The worker walks the buffer, runs the
-  destructor, or calls the handle class's native `__release` (an `i64`
-  registry index, so not a `free` of the value).
+  or a stdlib handle. `HirSpawn::result_release` names them instead, stamped by
+  the escape pass. The worker walks the buffer, runs the destructor, or calls the
+  handle class's native `__release` (an `i64` registry index, so not a `free` of
+  the value).
+- **An owned object returned at least partly by handing back an `own`
+  parameter.** The entry's caller is the sole owner, but no fresh allocation
+  backs every path, so `returns_fresh_alloc` is `false`. `result_release` names
+  the release.
 - **Alias return.** An entry that may hand back an argument
   (`fn same(p : Payload) : Payload { return p; }`) is released by nobody on
   the worker. The launching frame still owns what it passed, and freeing it on

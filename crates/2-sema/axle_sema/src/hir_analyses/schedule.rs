@@ -13,8 +13,8 @@
 //! phase ordering in `orchestrate`, not expressible here.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
-//! by construction ([`StampPass`]). The four that **rewrite** (`realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
+//! by construction ([`StampPass`]). The six that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
 //! "destroys nothing, and here is why" is a different statement from "nobody
 //! looked".
 
@@ -29,6 +29,7 @@ use super::schedule_bounds::{bounds_rows, fault_rows};
 use super::schedule_row::{analysis, optional, rewrite, AnalysesCtx, Row};
 use super::*;
 use crate::hir_passes::idioms::realloc_idiom;
+use crate::hir_passes::numeric::mersenne_modulo;
 use crate::pass::facts::{self, FactSet};
 
 /// Build the analyses table.
@@ -325,6 +326,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             short_trip::run,
             requires = &["loop_unroll", "nonneg_params"]
         )),
+        // Tags a loop-resident `if` that chooses between two cheap values by
+        // comparing two loaded values — read by codegen's `!unpredictable`. After
+        // the rewriters so it sees the final conditions; unrun leaves no tag.
+        optional(analysis!(
+            "unpredictable_branch",
+            unpredictable_branch::run,
+            requires = &["accessor_coalesce", "narrowing_roundtrip"]
+        )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
             "malloc_check_downgrade",
@@ -336,6 +345,18 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             "assume_utility",
             assume_utility::run,
             requires = &["range", "nonneg_params"]
+        )),
+        // `x % (2^k - 1)` on a dividend `range` bounded inside `[0, 2^(2k) - 2]`
+        // becomes a mask, a shift and one conditional subtract. After
+        // `assume_utility`, the last reader of `range`'s intervals: the folded
+        // shape carries none. Destroys nothing: a node is replaced by an
+        // equal-valued tree and no storage moves. Skipped at the floor, where the
+        // remainder is the conservative answer.
+        optional(rewrite!(
+            "mersenne_modulo",
+            mersenne_modulo::run,
+            destroys = FactSet::NONE,
+            requires = &["range", "assume_utility"]
         )),
         // Per-access byte-meaning verdict — read by codegen's alias tag, range
         // and alignment; a missed node keeps `Reinterpreted`, which states nothing.
@@ -412,6 +433,7 @@ mod tests {
         "accessor_shape",
         "fault_lower",
         "accessor_coalesce",
+        "narrowing_roundtrip",
         "may_throw_post_fault",
         "call_effects_post_fault",
         "positive_range",
@@ -440,8 +462,10 @@ mod tests {
         "address_taken",
         "nonneg_params",
         "short_trip",
+        "unpredictable_branch",
         "malloc_check_downgrade",
         "assume_utility",
+        "mersenne_modulo",
         "access_bytes",
         "monitor_exclusion",
         "hash_key_usage",

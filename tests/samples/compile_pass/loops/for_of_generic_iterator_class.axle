@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A GENERIC class that lists `Iterator<T>` with its own parameter, instantiated
+// at `i32` and walked by `for … of`.
+//
+// Two things have to hold at once. The clause's argument is the class's `T`, so
+// the instantiation's edge carries `i32` rather than the unresolved parameter —
+// without that, conformance of `Repeat<i32>` compares `next() : i32` against an
+// unbound `T`. And the loop recognises the instantiation by the methods it was
+// minted with, whose `next` returns `i32`, so `x` is an `i32` and `total + x`
+// type-checks.
+//
+// exit codes: 1 — the sum is wrong (a wrong element type or a wrong count)
+//             2 — a second instantiation disagreed
+
+use std::collections::Iterator;
+
+class Repeat<T> : Iterator<T> {
+    value : T;
+    left  : i32;
+
+    constructor(value : T, times : i32) {
+        self.value = value;
+        self.left = times;
+    }
+
+    pub fn hasNext(self) : bool {
+        return self.left > 0;
+    }
+
+    pub fn next(mut self) : T {
+        self.left = self.left - 1;
+        return self.value;
+    }
+}
+
+fn main() : i32 {
+    let mut sevens : Repeat<i32> = new Repeat<i32>(7, 3);
+    let mut total : i32 = 0;
+    for (x of sevens) {
+        total = total + x;
+    }
+    if (total != 21) { return 1; }
+
+    let mut wide : Repeat<i64> = new Repeat<i64>(4000, 2);
+    let mut big : i64 = 0;
+    for (y of wide) {
+        big = big + y;
+    }
+    if (big != 8000) { return 2; }
+
+    return 0;
+}

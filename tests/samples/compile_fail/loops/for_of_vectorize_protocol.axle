@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0292
+// A `@vectorize` directive on a `for … of` over an iteration protocol is
+// refused by name. The loop is a `while` over the iterable's own method calls,
+// which no vector directive applies to; dropping the annotation unseen would
+// let the author believe the loop was vectorised.
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(1);
+    let mut total : i32 = 0;
+
+    @vectorize
+    for (x of xs) {
+        total = total + x;
+    }
+    return total;
+}

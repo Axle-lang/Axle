@@ -63,6 +63,7 @@ impl HirType {
                 | HirType::Range(_)
                 | HirType::Vec { .. }
                 | HirType::User(_)
+                | HirType::TraitObject { .. }
                 | HirType::Error
                 | HirType::Ptr(_)
                 | HirType::TypeParam(_)) => inner_ty,
@@ -88,6 +89,7 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
+            | HirType::TraitObject { .. }
             | HirType::Error
             | HirType::Ptr(None)
             | HirType::TypeParam(_) => None,

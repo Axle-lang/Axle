@@ -35,7 +35,7 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 
 `axle/collections/collections.axle` is the umbrella file. It carries only the framework contracts (the reserved traits, see below). The implementations sit one per file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves whichever file holds the class.
 
-**Growth stays out of line.** The helpers that reallocate (`ArrayList.__growTo`, `HashMap.__rehashInto`) are declared `@heat(cold)`. `branch_outline` splits a region only when it allocates *directly*, and these callers reach the allocation through a call, so it would not fire; declared cold, the helper answers `Never` to the inline decision and every inlined `add` / `put` keeps the capacity test and a call. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
+**Where growth lives.** `HashMap.__rehashInto` is declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire; declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call. `ArrayList.__growTo` is deliberately *not* cold. A helper that takes `self` by address pins a stack-promoted list in memory, since an `alloca` whose address reaches a call cannot be split into registers, so every `add` would reload `cap` and store `len`. Folded in, the list stays in registers and the growth is one `realloc` on the rare path. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
 
 **Key types.** A `HashMap` key or `HashSet` element must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user class, which hashes by **pointer identity**. `f64` is rejected, because NaN inequality and float precision make equality unreliable. Collect floats in an `ArrayList<f64>` instead.
 
@@ -46,7 +46,7 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 Element ownership is re-derived for each monomorphised instance. The carried bodies store an abstract `TypeParam` element, and `hir_builder::stdlib_class::instantiate` re-classifies once the element type is concrete.
 
 - **`Shared<U>` elements compile**, co-owned. Every public-mutator element store gets a balancing `RefcountInc` (`instantiate::element_ownership::insert_element_incs`). The synthesised destructor decrements each live slot. An overwrite of a still-live slot (a `put` over an existing key, or an insert into a `remove` tombstone) is reclaimed by a `HirStmtKind::ReclaimSlot` before the store. The caller keeps its own reference: a `Shared<U>` element is never consumed.
-- **`string` elements are owned by the instance and acquired by copy.** The backing `T[] → string[]` fields are stamped in `HirProgram::owned_string_array_fields`, so the synthesised destructor frees each live slot with `axle_string_free`. The store is a plain move, and the element parameter is stamped `ContainerMove::Consumes`. The copy is inserted **at the call site** by `hir_passes::container_acquire`, which wraps the argument whenever its source survives the call, and hands a dying producer's buffer over untouched.
+- **`string` elements are owned by the instance and acquired by copy.** The backing `T[] → string[]` fields are stamped in `HirProgram::owned_string_array_fields`, so the synthesised destructor frees each live slot with `axle_string_free`. The store is a plain move, and the element parameter is stamped `ContainerMove::Consumes`. The copy is inserted **at the call site** by `hir_passes::string_acquire`, which wraps the argument whenever its source survives the call, and hands a dying producer's buffer over untouched.
 
   So `m.put(s, v); s.length` is a correct program, because the consumed argument is the copy. `m.put(i.toString(), v)` allocates once, not twice. Deciding at the call site means the cost follows the *call*, not the store: an overwrite of an existing key still copies, because the caller cannot know the key is already there.
 - **By-value owned or heap-class elements are rejected** at the instantiation site with **E0604**. A class that declares a destructor, or owns a heap field, has no per-element store increment, so the instance would leak it. Use a value or primitive element, or wrap the class in `Shared<T>`.
@@ -79,6 +79,7 @@ The file also declares `enum Sort { Up, Down }`, the direction argument of `sort
 | `reserve(capacity)` | `(i64) : void`, grows once, never shrinks | — |
 | `size()` / `isEmpty()` | `() : i32` / `() : bool` | — |
 | `clear()` | `() : void`, keeps the buffer | — |
+| `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : T`, the pair `for (x of list)` walks by | — |
 
 `get` and `pop` return a nullable, so the idiomatic checked reads are `xs.get(i) ?? fallback` and `xs.pop()` in a `match`. `removeAt` is the one that throws.
 
@@ -104,6 +105,7 @@ A membership set: an unordered collection of distinct elements, built on the sam
 | `contains(value)` | `(T) : bool` |
 | `size()` / `isEmpty()` | `() : i32` / `() : bool` |
 | `clear()` | `() : void`, keeps the capacity |
+| `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : T`, the pair `for (x of set)` walks by; the order is the table's, not insertion order |
 
 ## `class HashMap<K, V>`
 
@@ -118,6 +120,7 @@ A key `K` must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user 
 | `containsKey(key)` | `(K) : bool` | — |
 | `size()` / `isEmpty()` | `() : i32` / `() : bool` | — |
 | `clear()` | `() : void` | — |
+| `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : K`, the pair `for (key of map)` walks by; the key is read, the value with `get(key)` | — |
 
 `get` returns `V | null`, and a miss is `null`, never a throw. `get(k) ?? d` and `getOrDefault(k, d)` are equivalent single-probe miss-with-default forms. A value-primitive `V` keeps its full range under `V | null`, because a present flag rides alongside the payload: a stored `0` is distinct from absence.
 
@@ -158,17 +161,56 @@ What the role still asserts on the author's word is **semantic**: `__setValueAt`
 
 The rewrite matches these **roles**, never these names. A container that declares the same parts earns the same fusion. The mechanics are in [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
+## Iteration: `for (x of c)`
+
+`ArrayList<T>`, `HashSet<T>` and `HashMap<K, V>` (over its keys) are walked by `for (x of c)`. The loop is not a language feature of those classes: it is the `Iterable<T>` protocol, two methods every one of them declares.
+
+| Method | Meaning |
+|---|---|
+| `nextSlot(start : i64) : i64` | the first live slot at or after `start`, or a negative number when none remains |
+| `elementAt(slot : i64) : T` | the element held in a slot `nextSlot` returned |
+
+A slot is a position in the collection's own storage: an index for the list, a table position for the hash containers (empty and removed slots are skipped).
+
+- The loop owns the cursor and re-searches before every read, so it never reads a position the collection has since invalidated.
+- Sema writes the loop as the `while` an author would write over those two calls ([`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md)).
+- The loop binding is a **borrow of the slot's element**, as `get(i)`'s result is.
+
+### The binding after a mutation
+
+- The loop is memory-safe when its body adds or removes elements: every step re-searches.
+- Which elements it visits afterwards is unspecified.
+- Removing or overwriting the element the binding names releases its storage, so the binding must not be read after that call. For `string` and `Shared<T>` elements, that is a use after free.
+- `for_of_mutates_collection.axle` holds the safe discipline (take what you need from the element, then mutate). The compiler does not yet refuse the unsafe read.
+
+### Why two calls and not an iterator object
+
+- An iterator object is one allocation per loop, and one more class to keep in step with its collection's storage.
+- The cursor in the loop is the part that object would have held: a counter the loop owns, searched and read through two calls on the collection itself.
+- The slot protocol allocates nothing per loop, and a user class that speaks `hasNext` / `next` still iterates through the iterator protocol.
+
+### No `: Iterable<T>` clause on the collections
+
+- The loop recognises the methods and their shapes.
+- A clause would give every list a runtime type tag and dispatch rows nothing reads.
+- A user class may list `: Iterable<T>` (or `: Iterator<T>`) to have its methods checked against the contract.
+
 ## Reserved traits
 
-`axle/collections/collections.axle` also declares `trait Iterator<T>`, `trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`. They are named contracts a class opts into with `: Trait`. No class in the stdlib opts into any of them yet; see the Limits table below.
+`axle/collections/collections.axle` declares `trait Iterator<T>`, `trait Iterable<T>`, `trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`. `Iterator` and `Iterable` are the two protocols above, and a user class that lists either is held to the contract, with `T` bound to the argument the clause wrote (`class C : Iterator<i32>` makes `next` return `i32`). `Collection`, `List`, `Map` and `Set` are named contracts a class opts into with `: Trait`; no class in the stdlib opts into any of them.
 
-> **Unverified:** that the conformance check enforces each trait's required method set against an opting class is not confirmed by a sample or test.
+> **Unverified:** that the conformance check enforces `Collection`, `List`, `Map` and `Set`'s required method sets against an opting class is not confirmed by a sample or test.
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Reserved traits `Iterator`, `Collection`, `List`, `Map`, `Set` | Declared, no stdlib class declares `: Trait` | The three concrete classes, each with an opt-in clause in its declaration |
+| Reserved traits `Collection`, `List`, `Map`, `Set` | Declared, no stdlib class declares `: Trait` | The three concrete classes, each with an opt-in clause in its declaration |
+| `Iterator` / `Iterable` clause on the stdlib collections | Not written: the loop reads the methods, and a clause would add an RTTI header and dispatch rows to every list | The three concrete classes, once a clause costs nothing |
+| `for (x of map)` over entries | Walks the keys; read the value with `get(key)` | A tuple-returning `elementAt` on `HashMap` |
+| An iterator object returned by a collection (`list.iterator()`) | Not available: a generic stdlib class cannot return another generic class built from its own parameter | Generic-in-generic instantiation in `stdlib_class::instantiate` |
+| Reading the loop binding after the body removed or overwrote its element | Not refused: the binding names released storage (a use after free for `string` and `Shared<T>` elements) | A copy of the element at `elementAt`, or a use-after-mutation check on the binding |
+| Adding or removing elements inside a loop over the same collection | Memory-safe (every step re-searches); which elements the loop visits is unspecified | — |
 | `Map<K, V>.get` declares `throws NoSuchElementException`, while `HashMap.get` returns `V \| null` | The trait and the class answer a miss differently, so a `HashMap` cannot conform as written | `axle/collections/collections.axle` and `axle/collections/hashmap.axle` |
 | By-value owned or heap-class elements | Rejected with E0604 (`generic collection element … must be a value or primitive type`) | Per-element store increment and cleanup in `instantiate/element_ownership` and `instantiate/bounds.rs` (`element_needs_cleanup`) |
 | `HashSet` rehash policy | Has no same-size tombstone eviction, which `HashMap` has, so a churning set can grow where a map would not | `axle/collections/hashset.axle`, `__rehashInto` in `add` |

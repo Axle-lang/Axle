@@ -14,7 +14,7 @@ use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirType, TypeId};
+use axle_hir::{naming, HirFunction, HirTraitMethod, HirType, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};
@@ -104,6 +104,66 @@ pub(crate) fn convert_default_method(
         // it as a free `Function` with the receiver passed as that param.
         .with_kind(KindTemplate::Method(class_type_id))
         .build(default_body)
+}
+
+/// How a grafted default body takes its receiver: a class or struct by pointer,
+/// an enum by value.
+#[derive(Clone, Copy)]
+pub(crate) enum DefaultReceiver {
+    /// `self : HeapOwned<User(owner)>`.
+    Pointer,
+    /// `self : User(owner)`, read as a `Param`.
+    Value,
+}
+
+/// A default body whose trait another crate declares, with what lowering it onto
+/// `owner` needs.
+pub(crate) struct DependencyDefault<'a> {
+    /// The grafted function's name.
+    pub key: &'a str,
+    /// The implementing class, struct or enum.
+    pub owner: TypeId,
+    pub receiver: DefaultReceiver,
+    /// The trait's resolved contract for the method.
+    pub contract: &'a HirTraitMethod,
+    /// The method as declared, for its receiver ownership.
+    pub method: &'a TraitMethod,
+    pub body: &'a AstBlock,
+}
+
+/// Lower a default body whose trait another crate declares, onto its implementer.
+///
+/// The signature is the trait's **resolved contract**, not its source: the types
+/// it names (`Context`, `UiEvent`) are written in the declaring crate's
+/// namespace, where the implementer's crate may import none of them. Only the
+/// body is lowered here, and the caller has already refused any body whose names
+/// would also be read in the wrong namespace.
+pub(crate) fn convert_dependency_default_method(
+    ctx: &mut LowerCtx,
+    graft: &DependencyDefault<'_>,
+    span: Span,
+) -> HirFunction {
+    let DependencyDefault {
+        key,
+        owner,
+        receiver,
+        contract,
+        method,
+        body,
+    } = *graft;
+    // Cloned: the program keeps the contract, this function takes its own copy.
+    let builder = HirFunctionBuilder::new(ctx, key.to_string(), span)
+        .with_resolved_params(&contract.params)
+        .with_return_type(contract.return_type.clone())
+        .with_throws(contract.throws.clone())
+        .with_kind(KindTemplate::Method(owner));
+    let builder = match receiver {
+        DefaultReceiver::Pointer => builder
+            .with_self(owner, true, trait_method_self_ownership(method))
+            .pin_class(owner),
+        DefaultReceiver::Value => builder.with_value_self(HirType::User(owner)),
+    };
+    builder.build(body)
 }
 
 /// Lower a trait's default method body grafted onto an implementing enum

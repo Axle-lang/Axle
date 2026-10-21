@@ -9,8 +9,9 @@
 //!   (`super::instantiate::body_subst`) it does NOT substitute `TypeParam`
 //!   or resolve `match type`; the template stays generic.
 //!
-//! - [`MethodSlotRemapper`] retargets self-class `Method` call-target
-//!   *slots* once the user method table is final (the ctor shifts them).
+//! - [`MethodSlotRemapper`] retargets `Method` call-target *slots* — those of
+//!   the class itself and of each abstract instance it names — once the user
+//!   method tables are final (the ctor shifts them).
 //!
 //! The exhaustive id-bearing skeleton both walkers share lives in
 //! `axle_hir::HirTypeIdRewrite`. The read-only build-side collector
@@ -112,27 +113,27 @@ pub(super) fn remap_stdlib_body(
     }
 }
 
-/// Rewrites self-class `Method` call-target slots through a prepared
-/// `stdlib slot → user slot` map. Only `visit_call_target` is overridden;
-/// the default walk reaches every call target.
+/// The `stdlib slot → user slot` map of one class.
+pub(super) type SlotTable = Vec<Option<MethodId>>;
+
+/// Rewrites `Method` call-target slots through the prepared table of the class
+/// each one targets. Only `visit_call_target` is overridden; the default walk
+/// reaches every call target.
 ///
-/// A slot the map has no user counterpart for is recorded in `drift`
-/// rather than left at its stdlib value: the value is an index into the
-/// user table, and whichever method inherited that index is what the call
-/// would dispatch to. The caller raises it as metadata drift.
+/// A slot the table has no user counterpart for is recorded in `drift` rather
+/// than left at its stdlib value: the value is an index into the user table,
+/// and whichever method inherited that index is what the call would dispatch
+/// to. The caller raises it as metadata drift.
 ///
-/// A `Method` target on another class is recorded in `foreign` for the
-/// same reason: its slot indexes *that* class's table, which this remapper
-/// is not handed, so the value can neither be retargeted nor trusted. The
-/// carried collection bodies call only their own methods, and the day one
-/// does not, the body is refused rather than dispatched through a slot
-/// nobody placed.
+/// A `Method` target on a class with no table is recorded in `foreign` for the
+/// same reason: its slot indexes a table this remapper is not handed, so the
+/// value can neither be retargeted nor trusted, and the body is refused rather
+/// than dispatched through a slot nobody placed.
 pub(super) struct MethodSlotRemapper<'a> {
-    pub(super) class: TypeId,
-    pub(super) slot_map: &'a [Option<MethodId>],
-    /// The first self-class slot with no user counterpart.
+    pub(super) tables: &'a HashMap<TypeId, SlotTable>,
+    /// The first slot with no user counterpart.
     pub(super) drift: Option<MethodId>,
-    /// The first `Method` target on a class other than `class`.
+    /// The first `Method` target on a class with no table.
     pub(super) foreign: Option<(TypeId, MethodId)>,
 }
 
@@ -141,13 +142,13 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
         let HirCallTarget::Method { class, method } = target else {
             return;
         };
-        if *class != self.class {
+        let Some(table) = self.tables.get(class) else {
             if self.foreign.is_none() {
                 self.foreign = Some((*class, *method));
             }
             return;
-        }
-        match self.slot_map.get(method.0 as usize) {
+        };
+        match table.get(method.0 as usize) {
             Some(Some(new_slot)) => *method = *new_slot,
             Some(None) | None => {
                 if self.drift.is_none() {
@@ -209,10 +210,9 @@ mod tests {
         // A self-class slot with no user counterpart is recorded, not left
         // at its stdlib value; a mapped slot is retargeted.
         let class = TypeId::new(3);
-        let slot_map = [Some(MethodId::new(4)), None];
+        let tables = HashMap::from([(class, vec![Some(MethodId::new(4)), None])]);
         let mut remap = MethodSlotRemapper {
-            class,
-            slot_map: &slot_map,
+            tables: &tables,
             drift: None,
             foreign: None,
         };
@@ -235,25 +235,17 @@ mod tests {
         assert_eq!(remap.drift, Some(MethodId::new(1)));
     }
 
-    /// A call on another class carries *that* class's stdlib slot, and this
-    /// remapper holds a table for one class only. It records the target and
-    /// leaves the slot alone — retargeting it through the wrong table is the
-    /// mis-dispatch the record exists to prevent, and the caller turns the
-    /// record into a refusal.
-    ///
-    /// The branch is unreachable from the four generic collection
-    /// sources: their bodies address `self.…` methods and free functions,
-    /// never a `Method` target on another class. It is asserted here rather
-    /// than left to the first `.axle` edit that reaches it, because a
-    /// recorded-nothing branch and an absent branch read alike.
+    /// A call on a class with no table carries that class's stdlib slot. The
+    /// remapper records the target and leaves the slot alone — retargeting it
+    /// through another class's table is the mis-dispatch the record exists to
+    /// prevent, and the caller turns the record into a refusal.
     #[test]
     fn test_method_slot_remapper_foreign_class_slot_is_recorded_not_retargeted() {
         let class = TypeId::new(3);
         let other = TypeId::new(8);
-        let slot_map = [Some(MethodId::new(4))];
+        let tables = HashMap::from([(class, vec![Some(MethodId::new(4))])]);
         let mut remap = MethodSlotRemapper {
-            class,
-            slot_map: &slot_map,
+            tables: &tables,
             drift: None,
             foreign: None,
         };
@@ -269,6 +261,34 @@ mod tests {
                 if class == other && method == MethodId::new(0)),
             "the slot is left untouched, not mapped through this class's table"
         );
+    }
+
+    /// A call on an abstract instance is retargeted through that instance's own
+    /// table, not through the table of the class that names it.
+    #[test]
+    fn test_method_slot_remapper_retargets_through_the_callee_class_table() {
+        let own = TypeId::new(3);
+        let instance = TypeId::new(8);
+        let tables = HashMap::from([
+            (own, vec![Some(MethodId::new(1))]),
+            (instance, vec![Some(MethodId::new(5))]),
+        ]);
+        let mut remap = MethodSlotRemapper {
+            tables: &tables,
+            drift: None,
+            foreign: None,
+        };
+        let mut call = HirCallTarget::Method {
+            class: instance,
+            method: MethodId::new(0),
+        };
+        remap.visit_call_target(&mut call);
+        assert!(matches!(
+            call,
+            HirCallTarget::Method { class, method }
+                if class == instance && method == MethodId::new(5)
+        ));
+        assert!(remap.drift.is_none() && remap.foreign.is_none());
     }
 
     #[test]

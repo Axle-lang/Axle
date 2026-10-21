@@ -79,6 +79,16 @@ impl SemanticError {
     );
 
     def_error!(
+        exception_message_slot(name: &str, found: &str) = E0001,
+        "`exception {name}` starts with a `{found}` field, but an exception's first \
+         field is its `message : string`",
+        hint = "The throw path reads the first field as the message and the \
+                catch releases it as a string. Declare `message : string;` before \
+                every other field of `exception {name}`, or drop the redeclaration \
+                to inherit `message` from the base."
+    );
+
+    def_error!(
         exception_cannot_be_generic(name: &str) = E0001,
         "`exception {name}` cannot be generic — an exception carries no type \
          parameters",

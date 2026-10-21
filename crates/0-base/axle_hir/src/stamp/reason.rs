@@ -168,4 +168,11 @@ pub enum Reason {
     /// reaches the stdlib metadata blob, which bincode writes by variant index,
     /// so a tag inserted above would renumber every reason after it.
     AccessorReadOpened,
+
+    /// A constant-count buffer of plain scalars is reachable only through its one
+    /// binding, which the body indexes and measures but never re-binds or hands
+    /// on, so the frame holds it and no release is owed.
+    ///
+    /// Appended for the reason `AccessorReadOpened` is.
+    FrameConfinedBuffer,
 }

@@ -27,13 +27,12 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType,
-    LocalId, NodeBuilder,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeBuilder,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use super::collectors::collect_exit_escaping_locals;
 use super::{collect_locals, Walker};
 use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
@@ -121,25 +120,6 @@ impl Walker<'_> {
         self.handle_stmt(stmt, out);
     }
 
-    /// Move a store parked in `block`'s result into its statements, where
-    /// [`Self::handle_accumulator_stmt`] reaches it. The store is `Unit`, so
-    /// the block yields the same value without it.
-    pub(super) fn settle_accumulator_tail(&self, block: &mut HirBlock) {
-        let parked = block
-            .result
-            .as_deref()
-            .and_then(|result| self.string_accumulators.store_target(result));
-        if parked.is_none() {
-            return;
-        }
-        if let Some(result) = block.result.take() {
-            let span = result.span;
-            block
-                .stmts
-                .push(HirStmt::new(HirStmtKind::Expression(*result), span));
-        }
-    }
-
     /// An accumulator owes its final value at scope exit. Any other binding is
     /// told that no accumulator is storage it names: every read of one copies
     /// the bytes, so a value computed from it reaches none of them.
@@ -189,7 +169,7 @@ impl Walker<'_> {
         let hole = self.build_expr(span, ty.clone(), HirExprKind::Error);
         let computed = mem::replace(value, hole);
         self.stamp_throwing_calls(&computed, span);
-        let mut kept = collect_exit_escaping_locals(&computed, self.facts, self.strings);
+        let mut kept = self.exit_retention.locals_kept_by(&computed);
         kept.retain(|local| !self.string_accumulators.contains(*local));
         let (tmp, decl) = self.hoist_into_temp(computed, span);
         self.borrow_aliases.record(tmp, kept);

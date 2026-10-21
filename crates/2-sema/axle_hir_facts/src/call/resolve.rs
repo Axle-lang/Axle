@@ -280,7 +280,7 @@ pub(crate) fn resolve_alloc(
 /// attributes a store to the wrong parameter, and the fix then has to be found
 /// twice — `param::store_away` reads it for the allocation edge, and any pass
 /// that later resolves one will need the same shift for the same reason.
-pub(crate) const ALLOC_SELF_OFFSET: usize = 1;
+pub const ALLOC_SELF_OFFSET: usize = 1;
 
 #[cfg(test)]
 mod tests {

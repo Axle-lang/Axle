@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0001
+// E0001 is the type-mismatch code. Its compile_pass twin,
+// `trait_application_binds_the_contract`, holds the same declarations with
+// matching arguments, so the only rejected thing here is `Source<string>` into a
+// `Source<i32>` slot.
+// Two applications of one trait are one type only when they agree on their
+// arguments: the callee reads its contract through them, so a `Source<string>`
+// reaching a `Source<i32>` slot would have it type `pull()` as an `i32` over an
+// object that produces a `string`.
+trait Source<T> {
+    fn pull(self) : T;
+}
+
+class Label : Source<string> {
+    s : string;
+
+    constructor(s : string) {
+        self.s = s;
+    }
+    fn pull(self) : string {
+        return self.s;
+    }
+}
+
+fn pullOf(source : Source<i32>) : i32 {
+    return source.pull();
+}
+
+fn main() : i32 {
+    let l : Label = new Label("hi");
+    return pullOf(l);
+}

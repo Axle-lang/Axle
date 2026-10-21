@@ -110,6 +110,7 @@ pub(crate) fn owned_field_cleanup(
         | HirType::Nullable(_)
         | HirType::Range(_)
         | HirType::User(_)
+        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => None,
     }

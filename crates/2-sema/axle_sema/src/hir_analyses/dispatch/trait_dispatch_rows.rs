@@ -53,10 +53,16 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(crate) fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<FunctionId>> {
     let mut table: HashMap<(TypeId, TypeId), Vec<FunctionId>> = HashMap::new();
 
+    // An abstract instance is typed in its enclosing template's parameter space
+    // and has no emitted body, so a row naming one would send a dispatch arm to
+    // a function nobody defines.
     let concrete_classes: Vec<TypeId> = program
         .types
         .iter()
-        .filter_map(|(id, def)| matches!(def, HirTypeDef::Class { .. }).then_some(*id))
+        .filter_map(|(id, def)| {
+            (matches!(def, HirTypeDef::Class { .. }) && !program.class_is_abstract_instance(*id))
+                .then_some(*id)
+        })
         .collect();
 
     for class_id in concrete_classes {
@@ -141,6 +147,7 @@ mod tests {
     fn iface(name: &str, methods: Vec<HirTraitMethod>) -> HirTypeDef {
         HirTypeDef::Trait {
             name: name.into(),
+            type_params: Vec::new(),
             methods,
             extends: Vec::new(),
             span: sp(),

@@ -19,15 +19,17 @@
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
 //! registers directly.
 
+use axle_common::Mutability;
 use axle_hir::{ArrayElementCleanup, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
-use super::collectors::collect_exit_escaping_locals;
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
-use crate::hir_analyses::alloc_routing::{classify_constant_libc_buffer, ArrayBufferDrop};
+use crate::hir_analyses::alloc_routing::{
+    allocates_in_frame, classify_constant_libc_buffer, ArrayBufferDrop,
+};
 
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
@@ -59,6 +61,13 @@ impl Walker<'_> {
         // not a backing the ledger collapses.
         if self.abandoned_futures.contains(&decl.local) {
             self.register_cleanup(decl.local);
+            let mut decl = decl;
+            // A tracked handle is handed over by a store, which clears the local
+            // after it, so the local is written after its declaration whatever
+            // the source said.
+            if self.handle_stores.tracks(decl.local) {
+                decl.mutability = Mutability::Mutable;
+            }
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
@@ -152,6 +161,14 @@ impl Walker<'_> {
         let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
         if decl.ty.is_dynamic_array() {
+            // A buffer the frame holds is reclaimed when the frame pops: filing
+            // the dispatcher free would hand a stack address to `libc::free`.
+            // Asked of the classifier the allocation site reads, so the two
+            // cannot disagree.
+            if decl.init.as_ref().is_some_and(allocates_in_frame) {
+                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                return;
+            }
             // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner
             // libc backing: freed once however many local names reach it, and a
             // projection or re-bind reaches storage another owner already
@@ -196,9 +213,7 @@ impl Walker<'_> {
             self.classify_array_element(element, decl.local),
             ArrayElementCleanup::None
         );
-        let confined = !self.rebound_locals.contains(&decl.local)
-            && !self.named_beyond_indexing.contains(&decl.local);
-        if !confined || !plain_elements {
+        if !self.index_only.holds(decl.local) || !plain_elements {
             return None;
         }
         classify_constant_libc_buffer(decl.init.as_ref()?)
@@ -297,7 +312,9 @@ impl Walker<'_> {
         if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
-        let sources = collect_exit_escaping_locals(init, self.facts, self.strings)
+        let sources = self
+            .exit_retention
+            .locals_kept_by(init)
             .into_iter()
             .filter(|source| !self.release_is_a_count(*source))
             .collect();

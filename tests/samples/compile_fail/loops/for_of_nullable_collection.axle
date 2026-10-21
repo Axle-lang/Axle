@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0517
+// A `T | null` iterable is refused: the loop is written as calls on the
+// iterable (`xs.nextSlot(…)`, `xs.elementAt(…)`), and a call on a receiver that
+// may be null is exactly what the language's null discipline refuses. The
+// loop does not narrow the receiver on the author's behalf; narrow it first.
+
+use std::collections::ArrayList;
+
+fn count(xs : ArrayList<i32> | null) : i32 {
+    let mut n : i32 = 0;
+    for (x of xs) {
+        n = n + 1;
+    }
+    return n;
+}
+
+fn main() : i32 {
+    return count(null);
+}

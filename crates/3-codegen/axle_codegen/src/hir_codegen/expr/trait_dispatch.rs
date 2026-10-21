@@ -14,8 +14,9 @@
 //! word at offset 0 (see `rtti_tag`). We load that word and `switch` on
 //! it to the concrete `FunctionId` for each implementing class, read
 //! from `program.trait_dispatch_rows[(trait, class)][method_index]` (filled
-//! by sema's `trait_dispatch_rows` analysis). Conformance makes the switch
-//! exhaustive over the implementors; its default arm aborts through the
+//! by sema's `trait_dispatch_rows` analysis). Conformance refuses, at compile
+//! time, a concrete implementer with no body for a contract method, so the
+//! switch is exhaustive over the implementors; its default arm aborts through the
 //! canonical `axle_panic_msg` helper should the table ever drift from
 //! the live class set, rather than emitting LLVM `unreachable` UB.
 
@@ -49,7 +50,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index)?;
+    let receiver = args
+        .first()
+        .map(|arg| &arg.ty)
+        .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?;
+    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index, receiver)?;
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
         // class implements it; an empty dispatch table means the

@@ -110,6 +110,7 @@ dereference for an answer it discards.
 | `access_bytes` | [abi](lowering-stamps/abi.md) | `hir_analyses::access_bytes` | codegen `optimization::metadata::tbaa::AliasTag`, `mem::field`, `mem::index::read`, `assignment`, `vector_builtins::memory` | `Reinterpreted` (no tag, byte alignment) |
 | `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears caches (conservative) |
 | `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::loop_unroll` | codegen `loops::vectorize_hint_from_directive` | `Inherit` (no directive) |
+| `unpredictable_branch` | [loops-and-calls](lowering-stamps/loops-and-calls.md#unpredictable_branch) | `hir_analyses::loops::unpredictable_branch`, through `HirProgram::set_unpredictable_branches` | codegen `stmt::if_stmt` (via `read::program::branch_predictability`) | `Unknown` (no `!unpredictable`) |
 | `short_trip` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loops::short_trip` (refines `unroll_directive` after `loop_unroll`, through `HirLoopMeta::refine_inherited_to_no_vectorize`) | codegen `loops::vectorize_hint_from_directive` | the directive `loop_unroll` chose (`Inherit`) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
 | `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::emit_body::lower_body` | `false` (fall-through) |
@@ -149,6 +150,12 @@ dereference for an answer it discards.
 `hir_passes::async_lowering`, through `HirFunction::set_async_frame_drops` /
 `set_async_result_drop`:
 
+- an entry is an `AsyncFrameDrop { field, kind }` for a string, an owned object
+  or a `Shared<T>`; an owned `T[]` is an `AsyncFrameArrayDrop { field, release }`
+  on its own list, `async_array_drops` (`set_async_array_drops`). `release` is
+  the body's `FreeArray` (with the array's type) or `DropArray` (header and
+  tier), carried whole because a type does not hold the evidence its element
+  cleanup was chosen under;
 - the frame's entries come from `release_nulling`, plus one `Owned` entry per
   argument the frame takes over — an owned object parameter whose callee result
   cannot name it (`result_may_borrow_arguments` is false). An argument the
@@ -206,9 +213,11 @@ every release of a launch's value reads:
   `string`;
 - the strong count every `Shared`-returning call hands over.
 
-`None` covers an alias return such as `return p;`, an `own` parameter handed
-back, a trait-slot or function-value entry, and an `async fn` entry (async
-lowering erased its proof with its signature).
+`None` covers an alias return such as `return p;`, a trait-slot or
+function-value entry, and an `async fn` entry (async lowering erased its proof
+with its signature). An owned object handed back from an `own` parameter is
+`None` here too — `returns_fresh_alloc` does not record it, since it licenses
+`noalias` — and is released through `result_release` below instead.
 
 A `T[]`, a struct with a destructor, and a stdlib handle each have no
 `AsyncDropKind`: their teardown is an element walk, a call by address, or the
@@ -221,6 +230,7 @@ escape pass's handover stamp writes `HirSpawn::result_release`
 | `T[]` result | classified by `release_of` | element walk | escape pass handover stamp |
 | struct result | classified by `release_of` | destructor | escape pass handover stamp |
 | handle result | `HandedRelease::Handle`, carrying the class's `__release` `FunctionId` resolved off `HirProgram::stdlib_handle_teardowns` | call to `__release` | escape pass handover stamp |
+| owned object result, entry proven sole owner but not of a fresh allocation (at least one path hands back an `own` parameter) | `HandedRelease::Object`, from `ReturnedStorage::SoleOwner`; a fresh object (`FreshAlloc`) is left to its `AsyncDropKind` | destructor then free | escape pass handover stamp |
 
 `release_of` is the one function an argument handed to a worker also reads.
 
@@ -232,9 +242,9 @@ escape pass's handover stamp writes `HirSpawn::result_release`
 - A `Thread` entry's result is the different case: the worker built the index
   and is its last holder.
 - The stamp is written there rather than by `thread_result_release` because
-  the sole-owner verdict for an array, struct or handle return is the escape
-  pass's own table: the `returns_fresh_alloc` stamp the analyses phase reads is
-  set for an owned-object return only.
+  the sole-owner verdict for an array, struct, handle or own-parameter object
+  return is the escape pass's own table: the `returns_fresh_alloc` stamp the
+  analyses phase reads is set for a freshly allocated owned-object return only.
 
 The field is `None` for a task and for an unproven entry. It is
 `#[serde(skip)]`: the pass rewrites it on every compilation, so no schema bump

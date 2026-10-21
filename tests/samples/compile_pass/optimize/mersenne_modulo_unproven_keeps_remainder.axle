@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// The control for `mersenne_modulo_folds`: the same reduction by `2^31 - 1`
+// applied to a parameter nothing bounds. The operand may be negative, and a
+// negative or huge operand is outside the window where the fold agrees with
+// `%`, so the remainder stays what the author wrote.
+//
+// `-1 % M` is `-1` (truncating remainder), `M % M` is 0, and a value past the
+// fold's window still reduces by the true remainder.
+
+fn reduce(x : i64) : i64 {
+    return x % 2147483647;
+}
+
+fn main() : i32 {
+    if (reduce(-1) != -1) {
+        return 1;
+    }
+    if (reduce(2147483647) != 0) {
+        return 2;
+    }
+    if (reduce(2147483648) != 1) {
+        return 3;
+    }
+    if (reduce(4611686018427387903) != 0) {
+        return 4;
+    }
+    if (reduce(9223372036854775807) != 1) {
+        return 5;
+    }
+    return 0;
+}

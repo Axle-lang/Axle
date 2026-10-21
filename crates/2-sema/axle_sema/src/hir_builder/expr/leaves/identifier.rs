@@ -16,7 +16,7 @@ use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{
     CastKind, FnAbi, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType,
-    HirTypeDef, ScalarSignedness,
+    ScalarSignedness,
 };
 
 use crate::error::SemanticError;
@@ -164,19 +164,10 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
     // `m` as `dyn Flies`, so `m.flee()` resolves against the Flies contract and
     // `m as Flies` collapses to an identity reinterpret — sound where the `is`
     // proved true. Skipped when `d` already satisfies `n` (downward-only).
-    if is_trait_type(ctx, n) && !ctx.is_subclass_or_same(d, n) {
+    if ctx.program.is_trait(n) && !ctx.is_subclass_or_same(d, n) {
         return narrowed;
     }
     declared
-}
-
-/// `true` when `id` names a `trait` type def. Bounds-safe — an
-/// out-of-range id degrades to `false`.
-fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
-    matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(HirTypeDef::Trait { .. })
-    )
 }
 
 /// Resolve a bare top-level function name in value position to a first-class

@@ -256,7 +256,7 @@ site is E0725's, and one site carries one diagnostic.
 
 Between the frame rewrite and the segmenter, `release_nulling` decides which
 fields the frame's teardown owns. A field a `throw` hands to its exception is
-hoisted into a temp and its slot nulled (`null_thrown_owned_fields`) so the
+hoisted into a temp and its slot nulled (`ThrownFields::null_in`) so the
 descriptor entry survives: the non-throwing path and a cancel still release it,
 the throwing path leaves it with the exception. This is the one hand-off the
 frame's own teardown survives — a `return p` still keeps the field off the
@@ -401,7 +401,7 @@ Every synthesised node carries
 | Item | State | Where it would plug in |
 |---|---|---|
 | An owned `T[]` local live across a suspension | No frame entry, so a cancel leaks its buffer. `AsyncDropKind` has no array arm. | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
-| `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | `release_nulling::released_field` gives no entry, so a cancel leaks them. | `release_nulling::released_field` |
+| `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | `frame_release::FrameSlots::released_slot` gives no entry, so a cancel leaks them. | `frame_release::FrameSlots::released_slot` |
 | `await` in a lazy operand (ternary branch, `match` arm, `&&` / `\|\|` / `??`) | Not hoisted and not segmented. It drives the loop inline, holding the native stack frame until it resolves. | the segmenter, if lazy operands were split into arms |
 | `await` inside a loop, `defer` / `synchronized`, or a `try` with `finally` | Rejected by E0721 / E0722. Not modelled. | a suspension-aware loop and scope model in the segmenter |
 | A result that may alias another owner's storage, cancelled after it resolved | `async_result_drop` is `None`, so it leaks. Deliberate: freeing it would be a second free. | the alias proof in `launch_result`, once a fresh-value proof exists |

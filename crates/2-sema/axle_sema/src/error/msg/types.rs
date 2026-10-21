@@ -229,6 +229,14 @@ impl SemanticError {
     );
 
     def_error!(
+        generic_call_on_open_class_argument(name: &str) = E0001,
+        "generic function `{name}` cannot be called with a value whose type is a \
+         generic class applied to the enclosing class's type parameter",
+        hint = "call a method of that value instead, or give `{name}` a concrete \
+                parameter type"
+    );
+
+    def_error!(
         generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
         "generic instantiation of `{name}` exceeds the maximum nesting \
          depth ({max_depth} levels) — likely a self-referential generic",

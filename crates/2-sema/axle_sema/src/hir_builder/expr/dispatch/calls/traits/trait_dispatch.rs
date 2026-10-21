@@ -63,6 +63,15 @@ pub(crate) fn trait_method_call(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
+    // The receiver's own type is what binds the contract: `Source<i32>`'s
+    // `pull(self) : T` is `pull(self) : i32`. A slot a *supertrait* declares is
+    // written over that trait's parameters, which no edge records, and stays
+    // unbound.
+    let receiver_args = receiver.ty.trait_args_of(iface_id);
+    let contract = match (declaring_iface == iface_id, receiver_args) {
+        (true, Some(args)) => contract.with_type_params_bound(args),
+        _ => contract,
+    };
 
     // Pull the declaring trait's implementors into the program so
     // `trait_dispatch_rows` has a dispatch row per concrete receiver keyed
@@ -184,7 +193,9 @@ fn check_contract_args(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirTypeDef, TypeId};
+    use axle_hir::{
+        HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirType, HirTypeDef, TypeId,
+    };
 
     use crate::tests::analyze_code;
 
@@ -257,6 +268,43 @@ fn callThroughSub(s : Sub) : i32 { return s.m(); }
             dispatched_slot(&hir, "callThroughSub"),
             (trait_id(&hir, "Sub"), 0),
             "the receiver's own contract declares `m` and must own the slot"
+        );
+    }
+
+    /// A call through a trait **application** is typed from the arguments the
+    /// receiver's own type carries: `Source<i32>`'s `pull(self) : T` is an
+    /// `i32` at this call site, not the unbound `TypeParam(0)` the contract
+    /// declares. Without the binding the return is a type error, so this is the
+    /// fact the whole shape rests on.
+    #[test]
+    fn test_trait_dispatch_binds_the_receiver_arguments_into_the_contract() {
+        let src = "trait Source<T> {
+    fn pull(self) : T;
+}
+class Counter : Source<i32> {
+    constructor() {}
+    fn pull(self) : i32 { return 7; }
+}
+fn read(source : Source<i32>) : i32 { return source.pull(); }
+";
+        let hir = analyze_code(src).expect("a call through an applied trait compiles");
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with("read"))
+            .expect("function `read` not found");
+        let mut found = Vec::new();
+        for st in &f.body.stmts {
+            if let HirStmtKind::Return(Some(e)) = &st.kind {
+                if let HirExprKind::Call(_) = &e.kind {
+                    found.push(e.ty.clone());
+                }
+            }
+        }
+        assert_eq!(
+            found,
+            vec![HirType::I32],
+            "the contract's `T` is bound to the receiver's argument"
         );
     }
 

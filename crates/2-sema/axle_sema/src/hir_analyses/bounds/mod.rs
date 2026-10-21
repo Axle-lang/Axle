@@ -14,5 +14,6 @@
 pub(crate) mod accessor_coalesce;
 pub(crate) mod bounds_dom;
 pub(crate) mod bounds_redundancy;
+pub(crate) mod narrowing_roundtrip;
 pub(crate) mod range;
 pub(crate) mod relational;

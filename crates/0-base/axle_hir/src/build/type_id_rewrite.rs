@@ -1132,6 +1132,7 @@ mod tests {
                 runtime_check: MallocRuntimeCheck::default(),
                 zero_data: false,
                 supersedes: None,
+                confinement: Default::default(),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

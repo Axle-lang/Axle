@@ -106,6 +106,8 @@ pub(super) fn abi64_encoding_of(
         } else {
             Abi64Encoding::Boxed
         }),
+        // A trait object is a plain address, never a handle.
+        HirType::TraitObject { .. } => Some(Abi64Encoding::Boxed),
         HirType::Tuple(_) | HirType::Array { .. } => Some(Abi64Encoding::Boxed),
 
         // Refused upstream by E0729; named rather than swept into a wildcard so

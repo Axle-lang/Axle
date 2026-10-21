@@ -384,6 +384,7 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema/src/hir_builder/expr/thin_fn.rs`. |
 | Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
+| Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `type_def/trait_default_carry.rs`. |
 | Link libraries on every build path | The page states that every build path spends `HirProgram::link_libs`. The method `spend_program_link_libs` exists, but each caller was not traced. | The build entry points under `crates/6-tools/axle_cli/src/pipeline/`. |
 
 `Selection::holds` in `passes/target_filter.rs`

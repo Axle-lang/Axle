@@ -181,7 +181,7 @@ destructor.
 constructor parks in a field outlives the call. From then on the object's
 teardown releases it.
 
-- `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` about the
+- `collect_moved_out` asks `OwnershipFacts::allocation_ctor_args` about the
   arguments of each allocation node (`HeapAlloc`, `StackAlloc`, `ArenaAlloc`,
   `SharedAlloc`) and moves a retained source local out. It does so only when
   the class has a destructor, so a teardown will run for what the object kept,
@@ -249,7 +249,7 @@ than releasing it twice.
 
 > **Unverified:** the exclusion of a derived class and of a projection argument
 > from the transfer. `apply_alloc_consume` (`hir_checks/ownership/flow/diagnostics.rs`)
-> reads `ctor_declares_own` and `ctor_consumes_arg` for each argument and does
+> reads `allocation_ctor_args` (the verdicts of the constructor the site resolved) and does
 > not itself test either shape; the gate that does was not located.
 
 ## See also

@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 7
+// Two constructors on one class: the site runs the first, which parks its
+// argument in the field the object owns, while the last declared constructor
+// keeps nothing. A retention verdict read per *class* answers with whichever
+// constructor was recorded last, so the caller frees a buffer the holder's
+// teardown frees again (a double free, not a wrong answer).
+//
+// The constructor takes a branch rather than a straight line of field writes so
+// the allocation survives to the ownership decision; the value it returns is
+// what says whether that decision was read from the right constructor.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(buf : i8[]) {
+        if (buf.length > 0) {
+            self.buf = buf;
+        } else {
+            self.buf = buf;
+        }
+    }
+
+    constructor(seed : i8) {
+        self.buf = malloc<i8>(4);
+        self.buf[0] = seed;
+    }
+}
+
+fn taken() : i32 {
+    let mut buf : i8[] = malloc<i8>(64);
+    buf[0] = 7 as i8;
+    let h : Holder = new Holder(buf);
+    return h.buf[0] as i32;
+}
+
+fn main() : i32 {
+    return taken();
+}

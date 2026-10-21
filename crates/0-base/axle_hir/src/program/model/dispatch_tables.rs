@@ -38,6 +38,22 @@ pub struct TraitDefaultImpl {
     pub function: FunctionId,
 }
 
+/// The type arguments a class states for a trait it lists
+/// (`class Counter : Iterator<i32>` records `[i32]`). See
+/// [`crate::HirProgram::edge_args_of`].
+///
+/// One row per listed trait; a bare `class C : Iterator` records an empty
+/// `args`, which is what lets the arity check count it. `args[i]` binds the
+/// trait's `TypeParam(i)`; an instantiation of a generic class carries the row
+/// with its own arguments already substituted, so a reader never substitutes
+/// twice.
+#[derive(Debug, Clone)]
+pub struct TraitEdgeArgs {
+    pub class: TypeId,
+    pub trait_id: TypeId,
+    pub args: Vec<HirType>,
+}
+
 /// A `when T : Bound { fn … }` conditional-method template. See
 /// [`crate::HirProgram::class_when_methods`]. `class_id` is the generic
 /// template class; `function` is the lowered template method (kind

@@ -89,8 +89,9 @@ pub(super) fn lower_compare<'ctx, 'hir>(
         HirType::String => call_string_compare(cg, a, b),
         // A user-class handle compares by pointer identity — see
         // `three_way_ptr`. Keeps `compare` total for every collection
-        // element type.
-        HirType::User(_) => three_way_ptr(cg, a, b),
+        // element type. A trait-typed value is the same pointer, whatever
+        // contract it is viewed through.
+        HirType::User(_) | HirType::TraitObject { .. } => three_way_ptr(cg, a, b),
         other => Err(internal_err(msg::compare_unsupported_ty(other))),
     }
 }

@@ -66,6 +66,40 @@ class HashSet<T> {
     }
 
     /**
+     * The first occupied slot at or after `start`, or `-1` when none remains.
+     * A slot is occupied when its control byte has the high bit clear (an
+     * empty or tombstoned slot has it set). One half of the pair
+     * `for (x of set)` walks by, with `elementAt`; the order is the table's,
+     * not insertion order.
+     *
+     * The scan is `HashMap.nextSlot`'s, written out in each class over its own
+     * control array: the two tables share the occupancy rule, not the storage.
+     *
+     * @param start  slot to resume the search from; the loop passes the
+     *               slot after the one it just read
+     */
+    pub fn nextSlot(self, start : i64) : i64 {
+        let mut slot : i64 = start;
+        while (slot < self.cap) {
+            let metaByte : i8 = self.meta[slot];
+            if ((metaByte as i32) >= 0) {
+                return slot;
+            }
+            slot = slot + 1;
+        }
+        return -1;
+    }
+
+    /**
+     * The element in `slot`, an occupied slot `nextSlot` returned.
+     *
+     * @param slot  occupied position to read
+     */
+    pub fn elementAt(self, slot : i64) : T {
+        return self.keys[slot];
+    }
+
+    /**
      * Reset every control byte to empty and zero the live / tombstone
      * counters, keeping the current capacity.
      */
@@ -157,7 +191,7 @@ class HashSet<T> {
                     // drops it, one value per duplicate add.
                     // The store fires the element
                     // reclaim on the displaced value; both are the set's own,
-                    // since `hir_passes::container_acquire` copied the argument
+                    // since `hir_passes::string_acquire` copied the argument
                     // at the call site unless its source was already dying.
                     self.keys[slot] = value;
                     return false;

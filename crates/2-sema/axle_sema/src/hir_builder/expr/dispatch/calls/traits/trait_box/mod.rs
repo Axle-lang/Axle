@@ -71,8 +71,12 @@ pub(super) struct Boxable {
 /// caller skips the ordinary assignability / widening path. Returns `false`
 /// (leaving `arg` untouched) for every other shape.
 pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirType) -> bool {
-    let HirType::User(trait_id) = *pty else {
-        return false;
+    // A bare trait reference and a trait application name the same contract:
+    // the box is the value's, and its dispatch row is keyed on the declaration
+    // either way.
+    let trait_id = match pty {
+        HirType::User(trait_id) | HirType::TraitObject { trait_id, .. } => *trait_id,
+        _ => return false,
     };
     if !matches!(ctx.program.type_def(trait_id), HirTypeDef::Trait { .. }) {
         return false;

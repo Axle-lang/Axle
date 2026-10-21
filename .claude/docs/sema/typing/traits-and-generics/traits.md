@@ -18,7 +18,10 @@ picking another equivalent body: it indexes another row
   contract `HirTraitMethod` carries a `has_default` flag (stamped in
   `trait_def::lower_contract_method`). A class that omits a defaulted method
   satisfies conformance (`trait_conformance` accepts `None` when
-  `has_default`). The graft is split across two passes so it is
+  `has_default` **and** a `trait_default_impls` entry exists for the omission —
+  the one table the dispatch row also reads, so conformance cannot accept a
+  default the row cannot supply; without the entry it raises E0026,
+  `trait_default_unavailable`). The graft is split across two passes so it is
   order-independent: pass 1 (`type_def::reserve_trait_default_grafts`, from
   `preregister_ids::on_class`) takes the decision from the AST — which
   defaulted methods the class omits — reserves a `FunctionId`, and records the
@@ -36,6 +39,26 @@ picking another equivalent body: it indexes another row
   (`HirTraitMethodExport::default_body`) and grafted cross-crate by the same
   two-pass shape, but only for the self-referential primitive bodies the build
   admits (`default_body_graftable`); see the Limits table at the end of this page.
+
+  **A trait of a dependency crate** grafts the same way, for classes, structs and
+  enums. A workspace lowers every crate into one program, but a dependency's
+  AST is gone by the time its dependent is lowered, so `record_exports` keeps
+  each trait's declaration beside its id (`ExportTable::trait_source`, with the
+  supertraits resolved in the declaring crate). `type_def::trait_source`'s
+  `TraitScope` is the one door pass 1 and pass 3 read: a name in the unit's own
+  trait map, or a name an import bound to a dependency trait's id. The closure
+  walk is by id for a dependency trait, because a supertrait name written there
+  may mean nothing in the dependent crate. The body is lowered in the
+  implementer's crate against the trait's **resolved contract**
+  (`convert_dependency_default_method`: parameters, return and `throws` come
+  from `HirTraitMethod`, so a type the dependent crate never imported still
+  resolves). A body is carried only when it names nothing but literals, `self`,
+  the method's own parameters and the methods and fields reached through them
+  (`type_def/trait_default_carry.rs`); any other body — a free function, a type
+  written by name, a local declaration — and a generic trait are refused with
+  E0026 `trait_default_not_carried` at the implementer, naming the trait, the
+  method and the construct. The reserved graft stays, so no second diagnostic
+  about a short dispatch row follows.
 
   **Which default wins in a diamond is decided by the walk's order.** The
   supertype closure (`type_def::supertypes`, the one walk both the class and
@@ -80,15 +103,15 @@ service the contract:
   **base chain**, so an inherited / overriding method whose signature drifts
   from the contract is caught (E0029), not silently accepted. A **static**
   class method never satisfies an instance contract: `signature_matches`
-  rejects a receiver-less method (trait dispatch prepends a receiver with no
+  (`trait_binding`) rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
   (**E0026**). `class_satisfies_trait` is the reusable structural predicate
   the bound check also calls. A **struct** or **enum** satisfies a trait too:
   a value type carries no base chain, so conformance walks its
   `value_type_trait_closure` and resolves each contract slot through the
   type's own inherent `methods` (`resolve_value_method_fid`) — the same
-  **E0026 / E0029** obligations, checked over `check_type_against_trait` (the
-  shared class/struct/enum path).
+  **E0026 / E0029** obligations, checked over `TraitImplementer::check_against`
+  (the shared class/struct/enum path).
 
 - **Vtables (value types)** — a struct / enum reaches a trait-typed slot by
   being **boxed** (below), so its dispatch row is the box's
@@ -204,6 +227,52 @@ trait `sub` through `axle_hir::program::trait_chain_reaches` (the same walk
 the conformance/dispatch-row build uses), so a `Reader` argument is accepted where
 a `Closeable` is expected.
 
+## Generic traits: the clause binds the parameters
+
+`trait Iterator<T> { fn next(self) : T; }` declares a type parameter. `HirTypeDef::Trait::type_params` keeps its name (`["T"]`), and the contract slot naming it is `TypeParam(0)`, the parameter's position.
+
+**The clause records the arguments.**
+
+- `class Counter : Iterator<i32>` states what that position is.
+- `lower_class_inheritance` records a `TraitEdgeArgs { class, trait_id, args }` row on the program (`HirProgram::trait_edge_args`), one per listed trait; a bare `: Iterator` records an empty `args`.
+- Rows are read through `HirProgram::edge_args_of`, which walks the base chain.
+- The arguments resolve in the class's own scope, so `class Box<T> : Iterator<T>` records `TypeParam(0)`.
+- An instantiation (`Instantiated::carry_trait_edges`, `stdlib_class/instantiate/mint.rs`) copies the row with the class's arguments substituted, so a reader never substitutes twice.
+
+**Conformance binds before it compares.**
+
+- `TraitBinding::admits` (`trait_binding`) rewrites the contract slot's `TypeParam(i)` to `args[i]` (`HirType::with_type_params_bound`) and `Self` to the class (`HirType::with_user_type_as`).
+- The class's slot must equal the result: `next : T` is `next : i32` for `: Iterator<i32>`.
+- A slot that names a type parameter is compared only against the bound slot.
+- The trait's `TypeParam(i)` and the class's own `TypeParam(i)` are different scopes. So `class Pair<K, V> : Iterator<V>` with `next : K` is E0029 even though both are index `0`.
+- The verbatim match stays only for a slot naming no parameter, such as a genuine trait-typed parameter.
+- A slot naming a parameter the edge has no argument for is accepted without a comparison (see Limits).
+- The binding applies to the structural predicate `class_satisfies_trait` too.
+
+**The arity is checked by name.** The `trait_edge_arity` row (`edge_arity::check`) reports a count that differs from the trait's declared parameters (E0001, `trait_arity_mismatch`):
+
+- once, on the declaring template rather than on each instantiation;
+- for a bare clause on a generic trait, which writes none;
+- for an `exception`, which keeps its edges for the refusal of its traits.
+
+`trait_conformance` reads the same edges through `edge_arity::MismatchedEdges`. It does not judge the signatures of such an edge: the wrong count is reported alone, with no cascaded E0029. A missing method (E0026) is still reported.
+
+- The set answers for the clause a base wrote: `HirProgram::edge_of` walks the base chain, so a subclass of a class with a wrong clause is suppressed as well.
+- The suppression is load-bearing for a clause with too many arguments, where the extra ones would otherwise bind real types. A bare clause binds nothing, so it reports no signature error either way.
+
+A `struct` or `enum` clause takes bare names, so type arguments on one are a parse error and no row exists for them. A stdlib trait's parameter names cross `stdlib_meta.bin` on `HirTraitExport::generic_params`.
+
+**The edge is conformance's fact.** The `for (x of it)` desugar does not read it: it recognises the protocol by the methods a class declares and types the element by what the method returns, so a class that omits the clause iterates too ([`../../checks/range-and-double-await.md`](../../checks/range-and-double-await.md)). A parameter that appears only in a *supertrait's* contract is not bound: the row belongs to the trait the clause names.
+
+**The application carries the arguments.** `fn drain(s : Source<i32>)` writes the trait applied, and that is a type: `HirType::TraitObject { trait_id, args }`, built by the resolver (`ResolveCtx::trait_application`) wherever the name appears — a parameter, a field, a local, a return, an argument, and nested inside another type (`Source<i32>[]`, `Source<i32> | null`), because the resolver is the one place every position goes through.
+
+- A **bare** reference writes no arguments and stays `HirType::User(trait_id)`: the contract it names is the trait's own, and its `TypeParam` slots have nothing to bind them.
+- A trait is **not monomorphised** the way a class is. `Box<i32>` is a second `HirTypeDef` with its own `TypeId`, which is where its arguments live; a trait application has no such second id — one declaration carries the dispatch rows, the conformance edges and the RTTI path — so the arguments ride on the type instead.
+- A call through the value binds the contract with them (`HirTraitMethod::with_type_params_bound`): `Source<i32>`'s `pull(self) : T` is an `i32` at that site, and `push(self, v : T)` takes one. Only a slot that *is* a type parameter is rewritten; one nested in another type (`Wrapper<T>`) is that type's own argument list, which no edge records — see the Limits table below.
+- A method reached through `extends` is written over the **declaring** trait's parameters, and a supertrait edge records no arguments, so its slots stay unbound.
+- Two applications are one type only when they agree on their arguments (`assignability::rules`, refined by the clause check in `assignability::is_assignable_in_program`, the one door): a `Source<string>` does not reach a `Source<i32>` slot, because the callee would read its contract through arguments the value does not satisfy. A **class** value reaches an applied slot when its own clause bound the same arguments — or through a coercion box, which writes no clause. A **trait** reference reaches one only with its own arguments, so a bare reference and an application of *another* trait reach none: neither states this trait's arguments, a supertrait edge records none (see the Limits table). An applied value reaches a **bare** slot freely: the slots it leaves unbound are the ones the callee cannot type.
+- Codegen adds no case of its own: a trait object lowers to the object pointer either way, and the dispatch still keys on the declaration.
+
 ## See also
 
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
@@ -214,4 +283,9 @@ a `Closeable` is expected.
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| A trait reached only through another trait's closure (`trait Sub : Source`, `class Pair<K, V> : Sub`), or by structural conformance with no clause | The contract slot naming `Source`'s parameter is accepted unexamined, so a wrong implementation goes unreported. Supertrait edges carry no arguments, and deciding the slot by index would accept one class by coincidence and reject its correct twin. | carry type arguments on trait-to-trait edges (`extends`), then bind through them |
+| A contract slot that names a generic class on the trait's parameter (`Wrapper<E>`) | Not bound: the parameter is rewritten only where it stands alone as a leaf | a class-argument substitution in `HirType::with_type_params_bound` |
 | Stdlib trait default body that is not a self-referential primitive body | not grafted cross-crate: `default_body_graftable` refuses it | a shared id remapper for the carried body (see the `//!` of `type_def/trait_default.rs`) |
+| Dependency-crate trait default body that names anything but literals, `self`, its parameters and members reached through them; a generic dependency trait | refused with E0026 at the implementer (`trait_default_not_carried`) | resolve the body in the declaring crate's namespace (re-enter its name view) instead of the implementer's |
+| A generic class instance that omits a defaulted method | conformance does not judge it: the template's graft is typed in the template's parameters, so the instance's dispatch row stays short | graft per instantiation (`stdlib_class::instantiate`) |
+| A class declared above the `use` that imports a dependency trait | pass 1 walks in source order, so the graft is not reserved and conformance reports E0026 `trait_default_unavailable` | resolve the dependency imports before the class walk |

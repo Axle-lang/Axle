@@ -49,6 +49,7 @@
 mod abi;
 mod arith;
 mod class;
+mod confinement;
 mod ctor;
 mod div;
 mod escape;
@@ -60,6 +61,7 @@ mod rethrow;
 pub use abi::{PointerNullability, SelfAbiKind};
 pub use arith::ArithExactness;
 pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
+pub use confinement::FrameConfinement;
 pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
