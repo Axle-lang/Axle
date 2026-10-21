@@ -139,6 +139,10 @@ under **Breaking**.
   with whichever constructor was declared last; a site running a constructor
   that parks its buffer in a field was told the caller still owned it, and both
   sides released it. The verdict now follows the constructor the site resolved.
+- **The generated standard-library reference describes every public method.** A
+  `/** … */` comment written before `pub fn` inside a class was dropped, so the
+  reference listed a method's signature with an empty description; about three
+  hundred methods across the collections and text classes now carry theirs.
 - **A `?` in a `for … of` header is now refused by name.** The operator is the
   absence family's glyph, not a failure marker, and the parser says so — but the
   header is parsed speculatively before the loop's shape is known, and a refusal
