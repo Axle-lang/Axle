@@ -17,14 +17,13 @@ use std::collections::{HashMap, HashSet};
 use axle_common::limits;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::dataflow::{
-    back_edge_targets, forward_dataflow_widened, in_state as kernel_in_state, meet_all,
-};
+use axle_sema_kernel::dataflow::{back_edge_targets, forward_dataflow_widened, meet_all};
 use axle_sema_kernel::relational::{
     close_over, eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges,
     shifted_wrapping_edges, tighten, tighten_all, widen_pinned, Dbc, DiffKey, MaxBound,
 };
 
+use super::merge::MergePins;
 use crate::hir_analyses::relational::container::grow;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::graph::cfg_types::CsEffect;
@@ -224,12 +223,7 @@ pub(crate) fn run_dataflow(
     // the counter-carried index bindings pinned opposite them at each merge (see
     // [`meet_states_closing`]). Covers every length flavour, not just container sizes,
     // so a plain-array sift counter recovers too. Empty for a bound-free function.
-    let bound_keys = scan.keys.bound_keys();
-    let idx_keys: Vec<u32> = if bound_keys.is_empty() {
-        Vec::new()
-    } else {
-        scan.index_keys()
-    };
+    let pins = MergePins::of(scan);
     // The per-node transfer — the analysis policy. The kernel
     // [`forward_dataflow_widened`] owns the forward walk, the branch meet
     // ([`meet_states`]), the round iteration, and the convergence flag; a
@@ -330,7 +324,7 @@ pub(crate) fn run_dataflow(
         // to run at each.
         |node: usize, incoming: &[(usize, &NodeFacts)]| {
             let assume_back = assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
-            meet_at(node, incoming, assume_back, &idx_keys, &bound_keys)
+            meet_at(node, incoming, assume_back, &pins.index, &pins.bound)
         },
         |node: usize, prev: &NodeFacts, cand: &NodeFacts| {
             widen_states(
@@ -364,12 +358,6 @@ pub(crate) fn run_dataflow(
 /// so it cannot drift — every other key still widens normally.
 fn widen_states(prev: &NodeFacts, cand: &NodeFacts, assumed: &[(DiffKey, MaxBound)]) -> NodeFacts {
     widen_pinned(prev, cand, assumed)
-}
-
-/// The in-state at `node` (facts entering it, before its own transfer): the
-/// meet of predecessor out-states, or the entry seed for a no-predecessor node.
-pub(crate) fn in_state(scan: &Cfg, out: &[NodeFacts], entry: &Dbc, node: usize) -> NodeFacts {
-    kernel_in_state(scan.preds(), out, &Lifted::Facts(entry.clone()), node)
 }
 
 /// The inputs one per-function solve needs. Grouped because the whole-program

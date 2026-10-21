@@ -26,7 +26,7 @@ use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
-use super::flow::in_state;
+use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
@@ -61,6 +61,7 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         return SolveOutcome::default();
     };
     let scan = &unit.scan;
+    let pins = MergePins::of(scan);
     // The interval half of the store stays empty: every per-term fact this pass
     // proves is already a difference edge against κ0 (non-negativity included,
     // injected at every node by `consume::nonneg_edges`), and `diff_ub` takes the
@@ -72,7 +73,7 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
     // predecessor out-states), before the node's own write.
     let mut elide = HashSet::new();
     for rec in scan.accesses() {
-        let Lifted::Facts(d) = in_state(scan, out, entry, rec.node) else {
+        let Lifted::Facts(d) = in_state(scan.preds(), out, entry, rec.node, &pins) else {
             // The decision journal records the access the solver never reached —
             // not a refused obligation but one never posed. The distinction sends
             // a reader to two different places (a dataflow gap vs a missing
@@ -144,7 +145,7 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
     let mut width_fit: HashSet<HirNodeId> = HashSet::new();
     let mut facts: InterfaceFacts = HashMap::new();
     for cs in scan.call_sites() {
-        let Lifted::Facts(d) = in_state(scan, out, entry, cs.node) else {
+        let Lifted::Facts(d) = in_state(scan.preds(), out, entry, cs.node, &pins) else {
             continue;
         };
         // The get/set bridge: upper `i < ContainerSize(recv)` (`i − cs ≤ −1`) AND

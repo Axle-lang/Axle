@@ -125,6 +125,7 @@ policy. The sibling `dataflow/mod.rs` only declares the modules:
 | `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
 | `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
 | `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
+| `merge.rs` | the pinned merge and the in-state read, shared by the solve and its reader |
 | `read_solved.rs` | the single reader of a converged state |
 | `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
 
@@ -296,6 +297,21 @@ both.
 
 The cost is confined to merge nodes: about `O((idx + bound) · hops)` per merge.
 Doing the same close-over at every node is what costs compile time.
+
+**The reader meets the same way.** A statement that follows a branch is itself
+the merge node: the CFG wires the next statement to the union of the branch
+exits, with no separate join node. An access in that statement
+(`h.get(smallest)` right after `if (…) { smallest = r; }`) reads the node's
+in-state, so that read must be the pinned meet the solve computed, not a plain
+intersection. With a plain one the access loses the relation the solve had just
+materialised, while an access one statement later, reading the node's out-state,
+still has it — the two accesses disagreed on one fact. `dataflow/merge.rs` holds
+the one door (`in_state`, with the `MergePins` the solve also builds);
+`read_solved` reads through it. The pinned meet only materialises bounds each
+predecessor already entails, so reading through it proves nothing the solve did
+not. Samples: `relational_join_covered`, with `relational_join_upper_uncovered`
+(a branch value that can reach the bound) and `relational_join_lower_uncovered`
+(one that can go negative) keeping their checks.
 
 ### The per-statement CFG-granularity wall
 

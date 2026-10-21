@@ -368,6 +368,9 @@ mod narrowing_cast_nsw_ir;
 #[path = "integration/narrowing_roundtrip_ir.rs"]
 mod narrowing_roundtrip_ir;
 
+#[path = "integration/relational_join_ir.rs"]
+mod relational_join_ir;
+
 #[path = "integration/mersenne_modulo_ir.rs"]
 mod mersenne_modulo_ir;
 
