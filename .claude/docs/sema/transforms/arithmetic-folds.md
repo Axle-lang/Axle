@@ -1,7 +1,10 @@
-# Arithmetic folds — const_fold + peephole + strength_reduce + abs_idiom
+# Arithmetic folds — const_fold + peephole + strength_reduce + abs_idiom + mersenne_modulo
 
-Four passes that rewrite arithmetic in the HIR into a simpler equivalent
-before any code is emitted. They come in two flavours:
+Five passes that rewrite arithmetic in the HIR into a simpler equivalent
+before any code is emitted. Four of them are transforms; the fifth,
+[`mersenne_modulo`](#mersenne_modulo), is a rewrite row of the **analyses**
+table, because the fact it needs does not exist until `range` has run. They come
+in two flavours:
 
 - **Fold** — evaluate or simplify an expression whose result is already
   known (`2 + 3` → `5`, `x * 1` → `x`).
@@ -275,6 +278,90 @@ per-body non-negativity set shared with `index_signedness`, a proof that reaches
 LLVM only as the rewrite itself, so dropping the pass costs the proof — and
 costs nothing else, since the `Div` / `Mod` left standing is the shape codegen
 lowers on every other path.
+
+## `mersenne_modulo`
+
+`hir_passes/numeric/mersenne_modulo/` — `x % M` with `M = 2^k - 1` a literal
+(`seed % 2147483647`, `x % 255`) on a dividend `range` proved to be inside a
+window where a mask, a shift, an add and one conditional subtract compute the
+same value.
+
+```text
+before   x % M
+after    (s - (s >= M ? M : 0)) & M      where s = (x & M) + (x >>> k)
+```
+
+A remainder by a constant lowers to a widening multiply by a reciprocal, and in
+a generator that feeds each result into the next draw that latency is the
+critical path. The fold replaces it with operations a core executes in a handful
+of cycles. C and Rust leave the remainder alone: they cannot prove the window,
+sema can.
+
+The outer `& M` changes no value. It records that the result has no bit above
+the divisor's width, which is what a later remainder by a runtime divisor needs
+to stay the unsigned instruction: the `urem` this fold replaces was visibly
+non-negative to the back end, and the select-and-subtract is not.
+
+### Why it is exact, and where it stops
+
+Write `x = h * 2^k + l` with `l = x & M` and `h = x >> k`. Because
+`2^k == 1 (mod M)`, `x == h + l (mod M)`. One conditional subtract reduces a sum
+in `[0, 2M - 1]` exactly (a sum equal to `M` becomes `0`), so the fold is right
+while `h + l <= 2M - 1`:
+
+- for `h <= M - 1` it holds for every `l <= M`;
+- at `h = M` it holds for `l <= M - 1` and fails at `l = M`, where the sum is
+  `2M` and the subtract leaves `M` instead of `0`.
+
+The first failing dividend is `M * 2^k + M = 2^(2k) - 1`, so the fold is exact
+for every `0 <= x <= 2^(2k) - 2` and for no larger window. `MersenneDivisor`
+(`mersenne_modulo/divisor.rs`) holds that bound; the unit tests check the whole
+window value by value for `k = 2..=8`, check that the value one past it is
+wrong, and walk boundary and pseudo-random dividends for `2^31 - 1`, against a
+reference evaluator of the emitted nodes.
+
+### What it acts on
+
+The proof is the interval `range` stamps on the dividend of the `Mod`
+(`DivFacts::lhs_range`) and nothing else. The gate admits a site when all of
+these hold:
+
+- the divisor is a literal `2^k - 1` with `k >= 2` and `k` below the type's
+  width, and the dividend and the result are one integer type (the literal may
+  be spelled in a narrower one: `2147483647` reaches an `i64` remainder as an
+  `i32`);
+- the interval, met with the type's window, has `lo >= 0` and
+  `hi <= 2^(2k) - 2` (a signed dividend that may be negative keeps `%`, which
+  truncates toward zero where the mask and shift do not);
+- the largest possible `(x & M) + (x >> k)` fits the type, so the sum cannot
+  wrap;
+- the dividend is a small tree (at most eight nodes) of `+ - *`, bit operations
+  and shifts by a literal over locals, parameters and literals. The fold reads
+  it four times, so it must be effect-free and cheap to repeat; a division, a
+  call, a field or an index keeps the remainder.
+
+Which way "conservative" runs: a missed fold keeps the reciprocal multiply; a
+wrong one changes a value, so every refusal above errs toward the remainder. The
+bench generator `(seed * 48271) % 2147483647` is admitted because `seed` is the
+result of the previous reduction, `[0, 2^31 - 2]`, and the product stays inside
+`i64`, far under `2^62 - 2`.
+
+### Where it sits
+
+A `rewrite!` row of the analyses table, `PassTier::Optimise` (skipped at the
+floor: the remainder it replaces is the conservative answer and computes the
+same value), declaring that it destroys no fact. It is placed after
+`assume_utility`, the last reader of `range`'s intervals: the folded shape is one
+`range` cannot bound again, so running earlier would cost every later reader the
+`[0, M - 1]` the remainder carried. The new nodes are stamped with the operand
+type's signedness, carry fresh ids, and the result keeps the id of the remainder
+it replaces, so a fact recorded against that value stays about the same value.
+
+Guarded by `optimize/mersenne_modulo_folds.axle` (ten thousand draws ending on
+the value the C++ standard pins for `minstd_rand`) and
+`optimize/mersenne_modulo_unproven_keeps_remainder.axle`, read as raw IR by
+`crates/6-tools/axle_cli/tests/integration/mersenne_modulo_ir.rs`: the first
+must carry no reduction by the divisor, the control must keep one.
 
 ## Why not all in LLVM
 

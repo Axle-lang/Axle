@@ -5,6 +5,7 @@
 
 pub mod abs_idiom;
 pub mod const_fold;
+pub mod mersenne_modulo;
 pub mod peephole;
 pub mod return_widening;
 pub mod strength_reduce;

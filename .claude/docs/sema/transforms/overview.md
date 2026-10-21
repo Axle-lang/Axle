@@ -117,6 +117,11 @@ Per-row constraints beyond the table:
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
   `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
   order.
+- A rewrite that needs a proof from the analyses phase cannot be a row of this
+  table: `range` has not run yet. `mersenne_modulo` (`x % (2^k - 1)` on a
+  dividend proven inside `[0, 2^(2k) - 2]`) is a `rewrite!` row of the analyses
+  table instead; see
+  [`arithmetic-folds.md`](arithmetic-folds.md#mersenne_modulo).
 
 ## Why the split
 

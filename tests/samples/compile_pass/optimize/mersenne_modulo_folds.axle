@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// The Park-Miller generator `seed = (seed * 48271) % 2147483647` reduces by a
+// Mersenne constant 2^31 - 1. `seed` is the result of the previous reduction,
+// so range analysis proves it inside `[0, 2^31 - 2]` and the product inside
+// `[0, 48271 * (2^31 - 2)]`, far under the 2^62 - 2 window where one fold and
+// one conditional subtract are exact. Sema writes the reduction as
+// `(x & M) + (x >> 31)` followed by a subtract of `M` when the sum reaches it,
+// instead of leaving the multiply-by-reciprocal chain on the dependency path.
+//
+// 10000 draws from seed 1 end on 399268537, the value the C++ standard pins
+// for `minstd_rand`, so a fold that is off by one anywhere in the walk fails.
+
+fn main() : i32 {
+    let mut seed : i64 = 1;
+    let mut draw : i64 = 0;
+    while (draw < 10000) {
+        seed = (seed * 48271) % 2147483647;
+        draw = draw + 1;
+    }
+    if (seed != 399268537) {
+        return 1;
+    }
+    return 0;
+}
