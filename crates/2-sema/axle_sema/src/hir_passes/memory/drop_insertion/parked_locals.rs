@@ -65,9 +65,7 @@ impl ParkedLocals {
             scan.visit_stmt(stmt);
         }
         if let Some(result) = body.result.as_deref() {
-            if Name::of(result).is_none() {
-                scan.visit_expr(result);
-            }
+            scan.visit_returned(result);
         }
         scan.settle_renames();
         ParkedLocals { names: scan.parked }
@@ -97,6 +95,21 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+    /// An operand the function hands to its caller: a bare name, or a value
+    /// block whose tail is one, is returned rather than parked. The block's
+    /// statements still run through the scan.
+    fn visit_returned(&mut self, value: &HirExpr) {
+        match &value.kind {
+            HirExprKind::Block(block) if block.result.as_deref().and_then(Name::of).is_some() => {
+                for stmt in &block.stmts {
+                    self.visit_stmt(stmt);
+                }
+            }
+            _ if Name::of(value).is_some() => {}
+            _ => self.visit_expr(value),
+        }
+    }
+
     /// A rename joins its two names: they hold one block, so parking either parks
     /// both. Repeated until nothing joins, so a chain of renames settles.
     fn settle_renames(&mut self) {
@@ -120,7 +133,7 @@ impl Scan<'_> {
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Return(Some(value)) if Name::of(value).is_some() => {}
+            HirStmtKind::Return(Some(value)) => self.visit_returned(value),
             HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Name::of) {
                 Some(origin) => self.renames.push(Rename {
                     alias: decl.local,
