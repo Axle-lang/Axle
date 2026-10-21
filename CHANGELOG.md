@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-10-21
+
 ### Changed
 
 - **A `malloc<T>(k)` buffer that only its own function uses now lives in the
