@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// Four `if`s that must stay plain branches, because none of them is a
+// data-dependent choice between two cheap values:
+//
+//   * `running_minimum` compares two loads, but the condition reads the very
+//     local it assigns. The branch is almost always one way, and a conditional
+//     move would put the load's latency on every iteration.
+//   * `store_arm` compares two loads, but its arm writes memory, so it cannot
+//     become a select at all.
+//   * `invariant_limit` assigns a local on a comparison of two names — nothing
+//     loaded, nothing unpredictable.
+//   * `outside_a_loop` has the data-dependent shape, but runs once.
+//
+// None of them may carry `!unpredictable`.
+fn running_minimum(a : i64[], n : i64) : i64 {
+    let mut best : i64 = 0;
+    let mut i : i64 = 1;
+    while (i < n) {
+        if (a[i] < a[best]) {
+            best = i;
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+fn store_arm(a : i64[], out : i64[], n : i64) : void {
+    let mut i : i64 = 0;
+    while (i + 1 < n) {
+        if (a[i] > a[i + 1]) {
+            out[i] = i;
+        }
+        i = i + 1;
+    }
+}
+
+fn invariant_limit(limit : i64, bound : i64, n : i64) : i64 {
+    let mut chosen : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        if (limit < bound) {
+            chosen = i;
+        }
+        i = i + 1;
+    }
+    return chosen;
+}
+
+fn outside_a_loop(a : i64[], left : i64, right : i64) : i64 {
+    let mut pick : i64 = left;
+    if (a[right] < a[left]) {
+        pick = right;
+    }
+    return pick;
+}
+
+fn fill_descending(a : i64[], n : i64) : void {
+    let mut i : i64 = 0;
+    while (i < n) {
+        a[i] = (n - 1 - i) * 3 + 1;
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(8);
+    let out : i64[] = malloc<i64>(8);
+    fill_descending(a, 8);
+    fill_descending(out, 8);
+    if (running_minimum(a, 8) != 7) {
+        return 1;
+    }
+    store_arm(a, out, 8);
+    if (out[0] != 0) {
+        return 2;
+    }
+    if (invariant_limit(1, 2, 8) != 7) {
+        return 3;
+    }
+    if (outside_a_loop(a, 0, 7) != 7) {
+        return 4;
+    }
+    return 0;
+}

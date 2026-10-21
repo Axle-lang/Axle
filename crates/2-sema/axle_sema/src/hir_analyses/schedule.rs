@@ -326,6 +326,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             short_trip::run,
             requires = &["loop_unroll", "nonneg_params"]
         )),
+        // Tags a loop-resident `if` that chooses between two cheap values by
+        // comparing two loaded values — read by codegen's `!unpredictable`. After
+        // the rewriters so it sees the final conditions; unrun leaves no tag.
+        optional(analysis!(
+            "unpredictable_branch",
+            unpredictable_branch::run,
+            requires = &["accessor_coalesce", "narrowing_roundtrip"]
+        )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
             "malloc_check_downgrade",
@@ -454,6 +462,7 @@ mod tests {
         "address_taken",
         "nonneg_params",
         "short_trip",
+        "unpredictable_branch",
         "malloc_check_downgrade",
         "assume_utility",
         "mersenne_modulo",

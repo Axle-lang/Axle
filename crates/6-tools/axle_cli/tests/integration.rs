@@ -371,6 +371,9 @@ mod narrowing_roundtrip_ir;
 #[path = "integration/mersenne_modulo_ir.rs"]
 mod mersenne_modulo_ir;
 
+#[path = "integration/unpredictable_select_ir.rs"]
+mod unpredictable_select_ir;
+
 #[path = "integration/arraylist_size_truncation_ir.rs"]
 mod arraylist_size_truncation_ir;
 

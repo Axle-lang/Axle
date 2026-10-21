@@ -42,6 +42,11 @@ pub const KIND_PROF: &str = "prof";
 /// this exact label to recognise the tuple as branch weights.
 pub const BRANCH_WEIGHTS: &str = "branch_weights";
 
+/// `!unpredictable` — the branch or `select` it marks goes whichever way the
+/// data decides, so no history helps; LLVM keeps a `select` a conditional move
+/// instead of rebuilding a branch.
+pub const KIND_UNPREDICTABLE: &str = "unpredictable";
+
 /// Root node label of the flat per-primitive TBAA tree
 /// (`!{ !"axle_root" }`).
 pub const TBAA_ROOT: &str = "axle_root";

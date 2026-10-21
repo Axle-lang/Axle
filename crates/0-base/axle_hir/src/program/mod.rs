@@ -287,6 +287,18 @@ pub struct HirProgram {
     /// conservative `ColdArm::Neither` (no weight).
     pub cold_if_arms: HashMap<HirNodeId, ColdArm>,
 
+    /// Conditions of the `if` statements that choose between two cheap scalars
+    /// by comparing two loaded values, inside a loop — keyed by the `if`'s
+    /// **condition** node id, like [`Self::cold_if_arms`]. Populated by
+    /// `axle_sema::hir_analyses::loops::unpredictable_branch`; codegen's
+    /// `stmt::if_stmt` lowering reads it to attach LLVM's `!unpredictable` hint,
+    /// so the optimiser keeps the choice a conditional move instead of
+    /// rebuilding the branch. Advisory only (a wrong stamp costs a conditional
+    /// move where a predicted branch was cheaper, never a wrong result); an
+    /// absent key means [`crate::stmt::BranchPredictability::Unknown`]. Written
+    /// through [`Self::set_unpredictable_branches`].
+    pub unpredictable_branches: HashSet<HirNodeId>,
+
     /// Per-function memory-effect / purity summary, populated by
     /// `axle_sema::hir_analyses::purity`. Drives `memory(...)`,
     /// `nofree`, `nosync` LLVM attributes; an absent key means the

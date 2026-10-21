@@ -18,3 +18,4 @@ pub mod nonnull_md;
 pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;
+pub mod unpredictable_md;

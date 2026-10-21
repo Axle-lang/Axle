@@ -46,6 +46,7 @@ optimization/
 │   ├── nonnull_md.rs        # !nonnull
 │   ├── noundef_md.rs        # !noundef on every scalar typed_load
 │   ├── range_md.rs          # !range
+│   ├── unpredictable_md.rs  # !unpredictable on a data-dependent `if` branch
 │   └── tbaa/               # !tbaa — path-aware struct fields (class / tree / plan / mod)
 └── intrinsics/
     ├── assume.rs            # @llvm.assume(i1 cond)

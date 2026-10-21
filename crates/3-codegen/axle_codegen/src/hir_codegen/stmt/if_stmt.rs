@@ -4,9 +4,10 @@
 //! `if` is a one-armed [`CondGuard`]: the false edge branches straight to the
 //! merge, so no empty `if.else` block is appended. An `if` with an arm is a
 //! two-way [`CondBranch`]. Neither shape is assembled here — what stays is
-//! the branch-weight profile and the merge's terminator, which are facts
-//! about the *program* the kernel has no view on.
+//! the branch's metadata (weights, `!unpredictable`) and the merge's
+//! terminator, which are facts about the *program* the kernel has no view on.
 
+use axle_hir::stmt::BranchPredictability;
 use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
 
 use axle_codegen_kernel::ir::{Cond, Instruction};
@@ -17,20 +18,33 @@ use axle_codegen_kernel::regions::{
 use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::optimization::metadata::unpredictable_md;
 use crate::labels;
+
+/// What sema stamped about the branch an `if` becomes, both read off the
+/// condition's node id and both advisory.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_codegen) struct IfHints {
+    /// Which arm leaves the function on every path, weighting the branch away
+    /// from it.
+    pub cold_arm: ColdArm,
+    /// Whether the choice follows the data, asking the optimiser to keep it a
+    /// conditional move.
+    pub predictability: BranchPredictability,
+}
 
 pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     condition: &HirExpr,
     then_block: &HirBlock,
     else_arm: Option<HirElseRef<'_>>,
-    cold_arm: ColdArm,
+    hints: IfHints,
 ) -> Result<(), CodegenError> {
     let cond = cg.lower_cond(condition)?;
 
     match else_arm {
-        Some(arm) => lower_both_arms(cg, cond, then_block, arm, cold_arm)?,
-        None => lower_then_only(cg, cond, then_block, cold_arm)?,
+        Some(arm) => lower_both_arms(cg, cond, then_block, arm, hints)?,
+        None => lower_then_only(cg, cond, then_block, hints)?,
     }
 
     seal_merge(cg)
@@ -42,7 +56,7 @@ fn lower_then_only<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: Cond<'ctx>,
     then_block: &HirBlock,
-    cold_arm: ColdArm,
+    hints: IfHints,
 ) -> Result<(), CodegenError> {
     let guard = CondGuard::open(
         &cg.ir(),
@@ -53,7 +67,7 @@ fn lower_then_only<'ctx, 'hir>(
             join: labels::LL_IF_MERGE,
         },
     )?;
-    attach_cold_arm(cg, guard.branch(), cold_arm)?;
+    attach_hints(cg, guard.branch(), hints)?;
 
     dispatcher::lower_block(cg, then_block)?;
     Ok(guard.close(&cg.ir())?)
@@ -65,7 +79,7 @@ fn lower_both_arms<'ctx, 'hir>(
     cond: Cond<'ctx>,
     then_block: &HirBlock,
     else_arm: HirElseRef<'_>,
-    cold_arm: ColdArm,
+    hints: IfHints,
 ) -> Result<(), CodegenError> {
     let region = CondBranch::open(
         &cg.ir(),
@@ -76,7 +90,7 @@ fn lower_both_arms<'ctx, 'hir>(
             join: labels::LL_IF_MERGE,
         },
     )?;
-    attach_cold_arm(cg, region.branch(), cold_arm)?;
+    attach_hints(cg, region.branch(), hints)?;
 
     dispatcher::lower_block(cg, then_block)?;
     let region = region.otherwise(&cg.ir(), None)?;
@@ -86,6 +100,21 @@ fn lower_both_arms<'ctx, 'hir>(
         HirElseRef::ElseIf(stmt) => dispatcher::lower(cg, stmt)?,
     }
     Ok(region.close(&cg.ir())?)
+}
+
+/// Put sema's verdicts on the `cond_br`: a branch weight when one arm is cold,
+/// `!unpredictable` when the choice follows the data. The two never describe
+/// the same `if` — an arm that leaves the function is not a cheap assignment.
+fn attach_hints(
+    cg: &ProgramCodegen<'_, '_>,
+    branch: Instruction<'_>,
+    hints: IfHints,
+) -> Result<(), CodegenError> {
+    attach_cold_arm(cg, branch, hints.cold_arm)?;
+    match hints.predictability {
+        BranchPredictability::Unpredictable => unpredictable_md::attach(cg.md(), branch),
+        BranchPredictability::Unknown => Ok(()),
+    }
 }
 
 /// Weight the `cond_br` when sema stamped one of the arms cold.
@@ -126,6 +155,8 @@ fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -217,6 +248,48 @@ mod tests {
         assert!(
             !ir.contains("branch_weights"),
             "a neutral if must carry no branch weights; IR:\n{ir}"
+        );
+    }
+
+    /// An `if` whose condition id sema listed as data-dependent carries
+    /// `!unpredictable` on its branch and no branch weight.
+    #[test]
+    fn test_lower_if_unpredictable_condition_emits_unpredictable_metadata() {
+        let mut hir = HirProgram::new();
+        hir.push_function(if_function());
+        hir.set_unpredictable_branches(HashSet::from([HirNodeId::new(COND_ID)]));
+
+        let ir = Compiler::new("unpredictable_if")
+            .compile_hir_to_ir_str(&hir)
+            .expect("must compile");
+
+        assert!(
+            ir.contains("!unpredictable"),
+            "a stamped condition must carry !unpredictable; IR:
+{ir}"
+        );
+        assert!(
+            !ir.contains("branch_weights"),
+            "the hint is not a weight; IR:
+{ir}"
+        );
+    }
+
+    /// Without the stamp the branch carries no `!unpredictable` — the metadata
+    /// is a claim, so it must come only from the verdict.
+    #[test]
+    fn test_lower_if_unstamped_condition_emits_no_unpredictable_metadata() {
+        let mut hir = HirProgram::new();
+        hir.push_function(if_function());
+
+        let ir = Compiler::new("plain_if")
+            .compile_hir_to_ir_str(&hir)
+            .expect("must compile");
+
+        assert!(
+            !ir.contains("unpredictable"),
+            "an unstamped if must not claim unpredictability; IR:
+{ir}"
         );
     }
 }

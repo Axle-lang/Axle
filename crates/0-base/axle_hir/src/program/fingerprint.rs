@@ -104,6 +104,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         errors: _,
         cold_functions,
         cold_if_arms,
+        unpredictable_branches,
         purity,
         termination,
         tail_call_sites,
@@ -168,6 +169,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(may_throw, h);
     unordered(cold_functions, h);
     unordered(cold_if_arms, h);
+    unordered(unpredictable_branches, h);
     unordered(purity, h);
     unordered(termination, h);
     unordered(discharged_faults, h);

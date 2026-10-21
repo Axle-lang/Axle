@@ -1,8 +1,9 @@
 # Loop and function-call facts
 
-**What.** Three stamps that decide how a loop is unrolled and vectorised, whether
-its iterations get their own arena scope, and whether a function's implicit tail
-expression is returned.
+**What.** Four stamps that decide how a loop is unrolled and vectorised, whether
+its iterations get their own arena scope, whether a loop-resident `if` is a
+data-dependent choice, and whether a function's implicit tail expression is
+returned.
 
 **Why.** Each one changes the emitted loop shape. An unroll directive that is
 wrong costs speed, but an arena scope that is wrong frees memory a later iteration
@@ -13,9 +14,10 @@ answer there is invalid IR. Codegen reads each fact and never re-derives it
 **How.** Each stamp is written by one sema pass and read by one codegen function:
 
 ```text
-loop_unroll      ──▶ HirLoopMeta.unroll_directive  ──▶ loops::vectorize_hint_from_directive ──▶ !llvm.loop metadata
-loop_arena_scope ──▶ HirLoopMeta.arena_per_iteration ──▶ loops::HirLoopBuilder::with_arena_scope ──▶ mark / reset at each exit
-tail_expr        ──▶ HirFunction.tail_expr_returns  ──▶ functions::emit_body::lower_body        ──▶ tail ret or fall-through
+loop_unroll          ──▶ HirLoopMeta.unroll_directive ──▶ loops::vectorize_hint_from_directive ──▶ !llvm.loop metadata
+loop_arena_scope     ──▶ HirLoopMeta.arena_per_iteration ──▶ loops::HirLoopBuilder::with_arena_scope ──▶ mark / reset at each exit
+unpredictable_branch ──▶ HirProgram.unpredictable_branches ──▶ stmt::if_stmt::attach_hints ──▶ !unpredictable on the cond_br
+tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions::emit_body::lower_body ──▶ tail ret or fall-through
 ```
 
 ## The stamps at a glance
@@ -24,6 +26,7 @@ tail_expr        ──▶ HirFunction.tail_expr_returns  ──▶ functions::e
 |---|---|---|---|---|
 | `loop_unroll` | `HirLoopMeta.unroll_directive: LoopUnrollDirective` | `hir_analyses::loops::loop_unroll` | `loops::vectorize_hint_from_directive` | how the loop is unrolled or vectorised |
 | `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::HirLoopBuilder::with_arena_scope`, `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
+| `unpredictable_branch` | `HirProgram.unpredictable_branches: HashSet<HirNodeId>`, keyed by the `if`'s condition node, read as `BranchPredictability` | `hir_analyses::loops::unpredictable_branch` | `stmt::if_stmt::attach_hints` | the branch's outcome follows loaded data; keep it a conditional move |
 | `tail_expr` | `HirFunction.tail_expr_returns: bool` | `hir_analyses::effects::tail_expr` | `functions::emit_body::lower_body` | the implicit tail value is routed into a real `ret` |
 
 ## `loop_unroll`
@@ -167,6 +170,53 @@ an `ArenaAlloc` node (directly, or through a `Cast`, `Local`, `Field`, `Index`,
 `Deref` or `AddrOf` chain), or when it carries the explicit `HirType::ArenaRef` type.
 Without the origin gate, a value smuggled to an outer local would be freed by the
 per-iteration reset and then read on the next iteration: a use-after-free.
+
+## `unpredictable_branch`
+
+Stamps the condition of every loop-resident `if` that
+`HirIfStmt::is_unpredictable_select` accepts, so codegen can tag its branch with
+LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged.
+
+**The accepted shape**, all of it required:
+
+- every statement of the `then` block, and of a plain `else` block when present,
+  is `local = value`, with a scalar `value` that is a name, a literal or
+  non-trapping arithmetic over them (`HirExpr::is_repeatable_operand`). Both arms
+  can then be computed speculatively: neither writes memory, loads, calls or
+  traps. At least one such assignment exists, and an `else if` chain is refused;
+- the condition is an ordering comparison (`<`, `<=`, `>`, `>=`) of two memory
+  reads (an index, a field or a pointee, through any width change), optionally
+  behind `&&` / `||` whose left operands are pure comparisons of names. The left
+  guard is a bounds clamp such as `r < n`; it keeps the loads on the right in
+  range and is not itself data-dependent;
+- the condition does not read a local the arms assign. A running minimum
+  (`if a[i] < a[best] { best = i }`) reads the local it writes: the branch is
+  almost always one way, and a conditional move would add the load's latency to
+  every iteration;
+- a loop encloses the `if`. The pass tracks loop depth itself, because the node
+  cannot see it. A lambda body starts at depth zero.
+
+**Which way conservative runs.** A refusal costs a branch LLVM might have made a
+conditional move. A stamp on a branch that turns out to be well predicted costs a
+conditional move where a predicted branch was cheaper: a slower program, never a
+wrong one, because the arms are effect-free and the metadata is a hint LLVM may
+ignore. Equality tests are refused whatever they compare, since a sentinel or a
+miss skews them too often for their shape to say. A comparison against a name
+(`a[i] < pivot`) is refused for the same reason: the name is usually the reason
+one side wins.
+
+**Why a branch carries it.** The `if` reaches LLVM as `br` plus a store to the
+local's slot. `SimplifyCFG` folds the diamond into a `select` once the slot is a
+register, copying `!unpredictable` from the branch onto the `select` it builds,
+and the x86 conditional-move converter reads it there: without it, a `select`
+whose result feeds the next iteration's address is rebuilt as the branch it was.
+Under a `&&` guard the folded branch is the one on the guard's result, which is
+the `if`'s own `br`.
+
+The verdict is a program table keyed by the condition's node id, like
+`cold_if_arms`, and rebuilt whole on every run. A node re-materialised after the
+stamp (a clone with fresh ids) loses its verdict, the conservative direction. It
+is not in the stdlib metadata blob, so it needs no schema bump.
 
 ## `tail_expr`
 

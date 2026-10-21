@@ -24,6 +24,7 @@ mod element_cleanup;
 mod loop_unroll;
 mod loops;
 mod payloads;
+mod select_diamond;
 mod trip_count;
 
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
@@ -36,6 +37,7 @@ pub use payloads::{
     HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirSuperCall, HirSynchronizedStmt,
     HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
+pub use select_diamond::BranchPredictability;
 pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
