@@ -202,7 +202,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3298  (26 fichiers)
+  abi/                                      3308  (26 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -211,7 +211,7 @@ src/
     io_symbol.rs                              21
     libm_symbol.rs                            53
     libraries.rs                              65
-    llvm_md.rs                                83
+    llvm_md.rs                                88
     loop_hints.rs                             53
     mod.rs                                   277
     mod_path.rs                               29
@@ -225,7 +225,7 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                598
+    symbol.rs                                603
     symbol_dispatch.rs                        40
     runtime_fn/                              746  (2 fichiers)
       catalogue.rs                           610
@@ -375,7 +375,7 @@ src/
     mod.rs                                   138
     repair.rs                                201
     subject.rs                               105
-  expr/                                     5207  (21 fichiers)
+  expr/                                     5278  (22 fichiers)
     access_bytes.rs                          143
     allocation.rs                            112
     arg_mem.rs                               155
@@ -385,13 +385,14 @@ src/
     effect.rs                                143
     evaluation.rs                             82
     malloc_array.rs                           60
-    mod.rs                                   543
+    mod.rs                                   545
     payloads.rs                             1155
     predicates.rs                            399
     project.rs                               304
     pure_leaf.rs                              64
     realloc.rs                                73
-    signedness.rs                            209
+    roundtrip.rs                              68
+    signedness.rs                            210
     unwind_edge.rs                           247
     value_children.rs                        193
     vector_op.rs                             314
@@ -400,12 +401,12 @@ src/
   naming/                                    196  (2 fichiers)
     handles.rs                               133
     iteration.rs                              63
-  program/                                  6189  (32 fichiers)
+  program/                                  6203  (32 fichiers)
     analyses_run.rs                          141
     error_mask.rs                            205
-    fingerprint.rs                           404
+    fingerprint.rs                           406
     invariants.rs                            173
-    mod.rs                                  1067
+    mod.rs                                  1079
     facts/                                   226  (4 fichiers)
       class_facts.rs                         106
       class_invariant.rs                      54
@@ -458,14 +459,15 @@ src/
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 772
-  stmt/                                     1602  (8 fichiers)
+  stmt/                                     1790  (9 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
     element_cleanup.rs                       238
     loop_unroll.rs                            48
     loops.rs                                 121
-    mod.rs                                   371
+    mod.rs                                   373
     payloads.rs                              551
+    select_diamond.rs                        186
     trip_count.rs                             39
   tables/                                   1236  (8 fichiers)
     atomics.rs                               144

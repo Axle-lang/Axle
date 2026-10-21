@@ -281,9 +281,9 @@ src/
       rwlock.rs                              268
       semaphore.rs                            99
       tests.rs                               696  [test]
-  exception/                                1403  (10 fichiers)
+  exception/                                1409  (10 fichiers)
     context.rs                                38
-    free.rs                                   83
+    free.rs                                   89
     mod.rs                                    68
     native_throw.rs                          316
     panic.rs                                 166
@@ -339,7 +339,7 @@ src/
     cpu_count.rs                             260
     llc.rs                                   243
     mod.rs                                    25
-  mem/                                      3967  (18 fichiers)
+  mem/                                      3987  (18 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -360,8 +360,8 @@ src/
     shared/                                  543  (2 fichiers)
       refcount.rs                            205
       shared_obj.rs                          338
-    stats/                                   588  (2 fichiers)
-      alloc_stats.rs                         398
+    stats/                                   608  (2 fichiers)
+      alloc_stats.rs                         418
       alloc_track.rs                         190
   profile/                                   773  (3 fichiers)
     dump.rs                                  268
