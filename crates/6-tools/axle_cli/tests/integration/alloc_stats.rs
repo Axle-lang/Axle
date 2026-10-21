@@ -153,6 +153,33 @@ pub(super) fn field(report: &str, key: &str) -> u64 {
         .unwrap_or_else(|| panic!("no `{key}=` in report:\n{report}"))
 }
 
+/// Blocks the report counts as released for each exception a program raises.
+///
+/// A raised exception is a module `malloc`, counted on the way out, and the
+/// runtime's own release of it joins the redirect table, so it is counted on
+/// the way back: a program that raises and catches reads one more release than
+/// the buffers it freed itself.
+pub(super) const EXCEPTION_RELEASES_PER_RAISE: u64 = 1;
+
+/// The releases in `report` that are not the exception objects of `raised`
+/// raises: the blocks the program itself handed back.
+///
+/// A report with fewer releases than its raises owe is a counter that stopped
+/// seeing the exception's release, which is a finding about the counter and
+/// not a leak in the program, so it names itself instead of reading as zero
+/// buffers.
+pub(super) fn releases_excluding_exceptions(report: &str, raised: u64) -> u64 {
+    let exception_releases = raised * EXCEPTION_RELEASES_PER_RAISE;
+    field(report, FREES)
+        .checked_sub(exception_releases)
+        .unwrap_or_else(|| {
+            panic!(
+                "{raised} raised exception(s) owe {exception_releases} release(s) \
+                 and the report counts fewer:\n{report}"
+            )
+        })
+}
+
 /// The instrumented build reports a tally that matches what the program did:
 /// one object per iteration — not the three it declares — and every one freed.
 #[test]

@@ -12,18 +12,21 @@
 //! nothing left to name. The counter answers the only question that matters —
 //! how many blocks came back.
 //!
-//! **Counted, not compared to the allocations.** An exception object is
-//! allocated through the redirect and freed by the runtime, which the counter
-//! does not see, so `allocs == frees` is meaningless here (the marker sweep's
-//! own header names this family). Each case states the buffer count it owes,
-//! and the pair is what makes the number mean something: the matched and
+//! **Buffers, not every release.** The exception object a program raises is
+//! allocated through the redirect and released by the runtime, and the report
+//! counts both, so a raising program reads one release more than the buffers it
+//! freed. Each case states the buffer count it owes, read through
+//! [`releases_excluding_exceptions`] so the exception is named where it is taken
+//! off, and the pair is what makes the number mean something: the matched and
 //! unmatched shapes differ by exactly the buffer the unmatched one releases on
 //! its way out.
 
-use axle_common::abi::alloc_report::FREES;
 use axle_common::limits;
 
-use super::alloc_stats::{build_source_and_run, field};
+use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions};
+
+/// Exceptions each program below raises: one `boom()` call, once.
+const RAISES: u64 = 1;
 
 /// The two shapes, sharing everything but the clause's class.
 ///
@@ -62,7 +65,7 @@ fn program(clause_class: &str) -> String {
     )
 }
 
-/// How many blocks the program handed back.
+/// How many buffers the program handed back: every release but its exception.
 fn frees_of(clause_class: &str, tag: &str) -> u64 {
     let (code, report) = build_source_and_run(&program(clause_class), true, tag);
     assert_eq!(
@@ -70,7 +73,7 @@ fn frees_of(clause_class: &str, tag: &str) -> u64 {
         Some(0),
         "the program must answer correctly whichever clause it carries — {clause_class}:\n{report}"
     );
-    field(&report, FREES)
+    releases_excluding_exceptions(&report, RAISES)
 }
 
 /// The buffer a `try` was entered with comes back whether or not the exception
@@ -151,7 +154,7 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
 {report}"
     );
     assert_eq!(
-        field(&report, FREES),
+        releases_excluding_exceptions(&report, RAISES),
         1,
         "one buffer, released once — at the `catch`'s scope exit and nowhere else:
 {report}"
@@ -201,7 +204,7 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
 {report}"
     );
     assert_eq!(
-        field(&report, FREES),
+        releases_excluding_exceptions(&report, RAISES),
         1,
         "no clause of that `try` accepts a `Base`, so the exception leaves the function and the buffer comes back on the edge it leaves by:
 {report}"
@@ -264,7 +267,7 @@ fn test_a_finally_releases_what_the_try_was_entered_with_after_the_finally() {
          there — a fault here is the floor having moved:\n{report}"
     );
     assert_eq!(
-        field(&report, FREES),
+        releases_excluding_exceptions(&report, RAISES),
         1,
         "the buffer is released once, after the `finally` and on the path the \
          exception leaves the frame by. A `0` is the leak the exit release exists to \
