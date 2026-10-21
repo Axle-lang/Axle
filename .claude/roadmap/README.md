@@ -290,7 +290,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§353` | `synthesize` et `synthesize_trait` ne dédupliquent pas par nom à l'échelle du programme, quand `synthesize_struct` et `synthesize_enum` le font chacun avec une copie du même balayage | [`bugs.md`](bugs.md) |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |
 | `§356` | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | [`perf.md`](perf.md) |
-| `§357` | Deux tests de `axle_mcp` sont rouges à HEAD sans rapport avec la branche | [`tooling.md`](tooling.md) |
 | `§358` | Un tampon de cadre pèse sur la pile d'une fonction récursive | [`perf.md`](perf.md) |
 | `§359` | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | [`perf.md`](perf.md) |
 | `§360` | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | [`perf.md`](perf.md) |

@@ -28,7 +28,6 @@
 | `§X9` | Profils de test : environnement, redirection réseau, serveurs à démarrer | 🟡 | Tests, fuzzing et CI |
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
-| `§357` | Deux tests de `axle_mcp` sont rouges à HEAD sans rapport avec la branche | 🟡 | Tests, fuzzing et CI |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
 | `§16.3` | Snapshot tests (insta) for LSP / diag / IR | — | Tests, fuzzing et CI |
 | `§16.5` | Watchdog fixture coverage | — | Tests, fuzzing et CI |
@@ -553,6 +552,18 @@ allocation dans les builds ordinaires.
 **Garde** : le balayage vert, et un échantillon « string » marqué qui reste
 équilibré — sans quoi la voie 2 se vérifie sur du vide.
 
+**Le balayage est rouge sur cinq autres échantillons** (mesuré à `HEAD` propre, avant
+tout changement de la branche) : `arrays/concat_chained_rvalue` (320 allocations pour
+256 libérations), `exceptions/unwind_edge_and_rethrow_tail_release_a_local_once` (2/1),
+`loops/for_of_iterator_throws` (2/0), `loops/for_of_mutates_collection` (10/17) et
+`loops/for_of_owning_collections` (14/19). Pour `for_of_iterator_throws` l'IR à `-O1`
+montre que l'objet itéré est promu sur la pile : les deux allocations comptées sont les
+exceptions lancées, que le runtime libère par `axle_exception_free`, un chemin que la
+redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
+échantillons libèrent plus qu'ils n'allouent et sont à regarder séparément : un excès de
+libérations n'a pas la même cause qu'un tampon que le runtime libère.
+**Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
+
 ---
 
 **Mesuré à `HEAD` propre (`621c9d41f`, arbre neuf, sans aucune modification de travail).**
@@ -570,38 +581,6 @@ boucle `for … of` et des exceptions, pas de la famille « string » :
 Les trois premiers fuient, les deux derniers libèrent plus qu'ils n'allouent (une double
 libération possible). **Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
 
-
-
-### §357 — Deux tests de `axle_mcp` sont rouges à HEAD sans rapport avec la branche 🟡
-
-`crates/7-dev/axle_mcp/tests/tools.rs` échoue sur deux tests à `HEAD` propre
-(`621c9d41f`), mesuré dans un arbre de travail neuf :
-
-- `test_why_not_names_the_missing_premise_of_the_kept_check` : la réponse de `axle_why`
-  rend des comptes de bloqueurs (`ObligationNeverPosed` 42, `NoRecognisedLengthAccessor`
-  3) et pas la prémisse basse (`IndexNotProvenNonNegative`) que le test attend ;
-- `test_trace_reports_a_transform_the_orchestrator_drives_directly` : la passe
-  `synth-destructors` rapporte « changed something » sur un programme qui n'a rien à
-  libérer, là où le test attend « ran, changed nothing ».
-
-Ni l'un ni l'autre n'appelle un binaire : les deux passent par `axle_mcp::call_tool` dans
-le processus de test, donc le défaut est dans le compilateur ou dans l'attente, pas dans un
-`axle.exe` périmé.
-
-**Où** : `crates/7-dev/axle_mcp/tests/tools.rs` (lignes 1362 et 1690),
-`crates/7-dev/axle_mcp/src/introspect/why.rs`.
-
-**Docs** : `.claude/docs/sema/analyses/decision-journal.md` (la table *Guards* nomme ces
-deux tests).
-
-**Repro** : `cargo test -p axle_mcp --test tools`.
-
-**Ce qui bloque** : décider si la réponse ou l'attente a changé en dernier ; l'historique
-des deux tests dit quel commit a déplacé le comportement.
-
-**Garde** : les deux tests eux-mêmes, une fois verts.
-
-**Sévérité** : 🟡 (un outil d'introspection répond autrement que sa spécification).
 ### 16.2 Property-based tests (proptest)
 
 Targets : AST↔HIR roundtrip stable, HIR→LLVM-IR emission

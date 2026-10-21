@@ -176,12 +176,14 @@ fn declined(unit: &Unit, log: &[Decision], subject: &str, budget: &Budget) -> En
     // not a site's missing premise, and folding it in would put `NothingToDo`
     // at the top of the blocker histogram — the fold `summary` spends a
     // paragraph refusing.
-    let hits: Vec<&Decision> = log
+    let mut hits: Vec<&Decision> = log
         .iter()
         .filter(|d| !d.outcome.applied())
         .filter(|d| d.subject != Subject::PassEffect)
         .filter(|d| want.is_empty() || want == "*" || d.subject.label().contains(want))
         .collect();
+    // The budget cuts the list: refusals a reader can act on go first.
+    hits.sort_by_key(|d| !d.outcome.names_missing_premise());
     if hits.is_empty() {
         return Envelope::new(
             Verdict::Empty,
