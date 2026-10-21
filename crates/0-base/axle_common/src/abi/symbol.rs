@@ -71,6 +71,11 @@ pub const STATS_BUFFER_REALLOC: &str = "__axle_stats_buffer_realloc";
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
 
+// A thrown exception is a module `malloc` and its release is a runtime function
+// (`EXCEPTION_FREE`): the `free` it performs happens inside the staticlib, so
+// without this pair every caught exception reads as a leak.
+pub const STATS_EXCEPTION_FREE: &str = "__axle_stats_exception_free";
+
 // The typed printf family, stdout and stderr alike. Re-exported from
 // [`super::fn_name`] rather than restated: the Axle-visible name and the
 // linked symbol are the same string for this family, and two copies of it are

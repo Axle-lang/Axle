@@ -54,7 +54,7 @@ pub(crate) mod verbose;
 // linker regardless of module path; these re-exports keep the
 // `exception::*` Rust paths stable for in-crate callers and tests.
 pub use free::axle_exception_free;
-pub(crate) use free::free_exception;
+pub(crate) use free::{free_exception, is_heap_exception};
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
 pub(crate) use native_throw::{
     capture_native, restash_native, take_pending_exception_pair, throw_native_str,

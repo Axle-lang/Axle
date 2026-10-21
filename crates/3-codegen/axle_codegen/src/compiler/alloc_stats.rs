@@ -14,7 +14,7 @@ use axle_codegen_kernel::module::Module;
 
 /// The symbols `--alloc-stats` swaps, paired with what they become.
 ///
-/// Four families, and the first is not an allocator — which is why the table is
+/// Five families, and the first is not an allocator — which is why the table is
 /// named for the flag:
 ///
 /// * **The exit**, swapped for one that writes the tally. Deciding at compile
@@ -28,7 +28,9 @@ use axle_codegen_kernel::module::Module;
 /// * **The string-buffer recycler**, where a string buffer actually goes. An
 ///   allocation the compiler routed somewhere new is not one that stopped
 ///   happening.
-pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 11] = [
+/// * **The exception free**, the release of an object the module `malloc`ed
+///   and the runtime hands back.
+pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 12] = [
     (symbol::EXIT, symbol::STATS_EXIT),
     (symbol::MALLOC, symbol::STATS_MALLOC),
     (symbol::CALLOC, symbol::STATS_CALLOC),
@@ -40,6 +42,7 @@ pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 11] = [
     (symbol::BUFFER_REALLOC, symbol::STATS_BUFFER_REALLOC),
     (symbol::STRING_POOL_ALLOC, symbol::STATS_STRING_POOL_ALLOC),
     (symbol::STRING_POOL_FREE, symbol::STATS_STRING_POOL_FREE),
+    (symbol::EXCEPTION_FREE, symbol::STATS_EXCEPTION_FREE),
 ];
 
 /// Redirect every allocator entry `module` references onto its counting
@@ -89,6 +92,7 @@ mod tests {
             symbol::BUFFER_REALLOC,
             symbol::STRING_POOL_ALLOC,
             symbol::STRING_POOL_FREE,
+            symbol::EXCEPTION_FREE,
         ] {
             assert!(sources.contains(&entry), "`{entry}` is not redirected");
         }
