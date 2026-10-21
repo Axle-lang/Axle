@@ -40,6 +40,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
 | 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
+| 361 | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | 🟡 | sema + codegen |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -2501,4 +2502,51 @@ que `N` soit propagé comme constante dans la taille.
 **Garde.** `dijkstra_heap` dans `ir_floor_table.rs` : le plancher de pièges baisse.
 
 **Dépendances.** §315, §273.
+
+### 361. Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant 🟡
+
+**Coût** 🟡 (taille de code et pression sur le cache d'instructions ; aucun effet sur la
+correction).
+
+**Le fait.** Un appel `child.measure(...)` sur un `dyn Widget` n'a pas de vtable : le
+tag de classe est lu à l'offset 0 de l'objet et un `switch` à un cas par implémenteur
+appelle chaque corps en direct (`trait_dispatch::lower`). Avec deux ou trois
+implémenteurs c'est excellent ; avec la centaine de `Widget` de zaffre, chaque site
+d'appel devient un `switch` d'environ cent cas, et à partir de `-O2` LLVM inline les
+petits corps dans ces cas. Mesuré sur la galerie zaffre (`examples/gallery`, release
+`81948c6`) : `Flex_measure` pèse 5 865 lignes d'IR à `-O1` et 9 911 à `-O3`, avec 1 204
+labels `trait.case` pour ses six sites ; `Flex_arrange`, `Split_arrange`, `Table_arrange`
+dépassent 4 800 lignes chacune ; le module entier fait 240 877 lignes à `-O1` et 265 671
+à `-O3`. Un `switch` de cent cas coûte aussi plus qu'un appel indirect sur le chemin
+chaud du layout.
+
+**Pistes, non tranchées.** Rien n'est décidé ; ce sont des directions à comparer sur une
+mesure :
+- un dispatcher partagé par `(trait, méthode)`, appelé par tous les sites, que LLVM
+  inline ou non selon la chaleur ;
+- un appel indirect par une table d'index dense de classe au-delà d'un seuil
+  d'implémenteurs, le `switch` restant pour les petits ensembles ;
+- ne rien changer et plafonner l'inlining des corps déjà dans les cas.
+
+La première question est de savoir si le coût mesurable est la taille de code, le
+temps de compilation (265 000 lignes d'IR pour une galerie de 1 574 lignes) ou le
+débit du layout ; les trois pistes n'y répondent pas de la même façon.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`,
+`HirProgram::trait_dispatch_rows` (sema), `axle_common::limits` pour un éventuel seuil.
+
+**Docs.** `.claude/docs/codegen/pipeline/dispatch/routing.md` (section « expr::dispatcher », le `switch` par tag).
+
+**Repro.** `axle build -O 3 --emit=llvm` dans `zaffre/examples/gallery`, puis compter les
+lignes de `__axle_crate_zaffre_Flex_measure` et les labels `trait.case`.
+
+**Ce qui bloque.** Une mesure de débit et de temps de compilation sur la galerie, avant
+de choisir entre les pistes ; le fait « nombre d'implémenteurs du trait » est déjà connu
+de sema.
+
+**Garde.** À écrire — un test d'IR qui plafonne la taille de `Flex_measure` sur la
+galerie, ou un sample à 20 implémenteurs dont le site d'appel reste sous une taille
+fixée.
+
+**Dépendances.** Aucune.
 
