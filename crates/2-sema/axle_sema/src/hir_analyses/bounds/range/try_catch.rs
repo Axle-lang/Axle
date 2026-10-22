@@ -17,7 +17,7 @@ use axle_sema_kernel::interval::Interval;
 use crate::hir_analyses::range::env::{join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::jumps::{collect_jumps, forward_through_finally};
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{RangeCtx, RangeMode};
 
 /// Interpret a `try` / `catch` / `finally`.
 ///
@@ -33,14 +33,14 @@ pub(super) fn exec_try_catch(
     ctx: &RangeCtx,
     tc: &mut HirTryCatchStmt,
     env: Env,
-    stamp: bool,
+    mode: RangeMode,
 ) -> Env {
     let mut written = collect_binding_writes(&tc.try_block).0;
     let thrown = forget(&env, &written);
     let (merged, jumps) = collect_jumps(ctx, || {
-        let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), stamp);
+        let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), mode);
         for clause in &mut tc.catches {
-            let handled = exec_block(ctx, &mut clause.body, thrown.clone(), stamp);
+            let handled = exec_block(ctx, &mut clause.body, thrown.clone(), mode);
             merged = join_env(&merged, &handled);
         }
         merged
@@ -53,9 +53,11 @@ pub(super) fn exec_try_catch(
         written.extend(collect_binding_writes(&clause.body).0);
     }
     let escaped = forget(&env, &written);
-    forward_through_finally(ctx, jumps, |state| exec_block(ctx, finally, state, false));
-    let _ = exec_block(ctx, finally, join_env(&merged, &escaped), stamp);
-    exec_block(ctx, finally, merged, false)
+    forward_through_finally(ctx, jumps, |state| {
+        exec_block(ctx, finally, state, RangeMode::Measure)
+    });
+    let _ = exec_block(ctx, finally, join_env(&merged, &escaped), mode);
+    exec_block(ctx, finally, merged, RangeMode::Measure)
 }
 
 /// `env` with every local in `written` back to ⊤.

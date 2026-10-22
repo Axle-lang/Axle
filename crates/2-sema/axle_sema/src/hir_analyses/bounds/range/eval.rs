@@ -3,8 +3,8 @@
 //!
 //! [`eval`] walks an `&mut HirExpr` computing its abstract [`Interval`]
 //! while **threading the environment through every embedded write** (Axle
-//! assignments / `++` / compound ops are expressions), and, in `stamp`
-//! mode, elides the bounds check on any array index it proves within
+//! assignments / `++` / compound ops are expressions), and, in `RangeMode::Stamp`
+//! round, elides the bounds check on any array index it proves within
 //! `[0, N)` of a static-length receiver. Every rule over-approximates: an
 //! operation it cannot model returns ⊤, so an unproven index keeps its
 //! conservative `Checked` policy. `eval` only ever writes
@@ -37,20 +37,20 @@ use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::{carry, remainder, RangeCtx};
+use crate::hir_analyses::range::{carry, remainder, RangeCtx, RangeMode};
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the
 /// operand's own sub-expressions get stamped), only the answer is ⊤.
-fn descend_opaque(ctx: &RangeCtx, env: &mut Env, inner: &mut HirExpr, stamp: bool) -> Interval {
-    eval(ctx, env, inner, stamp);
+fn descend_opaque(ctx: &RangeCtx, env: &mut Env, inner: &mut HirExpr, mode: RangeMode) -> Interval {
+    eval(ctx, env, inner, mode);
     Interval::top()
 }
 
 /// Abstractly evaluate `expr`, updating `env` for any embedded store and
-/// (when `stamp`) eliding provably-in-bounds index checks. Returns the
+/// (in `RangeMode::Stamp`) eliding provably-in-bounds index checks. Returns the
 /// expression's abstract value (⊤ when unmodelled).
-pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: bool) -> Interval {
+pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: RangeMode) -> Interval {
     // The value range of this expression's own result type, used to decide
     // whether a narrowing cast preserves its operand's range. Captured here
     // (an owned, Copy `Option`) so the `&mut expr.kind` match below can still
@@ -60,7 +60,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         // Yields no value, so nothing bounds it — `top` is exact, not conservative.
         // The walk still happens (`descend_opaque`) because the interpreter threads
         // `env` through embedded writes, which a bounds-check elision must not skip.
-        HirExprKind::Prefetch(inner) => descend_opaque(ctx, env, inner, stamp),
+        HirExprKind::Prefetch(inner) => descend_opaque(ctx, env, inner, mode),
         HirExprKind::IntLiteral(n) => Interval::constant(*n),
         // A size or an offset in bytes. The value is the target's and is not
         // known here, but its sign is: no record is a negative number of
@@ -72,21 +72,21 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::Param(id) => ctx.param_range(*id),
 
         HirExprKind::Index(i) => {
-            eval(ctx, env, &mut i.receiver, stamp);
-            let idx_iv = eval(ctx, env, &mut i.idx, stamp);
-            if stamp {
+            eval(ctx, env, &mut i.receiver, mode);
+            let idx_iv = eval(ctx, env, &mut i.idx, mode);
+            if mode.stamps() {
                 maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
             ctx.cell_read(&i.receiver, self_ty_range)
         }
 
         HirExprKind::ArithBinary(b) => {
-            let l = eval(ctx, env, &mut b.lhs, stamp);
-            let r = eval(ctx, env, &mut b.rhs, stamp);
+            let l = eval(ctx, env, &mut b.lhs, mode);
+            let r = eval(ctx, env, &mut b.rhs, mode);
             // Both operands proven `>= 0` ⇒ codegen may pick `udiv`/`urem`
             // (shorter than the signed magic sequence); one side is not enough
             // for value-equivalence.
-            if stamp && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+            if mode.stamps() && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
                 let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
                 let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
                 if dividend.is_some() && divisor.is_some() {
@@ -99,13 +99,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::BitBinary(b) => {
-            let l = eval(ctx, env, &mut b.lhs, stamp);
-            let r = eval(ctx, env, &mut b.rhs, stamp);
+            let l = eval(ctx, env, &mut b.lhs, mode);
+            let r = eval(ctx, env, &mut b.rhs, mode);
             transfers::bit_binary(b, l, r, self_ty_range)
         }
 
         HirExprKind::Unary(u) => {
-            let v = eval(ctx, env, &mut u.operand, stamp);
+            let v = eval(ctx, env, &mut u.operand, mode);
             match u.op {
                 // `-x` wraps at `INT_MIN` (`-INT_MIN == INT_MIN`), so confine
                 // the negated interval to the result type.
@@ -115,11 +115,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Cast(c) => {
-            let v = eval(ctx, env, &mut c.expr, stamp);
+            let v = eval(ctx, env, &mut c.expr, mode);
             // An integer proven `>= 1` converts to a float of magnitude `>= 1`,
             // never `±0.0`: the interval is what `float_divisor` reads to drop
             // the zero test of a division by `n as f64`.
-            if stamp && c.kind == CastKind::IntToFloat && v.is_positive() {
+            if mode.stamps() && c.kind == CastKind::IntToFloat && v.is_positive() {
                 ctx.mark_nonneg(c.expr.id, v);
             }
             match c.kind {
@@ -138,7 +138,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
                 // `[0,19999]`; otherwise ⊤. The same premise is the witness codegen
                 // needs for `nsw`, so it is stamped here rather than re-derived.
                 CastKind::IntTruncation => {
-                    if stamp {
+                    if mode.stamps() {
                         carry::narrowing_fit(c, v, self_ty_range);
                     }
                     fit_or_top(v, self_ty_range)
@@ -154,8 +154,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             // The place first: codegen resolves a store's target, and runs its
             // guard, before evaluating the value — so an index the value writes
             // is sized from the value it holds at the guard, not after it.
-            stamp_lvalue(ctx, env, &mut a.target, stamp);
-            let v = eval(ctx, env, &mut a.value, stamp);
+            stamp_lvalue(ctx, env, &mut a.target, mode);
+            let v = eval(ctx, env, &mut a.value, mode);
             if let HirLValue::Local(id) = &a.target {
                 env_set(env, ctx, *id, v);
             }
@@ -164,8 +164,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         HirExprKind::Compound(c) => {
             // Place before value, as for `Assign` above.
-            stamp_lvalue(ctx, env, &mut c.target, stamp);
-            let rv = eval(ctx, env, &mut c.value, stamp);
+            stamp_lvalue(ctx, env, &mut c.target, mode);
+            let rv = eval(ctx, env, &mut c.value, mode);
             if let HirLValue::Local(id) = &c.target {
                 let cur = env_get(env, ctx, *id);
                 let next = match c.op {
@@ -184,7 +184,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::IncDec(d) => {
-            stamp_lvalue(ctx, env, &mut d.target, stamp);
+            stamp_lvalue(ctx, env, &mut d.target, mode);
             if let HirLValue::Local(id) = &d.target {
                 let cur = env_get(env, ctx, *id);
                 let one = Interval::constant(1);
@@ -206,25 +206,25 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Ternary(t) => {
-            eval(ctx, env, &mut t.cond, stamp);
+            eval(ctx, env, &mut t.cond, mode);
             let mut then_env = env.clone();
-            let tv = eval(ctx, &mut then_env, &mut t.then_expr, stamp);
+            let tv = eval(ctx, &mut then_env, &mut t.then_expr, mode);
             let mut else_env = env.clone();
-            let ev = eval(ctx, &mut else_env, &mut t.else_expr, stamp);
+            let ev = eval(ctx, &mut else_env, &mut t.else_expr, mode);
             *env = join_env(&then_env, &else_env);
             tv.join(ev)
         }
 
         HirExprKind::Match(m) => {
-            eval(ctx, env, &mut m.scrutinee, stamp);
+            eval(ctx, env, &mut m.scrutinee, mode);
             let mut merged: Option<Env> = None;
             let mut val = Interval::empty();
             for arm in &mut m.arms {
                 let mut ae = env.clone();
                 if let Some(g) = &mut arm.guard {
-                    eval(ctx, &mut ae, g, stamp);
+                    eval(ctx, &mut ae, g, mode);
                 }
-                val = val.join(eval(ctx, &mut ae, &mut arm.body, stamp));
+                val = val.join(eval(ctx, &mut ae, &mut arm.body, mode));
                 merged = Some(match merged {
                     Some(prev) => join_env(&prev, &ae),
                     None => ae,
@@ -245,22 +245,22 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         HirExprKind::MatchType(m) => {
             for arm in &mut m.arms {
                 let mut ae = env.clone();
-                eval(ctx, &mut ae, &mut arm.body, stamp);
+                eval(ctx, &mut ae, &mut arm.body, mode);
             }
             Interval::top()
         }
 
         HirExprKind::NullCoalesce(nc) => {
-            eval(ctx, env, &mut nc.lhs, stamp);
+            eval(ctx, env, &mut nc.lhs, mode);
             let mut rhs_env = env.clone();
-            eval(ctx, &mut rhs_env, &mut nc.rhs, stamp);
+            eval(ctx, &mut rhs_env, &mut nc.rhs, mode);
             *env = join_env(env, &rhs_env);
             Interval::top()
         }
 
         // Blocks in value position — thread the env through; block value ⊤.
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => {
-            let out = exec_block(ctx, b, mem::take(env), stamp);
+            let out = exec_block(ctx, b, mem::take(env), mode);
             *env = out;
             Interval::top()
         }
@@ -269,7 +269,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         // when it fits the call's own type: a result wider than the type could
         // wrap on the way out.
         HirExprKind::Call(c) => {
-            let int_args = carry::call_args(ctx, env, c, stamp);
+            let int_args = carry::call_args(ctx, env, c, mode);
             fit_or_top(
                 ctx.callees.return_range(&c.target, &int_args),
                 self_ty_range,
@@ -279,35 +279,36 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &mut a.args {
-                eval(ctx, env, arg, stamp);
+                eval(ctx, env, arg, mode);
             }
             Interval::top()
         }
         HirExprKind::ArenaAlloc(a) => {
             for arg in &mut a.args {
-                eval(ctx, env, arg, stamp);
+                eval(ctx, env, arg, mode);
             }
             Interval::top()
         }
         HirExprKind::MallocArray(m) => {
-            let count = eval(ctx, env, &mut m.count, stamp);
+            let count = eval(ctx, env, &mut m.count, mode);
             // The element count is a *role* a consumer asks about, like a division
             // operand or a call argument, and it reaches `nonneg_values` only if
             // recorded here — an absent entry reads as "unproven", never "not asked".
             // The whole interval travels, not just the sign: the upper bound.
-            if stamp && m.count.ty.is_integer() && interval_proves_nonneg(count, SRC_RANGE) {
+            if mode.stamps() && m.count.ty.is_integer() && interval_proves_nonneg(count, SRC_RANGE)
+            {
                 ctx.mark_nonneg(m.count.id, count);
             }
             Interval::top()
         }
         HirExprKind::ArrayRepeat { value, count, .. } => {
-            eval(ctx, env, value, stamp);
-            eval(ctx, env, count, stamp);
+            eval(ctx, env, value, mode);
+            eval(ctx, env, count, mode);
             Interval::top()
         }
         HirExprKind::HeapArrayInit { elements, .. } => {
             for e in elements {
-                eval(ctx, env, e, stamp);
+                eval(ctx, env, e, mode);
             }
             Interval::top()
         }
@@ -315,7 +316,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             for seg in segments {
                 match seg {
                     HirArraySegment::One(e) | HirArraySegment::Spread(e) => {
-                        eval(ctx, env, e, stamp);
+                        eval(ctx, env, e, mode);
                     }
                 }
             }
@@ -323,52 +324,52 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
         HirExprKind::StructInit(s) => {
             for f in &mut s.fields {
-                eval(ctx, env, &mut f.value, stamp);
+                eval(ctx, env, &mut f.value, mode);
             }
             Interval::top()
         }
         HirExprKind::ArrayInit(v) | HirExprKind::TupleInit(v) => {
             for e in v {
-                eval(ctx, env, e, stamp);
+                eval(ctx, env, e, mode);
             }
             Interval::top()
         }
         HirExprKind::EnumCtor { payload, .. } => {
             for e in payload {
-                eval(ctx, env, e, stamp);
+                eval(ctx, env, e, mode);
             }
             Interval::top()
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
-                eval(ctx, env, p, stamp);
+                eval(ctx, env, p, mode);
             }
             Interval::top()
         }
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-            eval(ctx, env, &mut f.receiver, stamp);
+            eval(ctx, env, &mut f.receiver, mode);
             Interval::top()
         }
         HirExprKind::TupleAccess { base, .. } => {
-            eval(ctx, env, base, stamp);
+            eval(ctx, env, base, mode);
             Interval::top()
         }
         HirExprKind::CmpBinary(b) => {
-            eval(ctx, env, &mut b.lhs, stamp);
-            eval(ctx, env, &mut b.rhs, stamp);
+            eval(ctx, env, &mut b.lhs, mode);
+            eval(ctx, env, &mut b.rhs, mode);
             Interval::top()
         }
         HirExprKind::LogicBinary(b) => {
-            eval(ctx, env, &mut b.lhs, stamp);
-            eval(ctx, env, &mut b.rhs, stamp);
+            eval(ctx, env, &mut b.lhs, mode);
+            eval(ctx, env, &mut b.rhs, mode);
             Interval::top()
         }
         HirExprKind::RangeBinary(r) => {
-            eval(ctx, env, &mut r.lo, stamp);
-            eval(ctx, env, &mut r.hi, stamp);
+            eval(ctx, env, &mut r.lo, mode);
+            eval(ctx, env, &mut r.hi, mode);
             Interval::top()
         }
-        HirExprKind::ArrayLen(l) => descend_opaque(ctx, env, &mut l.receiver, stamp),
+        HirExprKind::ArrayLen(l) => descend_opaque(ctx, env, &mut l.receiver, mode),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
@@ -376,27 +377,27 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner)
         | HirExprKind::HandleIsDone(inner)
-        | HirExprKind::HandleIsAlive(inner) => descend_opaque(ctx, env, inner, stamp),
-        HirExprKind::Spawn(spawn) => descend_opaque(ctx, env, &mut spawn.call, stamp),
-        HirExprKind::TryUnwrapShared(u) => descend_opaque(ctx, env, &mut u.inner, stamp),
+        | HirExprKind::HandleIsAlive(inner) => descend_opaque(ctx, env, inner, mode),
+        HirExprKind::Spawn(spawn) => descend_opaque(ctx, env, &mut spawn.call, mode),
+        HirExprKind::TryUnwrapShared(u) => descend_opaque(ctx, env, &mut u.inner, mode),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
-            descend_opaque(ctx, env, inner, stamp)
+            descend_opaque(ctx, env, inner, mode)
         }
-        HirExprKind::TypeCheck(t) => descend_opaque(ctx, env, &mut t.expr, stamp),
-        HirExprKind::Await(a) => descend_opaque(ctx, env, &mut a.future, stamp),
+        HirExprKind::TypeCheck(t) => descend_opaque(ctx, env, &mut t.expr, mode),
+        HirExprKind::Await(a) => descend_opaque(ctx, env, &mut a.future, mode),
         HirExprKind::AwaitTimeout(at) => {
-            eval(ctx, env, &mut at.future, stamp);
-            eval(ctx, env, &mut at.millis, stamp);
+            eval(ctx, env, &mut at.future, mode);
+            eval(ctx, env, &mut at.millis, mode);
             Interval::top()
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &mut cc.args {
-                eval(ctx, env, a, stamp);
+                eval(ctx, env, a, mode);
             }
             Interval::top()
         }
         HirExprKind::JoinCreate(jc) => {
-            eval(ctx, env, &mut jc.futures, stamp);
+            eval(ctx, env, &mut jc.futures, mode);
             Interval::top()
         }
 
@@ -476,7 +477,7 @@ mod tests {
         env.set(LocalId::new(0), lhs);
         env.set(LocalId::new(1), rhs);
         let mut e = div_of_locals();
-        eval(&ctx, &mut env, &mut e, true);
+        eval(&ctx, &mut env, &mut e, RangeMode::Stamp);
         let recorded = ctx.nonneg.borrow();
         recorded.get(&HirNodeId::new(12)).copied()
     }
@@ -539,7 +540,7 @@ mod tests {
                 bytes: AccessBytes::default(),
             }),
         );
-        eval(&ctx, &mut env, &mut e, true);
+        eval(&ctx, &mut env, &mut e, RangeMode::Stamp);
         let HirExprKind::Index(i) = &e.kind else {
             unreachable!("the fixture expression is an index");
         };
@@ -587,7 +588,7 @@ mod tests {
             signedness: ScalarSignedness::Signed,
             exactness: Default::default(),
         }));
-        let iv = eval(&ctx, &mut env, &mut e, false);
+        let iv = eval(&ctx, &mut env, &mut e, RangeMode::Measure);
         assert!(
             iv.fits_index(20000),
             "seed % 20000 must fit an array of 20000"
@@ -600,7 +601,7 @@ mod tests {
         let ctx = ctx();
         let mut env = Env::new();
         let mut e = node(HirExprKind::Local(LocalId::new(9)));
-        let iv = eval(&ctx, &mut env, &mut e, false);
+        let iv = eval(&ctx, &mut env, &mut e, RangeMode::Measure);
         assert!(!iv.fits_index(10));
     }
 
@@ -634,7 +635,7 @@ mod tests {
         );
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
-        eval(&ctx, &mut env, &mut call, true);
+        eval(&ctx, &mut env, &mut call, RangeMode::Stamp);
         assert_eq!(
             ctx.nonneg.borrow().get(&arg_id).copied(),
             Some(Interval::range(0, 1023)),
@@ -652,7 +653,7 @@ mod tests {
         let arg = node(HirExprKind::Local(LocalId::new(0)));
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
-        eval(&ctx, &mut env, &mut call, true);
+        eval(&ctx, &mut env, &mut call, RangeMode::Stamp);
         assert_eq!(
             ctx.nonneg.borrow().get(&arg_id).copied(),
             Some(Interval::range(0, interval::POS_INF)),
@@ -670,7 +671,7 @@ mod tests {
         let arg = node(HirExprKind::Local(LocalId::new(9)));
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
-        eval(&ctx, &mut env, &mut call, true);
+        eval(&ctx, &mut env, &mut call, RangeMode::Stamp);
         assert!(
             !ctx.nonneg.borrow().contains_key(&arg_id),
             "an unproven argument must not be recorded"
@@ -728,7 +729,7 @@ mod tests {
     fn value_of_call(ctx: &RangeCtx, mut call: HirExpr, arg: Interval) -> Interval {
         let mut env = Env::new();
         env.set(LocalId::new(0), arg);
-        eval(ctx, &mut env, &mut call, false)
+        eval(ctx, &mut env, &mut call, RangeMode::Measure)
     }
 
     #[test]

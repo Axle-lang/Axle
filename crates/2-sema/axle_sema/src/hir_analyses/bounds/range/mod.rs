@@ -50,7 +50,7 @@ use collect::{collect_poisoned, collect_rewritten_params, collect_widen_threshol
 
 pub(crate) use callees::CalleeSummaries;
 pub(crate) use collect::modulus_ceilings;
-pub(crate) use ctx::RangeCtx;
+pub(crate) use ctx::{RangeCtx, RangeMode};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
 /// in-bounds index across the program's user functions. Skips native /
@@ -145,7 +145,7 @@ fn interpret_function(
     // expression is a return value and has to be recorded as one, and only a
     // caller holding the `HirFunction` can tell it apart from a nested block's
     // value.
-    let _ = interp::exec_function_body(&ctx, f, env::Env::new(), true);
+    let _ = interp::exec_function_body(&ctx, f, env::Env::new(), RangeMode::Stamp);
     let marks = RangeMarks {
         nonneg: ctx.nonneg.into_inner(),
         returns: ctx.ret_ranges.into_inner(),

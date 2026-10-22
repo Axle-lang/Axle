@@ -187,7 +187,7 @@ files the intervals of the guard's two operands in
 `HirProgram::loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>` (rebuilt each
 compile, not serialised), keyed by the guard expression. `first_test` is read against
 the state the loop is entered with, `every_test` against the converged loop head,
-which covers every test of the guard. The reading is dry (`stamp = false`) and
+which covers every test of the guard. The reading is dry (`RangeMode::Measure`) and
 shape-free: it names no counter and no step, and the question of whether a guard
 bounds a trip count is `hir_analyses::loops::short_trip`'s.
 
@@ -339,7 +339,7 @@ without the frames.
 
 ### Expression evaluation (`eval.rs`)
 
-`eval(ctx, env, expr, stamp)` computes an expression's abstract
+`eval(ctx, env, expr, mode)` computes an expression's abstract
 `Interval` **while threading the environment through every embedded
 write** — Axle assignments / `++` / compound ops are expressions, so an
 `arr[d += C]` must see the post-increment value. Key rules:
@@ -354,7 +354,7 @@ write** — Axle assignments / `++` / compound ops are expressions, so an
   it **iff** the operand already fits the narrower type (`fit_or_top`);
   every other cast → ⊤ (a `_` default: any cast kind added later reads as
   ⊤, never a wrong range).
-- `Index` — descend into receiver + idx, then (in `stamp` mode)
+- `Index` — descend into receiver + idx, then (in `RangeMode::Stamp`)
   `maybe_elide`: if the access's stamped `HirLenSource` is `Const(N)` and
   the index interval `fits_index(N)`, write `Elided`. The value of the read is
   ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables),
@@ -582,13 +582,13 @@ elision *inside* a loop sound.
 ```
 head ← entry (+ induction seed)
 repeat up to WIDEN_ROUND_LIMIT (32):
-    body_exit ← transfer(head)            # one dry iteration (stamp = false)
+    body_exit ← transfer(head)            # one dry iteration (RangeMode::Measure)
     cand      ← join_env(head, body_exit) # (+ re-seed induction)
     widened   ← widen_env(head, cand)     # the termination lever
     if widened == head: converged; break
     head ← widened
 stamp_head ← converged ? head : ⊤ (empty env)   # cap exhaustion ⇒ no elision
-transfer(stamp_head, stamp = true)        # the real stamping pass
+transfer(stamp_head, RangeMode::Stamp)        # the real stamping pass
 ```
 
 Plain interval widening (`Interval::widen`) pushes any outward-moving

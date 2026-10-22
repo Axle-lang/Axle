@@ -29,7 +29,7 @@ use axle_sema_kernel::interval::Interval;
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{RangeCtx, RangeMode};
 
 /// State what this round proved about a division's two operands.
 ///
@@ -93,7 +93,7 @@ pub(super) fn call_args(
     ctx: &RangeCtx,
     env: &mut Env,
     c: &mut HirCallExpr,
-    stamp: bool,
+    mode: RangeMode,
 ) -> Vec<Interval> {
     // A slot is minted for **every** argument, proven or not, because the list
     // is positional — a short list would shift a later argument's bound onto an
@@ -102,19 +102,19 @@ pub(super) fn call_args(
     let mut any = false;
     let mut int_args = Vec::new();
     for a in &mut c.args {
-        let iv = eval(ctx, env, a, stamp);
+        let iv = eval(ctx, env, a, mode);
         let kind = a.ty.int_kind();
         if kind.is_some() {
             int_args.push(iv);
         }
-        let proven = stamp && kind.is_some() && interval_proves_nonneg(iv, SRC_RANGE);
+        let proven = mode.stamps() && kind.is_some() && interval_proves_nonneg(iv, SRC_RANGE);
         if proven {
             ctx.mark_nonneg(a.id, iv);
             any = true;
         }
         slots.push(arg_slot(iv, proven.then_some(kind).flatten()));
     }
-    if stamp {
+    if mode.stamps() {
         if any {
             c.effect.site_mut().arg_ranges = slots;
         } else if let Some(site) = c.effect.site.as_mut() {
