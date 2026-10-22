@@ -60,19 +60,24 @@ impl Platform {
     pub const ALL: [Platform; 3] = [Platform::Windows, Platform::MacOs, Platform::Linux];
 
     /// The platform this compiler binary is running on.
+    ///
+    /// Total on purpose: every caller asks "what am I", and the answer must
+    /// exist before any diagnostic can. A host outside [`Platform::ALL`] is a
+    /// non-macOS Unix, which the Linux driver, library decoration and triple
+    /// serve; a build script that must not guess reads the target through
+    /// [`TargetFacts::of_cargo_build_env`], which refuses instead.
     pub fn host() -> Self {
-        Self::of_rust_target_os(std::env::consts::OS)
+        Self::from_rust_target_os(std::env::consts::OS).unwrap_or(Platform::Linux)
     }
 
-    /// The platform a Rust `target_os` value builds for — the one mapping
-    /// behind both [`Platform::host`] and a build script reading
-    /// `CARGO_CFG_TARGET_OS`, so a blob a build script compiles is for the
-    /// platform the compiler it is embedded in calls its host.
-    pub fn of_rust_target_os(target_os: &str) -> Self {
+    /// The platform a Rust `target_os` value builds for, or `None` when the
+    /// compiler has no such platform.
+    pub fn from_rust_target_os(target_os: &str) -> Option<Self> {
         match target_os {
-            "windows" => Platform::Windows,
-            "macos" => Platform::MacOs,
-            _ => Platform::Linux,
+            "windows" => Some(Platform::Windows),
+            "macos" => Some(Platform::MacOs),
+            "linux" => Some(Platform::Linux),
+            _ => None,
         }
     }
 
@@ -114,19 +119,20 @@ impl Arch {
 
     /// The architecture this compiler binary is running on.
     ///
-    /// An unrecognised host falls back to x86_64 silently here; the
-    /// warning belongs to `TargetSpec::host`, which is where a user asked
-    /// for a target rather than a fact about a predicate.
+    /// Total for the same reason as [`Platform::host`]: an unrecognised host
+    /// answers x86_64 silently here, and `TargetSpec::host` is where the user
+    /// is warned, because that is where a target was asked for.
     pub fn host() -> Self {
-        Self::of_rust_target_arch(std::env::consts::ARCH)
+        Self::from_rust_target_arch(std::env::consts::ARCH).unwrap_or(Arch::X86_64)
     }
 
-    /// The architecture a Rust `target_arch` value builds for — the
-    /// [`Platform::of_rust_target_os`] mapping's other axis.
-    pub fn of_rust_target_arch(target_arch: &str) -> Self {
+    /// The architecture a Rust `target_arch` value builds for, or `None` when
+    /// the compiler has no such architecture.
+    pub fn from_rust_target_arch(target_arch: &str) -> Option<Self> {
         match target_arch {
-            "aarch64" => Arch::Aarch64,
-            _ => Arch::X86_64,
+            "x86_64" => Some(Arch::X86_64),
+            "aarch64" => Some(Arch::Aarch64),
+            _ => None,
         }
     }
 
@@ -235,26 +241,32 @@ impl TargetFacts {
     /// compile, and a blob compiled for the build host carries that host's
     /// triple, layout and `@target(…)` selection into every program.
     ///
-    /// The mapping is [`Platform::of_rust_target_os`] /
-    /// [`Arch::of_rust_target_arch`], the one behind [`TargetFacts::host`],
+    /// The mapping is [`Platform::from_rust_target_os`] /
+    /// [`Arch::from_rust_target_arch`], the one behind [`TargetFacts::host`],
     /// so a blob's target is the one the compiler embedding it calls its
-    /// host.
-    pub fn of_cargo_build_env() -> Result<Self, CargoTargetVarMissing> {
+    /// host. A target outside [`Platform::ALL`] / [`Arch::ALL`] is refused
+    /// rather than served as Linux or x86_64: a blob compiled for the wrong
+    /// triple is the failure a cross build hides.
+    pub fn of_cargo_build_env() -> Result<Self, CargoTargetError> {
         Self::of_cargo_cfg(|variable| env::var(variable).ok())
     }
 
     /// [`of_cargo_build_env`](Self::of_cargo_build_env) over any lookup, so
     /// the mapping is tested without writing the process environment.
-    fn of_cargo_cfg(
-        lookup: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self, CargoTargetVarMissing> {
+    fn of_cargo_cfg(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, CargoTargetError> {
         let read =
-            |variable: &'static str| lookup(variable).ok_or(CargoTargetVarMissing { variable });
+            |variable: &'static str| lookup(variable).ok_or(CargoTargetError::Missing { variable });
         let os = read(CARGO_TARGET_OS_VAR)?;
         let arch = read(CARGO_TARGET_ARCH_VAR)?;
+        let unsupported = |variable: &'static str, value: &str| CargoTargetError::Unsupported {
+            variable,
+            value: value.to_string(),
+        };
         Ok(Self::new(
-            Platform::of_rust_target_os(&os),
-            Arch::of_rust_target_arch(&arch),
+            Platform::from_rust_target_os(&os)
+                .ok_or_else(|| unsupported(CARGO_TARGET_OS_VAR, &os))?,
+            Arch::from_rust_target_arch(&arch)
+                .ok_or_else(|| unsupported(CARGO_TARGET_ARCH_VAR, &arch))?,
         ))
     }
 
@@ -282,24 +294,41 @@ pub const CARGO_TARGET_OS_VAR: &str = "CARGO_CFG_TARGET_OS";
 /// crate it builds.
 pub const CARGO_TARGET_ARCH_VAR: &str = "CARGO_CFG_TARGET_ARCH";
 
-/// [`TargetFacts::of_cargo_build_env`] found no value for `variable`.
+/// Why [`TargetFacts::of_cargo_build_env`] could not name the target.
 ///
-/// Cargo sets both variables for every build script, so this means the
-/// code ran outside one — a wiring fault, refused rather than answered
-/// with the host, which is exactly the wrong target a cross build hides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CargoTargetVarMissing {
-    /// The variable that was unset or not valid UTF-8.
-    pub variable: &'static str,
+/// Cargo sets both variables for every build script, so `Missing` means the
+/// code ran outside one: a wiring fault, refused rather than answered with the
+/// host, which is exactly the wrong target a cross build hides. `Unsupported`
+/// is a real target the compiler has no port of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CargoTargetError {
+    /// The variable was unset or not valid UTF-8.
+    Missing {
+        /// The variable that carried no value.
+        variable: &'static str,
+    },
+    /// The variable named an OS or architecture outside [`Platform::ALL`] /
+    /// [`Arch::ALL`].
+    Unsupported {
+        /// The variable that carried the value.
+        variable: &'static str,
+        /// What cargo reported.
+        value: String,
+    },
 }
 
-impl Display for CargoTargetVarMissing {
+impl Display for CargoTargetError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "missing env var {}", self.variable)
+        match self {
+            CargoTargetError::Missing { variable } => write!(f, "missing env var {variable}"),
+            CargoTargetError::Unsupported { variable, value } => {
+                write!(f, "{variable}={value} is not a target this compiler has")
+            }
+        }
     }
 }
 
-impl Error for CargoTargetVarMissing {}
+impl Error for CargoTargetError {}
 
 /// When something applies — a rectangle in the axis product space.
 ///
@@ -465,11 +494,22 @@ mod tests {
 
     #[test]
     fn test_of_rust_target_reads_the_cargo_cfg_spellings() {
-        assert_eq!(Platform::of_rust_target_os("windows"), Platform::Windows);
-        assert_eq!(Platform::of_rust_target_os("macos"), Platform::MacOs);
-        assert_eq!(Platform::of_rust_target_os("linux"), Platform::Linux);
-        assert_eq!(Arch::of_rust_target_arch("x86_64"), Arch::X86_64);
-        assert_eq!(Arch::of_rust_target_arch("aarch64"), Arch::Aarch64);
+        assert_eq!(
+            Platform::from_rust_target_os("windows"),
+            Some(Platform::Windows)
+        );
+        assert_eq!(
+            Platform::from_rust_target_os("macos"),
+            Some(Platform::MacOs)
+        );
+        assert_eq!(
+            Platform::from_rust_target_os("linux"),
+            Some(Platform::Linux)
+        );
+        assert_eq!(Platform::from_rust_target_os("freebsd"), None);
+        assert_eq!(Arch::from_rust_target_arch("x86_64"), Some(Arch::X86_64));
+        assert_eq!(Arch::from_rust_target_arch("aarch64"), Some(Arch::Aarch64));
+        assert_eq!(Arch::from_rust_target_arch("riscv64"), None);
     }
 
     fn cargo_env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -494,15 +534,30 @@ mod tests {
         let no_arch = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_OS_VAR, "windows")]));
         assert_eq!(
             no_arch,
-            Err(CargoTargetVarMissing {
+            Err(CargoTargetError::Missing {
                 variable: CARGO_TARGET_ARCH_VAR
             })
         );
         let no_os = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_ARCH_VAR, "x86_64")]));
         assert_eq!(
             no_os,
-            Err(CargoTargetVarMissing {
+            Err(CargoTargetError::Missing {
                 variable: CARGO_TARGET_OS_VAR
+            })
+        );
+    }
+
+    #[test]
+    fn test_of_cargo_cfg_refuses_a_target_the_compiler_has_no_port_of() {
+        let facts = TargetFacts::of_cargo_cfg(cargo_env(&[
+            (CARGO_TARGET_OS_VAR, "freebsd"),
+            (CARGO_TARGET_ARCH_VAR, "x86_64"),
+        ]));
+        assert_eq!(
+            facts,
+            Err(CargoTargetError::Unsupported {
+                variable: CARGO_TARGET_OS_VAR,
+                value: "freebsd".to_string()
             })
         );
     }

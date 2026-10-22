@@ -81,7 +81,7 @@ pub struct SimdCapabilities {
     /// across most x86_64 CPUs from ~2013 onwards.
     pub has_avx2: bool,
     /// AVX-512F — unlocks 512-bit lane shapes (`f32x16`, `i32x16`,
-    /// …). Server / workstation x86_64 only; not yet on most
+    /// …). Server / workstation x86_64 only; absent from most
     /// consumer chips. `max_f32_lanes` reads it, so sema rejects
     /// `@vectorize(width: 16)` on a machine without it.
     pub has_avx512f: bool,

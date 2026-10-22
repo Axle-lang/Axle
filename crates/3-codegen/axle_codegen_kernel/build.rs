@@ -105,7 +105,7 @@ fn main() {
         println!("cargo:rustc-link-lib=static={lib}");
     }
     let target = TargetFacts::of_cargo_build_env()
-        .unwrap_or_else(|missing| panic!("{missing}: cargo sets it for every build script"));
+        .unwrap_or_else(|error| panic!("cannot name the build target: {error}"));
     for lib in system_libs(target.os) {
         println!("cargo:rustc-link-lib=dylib={lib}");
     }
