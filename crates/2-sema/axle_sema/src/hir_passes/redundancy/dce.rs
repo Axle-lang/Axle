@@ -100,44 +100,14 @@ impl LiveLocals {
     /// Whether `stmt` binds an unused local to a pure value, or computes a pure
     /// value only to discard it.
     fn leaves_dead(&self, stmt: &HirStmt) -> bool {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(d) => {
-                let init_pure = d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
-                init_pure && !self.locals.contains(&d.local)
-            }
-            HirStmtKind::Expression(e) => e.is_pure_arith_leaf(),
-            HirStmtKind::Return(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => false,
+        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            let init_pure = d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
+            return init_pure && !self.locals.contains(&d.local);
         }
+        if let HirStmtKind::Expression(e) = &stmt.kind {
+            return e.is_pure_arith_leaf();
+        }
+        false
     }
 }
 
