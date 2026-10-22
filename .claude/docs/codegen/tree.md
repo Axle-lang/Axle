@@ -297,7 +297,7 @@ src/
         memory.rs                            210
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38767  (277 fichiers)
+  hir_codegen/                             38772  (277 fichiers)
     mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -423,7 +423,7 @@ src/
       failure.rs                             180
       mod.rs                                  17
       termination.rs                          38
-    expr/                                   3439  (25 fichiers)
+    expr/                                   3444  (25 fichiers)
       args.rs                                220
       calls.rs                               280
       casts.rs                               338
@@ -436,7 +436,7 @@ src/
       match_expr.rs                          177
       match_pattern.rs                       326
       mod.rs                                  53
-      narrow_guard.rs                        138
+      narrow_guard.rs                        143
       numeric.rs                             133
       range_value.rs                         105
       rtti.rs                                139
