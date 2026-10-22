@@ -101,9 +101,8 @@ pub(crate) fn check(
     // `self` or writes a captured binding.
     let scan = scan_captures(&hir_body, param_lo, local_lo);
 
-    // Async lambdas are not lowered yet: keep the `HirLambda` on
-    // `HirProgram.lambdas` so `unsupported_features` rejects it with E0701.
-    // (Async capture needs a coroutine-frame environment, still queued.)
+    // An async lambda is kept on `HirProgram.lambdas` so `unsupported_features`
+    // refuses it: its captures would need a coroutine-frame environment.
     if is_async {
         let lambda = HirLambda {
             id: LambdaId::new(0),
