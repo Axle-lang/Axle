@@ -78,8 +78,9 @@ ICE rather than a user diagnostic. The rule makes the illegal program a
 clean compile-fail and keeps the codegen "must have an initialiser"
 message a genuinely-unreachable invariant (`sema decides, codegen
 reads`). The walk is split across `definite_assignment/mod.rs` (the
-forward dataflow) and `definite_assignment/collect.rs` (declaration /
-assignment collection).
+forward dataflow), `definite_assignment/collect.rs` (declaration /
+assignment collection) and `definite_assignment/assign_target.rs` (what an
+assignment target defines, and the reads it makes on the way).
 
 The analysis is a conservative forward definite-assignment dataflow:
 it fires only on a read uninitialised on every path, never on one *some*

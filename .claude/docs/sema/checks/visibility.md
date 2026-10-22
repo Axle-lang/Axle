@@ -70,10 +70,9 @@ The stdlib is **stamped**, never derived from a span. A stdlib class is
 materialised at the `use` site that named it, so the span on its
 `HirTypeDef` points at the *user's* file; a key read off that span would
 report the user's own module and open a container's implementation to
-user code. `contains_local_type_id` was that leak: a stdlib class with no
-type parameters was registered in the local name table exactly like a
-user declaration, and `sb.cap = 999999` on a `StringBuilder` compiled
-clean. Guarded by `compile_fail/classes/private_field_stdlib_class_write`
+user code. Registering a parameterless stdlib class in the local name table
+like a user declaration would let `sb.cap = 999999` on a `StringBuilder`
+compile clean. Guarded by `compile_fail/classes/private_field_stdlib_class_write`
 and its generic sibling.
 
 `ctx.current_module` is set at one place — `declaration_visitor`'s walk,
@@ -99,7 +98,7 @@ A **method** is asked in `finish_method_call`
 ([`expr/dispatch/calls/method/finish.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
 which every built method call passes through — the instance form and the
 `ClassName.method(…)` form alike. Deliberately not in the resolvers: those
-also answer a *type query* (`lambda_args` asks what a method's parameters
+also answer a *type query* (`method_param_types` asks what a method's parameters
 are, to type an unannotated lambda), and a query that reported a refusal
 would diagnose a call the user never wrote.
 

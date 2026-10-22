@@ -56,7 +56,7 @@ list is in [`../pipeline/config.md`](../pipeline/config.md)).
 | 4 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
 | 5 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
 | 6 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
-| 7 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing |
+| 7 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
 | 8 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
@@ -113,11 +113,16 @@ exhausts the stack, so it runs at `-O0` too.
 
 Per-row constraints beyond the table:
 
-- `cse` requires `licm`; `dce` requires `licm` and `cse`;
-  `branch_outline` requires `dce`; `uninit_alloc` requires `dce`;
-  `monotonic_break` requires `inline_trivial` and `dce`;
-  `gather_prefetch` and `strength_reduce` require `auto_vectorize`;
-  `slot_class` requires `self_tail_call` and `auto_vectorize`.
+- Pre-check: `escape_analyse` requires `ctor_inline` (a verdict taken before the
+  constructor's stores are spliced in is about another program), `escape_promote`
+  requires `escape_analyse`.
+- Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
+  `peephole_cleanup` requires `const_fold_cleanup`; `licm` requires
+  `peephole_cleanup`; `cse` requires `licm`; `dce` requires `licm` and `cse`;
+  `branch_outline` and `uninit_alloc` require `dce`; `monotonic_break` requires
+  `inline_trivial` and `dce`; `auto_vectorize` requires `dce` and
+  `monotonic_break`; `gather_prefetch` and `strength_reduce` require
+  `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
 - Some positions are authored order with no `requires` edge, because a
   mandatory row may not require an optional one: `self_tail_call` runs after
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and

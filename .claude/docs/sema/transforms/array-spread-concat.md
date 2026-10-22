@@ -126,7 +126,7 @@ class `HeapArrayInit` and `MallocArray` already belong to: the local's release
 is filed against the backing and runs once at scope exit as
 `FreeArray { element_cleanup }` / `DropArray`, with
 `ArrayElementCleanup::classify` run on the element type. The alias and
-reassignment guards (`OriginMap`, `drop_realiased_array_cleanup`) apply
+reassignment guards (`OriginMap`, `defuse_realiased_assigns`) apply
 unchanged — a concat result is a fresh buffer, so it is always a new origin.
 
 ## Codegen
