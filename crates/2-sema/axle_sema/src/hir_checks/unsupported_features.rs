@@ -1,27 +1,18 @@
-//! Reject HIR shapes that codegen doesn't yet lower, with a span.
+//! Reject HIR shapes that codegen does not lower, with a span.
 //!
-//! The HIR can carry several variants that sema accepts (parsing /
-//! type-checking succeeds) but for which no LLVM lowering exists
-//! yet: lambdas, async blocks, nested type declarations, and `spawn`
-//! targets the thunk cannot schedule.
-//! Without this check, codegen would surface these as a spanless
-//! `CodegenError::Unsupported`; the user would see
-//! `Unsupported feature: lambda` with no line/column.
+//! Sema accepts these shapes, so without this check codegen would answer with a
+//! spanless `CodegenError::Unsupported`. Codegen's matching arms are
+//! `internal_err(*_LEAKED_PAST_SEMA)`, which a sema-clean program never reaches.
 //!
-//! Every "feature not lowered" case must be rejected by sema with a
-//! span. Codegen's corresponding arms become
-//! `internal_err(*_LEAKED_PAST_SEMA)` so a sema-clean compilation
-//! never reaches them.
-//!
-//! Codes:
-//! * E0700 — Lambda / closure
+//! * E0700 — an async lambda kept in the HIR (the self-capturing and nested
+//!   lambdas sharing the code are refused earlier, at lowering)
 //! * E0701 — `async { ... }` block at expression position
-//! * E0705 — Nested type declaration (`class` / `struct` / … in fn)
+//! * E0705 — nested type declaration (`class` / `struct` / … in a function)
 //! * E0710 — `spawn` of a `#[axle_native]` function
 //! * E0711 — `spawn` of a stdlib handle-class method
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
-//! * E0713 — `spawn` target that is not a direct call / `new` (builtin,
-//!   trait method, lambda, import, constructor, …)
+//! * E0713 — `spawn` target that is not a direct call / `new` (builtin, trait
+//!   method, lambda, import, constructor, …)
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{

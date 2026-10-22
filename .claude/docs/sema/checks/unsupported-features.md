@@ -11,7 +11,7 @@ at sema and never reaches LLVM.
 
 | Code | Trigger |
 |---|---|
-| E0700 | A lambda outside the closure lowering — `async (params) => body`, one referencing `self`, or a nested capturing closure (`HirExprKind::Lambda` on that shape only) |
+| E0700 | A lambda outside the closure lowering — `async (params) => body`, one referencing `self`, or a nested capturing closure (this check sees the async shape only; the other two are refused at lowering) |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body, `NestedItemRef::Type`) |
 
