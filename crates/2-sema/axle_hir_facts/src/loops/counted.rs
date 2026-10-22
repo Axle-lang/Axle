@@ -180,7 +180,7 @@ impl<'h> Header<'h> {
 /// Public because it is the *other half* of [`of_while`]'s answer: a consumer
 /// that judges the body (rather than the header) needs the same split the
 /// recogniser used, and re-deriving it is one rule written twice — the two
-/// agreeing today and free to disagree later, silently, on a body whose first
+/// free to disagree, silently, on a body whose first
 /// half then looks larger or smaller than the one the step was found in.
 pub fn trailing_step(body: &HirBlock) -> Option<(&HirExpr, &[HirStmt])> {
     match &body.result {

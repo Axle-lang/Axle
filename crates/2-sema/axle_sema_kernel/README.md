@@ -105,7 +105,7 @@ the label is the id, so there is no parallel enum to keep in sync.
 |---|---|
 | `Pipeline::try_new` | the **sole** constructor; validates the whole table through `check_order` in every build profile, so a live `Pipeline` is well-ordered by construction. It never re-sorts: order is authored, not inferred |
 | `PipelineEntry` | one row: `label`, `tier`, `requires`, `provides`, `forbids`, `gate` (over the context **and the sink so far**), `pass`, `on_ran` |
-| `Pipeline::run` / `run_observed` | one pass over the table, with per-pass timing through `axle_common::Profiler`; the observed form hands each entry to a `PassObserver` |
+| `Pipeline::run` / `run_observed` | one pass over the table, with per-pass timing through `axle_common::Profiler`; the observed form takes a `Drive` (sink, gating context, profiler, observer) and hands each entry to its `PassObserver` |
 | `Pipeline::order_specs` | the order-relevant face of every row, so a caller driving several tables in sequence can validate the *concatenation* |
 | `ScheduledPass` | the pass contract — `invalidates` and `run`, both **required** |
 | `Changed` | `Yes` / `No`; leans one way on purpose: a `Yes` that changed nothing costs one recomputation, a `No` that changed something is a miscompile |

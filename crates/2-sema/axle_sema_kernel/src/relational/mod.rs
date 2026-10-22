@@ -82,38 +82,43 @@ impl DiffKey {
 /// is dropped — the exact discipline [`MapLattice`] already property-tests as
 /// terminating.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct MaxBound(pub i128);
+pub struct MaxBound {
+    /// The bound `c`, or one of the [`NEG_INF`] / [`POS_INF`] sentinels.
+    pub limit: i128,
+}
 
 impl Lattice for MaxBound {
     /// ⊥ — a contradiction (`hi − lo ≤ −∞`, unsatisfiable).
     fn bottom() -> Self {
-        MaxBound(NEG_INF)
+        MaxBound { limit: NEG_INF }
     }
 
     /// ⊤ — no constraint (`hi − lo ≤ +∞`), the absent-key default.
     fn top() -> Self {
-        MaxBound(POS_INF)
+        MaxBound { limit: POS_INF }
     }
 
     /// A merge keeps the **looser** bound — the one provable on both incoming
     /// paths. An edge present on only one path reads ⊤ on the other, so its
     /// join is ⊤ and [`MapLattice`] drops it.
     fn join(&self, other: &Self) -> Self {
-        MaxBound(self.0.max(other.0))
+        MaxBound {
+            limit: self.limit.max(other.limit),
+        }
     }
 
     /// `self ⊑ other` iff `self` is at least as **tight** (a smaller bound is
     /// more precise, lower in the lattice).
     fn le(&self, other: &Self) -> bool {
-        self.0 <= other.0
+        self.limit <= other.limit
     }
 
     /// A loosening bound jumps to ⊤ in one step (dropped), so an ascending
     /// chain of difference bounds cannot climb forever: each key's bound moves
     /// `NEG_INF → finite → POS_INF` at most, and the key set is caller-bounded.
     fn widen(&self, other: &Self) -> Self {
-        if other.0 > self.0 {
-            MaxBound(POS_INF)
+        if other.limit > self.limit {
+            MaxBound { limit: POS_INF }
         } else {
             *self
         }

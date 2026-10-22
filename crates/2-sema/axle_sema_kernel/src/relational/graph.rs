@@ -104,7 +104,7 @@ impl Graph {
         for (k, bound) in dbc.iter() {
             let u = index(k.lo);
             targets[fill[u]] = index(k.hi);
-            weights[fill[u]] = bound.0;
+            weights[fill[u]] = bound.limit;
             fill[u] += 1;
         }
         Graph {
@@ -269,7 +269,7 @@ mod tests {
     use crate::relational::{query_diff, MaxBound};
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     #[test]

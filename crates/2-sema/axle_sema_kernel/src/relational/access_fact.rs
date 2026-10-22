@@ -39,8 +39,8 @@ pub fn checked_access_edges(index_minus_length: DiffKey) -> Vec<(DiffKey, MaxBou
         return Vec::new();
     }
     vec![
-        (DiffKey::new(SENTINEL_KEY, index), MaxBound(0)),
-        (DiffKey::new(index, length), MaxBound(-1)),
+        (DiffKey::new(SENTINEL_KEY, index), MaxBound { limit: 0 }),
+        (DiffKey::new(index, length), MaxBound { limit: -1 }),
     ]
 }
 
@@ -62,7 +62,7 @@ mod tests {
     const OTHER: u32 = 3;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     fn after_access(dbc: &mut Dbc, index: u32, length: u32) {
@@ -83,8 +83,8 @@ mod tests {
         assert_eq!(
             checked_access_edges(DiffKey::new(IDX, LEN)),
             vec![
-                (DiffKey::new(SENTINEL_KEY, IDX), MaxBound(0)),
-                (DiffKey::new(IDX, LEN), MaxBound(-1)),
+                (DiffKey::new(SENTINEL_KEY, IDX), MaxBound { limit: 0 }),
+                (DiffKey::new(IDX, LEN), MaxBound { limit: -1 }),
             ]
         );
     }
@@ -97,7 +97,7 @@ mod tests {
                 let holds = edges.iter().all(|(dk, bound)| {
                     let hi = value_of(dk.hi, index, length);
                     let lo = value_of(dk.lo, index, length);
-                    hi - lo <= bound.0
+                    hi - lo <= bound.limit
                 });
                 assert_eq!(
                     holds,

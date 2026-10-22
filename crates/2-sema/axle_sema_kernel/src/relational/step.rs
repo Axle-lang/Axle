@@ -46,9 +46,19 @@ pub fn shifted_wrapping_edges(
     let mut out = Vec::new();
     for (dk, mb) in dbc.iter() {
         if dk.hi == key && dk.lo != key && keeps_minuend_side {
-            out.push((*dk, MaxBound(mb.0.saturating_add(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_add(delta),
+                },
+            ));
         } else if dk.lo == key && dk.hi != key && keeps_subtrahend_side {
-            out.push((*dk, MaxBound(mb.0.saturating_sub(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_sub(delta),
+                },
+            ));
         }
     }
     out
@@ -85,7 +95,7 @@ mod tests {
     const Y: u32 = 2;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     /// `lo ≤ x ≤ hi` against κ0.
@@ -97,13 +107,13 @@ mod tests {
     fn minuend(out: &[(DiffKey, MaxBound)], other: u32) -> Option<i128> {
         out.iter()
             .find(|(k, _)| k.hi == X && k.lo == other)
-            .map(|(_, b)| b.0)
+            .map(|(_, b)| b.limit)
     }
 
     fn subtrahend(out: &[(DiffKey, MaxBound)], other: u32) -> Option<i128> {
         out.iter()
             .find(|(k, _)| k.lo == X && k.hi == other)
-            .map(|(_, b)| b.0)
+            .map(|(_, b)| b.limit)
     }
 
     /// A state holding `x − y ≤ -1` and `y − x ≤ 5` and a value range for `x`.
@@ -280,7 +290,7 @@ mod tests {
     #[test]
     fn test_a_self_edge_and_unrelated_edges_are_never_returned() {
         let mut d = related(0, 5);
-        d.set(DiffKey::new(X, X), MaxBound(0));
+        d.set(DiffKey::new(X, X), MaxBound { limit: 0 });
         edge(&mut d, 7, 8, 1);
         let out = shifted_wrapping_edges(&d, X, 1, IntKind::I32, HOPS);
         assert!(out

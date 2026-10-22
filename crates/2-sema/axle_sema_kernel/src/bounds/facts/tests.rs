@@ -25,7 +25,7 @@ const SRC_C: SourceTag = SourceTag(3);
 
 /// Set `hi − lo ≤ c` on a difference store.
 fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-    dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+    dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
 }
 
 /// The relational spelling of `key ≥ 0`: `κ0 − key ≤ 0`.

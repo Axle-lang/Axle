@@ -21,7 +21,7 @@ use super::edge::CallEdge;
 
 /// `FunctionId` → its position in `program.functions`, built once.
 ///
-/// `push_function` mints ids densely, so the id **is** the index today. Every
+/// `push_function` mints ids densely, so the id **is** the index. Every
 /// table built by enumerating that vector is addressed by position and every
 /// resolution answers with an id, so the two meet at each seam between them —
 /// and agree only by a property nothing enforces. A mismatch costs no panic:

@@ -57,6 +57,18 @@ const PIPELINE_DEPTH: u8 = 2;
 /// and outlive the frame that described it.
 pub type ApplyInvalidation<U, Inv> = Box<dyn Fn(&mut U, Inv)>;
 
+/// What a pipeline run reads and reports to besides the unit it rewrites.
+pub struct Drive<'a, S, C, U> {
+    /// Where the passes report diagnostics.
+    pub sink: &'a mut S,
+    /// The gating context each entry's gate reads.
+    pub ctx: &'a C,
+    /// Per-entry timing, when the caller asked for it.
+    pub prof: Option<&'a Profiler>,
+    /// Sees the unit either side of every entry; `None` is the production path.
+    pub observer: Option<&'a dyn PassObserver<U>>,
+}
+
 /// One entry of a program-level table: a pass plus its position constraints.
 ///
 /// The three label lists are the ordering contract
@@ -160,7 +172,15 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
     /// Takes `&mut self` because a pass may carry state across entries; the
     /// table itself is never modified.
     pub fn run(&mut self, unit: &mut U, sink: &mut S, ctx: &C, prof: Option<&Profiler>) {
-        self.run_observed(unit, sink, ctx, prof, None);
+        self.run_observed(
+            unit,
+            Drive {
+                sink,
+                ctx,
+                prof,
+                observer: None,
+            },
+        );
     }
 
     /// [`Self::run`], reporting each entry to an observer.
@@ -171,14 +191,13 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
     /// be `Yes` conservatively, from a pass that could not cheaply tell.
     ///
     /// `None` is the production path and costs one `Option` test per entry.
-    pub fn run_observed(
-        &mut self,
-        unit: &mut U,
-        sink: &mut S,
-        ctx: &C,
-        prof: Option<&Profiler>,
-        observer: Option<&dyn PassObserver<U>>,
-    ) {
+    pub fn run_observed(&mut self, unit: &mut U, drive: Drive<'_, S, C, U>) {
+        let Drive {
+            sink,
+            ctx,
+            prof,
+            observer,
+        } = drive;
         // Split the borrow: the entries are walked mutably while the
         // invalidation hook is called, and they are disjoint fields.
         let Self {
@@ -461,7 +480,15 @@ mod tests {
             },
         ]);
         let watcher = Watcher::default();
-        p.run_observed(&mut Unit::default(), &mut (), &true, None, Some(&watcher));
+        p.run_observed(
+            &mut Unit::default(),
+            Drive {
+                sink: &mut (),
+                ctx: &true,
+                prof: None,
+                observer: Some(&watcher),
+            },
+        );
         assert_eq!(
             watcher.events.into_inner(),
             vec!["writes:changed", "quiet:same", "off:skipped"]

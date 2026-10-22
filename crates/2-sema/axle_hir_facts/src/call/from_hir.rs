@@ -53,7 +53,6 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::query::exception_coverage::caught_here;
 use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -319,7 +318,7 @@ impl EdgeScan<'_> {
         let covered = self
             .program
             .try_function(fid)
-            .is_some_and(|f| caught_here(self.program, &f.throws, &self.frames));
+            .is_some_and(|f| self.program.caught_here(&f.throws, &self.frames));
         self.callees.insert(fid);
         if covered {
             self.covered.insert(fid);

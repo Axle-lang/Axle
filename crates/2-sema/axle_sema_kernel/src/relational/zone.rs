@@ -47,9 +47,9 @@ use crate::relational::{relax_from, row_bound, Dbc, DiffKey, Graph, MaxBound, SE
 ///
 /// Answers whether the bound narrowed.
 pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) -> bool {
-    let narrows = c < dbc.get(&dk).0;
+    let narrows = c < dbc.get(&dk).limit;
     if narrows {
-        dbc.set(dk, MaxBound(c));
+        dbc.set(dk, MaxBound { limit: c });
     }
     narrows
 }
@@ -66,7 +66,7 @@ pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) -> bool {
 /// which is the only correct reading of "these are all proven".
 pub fn tighten_all(dbc: &mut Dbc, edges: &[(DiffKey, MaxBound)]) {
     for &(dk, mb) in edges {
-        tighten(dbc, dk, mb.0);
+        tighten(dbc, dk, mb.limit);
     }
 }
 
@@ -85,7 +85,7 @@ pub fn forget_keys(dbc: &mut Dbc, keys: &[u32]) {
         .map(|(k, _)| *k)
         .collect();
     for k in doomed {
-        dbc.set(k, MaxBound(POS_INF));
+        dbc.set(k, MaxBound { limit: POS_INF });
     }
 }
 
@@ -113,12 +113,12 @@ pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
     let incoming: Vec<(u32, i128)> = dbc
         .iter()
         .filter(|(k, _)| k.hi == key && k.lo != key)
-        .map(|(k, v)| (k.lo, v.0))
+        .map(|(k, v)| (k.lo, v.limit))
         .collect();
     let outgoing: Vec<(u32, i128)> = dbc
         .iter()
         .filter(|(k, _)| k.lo == key && k.hi != key)
-        .map(|(k, v)| (k.hi, v.0))
+        .map(|(k, v)| (k.hi, v.limit))
         .collect();
     for &(x, a) in &incoming {
         for &(y, b) in &outgoing {
@@ -146,9 +146,19 @@ pub fn shifted_edges(dbc: &Dbc, key: u32, delta: i128) -> Vec<(DiffKey, MaxBound
     let mut out = Vec::new();
     for (dk, mb) in dbc.iter() {
         if dk.hi == key && dk.lo != key {
-            out.push((*dk, MaxBound(mb.0.saturating_add(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_add(delta),
+                },
+            ));
         } else if dk.lo == key && dk.hi != key {
-            out.push((*dk, MaxBound(mb.0.saturating_sub(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_sub(delta),
+                },
+            ));
         }
     }
     out
@@ -406,7 +416,7 @@ mod tests {
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     #[test]
@@ -415,12 +425,12 @@ mod tests {
         // looser `mask <= cap` clobber the tighter `mask <= cap - 1` by arrival
         // order, silently weakening every downstream query. Both orders must land
         // on the tighter bound.
-        let loose = (DiffKey::new(1, 2), MaxBound(0));
-        let tight = (DiffKey::new(1, 2), MaxBound(-1));
+        let loose = (DiffKey::new(1, 2), MaxBound { limit: 0 });
+        let tight = (DiffKey::new(1, 2), MaxBound { limit: -1 });
         for batch in [[loose, tight], [tight, loose]] {
             let mut d = Dbc::new();
             tighten_all(&mut d, &batch);
-            assert_eq!(d.get(&DiffKey::new(1, 2)).0, -1, "batch={batch:?}");
+            assert_eq!(d.get(&DiffKey::new(1, 2)).limit, -1, "batch={batch:?}");
         }
     }
 
@@ -428,11 +438,15 @@ mod tests {
     fn test_tighten_all_never_loosens_an_existing_bound() {
         let mut d = Dbc::new();
         edge(&mut d, 1, 2, -5);
-        tighten_all(&mut d, &[(DiffKey::new(1, 2), MaxBound(100))]);
-        assert_eq!(d.get(&DiffKey::new(1, 2)).0, -5, "a looser edge is ignored");
+        tighten_all(&mut d, &[(DiffKey::new(1, 2), MaxBound { limit: 100 })]);
+        assert_eq!(
+            d.get(&DiffKey::new(1, 2)).limit,
+            -5,
+            "a looser edge is ignored"
+        );
         // …and an unrelated edge is still absorbed.
-        tighten_all(&mut d, &[(DiffKey::new(3, 4), MaxBound(7))]);
-        assert_eq!(d.get(&DiffKey::new(3, 4)).0, 7);
+        tighten_all(&mut d, &[(DiffKey::new(3, 4), MaxBound { limit: 7 })]);
+        assert_eq!(d.get(&DiffKey::new(3, 4)).limit, 7);
     }
 
     #[test]
@@ -457,8 +471,8 @@ mod tests {
         let kept = lower_edges(&d, 5);
         assert_eq!(kept.len(), 2, "only the two lower edges: {kept:?}");
         assert!(kept.iter().all(|(k, _)| k.lo == 5));
-        assert!(kept.contains(&(DiffKey::new(1, 5), MaxBound(-2))));
-        assert!(kept.contains(&(DiffKey::new(2, 5), MaxBound(0))));
+        assert!(kept.contains(&(DiffKey::new(1, 5), MaxBound { limit: -2 })));
+        assert!(kept.contains(&(DiffKey::new(2, 5), MaxBound { limit: 0 })));
     }
 
     #[test]
@@ -649,12 +663,12 @@ mod tests {
         edge(&mut d, 0, 1, 5); // provable, but positive
         pin_pairs(&mut d, &[0, 9], &[1], 4);
         assert_eq!(
-            d.get(&DiffKey::new(0, 1)).0,
+            d.get(&DiffKey::new(0, 1)).limit,
             5,
             "left at its original value"
         );
         assert_eq!(
-            d.get(&DiffKey::new(9, 1)).0,
+            d.get(&DiffKey::new(9, 1)).limit,
             POS_INF,
             "an unproven pair is never invented"
         );
@@ -758,17 +772,17 @@ mod tests {
             panic!("reached")
         };
         assert_eq!(
-            plain.get(&DiffKey::new(1, 2)).0,
+            plain.get(&DiffKey::new(1, 2)).limit,
             POS_INF,
             "the plain widen discards it"
         );
 
-        let assumed = [(DiffKey::new(1, 2), MaxBound(0))];
+        let assumed = [(DiffKey::new(1, 2), MaxBound { limit: 0 })];
         let Lifted::Facts(kept) = widen_pinned(&prev, &cand, &assumed) else {
             panic!("reached")
         };
         assert_eq!(
-            kept.get(&DiffKey::new(1, 2)).0,
+            kept.get(&DiffKey::new(1, 2)).limit,
             0,
             "re-asserted after widening"
         );
@@ -787,7 +801,7 @@ mod tests {
             widen_pinned(
                 &Lifted::Unreached,
                 &Lifted::Unreached,
-                &[(DiffKey::new(1, 2), MaxBound(0))]
+                &[(DiffKey::new(1, 2), MaxBound { limit: 0 })]
             ),
             Lifted::Unreached
         );

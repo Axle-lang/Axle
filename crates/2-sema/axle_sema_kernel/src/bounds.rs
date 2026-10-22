@@ -1,7 +1,7 @@
 //! Bound obligations — the one question every bounds tier asks, asked once.
 //!
 //! An indexed access poses exactly one question: **is `0 ≤ index < bound`?**
-//! Five analyses answer it today and each states it in its own vocabulary — a
+//! Five analyses answer it and each states it in its own vocabulary — a
 //! constant compared against an [`crate::interval`], a difference queried from
 //! [`crate::relational`], a non-negativity carried as a separate boolean — so an
 //! access whose *lower* half is known to one and whose *upper* half is known to

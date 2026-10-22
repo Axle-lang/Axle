@@ -14,7 +14,7 @@ use crate::relational::{DiffKey, MaxBound};
 
 /// Set `hi − lo ≤ c` on a difference store.
 fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-    dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+    dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
 }
 
 /// Bind `key ∈ [lo, hi]` in an interval store.

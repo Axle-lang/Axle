@@ -60,7 +60,7 @@ impl ParamIndex {
     ///
     /// `function_node` is a **position** in `program.functions`, not a
     /// `FunctionId.0` — the table is built by enumerating that vector. The two
-    /// agree today because ids are minted densely, and a caller holding an id
+    /// agree because ids are minted densely, and a caller holding an id
     /// converts it through
     /// [`FunctionIndex`](super::resolve::FunctionIndex) rather than
     /// passing it here. The parameter said `fid`, which is the name of the
