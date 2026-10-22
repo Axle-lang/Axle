@@ -19,7 +19,7 @@ use crate::annotate::ProvenAlignment;
 use crate::calls::FnParams;
 use crate::ir::{Context, IrError};
 use crate::module::{get_or_define_tls_global, GlobalScope, Linkage, TlsModel};
-use crate::types::{Packing, Repr};
+use crate::types::{NulTerminator, Packing, Repr};
 
 #[test]
 fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
@@ -320,7 +320,7 @@ fn test_an_interned_c_string_is_content_addressed() {
 fn test_a_content_addressed_global_carries_all_three_attributes() {
     let ctx = Context::new();
     let module = ctx.open_module("content");
-    let bytes = ctx.types().const_bytes(b"hello", true);
+    let bytes = ctx.types().const_bytes(b"hello", NulTerminator::Appended);
 
     crate::module::define_content_addressed(&module, "text", bytes.into());
 

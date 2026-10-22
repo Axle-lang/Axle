@@ -158,7 +158,8 @@ pub mod downcast {
 pub mod types {
     pub use crate::builder::{
         array_type_of, fat_pointer_type, tag_first_constant, ArrayRepr, FloatBits, FloatRepr,
-        FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr, TypedAs, Types, VectorRepr,
+        FnRepr, IntRepr, NulTerminator, Packing, PointerRepr, Repr, StructRepr, TypedAs, Types,
+        VectorRepr,
     };
 }
 
@@ -193,7 +194,7 @@ pub mod atomics {
 /// *Which* bundle a source-level floating-point mode has earned stays with the
 /// back end, because that names a type only the language has.
 pub mod fp {
-    pub use crate::builder::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+    pub use crate::builder::FastMath;
 }
 
 /// Word accesses into a byte buffer: the span guard, the unaligned load and
@@ -247,7 +248,6 @@ pub mod annotate {
 /// call redirected to its instrumented twin. Each is keyed by symbol name, which
 /// is what makes a second request idempotent instead of a second definition.
 pub mod module {
-    pub use crate::builder::global_byte_offset;
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
     pub use crate::intrinsics::{
         get_or_create_global, get_or_declare_fn, int_intrinsic_symbol, vector_intrinsic_symbol,

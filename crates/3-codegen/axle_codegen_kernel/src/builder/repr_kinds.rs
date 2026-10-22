@@ -13,9 +13,12 @@ use inkwell::types::BasicTypeEnum;
 
 use super::sealed::Wraps;
 use super::{
-    Array, ArrayRepr, Float, FloatBits, FloatRepr, Int, IntRepr, Packing, Pointer, PointerRepr,
-    Repr, SignFill, Struct, StructRepr, Value, Vector, VectorRepr,
+    Array, ArrayRepr, Float, FloatBits, FloatRepr, Int, IntRepr, IrError, IrResult, Packing,
+    Pointer, PointerRepr, Repr, SignFill, Struct, StructRepr, Value, Vector, VectorRepr,
 };
+
+/// A float representation whose width is neither `f32` nor `f64`.
+const UNSUPPORTED_FLOAT_WIDTH: &str = "the back end mints only f32 and f64";
 
 impl<'ctx> IntRepr<'ctx> {
     /// How wide this integer is.
@@ -61,11 +64,19 @@ impl<'ctx> FloatRepr<'ctx> {
     /// The counterpart of [`IntRepr::bits`], and the reason a caller needs no
     /// context: telling `f32` from `f64` by comparing against the two the
     /// context interns is a question the type can answer about itself.
-    #[must_use]
-    pub fn bits(self) -> FloatBits {
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] for a width this back end never mints, which only IR
+    /// read back from outside the kernel can carry; answering `f64` for it
+    /// would misread an `f16` or `f128` as a double.
+    pub fn bits(self) -> IrResult<FloatBits> {
         match self.0.get_bit_width() {
-            32 => FloatBits::B32,
-            _ => FloatBits::B64,
+            32 => Ok(FloatBits::B32),
+            64 => Ok(FloatBits::B64),
+            other => Err(IrError::shape_detail(
+                UNSUPPORTED_FLOAT_WIDTH,
+                format!("f{other}"),
+            )),
         }
     }
 

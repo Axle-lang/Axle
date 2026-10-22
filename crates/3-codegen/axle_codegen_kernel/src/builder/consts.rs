@@ -141,14 +141,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.const_bits(of.repr(), 0, SignFill::Zeroed)
     }
 
-    /// Every bit set, as wide as `of` — the mask a caller ANDs or XORs
-    /// against.
-    pub fn ones_like(&self, of: Int<'ctx>) -> Int<'ctx> {
-        // Sign-extending `-1` fills the width whatever it is, which is what
-        // `const_all_ones` does and spares naming a second door for it.
-        self.const_bits(of.repr(), u64::MAX, SignFill::SignExtended)
-    }
-
     /// An integer constant of width `repr` holding the bits of `v`, with
     /// `fill` deciding what the width above `v` takes.
     ///

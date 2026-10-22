@@ -266,19 +266,24 @@ mod tests {
         let objects = at("module.o");
         let stdlib = at("axle_stdlib");
         let runtime = at("axle_runtime");
+        let reactor = at("axle_reactor");
         let tls = at("axle_tls");
         assert!(
             objects < stdlib,
             "{what}: the user objects must precede the archives"
         );
         assert!(
-            stdlib < runtime && runtime < tls,
+            stdlib < runtime && runtime < reactor,
+            "{what}: axle_reactor must follow axle_runtime, or its __rust_alloc shim reinstalls the system allocator: {rendered}"
+        );
+        assert!(
+            reactor < tls,
             "{what}: axle_tls must come last, or its __rust_alloc shim reinstalls the system allocator: {rendered}"
         );
     }
 
     #[test]
-    fn test_unix_argv_puts_axle_tls_last() {
+    fn test_unix_argv_puts_axle_reactor_before_tls_and_tls_last() {
         assert_archive_order(
             &render_unix(&linux_x86_64(), Reloc::Pic, &LinkConfig::default()),
             "unix",
@@ -286,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn test_windows_argv_puts_axle_tls_last() {
+    fn test_windows_argv_puts_axle_reactor_before_tls_and_tls_last() {
         assert_archive_order(&render_windows(&LinkConfig::default()), "windows");
     }
 

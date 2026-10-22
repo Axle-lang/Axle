@@ -70,31 +70,35 @@ impl BitOr for FastMath {
     }
 }
 
-/// Stamp `flags` on `inst`, if the opcode accepts them.
-///
-/// Infallible on purpose: an unstamped bundle costs a fold and cannot change a
-/// result, so a caller has nothing to do with a refusal. The opcode check
-/// duplicates one inkwell makes, knowingly — it is what licenses discarding
-/// the `Result`, and it is the half that does not depend on a dependency
-/// continuing to check.
-pub fn stamp_fast_math(inst: Instruction<'_>, flags: FastMath) {
-    if flags.is_empty() || !inst.llvm().can_use_fast_math_flags() {
-        return;
+impl Instruction<'_> {
+    /// Stamp `flags` on this instruction, if its opcode accepts them.
+    ///
+    /// Infallible on purpose: an unstamped bundle costs a fold and cannot change a
+    /// result, so a caller has nothing to do with a refusal. The opcode check
+    /// duplicates one inkwell makes, knowingly — it is what licenses discarding
+    /// the `Result`, and it is the half that does not depend on a dependency
+    /// continuing to check.
+    pub fn stamp_fast_math(self, flags: FastMath) {
+        if flags.is_empty() || !self.llvm().can_use_fast_math_flags() {
+            return;
+        }
+        // `FastMathFlags` is a `#[repr(transparent)]` newtype over the same
+        // bitset, so this is a cast rather than a re-encoding.
+        let _ = self
+            .llvm()
+            .set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.0));
     }
-    // `FastMathFlags` is a `#[repr(transparent)]` newtype over the same
-    // bitset, so this is a cast rather than a re-encoding.
-    let _ = inst
-        .llvm()
-        .set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.0));
 }
 
-/// The same, reaching the instruction behind a value.
-///
-/// A value with no backing instruction — a constant — accepts no flags and is
-/// left alone, which is why this takes the value kind rather than a downcast
-/// that would panic on one.
-pub fn stamp_fast_math_on_value(value: Value<'_>, flags: FastMath) {
-    if let Some(inst) = instruction_of(value) {
-        stamp_fast_math(inst, flags);
+impl Value<'_> {
+    /// [`Instruction::stamp_fast_math`] on the instruction behind this value.
+    ///
+    /// A value with no backing instruction — a constant — accepts no flags and
+    /// is left alone, which is why this asks for the instruction rather than
+    /// downcasting to one and failing on a constant.
+    pub fn stamp_fast_math(self, flags: FastMath) {
+        if let Some(inst) = instruction_of(self) {
+            inst.stamp_fast_math(flags);
+        }
     }
 }

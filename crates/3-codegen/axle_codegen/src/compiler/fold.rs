@@ -70,10 +70,8 @@ impl Compiler {
         module: &Module<'ctx>,
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
-        // The machine pipeline folds and hoists these leaves, and the IR
-        // carries the host layout. A measured build keeps them out of line: an
-        // allocation made inside an inlined leaf is a call the counting
-        // redirect never sees, while its release from compiled code is counted.
+        // Allocation counting needs the leaves out of line: an allocation inside
+        // an inlined leaf is invisible to the redirect, its release is not.
         if !self.opt_level.runs_optimiser()
             || self.effective_target() != TargetSpec::host()
             || self.alloc_stats()

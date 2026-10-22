@@ -71,7 +71,18 @@ impl Linkage {
             LlvmLinkage::Private => Linkage::Private,
             LlvmLinkage::AvailableExternally => Linkage::AvailableExternally,
             LlvmLinkage::LinkOnceODR => Linkage::LinkOnceOdr,
-            _ => Linkage::Other,
+            LlvmLinkage::Appending
+            | LlvmLinkage::Common
+            | LlvmLinkage::DLLExport
+            | LlvmLinkage::DLLImport
+            | LlvmLinkage::ExternalWeak
+            | LlvmLinkage::Ghost
+            | LlvmLinkage::LinkerPrivate
+            | LlvmLinkage::LinkerPrivateWeak
+            | LlvmLinkage::LinkOnceAny
+            | LlvmLinkage::LinkOnceODRAutoHide
+            | LlvmLinkage::WeakAny
+            | LlvmLinkage::WeakODR => Linkage::Other,
         }
     }
 }

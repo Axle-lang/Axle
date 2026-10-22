@@ -11,8 +11,8 @@
 use axle_common::IntBits;
 
 use crate::calls::FnParams;
-use crate::fp::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
-use crate::ir::Context;
+use crate::fp::FastMath;
+use crate::ir::{Context, Value};
 use crate::types::FloatBits;
 
 #[test]
@@ -46,7 +46,7 @@ fn test_stamping_an_opcode_that_refuses_flags_changes_nothing() {
     let inst = sum.instruction().expect("the add is an instruction");
     ir.ret(Some(sum.into())).expect("a return");
 
-    stamp_fast_math(inst, FastMath::ALL);
+    inst.stamp_fast_math(FastMath::ALL);
 
     assert!(module.verify().is_ok(), "the module survives the no-op");
     let ir = module.ir_text();
@@ -63,7 +63,7 @@ fn test_stamping_an_opcode_that_refuses_flags_changes_nothing() {
 fn test_stamping_a_constant_is_silent() {
     let ctx = Context::new();
     let konst = ctx.types().float(FloatBits::B64).const_value(1.5);
-    stamp_fast_math_on_value(konst.into(), FastMath::ALL);
+    Value::from(konst).stamp_fast_math(FastMath::ALL);
 }
 
 /// And the flags do reach an opcode that accepts them, so the two no-ops above
@@ -81,7 +81,7 @@ fn test_the_bundle_reaches_a_float_operation() {
     let sum = ir.float_add(x, x, "sum").expect("an fadd");
     ir.ret(Some(sum.into())).expect("a return");
 
-    stamp_fast_math_on_value(sum.into(), FastMath::ALL);
+    Value::from(sum).stamp_fast_math(FastMath::ALL);
 
     let ir = module.ir_text();
     assert!(

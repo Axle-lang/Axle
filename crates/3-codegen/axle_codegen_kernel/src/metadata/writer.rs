@@ -178,16 +178,12 @@ impl<'ctx> MdBuilder<'ctx> {
     /// access's bytes hold** — that they are written and read at this type and
     /// at no other.
     ///
-    /// Its own door because that claim is the one the assembled IR cannot hold
-    /// beside the opposite: an access emitted through
-    /// [`FnBuilder::store_unaligned`](crate::ir::FnBuilder::store_unaligned)
-    /// or its load half has already stated that nothing bounds its address,
-    /// and a caller that then states what the bytes hold has contradicted
-    /// itself. LLVM believes both, and the contradiction resolves as a store
-    /// the optimiser may delete — no diagnostic, and only under an optimiser
-    /// that exploits it. Refused here rather than asked of each call site,
-    /// because the sites are many and the rule is one
-    /// ([`Instruction::reinterprets_bytes`]).
+    /// Its own door because the claim contradicts an access emitted through
+    /// [`FnBuilder::store_unaligned`](crate::ir::FnBuilder::store_unaligned) or
+    /// its load half, which has already stated that nothing bounds its address.
+    /// LLVM believes both, and the contradiction resolves as a store the
+    /// optimiser may delete, with no diagnostic. Refused here rather than asked
+    /// of each call site ([`Instruction::reinterprets_bytes`]).
     ///
     /// Which LLVM kind carries the claim is the back end's to name; what the
     /// claim *is* is what this door knows (R-09).

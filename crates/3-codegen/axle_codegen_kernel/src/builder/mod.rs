@@ -143,8 +143,7 @@ pub(crate) use downcast::{expect_aggregate_struct, operand_value};
 pub use error::{IrError, IrResult};
 pub use fat_ptr::fat_pointer_type;
 pub use flags::{FlaggedOp, IntWrapFlags};
-pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
-pub use gep::global_byte_offset;
+pub use fp_flags::FastMath;
 pub use instruction::{CallSite, Instruction};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
@@ -154,8 +153,8 @@ pub(crate) use refusal::{
 };
 pub(crate) use repr::int_type_of;
 pub use repr::{
-    ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr,
-    VectorRepr,
+    ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, NulTerminator, Packing, PointerRepr, Repr,
+    StructRepr, VectorRepr,
 };
 pub use signature::{abi_fn_type, array_type_of, nth_param, AbiParam, AbiReturn, ShapedReturn};
 pub use symbol::{Function, Global};

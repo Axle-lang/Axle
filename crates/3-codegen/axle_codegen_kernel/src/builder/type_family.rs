@@ -22,8 +22,8 @@ use axle_common::{IntBits, IntKind};
 use super::repr::{int_type, int_type_of, pointer_type};
 use super::sealed::Wraps;
 use super::{
-    Array, FloatBits, FloatRepr, FnBuilder, IntRepr, Packing, PointerRepr, Repr, Struct,
-    StructRepr, Value, VectorRepr,
+    Array, FloatBits, FloatRepr, FnBuilder, IntRepr, NulTerminator, Packing, PointerRepr, Repr,
+    Struct, StructRepr, Value, VectorRepr,
 };
 
 /// The types of one LLVM context, under this vocabulary's names.
@@ -95,11 +95,14 @@ impl<'ctx> Types<'ctx> {
         })
     }
 
-    /// `bytes` as a constant run of `i8`, with a trailing NUL when
-    /// `nul_terminated` — what a C string literal is before it is interned.
+    /// `bytes` as a constant run of `i8`, with a trailing NUL when `terminator`
+    /// appends one — what a C string literal is before it is interned.
     #[must_use]
-    pub fn const_bytes(&self, bytes: &[u8], nul_terminated: bool) -> Array<'ctx> {
-        Array::wrap(self.ctx.const_string(bytes, nul_terminated))
+    pub fn const_bytes(&self, bytes: &[u8], terminator: NulTerminator) -> Array<'ctx> {
+        Array::wrap(
+            self.ctx
+                .const_string(bytes, terminator == NulTerminator::Appended),
+        )
     }
 
     /// An anonymous constant aggregate holding `fields`.

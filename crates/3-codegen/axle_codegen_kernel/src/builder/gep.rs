@@ -298,19 +298,22 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The payload pointer of a buffer whose allocation begins `header_bytes`
     /// earlier — the forward step [`Self::header_slot`] measures back from.
     ///
+    /// # Safety
+    /// The allocation `base` points into must extend at least `header_bytes`
+    /// past it: nothing here can measure it, and the step is an `inbounds` GEP.
+    ///
     /// # Errors
-    /// Propagates the GEP's error.
-    pub fn payload_past_header(
+    /// Propagates the GEP's error, and refuses a `header_bytes` an `i64` offset
+    /// cannot hold.
+    pub unsafe fn payload_past_header(
         &self,
         base: Pointer<'ctx>,
         header_bytes: u64,
         name: &str,
     ) -> IrResult<Pointer<'ctx>> {
-        let off = self.const_i64(header_bytes as i64);
-        // SAFETY: the allocation is `header_bytes + payload` long, so stepping
-        // over the header lands on its first payload byte — inside the same
-        // allocation, which is `byte_gep`'s obligation.
-        Ok(unsafe { self.byte_gep(base, off, name)? })
+        let off = self.const_int(IntBits::B64, i128::from(header_bytes))?;
+        // SAFETY: the caller's obligation, propagated by this fn being `unsafe`.
+        unsafe { self.byte_gep(base, off, name) }
     }
 
     /// A byte-granular offset from `base`, landing on a `holds`.
@@ -375,42 +378,44 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 }
 
-/// The address `bytes` into `global`'s storage, as a constant expression.
-///
-/// A constant rather than an emitted `getelementptr`, because the value is a
-/// module-level one: a string literal's payload pointer sits past its length
-/// header and every use of it is a constant too, so an emitted address would
-/// put an instruction in whichever function happened to mention the literal
-/// first.
-///
-/// `None` when the offset is not inside the storage `layout` measures for this
-/// global — the whole of the in-bounds obligation, discharged here rather than
-/// carried to the site as a paragraph, which is why this is not an `unsafe fn`
-/// like the rest of the module.
-#[must_use]
-pub fn global_byte_offset<'ctx>(
-    global: Global<'ctx>,
-    bytes: u64,
-    types: Types<'ctx>,
-    layout: &AbiLayout,
-) -> Option<Pointer<'ctx>> {
-    let holds = global.value_type()?;
-    if bytes >= layout.abi_size(holds) {
-        return None;
+impl<'ctx> Global<'ctx> {
+    /// The address `bytes` into this global's storage, as a constant expression.
+    ///
+    /// A constant rather than an emitted `getelementptr`, because the value is a
+    /// module-level one: a string literal's payload pointer sits past its length
+    /// header and every use of it is a constant too, so an emitted address would
+    /// put an instruction in whichever function happened to mention the literal
+    /// first.
+    ///
+    /// `None` when the offset is not inside the storage `layout` measures for
+    /// this global — the whole of the in-bounds obligation, discharged here
+    /// rather than carried to the site as a paragraph, which is why this is not
+    /// an `unsafe fn` like the rest of the module.
+    #[must_use]
+    pub fn pointer_at_byte(
+        self,
+        bytes: u64,
+        types: Types<'ctx>,
+        layout: &AbiLayout,
+    ) -> Option<Pointer<'ctx>> {
+        let holds = self.value_type()?;
+        if bytes >= layout.abi_size(holds) {
+            return None;
+        }
+        let byte = types.int(IntBits::B8);
+        let offset = byte.const_bits(bytes, SignFill::Zeroed);
+        // SAFETY: the offset was just checked against the size of the storage
+        // this global declares, so the computed address is inside its
+        // allocation — the one precondition `getelementptr inbounds` has.
+        // Striding `i8` makes the index a byte count, needing no scaling the
+        // caller could get wrong.
+        let address = unsafe {
+            self.llvm()
+                .as_pointer_value()
+                .const_in_bounds_gep(byte.llvm(), &[offset.llvm()])
+        };
+        Some(Pointer::wrap(address))
     }
-    let byte = types.int(IntBits::B8);
-    let offset = byte.const_bits(bytes, SignFill::Zeroed);
-    // SAFETY: the offset was just checked against the size of the storage this
-    // global declares, so the computed address is inside its allocation — the
-    // one precondition `getelementptr inbounds` has. Striding `i8` makes the
-    // index a byte count, needing no scaling the caller could get wrong.
-    let address = unsafe {
-        global
-            .llvm()
-            .as_pointer_value()
-            .const_in_bounds_gep(byte.llvm(), &[offset.llvm()])
-    };
-    Some(Pointer::wrap(address))
 }
 
 /// The indices as LLVM takes them.

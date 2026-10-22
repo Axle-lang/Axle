@@ -194,6 +194,18 @@ pub enum Packing {
     Packed,
 }
 
+/// Whether a constant byte run ends with a NUL.
+///
+/// Named rather than the positional `bool` LLVM takes, because a call that says
+/// `true` does not say whether the run grows by a byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NulTerminator {
+    /// One `0` byte follows the bytes — what a C string is.
+    Appended,
+    /// The bytes alone.
+    Absent,
+}
+
 /// The integer representation of `bits`.
 ///
 /// Free as well as carried because two carriers need the same answer — a
