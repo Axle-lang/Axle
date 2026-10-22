@@ -4,7 +4,7 @@
 //! "which rule did this site fail". The two are not the same enumeration and
 //! must not be one: putting a `Reason` on a fact nobody proved would read as a
 //! proof, and `Reason::Conservative` — the only value available for an
-//! unproven fact today — cannot distinguish *examined and refused* from *never
+//! unproven fact — cannot distinguish *examined and refused* from *never
 //! examined*. That collapse is what makes "why didn't this optimise?" a
 //! source-reading exercise instead of a query.
 //!

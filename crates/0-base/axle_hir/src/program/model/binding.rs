@@ -303,6 +303,10 @@ impl HirLocal {
     }
 }
 
+/// The base of a struct-update literal. `span` is the one field with no
+/// meaningful default and holds the dummy span, so a production literal names
+/// `span:` before `..HirLocal::default()` (every one does); fixtures that never
+/// reach a diagnostic leave it.
 impl Default for HirLocal {
     fn default() -> Self {
         Self {

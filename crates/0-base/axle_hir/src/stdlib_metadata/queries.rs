@@ -140,8 +140,8 @@ impl StdlibMetadata {
     /// [`find_enum_any_module`](Self::find_enum_any_module) resolves it
     /// first-wins by module iteration order, which would silently pick one
     /// enum's discriminants over the other. Callers use this to reject the
-    /// ambiguity rather than miscompile. Latent today (stdlib enum names are
-    /// unique), so this returns `1` for every real reference.
+    /// ambiguity rather than miscompile. Stdlib enum names are unique, so this
+    /// returns `1` for every real reference.
     pub fn enum_module_count(&self, name: &str) -> usize {
         self.modules
             .iter()

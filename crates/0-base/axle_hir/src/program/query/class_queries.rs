@@ -114,7 +114,15 @@ impl HirProgram {
             Some((_, HirTypeDef::Class { type_args, .. })) => {
                 type_args.iter().any(|arg| self.type_is_abstract(arg))
             }
-            _ => false,
+            Some((
+                _,
+                HirTypeDef::Exception { .. }
+                | HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. },
+            ))
+            | None => false,
         }
     }
 }

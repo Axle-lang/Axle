@@ -12,7 +12,7 @@
 //! written value through [`AnnotationValue::from_word`] and lists the
 //! accepted ones from [`AnnotationValue::WORDS`] in its diagnostics.
 
-use super::function::{FpMode, Heat, InlineRequest, Wait};
+use super::function_hints::{FpMode, Heat, InlineRequest, Wait};
 use crate::ty::RecordPacking;
 
 /// The `@wait` word for a native whose call may park its caller.

@@ -179,9 +179,8 @@ pub enum HirTypeDef {
         /// Method signatures the trait requires.
         methods: Vec<HirTraitMethod>,
         /// Supertraits (`trait X : A, B { ... }`).
-        /// Method inheritance is not yet propagated — sema records
-        /// the parents for future try-resources / Closeable
-        /// discovery and for cross-trait conformance checks.
+        /// Method inheritance is not propagated: sema records the parents
+        /// for Closeable discovery and for cross-trait conformance checks.
         extends: Vec<TypeId>,
         /// Span of the trait identifier in the source declaration.
         span: Span,
