@@ -261,7 +261,12 @@ fn taints(edge: &CallEdge) -> bool {
         } => false,
         // The mirror of `lower_indirect_call`'s own gate on the poll.
         CallEdge::Opaque { fn_abi } => !fn_abi.is_some_and(|abi| abi.is_thin()),
-        _ => true,
+        CallEdge::Body(_)
+        | CallEdge::Ctor(_)
+        | CallEdge::UnresolvedBody
+        | CallEdge::UnresolvedCtor { .. }
+        | CallEdge::TraitSlot { .. }
+        | CallEdge::Intrinsic => true,
     }
 }
 

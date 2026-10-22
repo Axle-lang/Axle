@@ -38,11 +38,8 @@ pub(super) fn field_rank(program: &HirProgram, host: TypeId, index: u32, ty: &Hi
 /// A coarse alignment rank in bytes: what LLVM will want this field aligned to.
 ///
 /// Every pointer-shaped type ranks 8 because that is what it lowers to,
-/// whatever it points at. A wildcard rather than an exhaustive match, and
-/// deliberately: a variant this does not name is ranked pointer-sized, which
-/// places it among the most-aligned and can only cost density. Exhaustiveness
-/// earns its keep where a missed variant is a missed *decision*; here it would
-/// only be a missed byte.
+/// whatever it points at. The match names every variant so a new type must be
+/// ranked on purpose; a mis-rank only costs density, never correctness.
 fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
     match ty {
         HirType::I8 | HirType::U8 | HirType::Bool => 1,
@@ -64,7 +61,26 @@ fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
         // the packing lost to the order it replaced. (A class-typed `User` is a
         // pointer — `HirTypeDef::param_abi_is_pointer` — and falls through.)
         HirType::User(id) => type_rank(program, *id, depth),
-        _ => POINTER_RANK,
+        HirType::I64
+        | HirType::U64
+        | HirType::F64
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => POINTER_RANK,
     }
 }
 

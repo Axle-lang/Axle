@@ -25,7 +25,6 @@
 //! `rethrow` verdict.
 
 use std::collections::{HashMap, HashSet};
-use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
@@ -37,10 +36,6 @@ use axle_hir::{
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
 /// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Detach every read the visitor makes, so it can hold them as context
-    // while mutating `program.functions` through `&mut self`.
-    let sites = mem::take(&mut program.tail_call_sites);
-    let may_throw = mem::take(&mut program.may_throw);
     let callees: HashMap<FunctionId, ErrorMask> = program
         .functions
         .iter()
@@ -52,8 +47,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     let handle_ctors = handle_ctors(program);
     let errors = program.errors.clone();
     let mut pass = CallEffectPass {
-        tail_sites: &sites,
-        may_throw: &may_throw,
+        tail_sites: &program.tail_call_sites,
+        may_throw: &program.may_throw,
         callees: &callees,
         methods: &methods,
         ctors: &ctors,
@@ -65,8 +60,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         pass.visit_block(&mut f.body);
     }
-    program.tail_call_sites = sites;
-    program.may_throw = may_throw;
 }
 
 /// For every exception class the program numbered, the ranks a
@@ -350,13 +343,15 @@ fn preserves_caller_locals(
         HirCallTarget::Function(id) => {
             !may_throw.contains(id) && args.iter().all(|a| a.ty.is_by_value_scalar())
         }
-        // Read the per-builtin effect off the SSOT table instead of trusting
-        // the `Builtin` spelling: the `BUILTINS` table is append-only, so a
-        // future builtin that writes caller memory must not be silently
-        // classed as preserving it (a stale-cache miscompile).
+        // The per-builtin effect comes from the SSOT table: a builtin that
+        // writes caller memory must not be classed as preserving it.
         HirCallTarget::Builtin(id) => !builtins::builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
-        _ => false,
+        HirCallTarget::Method { .. }
+        | HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Constructor(_)
+        | HirCallTarget::Import(_)
+        | HirCallTarget::Indirect(_) => false,
     }
 }
 
