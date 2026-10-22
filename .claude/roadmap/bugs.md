@@ -303,21 +303,12 @@ reste à convertir ; l'inventaire de CONV-044 (nombre magique) n'est pas fait.
 
 - **CONV-041, fonction libre sur une valeur** : `names_of(program: &Program)` dans
   `crates/6-tools/axle_project/src/ports/surface.rs` (ligne 192), à porter par
-  `Program` ; `names_of(f, ids)` dans
-  `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/future_handle.rs`
-  (ligne 328), à porter par le propriétaire de la liste d'ids.
-- **CONV-043, tuple lu par `.0`** : `clears.0` et `cancels.0` dans le même
-  `future_handle.rs` (lignes 306 et 325), et une trentaine de structures à un champ
-  positionnel, dont `ValuedReturn(bool)` (lu `scan.0`, `launch_result/proofs.rs:119`),
-  `LocalReadCollector` (`redundancy/dce.rs:106`), `FnValues` et `ParamWrites`
-  (`nullability/param_nullability.rs:143`, `:164`), `UsedParams`
-  (`length/field_len/constructors.rs:142`), `DeclaredScan`
-  (`gather_prefetch/declared.rs:36`), `ClassFamilies` et `Positions`
-  (`loop_bounds_hoist/writes.rs:19`, `nest.rs:140`), `Vocabulary`
-  (`annotation/vocabulary.rs:121`), `ContextFrames`
-  (`axle_runtime/src/profile/mod.rs:95`), `TupleLabels` (`axle_hir/src/ty/tuple.rs:38`).
+  `Program`.
+- **CONV-043, tuple lu par `.0`** : `ContextFrames`
+  (`axle_runtime/src/profile/mod.rs:95`), `TupleLabels` (`axle_hir/src/ty/tuple.rs:38`)
+  et `Reads` / `Writes` (`axle_hir/src/query/local_collect.rs:186`, `:212`).
 
-**Repro** : `rg 'fn names_of|clears\.0|cancels\.0' crates` pour CONV-041, et
+**Repro** : `rg 'fn names_of' crates` pour CONV-041, et
 `rg "struct \w+\((pub )?(bool|Vec<|HashSet<|HashMap<|usize|&)" crates` pour CONV-043
 (les structures locales à un test y figurent aussi).
 
