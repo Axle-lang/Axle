@@ -54,7 +54,7 @@ samples `tests/samples/compile_fail/concurrency/await_consumed_future.axle` and
 ### E0729 — handle portability
 
 The launch thunk widens the result to an `i64` and the consuming verb narrows
-it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify.rs`) is the
+it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify/storage.rs`) is the
 single list of types that round-trip:
 
 | Round-trips | Has no defined transport |
@@ -279,7 +279,7 @@ alone.
   another module, parks too.
 
 The metadata layout that carries `HirFunctionExport::wait` is versioned by
-`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types.rs`; a change to
+`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types/mod.rs`; a change to
 the field bumps it.
 
 #### Further rules

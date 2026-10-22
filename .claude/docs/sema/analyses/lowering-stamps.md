@@ -80,6 +80,13 @@ dereference for an answer it discards.
   concludes the fact. The field stays `pub`: Rust has no private-readonly, and
   `..Default::default()` (CONV-026) needs every field visible at the literal's
   site — so the door, not visibility, is what confines the write.
+- **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
+  id-table doors in `program/doors.rs`. A program fact several sites write
+  (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,
+  `impl_self_methods`) has a `record_*` / `add_*` door there; a program fact one
+  pass concludes (`cold_if_arms`, `subclass_closure`, `trait_dispatch_rows`) is
+  assigned by that pass, and only the lint-confined node structs
+  (`HirFunction`, `HirLocal`, `HirParameter`) have their doors enforced.
 - **Reading is always bare.** `f.may_throw`, never `f.may_throw()`. A read door
   over a `pub` field guards nothing: the field is reachable either way, and the
   accessor is one more name over one more line.

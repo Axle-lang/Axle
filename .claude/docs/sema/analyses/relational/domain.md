@@ -36,7 +36,7 @@ closing it costs `O(V³)` per merge and fills every entry.
 | Item | Shape | What it is |
 |---|---|---|
 | `DiffKey` | `{ hi: u32, lo: u32 }` | opaque keys — the kernel ignores their meaning |
-| `MaxBound` | `i128` under a `Lattice` | `join` = max, so the **looser** bound survives a merge |
+| `MaxBound` | a `limit: i128` under a `Lattice` | `join` = max, so the **looser** bound survives a merge |
 | `POS_INF` | `i128::MAX` | an absent edge: ⊤ |
 | `NEG_INF` | `i128::MIN` | ⊥ |
 | **κ0** | the key `SENTINEL_KEY` (`0`) | the constant `Zero` — `i >= 0` reads as `κ0 - i <= 0`, so non-negativity rides the same graph |

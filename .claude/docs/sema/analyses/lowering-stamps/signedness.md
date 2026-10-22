@@ -95,7 +95,7 @@ and `HirCastExpr`. Codegen then picks the signed or unsigned integer instruction
 form.
 
 The witness comes from the pure `HirType::scalar_signedness`
-(`crates/0-base/axle_hir/src/ty/classify.rs`), which is the single producer:
+(`crates/0-base/axle_hir/src/ty/classify/scalar.rs`), which is the single producer:
 
 - arithmetic and comparison read their `unified_ty`;
 - a bitwise node reads its **left** operand, since a shift count does not join the type;

@@ -144,15 +144,15 @@ exemption goes is one the next reader believes still gates something.
 
 Coverage is **polymorphic**: catching (or declaring)
 a parent covers every descendant, because the check walks the thrown
-class's `base` id-chain (`thrown_chains`) and matches any `TypeId` in
+class's `base` id-chain (`HirProgram::thrown_chain`) and matches any `TypeId` in
 the active catch frames or the function's own error set
-(`is_covered_chain`). A non-class / non-throwable thrown or caught value
+(`ThrownChain::is_covered`). A non-class / non-throwable thrown or caught value
 is rejected with **E0001** (`throw_non_exception` / `catch_non_throwable`,
 gated by `class_is_throwable`).
 
 > **Invariant — id-based coverage ≡ id-based catch.** This check decides
 > coverage by **`TypeId`** (the thrown class's `base` id-chain via
-> `thrown_chains` / `is_covered_chain`), aligned with codegen's *capture*
+> `HirProgram::thrown_chain` / `ThrownChain::is_covered`), aligned with codegen's *capture*
 > by **TypeId** (`HirProgram::catch_closure`, see
 > [`codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
 > Keying coverage on the id rather than the simple class name closes the
@@ -176,7 +176,7 @@ conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
 an implementing method throws no *more* than the trait contract's `throws` set
 promises — every declared throw, not only a family that once carried a marker,
 because a call through a trait-typed receiver sees the contract's set and
-nothing else. It reuses `exception_check`'s `thrown_name_chain`
+nothing else. It reuses the thrown chain's `names` (`HirProgram::thrown_chain`)
 deliberately — a stdlib trait
 synthesised from `stdlib_meta.bin` / `runtime_meta.bin` resolves its `throws`
 names to fresh `TypeId`s distinct from the ones the implementing class resolves,
@@ -205,9 +205,9 @@ reading the HIR drops it. The pair
 both directions across that crossing; the same pair against a locally declared
 trait cannot, since a lost contract rejects the conforming case too.
 
-| | Coverage check (`is_covered_chain`, thrown ↔ caught / `!` set) | Trait conformance (`impl_throws_within_contract`) |
+| | Coverage check (`ThrownChain::is_covered`, thrown ↔ caught / `!` set) | Trait conformance (`impl_throws_within_contract`) |
 |---|---|---|
-| Compares by | `TypeId` (`thrown_chains`, the `base` id-chain) | class **name** (`thrown_name_chain`) |
+| Compares by | `TypeId` (`ThrownChain::ids`, the `base` id-chain) | class **name** (`ThrownChain::names`) |
 | Why | aligned with codegen's *capture* by `TypeId` (`HirProgram::catch_closure`) — the two verdicts must never diverge | a stdlib trait's contract resolves its `throws` names to `TypeId`s distinct from the ones the implementing class resolves (fresh per `stdlib_meta.bin` decode); a `TypeId` comparison would spuriously reject every conforming stdlib impl |
 | Failure direction on an unresolved name | — (names are not compared here) | fails towards **accepting**: an unresolved implementation throw ⇒ empty chain, skipped; an unresolved *contract* throw ⇒ the whole contract is skipped (not treated as empty, which would reject every conformer) |
 | Pinned by | `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle` | `compile_pass/traits/impl_stdlib_trait_contract_throws.axle` + `compile_fail/exceptions/impl_throws_beyond_stdlib_trait_contract.axle` |

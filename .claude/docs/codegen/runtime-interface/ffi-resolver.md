@@ -60,7 +60,7 @@ it becomes a link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 ## Internal roles
 
 ```rust
-// crates/0-base/axle_hir/src/stdlib_metadata/types.rs
+// crates/0-base/axle_hir/src/stdlib_metadata/types/container.rs
 pub enum InternalRole {
     StringConcat,
     StringifyAndConcat,

@@ -78,7 +78,7 @@ callee is not stable.
 
 Two facts follow:
 
-- **Widening the receiver gate does not help.** `ty::classify::is_array` is
+- **Widening the receiver gate does not help.** `HirType::is_array` is
   not what blocks the hoist. The lowering-time length stamp is derived from
   the same receiver type (`len_source_of`), so it cannot recover a length the
   type has lost. `HirLenSource` is the codegen-facing stamp, and it is read

@@ -106,7 +106,7 @@ iteration re-initialises the local. The sample
 ## Non-terminating input
 
 A recursion with no base case (`fn loop(n) { return loop(n+1); }`) still
-satisfies `block_terminates`, since every leaf is a `return`. It is therefore
+satisfies `HirBlock::terminates`, since every leaf is a `return`. It is therefore
 eligible. The original and the rewrite are both non-terminating, so the "does it
 stop" answer is the same.
 

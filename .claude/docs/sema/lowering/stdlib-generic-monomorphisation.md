@@ -223,8 +223,8 @@ per-element cleanup of a *stdlib collection* remains open.
 
 ## Files
 
-- Metadata carry: `crates/0-base/axle_hir/src/stdlib_metadata/types.rs`
-  (`generic_body`, `generic_body_refs`, `CURRENT_SCHEMA_VERSION`),
+- Metadata carry: `crates/0-base/axle_hir/src/stdlib_metadata/types/function_export.rs`
+  (`generic_body`, `generic_body_refs`) and `types/mod.rs` (`CURRENT_SCHEMA_VERSION`),
   `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (populate),
   `crates/5-stdlib/axle_stdlib/build_modules/generic_body_refs.rs` (collector + guard).
 - Shared walker: `crates/0-base/axle_hir/src/build/type_id_rewrite.rs`

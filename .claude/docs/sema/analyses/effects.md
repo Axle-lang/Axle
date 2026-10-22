@@ -139,7 +139,7 @@ imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
 
 Both halves of the seed read the body's own `catch` frames. The **call** half
-answers it through `caught_here` — a site written inside a `try` whose clauses
+answers it through `HirProgram::caught_here` — a site written inside a `try` whose clauses
 catch everything its callee can leave seeds nothing — and the **`throw`** half
 through the same frames, from the same walk: a `throw` no enclosing clause
 answers is the only one that seeds. So the mask is what can *leave* the body,

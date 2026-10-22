@@ -38,7 +38,7 @@ for `return_type`.
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, or a divergent `while (true)` with no `break` (the terminator set in `axle_hir::control_flow::block_terminates`). If a path falls off the end without one, E0001.
+Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). If a path falls off the end without one, E0001.
 
 ```axle
 fn classify(x : i32) : string {
@@ -87,7 +87,7 @@ it fires only on a read uninitialised on every path, never on one *some*
 path initialised. At a branch join it keeps the **intersection** of the
 surviving arms (`join` over the `run_branch` post-states, each forked from
 the pre-branch `assigned` set); an arm that leaves the join drops out of it.
-"Leaves" is the `axle_hir::control_flow::arm_leaves_join` predicate — an arm
+"Leaves" is the `HirBlock::leaves_join` (`axle_hir::control_flow`) predicate — an arm
 that exits via `return` / `throw` **or** a terminal `break` / `continue` to an
 enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
 surviving arm did assign. A `while` / `for` / `for-of` body may run zero times

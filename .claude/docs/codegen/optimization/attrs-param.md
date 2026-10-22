@@ -186,7 +186,7 @@ inspects HIR shape:
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
-(`axle_hir/src/program/model/function.rs`). Three sites conclude it:
+(`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
 
 - `hir_passes::memory::drop_insertion` (`driver.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.

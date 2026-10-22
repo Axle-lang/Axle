@@ -22,7 +22,7 @@ source            parser                  sema                           codegen
 | Lexer | `axle_lexer` | `#[token("...")] DotDotDot` in `token.rs`; logos' longest match makes it win over `..=` and `..` |
 | Parser | `axle_parser` | `parse_array_element` (`expressions/prefix.rs`) wraps a `...`-prefixed element in `ExpressionKind::Spread`; `+` and `.concat` need no parser change |
 | AST | `axle_ast` | `ExpressionKind::Spread(Box<Expression>)` |
-| AST to HIR | `axle_sema` | `HirExprKind::ArrayConcat { segments, strategy, copy_inc, atomicity }` and `HirArraySegment` (`axle_hir/src/expr/payloads.rs`) |
+| AST to HIR | `axle_sema` | `HirExprKind::ArrayConcat { segments, strategy, copy_inc, atomicity }` and `HirArraySegment` (`axle_hir/src/expr/payloads/alloc.rs`) |
 | Check | `axle_sema` | E0735, E0736, E0737 and E0001 are raised by `build_array_concat` and the spread routing |
 | Analyse | `axle_sema::hir_analyses::memory::alloc_routing` | `decide_array_concat` stamps `strategy` |
 | Drop | `axle_sema::hir_passes::memory::drop_insertion` | an `ArrayConcat` initialiser is an owned dynamic-array producer, filed against its binding |
@@ -316,7 +316,7 @@ and the guard that would catch its regression:
 |---|---|---|
 | `...` token | `axle_lexer/src/token.rs` | lexer operator tests |
 | `Spread` expression and parse | `axle_ast`, `axle_parser/src/expressions/prefix.rs` | parser tests |
-| `ArrayConcat` and `HirArraySegment` | `axle_hir/src/expr/payloads.rs` | exhaustive HIR walkers; `hir_dump` |
+| `ArrayConcat` and `HirArraySegment` | `axle_hir/src/expr/payloads/alloc.rs` | exhaustive HIR walkers; `hir_dump` |
 | Sema lowering and checks | `hir_builder/expr/mem/array_concat.rs`, `collections.rs`, `binary/dispatch.rs`, `dispatch/calls/method.rs` | the `compile_fail` samples; unit tests |
 | Allocation tier | `hir_analyses/memory/alloc_routing/strategy.rs` | the alloc-routing tests |
 | Drop plan | `alloc_routing/strategy.rs::classify_array_buffer_init` | the run corpus |
