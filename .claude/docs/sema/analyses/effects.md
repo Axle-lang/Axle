@@ -45,7 +45,8 @@ only shrinks the set.
 Two older carriers survive beside the mask and are written in the same loop, so
 they cannot disagree: `HirProgram::may_throw: HashSet<FunctionId>` (read
 through `HirProgram::may_throw_for`) and the per-node `HirFunction.may_throw:
-bool`. Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
+bool` (written by `HirFunction::set_may_throw`; the program set by
+`HirProgram::set_may_throw_table`). Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
 equality on a real program, which is what lets either be retired.
 
 Which body a call site enters is not resolved here. It comes from

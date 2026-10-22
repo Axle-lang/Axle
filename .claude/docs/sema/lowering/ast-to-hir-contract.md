@@ -204,6 +204,14 @@ Three properties hold the tables to their word:
     symbol in a row reads to the author as "this method does not exist" about a
     method that does.
 
+17. **A derived constructor always runs a base constructor.** A body that does
+    not open with `super(...)` gets a zero-argument `super()` prepended
+    (`hir_builder/function/implicit_super.rs`) when the nearest ancestor that
+    declares constructors has one; the call then takes the resolution and
+    diagnostics of a written one. When it has none the author must write the
+    call, since an object is allocated zeroed and only the base constructor
+    writes the inherited half.
+
 ## What codegen can take for granted
 
 - No need to re-typecheck. All types are correct.

@@ -116,7 +116,7 @@ The "no write" exception is what lets a read-only probe loop (such as `get` or
 ## The transfer
 
 `run_dataflow` (`dataflow/flow.rs`) runs the forward must-dataflow to a fixpoint.
-The kernel's `forward_dataflow_widened` owns the walk, the branch meet and the
+The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the
 round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
 policy. The sibling `dataflow/mod.rs` only declares the modules:
 

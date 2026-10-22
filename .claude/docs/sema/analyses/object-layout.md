@@ -202,7 +202,9 @@ belongs to `AbiLayout`, on the other side of the pipeline. It does not need to
 be exact: codegen emits whatever order the slots say and *every* access maps
 through the same table, so a mis-ranked field produces a layout that is merely
 less dense. **No ranking makes a program wrong, only fatter.** That asymmetry
-is what lets sema decide this without owning the target's ABI.
+is what lets sema decide this without owning the target's ABI. The match still
+names every `HirType` variant, so a new type is ranked on purpose rather than
+falling into the pointer-sized default.
 
 ### Exclusions
 

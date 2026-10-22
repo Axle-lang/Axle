@@ -231,6 +231,7 @@ Split across the `range/` submodules:
 | Module | Role |
 |---|---|
 | `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `callees` (the conditional return summaries a `Call` reads, with the method table that resolves a call to the function a summary is keyed by; its premise is checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
+| `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp}`: only a `Stamp` round records verdicts or elides |
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
@@ -242,6 +243,8 @@ Split across the `range/` submodules:
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS and for the stored values of a sealed table (no embedded write); a cell of a sealed table reads its element interval, as in `eval` |
 | `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_rewritten_params` (parameters the body writes or whose address it takes, dropped from the seeds), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
+| `carry.rs` | Writes a converged interval onto the node that carries it (`Div`/`Mod` operand, call argument, narrowing cast), on the `Stamp` round only |
+| `loop_guard.rs` | The operand intervals of a `while` guard, read at loop entry and at the converged head, filed through `RangeCtx::mark_loop_guard` |
 | `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
 | `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 

@@ -90,6 +90,8 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
   - `orchestrate.rs` — `SemaPipeline`, the named-stage driver for the late phases.
   - `front.rs` — the per-crate lowering half: synthesis, name registration, exports, body lowering, crate-symbol mangling.
   - `checks_schedule.rs` — the blocking-check schedule table.
+  - `support.rs` — the per-crate input record and the deterministic diagnostic sort.
+  - `whole_order.rs` — the tier-rule check across all four schedule tables at once.
 - `passes/` — pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.

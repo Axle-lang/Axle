@@ -33,7 +33,8 @@ requires every argument to be a by-value scalar (`args_are_by_value_scalar`,
 `a.ty.is_by_value_scalar()`): a call passing a non-scalar argument is not recorded,
 because a tail call may not outlive a frame that still owns such a value.
 
-The pass records sites into `program.tail_call_sites: HashSet<HirNodeId>`. A second
+The pass records sites into `program.tail_call_sites: HashSet<HirNodeId>`, through
+its one write door `HirProgram::set_tail_call_sites`. A second
 analysis, `call_effects`, then **projects** that set onto each call node:
 `HirCallExpr.effect.tail_position` becomes `TailPosition::Tail`. Codegen reads the
 per-node field (no map lookup) and emits the LLVM `tail` qualifier on the matching
