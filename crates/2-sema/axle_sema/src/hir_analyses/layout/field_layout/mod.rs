@@ -145,6 +145,9 @@ fn fields_of(def: &HirTypeDef) -> Option<&[HirField]> {
     }
 }
 
+/// A type with fewer fields has no order to improve.
+const MIN_FIELDS_TO_PERMUTE: usize = 2;
+
 /// The permutation for `fields`, or `None` when it is the identity — an entry
 /// that changes nothing is noise in a table whose whole meaning is "this type
 /// is not laid out as written".
@@ -156,7 +159,7 @@ fn fields_of(def: &HirTypeDef) -> Option<&[HirField]> {
 /// here** — they would be computed from a size nobody measured. The bytes a
 /// program can see come from the target, at the codegen boundary.
 fn slots_for(program: &HirProgram, host: TypeId, fields: &[HirField]) -> Option<Vec<u32>> {
-    if fields.len() < 2 {
+    if fields.len() < MIN_FIELDS_TO_PERMUTE {
         return None;
     }
     let shapes: Vec<FieldShape> = fields

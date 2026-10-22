@@ -203,7 +203,7 @@ fn scaled_term(e: &HirExpr, recv: Option<ParamId>) -> Option<(Term, i128)> {
         // rather than saturated.
         HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
             let (t, s) = (bare_term(&b.lhs, recv)?, int_lit(&b.rhs)?);
-            (0..63).contains(&s).then(|| (t, 1i128 << s))
+            (0..SHIFT_LIMIT).contains(&s).then(|| (t, 1i128 << s))
         }
         _ => None,
     }
@@ -316,6 +316,10 @@ pub(crate) fn len_term_of(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
         _ => place_of(e).map(Term::Len),
     }
 }
+
+/// The first shift amount with no nameable multiplier: `1 << 63` is out of the
+/// `i64` range the domain reasons in.
+const SHIFT_LIMIT: i128 = 63;
 
 /// The integer literal value of `e`, if it is one.
 fn int_lit(e: &HirExpr) -> Option<i128> {

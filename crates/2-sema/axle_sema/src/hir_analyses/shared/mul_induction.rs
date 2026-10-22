@@ -143,6 +143,13 @@ fn assigned_local(e: &HirExpr) -> Option<(LocalId, &HirExpr)> {
     }
 }
 
+/// The smallest multiplier that moves the variable; a factor of one never does.
+const MIN_MULTIPLIER: u32 = 2;
+
+/// The largest `var << S` shift whose multiplier `1 << S` stays a small `u32`
+/// factor of the progression.
+const MAX_SHIFT: u32 = 30;
+
 /// The literal factor in `var * K` / `K * var` / `var << S`, when it is at
 /// least two. A factor of one never moves the variable; zero or a negative
 /// factor leaves the positive progression the bound is derived from.
@@ -156,7 +163,7 @@ fn scaling_factor(value: &HirExpr, var: LocalId) -> Option<u32> {
             } else {
                 return None;
             };
-            u32::try_from(k).ok().filter(|k| *k >= 2)
+            u32::try_from(k).ok().filter(|k| *k >= MIN_MULTIPLIER)
         }
         // `strength_reduce` has already turned `x * 2` into `x << 1`.
         HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
@@ -164,7 +171,9 @@ fn scaling_factor(value: &HirExpr, var: LocalId) -> Option<u32> {
                 return None;
             }
             let s = b.rhs.as_int_literal()?;
-            let s = u32::try_from(s).ok().filter(|s| (1..=30).contains(s))?;
+            let s = u32::try_from(s)
+                .ok()
+                .filter(|s| (1..=MAX_SHIFT).contains(s))?;
             Some(1u32 << s)
         }
         _ => None,

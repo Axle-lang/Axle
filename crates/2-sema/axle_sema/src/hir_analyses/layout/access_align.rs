@@ -193,21 +193,33 @@ impl HirVisit for SlotWrites {
 /// dropped: it is a real step, and it is the step that leaves an index aligned
 /// to nothing.
 fn scalar_bytes(ty: &HirType) -> Option<u32> {
+    if let Some(bytes) = ty.storage_size_bytes() {
+        return u32::try_from(bytes).ok();
+    }
     match ty {
-        HirType::Bool | HirType::I8 | HirType::U8 => Some(1),
-        HirType::I16 | HirType::U16 => Some(2),
-        HirType::I32 | HirType::U32 | HirType::F32 | HirType::Char => Some(4),
-        HirType::I64 | HirType::U64 | HirType::F64 => Some(8),
-        // A handle, a borrow and a raw pointer are one word on every target
-        // this back end emits for.
+        // A handle and a borrow are one word on every target this back end
+        // emits for.
         HirType::String
         | HirType::ArenaRef(..)
         | HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
-        | HirType::Borrow(_)
-        | HirType::Ptr(_) => Some(8),
-        HirType::Unit
+        | HirType::Borrow(_) => Some(POINTER_BYTES),
+        // The primitives were answered by `storage_size_bytes` above.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Ptr(_)
+        | HirType::Unit
         | HirType::Array { .. }
         | HirType::Nullable(_)
         | HirType::Tuple(_)
@@ -221,6 +233,9 @@ fn scalar_bytes(ty: &HirType) -> Option<u32> {
         | HirType::Error => None,
     }
 }
+
+/// What a pointer-shaped handle occupies.
+const POINTER_BYTES: u32 = 8;
 
 /// The greatest divisor two byte counts share.
 ///

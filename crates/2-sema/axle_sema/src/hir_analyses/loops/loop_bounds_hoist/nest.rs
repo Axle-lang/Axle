@@ -137,20 +137,24 @@ pub(super) struct Parent {
 /// level's body, of the statement holding it. A level the read is not inside
 /// reads 0.
 #[derive(Clone, Debug)]
-pub(super) struct Positions(Vec<usize>);
+pub(super) struct Positions {
+    statement_at: Vec<usize>,
+}
 
 impl Positions {
     /// Every level of `nest` at its first statement.
     pub(super) fn of(nest: &Nest<'_>) -> Self {
-        Positions(vec![0; nest.levels.len()])
+        Positions {
+            statement_at: vec![0; nest.levels.len()],
+        }
     }
 
     pub(super) fn at(&self, level: LevelId) -> usize {
-        self.0.get(slot(level)).copied().unwrap_or(0)
+        self.statement_at.get(slot(level)).copied().unwrap_or(0)
     }
 
     pub(super) fn set(&mut self, level: LevelId, position: usize) {
-        if let Some(p) = self.0.get_mut(slot(level)) {
+        if let Some(p) = self.statement_at.get_mut(slot(level)) {
             *p = position;
         }
     }

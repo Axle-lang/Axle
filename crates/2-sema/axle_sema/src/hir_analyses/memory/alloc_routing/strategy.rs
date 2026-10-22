@@ -200,8 +200,8 @@ pub(super) fn const_count(expr: &HirExpr) -> Option<u64> {
 pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     let (raw, width) = match &value.kind {
         HirExprKind::IntLiteral(n) => (*n as u64, value.ty.storage_bit_width()?),
-        HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, 8),
-        HirExprKind::CharLiteral(c) => (*c as u32 as u64, 32),
+        HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, u8::BITS),
+        HirExprKind::CharLiteral(c) => (*c as u32 as u64, u32::BITS),
         // IEEE-754: `+0.0 == -0.0` but their bit patterns differ (the sign bit of
         // `-0.0` is set), so only `+0.0` is byte-replicable. Without this gate sema
         // would stamp a uniform `fill_byte` on a `f64[N](-0.0)` whose bytes are not.
@@ -211,16 +211,16 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
         HirExprKind::NullLiteral => return Some(0),
         _ => return None,
     };
-    if width == 0 || width > 64 {
+    if width == 0 || width > u64::BITS {
         return None;
     }
     let lowest = (raw & 0xFF) as u8;
-    let bytes = (width / 8).max(1);
+    let bytes = (width / u8::BITS).max(1);
     let mut tiled: u64 = 0;
     for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
+        tiled |= (lowest as u64) << (i * u8::BITS);
     }
-    let mask = if width >= 64 {
+    let mask = if width >= u64::BITS {
         u64::MAX
     } else {
         (1u64 << width) - 1

@@ -54,7 +54,7 @@ use super::keys::ArrayKey;
 use super::nest::Nest;
 use super::sites::Site;
 use super::unconditional::{access_id, checked_word_read, AccessId};
-use super::verdict;
+use super::verdict::{self, Coverage};
 
 /// What a nest's hoist produces: the prechecks, and the accesses they cover.
 #[derive(Default)]
@@ -132,9 +132,9 @@ pub(super) fn hoist(nest: &Nest<'_>, sites: &[Site], ids: &mut NodeIdAllocator) 
         }
     }
     for site in sites {
-        let elided = out.covered.contains(&site.id);
+        let coverage = Coverage::of(out.covered.contains(&site.id));
         let node = site.node;
-        record(move || verdict::access(node, elided));
+        record(move || verdict::access(node, coverage));
     }
     out
 }
