@@ -28,37 +28,39 @@ pub const MAX_DEGREE: usize = 4;
 
 /// A product of keys, sorted, so two spellings of one product are one value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Monomial<K: Ord>(Vec<K>);
+pub struct Monomial<K: Ord> {
+    keys: Vec<K>,
+}
 
 impl<K: Ord + Clone> Monomial<K> {
     /// The empty product: the constant term's monomial.
     pub fn unit() -> Self {
-        Self(Vec::new())
+        Self { keys: Vec::new() }
     }
 
     /// The monomial of one key.
     pub fn of(key: K) -> Self {
-        Self(vec![key])
+        Self { keys: vec![key] }
     }
 
     /// Whether this is the constant term's monomial.
     pub fn is_unit(&self) -> bool {
-        self.0.is_empty()
+        self.keys.is_empty()
     }
 
     /// The keys multiplied, in sorted order.
     pub fn keys(&self) -> &[K] {
-        &self.0
+        &self.keys
     }
 
     fn times(&self, other: &Self) -> Option<Self> {
-        if self.0.len() + other.0.len() > MAX_DEGREE {
+        if self.keys.len() + other.keys.len() > MAX_DEGREE {
             return None;
         }
-        let mut keys = self.0.clone();
-        keys.extend(other.0.iter().cloned());
+        let mut keys = self.keys.clone();
+        keys.extend(other.keys.iter().cloned());
         keys.sort();
-        Some(Self(keys))
+        Some(Self { keys })
     }
 }
 

@@ -200,7 +200,7 @@ impl<K: Eq + Hash + Clone> Backings<K> {
     ///
     /// The reassignment, where [`Self::union`] is the declaration. `a = c`
     /// makes `a` reach `c`'s storage and changes nothing about `b`, which read
-    /// `a` earlier and still names the buffer `a` used to; a union would carry
+    /// `a` earlier and still names the buffer `a` had; a union would carry
     /// `b` along, and the old buffer would answer every later question with
     /// the new one's facts. Reported rather than absorbed: whether the old
     /// backing is now reached by nobody is the caller's business, because a

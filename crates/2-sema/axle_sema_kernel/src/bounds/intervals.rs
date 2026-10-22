@@ -16,34 +16,36 @@ use crate::interval::Interval;
 /// The per-term interval store: a key's proven `[lo, hi]`. An absent key is ⊤
 /// (nothing proven). Keyed in the same `u32` space as the difference store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Intervals(BTreeMap<u32, Interval>);
+pub struct Intervals {
+    by_term: BTreeMap<u32, Interval>,
+}
 
 impl Intervals {
     /// No entry — every term ⊤.
     pub fn new() -> Self {
-        Intervals(BTreeMap::new())
+        Intervals::default()
     }
 
     /// Record `interval` for `key`, normalised: a crossed range denotes no value
     /// and is stored as [`Interval::Empty`]. This is the only door into the
     /// store, so the invariant needs no re-check at the readers.
     pub fn insert(&mut self, key: u32, interval: Interval) {
-        self.0.insert(key, normalised(interval));
+        self.by_term.insert(key, normalised(interval));
     }
 
     /// The entry for `key`, or `None` when the term is ⊤ (nothing proven).
     pub fn get(&self, key: u32) -> Option<&Interval> {
-        self.0.get(&key)
+        self.by_term.get(&key)
     }
 
     /// Every stored `(key, interval)`, in key order.
     pub fn iter(&self) -> impl Iterator<Item = (&u32, &Interval)> {
-        self.0.iter()
+        self.by_term.iter()
     }
 
     /// `true` when no term has an entry.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.by_term.is_empty()
     }
 }
 

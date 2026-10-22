@@ -15,7 +15,7 @@
 //!
 //! A `KernelError` borrows nothing and allocates nothing, so it outlives the
 //! engine that produced it and can cross a phase boundary unchanged. Every
-//! rendering goes through [`msg`] (CONV-008), so a rewording happens once. Every
+//! rendering goes through [`msg`], so a rewording happens once. Every
 //! numeric default an engine recommends lives in [`defaults`], each with the
 //! direction its conservativity runs written beside it — a threshold whose
 //! failure mode is unnamed is a threshold nobody can safely change.
@@ -262,7 +262,7 @@ impl From<OrderError> for KernelError {
 /// The wording of every kernel refusal, in one table.
 ///
 /// A message duplicated at its site drifts from its twin the first time either
-/// is reworded; here there is one copy and one place to change it (CONV-008).
+/// is reworded; here there is one copy and one place to change it.
 /// The strings are fragments, not sentences: [`KernelError`]'s `Display`
 /// assembles them with the payload the variant carries.
 pub mod msg {

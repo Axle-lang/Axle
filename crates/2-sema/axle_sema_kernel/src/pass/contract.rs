@@ -66,7 +66,7 @@ use std::marker::PhantomData;
 /// A pass that cannot cheaply tell whether it rewrote anything answers
 /// `Yes`.
 ///
-/// This is an enum and not a `bool` on purpose (CONV-015): at a call site
+/// This is an enum and not a `bool` on purpose: at a call site
 /// `Changed::No` reads, `false` does not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "a discarded Changed is an invalidation that never happens"]
