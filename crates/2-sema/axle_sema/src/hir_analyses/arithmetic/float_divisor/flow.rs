@@ -43,7 +43,7 @@ use axle_hir::{
 
 use axle_sema_kernel::interval::Interval;
 
-use super::condition;
+use super::condition::{self, Truth};
 use super::known::{KnownValues, Slot};
 use super::proof;
 use super::writes::{written_in_block, written_in_expr, written_in_stmt};
@@ -87,7 +87,7 @@ impl<'a> FlowWalk<'a> {
     /// The bindings `cond` proves non-zero on the path where it evaluates to
     /// `outcome`. A condition that itself writes proves nothing: the comparison
     /// would read a binding the write has already changed.
-    fn slots_when(&self, cond: &HirExpr, outcome: bool) -> Vec<Slot> {
+    fn slots_when(&self, cond: &HirExpr, outcome: Truth) -> Vec<Slot> {
         let mut slots = Vec::new();
         if written_in_expr(cond).is_empty() {
             condition::nonzero_slots_when(cond, outcome, &self.known, &mut slots);
@@ -134,8 +134,8 @@ impl<'a> FlowWalk<'a> {
 
     fn branch(&mut self, branch: &HirIfStmt) {
         self.visit_expr(&branch.condition);
-        let on_true = self.slots_when(&branch.condition, true);
-        let on_false = self.slots_when(&branch.condition, false);
+        let on_true = self.slots_when(&branch.condition, Truth::True);
+        let on_false = self.slots_when(&branch.condition, Truth::False);
         // Both arms start from the state after the condition; the first arm's
         // end state is set aside while the second runs.
         let entry = self.known.clone();
@@ -169,7 +169,7 @@ impl<'a> FlowWalk<'a> {
         // lands, so it is restored once the body has been walked.
         let head = self.known.clone();
         self.visit_expr(&looped.condition);
-        let on_true = self.slots_when(&looped.condition, true);
+        let on_true = self.slots_when(&looped.condition, Truth::True);
         self.assume_nonzero(&on_true);
         self.visit_block(&looped.body);
         self.known = head;
@@ -203,7 +203,7 @@ impl<'a> FlowWalk<'a> {
         let head = self.known.clone();
         if let Some(cond) = &looped.condition {
             self.visit_expr(cond);
-            let on_true = self.slots_when(cond, true);
+            let on_true = self.slots_when(cond, Truth::True);
             self.assume_nonzero(&on_true);
         }
         self.visit_block(&looped.body);
@@ -245,8 +245,8 @@ impl<'a> FlowWalk<'a> {
 
     fn ternary(&mut self, cond: &HirConditional) {
         self.visit_expr(&cond.cond);
-        let on_true = self.slots_when(&cond.cond, true);
-        let on_false = self.slots_when(&cond.cond, false);
+        let on_true = self.slots_when(&cond.cond, Truth::True);
+        let on_false = self.slots_when(&cond.cond, Truth::False);
         let entry = self.known.clone();
         self.assume_nonzero(&on_true);
         self.visit_expr(&cond.then_expr);
@@ -259,7 +259,7 @@ impl<'a> FlowWalk<'a> {
     fn short_circuit(&mut self, logic: &HirLogicBinary) {
         self.visit_expr(&logic.lhs);
         // The right side runs only when the left is true for `&&`, false for `||`.
-        let on_run = self.slots_when(&logic.lhs, logic.op == LogicOp::And);
+        let on_run = self.slots_when(&logic.lhs, Truth::of(logic.op == LogicOp::And));
         let skipped = self.known.clone();
         self.assume_nonzero(&on_run);
         self.visit_expr(&logic.rhs);

@@ -28,11 +28,41 @@ enum SubjectSide {
     Right,
 }
 
+/// The value a condition evaluated to on the path being assumed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Truth {
+    True,
+    False,
+}
+
+impl Truth {
+    /// The truth a path takes when `satisfied` says whether it ran on a
+    /// satisfied condition.
+    pub(super) fn of(satisfied: bool) -> Self {
+        if satisfied {
+            Truth::True
+        } else {
+            Truth::False
+        }
+    }
+
+    fn negated(self) -> Self {
+        match self {
+            Truth::True => Truth::False,
+            Truth::False => Truth::True,
+        }
+    }
+
+    fn is_true(self) -> bool {
+        self == Truth::True
+    }
+}
+
 /// Push onto `out` every binding `cond` proves non-zero when it evaluates to
 /// `outcome`. `known` supplies the signs of constants held in bindings.
 pub(super) fn nonzero_slots_when(
     cond: &HirExpr,
-    outcome: bool,
+    outcome: Truth,
     known: &KnownValues,
     out: &mut Vec<Slot>,
 ) {
@@ -45,7 +75,7 @@ pub(super) fn nonzero_slots_when(
         // true, `a || b` false. The others say nothing about either side.
         let both_forced = matches!(
             (logic.op, outcome),
-            (LogicOp::And, true) | (LogicOp::Or, false)
+            (LogicOp::And, Truth::True) | (LogicOp::Or, Truth::False)
         );
         if both_forced {
             nonzero_slots_when(&logic.lhs, outcome, known, out);
@@ -55,12 +85,12 @@ pub(super) fn nonzero_slots_when(
     }
     if let HirExprKind::Unary(unary) = &cond.kind {
         if unary.op == UnaryOp::LogicalNot {
-            nonzero_slots_when(&unary.operand, !outcome, known, out);
+            nonzero_slots_when(&unary.operand, outcome.negated(), known, out);
         }
     }
 }
 
-fn compare_slots(cmp: &HirCmpBinary, outcome: bool, known: &KnownValues, out: &mut Vec<Slot>) {
+fn compare_slots(cmp: &HirCmpBinary, outcome: Truth, known: &KnownValues, out: &mut Vec<Slot>) {
     let Some((slot, operand, sign, side)) = binding_against_constant(cmp, known) else {
         return;
     };
@@ -110,7 +140,7 @@ fn compare_preserves_zero(operand: &HirType, unified: &HirType) -> bool {
 
 /// Whether the comparison `op`, with the constant of sign `sign` on the side
 /// opposite the binding, gives `!outcome` when the binding is zero.
-fn excludes_zero(op: CmpOp, sign: ConstSign, side: SubjectSide, outcome: bool) -> bool {
+fn excludes_zero(op: CmpOp, sign: ConstSign, side: SubjectSide, outcome: Truth) -> bool {
     let constant_against_zero = match sign {
         ConstSign::Negative => Ordering::Less,
         ConstSign::Zero => Ordering::Equal,
@@ -122,7 +152,7 @@ fn excludes_zero(op: CmpOp, sign: ConstSign, side: SubjectSide, outcome: bool) -
         SubjectSide::Left => constant_against_zero.reverse(),
         SubjectSide::Right => constant_against_zero,
     };
-    holds(op, order) != outcome
+    holds(op, order) != outcome.is_true()
 }
 
 /// Whether `op` is satisfied by operands that compare as `order`.
@@ -148,7 +178,7 @@ mod tests {
             CmpOp::Greater,
             ConstSign::Zero,
             SubjectSide::Left,
-            true
+            Truth::True
         ));
     }
 
@@ -159,7 +189,7 @@ mod tests {
             CmpOp::GreaterEq,
             ConstSign::Zero,
             SubjectSide::Left,
-            true
+            Truth::True
         ));
     }
 
@@ -169,7 +199,7 @@ mod tests {
             CmpOp::GreaterEq,
             ConstSign::Positive,
             SubjectSide::Left,
-            true
+            Truth::True
         ));
     }
 
@@ -179,7 +209,7 @@ mod tests {
             CmpOp::LessEq,
             ConstSign::Negative,
             SubjectSide::Left,
-            true
+            Truth::True
         ));
     }
 
@@ -190,13 +220,13 @@ mod tests {
             CmpOp::Eq,
             ConstSign::Zero,
             SubjectSide::Left,
-            false
+            Truth::False
         ));
         assert!(!excludes_zero(
             CmpOp::Eq,
             ConstSign::Zero,
             SubjectSide::Left,
-            true
+            Truth::True
         ));
     }
 
@@ -207,7 +237,7 @@ mod tests {
             CmpOp::LessEq,
             ConstSign::Zero,
             SubjectSide::Left,
-            false
+            Truth::False
         ));
     }
 
@@ -218,14 +248,14 @@ mod tests {
             CmpOp::Less,
             ConstSign::Zero,
             SubjectSide::Right,
-            true
+            Truth::True
         ));
         // `5.0 > d` says `d < 5.0`, which zero satisfies.
         assert!(!excludes_zero(
             CmpOp::Greater,
             ConstSign::Positive,
             SubjectSide::Right,
-            true
+            Truth::True
         ));
     }
 

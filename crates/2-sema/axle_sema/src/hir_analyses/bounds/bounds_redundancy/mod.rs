@@ -152,7 +152,12 @@ fn compute_elide(
                 Some(gap) => miss = Some(keep_closest(miss, gap)),
             }
         }
-        file_access(a.node_id, elide.contains(&a_seq), miss);
+        let cover = if elide.contains(&a_seq) {
+            AccessCover::Elided
+        } else {
+            AccessCover::Kept { miss }
+        };
+        file_access(a.node_id, cover);
     }
     elide
 }
@@ -271,17 +276,27 @@ impl CoverMiss {
     }
 }
 
+/// What the walk concluded for one access.
+enum AccessCover {
+    Elided,
+    /// Kept checked; `miss` is the premise that stopped the closest dominator.
+    Kept {
+        miss: Option<CoverMiss>,
+    },
+}
+
 /// File one access's verdict — the rule that covered it, or the premise that
 /// stopped a covering dominator.
-fn file_access(node: HirNodeId, elided: bool, miss: Option<CoverMiss>) {
-    let (outcome, detail) = if elided {
-        (
+fn file_access(node: HirNodeId, cover: AccessCover) {
+    let (outcome, detail) = match cover {
+        AccessCover::Elided => (
             Outcome::Applied(Reason::DominatingGuard),
             "a dominating guard on the same array and index variable covers this access",
-        )
-    } else {
-        let miss = miss.unwrap_or(CoverMiss::NoDominator);
-        (Outcome::Declined(miss.blocker()), miss.detail())
+        ),
+        AccessCover::Kept { miss } => {
+            let miss = miss.unwrap_or(CoverMiss::NoDominator);
+            (Outcome::Declined(miss.blocker()), miss.detail())
+        }
     };
     record(move || Decision {
         pass: "bounds_redundancy",
