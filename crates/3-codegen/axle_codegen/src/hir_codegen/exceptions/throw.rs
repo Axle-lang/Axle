@@ -12,7 +12,6 @@ use axle_hir::{HirThrowStmt, TypeId};
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
-use super::post_call_check::take_exception_into_ssa;
 use super::unwind::{emit_failure_exit, emit_unwind_terminator};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::steps;
@@ -159,7 +158,7 @@ impl<'ctx> Thrown<'ctx> {
         // The runtime armed its own slot; a tagged frame reports through its
         // record, so the failure moves there before the frame returns.
         if cg.current_fn_takes_failure_slot() {
-            let (armed, class_id) = take_exception_into_ssa(cg)?;
+            let (armed, class_id) = cg.take_exception_into_ssa()?;
             return emit_failure_exit(cg, armed, class_id);
         }
         emit_unwind_terminator(cg)

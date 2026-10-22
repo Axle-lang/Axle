@@ -98,7 +98,7 @@ fn coerce_to_float<'ctx, 'hir>(
     let Some(f) = v.as_float() else {
         return Ok(v);
     };
-    if f.repr().bits() < f_target.bits() {
+    if f.repr().bits()? < f_target.bits()? {
         Ok(cg.ir().float_ext(f, f_target, labels::LL_FPEXT)?.into())
     } else {
         Ok(cg.ir().float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())

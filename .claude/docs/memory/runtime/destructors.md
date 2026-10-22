@@ -403,7 +403,7 @@ leak / leave the refcount imbalanced.
    (`axle_hir_facts::cfg::unwind`: `CallEffect::site` for a call, the node's
    `UnwindEdge` for the rest). The edge rides the node, so it survives a clone
    the way a node-id-keyed table would not.
-2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try path
+2. **Codegen** (`exceptions/post_call_check.rs`, `exceptions/unwind_route.rs`) on the no-enclosing-try path
    runs the active `finally`s, then re-emits the stamped cleanups
    (`emit_call_site_unwind_cleanups`) before `emit_unwind_propagation`. Each
    raising node feeds its own edge into the same post-call unwind check:

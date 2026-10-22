@@ -25,6 +25,7 @@
 //! [`post_call_check`] the failure check a site emits after a call that can
 //! raise.
 
+mod caught_object;
 pub(super) mod dispatch;
 mod exit_release;
 pub(super) mod finally;
@@ -33,6 +34,8 @@ pub(super) mod throw;
 pub(super) mod try_catch;
 pub(super) mod try_layout;
 pub(super) mod unwind;
+mod unwind_arm;
+mod unwind_route;
 
 #[cfg(test)]
 mod tests;

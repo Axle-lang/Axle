@@ -268,7 +268,7 @@ the dispatch chain, never re-walked in the backend.
 ### Unwind-edge cleanups
 
 The unwind branch of the post-call check
-(`exceptions/post_call_check.rs`) has three shapes:
+(`exceptions/post_call_check.rs`, routing in `exceptions/unwind_route.rs`) has three shapes:
 
 ```
                      axle_has_exception() == true
@@ -305,7 +305,7 @@ terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::steps` (no
 `synchronized` unlock, no owned-FFI-string, no caught-exception object, no
 arena mark).
-`is_bare_unwind_edge` tests exactly
+`is_bare_unwind_edge` (`exceptions/unwind_arm.rs`) tests exactly
 those four plus one about the failure itself — it must already sit where this
 frame's caller looks (the slot for a frame the caller polls, the record for a
 tagged frame) — and the block collapses to the terminator alone: the exception
@@ -463,7 +463,7 @@ is leaving.
 
 The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
 (async, where the per-invocation alloca does not survive a suspension), the
-same storage `bind_caught_exception` wrote. `axle_exception_free` skips the
+same storage `bind_caught_exception` (`exceptions/caught_object.rs`) wrote. `axle_exception_free` skips the
 per-thread native placeholder, so a cross-call stdlib exception (whose
 `value_slot` holds the placeholder, not a heap object) is a no-op.
 
@@ -711,7 +711,7 @@ store, each a function of the statement or the binding it names. The unsafe
 direction is a keeping edit that reached one site and not its twins; the cleanup
 count the arm records catches a length divergence and nothing else.
 
-**The frame around the cleanups must be the same.** `frame_allows_shared_arm` requires no
+**The frame around the cleanups must be the same.** `frame_allows_shared_arm` (`exceptions/unwind_arm.rs`) requires no
 enclosing `try` (its dispatch chain carries that scope's floors), no active
 `finally` (arbitrary user code), and an empty `cleanup::steps` chain — the
 `synchronized` unlocks, owned FFI strings, caught objects and arena rewind are

@@ -11,15 +11,15 @@
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
 
-use super::if_stmt::{self, IfHints};
+use super::if_stmt;
 use super::{
     break_continue, cleanup, dispatch_expr as expr, drop_enum, exceptions, free_stmt, loops,
     return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
+use crate::hir_codegen::closures;
 use crate::hir_codegen::mem::reclaim_slot;
-use crate::hir_codegen::{closures, read};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -57,17 +57,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             var_decl::lower_variable_decl(cg, v.local, &v.name, &v.ty, v.init.as_ref())
         }
 
-        HirStmtKind::If(i) => {
-            // Both hints are stamped by sema, keyed by the condition node: the
-            // cold arm by `hir_analyses::cold_fn`, the predictability by
-            // `hir_analyses::loops::unpredictable_branch`. An absent key is the
-            // neutral value of each.
-            let hints = IfHints {
-                cold_arm: read::program::cold_if_arm(cg, i.condition.id),
-                predictability: read::program::branch_predictability(cg, i.condition.id),
-            };
-            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_branch(), hints)
-        }
+        HirStmtKind::If(i) => if_stmt::lower_if_stmt(cg, i),
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),
         HirStmtKind::DoWhile(dw) => loops::lower_do_while(cg, dw),
@@ -79,10 +69,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => loops::lower_for_loop(cg, fl),
 
-        // `for x of <iterable>`. The iterable-type dispatch (only
-        // `Range` is lowered today) lives in `loops::lower_for_of`,
-        // which matches `HirType` exhaustively so a future iterable
-        // variant breaks the build rather than being silently rejected.
+        // The iterable-type dispatch lives in `loops::lower_for_of`, exhaustive
+        // over `HirType`.
         HirStmtKind::ForOf(fo) => loops::lower_for_of(cg, fo),
 
         HirStmtKind::Throw(t) => exceptions::lower_throw(cg, t),

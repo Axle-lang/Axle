@@ -9,8 +9,8 @@ use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{Int, Value};
-use axle_codegen_kernel::types::{IntRepr, Repr};
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_codegen_kernel::{downcast, module};
 
@@ -92,9 +92,12 @@ fn shared_array_payload<'ctx, 'hir>(
     handle: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = downcast::expect_ptr(handle, "a `Shared<T[]>` handle is a pointer")?;
-    let payload =
+    // SAFETY: a `Shared<T[]>` handle addresses its array's header, which sits
+    // in front of the payload within one allocation.
+    let payload = unsafe {
         cg.ir()
-            .payload_past_header(handle, ARRAY_HEADER_SIZE, labels::LL_SHARED_ARRAY_PAYLOAD)?;
+            .payload_past_header(handle, ARRAY_HEADER_SIZE, labels::LL_SHARED_ARRAY_PAYLOAD)
+    }?;
     Ok(payload.into())
 }
 
@@ -168,44 +171,6 @@ fn width_match<'ctx, 'hir>(
     .map(Into::into)
 }
 
-impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Reconcile `iv`'s width with `target`: identity when equal, `trunc`
-    /// when wider, and on a widening the extension `signedness` names —
-    /// `sext` for a signed source, `zext` for an unsigned one. This is the
-    /// single int-width reconciliation point in codegen: the `IntWidening`
-    /// / `IntTruncation` cast lowering, the arithmetic-operand coercion and
-    /// the `EnumToInt` tag reconciliation all route through it, so the rule
-    /// has one home and two paths cannot pick different opcodes for the
-    /// same widening.
-    ///
-    /// The witness is a **parameter, not a derivation**: the high bits a
-    /// widening invents are a fact about the source *type*, and an LLVM
-    /// value's width cannot tell a `u32` from an `i32` (CONV-001). `i1` is
-    /// the one case decided here rather than passed in — `bool` classifies
-    /// as signed, and a `sext` would land `true` as `-1`.
-    pub(in crate::hir_codegen) fn match_int_width(
-        &self,
-        iv: Int<'ctx>,
-        target: IntRepr<'ctx>,
-        signedness: ScalarSignedness,
-    ) -> Result<Int<'ctx>, CodegenError> {
-        let got = iv.bits();
-        let want = target.bits();
-        if got == want {
-            return Ok(iv);
-        }
-        if got < want {
-            if got == 1 || !signedness.is_signed() {
-                Ok(self.ir().int_z_extend(iv, target, labels::LL_ZEXT)?)
-            } else {
-                Ok(self.ir().int_s_extend(iv, target, labels::LL_SEXT)?)
-            }
-        } else {
-            Ok(self.ir().int_truncate(iv, target, labels::LL_TRUNC)?)
-        }
-    }
-}
-
 /// Int → float, `sitofp` or `uitofp` as the stamp says. The two differ on
 /// exactly the top half of the source's range: `u64(2^63)` is `9.22e18` read
 /// unsigned and `-9.22e18` read signed.
@@ -242,7 +207,7 @@ fn float_to_int<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let fv = downcast::expect_float(v, "FloatToInt cast source lowers to a float")?;
     let int_ty = downcast::expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
-    let float_bits = fv.repr().bits().bits();
+    let float_bits = fv.repr().bits()?.bits();
     // The saturating intrinsic the *target* signedness names: `fptoui.sat`
     // clamps a negative input to `0`, where `fptosi.sat` would clamp it to
     // `INT_MIN` and hand an unsigned slot the largest value there is.

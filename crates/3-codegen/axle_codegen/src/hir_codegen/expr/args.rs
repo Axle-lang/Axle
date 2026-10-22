@@ -75,11 +75,9 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     Ok(out)
 }
 
-/// Lower each argument in `args` and append it to `out`. The single
-/// owner of the per-argument lowering convention, so a future hook
-/// (extra ABI shaping, a debug marker) lands in one place instead of
-/// being duplicated across the two collection entry points. The caller
-/// pre-`with_capacity`s `out` so this never regrows the vec.
+/// Lower each argument in `args` and append it to `out`: the one owner of the
+/// per-argument convention, shared by both collection entry points. The caller
+/// pre-sizes `out`.
 fn push_lowered_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     out: &mut CallArgs<'ctx>,

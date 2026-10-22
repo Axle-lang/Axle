@@ -102,7 +102,8 @@ fn byte_ptr_of<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     global: Global<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    module::global_byte_offset(global, STRING_HEADER, cg.types(), &cg.abi_layout())
+    global
+        .pointer_at_byte(STRING_HEADER, cg.types(), &cg.abi_layout())
         .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))
 }
 
@@ -118,20 +119,22 @@ fn byte_ptr_of<'ctx, 'hir>(
 /// passed where a `string` is expected — the only way to spend it is
 /// [`Self::as_c_arg`], named for the one boundary that takes it.
 #[derive(Clone, Copy, Debug)]
-pub(in crate::hir_codegen) struct CStringPtr<'ctx>(Pointer<'ctx>);
+pub(in crate::hir_codegen) struct CStringPtr<'ctx> {
+    address: Pointer<'ctx>,
+}
 
 impl<'ctx> CStringPtr<'ctx> {
     /// Wrap a raw address the caller knows is a header-less C string — a
     /// `global_string_ptr` global with no length field in front of it.
     pub(in crate::hir_codegen) fn new(ptr: Pointer<'ctx>) -> Self {
-        Self(ptr)
+        Self { address: ptr }
     }
 
     /// The raw pointer as the argument of a C call — `printf`, `panic`,
     /// `throw`, class registration. The one door out of this type, so every
     /// site that hands a header-less string to C names itself.
     pub(in crate::hir_codegen) fn as_c_arg(self) -> Value<'ctx> {
-        self.0.into()
+        self.address.into()
     }
 }
 

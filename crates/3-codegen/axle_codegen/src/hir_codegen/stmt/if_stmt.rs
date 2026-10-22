@@ -8,7 +8,7 @@
 //! terminator, which are facts about the *program* the kernel has no view on.
 
 use axle_hir::stmt::BranchPredictability;
-use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
+use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr, HirIfStmt};
 
 use axle_codegen_kernel::ir::{Cond, Instruction};
 use axle_codegen_kernel::regions::{
@@ -19,6 +19,7 @@ use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::metadata::unpredictable_md;
+use crate::hir_codegen::read;
 use crate::labels;
 
 /// What sema stamped about the branch an `if` becomes, both read off the
@@ -31,6 +32,20 @@ pub(in crate::hir_codegen) struct IfHints {
     /// Whether the choice follows the data, asking the optimiser to keep it a
     /// conditional move.
     pub predictability: BranchPredictability,
+}
+
+/// Lower an `if` statement, reading both hints sema stamped on its condition
+/// node: the cold arm (`cold_fn`) and the predictability (`unpredictable_branch`).
+/// An absent key is the neutral value of each.
+pub(in crate::hir_codegen) fn lower_if_stmt<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    i: &HirIfStmt,
+) -> Result<(), CodegenError> {
+    let hints = IfHints {
+        cold_arm: read::program::cold_if_arm(cg, i.condition.id),
+        predictability: read::program::branch_predictability(cg, i.condition.id),
+    };
+    lower_if(cg, &i.condition, &i.then_block, i.else_branch(), hints)
 }
 
 pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
