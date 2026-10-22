@@ -6,3 +6,4 @@ pub(crate) mod load_abi_attrs;
 pub(crate) mod main_signature;
 pub(crate) mod param_abi_attrs;
 pub(crate) mod param_ref_attrs;
+mod param_ref_walk;

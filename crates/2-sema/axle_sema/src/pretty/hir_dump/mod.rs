@@ -14,6 +14,7 @@
 
 mod decisions;
 mod expr;
+mod forms;
 mod loops;
 mod ops;
 mod stmt;

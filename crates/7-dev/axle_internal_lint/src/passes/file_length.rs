@@ -95,10 +95,6 @@ const ORGANIC: &[Oversized] = &[
         why: "stdlib metadata schema — cohesive export struct definitions, no natural split",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs",
-        why: "one render arm per HirExprKind — flat dispatcher, no natural split",
-    },
-    Oversized {
         path: "crates/0-base/axle_hir/src/expr/payloads.rs",
         why: "the HirExpr per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split",
     },
@@ -135,20 +131,12 @@ const ORGANIC: &[Oversized] = &[
         why: "the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_analyses/abi/param_ref_attrs.rs",
-        why: "per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)",
-    },
-    Oversized {
         path: "crates/2-sema/axle_sema/src/error/code.rs",
         why: "the E0xxx catalogue — one documented variant per diagnostic plus the wire list that must name every one; a Rust enum cannot be split across files, and splitting the docs off the codes is what the file exists to prevent",
     },
     Oversized {
         path: "crates/0-base/axle_hir/src/stmt/payloads.rs",
         why: "the HirStmt per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split (sibling of expr/payloads.rs)",
-    },
-    Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs",
-        why: "collection-construct lowering (list / map / set literals + element ops) — one cohesive per-construct dispatch, the overage is the flat construct enumeration",
     },
 ];
 

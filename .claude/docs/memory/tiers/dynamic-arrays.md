@@ -640,7 +640,7 @@ keeps that type.
 
 An inline `T[N]` constructor is the case that needs routing, because it carries
 no header of its own — *until a `T[]` slot asks it to*. The slot is what
-decides, and it decides once, in `collections::array_repeat_impl`:
+decides, and it decides once, in `array_repeat::array_repeat_impl`:
 
 | The constructor reaches… | Result |
 |---|---|
@@ -667,7 +667,7 @@ to the place's own N elements — an `ArrayInit`, exactly the shape `[v, v, …]
 has always built for such a place, at any N.
 
 Which slot a constructor reached is decided once, in
-`collections::array_repeat_impl`, from `coerce::into_slot::SlotKind`:
+`array_repeat::array_repeat_impl`, from `coerce::into_slot::SlotKind`:
 
 | Reached | `SlotKind` | Consequence |
 |---|---|---|
@@ -748,7 +748,7 @@ pops). Freeing such a buffer as if headered (`ptr - 16`) corrupts the heap.
 So `hir_builder` stamps `HirExprKind::ArrayRepeat.headered = true` when the
 constructor flows into a dynamic `T[]` slot
 (`hir_builder::expr::assignment::lower_rhs_for_slot` →
-`collections::array_repeat_impl` → codegen's `array_repeat_headered`). A
+`array_repeat::array_repeat_impl` → codegen's `array_repeat_headered`). A
 `headered` `ArrayRepeat`:
 
 - skips stack promotion in `hir_builder` (always heap);

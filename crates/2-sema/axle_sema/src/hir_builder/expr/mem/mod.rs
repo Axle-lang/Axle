@@ -5,6 +5,7 @@
 pub mod allocation;
 mod array_buf_binding;
 pub mod array_concat;
+mod array_repeat;
 pub mod collections;
 pub(crate) mod ctor_check;
 pub(crate) mod shared_array;
