@@ -525,32 +525,33 @@ src/
   pass.rs                                     63
   provenance.rs                              139
   scope.rs                                   155
-  annotation/                                573  (7 fichiers)
+  annotation/                                576  (7 fichiers)
     mod.rs                                    26
     refusal.rs                                80
-    registry.rs                               99
+    registry.rs                              102
     resolve.rs                               278
     spec.rs                                   53
     written.rs                                37
     resolve/                                   0  (1 fichiers)
       tests.rs                               294  [test]
-  bounds/                                    465  (5 fichiers)
+  bounds/                                    467  (5 fichiers)
     facts.rs                                 339
-    intervals.rs                              57
+    intervals.rs                              59
     tests.rs                                1283  [test]
     window.rs                                 69
     facts/                                     0  (1 fichiers)
       tests.rs                               673  [test]
-  dataflow/                                 2135  (12 fichiers)
-    forward.rs                               355
+  dataflow/                                 2185  (13 fichiers)
+    forward.rs                               378
     gfp.rs                                    86
     lattice.rs                               375
     loop_invariant.rs                        147
-    mod.rs                                   293
+    mod.rs                                   295
     ordered.rs                               158
+    tests.rs                                 629  [test]
     transitive.rs                            123
-    worklist/                                598  (5 fichiers)
-      forward.rs                             220
+    worklist/                                623  (5 fichiers)
+      forward.rs                             245
       mod.rs                                  71
       sets.rs                                198
       spec.rs                                109
@@ -573,16 +574,17 @@ src/
       loops.rs                               287
       mod.rs                                  33
       post.rs                                 93
-  induction/                                 544  (4 fichiers)
+  induction/                                 546  (4 fichiers)
     mod.rs                                    29
-    poly.rs                                  175
+    poly.rs                                  177
     recurrence.rs                            134
     span.rs                                  206
-  interval/                                  906  (5 fichiers)
+  interval/                                  904  (6 fichiers)
     bitwise.rs                               194
     cell.rs                                   55
-    mod.rs                                   347
+    mod.rs                                   345
     soundness_tests.rs                      1022  [test]
+    tests.rs                                 888  [test]
     transfers.rs                             310
   ownership/                                1023  (9 fichiers)
     backing.rs                               302
