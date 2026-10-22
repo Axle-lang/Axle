@@ -82,18 +82,20 @@ pub(super) fn try_extract_suspension(
 /// `true` when any await lives anywhere inside the statement.
 pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    struct Finder(bool);
-    impl HirVisit for Finder {
+    struct AwaitFinder {
+        found: bool,
+    }
+    impl HirVisit for AwaitFinder {
         fn visit_expr(&mut self, e: &HirExpr) {
             if matches!(e.kind, HirExprKind::Await(_)) {
-                self.0 = true;
+                self.found = true;
             }
             visitor::walk_hir_expr(self, e);
         }
     }
-    let mut f = Finder(false);
-    walk_hir_stmt(&mut f, stmt);
-    f.0
+    let mut finder = AwaitFinder { found: false };
+    walk_hir_stmt(&mut finder, stmt);
+    finder.found
 }
 
 #[cfg(test)]

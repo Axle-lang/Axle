@@ -86,7 +86,7 @@ pub(super) fn find(body: &HirBlock, induction: LocalId) -> Result<Gather, Blocke
 
 struct Scan {
     induction: LocalId,
-    body_locals: HashSet<u32>,
+    body_locals: HashSet<LocalId>,
     found: Option<Gather>,
     refused: Option<Blocker>,
 }
@@ -174,7 +174,7 @@ fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
 fn gather_at(
     expr: &HirExpr,
     induction: LocalId,
-    body_locals: &HashSet<u32>,
+    body_locals: &HashSet<LocalId>,
 ) -> Option<Result<Gather, Blocker>> {
     let HirExprKind::Index(outer) = &expr.kind else {
         return None;
@@ -192,7 +192,7 @@ fn gather_at(
 fn qualify(
     outer: &axle_hir::HirIndexExpr,
     induction: LocalId,
-    body_locals: &HashSet<u32>,
+    body_locals: &HashSet<LocalId>,
 ) -> Result<Gather, Blocker> {
     // Scattered — an affine walk is already prefetched by the hardware, so the
     // instruction would cost without buying anything back.

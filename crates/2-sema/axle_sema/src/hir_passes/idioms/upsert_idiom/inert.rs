@@ -145,7 +145,11 @@ fn mentions(kind: &HirExprKind, receiver: LocalId, key: LocalId) -> bool {
 fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -> bool {
     match target {
         HirLValue::Local(id) => is_watched(*id),
-        _ => false,
+        HirLValue::Param(_)
+        | HirLValue::Field { .. }
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_)
+        | HirLValue::Error => false,
     }
 }
 

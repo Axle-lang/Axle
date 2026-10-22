@@ -102,16 +102,18 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
 /// substitute, would carry its `self` into the caller, where it names the
 /// caller's receiver or nothing at all.
 fn reads_self(e: &HirExpr) -> bool {
-    struct Reads(bool);
-    impl HirVisit for Reads {
+    struct SelfReads {
+        found: bool,
+    }
+    impl HirVisit for SelfReads {
         fn visit_expr(&mut self, e: &HirExpr) {
-            self.0 |= matches!(e.kind, HirExprKind::SelfExpr);
+            self.found |= matches!(e.kind, HirExprKind::SelfExpr);
             walk_hir_expr(self, e);
         }
     }
-    let mut reads = Reads(false);
+    let mut reads = SelfReads { found: false };
     reads.visit_expr(e);
-    reads.0
+    reads.found
 }
 
 /// Every `Method` target in the program whose body is in `bodies`, resolved

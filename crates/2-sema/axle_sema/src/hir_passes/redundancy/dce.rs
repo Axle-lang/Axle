@@ -29,11 +29,11 @@ use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir::visitor::{
-    walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
-    HirVisitMut,
+    walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, HirVisit, HirVisitMut,
 };
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    LocalId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -75,40 +75,76 @@ impl HirVisitMut for DcePruner {
 fn prune_to_fixpoint(block: &mut HirBlock, max_rounds: u32) -> bool {
     let stmt_count = block.stmts.len();
     iterate_to_fixpoint(stmt_count, max_rounds, |_| {
-        let live = collect_live_locals(block);
-        block.stmts.retain(|s| !is_dead(s, &live));
+        let live = LiveLocals::of(block);
+        block.stmts.retain(|s| !live.leaves_dead(s));
         block.stmts.len()
     })
     .converged
 }
 
-fn is_dead(stmt: &HirStmt, live: &HashSet<u32>) -> bool {
-    match &stmt.kind {
-        HirStmtKind::VariableDecl(d) => {
-            let init_pure = d
-                .init
-                .as_ref()
-                .map(HirExpr::is_pure_arith_leaf)
-                .unwrap_or(true);
-            init_pure && !live.contains(&d.local.0)
+/// The locals a block reads, writes or captures — the ones a `VariableDecl`
+/// must not be dropped for.
+struct LiveLocals {
+    locals: HashSet<LocalId>,
+}
+
+impl LiveLocals {
+    fn of(block: &HirBlock) -> Self {
+        let mut live = Self {
+            locals: HashSet::new(),
+        };
+        live.visit_block(block);
+        live
+    }
+
+    /// Whether `stmt` binds an unused local to a pure value, or computes a pure
+    /// value only to discard it.
+    fn leaves_dead(&self, stmt: &HirStmt) -> bool {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(d) => {
+                let init_pure = d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
+                init_pure && !self.locals.contains(&d.local)
+            }
+            HirStmtKind::Expression(e) => e.is_pure_arith_leaf(),
+            HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => false,
         }
-        HirStmtKind::Expression(e) => e.is_pure_arith_leaf(),
-        _ => false,
     }
 }
 
-fn collect_live_locals(block: &HirBlock) -> HashSet<u32> {
-    let mut v = LocalReadCollector(HashSet::new());
-    v.visit_block(block);
-    v.0
-}
-
-struct LocalReadCollector(HashSet<u32>);
-
-impl HirVisit for LocalReadCollector {
+impl HirVisit for LiveLocals {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Local(id) = &expr.kind {
-            self.0.insert(id.0);
+            self.locals.insert(*id);
         }
         walk_hir_expr(self, expr);
     }
@@ -119,25 +155,16 @@ impl HirVisit for LocalReadCollector {
         // `Field` / `Index` / `Deref` reach it through a receiver the canonical
         // descent visits as a `Local(_)` read.
         if let HirLValue::Local(id) = lvalue {
-            self.0.insert(id.0);
+            self.locals.insert(*id);
         }
         walk_hir_lvalue(self, lvalue);
     }
     fn visit_capture_source(&mut self, source: &axle_hir::CaptureSource) {
-        // A closure captures its source binding by reading it in the
-        // creating frame — the captured local must stay live, or dropping
-        // its `VariableDecl` here leaves codegen with an unbound capture.
+        // A closure reads its captured source in the creating frame, so that
+        // local must stay bound.
         if let CaptureSource::Local(id) = source {
-            self.0.insert(id.0);
+            self.locals.insert(*id);
         }
-    }
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // Reads inside a VariableDecl's init should count as reads
-        // of those locals.
-        walk_hir_stmt(self, stmt);
-    }
-    fn visit_block(&mut self, block: &HirBlock) {
-        walk_hir_block(self, block);
     }
 }
 

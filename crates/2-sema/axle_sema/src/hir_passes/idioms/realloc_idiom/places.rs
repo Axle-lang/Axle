@@ -57,7 +57,11 @@ pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
             receiver, index, ..
         } if is_self(receiver) => Some(PlaceKey::SelfField(*index)),
         HirLValue::Local(id) => Some(PlaceKey::Local(id.0)),
-        _ => None,
+        HirLValue::Field { .. }
+        | HirLValue::Param(_)
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_)
+        | HirLValue::Error => None,
     }
 }
 
@@ -242,23 +246,26 @@ pub(crate) fn freed_place(st: &HirStmt) -> Option<PlaceKey> {
 /// whatever the store put there — two different blocks, one leaked and one
 /// released twice. A write target is an `HirLValue`, which the expression walk
 /// never reaches, so it has to be caught here.
-struct Mentions(bool, PlaceKey);
+struct Mentions {
+    found: bool,
+    place: PlaceKey,
+}
 
 impl HirVisit for Mentions {
     fn visit_expr(&mut self, e: &HirExpr) {
-        if place_key(e) == Some(self.1) {
-            self.0 = true;
+        if place_key(e) == Some(self.place) {
+            self.found = true;
         }
-        if !self.0 {
+        if !self.found {
             walk_hir_expr(self, e);
         }
     }
 
     fn visit_lvalue(&mut self, lv: &HirLValue) {
-        if lvalue_key(lv) == Some(self.1) {
-            self.0 = true;
+        if lvalue_key(lv) == Some(self.place) {
+            self.found = true;
         }
-        if !self.0 {
+        if !self.found {
             walk_hir_lvalue(self, lv);
         }
     }
@@ -266,16 +273,22 @@ impl HirVisit for Mentions {
 
 /// Does `st`'s subtree name the place at all?
 pub(crate) fn mentions_place(st: &HirStmt, place: PlaceKey) -> bool {
-    let mut w = Mentions(false, place);
-    walk_hir_stmt(&mut w, st);
-    w.0
+    let mut mentions = Mentions {
+        found: false,
+        place,
+    };
+    walk_hir_stmt(&mut mentions, st);
+    mentions.found
 }
 
 /// Does `e`'s subtree name the place at all? The expression counterpart of
 /// [`mentions_place`] — a block tail and a declaration initialiser are
 /// expressions, not statements, so the statement walk cannot reach them.
 pub(crate) fn expr_mentions_place(e: &HirExpr, place: PlaceKey) -> bool {
-    let mut w = Mentions(false, place);
-    w.visit_expr(e);
-    w.0
+    let mut mentions = Mentions {
+        found: false,
+        place,
+    };
+    mentions.visit_expr(e);
+    mentions.found
 }

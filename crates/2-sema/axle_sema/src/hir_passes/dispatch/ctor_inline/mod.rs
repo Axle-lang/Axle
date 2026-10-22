@@ -663,8 +663,8 @@ mod tests {
     /// The `HirNodeId(0)` placeholder shares its id with every other
     /// synthesised node, so a site recorded *under an id* would have to be
     /// refused here: the key would name this allocation and reach all of them.
-    /// The disposition rides the node instead, so a shared id is no longer a
-    /// reason to decline the inline.
+    /// The disposition rides the node, so a shared id is no reason to decline
+    /// the inline.
     #[test]
     fn test_run_zero_id_alloc_site_is_inlined_like_any_other() {
         let mut p = make_program();

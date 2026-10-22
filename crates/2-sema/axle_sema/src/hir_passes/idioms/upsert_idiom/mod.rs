@@ -47,11 +47,11 @@ mod tests;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    CmpOp, HirBlock, HirCallTarget, HirCmpBinary, HirElse, HirExpr, HirExprKind, HirIfStmt,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, MethodId, NodeBuilder,
-    NodeIdAllocator, ScalarSignedness, TypeId,
+    refresh_subtree_ids, CmpOp, HirBlock, HirCallTarget, HirCmpBinary, HirElse, HirExpr,
+    HirExprKind, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+    MethodId, NodeBuilder, NodeIdAllocator, ScalarSignedness, TypeId,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -267,15 +267,8 @@ impl Fuser<'_> {
     /// (I-SEMA-5) rejects, and the aliasing that makes any later node-keyed
     /// table answer for the wrong node.
     fn copy(&mut self, src: &HirExpr) -> HirExpr {
-        struct Renumber<'a>(&'a mut NodeIdAllocator);
-        impl HirVisitMut for Renumber<'_> {
-            fn visit_expr(&mut self, e: &mut HirExpr) {
-                e.id = self.0.fresh();
-                walk_hir_expr_mut(self, e);
-            }
-        }
         let mut out = src.clone();
-        Renumber(self.ids).visit_expr(&mut out);
+        refresh_subtree_ids(&mut out, self.ids);
         out
     }
 

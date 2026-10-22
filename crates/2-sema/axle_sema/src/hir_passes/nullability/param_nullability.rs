@@ -133,22 +133,26 @@ fn eligible(f: &HirFunction, taken: &HashSet<FunctionId>) -> bool {
 /// Every function some expression names as a value — a function value, or the
 /// hoisted body of a closure, which is only ever called through its env.
 fn functions_taken_as_values(program: &HirProgram) -> HashSet<FunctionId> {
-    let mut found = FnValues(HashSet::new());
+    let mut found = FnValues {
+        functions: HashSet::new(),
+    };
     for f in &program.functions {
         found.visit_block(&f.body);
     }
-    found.0
+    found.functions
 }
 
-struct FnValues(HashSet<FunctionId>);
+struct FnValues {
+    functions: HashSet<FunctionId>,
+}
 
 impl HirVisit for FnValues {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::FnValue(fid) = &expr.kind {
-            self.0.insert(*fid);
+            self.functions.insert(*fid);
         }
         if let HirExprKind::Closure(closure) = &expr.kind {
-            self.0.insert(closure.fid);
+            self.functions.insert(closure.fid);
         }
         walk_hir_expr(self, expr);
     }
@@ -156,18 +160,22 @@ impl HirVisit for FnValues {
 
 /// The parameters `f`'s body stores to or takes the address of.
 fn written_params(f: &HirFunction) -> HashSet<ParamId> {
-    let mut w = ParamWrites(HashSet::new());
-    w.visit_block(&f.body);
-    w.0
+    let mut writes = ParamWrites {
+        params: HashSet::new(),
+    };
+    writes.visit_block(&f.body);
+    writes.params
 }
 
-struct ParamWrites(HashSet<ParamId>);
+struct ParamWrites {
+    params: HashSet<ParamId>,
+}
 
 impl HirVisit for ParamWrites {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(ExprWrite::AddrOf(inner)) = expr.kind.write() {
             if let HirExprKind::Param(id) = &inner.kind {
-                self.0.insert(*id);
+                self.params.insert(*id);
             }
         }
         walk_hir_expr(self, expr);
@@ -175,18 +183,20 @@ impl HirVisit for ParamWrites {
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         if let HirLValue::Param(id) = lvalue {
-            self.0.insert(*id);
+            self.params.insert(*id);
         }
         walk_hir_lvalue(self, lvalue);
     }
 }
 
 /// The direct `Function` call sites of one body.
-struct CallSites<F>(F);
+struct CallSites<F> {
+    on_call: F,
+}
 
 impl<F: FnMut(FunctionId, &[HirExpr])> CallSites<F> {
-    fn each(body: &HirBlock, visit: F) {
-        CallSites(visit).visit_block(body);
+    fn each(body: &HirBlock, on_call: F) {
+        CallSites { on_call }.visit_block(body);
     }
 }
 
@@ -194,7 +204,7 @@ impl<F: FnMut(FunctionId, &[HirExpr])> HirVisit for CallSites<F> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(call) = &expr.kind {
             if let HirCallTarget::Function(fid) = call.target {
-                (self.0)(fid, &call.args);
+                (self.on_call)(fid, &call.args);
             }
         }
         walk_hir_expr(self, expr);

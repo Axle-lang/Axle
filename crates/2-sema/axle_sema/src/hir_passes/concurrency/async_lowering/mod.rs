@@ -71,10 +71,10 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         return;
     }
     let mut ids = program.take_node_id_allocator();
-    let mut frames: HashMap<FunctionId, TypeId> = HashMap::new();
+    let mut frames = AsyncFrames::default();
     for idx in targets {
         let tid = lower_one(program, idx, &mut ids, errors);
-        frames.insert(program.functions[idx].id, tid);
+        frames.by_function.insert(program.functions[idx].id, tid);
     }
     // A method call names its callee positionally (class + slot), not by
     // `FunctionId`, so the same frame is indexed twice: once per id for a
@@ -82,12 +82,12 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // second index a `Klass::work()` call keeps a plain `Call` to what is now
     // `i64 work(frame*)`, and codegen hands it the user arguments — IR that
     // fails LLVM verification.
-    let method_frames = index_method_frames(program, &frames);
+    let method_frames = frames.by_method_slot(program);
     // Every call site of an async fn — in sync bodies AND inside the
     // freshly-built machines (an async fn awaiting another) — becomes
     // a CoroCreate of its frame.
     let mut cs = CallSites {
-        frames: &frames,
+        frames: &frames.by_function,
         method_frames: &method_frames,
     };
     for f in program.functions.iter_mut() {
@@ -156,23 +156,11 @@ fn lower_one(
     //     call site, and the reason the two must agree: a field both the caller
     //     and the teardown release is freed twice.
     if !result_may_borrow_arguments(&program.functions[idx].return_type, result_hands_over) {
-        let params = &program.functions[idx].params;
-        for p in params {
-            if p.ty.is_strong_refcounted() || layout.self_param == Some(p.id) {
-                continue;
-            }
-            let Some(&field) = layout.params.get(&p.id) else {
-                continue;
-            };
-            if handed_on.contains(&field) {
-                continue;
-            }
-            if let Some(kind @ AsyncDropKind::Owned(_)) =
-                AsyncDropKind::of_value(&p.ty, &program.stdlib_handle_classes)
-            {
-                frame_drops.push(AsyncFrameDrop { field, kind });
-            }
-        }
+        frame_drops.extend(layout.moved_in_param_drops(
+            &program.functions[idx].params,
+            &handed_on,
+            &program.stdlib_handle_classes,
+        ));
     }
     let frame_drops = AsyncFrameDrop::one_per_field(frame_drops);
     let array_drops = AsyncFrameArrayDrop::one_per_field(released.arrays);
@@ -225,35 +213,43 @@ fn hands_result_over(f: &HirFunction) -> bool {
         || *f.returns_fresh_alloc
 }
 
-/// The `(class, slot)` index of every frame minted above.
-///
-/// [`HirProgram::resolve_method`] reads a method target positionally: the
-/// slot is an index into the type's `methods` table. Building the reverse
-/// index once, before the rewrite loop takes `&mut` on the functions, is
-/// what lets a method call site be recognised without re-borrowing the
-/// program inside the walker.
-fn index_method_frames(
-    program: &HirProgram,
-    frames: &HashMap<FunctionId, TypeId>,
-) -> HashMap<(TypeId, MethodId), (FunctionId, TypeId)> {
-    let mut out = HashMap::new();
-    for (tid, def) in program.types.iter() {
-        // The same arms `HirProgram::resolve_method` reads: a trait or an
-        // alias holds no method table a call site can index.
-        let methods = match def {
-            HirTypeDef::Class { methods, .. }
-            | HirTypeDef::Exception { methods, .. }
-            | HirTypeDef::Struct { methods, .. }
-            | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => continue,
-        };
-        for (slot, &fid) in methods.iter().enumerate() {
-            if let Some(&frame) = frames.get(&fid) {
-                out.insert((*tid, MethodId::new(slot as u32)), (fid, frame));
+/// The frame minted for each async function lowered by [`run`].
+#[derive(Default)]
+struct AsyncFrames {
+    by_function: HashMap<FunctionId, TypeId>,
+}
+
+impl AsyncFrames {
+    /// The `(class, slot)` index of every frame.
+    ///
+    /// [`HirProgram::resolve_method`] reads a method target positionally: the
+    /// slot is an index into the type's `methods` table. Building the reverse
+    /// index once, before the rewrite loop takes `&mut` on the functions, is
+    /// what lets a method call site be recognised without re-borrowing the
+    /// program inside the walker.
+    fn by_method_slot(
+        &self,
+        program: &HirProgram,
+    ) -> HashMap<(TypeId, MethodId), (FunctionId, TypeId)> {
+        let mut out = HashMap::new();
+        for (tid, def) in program.types.iter() {
+            // The same arms `HirProgram::resolve_method` reads: a trait or an
+            // alias holds no method table a call site can index.
+            let methods = match def {
+                HirTypeDef::Class { methods, .. }
+                | HirTypeDef::Exception { methods, .. }
+                | HirTypeDef::Struct { methods, .. }
+                | HirTypeDef::Enum { methods, .. } => methods,
+                HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => continue,
+            };
+            for (slot, &fid) in methods.iter().enumerate() {
+                if let Some(&frame) = self.by_function.get(&fid) {
+                    out.insert((*tid, MethodId::new(slot as u32)), (fid, frame));
+                }
             }
         }
+        out
     }
-    out
 }
 
 /// Call-site rewriter: a call to an async fn — named by id (a free

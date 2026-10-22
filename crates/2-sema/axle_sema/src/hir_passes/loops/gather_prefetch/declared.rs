@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
 
 /// Every local `body` declares, at any depth.
 ///
@@ -27,29 +27,33 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKi
 /// program that compiles at `-O0` stops compiling at `-O1`. Had the addressing
 /// happened to resolve, the size test's header load (`ptr - 8` through an
 /// uninitialised slot) would have been the next thing to go wrong.
-pub(super) fn declared_in(body: &HirBlock) -> HashSet<u32> {
-    let mut scan = DeclaredScan(HashSet::new());
+pub(super) fn declared_in(body: &HirBlock) -> HashSet<LocalId> {
+    let mut scan = DeclaredScan {
+        locals: HashSet::new(),
+    };
     walk_hir_block(&mut scan, body);
-    scan.0
+    scan.locals
 }
 
-struct DeclaredScan(HashSet<u32>);
+struct DeclaredScan {
+    locals: HashSet<LocalId>,
+}
 
 impl HirVisit for DeclaredScan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
-                self.0.insert(decl.local.0);
+                self.locals.insert(decl.local);
             }
             // A binder too: resting this gate on `Scan`'s non-descent would
             // make it a gate about `Scan` rather than scope, and a name bound
             // here is one the hint could read above its own binding.
             HirStmtKind::ForOf(fo) => match &fo.pattern {
                 HirForPattern::Identifier(id) => {
-                    self.0.insert(id.0);
+                    self.locals.insert(*id);
                 }
                 HirForPattern::Destructure(ids) => {
-                    self.0.extend(ids.iter().map(|id| id.0));
+                    self.locals.extend(ids.iter().copied());
                 }
             },
             _ => {}
@@ -59,6 +63,6 @@ impl HirVisit for DeclaredScan {
 }
 
 /// Whether `receiver` names a local the loop body itself declares.
-pub(super) fn declared_inside(receiver: &HirExpr, body_locals: &HashSet<u32>) -> bool {
-    matches!(&receiver.kind, HirExprKind::Local(id) if body_locals.contains(&id.0))
+pub(super) fn declared_inside(receiver: &HirExpr, body_locals: &HashSet<LocalId>) -> bool {
+    matches!(&receiver.kind, HirExprKind::Local(id) if body_locals.contains(id))
 }

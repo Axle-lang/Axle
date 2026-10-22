@@ -307,7 +307,7 @@ pub(super) struct HoistFacts<'a> {
 /// verdict that earns codegen's `memory(none)` attribute) — and proven
 /// never to propagate an exception. Both facts come from the snapshot
 /// [`super::run`] takes of the canonical `hir_analyses::purity` /
-/// `may_throw` passes; a callee missing from `facts.purity` (not yet
+/// `may_throw` passes; a callee missing from `facts.purity` (not
 /// classified pure) fails conservatively, exactly like one present in
 /// `facts.may_throw` — the worst case is a missed hoist, never a moved
 /// side effect or a swallowed exception. The call's arguments are
