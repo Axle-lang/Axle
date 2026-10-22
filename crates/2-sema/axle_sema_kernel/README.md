@@ -79,7 +79,7 @@ do not depend on each other.
 | Module | Holds | Main public entry points |
 |---|---|---|
 | [`pass`](src/pass.rs) | the pass driver and the ordering walk it validates against | `Pipeline`, `PipelineEntry`, `ScheduledPass`, `Changed`, `PassTier`, `check_order` |
-| [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
+| [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `WidenedSolve`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
 | [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |

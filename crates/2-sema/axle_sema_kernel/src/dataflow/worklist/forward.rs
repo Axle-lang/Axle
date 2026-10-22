@@ -12,7 +12,7 @@ use crate::graph::build::BuiltCfg;
 ///
 /// `entry` and `init` are both an `S`, and `widen_delay` and the budget are both
 /// counts; passing them positionally invites the inversion that a param-object
-/// removes (CONV-014).
+/// removes.
 pub struct ForwardPlan<S, M, W, T> {
     /// The in-state of a node with no predecessors — the function's entry
     /// facts.
@@ -96,7 +96,7 @@ where
             &state,
             plan,
             node,
-            seeded.get(node).copied().unwrap_or(false),
+            EntryArrival::from_seeded(seeded.get(node).copied().unwrap_or(false)),
         );
         let cand = (plan.transfer)(node, &in_state);
 
@@ -181,7 +181,32 @@ where
     S: Lattice,
     M: Fn(usize, &[(usize, S)]) -> S,
 {
-    arriving(cfg.preds(), out, plan, node, cfg.seeds().contains(&node))
+    arriving(
+        cfg.preds(),
+        out,
+        plan,
+        node,
+        EntryArrival::from_seeded(cfg.seeds().contains(&node)),
+    )
+}
+
+/// Whether control also enters a node from outside the graph.
+#[derive(Clone, Copy)]
+enum EntryArrival {
+    /// The node is a seed: the entry facts reach it.
+    FromOutside,
+    /// Only predecessor edges reach it.
+    GraphOnly,
+}
+
+impl EntryArrival {
+    fn from_seeded(seeded: bool) -> Self {
+        if seeded {
+            Self::FromOutside
+        } else {
+            Self::GraphOnly
+        }
+    }
 }
 
 /// The state arriving at `node`: the merge of its predecessors' out-states,
@@ -198,7 +223,7 @@ fn arriving<S, M, W, T>(
     state: &[S],
     plan: &ForwardPlan<S, M, W, T>,
     node: usize,
-    seeded: bool,
+    entry_arrival: EntryArrival,
 ) -> S
 where
     S: Lattice,
@@ -209,12 +234,12 @@ where
         .iter()
         .filter_map(|&p| state.get(p).map(|s| (p, s.clone())))
         .collect();
-    match (seeded, pairs.is_empty()) {
-        (true, true) => plan.entry.clone(),
-        (true, false) => plan.entry.join(&(plan.meet)(node, &pairs)),
+    match (entry_arrival, pairs.is_empty()) {
+        (EntryArrival::FromOutside, true) => plan.entry.clone(),
+        (EntryArrival::FromOutside, false) => plan.entry.join(&(plan.meet)(node, &pairs)),
         // Nothing reaches here, which is ⊥ — not the entry facts, which would
         // assert the function's preconditions at an arbitrary node.
-        (false, true) => plan.init.clone(),
-        (false, false) => (plan.meet)(node, &pairs),
+        (EntryArrival::GraphOnly, true) => plan.init.clone(),
+        (EntryArrival::GraphOnly, false) => (plan.meet)(node, &pairs),
     }
 }

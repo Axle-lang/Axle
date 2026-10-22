@@ -17,7 +17,9 @@ use std::collections::{HashMap, HashSet};
 use axle_common::limits;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::dataflow::{back_edge_targets, forward_dataflow_widened, meet_all};
+use axle_sema_kernel::dataflow::{
+    back_edge_targets, forward_dataflow_widened, meet_all, WidenedSolve,
+};
 use axle_sema_kernel::relational::{
     close_over, eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges,
     shifted_wrapping_edges, tighten, tighten_all, widen_pinned, Dbc, DiffKey, MaxBound,
@@ -312,21 +314,21 @@ pub(crate) fn run_dataflow(
     let widen_delay = limits::REL_WIDEN_DELAY_BASE;
     let max_iters = widen_delay + limits::REL_MAX_SOLVE_ROUNDS;
     let widen_at = back_edge_targets(preds);
-    let fp = forward_dataflow_widened(
+    let fp = forward_dataflow_widened(WidenedSolve {
         preds,
-        Lifted::Facts(entry.clone()),
-        Lifted::Unreached,
-        &widen_at,
+        entry: Lifted::Facts(entry.clone()),
+        init: Lifted::Unreached,
+        widen_at: &widen_at,
         widen_delay,
         // Pin the `idx − bound` relations at every real merge (loop header AND
         // if-join both hold `idx < len` / `size < recv.size()` only transitively):
         // the targeted materialisation in [`meet_states_closing`] is cheap enough
         // to run at each.
-        |node: usize, incoming: &[(usize, &NodeFacts)]| {
+        meet: |node: usize, incoming: &[(usize, &NodeFacts)]| {
             let assume_back = assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
             meet_at(node, incoming, assume_back, &pins.index, &pins.bound)
         },
-        |node: usize, prev: &NodeFacts, cand: &NodeFacts| {
+        widen: |node: usize, prev: &NodeFacts, cand: &NodeFacts| {
             widen_states(
                 prev,
                 cand,
@@ -335,7 +337,7 @@ pub(crate) fn run_dataflow(
         },
         transfer,
         max_iters,
-    );
+    });
     trace::solve_shape(n, all_keys.len(), fp.iterations, fp.converged);
     fp.trusted()
 }

@@ -12,7 +12,7 @@
 | `iterate_to_fixpoint` | forward | iteration cap or fixpoint | step function | (state, round count, converged?) |
 | `forward_dataflow` | forward | height + 1 rounds | predecessor lists of a `graph::cfg::CfgGraph` (`push`, back edges by `add_edge`) + meet + transfer | final state |
 | `forward_dataflow_converged` | forward | height + 1 rounds | CFG + meet + transfer | (state, converged?) |
-| `forward_dataflow_widened` | forward | iteration cap | CFG + meet + transfer + widening | final state |
+| `forward_dataflow_widened` | forward | iteration cap | a `WidenedSolve` (CFG + entry/init states + widening nodes and delay + meet + widen + transfer) | final state |
 | `refine_greatest_fixpoint` | backward | bounded candidate set | check predicate | refined candidates |
 | `refine_greatest_fixpoint_batch` | backward | bounded candidate set | check predicate | refined candidates (batched) |
 | `assume_verify_loop_invariants` | forward | iteration cap | candidate + verify | surviving candidates |
@@ -177,7 +177,8 @@ the solve. A monotone lattice of height `h` converges within `h + 1` rounds.
 
 The same solve with convergence flag surfaced, and the variant that applies a
 caller-supplied widening at loop headers so a lattice of unbounded height still
-terminates. The widened variant sweeps in place (Gauss–Seidel), lends the
+terminates. The widened variant takes one `WidenedSolve` struct, so no call site
+spells nine positional arguments; it sweeps in place (Gauss–Seidel), lends the
 predecessor states to `meet` rather than copying them, hands `transfer` its
 in-state by value, and skips a node none of whose predecessors changed since it
 was last evaluated — exact because `meet`, `transfer` and `widen` must be pure; a
