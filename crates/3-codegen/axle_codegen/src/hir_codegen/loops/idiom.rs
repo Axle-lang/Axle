@@ -248,13 +248,6 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     let align = array::elem_alignment(cg, &ac.elem_ty)?;
     let dst_buffer = resolve_array_buffer_ptr(cg, &ac.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &ac.src)?;
-    if is_same_buffer(dst_buffer, src_buffer) {
-        // Source and destination resolve to the same SSA buffer:
-        // `arr[i] = arr[i]` is a no-op, but `llvm.memcpy` over an
-        // overlapping range is UB. Emit nothing.
-        return Ok(());
-    }
-
     let (lo_i64, count) = lower_range_bounds(cg, &ac.range)?;
     if let BulkBounds::Checked { dst_len, src_len } = ac.bounds {
         let dst = BulkSide {
@@ -266,6 +259,11 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             len: src_len,
         };
         bulk_bounds::trap_outside(cg, lo_i64, count, dst, src)?;
+    }
+    // `arr[i] = arr[i]` copies nothing, and `llvm.memcpy` over an overlapping
+    // range is UB; the bounds trap above still fires for an out-of-range span.
+    if is_same_buffer(dst_buffer, src_buffer) {
+        return Ok(());
     }
     let (start_offset_bytes, total_bytes) =
         scale_extent(cg, lo_i64, count, elem_size, &ac.elem_ty)?;
