@@ -127,7 +127,7 @@ a bounds-checked table lookup decides nothing.
 1. **All dispatchers exhaustive.** No wildcard on `HirExprKind` / `HirStmtKind` / `HirCallTarget`.
 2. **HIR only.** No AST fallback.
 3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`.
-4. **All LLVM labels from `labels.rs`.**
+4. **All LLVM labels from `labels/`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
 7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold. The one known exception is listed in [`lowering/memory/allocation.md`](lowering/memory/allocation.md#limits--uncabled).

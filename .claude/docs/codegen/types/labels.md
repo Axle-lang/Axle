@@ -1,4 +1,4 @@
-# LLVM labels — `labels.rs`
+# LLVM labels — `labels/`
 
 **What.** The one table of every name codegen gives an LLVM basic block, global, or intrinsic.
 
@@ -6,7 +6,7 @@
 
 **How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
 
-`crates/3-codegen/axle_codegen/src/labels.rs` carries the LLVM label strings codegen uses. The kernel (`axle_codegen_kernel`) cannot reach this file, so it names its own labels with file-local `const`s; the `inline-symbol-literal` rule accepts that form and rejects a literal spelled inline at the call.
+`crates/3-codegen/axle_codegen/src/labels/` carries the LLVM label strings codegen uses. Its `mod.rs` only declares the family files and re-exports them flat, so every name is spelled `labels::LL_*` whichever file holds it; a family file is named for the construct it covers (`allocation`, `guards`, `functions`, `access`, `matching`, `strings`, `control_flow`, `exceptions`, `ownership`, `aggregates`, `factories`, `intrinsics`, `operators`, `simd`, `builtins`, `concurrency`, `object_format`). The kernel (`axle_codegen_kernel`) cannot reach this module, so it names its own labels with file-local `const`s; the `inline-symbol-literal` rule accepts that form and rejects a literal spelled inline at the call.
 
 ## Constants
 
@@ -182,6 +182,6 @@ homes rather than inline, on the same anti-drift principle:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels.rs` | Accepted by the lint, not centralised | A kernel-side label table that `labels.rs` re-exports, in `axle_codegen_kernel/src/` |
-| The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels.rs` |
+| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels/` | Accepted by the lint, not centralised | A kernel-side label table that `labels/` re-exports, in `axle_codegen_kernel/src/` |
+| The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels/` |
 | Runtime-abort strings have two homes: the division messages in `hir_codegen::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |

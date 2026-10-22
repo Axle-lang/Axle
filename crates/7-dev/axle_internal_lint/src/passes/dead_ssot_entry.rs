@@ -50,8 +50,8 @@ struct TableEntry {
     line: usize,
 }
 
-/// The label table — one file.
-const LABELS: &str = "crates/3-codegen/axle_codegen/src/labels.rs";
+/// The label table — one directory, re-exported flat by its `mod.rs`.
+const LABELS: &str = "crates/3-codegen/axle_codegen/src/labels/";
 
 /// The message table — one directory, re-exported flat by its `mod.rs`.
 const MESSAGES: &str = "crates/3-codegen/axle_codegen/src/error/msg/";
@@ -60,7 +60,7 @@ const MESSAGES: &str = "crates/3-codegen/axle_codegen/src/error/msg/";
 /// side of the question: a declaration to collect, or a root a reader's scan
 /// must skip.
 fn in_a_table(path: &str) -> bool {
-    path == LABELS || path.starts_with(MESSAGES)
+    path.starts_with(LABELS) || path.starts_with(MESSAGES)
 }
 
 impl Pass for DeadSsotEntry {

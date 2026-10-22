@@ -6,7 +6,7 @@
 # whose explicit JOB is to hold string constants.
 #
 # Allow-list (skipped entirely): files designed to centralise
-# strings — LLVM labels (`labels.rs`), error / diagnostic messages
+# strings — LLVM labels (`labels/`), error / diagnostic messages
 # (`error/msg/`), ABI symbol & path constants (`axle_common::abi`),
 # the runtime's FFI-string surface (`marshal.rs`, `ffi.rs`,
 # `exception.rs`), HIR naming helpers, stdlib-metadata schema
@@ -47,7 +47,7 @@ ROOT="${ROOT:-$(pwd)}"
 # legitimate role is "centralise strings".
 ALLOW_PATTERNS=(
     # LLVM label factory — every emitted label string flows through here.
-    'crates/3-codegen/axle_codegen/src/labels.rs'
+    'crates/3-codegen/axle_codegen/src/labels/'
 
     # Codegen diagnostic messages.
     'crates/3-codegen/axle_codegen/src/error/msg/'

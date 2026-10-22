@@ -57,7 +57,7 @@ struct Oversized {
 const ORGANIC: &[Oversized] = &[
     Oversized {
         path: "crates/0-base/axle_common/src/abi/symbol.rs",
-        why: "one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs / labels.rs)",
+        why: "one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs)",
     },
     Oversized {
         path: "crates/0-base/axle_common/src/limits.rs",
@@ -66,10 +66,6 @@ const ORGANIC: &[Oversized] = &[
     Oversized {
         path: "crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs",
         why: "one `RuntimeFnDef` row per runtime symbol — a flat table with no cohesion seam, split from its descriptors and queries in `runtime_fn/mod.rs` (sibling of symbol.rs / limits.rs)",
-    },
-    Oversized {
-        path: "crates/3-codegen/axle_codegen/src/labels.rs",
-        why: "LL_* string constants",
     },
     Oversized {
         path: "crates/5-stdlib/axle_stdlib/build.rs",
