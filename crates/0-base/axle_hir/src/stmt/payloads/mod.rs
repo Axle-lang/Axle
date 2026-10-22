@@ -2,8 +2,8 @@
 //! statement family. Adding a statement shape touches its family file for the data and
 //! `stmt/mod.rs` for the discriminant.
 //!
-//! Exit invariant: every payload is re-exported here, so `stmt::payloads::X` and
-//! `stmt::X` stay the addresses callers use.
+//! Exit invariant: every payload is re-exported here, so a caller names a payload
+//! through `stmt::payloads` or directly through `stmt`.
 
 mod arrays;
 mod control;

@@ -3,8 +3,8 @@
 //! the discriminant enum thin: `HirExprKind::ArithBinary(payload)` boxes only the
 //! payload pointer.
 //!
-//! Exit invariant: every payload is re-exported here, so `expr::payloads::X` and
-//! `expr::X` stay the addresses callers use.
+//! Exit invariant: every payload is re-exported here, so a caller names a payload
+//! through `expr::payloads` or directly through `expr`.
 
 mod access;
 mod alloc;
