@@ -235,10 +235,18 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
 
         ExpressionKind::Lambda {
+            is_async: true,
+            params: _,
+            body: _,
+        } => {
+            ctx.err(SemanticError::lambda_not_implemented(expr.span));
+            ctx.make_error(expr.span, HirType::Error)
+        }
+        ExpressionKind::Lambda {
             params,
             body,
-            is_async,
-        } => lambda::check(ctx, params, body, *is_async, expr.span),
+            is_async: false,
+        } => lambda::check(ctx, params, body, expr.span),
 
         ExpressionKind::Error => error_placeholder(ctx, expr),
     }

@@ -1,4 +1,4 @@
-//! `(params) => body` and `async (params) => body`.
+//! `(params) => body`.
 //!
 //! The body is lowered with the same machinery as a regular function — a
 //! fresh scope frame for the parameters, then the body walk. What happens
@@ -6,13 +6,11 @@
 //!
 //! * **untyped params with no inferable type** → rejected (annotate, or use
 //!   the lambda where its function type is known);
-//! * **async** → kept as a `HirLambda` on `HirProgram.lambdas` +
-//!   `HirExprKind::Lambda(id)` (async lowering is still gated by E0700);
-//! * **non-async, non-capturing** → *hoisted* into a fresh top-level
+//! * **non-capturing** → *hoisted* into a fresh top-level
 //!   `HirFunction` and the expression becomes `HirExprKind::FnValue(fid)`, a
 //!   first-class function value, so the body flows through every function
 //!   pass (drop / escape / slot-class / may-throw) like a named function;
-//! * **non-async, capturing by-value scalars** → the outer bindings the body
+//! * **capturing by-value scalars** → the outer bindings the body
 //!   reads are collected into an ordered capture set; the body is rewritten
 //!   so each such read becomes an [`HirExprKind::EnvCapture`], the hoisted
 //!   function carries the capture layout on its `closure_env`, and the
@@ -33,8 +31,8 @@ use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FnAbi, FunctionId,
-    FunctionSig, HirBlock, HirClosure, HirExpr, HirExprKind, HirFunctionKind, HirLambda,
-    HirParameter, HirType, LambdaId,
+    FunctionSig, HirBlock, HirClosure, HirExpr, HirExprKind, HirFunctionKind, HirParameter,
+    HirType,
 };
 
 use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
@@ -49,7 +47,6 @@ pub(crate) fn check(
     ctx: &mut LowerCtx,
     params: &[LambdaParam],
     body: &LambdaBody,
-    is_async: bool,
     span: Span,
 ) -> HirExpr {
     // A lambda has its own (inferred) return type, so the enclosing function's
@@ -100,25 +97,6 @@ pub(crate) fn check(
     // (first-seen order = environment field order), plus whether it reads
     // `self` or writes a captured binding.
     let scan = scan_captures(&hir_body, param_lo, local_lo);
-
-    // An async lambda is kept on `HirProgram.lambdas` so `unsupported_features`
-    // refuses it: its captures would need a coroutine-frame environment.
-    if is_async {
-        let lambda = HirLambda {
-            id: LambdaId::new(0),
-            params: hir_params,
-            return_type: return_type.clone(),
-            body: hir_body,
-            is_async,
-            span,
-        };
-        let id = ctx.program.push_lambda(lambda);
-        return ctx.make_expr(
-            span,
-            HirType::Future(Box::new(return_type)),
-            HirExprKind::Lambda(id),
-        );
-    }
 
     let sig = FunctionSig {
         params: hir_params.iter().map(|p| p.ty.clone()).collect(),
@@ -353,7 +331,7 @@ mod tests {
             name: "x".into(),
             param_type: Some(AxleType::I32),
         }];
-        let e = check(&mut ctx, &params, &body, false, sp());
+        let e = check(&mut ctx, &params, &body, sp());
         // A non-async lambda is hoisted to a top-level function; the value is
         // a `FnValue` referencing it.
         let HirExprKind::FnValue(fid) = e.kind else {
@@ -370,7 +348,7 @@ mod tests {
     fn block_body_lambda_has_no_result() {
         let mut ctx = LowerCtx::new();
         let body = LambdaBody::Block(AstBlock::empty(sp()));
-        let e = check(&mut ctx, &[], &body, false, sp());
+        let e = check(&mut ctx, &[], &body, sp());
         let HirExprKind::FnValue(fid) = e.kind else {
             panic!("expected FnValue, got {:?}", e.kind);
         };
@@ -394,7 +372,7 @@ mod tests {
             NodeId::new(0),
         );
         let body = LambdaBody::Block(AstBlock::new(vec![tail], sp()));
-        let e = check(&mut ctx, &[], &body, false, sp());
+        let e = check(&mut ctx, &[], &body, sp());
         let HirType::Function(sig) = e.ty else {
             panic!("expected Function sig, got {:?}", e.ty);
         };
@@ -403,18 +381,6 @@ mod tests {
             HirType::I32,
             "block-bodied lambda must adopt its trailing-result type"
         );
-    }
-
-    #[test]
-    fn async_lambda_has_future_type() {
-        let mut ctx = LowerCtx::new();
-        let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
-        let body = LambdaBody::Expression(Box::new(body_expr));
-        let e = check(&mut ctx, &[], &body, true, sp());
-        let HirType::Future(inner) = e.ty else {
-            panic!("expected Future");
-        };
-        assert_eq!(*inner, HirType::I32);
     }
 
     // Regression: non-async lambdas must carry a real
@@ -428,7 +394,7 @@ mod tests {
             name: "x".into(),
             param_type: Some(AxleType::I32),
         }];
-        let e = check(&mut ctx, &params, &body, false, sp());
+        let e = check(&mut ctx, &params, &body, sp());
         let HirType::Function(sig) = e.ty else {
             panic!("expected Function sig, got {:?}", e.ty);
         };
@@ -455,7 +421,7 @@ mod tests {
             sp(),
             NodeId::new(0),
         )));
-        let e = check(&mut ctx, &[], &body, false, sp());
+        let e = check(&mut ctx, &[], &body, sp());
         (ctx, e)
     }
 
@@ -483,7 +449,7 @@ mod tests {
 
     #[test]
     fn capturing_owning_value_is_rejected() {
-        // Capturing a non-scalar (`string`) by value is not yet supported
+        // Capturing a non-scalar (`string`) by value is refused
         // (E0731) — yields an `Error` node rather than a value.
         let (_ctx, e) = check_capturing(HirType::String);
         assert!(
@@ -505,7 +471,7 @@ mod tests {
             name: "p".into(),
             param_type: Some(AxleType::I32),
         }];
-        let _ = check(&mut ctx, &params, &body, false, sp());
+        let _ = check(&mut ctx, &params, &body, sp());
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 
@@ -527,7 +493,7 @@ mod tests {
                 param_type: Some(AxleType::I32),
             },
         ];
-        let _ = check(&mut ctx, &params, &body, false, sp());
+        let _ = check(&mut ctx, &params, &body, sp());
         let errs = ctx.take_errors();
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0003),
@@ -553,7 +519,7 @@ mod tests {
                 param_type: Some(AxleType::I32),
             },
         ];
-        let _ = check(&mut ctx, &params, &body, false, sp());
+        let _ = check(&mut ctx, &params, &body, sp());
         assert!(
             ctx.take_errors().is_empty(),
             "two `_` lambda parameters are not a name collision"
