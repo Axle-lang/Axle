@@ -39,7 +39,7 @@ const ENUM: &str = "HirType";
 /// The crate, file and function holding the classifying `match`. The file is
 /// where a refusal points: the place the function is expected to be.
 const CLASSIFIER_CRATE: &str = "axle_hir";
-const CLASSIFIER_FILE: &str = "crates/0-base/axle_hir/src/ty/classify.rs";
+const CLASSIFIER_FILE: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
 const CLASSIFIER_FN: &str = "is_handle_portable";
 
 /// The crate, file and function holding the list of representatives.

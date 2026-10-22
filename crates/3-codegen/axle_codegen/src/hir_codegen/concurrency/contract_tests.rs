@@ -6,7 +6,7 @@
 //! the door picking the runtime entry per backing. Each corrupts a value across
 //! a thread boundary far from its cause, so each is asserted here.
 //!
-//! `HirType::is_handle_portable` is the exhaustive `match` (in `classify.rs`)
+//! `HirType::is_handle_portable` is the exhaustive `match` (in `classify/storage.rs`)
 //! that sema's E0729 gate and [`abi64_map`](super::abi64_map) both read, and
 //! [`every_hir_type_variant`] lists one representative per variant to drive
 //! through it. Both halves are needed: the match makes a new variant a compile

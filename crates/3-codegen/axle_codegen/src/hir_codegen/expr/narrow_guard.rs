@@ -127,7 +127,12 @@ fn narrow_trap_args<'ctx, 'hir>(
     // `i64` once and shared by both guards. Emitted before the guard so both abort
     // blocks are dominated by it — not to save an instruction.
     let value = cg.match_int_width(iv, i64_ty, signedness)?;
-    let readings = narrow_trap::Readings::new(!signedness.is_signed(), !dst.is_signed());
+    let reading = |is_signed: bool| match is_signed {
+        true => narrow_trap::Reading::Signed,
+        false => narrow_trap::Reading::Unsigned,
+    };
+    let readings =
+        narrow_trap::Readings::new(reading(signedness.is_signed()), reading(dst.is_signed()));
     let words = CallArgs::new()
         .and(value)
         .and(cg.ir().const_exact(i64_ty, dst.min())?)

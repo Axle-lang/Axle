@@ -163,7 +163,7 @@ impl UnwindEdge {
     /// list leaves no statement replay, so the set identity goes with it — and
     /// an edge holding nothing else (no withheld list) is back to the unstamped
     /// state. A withheld list stamped on the same node survives: it is a
-    /// separate fact about the same edge, written by [`Self::set_withheld`].
+    /// separate fact about the same edge.
     pub fn set(&mut self, stmts: Vec<HirStmt>, id: CleanupSetId) {
         if self.inner.is_none() {
             if stmts.is_empty() {
@@ -183,33 +183,6 @@ impl UnwindEdge {
             } else {
                 id
             };
-            cleanups.is_empty()
-        } else {
-            return;
-        };
-        if clears {
-            self.inner = None;
-        }
-    }
-
-    /// Stamp the cleanups owed after the exception has crossed every `finally`
-    /// and is about to leave the frame — see [`UnwindCleanups::withheld`]. An
-    /// empty list clears an earlier stamp; an edge left holding nothing at all
-    /// is back to the unstamped state, so "nothing to replay" keeps one
-    /// representation.
-    pub fn set_withheld(&mut self, withheld: Vec<HirStmt>) {
-        if self.inner.is_none() {
-            if withheld.is_empty() {
-                return;
-            }
-            self.inner = Some(Box::new(UnwindCleanups {
-                withheld,
-                ..Default::default()
-            }));
-            return;
-        }
-        let clears = if let Some(cleanups) = self.inner.as_deref_mut() {
-            cleanups.withheld = withheld;
             cleanups.is_empty()
         } else {
             return;
@@ -252,6 +225,13 @@ mod tests {
     use super::*;
     use crate::stmt::HirStmtKind;
 
+    fn stamp_withheld(edge: &mut UnwindEdge, withheld: Vec<HirStmt>) {
+        edge.inner.get_or_insert_with(Box::default).withheld = withheld;
+        if edge.is_empty() {
+            edge.inner = None;
+        }
+    }
+
     fn a_cleanup() -> HirStmt {
         HirStmt::new(HirStmtKind::Break, Span::dummy())
     }
@@ -281,7 +261,7 @@ mod tests {
     fn test_unwind_edge_replay_returns_a_stamped_withheld_list() {
         let mut e = UnwindEdge::default();
         e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
-        e.set_withheld(vec![a_cleanup(), a_cleanup()]);
+        stamp_withheld(&mut e, vec![a_cleanup(), a_cleanup()]);
         let replay = e.replay();
         assert_eq!(replay.stmts.len(), 1);
         assert_eq!(replay.withheld.len(), 2);
@@ -295,7 +275,7 @@ mod tests {
     #[test]
     fn test_unwind_edge_a_restamp_keeps_the_other_list() {
         let mut e = UnwindEdge::default();
-        e.set_withheld(vec![a_cleanup()]);
+        stamp_withheld(&mut e, vec![a_cleanup()]);
         e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
         assert_eq!(e.replay().withheld.len(), 1);
 
@@ -304,7 +284,7 @@ mod tests {
         assert!(e.replay().stmts.is_empty());
         assert!(!e.is_empty());
 
-        e.set_withheld(Vec::new());
+        stamp_withheld(&mut e, Vec::new());
         assert!(e.is_empty());
     }
 

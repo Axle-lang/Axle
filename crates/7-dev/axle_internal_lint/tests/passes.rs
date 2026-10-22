@@ -4614,7 +4614,7 @@ mod tests {
 
 // ── the handle-slot list sweeps every classified variant ───────────────────
 
-const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify.rs";
+const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
 const SLOT_LIST_PATH: &str =
     "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs";
 
@@ -4822,7 +4822,7 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
     let t = tree_at(&[
         (
             SLOT_CLASSIFIER_PATH,
-            include_str!("../../../0-base/axle_hir/src/ty/classify.rs"),
+            include_str!("../../../0-base/axle_hir/src/ty/classify/storage.rs"),
         ),
         (
             SLOT_LIST_PATH,

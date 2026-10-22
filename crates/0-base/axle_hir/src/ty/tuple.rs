@@ -34,8 +34,15 @@ use super::HirType;
 /// is embedded in every expression the compiler builds, and almost every
 /// tuple in a program is unlabelled — paying 24 bytes each for a list that is
 /// empty is a cost the whole HIR carries.
+///
+/// `transparent`, so the serialised bytes are the bare list's: the stdlib
+/// metadata blob is positional and a wrapper must not add a word to it.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct TupleLabels(pub Vec<Option<String>>);
+#[serde(transparent)]
+pub struct TupleLabels {
+    /// One entry per tuple position, `None` where the position is unnamed.
+    pub names: Vec<Option<String>>,
+}
 
 /// A tuple's elements, and the optional name each was written under.
 ///
@@ -121,7 +128,7 @@ impl TupleShape {
         }
         Self {
             elems,
-            labels: Some(Box::new(TupleLabels(labels))),
+            labels: Some(Box::new(TupleLabels { names: labels })),
         }
     }
 
@@ -149,7 +156,8 @@ impl TupleShape {
     /// carries it.
     pub fn index_of(&self, name: &str) -> Option<u32> {
         self.labels.as_ref().and_then(|l| {
-            l.0.iter()
+            l.names
+                .iter()
                 .position(|n| n.as_deref() == Some(name))
                 .map(|i| i as u32)
         })
@@ -160,7 +168,7 @@ impl TupleShape {
     pub fn label_names(&self) -> impl Iterator<Item = &str> {
         self.labels
             .iter()
-            .flat_map(|l| l.0.iter())
+            .flat_map(|l| l.names.iter())
             .filter_map(Option::as_deref)
     }
 
@@ -168,7 +176,7 @@ impl TupleShape {
     pub fn label(&self, index: usize) -> Option<&str> {
         self.labels
             .as_ref()
-            .and_then(|l| l.0.get(index))
+            .and_then(|l| l.names.get(index))
             .and_then(Option::as_deref)
     }
 

@@ -32,7 +32,7 @@ pub enum Pattern {
     /// Each field carries its name (resolved at sema time to a
     /// layout index) and a sub-pattern. A subset of the fields may
     /// be listed; missing fields don't constrain the match (implicit
-    /// wildcard). Bindings inside fields are not yet supported.
+    /// wildcard). A field's sub-pattern may bind (`Point { x: a }`).
     Struct {
         name: String,
         fields: Vec<(String, Pattern)>,

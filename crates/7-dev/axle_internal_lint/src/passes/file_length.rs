@@ -91,28 +91,8 @@ const ORGANIC: &[Oversized] = &[
         why: "stdlib metadata table — dense, no natural split",
     },
     Oversized {
-        path: "crates/0-base/axle_hir/src/stdlib_metadata/types.rs",
-        why: "stdlib metadata schema — cohesive export struct definitions, no natural split",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/expr/payloads.rs",
-        why: "the HirExpr per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split",
-    },
-    Oversized {
         path: "crates/0-base/axle_hir/src/expr/mod.rs",
-        why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum (sibling of expr/payloads.rs)",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/program/model/function.rs",
-        why: "the HirFunction struct definition — cohesive field set, no natural split",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/program/mod.rs",
-        why: "the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/model/function.rs)",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/ty/classify.rs",
-        why: "one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split",
+        why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum",
     },
     Oversized {
         path: "crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs",
@@ -123,20 +103,8 @@ const ORGANIC: &[Oversized] = &[
         why: "one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs",
     },
     Oversized {
-        path: "crates/0-base/axle_hir/src/visitor/visit.rs",
-        why: "the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/visitor/visit_mut.rs",
-        why: "the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split",
-    },
-    Oversized {
         path: "crates/2-sema/axle_sema/src/error/code.rs",
         why: "the E0xxx catalogue — one documented variant per diagnostic plus the wire list that must name every one; a Rust enum cannot be split across files, and splitting the docs off the codes is what the file exists to prevent",
-    },
-    Oversized {
-        path: "crates/0-base/axle_hir/src/stmt/payloads.rs",
-        why: "the HirStmt per-variant payload struct/enum definitions — one cohesive data-shape set, no natural split (sibling of expr/payloads.rs)",
     },
 ];
 

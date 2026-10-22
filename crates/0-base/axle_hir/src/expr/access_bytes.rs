@@ -112,17 +112,6 @@ pub enum AccessBytes {
     ReinterpretedAligned(ProvenAlign),
 }
 
-impl AccessBytes {
-    /// Whether the bytes were reached through a raw pointer, whatever is
-    /// proven about the address.
-    pub fn is_reinterpreted(self) -> bool {
-        match self {
-            AccessBytes::Declared => false,
-            AccessBytes::Reinterpreted | AccessBytes::ReinterpretedAligned(_) => true,
-        }
-    }
-}
-
 impl HirLValue {
     /// What a write here may claim about the bytes it lands in.
     ///
