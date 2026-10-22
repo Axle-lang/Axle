@@ -22,11 +22,10 @@
 //!   perform; E0503 carries no rule; E0508 carries none either, since the
 //!   refcount nodes it would count are inserted after the walk runs. The live set is
 //!   E0501/E0502/E0504/E0505/E0506 — see the variants below.
-//! - **E0702, E0703** — reserved (not yet assigned). The surrounding
-//!   E0700/E0701/E0705 codes cover language-feature "not yet implemented"
+//! - **E0702, E0703** — reserved (unassigned). The surrounding
+//!   E0700/E0701/E0705 codes cover language-feature "not implemented"
 //!   diagnostics; try-with-resources is lowered (a desugar into `let` +
-//!   `defer`), so it needs no code, and both slots stay open for a future
-//!   addition to the family.
+//!   `defer`), so it needs no code, and both slots stay open for the family.
 //! - **E0607** — reserved for the generics / traits family.
 //!   The live codes there are E0601 (unsatisfied bound), E0602
 //!   (`match type` `unsupported` arm selected), E0603 (generic free-function
@@ -349,16 +348,16 @@ pub enum ErrorCode {
     /// rather than in the LLVM verifier, which reports it as a parameter-type
     /// mismatch on a mangled symbol.
     E0610,
-    /// Lambda / closure not yet implemented — sema rejects with a
+    /// Lambda / closure not implemented — sema rejects with a
     /// span before codegen sees the expression.
     E0700,
-    /// Async block at expression position not yet implemented.
+    /// Async block at expression position not implemented.
     /// `spawn f(...)` and `await t` are supported; `async {
     /// … }` blocks are not.
     E0701,
     /// Nested type declaration (`class` / `struct` / `trait`
-    /// inside a function body) not yet implemented — only nested
-    /// `fn` is lifted to a top-level item today.
+    /// inside a function body) not implemented — only nested
+    /// `fn` is lifted to a top-level item.
     E0705,
     /// Raw-pointer operation outside an `unsafe { … }` block —
     /// dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines

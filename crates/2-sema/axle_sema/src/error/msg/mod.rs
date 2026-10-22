@@ -17,7 +17,7 @@ pub mod internal;
 pub mod layout;
 mod memory;
 mod name;
-mod oop;
+pub mod oop;
 mod ownership;
 pub mod pattern;
 mod simd;

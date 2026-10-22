@@ -27,7 +27,7 @@ use axle_sema_kernel::pass::{
     ScheduledPass, VerifyPass,
 };
 
-use crate::pass::facts::{self, FactSet};
+use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 
@@ -148,7 +148,7 @@ fn blocking_checks(
             // publication somebody forgets — and cleared by any later row that
             // moves a binding's storage, which makes the bit a fact rather
             // than a "did it run" marker.
-            on_ran: |p: &mut HirProgram| p.analyses_run.drop_plan = true,
+            on_ran: |p: &mut HirProgram| facts::publish(p, SemaFact::DropPlan),
             ..row(
                 "drop_insertion",
                 PassTier::Lower,

@@ -29,7 +29,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     // Flip the program-wide exception flag so codegen's `main_prologue::emit_class_registry`
     // knows the throwable-class table is queried at runtime; without it every binary pays the
     // class-registration prologue though pure compute programs never throw.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
     let v = lower_thrown(ctx, value);
     // `throw` only makes sense for a throwable object — a pointer, which the `__axle_throw`
     // runtime stub requires. Reject non-pointer throws here so compilation stops on the source
@@ -109,7 +109,7 @@ pub(crate) fn try_catch(
 ) -> HirStmt {
     // See `throw` for the rationale — try/catch is the consumer side
     // of the exception class registry, same gate.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     // The finally block is a scoped block like the try block —

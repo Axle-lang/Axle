@@ -24,7 +24,7 @@ use std::fmt::Write;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 
 use super::pretty_type;
-use stmt::write_block;
+use stmt::StatementWriter;
 
 /// Pretty-print an entire [`HirProgram`] in a dense, indented shape
 /// suitable for `axle build --emit=hir`. Output is deterministic
@@ -262,7 +262,12 @@ fn write_function(
     }
     if !f.body.stmts.is_empty() || f.body.result.is_some() {
         out.push_str("      body:\n");
-        write_block(out, program, detail, &f.body, 8);
+        StatementWriter {
+            out,
+            program,
+            detail,
+        }
+        .block(&f.body, 8);
     }
     out.push_str("    },\n");
 }
@@ -298,7 +303,12 @@ fn write_lambda(
     );
     if !lam.body.stmts.is_empty() || lam.body.result.is_some() {
         out.push_str("      body:\n");
-        write_block(out, program, detail, &lam.body, 8);
+        StatementWriter {
+            out,
+            program,
+            detail,
+        }
+        .block(&lam.body, 8);
     }
     out.push_str("    },\n");
 }

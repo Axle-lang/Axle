@@ -1,5 +1,5 @@
 //! Diagnostics for HIR shapes the parser accepts but codegen cannot
-//! correctly lower yet — the "feature parsed + sema-typed but no LLVM
+//! correctly lower — the "feature parsed + sema-typed but no LLVM
 //! lowering" family (E0700-E0713).
 //!
 //! Most are fired by `checks::unsupported_features` so the user sees a

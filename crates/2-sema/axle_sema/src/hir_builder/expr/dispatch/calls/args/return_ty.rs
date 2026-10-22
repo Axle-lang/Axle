@@ -4,42 +4,33 @@ use axle_hir::{builtins, FunctionId, HirCallTarget, HirType, HirTypeDef, VectorO
 
 use crate::hir_builder::ctx::LowerCtx;
 
-/// Best-effort lookup of a call's return type.
+/// Type a call takes when its target names no result: a registry hole the
+/// lowering already diagnosed or that a statement-position builtin leaves
+/// empty. `Unit` rather than `Error` because a builtin without a declared
+/// result is a legitimate statement, and the two cases share this door.
+const NO_DECLARED_RESULT: HirType = HirType::Unit;
+
+/// Return type of a call to a resolved target.
 ///
-/// For a `Function(id)` target we read `program.functions[id]`
-/// directly. This works as long as the callee has already been
-/// lowered — i.e. in program order it sits before the call site.
-/// Forward references (calling a function declared later) still
-/// land on `Unit`; sharpening those is a later pass that
-/// precomputes signatures.
-///
-/// A total, exhaustive `HirCallTarget` classifier by design (CONV-003):
-/// the current sole caller (`free_function::function_call`) only produces
-/// `Function` / `Builtin` / `Import` targets, but every other variant is
-/// typed here too so the helper stays the one SSOT for "return type of a
-/// resolved target" — a new caller (or a routing change) gets the right
-/// type without adding an arm, and the `Method` / `TraitMethod` sites that
-/// compute their type inline stay checkable against this table.
+/// Total over `HirCallTarget` (CONV-003): the sole caller
+/// (`free_function::function_call`) produces `Function` / `Builtin` /
+/// `Import`, and the other variants are typed here so this stays the one
+/// table the inline `Method` / `TraitMethod` sites can be checked against.
 pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     match target {
-        // Prefer the pre-registered signature (populated by
-        // `preregister_signatures` between pass 1 and pass 3), then
-        // fall back to the live `program.functions` table for callees
-        // the pre-pass didn't see. Lets forward references resolve to
-        // their real return type instead of the `Unit` placeholder.
         HirCallTarget::Function(id) => fn_return_type(ctx, *id),
-        // `HirTypeDef::Class.methods` is a `Vec<FunctionId>` indexed by
-        // `MethodId.0`, so the method's return type is one O(1) lookup.
         HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
             HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => methods
                 .get(method.0 as usize)
                 .map(|fid| fn_return_type(ctx, *fid))
-                .unwrap_or(HirType::Unit),
-            _ => HirType::Unit,
+                .unwrap_or(NO_DECLARED_RESULT),
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => NO_DECLARED_RESULT,
         },
-        // The trait contract's `methods[method_index]` carries the
-        // declared return type — the call types by the contract, not by
-        // any one implementing class body.
+        // The call types by the trait contract, not by any one implementing
+        // class body.
         HirCallTarget::TraitMethod {
             trait_id,
             method_index,
@@ -47,19 +38,21 @@ pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
             HirTypeDef::Trait { methods, .. } => methods
                 .get(*method_index as usize)
                 .map(|m| m.return_type.clone())
-                .unwrap_or(HirType::Unit),
-            _ => HirType::Unit,
+                .unwrap_or(NO_DECLARED_RESULT),
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => NO_DECLARED_RESULT,
         },
-        HirCallTarget::Builtin(id) => builtins::return_type_for(*id).unwrap_or(HirType::Unit),
+        HirCallTarget::Builtin(id) => builtins::return_type_for(*id).unwrap_or(NO_DECLARED_RESULT),
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::VectorBuiltin { shape, op } => vector_builtin_return_type(*shape, *op),
-        // An indirect call types by the callee value's `FunctionSig`
-        // return type (stamped on its `HirType::Function`).
         HirCallTarget::Indirect(callee) => match &callee.ty {
             HirType::Function(sig) => (*sig.return_type).clone(),
-            _ => HirType::Unit,
+            _ => NO_DECLARED_RESULT,
         },
-        HirCallTarget::Import(_) => HirType::Unit,
+        HirCallTarget::Import(_) => NO_DECLARED_RESULT,
     }
 }
 
@@ -133,11 +126,12 @@ pub(crate) fn vector_builtin_return_type(shape: VectorShape, op: VectorOp) -> Hi
 /// (the body's `return e` is checked against it), so the wrap lives here, at
 /// the one helper every call-typing site goes through.
 ///
-/// Falls back to `Unit` when the slot is missing — the caller is
-/// expected to have already diagnosed the situation.
+/// A missing slot types as [`NO_DECLARED_RESULT`]: ids come from the name
+/// table the pre-passes filled, so a miss means the lookup already failed
+/// with its own diagnostic.
 pub(crate) fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
     let Some(f) = ctx.program.functions.get(id.0 as usize) else {
-        return HirType::Unit;
+        return NO_DECLARED_RESULT;
     };
     if f.is_async {
         HirType::Future(Box::new(f.return_type.clone()))

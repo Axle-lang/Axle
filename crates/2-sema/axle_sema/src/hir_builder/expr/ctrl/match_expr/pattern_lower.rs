@@ -19,7 +19,7 @@ use crate::hir_builder::expr::{access, convert_expression};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
-/// does not yet lower surface as [`HirPattern::Unsupported`] so the
+/// does not lower surface as [`HirPattern::Unsupported`] so the
 /// codegen side can emit `CodegenError::Unsupported` instead of
 /// silently matching `false`.
 ///

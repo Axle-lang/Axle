@@ -185,10 +185,10 @@ fn arch_variant(arch: Arch) -> &'static str {
 /// Resolve the namespace of a `Namespace::name` path to its `TypeId`.
 ///
 /// A bare identifier is looked up in the type table; a cross-module stdlib
-/// enum that no prior type reference has synthesised yet is materialised
+/// enum that no earlier type reference synthesised is materialised
 /// from `stdlib_meta.bin` on demand (mirror of `lower_type_ref`'s enum
 /// fallback), so `FileOpenMode::WRITE` resolves from a sibling module.
-/// A non-identifier namespace (`Module::Color::Red`) is not yet resolvable.
+/// A non-identifier namespace (`Module::Color::Red`) is not resolvable.
 /// Pushes the relevant diagnostic and returns `None` on any miss.
 fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<TypeId> {
     let ExpressionKind::Identifier(ns_name) = &namespace.kind else {

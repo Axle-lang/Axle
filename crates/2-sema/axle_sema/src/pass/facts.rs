@@ -117,6 +117,14 @@ pub(crate) fn apply(program: &mut HirProgram, facts: FactSet) {
     }
 }
 
+/// Record that `fact` holds on `program` — the producer row's hook, the
+/// counterpart of [`apply`] so one module writes the bit in both directions.
+pub(crate) fn publish(program: &mut HirProgram, fact: SemaFact) {
+    match fact {
+        SemaFact::DropPlan => program.analyses_run.drop_plan = true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +138,15 @@ mod tests {
     fn test_of_holds_exactly_what_it_was_given() {
         assert!(FactSet::of(&[SemaFact::DropPlan]).holds(SemaFact::DropPlan));
         assert!(!FactSet::of(&[]).holds(SemaFact::DropPlan));
+    }
+
+    #[test]
+    fn test_publish_sets_the_fact_that_apply_clears() {
+        let mut program = HirProgram::new();
+        publish(&mut program, SemaFact::DropPlan);
+        assert!(program.analyses_run.drop_plan);
+        apply(&mut program, FactSet::of(&[SemaFact::DropPlan]));
+        assert!(!program.analyses_run.drop_plan);
     }
 
     #[test]

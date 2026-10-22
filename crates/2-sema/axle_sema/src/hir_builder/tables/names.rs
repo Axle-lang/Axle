@@ -14,6 +14,16 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{FunctionId, GlobalId, HirType, TypeId};
 
+/// Which of the table's two name views a registration lands in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NameView {
+    /// The shared stdlib / prelude view, never cleared between crates.
+    Base,
+    /// The current crate's own view.
+    #[default]
+    Local,
+}
+
 /// The five top-level name → id maps, grouped so the table can hold a shared
 /// `base` (stdlib / prelude) and a per-crate `local` view without duplicating
 /// six fields twice. A bare `lookup_*` probes `local` then `base`, so
@@ -54,10 +64,10 @@ pub(crate) struct IdTable {
     /// The current crate's user names — archived and cleared between
     /// crates so a sibling crate starts with a fresh namespace.
     local: NameMaps,
-    /// When set, `insert_*` target [`Self::base`] (stdlib synthesis);
-    /// otherwise [`Self::local`] (user pre-registration). Default
-    /// `false`, so the single-crate path keeps everything in `local`.
-    registering_base: bool,
+    /// Which view `insert_*` target: [`Self::base`] during stdlib synthesis,
+    /// [`Self::local`] for user pre-registration. The default is `Local`, so
+    /// the single-crate path keeps everything in `local`.
+    registering: NameView,
     /// Dedup index for synthesised cross-module stdlib bindings, keyed by
     /// the binding's identity (`stdlib_class::free_function::binding_key`).
     /// Kept separate from `functions_by_name` so the key never enters the
@@ -94,8 +104,8 @@ impl IdTable {
     /// view. The workspace pipeline sets this around its synthesis phase;
     /// the single-crate path never flips it, so everything stays in
     /// `local`.
-    pub(crate) fn set_registering_base(&mut self, base: bool) {
-        self.registering_base = base;
+    pub(crate) fn route_inserts_to(&mut self, view: NameView) {
+        self.registering = view;
     }
 
     /// Discard the current crate's `local` view so the next crate's
@@ -134,12 +144,11 @@ impl IdTable {
         self.lookup_type(name)
     }
 
-    /// The map `insert_*` writes to, per [`Self::registering_base`].
+    /// The map `insert_*` writes to, per [`Self::registering`].
     fn writable(&mut self) -> &mut NameMaps {
-        if self.registering_base {
-            &mut self.base
-        } else {
-            &mut self.local
+        match self.registering {
+            NameView::Base => &mut self.base,
+            NameView::Local => &mut self.local,
         }
     }
 

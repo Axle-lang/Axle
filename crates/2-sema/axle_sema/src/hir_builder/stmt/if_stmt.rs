@@ -5,7 +5,7 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
-use axle_hir::{control_flow, HirElse, HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::{HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use super::{block, convert_statement};
 use crate::hir_builder::ctx::LowerCtx;
@@ -40,7 +40,7 @@ pub(crate) fn check(
     // Guard-clause narrowing: `if (bad) { return/throw/break/continue }` with no else narrows
     // the following statements with the **negated** condition, so `arr[i]` after an early
     // return is in bounds. Restricted to the no-else shape; invalidated by any reassignment.
-    if else_block.is_none() && else_if.is_none() && control_flow::arm_leaves_join(&then_hir) {
+    if else_block.is_none() && else_if.is_none() && then_hir.leaves_join() {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
 

@@ -60,7 +60,7 @@ pub(crate) fn catch_expr(
 ) -> HirExpr {
     // Consumer side of the exception class registry — same gate as the
     // `try`/`throw` lowerings.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
 
     // 1. Lower the protected expression; its HIR type is the result type.
     let body_hir = convert_expression(ctx, body);

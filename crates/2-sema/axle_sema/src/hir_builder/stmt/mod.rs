@@ -188,7 +188,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 /// when the guard goes out of scope.
 ///
 /// Limitation: the nested body has no access to the parent's
-/// locals / parameters (no closure captures yet). A bare identifier
+/// locals / parameters (no closure captures). A bare identifier
 /// referring to an outer local therefore surfaces as `E0002`, which
 /// is correct — true closures are a separate feature.
 fn lower_nested_function(

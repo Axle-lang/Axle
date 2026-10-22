@@ -202,9 +202,9 @@ mod tests {
         ctx.program.push_type(class_def("Dummy"));
         let user = ctx.program.push_type(class_def(naming::THREAD_TYPE_NAME));
         let stdlib = ctx.program.push_type(class_def(naming::THREAD_TYPE_NAME));
-        ctx.program.stdlib_classes.insert(stdlib);
+        ctx.program.add_stdlib_class(stdlib);
         let channel = ctx.program.push_type(class_def("Channel"));
-        ctx.program.stdlib_classes.insert(channel);
+        ctx.program.add_stdlib_class(channel);
         assert!(
             !is_stdlib_thread(&ctx, user),
             "a user `Thread` is a user class"

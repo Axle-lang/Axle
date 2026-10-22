@@ -10,354 +10,362 @@ use axle_hir::{
 
 use super::expr::expr_to_str;
 use crate::pretty::hir_dump::decisions::{stmt_decisions, write_decisions};
-use crate::pretty::hir_dump::loops::{write_do_while, write_for_loop, write_for_of, write_while};
 use crate::pretty::hir_dump::DumpDetail;
 use crate::pretty::pretty_type;
 
-fn write_if(
-    out: &mut String,
-    program: &HirProgram,
-    detail: DumpDetail,
-    i: &HirIfStmt,
-    indent: usize,
-) {
-    write_indent(out, indent);
-    let _ = writeln!(out, "if ({}) {{", expr_to_str(program, &i.condition));
-    write_block(out, program, detail, &i.then_block, indent + 2);
-    write_indent(out, indent);
-    out.push('}');
-    if let Some(else_b) = i.else_block() {
-        out.push_str(" else {\n");
-        write_block(out, program, detail, else_b, indent + 2);
-        write_indent(out, indent);
-        out.push('}');
-    } else if let Some(else_if) = i.else_if() {
-        out.push_str(" else\n");
-        write_stmt(out, program, detail, else_if, indent);
-        return;
-    }
-    out.push('\n');
+/// Writes statements and blocks of one function body into `out`.
+///
+/// The three values every statement writer needs travel together; `indent`
+/// stays an argument because it changes at each nesting level.
+pub(super) struct StatementWriter<'a> {
+    pub(super) out: &'a mut String,
+    pub(super) program: &'a HirProgram,
+    pub(super) detail: DumpDetail,
 }
 
-fn write_variable_decl(out: &mut String, program: &HirProgram, v: &HirVariableDecl, indent: usize) {
-    write_indent(out, indent);
-    let kw = match v.mutability {
-        Mutability::Mutable => "let mut",
-        Mutability::Immutable => "let",
-    };
-    let _ = write!(
-        out,
-        "{} {} : {}",
-        kw,
-        v.name,
-        pretty_type(&program.types, &v.ty)
-    );
-    if let Some(init) = &v.init {
-        let _ = write!(out, " = {}", expr_to_str(program, init));
+impl StatementWriter<'_> {
+    fn if_stmt(&mut self, i: &HirIfStmt, indent: usize) {
+        write_indent(self.out, indent);
+        let _ = writeln!(
+            self.out,
+            "if ({}) {{",
+            expr_to_str(self.program, &i.condition)
+        );
+        self.block(&i.then_block, indent + 2);
+        write_indent(self.out, indent);
+        self.out.push('}');
+        if let Some(else_b) = i.else_block() {
+            self.out.push_str(" else {\n");
+            self.block(else_b, indent + 2);
+            write_indent(self.out, indent);
+            self.out.push('}');
+        } else if let Some(else_if) = i.else_if() {
+            self.out.push_str(" else\n");
+            self.stmt(else_if, indent);
+            return;
+        }
+        self.out.push('\n');
     }
-    out.push_str(";\n");
-}
 
-pub(super) fn write_stmt(
-    out: &mut String,
-    program: &HirProgram,
-    detail: DumpDetail,
-    stmt: &HirStmt,
-    indent: usize,
-) {
-    match &stmt.kind {
-        HirStmtKind::VariableDecl(v) => write_variable_decl(out, program, v, indent),
-        HirStmtKind::Expression(e) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "{};", expr_to_str(program, e));
+    fn variable_decl(&mut self, v: &HirVariableDecl, indent: usize) {
+        write_indent(self.out, indent);
+        let kw = match v.mutability {
+            Mutability::Mutable => "let mut",
+            Mutability::Immutable => "let",
+        };
+        let _ = write!(
+            self.out,
+            "{} {} : {}",
+            kw,
+            v.name,
+            pretty_type(&self.program.types, &v.ty)
+        );
+        if let Some(init) = &v.init {
+            let _ = write!(self.out, " = {}", expr_to_str(self.program, init));
         }
-        HirStmtKind::Return(opt) => {
-            write_indent(out, indent);
-            match opt {
-                Some(e) => {
-                    let _ = writeln!(out, "return {};", expr_to_str(program, e));
-                }
-                None => out.push_str("return;\n"),
+        self.out.push_str(";\n");
+    }
+
+    pub(super) fn stmt(&mut self, stmt: &HirStmt, indent: usize) {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(v) => self.variable_decl(v, indent),
+            HirStmtKind::Expression(e) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(self.out, "{};", expr_to_str(self.program, e));
             }
-        }
-        HirStmtKind::If(i) => write_if(out, program, detail, i, indent),
-        HirStmtKind::While(w) => write_while(out, program, detail, w, indent),
-        HirStmtKind::DoWhile(dw) => write_do_while(out, program, detail, dw, indent),
-        HirStmtKind::ForLoop(fl) => write_for_loop(out, program, detail, fl, indent),
-        HirStmtKind::ForOf(f) => write_for_of(out, program, detail, f, indent),
-        HirStmtKind::Break => {
-            write_indent(out, indent);
-            out.push_str("break;\n");
-        }
-        HirStmtKind::Continue => {
-            write_indent(out, indent);
-            out.push_str("continue;\n");
-        }
-        HirStmtKind::Throw(throw) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "throw {};", expr_to_str(program, &throw.value));
-        }
-        HirStmtKind::TryCatch(t) => write_try_catch(out, program, detail, t, indent),
-        HirStmtKind::Synchronized(s) => {
-            write_indent(out, indent);
-            let lock = expr_to_str(program, &s.lock);
-            let _ = writeln!(out, "synchronized ({}) {{", lock);
-            write_block(out, program, detail, &s.body, indent + 2);
-            write_indent(out, indent);
-            out.push_str("}\n");
-        }
-        HirStmtKind::Defer(inner) => {
-            write_indent(out, indent);
-            out.push_str("defer\n");
-            write_stmt(out, program, detail, inner, indent + 2);
-        }
-        HirStmtKind::Free(e) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "free({});", expr_to_str(program, e));
-        }
-        HirStmtKind::FreeArray {
-            ptr,
-            element_cleanup,
-        } => {
-            write_indent(out, indent);
-            match element_cleanup {
-                ArrayElementCleanup::None => {
-                    let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
-                }
-                ArrayElementCleanup::RefcountDec(_, _) => {
-                    let _ = writeln!(
-                        out,
-                        "free_array({}) [refcount_dec];",
-                        expr_to_str(program, ptr)
-                    );
-                }
-                ArrayElementCleanup::DtorThenFree(id) => {
-                    let _ = writeln!(
-                        out,
-                        "free_array({}) [dtor_then_free class#{}];",
-                        expr_to_str(program, ptr),
-                        id.0
-                    );
-                }
-                ArrayElementCleanup::FreeString => {
-                    let _ = writeln!(
-                        out,
-                        "free_array({}) [free_string];",
-                        expr_to_str(program, ptr)
-                    );
-                }
-                ArrayElementCleanup::WeakDec => {
-                    let _ = writeln!(out, "free_array({}) [weak_dec];", expr_to_str(program, ptr));
+            HirStmtKind::Return(opt) => {
+                write_indent(self.out, indent);
+                match opt {
+                    Some(e) => {
+                        let _ = writeln!(self.out, "return {};", expr_to_str(self.program, e));
+                    }
+                    None => self.out.push_str("return;\n"),
                 }
             }
-        }
-        HirStmtKind::ReclaimSlot { place, cleanup } => {
-            write_indent(out, indent);
-            let tag = match cleanup {
-                ArrayElementCleanup::None => "none",
-                ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
-                ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
-                ArrayElementCleanup::FreeString => "free_string",
-                ArrayElementCleanup::WeakDec => "weak_dec",
-            };
-            let _ = writeln!(
-                out,
-                "reclaim_slot({}) [{}];",
-                expr_to_str(program, place),
-                tag
-            );
-        }
-        HirStmtKind::StringFree(e) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "string_free({});", expr_to_str(program, e));
-        }
-        HirStmtKind::MutexDestroy(e) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "mutex_destroy({});", expr_to_str(program, e));
-        }
-        HirStmtKind::CloseStdlibHandle { handle, teardown } => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "close_stdlib_handle[fn#{}]({});",
-                teardown.0,
-                expr_to_str(program, handle)
-            );
-        }
-        HirStmtKind::CancelFutureHandle { handle } => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "cancel_future_handle({});",
-                expr_to_str(program, handle)
-            );
-        }
-        HirStmtKind::DropOwnedObject {
-            class_id,
-            ptr,
-            nullable,
-        } => {
-            write_indent(out, indent);
-            let dtor = class_id.map_or_else(|| "-".to_string(), |c| format!("class#{}", c.0));
-            let _ = writeln!(
-                out,
-                "drop_owned[dtor={}{}]({});",
-                dtor,
-                if *nullable { ", nullable" } else { "" },
-                expr_to_str(program, ptr)
-            );
-        }
-        HirStmtKind::DropEnumPayload { local, enum_ty } => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "drop_enum[enum#{}](local#{});", enum_ty.0, local.0);
-        }
-        HirStmtKind::DropClosureEnv {
-            env_local,
-            tier,
-            owned_fields,
-            ..
-        } => {
-            write_indent(out, indent);
-            let owned: Vec<u32> = owned_fields.iter().map(|f| f.index).collect();
-            let _ = writeln!(
-                out,
-                "drop_closure_env[{:?}](local#{}) owned={:?};",
-                tier, env_local.0, owned
-            );
-        }
-        HirStmtKind::DropArray {
-            ptr,
-            has_header,
-            free_size,
-        } => {
-            write_indent(out, indent);
-            let tier = free_size.map_or_else(|| "libc".to_string(), |n| format!("huge:{n}"));
-            let _ = writeln!(
-                out,
-                "drop_array[{}{}]({});",
+            HirStmtKind::If(i) => self.if_stmt(i, indent),
+            HirStmtKind::While(w) => self.while_loop(w, indent),
+            HirStmtKind::DoWhile(dw) => self.do_while_loop(dw, indent),
+            HirStmtKind::ForLoop(fl) => self.for_loop(fl, indent),
+            HirStmtKind::ForOf(f) => self.for_of_loop(f, indent),
+            HirStmtKind::Break => {
+                write_indent(self.out, indent);
+                self.out.push_str("break;\n");
+            }
+            HirStmtKind::Continue => {
+                write_indent(self.out, indent);
+                self.out.push_str("continue;\n");
+            }
+            HirStmtKind::Throw(throw) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "throw {};",
+                    expr_to_str(self.program, &throw.value)
+                );
+            }
+            HirStmtKind::TryCatch(t) => self.try_catch(t, indent),
+            HirStmtKind::Synchronized(s) => {
+                write_indent(self.out, indent);
+                let lock = expr_to_str(self.program, &s.lock);
+                let _ = writeln!(self.out, "synchronized ({}) {{", lock);
+                self.block(&s.body, indent + 2);
+                write_indent(self.out, indent);
+                self.out.push_str("}\n");
+            }
+            HirStmtKind::Defer(inner) => {
+                write_indent(self.out, indent);
+                self.out.push_str("defer\n");
+                self.stmt(inner, indent + 2);
+            }
+            HirStmtKind::Free(e) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(self.out, "free({});", expr_to_str(self.program, e));
+            }
+            HirStmtKind::FreeArray {
+                ptr,
+                element_cleanup,
+            } => {
+                write_indent(self.out, indent);
+                match element_cleanup {
+                    ArrayElementCleanup::None => {
+                        let _ =
+                            writeln!(self.out, "free_array({});", expr_to_str(self.program, ptr));
+                    }
+                    ArrayElementCleanup::RefcountDec(_, _) => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [refcount_dec];",
+                            expr_to_str(self.program, ptr)
+                        );
+                    }
+                    ArrayElementCleanup::DtorThenFree(id) => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [dtor_then_free class#{}];",
+                            expr_to_str(self.program, ptr),
+                            id.0
+                        );
+                    }
+                    ArrayElementCleanup::FreeString => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [free_string];",
+                            expr_to_str(self.program, ptr)
+                        );
+                    }
+                    ArrayElementCleanup::WeakDec => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [weak_dec];",
+                            expr_to_str(self.program, ptr)
+                        );
+                    }
+                }
+            }
+            HirStmtKind::ReclaimSlot { place, cleanup } => {
+                write_indent(self.out, indent);
+                let tag = match cleanup {
+                    ArrayElementCleanup::None => "none",
+                    ArrayElementCleanup::RefcountDec(_, _) => "refcount_dec",
+                    ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
+                    ArrayElementCleanup::FreeString => "free_string",
+                    ArrayElementCleanup::WeakDec => "weak_dec",
+                };
+                let _ = writeln!(
+                    self.out,
+                    "reclaim_slot({}) [{}];",
+                    expr_to_str(self.program, place),
+                    tag
+                );
+            }
+            HirStmtKind::StringFree(e) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(self.out, "string_free({});", expr_to_str(self.program, e));
+            }
+            HirStmtKind::MutexDestroy(e) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(self.out, "mutex_destroy({});", expr_to_str(self.program, e));
+            }
+            HirStmtKind::CloseStdlibHandle { handle, teardown } => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "close_stdlib_handle[fn#{}]({});",
+                    teardown.0,
+                    expr_to_str(self.program, handle)
+                );
+            }
+            HirStmtKind::CancelFutureHandle { handle } => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "cancel_future_handle({});",
+                    expr_to_str(self.program, handle)
+                );
+            }
+            HirStmtKind::DropOwnedObject {
+                class_id,
+                ptr,
+                nullable,
+            } => {
+                write_indent(self.out, indent);
+                let dtor = class_id.map_or_else(|| "-".to_string(), |c| format!("class#{}", c.0));
+                let _ = writeln!(
+                    self.out,
+                    "drop_owned[dtor={}{}]({});",
+                    dtor,
+                    if *nullable { ", nullable" } else { "" },
+                    expr_to_str(self.program, ptr)
+                );
+            }
+            HirStmtKind::DropEnumPayload { local, enum_ty } => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "drop_enum[enum#{}](local#{});",
+                    enum_ty.0, local.0
+                );
+            }
+            HirStmtKind::DropClosureEnv {
+                env_local,
                 tier,
-                if *has_header { ", header" } else { "" },
-                expr_to_str(program, ptr)
-            );
-        }
-        HirStmtKind::StackDtor { class, ptr } => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "stack_dtor[class#{}]({});",
-                class.0,
-                expr_to_str(program, ptr)
-            );
-        }
-        HirStmtKind::SuperCall(s) => write_super_call(out, program, s, indent),
-        HirStmtKind::Block(b) => {
-            write_indent(out, indent);
-            out.push_str("{\n");
-            write_block(out, program, detail, b, indent + 2);
-            write_indent(out, indent);
-            out.push_str("}\n");
-        }
-        HirStmtKind::ArrayFill(s) => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "{}[{}..{}] = {};",
-                expr_to_str(program, &s.dst),
-                expr_to_str(program, &s.range.lo),
-                expr_to_str(program, &s.range.hi),
-                expr_to_str(program, &s.value),
-            );
-        }
-        HirStmtKind::ArrayCopy(s) => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "{}[{lo}..{hi}] = {}[{lo}..{hi}];",
-                expr_to_str(program, &s.dst),
-                expr_to_str(program, &s.src),
-                lo = expr_to_str(program, &s.range.lo),
-                hi = expr_to_str(program, &s.range.hi),
-            );
-        }
-        HirStmtKind::ArrayMove(s) => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "{}[{lo}+{d}..{hi}+{d}] = {}[{lo}+{srcoff}..{hi}+{srcoff}]; // memmove",
-                expr_to_str(program, &s.dst),
-                expr_to_str(program, &s.src),
-                lo = expr_to_str(program, &s.range.lo),
-                hi = expr_to_str(program, &s.range.hi),
-                d = s.dst_offset,
-                srcoff = s.src_offset,
-            );
-        }
-        HirStmtKind::NestedItem(_) => {
-            write_indent(out, indent);
-            out.push_str("<nested-item>\n");
-        }
-        HirStmtKind::Error => {
-            write_indent(out, indent);
-            out.push_str("<stmt-error>\n");
+                owned_fields,
+                ..
+            } => {
+                write_indent(self.out, indent);
+                let owned: Vec<u32> = owned_fields.iter().map(|f| f.index).collect();
+                let _ = writeln!(
+                    self.out,
+                    "drop_closure_env[{:?}](local#{}) owned={:?};",
+                    tier, env_local.0, owned
+                );
+            }
+            HirStmtKind::DropArray {
+                ptr,
+                has_header,
+                free_size,
+            } => {
+                write_indent(self.out, indent);
+                let tier = free_size.map_or_else(|| "libc".to_string(), |n| format!("huge:{n}"));
+                let _ = writeln!(
+                    self.out,
+                    "drop_array[{}{}]({});",
+                    tier,
+                    if *has_header { ", header" } else { "" },
+                    expr_to_str(self.program, ptr)
+                );
+            }
+            HirStmtKind::StackDtor { class, ptr } => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "stack_dtor[class#{}]({});",
+                    class.0,
+                    expr_to_str(self.program, ptr)
+                );
+            }
+            HirStmtKind::SuperCall(s) => self.super_call(s, indent),
+            HirStmtKind::Block(b) => {
+                write_indent(self.out, indent);
+                self.out.push_str("{\n");
+                self.block(b, indent + 2);
+                write_indent(self.out, indent);
+                self.out.push_str("}\n");
+            }
+            HirStmtKind::ArrayFill(s) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "{}[{}..{}] = {};",
+                    expr_to_str(self.program, &s.dst),
+                    expr_to_str(self.program, &s.range.lo),
+                    expr_to_str(self.program, &s.range.hi),
+                    expr_to_str(self.program, &s.value),
+                );
+            }
+            HirStmtKind::ArrayCopy(s) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "{}[{lo}..{hi}] = {}[{lo}..{hi}];",
+                    expr_to_str(self.program, &s.dst),
+                    expr_to_str(self.program, &s.src),
+                    lo = expr_to_str(self.program, &s.range.lo),
+                    hi = expr_to_str(self.program, &s.range.hi),
+                );
+            }
+            HirStmtKind::ArrayMove(s) => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "{}[{lo}+{d}..{hi}+{d}] = {}[{lo}+{srcoff}..{hi}+{srcoff}]; // memmove",
+                    expr_to_str(self.program, &s.dst),
+                    expr_to_str(self.program, &s.src),
+                    lo = expr_to_str(self.program, &s.range.lo),
+                    hi = expr_to_str(self.program, &s.range.hi),
+                    d = s.dst_offset,
+                    srcoff = s.src_offset,
+                );
+            }
+            HirStmtKind::NestedItem(_) => {
+                write_indent(self.out, indent);
+                self.out.push_str("<nested-item>\n");
+            }
+            HirStmtKind::Error => {
+                write_indent(self.out, indent);
+                self.out.push_str("<stmt-error>\n");
+            }
         }
     }
-}
 
-pub(super) fn write_block(
-    out: &mut String,
-    program: &HirProgram,
-    detail: DumpDetail,
-    block: &HirBlock,
-    indent: usize,
-) {
-    for stmt in &block.stmts {
-        write_stmt(out, program, detail, stmt, indent);
-        if detail == DumpDetail::WithDecisions {
-            write_decisions(out, indent, &stmt_decisions(stmt));
+    pub(super) fn block(&mut self, block: &HirBlock, indent: usize) {
+        for stmt in &block.stmts {
+            self.stmt(stmt, indent);
+            if self.detail == DumpDetail::WithDecisions {
+                write_decisions(self.out, indent, &stmt_decisions(stmt));
+            }
+        }
+        if let Some(result) = &block.result {
+            write_indent(self.out, indent);
+            let _ = writeln!(self.out, "= {}", expr_to_str(self.program, result));
         }
     }
-    if let Some(result) = &block.result {
-        write_indent(out, indent);
-        let _ = writeln!(out, "= {}", expr_to_str(program, result));
-    }
-}
 
-fn write_super_call(out: &mut String, program: &HirProgram, s: &HirSuperCall, indent: usize) {
-    write_indent(out, indent);
-    out.push_str("super(");
-    let args: Vec<String> = s.args.iter().map(|a| expr_to_str(program, a)).collect();
-    out.push_str(&args.join(", "));
-    out.push_str(");\n");
-}
-
-fn write_try_catch(
-    out: &mut String,
-    program: &HirProgram,
-    detail: DumpDetail,
-    t: &HirTryCatchStmt,
-    indent: usize,
-) {
-    write_indent(out, indent);
-    out.push_str("try {\n");
-    write_block(out, program, detail, &t.try_block, indent + 2);
-    for catch in &t.catches {
-        write_indent(out, indent);
-        let types = catch
-            .exception_types
+    fn super_call(&mut self, s: &HirSuperCall, indent: usize) {
+        write_indent(self.out, indent);
+        self.out.push_str("super(");
+        let args: Vec<String> = s
+            .args
             .iter()
-            .map(|ty| pretty_type(&program.types, ty))
-            .collect::<Vec<_>>()
-            .join(" | ");
-        let _ = writeln!(out, "}} catch {} : {} {{", catch.variable_name, types);
-        write_block(out, program, detail, &catch.body, indent + 2);
+            .map(|a| expr_to_str(self.program, a))
+            .collect();
+        self.out.push_str(&args.join(", "));
+        self.out.push_str(");\n");
     }
-    if let Some(finally_block) = &t.finally_block {
-        write_indent(out, indent);
-        out.push_str("} finally {\n");
-        write_block(out, program, detail, finally_block, indent + 2);
+
+    fn try_catch(&mut self, t: &HirTryCatchStmt, indent: usize) {
+        write_indent(self.out, indent);
+        self.out.push_str("try {\n");
+        self.block(&t.try_block, indent + 2);
+        for catch in &t.catches {
+            write_indent(self.out, indent);
+            let types = catch
+                .exception_types
+                .iter()
+                .map(|ty| pretty_type(&self.program.types, ty))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let _ = writeln!(self.out, "}} catch {} : {} {{", catch.variable_name, types);
+            self.block(&catch.body, indent + 2);
+        }
+        if let Some(finally_block) = &t.finally_block {
+            write_indent(self.out, indent);
+            self.out.push_str("} finally {\n");
+            self.block(finally_block, indent + 2);
+        }
+        write_indent(self.out, indent);
+        self.out.push_str("}\n");
     }
-    write_indent(out, indent);
-    out.push_str("}\n");
 }
 
 pub(super) fn write_indent(out: &mut String, indent: usize) {
@@ -392,7 +400,13 @@ mod tests {
 
     fn render(stmt: HirStmt) -> String {
         let mut out = String::new();
-        write_stmt(&mut out, &prog(), DumpDetail::CodeOnly, &stmt, 0);
+        let program = prog();
+        StatementWriter {
+            out: &mut out,
+            program: &program,
+            detail: DumpDetail::CodeOnly,
+        }
+        .stmt(&stmt, 0);
         out
     }
 

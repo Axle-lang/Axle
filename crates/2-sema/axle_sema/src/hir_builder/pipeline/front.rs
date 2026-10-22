@@ -20,6 +20,7 @@ use super::support::{type_decl_name, CrateFront};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::tables::NameView;
 use crate::hir_builder::{declaration_visitor, passes, synthesis, type_def};
 
 impl SemaPipeline<'_> {
@@ -67,11 +68,11 @@ impl SemaPipeline<'_> {
     /// single-crate path.
     fn synthesising_stdlib(&mut self, step: impl FnOnce(&mut LowerCtx)) {
         if self.multi {
-            self.ctx.naming.ids.set_registering_base(true);
+            self.ctx.naming.ids.route_inserts_to(NameView::Base);
         }
         step(&mut self.ctx);
         if self.multi {
-            self.ctx.naming.ids.set_registering_base(false);
+            self.ctx.naming.ids.route_inserts_to(NameView::Local);
         }
     }
 
