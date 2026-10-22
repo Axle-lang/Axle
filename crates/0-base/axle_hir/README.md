@@ -72,6 +72,9 @@ the static lookup tables.
   table length — a direct `.push` could compute its own id and shift a slot every
   consumer has already indexed (CONV-027, held by
   `check_program_tables_pushed_through_one_door.sh`).
+- A whole-program fact a pass concludes is published through one named door:
+  `set_may_throw_table`, `set_tail_call_sites`, `record_escape_analysis_ran`
+  (CONV-040). Readers use the bare field.
 
 The AST is deliberately **not** a dependency: the HIR is self-contained, and the
 two spellings it shares with the parser are anchored in `axle_common`.

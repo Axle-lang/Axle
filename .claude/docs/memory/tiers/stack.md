@@ -65,7 +65,7 @@ frame-resident buffer".
 A `T[N]` literal passes through **two** separate stages, each with its own
 threshold, and only the *tier* stage decides where the storage lives:
 
-1. **Representation** — `hir_builder::expr::mem::collections` picks the HIR
+1. **Representation** — `hir_builder::expr::mem::array_repeat` picks the HIR
    *shape*: a small literal materialised element-by-element (`ArrayInit`,
    a value-typed `HirType::Array{elem,size}`) vs. a byte-replicable fill
    collapsed to a repeat (`ArrayRepeat`, a pointer-typed `HeapOwned<elem>`).
