@@ -18,8 +18,8 @@
 //! Nothing about either can be checked. The address may be null, may point
 //! at a function of a different signature, may not point at code at all.
 //! So both earn the same E0707 gate as every other raw-pointer operation,
-//! for the reason that gate exists: the confinement is what makes the
-//! audit `grep unsafe` mean something.
+//! for the reason that gate exists: the confinement is what makes a
+//! `grep unsafe` find every such site.
 
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};

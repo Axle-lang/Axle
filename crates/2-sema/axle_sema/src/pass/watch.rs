@@ -8,14 +8,14 @@
 //! instrument and no others.
 //!
 //! This is the other tier: one observer, at the single loop that drives all
-//! seventy passes, reporting for **every one of them** whether it ran and
+//! passes, reporting for **every one of them** whether it ran and
 //! whether the program came out different. It costs nothing per pass because it
 //! touches none of them.
 //!
 //! Neither subsumes the other. "Which pass stopped touching my program" is
 //! usually enough to localise a problem, and it is total. "Which premise was
 //! missing" is what fixes it, and it is deep. Reporting only the second would
-//! leave fifty-nine passes silent; reporting only the first would say a pass
+//! leave every uninstrumented pass silent; reporting only the first would say a pass
 //! did nothing without ever saying why.
 //!
 //! # The fingerprint

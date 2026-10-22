@@ -118,41 +118,47 @@ const STDLIB_SPECS: &[Spec<Site>] = &[Spec {
 /// The annotations one source may write — a program's, or the stdlib's — as
 /// the engine's registry. `Copy`: two exist, each built once and shared.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Vocabulary(&'static Registry<Site>);
+pub(crate) struct Vocabulary {
+    registry: &'static Registry<Site>,
+}
 
 impl Vocabulary {
     /// What a program may write.
     pub(crate) fn program() -> Self {
         static PROGRAM: OnceLock<Registry<Site>> = OnceLock::new();
-        Self(PROGRAM.get_or_init(|| {
-            Registry::new(SPECS).expect("the built-in table names each annotation once")
-        }))
+        Self {
+            registry: PROGRAM.get_or_init(|| {
+                Registry::new(SPECS).expect("the built-in table names each annotation once")
+            }),
+        }
     }
 
     /// What a stdlib module may write: the program's registry, cloned, with
     /// the stdlib's own specs on top — a superset by construction.
     pub(crate) fn stdlib() -> Self {
         static STDLIB: OnceLock<Registry<Site>> = OnceLock::new();
-        Self(STDLIB.get_or_init(|| {
-            let mut registry = Self::program().0.clone();
-            for spec in STDLIB_SPECS {
+        Self {
+            registry: STDLIB.get_or_init(|| {
+                let mut registry = Self::program().registry.clone();
+                for spec in STDLIB_SPECS {
+                    registry
+                        .register(*spec)
+                        .expect("the stdlib's table names no annotation the program's does");
+                }
                 registry
-                    .register(*spec)
-                    .expect("the stdlib's table names no annotation the program's does");
-            }
-            registry
-        }))
+            }),
+        }
     }
 
     /// The engine's registry behind this vocabulary.
     pub(super) fn registry(self) -> &'static Registry<Site> {
-        self.0
+        self.registry
     }
 
     /// Every annotation this vocabulary holds, as `@a, @b, …`, for a
     /// diagnostic's hint: the list a user reads is the list checked.
     pub(crate) fn known_list(self) -> String {
-        self.0
+        self.registry
             .specs()
             .map(|spec| format!("@{}", spec.name))
             .collect::<Vec<_>>()
@@ -162,7 +168,7 @@ impl Vocabulary {
     /// Every annotation this vocabulary holds, with its one-line description,
     /// for an editor.
     pub(crate) fn described(self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        self.0.specs().map(|spec| (spec.name, spec.doc))
+        self.registry.specs().map(|spec| (spec.name, spec.doc))
     }
 }
 

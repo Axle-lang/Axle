@@ -43,7 +43,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
         HirStmtKind::Throw(axle_hir::HirThrowStmt {
             value: v,
             thrown_class,
-            // `drop_insertion` decides this, once the ledger says who owns what.
+            // `drop_insertion` decides this, once the drop plan says who owns what.
             value_owned: false,
         }),
         span,
