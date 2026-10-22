@@ -2,7 +2,6 @@
 //! program. Entry: a checked `HirProgram`; exit: errors appended, nothing
 //! mutated.
 
-use axle_hir::control_flow::arm_leaves_join;
 use axle_hir::{HirFunctionKind, HirProgram, TypeId, TypeIndices};
 
 use super::fields::{inherited_field_indices, required_fields};
@@ -48,7 +47,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // The fall-through exit is a normal completion too — unless the whole
         // body diverges (every path returns / throws before the end), in which
         // case there is no fall-through to check.
-        if !arm_leaves_join(&f.body) {
+        if !f.body.leaves_join() {
             checker.report_missing(f.body.span);
         }
     });

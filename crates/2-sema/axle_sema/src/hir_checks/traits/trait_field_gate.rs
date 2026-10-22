@@ -72,7 +72,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         for field in fields {
             // `peel_class_id` strips pointer / nullable wrappers to a bare
             // `User(id)`, so this fires whether the trait field stays bare
-            // `User(trait)` (today) or is later wrapped by an ownership tier.
+            // `User(trait)` or is wrapped by an ownership tier.
             // It does NOT peel arrays, so a `Trait[]` field is out of scope.
             let Some(trait_id) = field.ty.peel_class_id() else {
                 continue;

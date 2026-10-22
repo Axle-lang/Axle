@@ -25,7 +25,7 @@
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
 //! Catch / `throws` coverage is decided here by **`TypeId`** membership
-//! (`is_covered_chain` over the thrown class's `base` id-chain), the same
+//! (`ThrownChain::is_covered` over the thrown class's `base` id-chain), the same
 //! identity model codegen uses for its `catch` dispatch
 //! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
 //! Keying on the id rather than the simple class name keeps two distinct
@@ -60,9 +60,7 @@ use crate::hir_checks::harness;
 // The identity questions this walk asks live in `axle_hir`, where the
 // call-fact builder asks the same two about a call site; re-exported so a
 // consumer names one module rather than two halves of one subject.
-pub(in crate::hir_checks) use axle_hir::query::exception_coverage::{
-    is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
-};
+pub(in crate::hir_checks) use axle_hir::query::exception_coverage::user_facing_callee;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -331,7 +329,7 @@ impl<'a> ExceptionVisitor<'a> {
         site: ChargeSite,
     ) {
         for thrown in throws {
-            let Some(name) = type_name(self.program, thrown) else {
+            let Some(name) = self.program.exception_name(thrown) else {
                 continue;
             };
             // Match the thrown class against the catch / throws set
@@ -340,12 +338,12 @@ impl<'a> ExceptionVisitor<'a> {
             // drives both coverage and the checked-family verdict, so the two
             // cannot disagree about which class they mean. The name the
             // diagnostic reports comes from the callee's declared throws.
-            let (id_chain, _) = thrown_chains(self.program, thrown);
+            let chain = self.program.thrown_chain(thrown);
             let frames: &[HashSet<TypeId>] = match site {
                 ChargeSite::Call | ChargeSite::Consumed => &self.catch_stack,
                 ChargeSite::Leaving => &[],
             };
-            if is_covered_chain(&id_chain, self.own, frames) {
+            if chain.is_covered(self.own, frames) {
                 continue;
             }
             let callee = user_facing_callee(callee_name);
@@ -410,9 +408,9 @@ impl<'a> ExceptionVisitor<'a> {
 mod tests {
     use std::collections::HashSet;
 
+    use axle_hir::query::exception_coverage::ThrownChain;
     use axle_hir::TypeId;
 
-    use super::is_covered_chain;
     use crate::error::ErrorCode;
     use crate::tests::analyze_code_recovering;
 
@@ -485,9 +483,12 @@ mod tests {
     }
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
-    /// the shape `thrown_chains` produces for its id projection.
-    fn ids(items: &[u32]) -> Vec<TypeId> {
-        items.iter().map(|n| TypeId::new(*n)).collect()
+    /// the shape `HirProgram::thrown_chain` produces for its id projection.
+    fn ids(items: &[u32]) -> ThrownChain {
+        ThrownChain {
+            ids: items.iter().map(|n| TypeId::new(*n)).collect(),
+            names: Vec::new(),
+        }
     }
 
     /// Build an id-set from raw `TypeId` numbers, the shape a `throws`
@@ -510,7 +511,7 @@ mod tests {
     fn test_is_covered_chain_own_throws_covers() {
         let chain = ids(&[IO_EXCEPTION]);
         let own = id_set(&[IO_EXCEPTION]);
-        assert!(is_covered_chain(&chain, &own, &[]));
+        assert!(chain.is_covered(&own, &[]));
     }
 
     /// A throw covered by an active `catch` frame (by id) is covered.
@@ -518,7 +519,7 @@ mod tests {
     fn test_is_covered_chain_catch_frame_covers() {
         let chain = ids(&[IO_EXCEPTION]);
         let stack = vec![id_set(&[IO_EXCEPTION])];
-        assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
+        assert!(chain.is_covered(&HashSet::new(), &stack));
     }
 
     /// Catching a *parent* in the chain covers the thrown child — the
@@ -528,7 +529,7 @@ mod tests {
     fn test_is_covered_chain_parent_catch_covers_child() {
         let chain = ids(&[FILE_NOT_FOUND, IO_EXCEPTION, EXCEPTION]);
         let stack = vec![id_set(&[EXCEPTION])];
-        assert!(is_covered_chain(&chain, &HashSet::new(), &stack));
+        assert!(chain.is_covered(&HashSet::new(), &stack));
     }
 
     /// Neither the `throws` set nor any catch frame names an id in the
@@ -537,11 +538,7 @@ mod tests {
     fn test_is_covered_chain_no_handler_is_uncovered() {
         let chain = ids(&[IO_EXCEPTION, EXCEPTION]);
         let stack = vec![id_set(&[PARSE_EXCEPTION])];
-        assert!(!is_covered_chain(
-            &chain,
-            &id_set(&[SOCKET_EXCEPTION]),
-            &stack
-        ));
+        assert!(!chain.is_covered(&id_set(&[SOCKET_EXCEPTION]), &stack));
     }
 
     /// Catching the *child* does NOT cover a thrown parent — coverage
@@ -551,7 +548,7 @@ mod tests {
     fn test_is_covered_chain_child_catch_does_not_cover_parent() {
         let chain = ids(&[EXCEPTION]);
         let stack = vec![id_set(&[IO_EXCEPTION])];
-        assert!(!is_covered_chain(&chain, &HashSet::new(), &stack));
+        assert!(!chain.is_covered(&HashSet::new(), &stack));
     }
 
     /// The aliasing hole this id-based coverage closes: two distinct
@@ -563,6 +560,6 @@ mod tests {
     fn test_is_covered_chain_same_name_distinct_id_not_covered() {
         let crate_b_foo = ids(&[21]);
         let stack = vec![id_set(&[20])];
-        assert!(!is_covered_chain(&crate_b_foo, &HashSet::new(), &stack));
+        assert!(!crate_b_foo.is_covered(&HashSet::new(), &stack));
     }
 }

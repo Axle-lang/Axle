@@ -29,7 +29,6 @@ use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef, TypeId};
 use super::edge_arity::MismatchedEdges;
 use super::trait_binding::{signature_matches, TraitBinding};
 use crate::error::SemanticError;
-use crate::hir_checks::exception_check::{thrown_name_chain, type_name};
 
 /// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -59,7 +58,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // would read as missing. Its conformance was verified when the stdlib
         // compiled; a user class implementing a stdlib trait keeps real bodies
         // and is still checked.
-        if is_synthesized_stdlib_class(program, *id) {
+        if program.is_stdlib_synthesized_class(*id) {
             continue;
         }
         // A throwable class stores its `__type_id` in a trailing slot (the fixed
@@ -130,22 +129,6 @@ struct TraitImplementer<'a> {
     id: TypeId,
     name: &'a str,
     span: Span,
-}
-
-/// Whether `class_id` was synthesised from stdlib metadata rather than
-/// declared in this compilation unit — read off
-/// [`ClassOrigin`](axle_hir::ClassOrigin), which the synthesising pass stamps
-/// at the moment it creates the class.
-///
-/// The origin is read, never inferred from a method's spelling: a synthesised
-/// stdlib method keeps its source name and carries its FFI symbol in
-/// `link_symbol`, so nothing about a name distinguishes one from a locally
-/// declared method.
-fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
-    program
-        .type_def(class_id)
-        .class_facts()
-        .is_some_and(|f| f.origin.is_stdlib_synthesized())
 }
 
 impl TraitImplementer<'_> {
@@ -266,13 +249,13 @@ fn impl_throws_within_contract(
     let contract_names: Vec<String> = contract
         .throws
         .iter()
-        .filter_map(|t| type_name(program, t))
+        .filter_map(|t| program.exception_name(t))
         .collect();
     if contract_names.len() != contract.throws.len() {
         return true;
     }
     func.throws.iter().all(|thrown| {
-        let chain = thrown_name_chain(program, thrown);
+        let chain = program.thrown_chain(thrown).names;
         chain.is_empty() || contract_names.iter().any(|c| chain.contains(c))
     })
 }
@@ -974,7 +957,7 @@ mod tests {
             span: sp(),
         });
         assert!(
-            !thrown_name_chain(&p, &HirType::User(io_exc_id)).is_empty(),
+            !p.thrown_chain(&HirType::User(io_exc_id)).names.is_empty(),
             "fixture sanity: the thrown type must resolve to a non-empty name chain"
         );
         let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);

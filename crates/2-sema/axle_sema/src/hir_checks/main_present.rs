@@ -1,6 +1,6 @@
 //! E0001 — program contains no top-level `main` function.
 //!
-//! The CLI compiles every `.axle` source as an executable today.
+//! The CLI compiles every `.axle` source as an executable.
 //! Without a top-level `fn main(): i32` (or `void`), the linker
 //! fails late with an undefined-symbol error that gives users no
 //! line / hint. Surface the missing entry point at sema time

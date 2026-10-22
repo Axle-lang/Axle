@@ -75,7 +75,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     if program.stdlib_handle_classes.is_empty() {
         return;
     }
-    let dispatched = dispatched_traits(program);
+    let dispatched = DispatchCollector::collect(program);
     if dispatched.is_empty() {
         return;
     }
@@ -121,18 +121,22 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// the synthesis — so pointing at its "declaration" lands the caret on a type
 /// annotation the reader cannot act on, under a message that says *dispatched
 /// here*.
-fn dispatched_traits(program: &HirProgram) -> HashMap<TypeId, Span> {
-    let mut v = DispatchCollector {
-        traits: HashMap::new(),
-    };
-    for f in &program.functions {
-        walk_hir_block(&mut v, &f.body);
-    }
-    v.traits
-}
-
 struct DispatchCollector {
     traits: HashMap<TypeId, Span>,
+}
+
+impl DispatchCollector {
+    /// Every trait some function body dispatches through, with the first call
+    /// site that does.
+    fn collect(program: &HirProgram) -> HashMap<TypeId, Span> {
+        let mut v = DispatchCollector {
+            traits: HashMap::new(),
+        };
+        for f in &program.functions {
+            walk_hir_block(&mut v, &f.body);
+        }
+        v.traits
+    }
 }
 
 impl HirVisit for DispatchCollector {

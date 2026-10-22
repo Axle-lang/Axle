@@ -33,8 +33,7 @@
 //! lowered program knows which circuit a cross-crate base belongs to.
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
-use axle_common::limits::MAX_INHERITANCE_DEPTH;
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::pretty;
@@ -49,7 +48,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
                 // The whole chain, not just the immediate base: `class A : B`
                 // with `class B : Exception` smuggles A into the hierarchy
                 // just as directly.
-                if chain_reaches_throwable(program, *id) {
+                if program.base_chain_reaches_throwable(*id) {
                     errors.push(SemanticError::class_extends_exception_forbidden(
                         name, *span,
                     ));
@@ -92,21 +91,10 @@ fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<S
     }
 }
 
-/// `true` when any base of `start` (excluding `start` itself) is a
-/// throwable. Depth-capped like every other base walk, so a cycle the
-/// AST pass has already reported cannot spin here.
-fn chain_reaches_throwable(program: &HirProgram, start: TypeId) -> bool {
-    program
-        .base_chain(start)
-        .skip(1)
-        .take(MAX_INHERITANCE_DEPTH)
-        .any(|id| program.class_is_throwable(id))
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirType, Visibility};
+    use axle_hir::{HirField, HirType, TypeId, Visibility};
 
     use super::*;
 

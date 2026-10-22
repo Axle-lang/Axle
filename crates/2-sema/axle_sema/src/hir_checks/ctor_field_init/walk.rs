@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, TypeId};
 
@@ -204,12 +203,10 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             HirStmtKind::If(i) => {
                 self.visit_expr(&i.condition);
                 let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
-                let then_div = arm_leaves_join(&i.then_block);
+                let then_div = i.then_block.leaves_join();
                 let (else_state, else_div) = match (i.else_block(), i.else_if()) {
-                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), arm_leaves_join(b)),
-                    (None, Some(ei)) => {
-                        (self.run_branch(|s| s.visit_stmt(ei)), stmt_leaves_join(ei))
-                    }
+                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), b.leaves_join()),
+                    (None, Some(ei)) => (self.run_branch(|s| s.visit_stmt(ei)), ei.leaves_join()),
                     // No else: the fall-through arm assigns nothing.
                     (None, None) => (self.state.clone(), false),
                 };
@@ -234,7 +231,7 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                 // fire the assignments are discarded (conservative: E0740 may fire
                 // on valid code, but never misses a null field that would segfault
                 // on teardown). A jump-free body threads straight through.
-                if body_can_break_or_continue(&dw.body) {
+                if dw.body.can_break_or_continue() {
                     let _ = self.run_branch(|s| s.visit_scope(&dw.body));
                 } else {
                     self.visit_scope(&dw.body);
@@ -266,12 +263,12 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             HirStmtKind::TryCatch(tc) => {
                 let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
                 let mut survivors = Vec::new();
-                if !arm_leaves_join(&tc.try_block) {
+                if !tc.try_block.leaves_join() {
                     survivors.push(try_state);
                 }
                 for clause in &tc.catches {
                     let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
-                    if !arm_leaves_join(&clause.body) {
+                    if !clause.body.leaves_join() {
                         survivors.push(catch_state);
                     }
                 }
@@ -282,7 +279,7 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             }
             // `synchronized (lock) { body }` runs its body unconditionally (no
             // zero-run arm), so thread its state straight through like a nested
-            // block; divergence is already modelled by `stmt_terminates`.
+            // block; divergence is already modelled by `HirStmt::terminates`.
             HirStmtKind::Synchronized(s) => self.visit_scope(&s.body),
             // A `let x = init;` initialiser runs unconditionally; a field
             // assigned in a chained initialiser (`let t = self.p = alloc()`)

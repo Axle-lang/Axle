@@ -2,7 +2,7 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::query::control_flow::{block_terminates, stmt_terminates};
+use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirStmt, HirStmtKind};
 
 use super::branches::walk_loop_body_fixpoint;
@@ -59,15 +59,15 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             let mut else_exits = false;
             if let Some(b) = i.else_block() {
                 walk_scoped_block(t, b, &mut else_state);
-                else_exits = block_terminates(b, false);
+                else_exits = b.terminates(TailExpression::FallsThrough);
             } else if let Some(ei) = i.else_if() {
                 walk_stmt(t, ei, &mut else_state);
-                else_exits = stmt_terminates(ei, false);
+                else_exits = ei.terminates(TailExpression::FallsThrough);
             }
             *state = join_if_arms(
                 IfArm {
                     state: then_state,
-                    leaves_function: block_terminates(&i.then_block, false),
+                    leaves_function: i.then_block.terminates(TailExpression::FallsThrough),
                 },
                 IfArm {
                     state: else_state,

@@ -40,7 +40,6 @@ mod collect;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::control_flow::{arm_leaves_join, body_can_break_or_continue, stmt_leaves_join};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId,
@@ -155,16 +154,14 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 // An arm that leaves the join (`return` / `throw`, or a terminal
                 // `break` / `continue`) never reaches the merge, so it must not
                 // constrain it — else a surviving local is spuriously dropped.
-                let then_div = arm_leaves_join(&i.then_block);
+                let then_div = i.then_block.leaves_join();
 
                 // Build the else arm's post-state and divergence. The
                 // `else if` chain is itself an `if` statement; recurse
                 // through the same join logic by visiting it as a stmt.
                 let (else_state, else_div) = match (i.else_block(), i.else_if()) {
-                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), arm_leaves_join(b)),
-                    (None, Some(ei)) => {
-                        (self.run_branch(|s| s.visit_stmt(ei)), stmt_leaves_join(ei))
-                    }
+                    (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), b.leaves_join()),
+                    (None, Some(ei)) => (self.run_branch(|s| s.visit_stmt(ei)), ei.leaves_join()),
                     // No else: the fall-through arm assigns nothing and
                     // never diverges, so the join can't gain any local.
                     (None, None) => (self.assigned.clone(), false),
@@ -190,7 +187,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 // iteration can skip a tail assignment, so when either can fire
                 // the body's assignments are discarded (conservative: E0010 may
                 // fire on valid code, never the reverse). Jump-free threads.
-                if body_can_break_or_continue(&dw.body) {
+                if dw.body.can_break_or_continue() {
                     let _ = self.run_branch(|s| s.visit_scope(&dw.body));
                 } else {
                     self.visit_scope(&dw.body);
@@ -237,14 +234,14 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             HirStmtKind::TryCatch(tc) => {
                 let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
                 let mut survivors = Vec::new();
-                if !arm_leaves_join(&tc.try_block) {
+                if !tc.try_block.leaves_join() {
                     survivors.push(try_state);
                 }
                 // `run_branch` restored `self.assigned` to the pre-try state,
                 // so each catch is naturally played from it.
                 for clause in &tc.catches {
                     let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
-                    if !arm_leaves_join(&clause.body) {
+                    if !clause.body.leaves_join() {
                         survivors.push(catch_state);
                     }
                 }
