@@ -212,14 +212,17 @@ impl Transform {
 /// double-free on every escaping one, so there is no behaviour that could
 /// honour the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MandatoryTransform(pub Transform);
+pub struct MandatoryTransform {
+    /// The transform the request asked to leave out.
+    pub transform: Transform,
+}
 
 impl fmt::Display for MandatoryTransform {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "`{}` is tier `Lower` — mandatory work reads what it produces, so it cannot be disabled",
-            self.0.label()
+            self.transform.label()
         )
     }
 }

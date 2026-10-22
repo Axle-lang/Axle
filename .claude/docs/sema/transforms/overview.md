@@ -34,11 +34,17 @@ Module paths in the tables below are relative to
 
 ## Pre-check transforms (before safety walkers)
 
-Every row here is `PassTier::Lower`: it runs ahead of the verifiers, so its
-effect cannot depend on the optimisation level. On the compile path a row is
-mandatory by position, whatever its toggle says. The one exception is the LSP
-preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
-intact for the span index and switches off `inline_trivial`, `ctor_inline`,
+Every row here declares `PassTier::Lower`, and the declaration is a statement
+about position: `check_order` refuses an optional row ahead of a verifier,
+because a diagnostic that moved with the optimisation level could not be
+explained. It is not always a statement about removability. The four
+canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
+by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
+upstream of a verifier is that skipping them moves no diagnostic, which
+`axle_sema/tests/transform_independence.rs` holds. `factory_inline`,
+`ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
+and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
+intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
 `factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
 list is in [`../pipeline/config.md`](../pipeline/config.md)).
 
