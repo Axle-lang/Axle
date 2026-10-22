@@ -49,7 +49,7 @@ pub(super) fn lower_abs<'ctx, 'hir>(
     // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let lowered = cg.lower_expr(&args[0])?;
-    let int_v = downcast::expect_int(lowered, "abs: operand is an integer")?;
+    let int_v = downcast::expect_int(lowered, msg::ABS_OPERAND_IS_AN_INTEGER)?;
     let int_ty = int_v.repr();
     let bits = int_ty.bits();
     if !matches!(bits, 8 | 16 | 32 | 64) {

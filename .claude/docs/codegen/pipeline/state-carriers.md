@@ -253,9 +253,10 @@ the seeding in the tests fills exactly what the registration carries.
 - `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
   asked once per function.
 - `gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>` — GEP CSE.
-  The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, two_index, hint }`:
-  `GepIndex` separates a struct field ordinal from an SSA index, and `hint`
-  keeps a no-`inbounds` address from being served where the claim was made.
+  The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, shape: GepShape, bounds: GepBounds }`:
+  `GepIndex` separates a struct field ordinal from an SSA index, `GepShape`
+  the flat `[i]` from the inline `[0, i]` form, and `GepBounds::Hint` keeps a
+  no-`inbounds` address from being served where the claim was made.
 - `gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` — GEP
   store-forwarding, and the two recorders differ by what they invalidate. A
   **store** may numerically alias every other SSA GEP, so `record_gep_value`

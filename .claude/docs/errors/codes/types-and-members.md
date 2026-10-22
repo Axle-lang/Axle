@@ -506,7 +506,7 @@ every path (E0777).
   the scalar and pointer shapes only. Without the rule codegen stops with an
   internal error naming a `HirType`.
 - **Single source:** `HirType::renders_in_print` (in `axle_hir`) carries the set and
-  mirrors the codegen lowering in `hir_codegen/builtins/print.rs`.
+  mirrors the codegen lowering in `hir_codegen/builtins/print/coerce.rs`.
 - **Raised by:** `hir_checks/types/print_args.rs`, a late check, because refusing
   during lowering would abort before the checks that report the real fault (a
   `for … of` over an integer, whose untyped binding was what reached the print).

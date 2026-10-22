@@ -20,9 +20,9 @@ names its stream and gives the language server a class to show signature help fo
 ## Two spellings, one runtime
 
 ```text
-println("hi")              bare builtin   -> codegen print.rs -> axle_printf_* / axle_printf_0
+println("hi")              bare builtin   -> codegen builtins/print/ -> axle_printf_* / axle_printf_0
 Console::println("hi")     static fn      -> console.axle -> libc puts
-eprintln("x", 42)          bare builtin   -> codegen print.rs (PrintStream::Stderr) -> axle_eprintf_*
+eprintln("x", 42)          bare builtin   -> codegen builtins/print/ (PrintStream::Stderr) -> axle_eprintf_*
 Console::errorln("x")      static fn      -> console.axle -> libc fputs(stderr)
 ```
 
@@ -41,8 +41,9 @@ Every method is a `static fn` dispatched directly (`Console::println(x)`), not a
 | Mixed arguments | typed-variadic | one `axle_printf_*` call per argument |
 
 The comment block at the top of `console.axle` names the same mapping. The
-variadic form is codegen's, not the class's: `print.rs` emits one typed call per
-argument, plus `axle_printf_0("\n")` for `println`.
+variadic form is codegen's, not the class's: `builtins/print/` emits one typed call per
+argument, with the newline folded into the last argument's format; only a
+zero-argument `println()` emits `axle_printf_0("\n")`.
 
 ## Bare prelude builtins
 

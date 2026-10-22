@@ -26,6 +26,7 @@ mod print;
 mod sortkey;
 mod string_clone;
 mod strings;
+mod widen;
 mod word;
 
 use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
@@ -331,7 +332,7 @@ mod tests {
 
     /// `eprintln(42)` must route to the stderr `axle_eprintf_d` wrapper, not
     /// `axle_printf_d` — the whole point of the stream split
-    /// (`print::stream_spec`). Without the split every `eprintln` would
+    /// (`print::stream::PrintStream::spec_for`). Without the split every `eprintln` would
     /// silently write stdout.
     #[test]
     fn eprintln_i32_emits_eprintf_not_printf() {

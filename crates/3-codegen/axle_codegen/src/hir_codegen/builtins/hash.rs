@@ -12,9 +12,9 @@
 //! | arg type                         | lowering                                          |
 //! |----------------------------------|---------------------------------------------------|
 //! | `string`                         | `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)` |
-//! | `i64`                            | inline double-keyed SplitMix64                    |
-//! | `i32` / `i16` / `i8` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
-//! | `User(_)` (class handle)         | ptrtoint to i64 → inline double-keyed SplitMix64  |
+//! | `i64` / `u64`                     | inline double-keyed SplitMix64                    |
+//! | `i8..i32` / `u8..u32` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
+//! | `User(_)` / trait object         | ptrtoint to i64 → inline double-keyed SplitMix64  |
 //!
 //! Integer keys inline `splitmix64(x ^ k0) ^ k1` (xor + two
 //! multiplies + two xor-shifts + two key-xors) so the SwissTable
@@ -67,6 +67,7 @@ use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::{Addr, Int, Value};
 use axle_codegen_kernel::{downcast, module};
 
+use super::widen::widen_int;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
@@ -84,7 +85,8 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
         HirType::I64 | HirType::U64 => {
-            let key = downcast::expect_int(lowered, "hash_key i64 operand lowers to an integer")?;
+            let key =
+                downcast::expect_int(lowered, msg::HASH_KEY_I64_OPERAND_LOWERS_TO_AN_INTEGER)?;
             inline_mix_i64(cg, key)
         }
         // Every narrow key widens by `zext`, signed or not: the hash is over
@@ -98,7 +100,15 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         | HirType::U8
         | HirType::Bool
         | HirType::Char => {
-            let widened = widen_int_to_i64(cg, lowered)?;
+            let narrow =
+                downcast::expect_int(lowered, msg::HASH_KEY_NARROW_INTEGER_KEY_IS_AN_INTEGER)?;
+            let widened = widen_int(
+                cg,
+                narrow,
+                IntBits::B64,
+                Signedness::Unsigned,
+                labels::LL_NOOP,
+            )?;
             inline_mix_i64(cg, widened)
         }
         // A user-class instance is an LLVM pointer: pointer identity IS the hash
@@ -108,12 +118,31 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // through.
         HirType::User(_) | HirType::TraitObject { .. } => {
             let ptr_v =
-                downcast::expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
+                downcast::expect_ptr(lowered, msg::HASH_KEY_USER_CLASS_HANDLE_LOWERS_TO_A_POINTER)?;
             let i64_ty = cg.types().int(IntBits::B64);
             let int_v = cg.ir().ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
             inline_mix_i64(cg, int_v)
         }
-        other => Err(internal_err(msg::hash_key_unsupported_ty(other))),
+        // Floats are refused by design (NaN equality, precision as identity);
+        // every other variant is named so a new `HirType` forces a decision here.
+        HirType::F32
+        | HirType::F64
+        | HirType::Unit
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => Err(internal_err(msg::hash_key_unsupported_ty(arg_ty))),
     }
 }
 
@@ -224,37 +253,36 @@ fn inline_mix_i64<'ctx, 'hir>(
     x: Int<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (k0, k1) = load_hash_key(cg)?;
-    let k0 = downcast::expect_int(k0, "hash seed lo (k0) is i64")?;
-    let k1 = downcast::expect_int(k1, "hash seed hi (k1) is i64")?;
-    // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
+    let k0 = downcast::expect_int(k0, msg::HASH_SEED_LO_K0_IS_I64)?;
+    let k1 = downcast::expect_int(k1, msg::HASH_SEED_HI_K1_IS_I64)?;
     let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
-    let c1 = cg.ir().const_u64(SPLITMIX64_MUL1);
-    let s1 = cg.ir().const_u64(SPLITMIX64_SHIFT1);
-    let h1 = {
-        let shifted = cg
-            .ir()
-            .right_shift(h0, s1, Signedness::Unsigned, labels::LL_NOOP)?;
-        let xored = cg.ir().xor(h0, shifted, labels::LL_NOOP)?;
-        cg.ir().int_mul(xored, c1, labels::LL_NOOP)?
-    };
-    let c2 = cg.ir().const_u64(SPLITMIX64_MUL2);
-    let s2 = cg.ir().const_u64(SPLITMIX64_SHIFT2);
-    let h2 = {
-        let shifted = cg
-            .ir()
-            .right_shift(h1, s2, Signedness::Unsigned, labels::LL_NOOP)?;
-        let xored = cg.ir().xor(h1, shifted, labels::LL_NOOP)?;
-        cg.ir().int_mul(xored, c2, labels::LL_NOOP)?
-    };
+    let h1 = splitmix_round(cg, h0, SPLITMIX64_SHIFT1, SPLITMIX64_MUL1)?;
+    let h2 = splitmix_round(cg, h1, SPLITMIX64_SHIFT2, SPLITMIX64_MUL2)?;
     let s3 = cg.ir().const_u64(SPLITMIX64_SHIFT3);
     let shifted = cg
         .ir()
         .right_shift(h2, s3, Signedness::Unsigned, labels::LL_NOOP)?;
     let h3 = cg.ir().xor(h2, shifted, labels::LL_NOOP)?;
-    // Mask the bijection's output with the independent high key so a
-    // single observed hash can't be inverted back to k0.
+    // The independent high key masks the bijection's output, so one observed
+    // hash cannot be inverted back to k0.
     let keyed = cg.ir().xor(h3, k1, labels::LL_NOOP)?;
     Ok(keyed.into())
+}
+
+/// One SplitMix64 round: `(h ^ (h >> shift)) * multiplier`.
+fn splitmix_round<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    h: Int<'ctx>,
+    shift: u64,
+    multiplier: u64,
+) -> Result<Int<'ctx>, CodegenError> {
+    let shift = cg.ir().const_u64(shift);
+    let multiplier = cg.ir().const_u64(multiplier);
+    let shifted = cg
+        .ir()
+        .right_shift(h, shift, Signedness::Unsigned, labels::LL_NOOP)?;
+    let xored = cg.ir().xor(h, shifted, labels::LL_NOOP)?;
+    Ok(cg.ir().int_mul(xored, multiplier, labels::LL_NOOP)?)
 }
 
 /// `hash_key(string)` → `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)`.
@@ -284,17 +312,4 @@ fn call_hash_string<'ctx, 'hir>(
     let (k0, k1) = load_hash_key(cg)?;
     let args = CallArgs::new().and(s).and(k0).and(k1);
     call_stdlib_returning_i64(cg, mod_path::HASHING, fn_name::HASH_STRING_SEEDED, args)
-}
-
-fn widen_int_to_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-) -> Result<Int<'ctx>, CodegenError> {
-    let int_v = downcast::expect_int(v, "hash_key narrow integer key is an integer")?;
-    let i64_ty = cg.types().int(IntBits::B64);
-    if int_v.bits() == 64 {
-        return Ok(int_v);
-    }
-    let widened = cg.ir().int_z_extend(int_v, i64_ty, labels::LL_NOOP)?;
-    Ok(widened)
 }

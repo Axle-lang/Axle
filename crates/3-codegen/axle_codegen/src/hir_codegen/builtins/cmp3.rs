@@ -92,7 +92,24 @@ pub(super) fn lower_compare<'ctx, 'hir>(
         // element type. A trait-typed value is the same pointer, whatever
         // contract it is viewed through.
         HirType::User(_) | HirType::TraitObject { .. } => three_way_ptr(cg, a, b),
-        other => Err(internal_err(msg::compare_unsupported_ty(other))),
+        // Every other variant has no total order; naming them makes a new
+        // `HirType` a compile error here.
+        HirType::Unit
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => Err(internal_err(msg::compare_unsupported_ty(arg_ty))),
     }
 }
 
@@ -110,8 +127,8 @@ fn three_way_ptr<'ctx, 'hir>(
     a: Value<'ctx>,
     b: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let a = downcast::expect_ptr(a, "compare user-class operand lowers to a pointer")?;
-    let b = downcast::expect_ptr(b, "compare user-class operand lowers to a pointer")?;
+    let a = downcast::expect_ptr(a, msg::COMPARE_USER_CLASS_OPERAND_LOWERS_TO_A_POINTER)?;
+    let b = downcast::expect_ptr(b, msg::COMPARE_USER_CLASS_OPERAND_LOWERS_TO_A_POINTER)?;
     let i64_ty = cg.types().int(IntBits::B64);
     let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
     let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
@@ -131,8 +148,8 @@ fn three_way_int<'ctx, 'hir>(
     b: Value<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let a = downcast::expect_int(a, "compare integer operand lowers to an int")?;
-    let b = downcast::expect_int(b, "compare integer operand lowers to an int")?;
+    let a = downcast::expect_int(a, msg::COMPARE_INTEGER_OPERAND_LOWERS_TO_AN_INT)?;
+    let b = downcast::expect_int(b, msg::COMPARE_INTEGER_OPERAND_LOWERS_TO_AN_INT)?;
     let of = Signedness::from_signed(signedness.is_signed());
     let gt = IntCmp::ordered(OrderRel::Gt, of);
     let lt = IntCmp::ordered(OrderRel::Lt, of);
@@ -148,8 +165,8 @@ fn three_way_float<'ctx, 'hir>(
     a: Value<'ctx>,
     b: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let a = downcast::expect_float(a, "compare float operand lowers to a float")?;
-    let b = downcast::expect_float(b, "compare float operand lowers to a float")?;
+    let a = downcast::expect_float(a, msg::COMPARE_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
+    let b = downcast::expect_float(b, msg::COMPARE_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
     let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
     let ordered_lt = cg.ir().float_compare(FloatCmp::Lt, a, b, labels::LL_NOOP)?;
     // `fcmp uno x, x` is true iff x is NaN.

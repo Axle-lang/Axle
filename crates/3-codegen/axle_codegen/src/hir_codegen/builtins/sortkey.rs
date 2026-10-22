@@ -16,8 +16,8 @@
 //!
 //! | operand type            | key                                              |
 //! |-------------------------|--------------------------------------------------|
-//! | `i8` / `i16`/`i32`/`i64`| sign-extend to `i64`, flip bit 63 (signed→unsigned order) |
-//! | `bool` / `char`         | zero-extend to `i64` (already unsigned)          |
+//! | `i8`..`i64`             | sign-extend to `i64`, flip bit 63 (signed→unsigned order) |
+//! | `u8`..`u64` / `bool` / `char` | zero-extend to `i64` (already unsigned)    |
 //! | `f32` / `f64`           | NaN-last order-preserving bit transform          |
 //!
 //! **Signed integers.** Flipping the sign bit maps `[i64::MIN, i64::MAX]`
@@ -59,7 +59,7 @@ use axle_codegen_kernel::ir::{Int, Value};
 use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 
@@ -92,7 +92,27 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
         HirType::Bool | HirType::Char => int_key(cg, v, ScalarSignedness::Unsigned),
         HirType::F64 => float64_key(cg, v),
         HirType::F32 => float32_key(cg, v),
-        _ => non_radix_key(cg),
+        // No radix order: the abort documents a routing regression. Variants
+        // are named so a new `HirType` must pick a side.
+        HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => non_radix_key(cg),
     }
 }
 
@@ -128,7 +148,7 @@ fn int_key<'ctx, 'hir>(
     signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let a = downcast::expect_int(v, "sortKey integer operand lowers to an int")?;
+    let a = downcast::expect_int(v, msg::SORTKEY_INTEGER_OPERAND_LOWERS_TO_AN_INT)?;
     let wide = cg.match_int_width(a, i64_ty, signedness)?;
     if !signedness.is_signed() {
         return Ok(wide.into());
@@ -143,7 +163,7 @@ fn float64_key<'ctx, 'hir>(
     v: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
+    let f = downcast::expect_float(v, msg::SORTKEY_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
     let bits = cg.ir().bit_cast(f, i64_ty, labels::LL_NOOP)?;
     let transformed = order_preserving(cg, bits, 63)?;
     // Any NaN → maximum key, so every NaN sorts after every non-NaN
@@ -166,7 +186,7 @@ fn float32_key<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let i32_ty = cg.types().int(IntBits::B32);
     let i64_ty = cg.types().int(IntBits::B64);
-    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
+    let f = downcast::expect_float(v, msg::SORTKEY_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
     let bits = cg.ir().bit_cast(f, i32_ty, labels::LL_NOOP)?;
     let transformed = order_preserving(cg, bits, 31)?;
     let wide = cg.ir().int_z_extend(transformed, i64_ty, labels::LL_NOOP)?;

@@ -33,7 +33,7 @@
 //! ```
 //!
 //! The three cold edges converge on one block, and that block is the **runtime
-//! shim** — which stays exactly as it was. It owns the out-of-memory contract
+//! shim**. It owns the out-of-memory contract
 //! (`AxleString::build` raises `IllegalStateException` and hands back the null
 //! sentinel), and reproducing that contract in IR would give it two owners. So
 //! the inline path handles only the case it can handle exactly, and every other
@@ -57,8 +57,8 @@
 //!
 //! ## Codegen writes the string layout here
 //!
-//! This is the first site where codegen *writes* a string header, having only
-//! read one before (`builtins::strings::lower_string_byte_len`). Both writers
+//! Codegen *writes* a string header here and reads one in
+//! `builtins::strings::lower_string_byte_len`. Both
 //! read their constants from `axle_common::limits`, and the runtime's `HEADER`
 //! is defined as `STRING_HEADER_SIZE` rather than restated — so there is one
 //! layout with two transcribers, not two layouts. The end-to-end lock is the
@@ -105,7 +105,7 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
     // Arity (exactly one string) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs.
     let src = cg.lower_expr(&args[0])?;
-    let src = downcast::expect_ptr(src, "__string_clone source AxleString lowers to a pointer")?;
+    let src = downcast::expect_ptr(src, msg::STRING_CLONE_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER)?;
 
     // Every failed precondition lands on the shim, so the region names that
     // block once and no step below has to carry it.
@@ -224,7 +224,7 @@ fn alloc_buffer<'ctx, 'hir>(
     )?;
     Ok(downcast::expect_ptr(
         cg.call_basic_value(site, msg::MALLOC_RETURNED_NO_VALUE)?,
-        "the string pool allocator returns a pointer",
+        msg::THE_STRING_POOL_ALLOCATOR_RETURNS_A_POINTER,
     )?)
 }
 
@@ -287,7 +287,7 @@ fn call_shim<'ctx, 'hir>(
     )?;
     Ok(downcast::expect_ptr(
         cg.call_basic_value(site, msg::STRING_CLONE_NO_VALUE)?,
-        "axle_string_clone returns a pointer",
+        msg::AXLE_STRING_CLONE_RETURNS_A_POINTER,
     )?)
 }
 

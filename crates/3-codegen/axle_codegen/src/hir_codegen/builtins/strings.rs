@@ -21,7 +21,7 @@ use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::labels;
 
@@ -40,7 +40,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     let i_val = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
         s_val,
-        "__string_byte_at source AxleString lowers to a pointer",
+        msg::STRING_BYTE_AT_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER,
     )?;
     let i8_ty = cg.types().int(IntBits::B8);
     let i32_ty = cg.types().int(IntBits::B32);
@@ -86,7 +86,7 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
     let off = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
         s_val,
-        "__string_word_at source AxleString lowers to a pointer",
+        msg::STRING_WORD_AT_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER,
     )?;
     let i64_ty = cg.types().int(IntBits::B64);
     // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, which is
@@ -115,7 +115,7 @@ pub(super) fn lower_string_word32_at<'ctx, 'hir>(
     let off = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
         s_val,
-        "__string_word32_at source AxleString lowers to a pointer",
+        msg::STRING_WORD32_AT_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER,
     )?;
     let i32_ty = cg.types().int(IntBits::B32);
     let i64_ty = cg.types().int(IntBits::B64);
@@ -149,7 +149,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let s_val = cg.lower_expr(&args[0])?;
     let s_ptr = downcast::expect_ptr(
         s_val,
-        "__string_byte_len source AxleString lowers to a pointer",
+        msg::STRING_BYTE_LEN_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER,
     )?;
 
     let header_ptr = cg

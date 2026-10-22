@@ -73,7 +73,7 @@ pub const PRINTF_B_SPEC: PrintfSpec = PrintfSpec {
 // rather than a stream flag on `PrintfSpec` so `coerce_print_arg`'s
 // exhaustive `HirType` match — the part that actually decides which spec a
 // value needs — is written once and shared by both streams (see
-// `builtins::print::stream_spec`).
+// `builtins::print::stream::PrintStream::spec_for`).
 
 /// `%d` — printed by `axle_eprintf_d(fmt, i32)`.
 pub const EPRINTF_D_SPEC: PrintfSpec = PrintfSpec {

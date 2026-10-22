@@ -168,7 +168,7 @@ sema reads for name / arity / return type.
 
 Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
 `eprintln`. All four funnel into one variadic lowering, `print::lower_print`
-in `builtins/print.rs`, which takes a `LineEnding` and a `PrintStream`. The four
+in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`. The four
 dispatcher entries in `builtins/mod.rs` are thin free fns that fix those two
 values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
 runtime branch on the stream.
