@@ -3,7 +3,7 @@
 
 use axle_hir::{ClassOrigin, HirProgram, HirTypeDef, TypeIndices};
 
-use super::fields::{class_name, required_fields};
+use super::fields::required_fields;
 use crate::error::SemanticError;
 
 /// Report every class that declares a dangling-owner field and no constructor
@@ -29,7 +29,7 @@ pub(super) fn report_classes_with_no_constructor(
         if indices.constructors.contains_key(id) {
             continue;
         }
-        let name = class_name(program, *id);
+        let name = program.type_def(*id).name().to_owned();
         for rf in required_fields(program, *id) {
             errors.push(SemanticError::class_field_never_initialised(
                 &name, &rf.name, &rf.ty, rf.span,

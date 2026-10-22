@@ -217,6 +217,23 @@ fn is_c_representable(program: &HirProgram, ty: &HirType, depth: u8) -> bool {
                     Some(HirTypeDef::Struct { .. }) | Some(HirTypeDef::Class { .. })
                 )
         }
-        _ => false,
+        // Every other shape is refused by name, so a new type is a decision
+        // here rather than an inherited refusal.
+        HirType::Function(_)
+        | HirType::String
+        | HirType::Unit
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::ArenaRef(..)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Future(_)
+        | HirType::Vec { .. }
+        | HirType::Tuple(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => false,
     }
 }

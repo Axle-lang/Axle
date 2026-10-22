@@ -11,7 +11,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirProgram, HirStmt, HirStmtKind, TypeId};
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
 
-use super::async_callee_name::{class_display_name, function_display_name};
+use super::async_callee_name::function_display_name;
 use crate::error::SemanticError;
 use crate::pretty;
 
@@ -41,7 +41,7 @@ pub(super) fn refuse_release(
 ) {
     let reach = frames.expression_cleanup_reach(program, release);
     if reach != FrameReach::Clean {
-        let subject = class_display_name(program, class);
+        let subject = program.type_def(class).name();
         refuse(program, reach, subject, release.span, errors);
     }
 }
@@ -55,7 +55,7 @@ fn statement_subject(program: &HirProgram, kind: &HirStmtKind) -> String {
         ..
     } = kind
     {
-        return class_display_name(program, *class).to_string();
+        return program.type_def(*class).name().to_string();
     }
     if let HirStmtKind::CloseStdlibHandle { handle, .. } = kind {
         return pretty::pretty_type(&program.types, &handle.ty);

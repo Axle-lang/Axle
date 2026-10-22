@@ -12,7 +12,7 @@
 //! object stays readable and its remaining fields stay usable.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirExpr, HirLValue, PlaceRef, TypeId};
+use axle_hir::{HirCallExpr, HirExpr, HirFieldExpr, HirLValue, PlaceRef, TypeId};
 
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
@@ -56,13 +56,11 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
 /// vacated it rather than at the whole object.
 pub(super) fn check_field_readable(
     t: &mut Tracker<'_>,
-    receiver: &HirExpr,
-    owner: TypeId,
-    index: u32,
+    access: &HirFieldExpr,
     span: Span,
     state: &State,
 ) {
-    if let Some(path) = field_path_of(receiver, owner, index) {
+    if let Some(path) = field_path_of(&access.receiver, access.origin, access.index) {
         check_readable(t, path.place, span, state);
     }
 }
@@ -357,7 +355,7 @@ fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut
 /// restore liveness (so a subsequent use is valid even if a prior consume
 /// marked the slot Consumed), and put a whole object behind the binding, which
 /// takes the fields the old one had charged with it. A **field** write puts a
-/// value into the field, so the field is no longer the place a moved value
+/// value into the field, so the field stops being the place a moved value
 /// left — an object refilled field by field stays whole — and a new object
 /// there takes the fields charged inside the old one with it. An Index / Deref write
 /// mutates through a pointer into a place that outlives the binding, and
@@ -378,7 +376,13 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
             let key = BindingKey::Param(id.0);
             let restored = match state.get(key) {
                 Some(BindingState::LiveBorrow) => BindingState::LiveBorrow,
-                _ => BindingState::LiveOwned,
+                Some(
+                    BindingState::LiveOwned
+                    | BindingState::Consumed { .. }
+                    | BindingState::Dropped { .. }
+                    | BindingState::MaybeConsumed { .. },
+                )
+                | None => BindingState::LiveOwned,
             };
             state.forget_field_keys(BindingRoot::Param(id.0));
             state.set(key, restored);

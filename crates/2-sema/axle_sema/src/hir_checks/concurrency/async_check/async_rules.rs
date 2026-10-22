@@ -37,11 +37,11 @@ use axle_hir::{
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
 
-use super::async_callee_name::{callee_display_name, class_display_name, function_display_name};
+use super::async_callee_name::{callee_display_name, function_display_name};
 use super::async_cleanup as cleanup;
 use crate::error::msg::async_rules::ProtectedScope;
 use crate::error::SemanticError;
-use crate::hir_checks::concurrency::type_reach;
+use crate::hir_checks::concurrency::type_reach::TypeReach;
 use crate::pretty;
 
 /// Walk one user function's body, pushing every rule it violates. `frames` is
@@ -355,7 +355,7 @@ impl AsyncRules<'_> {
     /// another carrier, whose table the handle is no key into.
     fn refuse_handles_handed_over(&mut self, launch: &HirSpawn) {
         for operand in launch.launch_args() {
-            if type_reach::holds_future_handle(self.program, &operand.ty) {
+            if TypeReach::over(self.program).holds_future_handle(&operand.ty) {
                 let found = pretty::pretty_type(&self.program.types, &operand.ty);
                 self.errors
                     .push(SemanticError::future_handle_crosses_launch(
@@ -405,7 +405,7 @@ impl AsyncRules<'_> {
         let Some(frames) = self.frames else {
             return;
         };
-        let name = class_display_name(self.program, class);
+        let name = self.program.type_def(class).name();
         match frames.allocation_frame_reach(self.program, expr) {
             FrameReach::Clean => {}
             FrameReach::Suspends => self

@@ -71,14 +71,3 @@ pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Ve
         _ => Vec::new(),
     }
 }
-
-pub(super) fn class_name(program: &HirProgram, class: TypeId) -> String {
-    match program.types.get(class.0 as usize).map(|(_, def)| def) {
-        Some(
-            HirTypeDef::Class { name, .. }
-            | HirTypeDef::Exception { name, .. }
-            | HirTypeDef::Struct { name, .. },
-        ) => name.clone(),
-        _ => String::new(),
-    }
-}

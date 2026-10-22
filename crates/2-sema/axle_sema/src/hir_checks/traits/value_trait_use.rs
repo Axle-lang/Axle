@@ -75,7 +75,7 @@ fn consider(
     if !flagged.insert(id) {
         return;
     }
-    let name = trait_name(program, id);
+    let name = program.type_def(id).name().to_owned();
     errors.push(SemanticError::trait_no_implementors(&name, span));
 }
 
@@ -104,13 +104,4 @@ fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
             matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
                 && program.value_type_trait_closure(*id).contains(&trait_id)
         })
-}
-
-/// The declared name of `trait_id`, or a placeholder for the (unreachable)
-/// non-trait case so the diagnostic never panics.
-fn trait_name(program: &HirProgram, trait_id: TypeId) -> String {
-    match program.type_def(trait_id) {
-        HirTypeDef::Trait { name, .. } => name.clone(),
-        _ => format!("Type{}", trait_id.0),
-    }
 }

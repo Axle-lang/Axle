@@ -64,7 +64,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
                 if !program.class_is_throwable(*base) {
                     errors.push(SemanticError::exception_extends_class_forbidden(
                         name,
-                        type_name_of(program, *base),
+                        program.type_def(*base).name(),
                         *span,
                     ));
                 }
@@ -101,20 +101,6 @@ fn chain_reaches_throwable(program: &HirProgram, start: TypeId) -> bool {
         .skip(1)
         .take(MAX_INHERITANCE_DEPTH)
         .any(|id| program.class_is_throwable(id))
-}
-
-/// Display name of `id` for the diagnostic, or a placeholder when the id
-/// resolves to no named type — the message is about the crossing, and a
-/// missing name must not cost the diagnostic.
-fn type_name_of(program: &HirProgram, id: TypeId) -> &str {
-    match program.type_def(id) {
-        HirTypeDef::Class { name, .. }
-        | HirTypeDef::Exception { name, .. }
-        | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Enum { name, .. }
-        | HirTypeDef::Trait { name, .. } => name,
-        _ => "its base",
-    }
 }
 
 #[cfg(test)]

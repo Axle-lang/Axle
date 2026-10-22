@@ -12,9 +12,9 @@
 //! The fact read here is the launch's handover stamp, not a release statement.
 //! `drop_insertion` withholds a lent argument's release while a handle that may
 //! name it escapes the frame — so an abandoned handle leaks rather than frees
-//! under a live task — which is precisely the shape this check exists for.
-//! Keying on a release statement therefore silenced the refusal on every
-//! leaving handle; reading [`ArgHandover::Lent`] reads the fact itself.
+//! under a live task — which is precisely the shape this check exists for. A
+//! release statement is therefore absent exactly where the refusal is owed, so
+//! the check reads [`ArgHandover::Lent`] itself.
 //!
 //! A handle that **never leaves** is refused too when some path out of the
 //! function — an early `return`, a `throw`, the end of the body — reaches it

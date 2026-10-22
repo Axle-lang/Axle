@@ -5,7 +5,7 @@
 use axle_hir::control_flow::arm_leaves_join;
 use axle_hir::{HirFunctionKind, HirProgram, TypeId, TypeIndices};
 
-use super::fields::{class_name, inherited_field_indices, required_fields};
+use super::fields::{inherited_field_indices, required_fields};
 use super::no_constructor::report_classes_with_no_constructor;
 use super::walk::{CtorFieldInit, CtorRules};
 use crate::error::SemanticError;
@@ -27,8 +27,8 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             return;
         };
         let required = required_fields(program, class);
-        let base_needs_super =
-            super_required(program, &indices, class).map(|base| class_name(program, base));
+        let base_needs_super = super_required(program, &indices, class)
+            .map(|base| program.type_def(base).name().to_owned());
         if required.is_empty() && base_needs_super.is_none() {
             return;
         }
@@ -38,7 +38,12 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             super_required: base_needs_super.as_deref(),
             inherited: &inherited,
         };
-        let mut checker = CtorFieldInit::new(class, class_name(program, class), rules, errors);
+        let mut checker = CtorFieldInit::new(
+            class,
+            program.type_def(class).name().to_owned(),
+            rules,
+            errors,
+        );
         checker.visit_scope(&f.body);
         // The fall-through exit is a normal completion too — unless the whole
         // body diverges (every path returns / throws before the end), in which

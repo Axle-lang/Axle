@@ -28,9 +28,9 @@
 //! (`is_covered_chain` over the thrown class's `base` id-chain), the same
 //! identity model codegen uses for its `catch` dispatch
 //! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
-//! Keying on the id rather than the simple class name closes the
-//! cross-module aliasing hole: two distinct exception classes that share a
-//! simple name in two crates no longer cover one another, so sema's verdict
+//! Keying on the id rather than the simple class name keeps two distinct
+//! exception classes that share a simple name in two crates from covering one
+//! another, so sema's verdict
 //! cannot diverge from codegen's id-based dispatch. A user
 //! exception subtyping a stdlib exception and caught by a parent exercises
 //! the id alignment — see
@@ -53,7 +53,7 @@ use axle_hir::{
 
 mod throwable_operands;
 
-use super::handle_origins::{self, carries_handle, HandleOrigins};
+use super::handle_origins::{carries_handle, CalleeResolver, HandleOrigins};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
@@ -275,7 +275,7 @@ impl<'a> ExceptionVisitor<'a> {
                 return;
             }
         }
-        for fid in self.origins.minters(self.program, self.indices, handle) {
+        for fid in self.origins.minters(&self.callees(), handle) {
             self.check_callee_throws(fid, span, ChargeSite::Consumed);
         }
     }
@@ -286,7 +286,7 @@ impl<'a> ExceptionVisitor<'a> {
         if !carries_handle(&value.ty) {
             return;
         }
-        for fid in self.origins.minters(self.program, self.indices, value) {
+        for fid in self.origins.minters(&self.callees(), value) {
             self.check_callee_throws(fid, value.span, ChargeSite::Leaving);
         }
     }
@@ -371,7 +371,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// cross `new Foo()` unattested. A class with neither (no throwing
     /// constructor) is a no-op.
     fn check_ctor_throws(&mut self, class: TypeId, span: Span) {
-        if let Some(fid) = handle_origins::ctor_fid(self.program, self.indices, class) {
+        if let Some(fid) = self.callees().ctor_fid(class) {
             self.check_callee_throws(fid, span, ChargeSite::Call);
         }
     }
@@ -389,13 +389,20 @@ impl<'a> ExceptionVisitor<'a> {
         self.indices.constructor(base)
     }
 
+    fn callees(&self) -> CalleeResolver<'_, 'a> {
+        CalleeResolver {
+            program: self.program,
+            indices: self.indices,
+        }
+    }
+
     /// Map a [`HirCallTarget`] to the [`FunctionId`] backing it
     /// when the callee carries a checked-throws clause we can
     /// inspect. Returns `None` for `Builtin` / `Lambda` / `Import`
     /// (no static signature) or when the requested method index
     /// is out of range — those targets behave as throws-free.
     fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
-        handle_origins::call_fid(self.program, self.indices, target)
+        self.callees().call_fid(target)
     }
 }
 

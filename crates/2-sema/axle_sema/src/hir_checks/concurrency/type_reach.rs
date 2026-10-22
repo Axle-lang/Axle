@@ -17,19 +17,31 @@ use std::collections::HashSet;
 
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
-/// Whether a value of `ty` may hold a function value anywhere inside it.
-pub(crate) fn holds_function_value(program: &HirProgram, ty: &HirType) -> bool {
-    reaches(program, ty, &|t| matches!(t, HirType::Function(_)))
+/// The reachability questions a launch operand is asked, over one program.
+pub(crate) struct TypeReach<'p> {
+    program: &'p HirProgram,
 }
 
-/// Whether a value of `ty` may hold a `Future<T>` handle anywhere inside it.
-pub(crate) fn holds_future_handle(program: &HirProgram, ty: &HirType) -> bool {
-    reaches(program, ty, &HirType::is_future_handle)
-}
+impl<'p> TypeReach<'p> {
+    /// Reachability queries over `program`.
+    pub(crate) fn over(program: &'p HirProgram) -> Self {
+        Self { program }
+    }
 
-fn reaches(program: &HirProgram, ty: &HirType, leaf: &dyn Fn(&HirType) -> bool) -> bool {
-    let mut seen = HashSet::new();
-    reaches_from(program, ty, leaf, &mut seen)
+    /// Whether a value of `ty` may hold a function value anywhere inside it.
+    pub(crate) fn holds_function_value(&self, ty: &HirType) -> bool {
+        self.reaches(ty, &|t| matches!(t, HirType::Function(_)))
+    }
+
+    /// Whether a value of `ty` may hold a `Future<T>` handle anywhere inside it.
+    pub(crate) fn holds_future_handle(&self, ty: &HirType) -> bool {
+        self.reaches(ty, &HirType::is_future_handle)
+    }
+
+    fn reaches(&self, ty: &HirType, leaf: &dyn Fn(&HirType) -> bool) -> bool {
+        let mut seen = HashSet::new();
+        reaches_from(self.program, ty, leaf, &mut seen)
+    }
 }
 
 /// `seen` guards a recursive declaration (`class Node { next : Node }`): a
@@ -53,6 +65,8 @@ fn reaches_from(
         // A function value holds code and an environment, not the types its
         // signature names.
         HirType::Function(_) => false,
+        // `contained_types` is exhaustive over `HirType`, so a new variant
+        // that carries a type is added there and reached here.
         _ => ty
             .contained_types()
             .into_iter()
@@ -137,23 +151,23 @@ mod tests {
         let mut p = HirProgram::new();
         let holder = p.push_type(class_with(vec![HirType::Future(Box::new(HirType::I32))]));
         let shared = HirType::HeapShared(Box::new(HirType::User(holder)));
-        assert!(holds_future_handle(&p, &shared));
-        assert!(!holds_function_value(&p, &shared));
+        assert!(TypeReach::over(&p).holds_future_handle(&shared));
+        assert!(!TypeReach::over(&p).holds_function_value(&shared));
     }
 
     #[test]
     fn test_holds_function_value_through_a_class_field_is_true() {
         let mut p = HirProgram::new();
         let holder = p.push_type(class_with(vec![function_type()]));
-        assert!(holds_function_value(&p, &HirType::User(holder)));
+        assert!(TypeReach::over(&p).holds_function_value(&HirType::User(holder)));
     }
 
     #[test]
     fn test_holds_nothing_in_a_scalar_class_is_false() {
         let mut p = HirProgram::new();
         let plain = p.push_type(class_with(vec![HirType::I32, HirType::String]));
-        assert!(!holds_function_value(&p, &HirType::User(plain)));
-        assert!(!holds_future_handle(&p, &HirType::User(plain)));
+        assert!(!TypeReach::over(&p).holds_function_value(&HirType::User(plain)));
+        assert!(!TypeReach::over(&p).holds_future_handle(&HirType::User(plain)));
     }
 
     /// A function signature naming a `Future` is not a value holding one.
@@ -167,6 +181,6 @@ mod tests {
             is_variadic: false,
             abi: FnAbi::Axle,
         });
-        assert!(!holds_future_handle(&p, &sig));
+        assert!(!TypeReach::over(&p).holds_future_handle(&sig));
     }
 }

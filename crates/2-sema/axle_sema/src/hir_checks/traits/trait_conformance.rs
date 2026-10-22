@@ -70,7 +70,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             for &i in traits {
                 errors.push(SemanticError::throwable_implements_trait(
                     class_name,
-                    trait_name_of(program, i),
+                    program.type_def(i).name(),
                     *class_span,
                 ));
             }
@@ -347,19 +347,6 @@ pub(crate) fn class_provides_all_trait_methods(
     iface_id: TypeId,
 ) -> bool {
     class_conforms(program, class_id, iface_id, Conformance::Complete)
-}
-
-/// The declared name of the type `iface` names — a trait, wherever the
-/// conformance pass asks.
-fn trait_name_of(program: &HirProgram, iface: TypeId) -> &str {
-    match program.type_def(iface) {
-        HirTypeDef::Trait { name, .. }
-        | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Class { name, .. }
-        | HirTypeDef::Exception { name, .. }
-        | HirTypeDef::Enum { name, .. }
-        | HirTypeDef::Alias { name, .. } => name,
-    }
 }
 
 /// Find the most-derived `HirFunction` named `method` reachable on

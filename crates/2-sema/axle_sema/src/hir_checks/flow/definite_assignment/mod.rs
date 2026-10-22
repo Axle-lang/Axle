@@ -8,8 +8,7 @@
 //! local with no initialiser trips an `internal_err` (an ICE, not a
 //! user diagnostic). This pass makes the illegal program a clean
 //! `compile_fail` and turns the codegen "must have an initialiser"
-//! message into a genuinely-unreachable invariant (`sema decides,
-//! codegen reads`, CONV-001).
+//! message into a genuinely-unreachable invariant.
 //!
 //! ## Conservatism contract (iso-semantic)
 //!

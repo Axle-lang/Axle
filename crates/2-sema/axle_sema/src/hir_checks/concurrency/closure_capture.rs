@@ -33,7 +33,7 @@ use axle_hir::{
     HirType, LocalId,
 };
 
-use super::type_reach;
+use super::type_reach::TypeReach;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 use crate::pretty;
@@ -177,7 +177,7 @@ impl ClosureConcurrencyWalk<'_> {
     fn refuse_aggregate_operands(&mut self, spawn: &HirSpawn) {
         for operand in spawn.launch_args() {
             if !matches!(operand.ty, HirType::Function(_))
-                && type_reach::holds_function_value(self.program, &operand.ty)
+                && TypeReach::over(self.program).holds_function_value(&operand.ty)
             {
                 let found = pretty::pretty_type(&self.program.types, &operand.ty);
                 self.errors

@@ -54,23 +54,23 @@ pub(in crate::hir_checks) trait LaunchOrigins {
 
 /// The callees whose `!` sets a handle carries: a task's launched callee, and
 /// a `Future`-returning call's own callee.
-struct Minters<'a, 'p> {
-    program: &'a HirProgram,
-    indices: &'a TypeIndices<'p>,
+pub(super) struct CalleeResolver<'a, 'p> {
+    pub(super) program: &'a HirProgram,
+    pub(super) indices: &'a TypeIndices<'p>,
 }
 
-impl LaunchOrigins for Minters<'_, '_> {
+impl LaunchOrigins for CalleeResolver<'_, '_> {
     type Origin = FunctionId;
 
     fn of_spawn(&self, spawn: &HirSpawn, out: &mut HashSet<FunctionId>) {
         // A thread's result is not a handle a verb drains.
         if matches!(spawn.runtime, SpawnRuntime::Task) {
-            out.extend(launched_callee(self.program, self.indices, &spawn.call));
+            out.extend(self.launched_callee(&spawn.call));
         }
     }
 
     fn of_future_call(&self, _expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<FunctionId>) {
-        out.extend(call_fid(self.program, self.indices, &call.target));
+        out.extend(self.call_fid(&call.target));
     }
 }
 
@@ -87,39 +87,43 @@ pub(in crate::hir_checks) fn carries_handle(ty: &HirType) -> bool {
     ty.contained_types().into_iter().any(carries_handle)
 }
 
-/// The function a call target names, when it names one whose `!` set can be
-/// read: a constructor through the index (it has no positional method slot
-/// the shared resolver indexes), everything else through the program's
-/// resolver. `None` for a builtin, a function value, an import, a trait call
-/// — whose throws-clause is the contract's, read where the call is checked.
-pub(super) fn call_fid(
-    program: &HirProgram,
-    indices: &TypeIndices<'_>,
-    target: &HirCallTarget,
-) -> Option<FunctionId> {
-    if let HirCallTarget::Constructor(class) = target {
-        return indices.constructor(*class);
+impl CalleeResolver<'_, '_> {
+    /// The function a call target names, when it names one whose `!` set can be
+    /// read: a constructor through the index (it has no positional method slot
+    /// the shared resolver indexes), everything else through the program's
+    /// resolver. `None` for a builtin, a function value, an import, a trait call
+    /// — whose throws-clause is the contract's, read where the call is checked.
+    pub(super) fn call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        if let HirCallTarget::Constructor(class) = target {
+            return self.indices.constructor(*class);
+        }
+        self.program.resolve_call_fid(target)
     }
-    program.resolve_call_fid(target)
-}
 
-/// The constructor `new class(...)` runs. A stdlib handle class registers its
-/// `_new` under its mangled symbol, never in the constructor index, and
-/// nominates it in `ClassFacts::handle_ctor` instead. Its facts are read with a
-/// `.get`: the check also runs over a program reached through recovering
-/// analysis, where an id on a poisoned node need not have been minted here.
-pub(super) fn ctor_fid(
-    program: &HirProgram,
-    indices: &TypeIndices<'_>,
-    class: TypeId,
-) -> Option<FunctionId> {
-    indices.constructor(class).or_else(|| {
-        program
-            .types
-            .get(class.0 as usize)
-            .and_then(|(_, def)| def.class_facts())
-            .and_then(|facts| facts.handle_ctor)
-    })
+    /// The constructor `new class(...)` runs. A stdlib handle class registers its
+    /// `_new` under its mangled symbol, never in the constructor index, and
+    /// nominates it in `ClassFacts::handle_ctor` instead. Its facts are read with
+    /// a `.get`: the check also runs over a program reached through recovering
+    /// analysis, where an id on a poisoned node need not have been minted here.
+    pub(super) fn ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
+        self.indices.constructor(class).or_else(|| {
+            self.program
+                .types
+                .get(class.0 as usize)
+                .and_then(|(_, def)| def.class_facts())
+                .and_then(|facts| facts.handle_ctor)
+        })
+    }
+
+    /// The launched callee of a task: the call's target, or the constructor a
+    /// `spawn new T(...)` runs.
+    fn launched_callee(&self, call: &HirExpr) -> Option<FunctionId> {
+        if let HirExprKind::Call(c) = &call.kind {
+            return self.call_fid(&c.target);
+        }
+        call.allocation_ctor_type()
+            .and_then(|class| self.ctor_fid(class))
+    }
 }
 
 /// Every local's launch origins, for one function.
@@ -189,21 +193,17 @@ impl<O: Copy + Eq + Hash> HandleOrigins<O> {
 impl HandleOrigins<FunctionId> {
     /// Every local's minting callees, for one function.
     pub(super) fn of(program: &HirProgram, indices: &TypeIndices<'_>, f: &HirFunction) -> Self {
-        Self::traced(&Minters { program, indices }, f)
+        Self::traced(&CalleeResolver { program, indices }, f)
     }
 
     /// The callees whose `!` sets the handle `expr` evaluates to may raise,
     /// in id order so the diagnostics come out in a stable order.
     pub(super) fn minters(
         &self,
-        program: &HirProgram,
-        indices: &TypeIndices<'_>,
+        callees: &CalleeResolver<'_, '_>,
         expr: &HirExpr,
     ) -> Vec<FunctionId> {
-        let mut ordered: Vec<FunctionId> = self
-            .reached(&Minters { program, indices }, expr)
-            .into_iter()
-            .collect();
+        let mut ordered: Vec<FunctionId> = self.reached(callees, expr).into_iter().collect();
         ordered.sort_by_key(|fid| fid.0);
         ordered
     }
@@ -223,20 +223,6 @@ impl<O> Default for Sources<O> {
             locals: HashSet::new(),
         }
     }
-}
-
-/// The launched callee of a task: the call's target, or the constructor a
-/// `spawn new T(...)` runs.
-fn launched_callee(
-    program: &HirProgram,
-    indices: &TypeIndices<'_>,
-    call: &HirExpr,
-) -> Option<FunctionId> {
-    if let HirExprKind::Call(c) = &call.kind {
-        return call_fid(program, indices, &c.target);
-    }
-    call.allocation_ctor_type()
-        .and_then(|class| ctor_fid(program, indices, class))
 }
 
 /// Collect what `expr` is made of. Enumerated rather than `_`, so a new
