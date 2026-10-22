@@ -183,11 +183,13 @@ pub fn value_escapes_block(block: &HirBlock, local: LocalId) -> bool {
 /// anywhere in `expr`'s subtree. Write targets are *not* included — a
 /// consumer that also needs assignment lvalues wants a different walk.
 pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
-    struct Reads(HashSet<LocalId>);
+    struct Reads {
+        locals: HashSet<LocalId>,
+    }
     impl HirVisit for Reads {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Local(id) = expr.kind {
-                self.0.insert(id);
+                self.locals.insert(id);
             }
             walk_hir_expr(self, expr);
         }
@@ -195,13 +197,15 @@ pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
             // A closure captures its source binding by reading it in the
             // creating frame — count a captured local as a read.
             if let CaptureSource::Local(id) = source {
-                self.0.insert(*id);
+                self.locals.insert(*id);
             }
         }
     }
-    let mut r = Reads(HashSet::new());
+    let mut r = Reads {
+        locals: HashSet::new(),
+    };
     r.visit_expr(expr);
-    r.0
+    r.locals
 }
 
 /// Every `LocalId` written (an assignment target whose root resolves to a
@@ -209,18 +213,22 @@ pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
 /// reaches its root through a receiver the canonical descent visits as a
 /// read, so only a direct `Local` write target lands here.
 pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
-    struct Writes(HashSet<LocalId>);
+    struct Writes {
+        locals: HashSet<LocalId>,
+    }
     impl HirVisit for Writes {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let Some(id) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
-                self.0.insert(id);
+                self.locals.insert(id);
             }
             walk_hir_expr(self, expr);
         }
     }
-    let mut w = Writes(HashSet::new());
+    let mut w = Writes {
+        locals: HashSet::new(),
+    };
     walk_hir_block(&mut w, block);
-    w.0
+    w.locals
 }
 
 /// Record into `locals` / `params` any *binding* reassignment or address-of
@@ -273,7 +281,7 @@ pub fn record_binding_write(
     }
 }
 
-/// The `(locals, params)` binding-write set of a whole `block` — one walk
+/// The [`BindingWrites`] set of a whole `block` — one walk
 /// applying [`record_binding_write`] at every node, so every consumer of "may
 /// this binding be treated as fixed?" reads one answer.
 ///
@@ -281,23 +289,27 @@ pub fn record_binding_write(
 /// *under*-reporting one substitutes a value the running program does not hold,
 /// which downstream becomes a wrong bounds proof and then an out-of-bounds
 /// access. Every unclassified shape therefore counts as a write.
-pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<ParamId>) {
-    struct Writes {
-        locals: HashSet<LocalId>,
-        params: HashSet<ParamId>,
+pub fn collect_binding_writes(block: &HirBlock) -> BindingWrites {
+    let mut writes = BindingWrites::default();
+    walk_hir_block(&mut writes, block);
+    writes
+}
+
+impl HirVisit for BindingWrites {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        record_binding_write(expr, &mut self.locals, &mut self.params);
+        walk_hir_expr(self, expr);
     }
-    impl HirVisit for Writes {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            record_binding_write(expr, &mut self.locals, &mut self.params);
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut w = Writes {
-        locals: HashSet::new(),
-        params: HashSet::new(),
-    };
-    walk_hir_block(&mut w, block);
-    (w.locals, w.params)
+}
+
+/// The bindings a body reassigns or takes the address of
+/// ([`collect_binding_writes`]).
+#[derive(Debug, Default)]
+pub struct BindingWrites {
+    /// Locals reassigned or address-taken.
+    pub locals: HashSet<LocalId>,
+    /// Parameters reassigned or address-taken.
+    pub params: HashSet<ParamId>,
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@
 //! rewriters share. The default [`walk_stmt_rewrite`] recurses into
 //! every nested block via [`HirStmtRewrite::rewrite_block`] and then
 //! re-emits the statement verbatim, matching on **every**
-//! `HirStmtKind` (no wildcard) so a newly-added variant breaks the
+//! `HirStmtKind` (no wildcard) so an added variant breaks the
 //! build until its routing is decided.
 //!
 //! Descent set: the walker recurses into `If` (then / else / else-if),
@@ -43,7 +43,8 @@
 
 use std::mem;
 
-use super::visit_mut::{walk_hir_expr_mut, HirVisitMut};
+use super::visit_mut::HirVisitMut;
+use super::walk_expr_mut::walk_hir_expr_mut;
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 

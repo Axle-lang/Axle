@@ -25,17 +25,7 @@
 //! add a thing to keep in sync rather than remove one. What needed to exist
 //! once is the arithmetic, not a cached answer.
 
-use crate::expr::{HirExpr, HirExprKind};
-
-/// The literal value of an integer-literal expression, or `None` for anything
-/// else (a local, a call, an arithmetic tree — a runtime bound).
-fn int_literal(e: &HirExpr) -> Option<i128> {
-    if let HirExprKind::IntLiteral(v) = e.kind {
-        Some(v)
-    } else {
-        None
-    }
-}
+use crate::expr::HirExpr;
 
 /// The number of iterations of `lo..hi` (or `lo..=hi` when `inclusive`), or
 /// `None` when either bound is not a literal — a runtime trip count, which a
@@ -44,7 +34,7 @@ fn int_literal(e: &HirExpr) -> Option<i128> {
 /// Returns `Some(0)` for an empty range: reversed bounds are an empty loop, and
 /// a consumer asking "is this worth vectorising" wants a count, not a refusal.
 pub fn const_trip_count(lo: &HirExpr, hi: &HirExpr, inclusive: bool) -> Option<u64> {
-    let (lo, hi) = (int_literal(lo)?, int_literal(hi)?);
+    let (lo, hi) = (lo.as_int_literal()?, hi.as_int_literal()?);
     // Reversed bounds: an empty loop. Computed before the `+ 1` so an
     // inclusive reversed range cannot report one iteration.
     if hi < lo || (!inclusive && hi == lo) {
@@ -64,6 +54,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+    use crate::expr::HirExprKind;
     use crate::ids::{HirNodeId, LocalId};
     use crate::ty::HirType;
 
