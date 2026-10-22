@@ -101,6 +101,10 @@ the field table, so `enable` / `disable` cannot disagree about which field
 a transform owns); and the row in `hir_passes/transforms_schedule/`. The
 `Transform` enum's own doc states why it is typed — a caller cannot spell
 a transform wrong, and adding one breaks the build until it is classified.
+The row is a `Row { label, tier, destroys, requires, gate, body }` literal
+(`transforms_schedule/mod.rs`): a rewrite takes `RowBody::Rewrite`, one that also
+reads the let-propagation inputs takes `RowBody::WithInputs`. `all()` and `floor()`
+are both built by one `selecting()` over `Transform::ALL`, so neither lists a field.
 
 ## `DiagnosticToggle`
 
@@ -175,7 +179,8 @@ every allocation carries a verdict and `assert_analyses_ran` hold it.
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns these fourteen off:
+`for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list
+(`hir_passes/pipeline.rs`):
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
