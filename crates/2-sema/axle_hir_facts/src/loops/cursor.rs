@@ -93,6 +93,12 @@ pub fn scan<'h>(
     ty_of: &dyn Fn(LocalId) -> Option<HirType>,
 ) -> BodyLocals<'h> {
     let mut out = BodyLocals::default();
+    let scope = ScanScope {
+        body,
+        header,
+        induction,
+        addr,
+    };
     let tail = body.result.as_deref();
     let positions = body
         .stmts
@@ -140,26 +146,32 @@ pub fn scan<'h>(
                 at,
                 spelled: step.spelled,
             };
-            push_if_sole(&mut out, cursor, body, header, induction, addr);
+            scope.push_if_sole(&mut out, cursor);
         }
     }
     out
 }
 
-fn push_if_sole(
-    out: &mut BodyLocals<'_>,
-    cursor: Cursor,
-    body: &HirBlock,
-    header: &[&HirExpr],
+/// The loop a scan runs over: where a candidate local is written and which
+/// local is the counted induction.
+struct ScanScope<'a> {
+    body: &'a HirBlock,
+    header: &'a [&'a HirExpr],
     induction: LocalId,
-    addr: &AddressTaken,
-) {
-    if cursor.local != induction
-        && writes_in_block(cursor.local, body, header) == 1
-        && !addr.locals.contains(&cursor.local)
-        && out.cursor(cursor.local).is_none()
-    {
-        out.cursors.push(cursor);
+    addr: &'a AddressTaken,
+}
+
+impl ScanScope<'_> {
+    /// File `cursor` when its local has this one write, is not the induction
+    /// and has no address taken.
+    fn push_if_sole(&self, out: &mut BodyLocals<'_>, cursor: Cursor) {
+        if cursor.local != self.induction
+            && writes_in_block(cursor.local, self.body, self.header) == 1
+            && !self.addr.locals.contains(&cursor.local)
+            && out.cursor(cursor.local).is_none()
+        {
+            out.cursors.push(cursor);
+        }
     }
 }
 

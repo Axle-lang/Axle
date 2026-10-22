@@ -169,7 +169,7 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
 ///
 /// A `LocalId` and a `ParamId` index disjoint spaces, and a map keyed on the
 /// raw integer merges them — answering about local 3 what was proven about
-/// parameter 3. The payloads are the id types for the same reason (CONV-016).
+/// parameter 3. The payloads are the id types for the same reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Slot {
     /// A `let` binding of the callee.
@@ -182,7 +182,7 @@ enum Slot {
 ///
 /// Named rather than a `(FunctionId, usize, u32)`: two of the three are
 /// parameter positions in different functions, told apart in a tuple only by
-/// their order (CONV-014).
+/// their order.
 #[derive(Debug, Clone, Copy)]
 struct Forward {
     /// The body the argument reaches.
@@ -275,7 +275,7 @@ impl<'a> Scan<'a> {
     /// double-free direction. Unreachable: `stored` is sized `f.params.len()`
     /// and every id here came from a `Param` in that same body. Checked rather
     /// than indexed because the alternative is a panic in a pass with no
-    /// diagnostic to raise (CONV-023).
+    /// diagnostic to raise.
     fn mark_stored(&mut self, param: ParamId, keep: Keep) {
         if let Some(slot) = self.stored.get_mut(param.0 as usize) {
             let raised = slot.join(keep);

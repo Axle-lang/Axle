@@ -69,6 +69,8 @@ pub fn of_for_of(fo: &HirForOfStmt) -> Option<CountedShape<'_>> {
     if rb.inclusive {
         return None;
     }
+    // The range is typed `Range(elem)`; the low bound's type is the same element
+    // type when the iterable was left untyped by an earlier error.
     let elem = match &fo.iterable.ty {
         HirType::Range(elem) => (**elem).clone(),
         _ => rb.lo.ty.clone(),
