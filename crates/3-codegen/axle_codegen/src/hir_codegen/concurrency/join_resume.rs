@@ -95,7 +95,7 @@ fn open_resume_fn<'ctx>(
 
     let ptr = downcast::expect_ptr(
         calls::nth_param(f, 0)?,
-        "join-resume frame param is a pointer",
+        msg::JOIN_RESUME_FRAME_PARAM_IS_A_POINTER,
     )?;
     Ok((ResumeFrame { f, ty, ptr }, synth))
 }
@@ -199,7 +199,7 @@ fn emit_done_path<'ctx>(
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
     let result_val =
         malloc_array_core(cg, elem_result, count, HirAllocStrategy::LibcMalloc, false)?;
-    let dst = result_val.expect_pointer("join result array")?;
+    let dst = result_val.expect_pointer(msg::JOIN_RESULT_ARRAY)?;
 
     let results_fn = cg.declare_runtime(symbol::JOIN_RESULTS)?;
     let results_site = cg.ir().call(

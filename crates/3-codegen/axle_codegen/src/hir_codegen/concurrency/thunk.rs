@@ -162,7 +162,7 @@ fn emit_thunk<'ctx, 'hir>(
 
     let args_ptr = downcast::expect_ptr(
         calls::nth_param(thunk, 0)?,
-        "spawn thunk args-struct param is a pointer",
+        msg::SPAWN_THUNK_ARGS_STRUCT_PARAM_IS_A_POINTER,
     )?;
 
     // Every argument is a value once loaded, so the block is released before
@@ -286,7 +286,7 @@ fn widen_call_result<'ctx, 'hir>(
     )?;
     Ok(downcast::expect_int(
         joined,
-        "spawn thunk composite-return phi is i64",
+        msg::SPAWN_THUNK_COMPOSITE_RETURN_PHI_IS_I64,
     )?)
 }
 

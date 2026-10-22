@@ -15,34 +15,7 @@ use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// The runtime entry a spawn goes to, and the label its call site carries.
-///
-/// The two thread entries are ABI-identical and the task entry differs only by
-/// the release pair it also takes, so a wrong door could still run and only the
-/// IR label says which backing a handle came from: symbol, label and the
-/// release the door takes leave here together.
-pub(super) fn spawn_door(runtime: SpawnRuntime) -> SpawnDoor {
-    match runtime {
-        SpawnRuntime::Task => SpawnDoor {
-            symbol: symbol::TASK_SPAWN_RELEASING,
-            label: labels::LL_TASK_SPAWN_CALL,
-            release: DoorRelease::Unclaimed,
-        },
-        SpawnRuntime::OsThread => SpawnDoor {
-            symbol: symbol::THREAD_SPAWN,
-            label: labels::LL_THREAD_SPAWN_CALL,
-            release: DoorRelease::NotOwed,
-        },
-        SpawnRuntime::OsThreadCreated => SpawnDoor {
-            symbol: symbol::THREAD_CREATE,
-            label: labels::LL_THREAD_CREATE_CALL,
-            release: DoorRelease::NotOwed,
-        },
-    }
-}
-
-/// The runtime entry a spawn launches through and the label its call carries —
-/// [`spawn_door`]'s one answer.
+/// The runtime entry a spawn launches through and the label its call carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpawnDoor {
     /// The catalogued runtime symbol.
@@ -51,6 +24,34 @@ pub(super) struct SpawnDoor {
     pub(super) label: &'static str,
     /// Whether the entry also takes the release of a value nobody consumes.
     pub(super) release: DoorRelease,
+}
+
+impl SpawnDoor {
+    /// The door a spawn goes through.
+    ///
+    /// The two thread entries are ABI-identical and the task entry differs only
+    /// by the release pair it also takes, so a wrong door could still run and
+    /// only the IR label says which backing a handle came from: symbol, label
+    /// and the release the door takes leave here together.
+    pub(super) fn of(runtime: SpawnRuntime) -> Self {
+        match runtime {
+            SpawnRuntime::Task => Self {
+                symbol: symbol::TASK_SPAWN_RELEASING,
+                label: labels::LL_TASK_SPAWN_CALL,
+                release: DoorRelease::Unclaimed,
+            },
+            SpawnRuntime::OsThread => Self {
+                symbol: symbol::THREAD_SPAWN,
+                label: labels::LL_THREAD_SPAWN_CALL,
+                release: DoorRelease::NotOwed,
+            },
+            SpawnRuntime::OsThreadCreated => Self {
+                symbol: symbol::THREAD_CREATE,
+                label: labels::LL_THREAD_CREATE_CALL,
+                release: DoorRelease::NotOwed,
+            },
+        }
+    }
 }
 
 /// Whether a launch door is handed the release of an unconsumed value.

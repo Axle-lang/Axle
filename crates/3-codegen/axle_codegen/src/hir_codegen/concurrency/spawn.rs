@@ -161,7 +161,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 
     let thunk = thunk::build_thunk(cg, kind, result, &args_plan, args_struct_size)?;
 
-    let entry = door::spawn_door(spawn.runtime);
+    let entry = door::SpawnDoor::of(spawn.runtime);
     let release = match entry.release {
         DoorRelease::Unclaimed => Some(door::unclaimed_release_args(cg, spawn.unclaimed_release)?),
         DoorRelease::NotOwed => None,

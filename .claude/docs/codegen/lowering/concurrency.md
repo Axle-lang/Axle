@@ -277,7 +277,7 @@ wrong primitive.
 args are evaluated in the caller, packed, and the thunk built by
 `thunk::build_thunk` for the identical `SpawnKind`. Only step 3's entry differs
 — `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and
-`spawn_door` reads which one off the stamp, together with whether the door
+`SpawnDoor::of` reads which one off the stamp, together with whether the door
 takes a result's release pair (`DoorRelease`); the node's shape does not say,
 and must not be asked (CONV-001). A `Thread` launch also carries
 `SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread
@@ -289,7 +289,7 @@ two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds
 only the release pair, so a site that reached the wrong one could compile, link
 and run; a `Thread::run` launched onto
 the pooled task carrier is a silent loss of a genuine OS thread. The match is
-therefore exhaustive, and the symbol and the call-site label leave `spawn_door`
+therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::of`
 together so an IR dump can say which backing a handle came from.
 
 Every door goes through `RuntimeCall` and is followed by the post-call unwind
@@ -344,7 +344,9 @@ the result may alias stays with the caller and gets no entry.
   and the join alike. Its `SlotRelease` is the one place an entry's kind is
   spelled: `Value(AsyncDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
   for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
-  re-derives a kind — see `axle_runtime::coro::types::SlotDrop`.
+  re-derives a kind — see `axle_runtime::coro::types::SlotDrop`. The builder
+  checks the entry type it lays out against `ASYNC_FRAME_DROP_STRIDE` and the
+  three field offsets, and refuses to emit on a mismatch.
 - **An owned `T[]` is `ASYNC_DROP_ARRAY`, and its destructor word is a function
   codegen emits** (`concurrency/array_drop.rs`, named by
   `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:

@@ -35,7 +35,7 @@ use axle_codegen_kernel::regions::{
 use super::handover::{self, HandedArg};
 use super::thunk::ThunkValue;
 use super::thunk_cache::WalkedRelease;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::exceptions::post_call_check;
@@ -132,7 +132,7 @@ fn released_pointer<'ctx, 'hir>(
         ThunkValue::Native(None) => Ok(None),
         ThunkValue::Native(Some(value)) => Ok(Some(downcast::expect_ptr(
             value,
-            "a value with a release is pointer-shaped",
+            msg::A_VALUE_WITH_A_RELEASE_IS_POINTER_SHAPED,
         )?)),
         ThunkValue::Widened(slot) => {
             let ptr_ty = cg.pointer_type();

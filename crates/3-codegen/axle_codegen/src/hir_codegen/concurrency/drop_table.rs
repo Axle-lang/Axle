@@ -15,7 +15,10 @@
 //! class's `__dtor`, or — for an owned `T[]` — the function [`super::array_drop`]
 //! emits for it, which carries the element walk and the buffer's free.
 
-use axle_common::abi::{ASYNC_DROP_ARRAY, ASYNC_DROP_JOIN_STATE};
+use axle_common::abi::{
+    ASYNC_DROP_ARRAY, ASYNC_DROP_JOIN_STATE, ASYNC_FRAME_DROP_DTOR, ASYNC_FRAME_DROP_KIND,
+    ASYNC_FRAME_DROP_OFFSET, ASYNC_FRAME_DROP_STRIDE,
+};
 use axle_common::IntBits;
 use axle_hir::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, TypeId};
 
@@ -101,6 +104,33 @@ impl<'a> From<&'a AsyncFrameArrayDrop> for DropEntry<'a> {
     }
 }
 
+/// Field positions of a descriptor entry, in the order the runtime reads them.
+const ENTRY_OFFSET_FIELD: u32 = 0;
+const ENTRY_KIND_FIELD: u32 = 1;
+const ENTRY_DTOR_FIELD: u32 = 2;
+
+/// Refuses an entry type whose size or field offsets differ from the
+/// `ASYNC_FRAME_DROP_*` layout the runtime indexes with.
+fn pin_entry_layout<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    entry_ty: StructRepr<'ctx>,
+) -> Result<(), CodegenError> {
+    let layout = cg.abi_layout();
+    let offsets = [
+        (ENTRY_OFFSET_FIELD, ASYNC_FRAME_DROP_OFFSET),
+        (ENTRY_KIND_FIELD, ASYNC_FRAME_DROP_KIND),
+        (ENTRY_DTOR_FIELD, ASYNC_FRAME_DROP_DTOR),
+    ];
+    let offsets_match = offsets
+        .iter()
+        .all(|&(field, expected)| layout.offset_of_element(entry_ty, field) == Some(expected));
+    if offsets_match && layout.abi_size(entry_ty) == ASYNC_FRAME_DROP_STRIDE {
+        Ok(())
+    } else {
+        Err(internal_err(msg::CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT))
+    }
+}
+
 /// Materialise (or reuse) the descriptor global `name` for `frame_st`.
 ///
 /// Read through, never compared by address, so two frames whose owned slots
@@ -153,6 +183,7 @@ pub(super) fn define<'ctx>(
                 &[i64_ty.into(), i64_ty.into(), ptr_ty.into()],
                 Packing::Padded,
             );
+            pin_entry_layout(cg, entry_ty)?;
             let init = cg
                 .types()
                 .const_array(entry_ty.into(), &values)
@@ -164,4 +195,67 @@ pub(super) fn define<'ctx>(
         global.address(),
         cg.ir().const_exact(i64_ty, entries.len() as i128)?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::HirProgram;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
+
+    fn codegen<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        ProgramCodegen::new_with_opts(
+            context,
+            "drop_table_test",
+            axle_hir::stdlib_metadata::StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program")
+    }
+
+    /// The runtime walks `{ i64, i64, ptr }` at a 24-byte stride.
+    #[test]
+    fn test_pin_entry_layout_accepts_the_runtime_layout() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let entry_ty = cg.types().struct_of(
+            &[i64_ty.into(), i64_ty.into(), cg.pointer_type().into()],
+            Packing::Padded,
+        );
+
+        assert!(pin_entry_layout(&cg, entry_ty).is_ok());
+    }
+
+    /// A fourth word changes the stride the runtime indexes with.
+    #[test]
+    fn test_pin_entry_layout_rejects_a_wrong_stride() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let entry_ty = cg.types().struct_of(
+            &[
+                i64_ty.into(),
+                i64_ty.into(),
+                cg.pointer_type().into(),
+                i64_ty.into(),
+            ],
+            Packing::Padded,
+        );
+
+        let err = pin_entry_layout(&cg, entry_ty).expect_err("a 32-byte entry must be refused");
+
+        assert!(err
+            .to_string()
+            .contains(msg::CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT));
+    }
 }
