@@ -37,7 +37,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     for f in program.iter_user_functions() {
         scan_block(&f.body, &mut sites);
     }
-    program.tail_call_sites = sites;
+    program.set_tail_call_sites(sites);
 }
 
 /// Scan a block for `Return(Some(Call(_)))` and recurse into nested

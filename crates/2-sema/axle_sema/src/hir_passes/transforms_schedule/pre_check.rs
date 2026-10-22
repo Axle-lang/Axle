@@ -24,7 +24,7 @@ use super::*;
 /// Publishes the proof `drop_insertion` reads. Hooked on the row so a gated-out
 /// run cannot leave the fact claimed.
 fn publish_escape_proof(program: &mut HirProgram) {
-    program.analyses_run.escape_analysis = true;
+    program.record_escape_analysis_ran();
 }
 
 /// Phase A + Phase B (allocation) — runs **before** the blocking checks.

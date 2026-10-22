@@ -983,6 +983,24 @@ impl HirProgram {
         self.loop_guard_ranges.extend(ranges);
     }
 
+    /// Publish [`Self::may_throw`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::may_throw` is the single pass that concludes it.
+    pub fn set_may_throw_table(&mut self, may_throw: HashSet<FunctionId>) {
+        self.may_throw = may_throw;
+    }
+
+    /// Publish [`Self::tail_call_sites`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::tail_call` is the single pass that concludes it.
+    pub fn set_tail_call_sites(&mut self, tail_call_sites: HashSet<HirNodeId>) {
+        self.tail_call_sites = tail_call_sites;
+    }
+
+    /// Record that the escape stamp ran, the proof `drop_insertion` asserts
+    /// before it decides who owes a release.
+    pub fn record_escape_analysis_ran(&mut self) {
+        self.analyses_run.escape_analysis = true;
+    }
+
     /// Publish [`Self::class_invariants`] — the fact's one write door (CONV-040).
     /// `hir_analyses::relational` is the single pass that concludes it, from the
     /// assume-guarantee fixpoint it verified.
