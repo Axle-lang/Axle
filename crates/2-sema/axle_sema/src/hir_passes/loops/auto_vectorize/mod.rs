@@ -90,6 +90,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
 use axle_hir_facts::place::counts::trusted_buf_counts;
+use axle_sema_kernel::pass::Changed;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
@@ -104,8 +105,12 @@ use refusal::{
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
-pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
+///
+/// [`Changed::Yes`] only when at least one loop was replaced: a program with no
+/// vectorisable loop is left exactly as it was.
+pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilities) -> Changed {
     let mut ids = program.take_node_id_allocator();
+    let mut changed = Changed::No;
     // Per-function so the main loop can register a fresh induction local in
     // `f.locals` (the `for-of` induction is no writable slot, so it cannot
     // serve as a C-style counter). `f.locals` and `f.body` are disjoint, so
@@ -125,12 +130,15 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
             next_local,
             caps,
             fp_mode,
+            rewrote: Changed::No,
         };
         v.visit_block(&mut f.body);
         let next_local = v.next_local;
+        changed = changed.or(v.rewrote);
         f.next_local_id = f.next_local_id.max(next_local);
     }
     program.restore_node_id_allocator(ids);
+    changed
 }
 
 /// Why one attempt on a loop left it scalar, with the term that said so.
@@ -181,6 +189,8 @@ struct Vectorizer<'a> {
     /// Floating-point contract of the function being rewritten. `Contract`
     /// (the default) permits fusing a multiply-add into one `fma`.
     fp_mode: axle_hir::FpMode,
+    /// [`Changed::Yes`] once a loop of this function has been replaced.
+    rewrote: Changed,
 }
 
 /// Shared context for [`Vectorizer::build_vec`] — bundles the two

@@ -429,6 +429,7 @@ mod tests {
         AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
         HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator,
     };
+    use axle_sema_kernel::pass::Changed;
 
     use super::*;
 
@@ -458,6 +459,7 @@ mod tests {
             next_local: 100,
             caps: SimdCapabilities::baseline(),
             fp_mode,
+            rewrote: Changed::No,
         }
     }
 
@@ -771,7 +773,7 @@ mod tests {
             ..Default::default()
         });
         let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
-        super::super::run(&mut program, SimdCapabilities::baseline());
+        let _ = super::super::run(&mut program, SimdCapabilities::baseline());
         r.take()
             .into_iter()
             .filter(|d| d.pass == "auto_vectorize")
@@ -786,10 +788,9 @@ mod tests {
         stmt
     }
 
-    /// A refusal a `for` loop earns points at that loop and names a premise a
-    /// loop can be given. It used to arrive with no function and no node, under
-    /// an unvarying `TripCountUnknown` — a verdict about a trip count on a loop
-    /// whose trip count was never the question.
+    /// A refusal a `for` loop earns points at that loop (function and node) and
+    /// names a premise a loop can be given, not an unvarying trip-count verdict
+    /// about a loop whose trip count was never the question.
     #[test]
     fn test_vectorisation_refusal_names_the_loop_and_a_loop_premise() {
         let log = vectorisation_records(vec![anchored(

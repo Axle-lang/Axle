@@ -15,6 +15,8 @@ use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirNodeId, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator, Reason};
 
+use axle_sema_kernel::pass::Changed;
+
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 
 /// The node a loop's decision is filed against.
@@ -71,6 +73,7 @@ impl HirVisitMut for Vectorizer<'_> {
             if let Ok(mut rewritten) = attempt {
                 axle_hir::refresh_stmt_ids(&mut rewritten, self.ids);
                 block.stmts[i] = rewritten;
+                self.rewrote = Changed::Yes;
             }
         }
     }

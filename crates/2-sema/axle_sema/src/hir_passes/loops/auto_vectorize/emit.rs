@@ -444,6 +444,7 @@ mod tests {
         AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
         IndexSignedness, NodeIdAllocator, VectorElem, VectorShape,
     };
+    use axle_sema_kernel::pass::Changed;
 
     use super::*;
 
@@ -535,6 +536,7 @@ mod tests {
             // test opts in.
             caps: SimdCapabilities::baseline(),
             fp_mode: FpMode::default(),
+            rewrote: Changed::No,
         }
     }
 
@@ -553,6 +555,7 @@ mod tests {
             next_local: 100,
             caps,
             fp_mode,
+            rewrote: Changed::No,
         }
     }
 
