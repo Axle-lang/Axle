@@ -70,7 +70,9 @@ pub(crate) use mint::TemplateKind;
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
-pub(crate) use subst::{contains_type_param, map_user_ids, rebind_kind_class, substitute};
+pub(crate) use subst::{
+    contains_type_param, map_user_ids, rebind_kind_class, remap_signature_ids, substitute,
+};
 
 use axle_ast::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;

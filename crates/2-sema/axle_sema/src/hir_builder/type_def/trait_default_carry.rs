@@ -23,6 +23,7 @@ use axle_ast::{Expression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirTraitMethod, HirTypeDef, TypeId};
 
+use crate::error::msg::oop::carry_reason;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, DefaultReceiver, DependencyDefault};
@@ -43,13 +44,9 @@ impl CarryRefusal {
     /// The reason as the diagnostic states it.
     fn describe(&self) -> String {
         match self {
-            Self::GenericTrait => {
-                "the trait is generic, and each implementer binds its type parameters".to_string()
-            }
-            Self::ContractMissing => "the trait's contract has no such method".to_string(),
-            Self::Construct(what) => {
-                format!("its body uses {what}, which this crate would read in its own namespace")
-            }
+            Self::GenericTrait => carry_reason::generic_trait(),
+            Self::ContractMissing => carry_reason::contract_missing(),
+            Self::Construct(what) => carry_reason::construct(what),
         }
     }
 }

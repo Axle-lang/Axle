@@ -13,7 +13,7 @@
 //!   to detect intra-template generic forwarding (`class
 //!   ArrayList<T> implements List<T>`).
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::{HirFunction, HirType, TypeId};
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
 ///
@@ -24,6 +24,20 @@ use axle_hir::{HirType, TypeId};
 /// [`HirType::contains_type_param`], so there is one answer.
 pub(crate) fn contains_type_param(ty: &HirType) -> bool {
     ty.contains_type_param()
+}
+
+/// Rewrite every `TypeId` a function carries outside its body tree (the
+/// parameters, return type, `throws` list and locals) through `map`. The HIR
+/// visitors reach the body but not these annotations on the function struct.
+pub(crate) fn remap_signature_ids(f: &mut HirFunction, map: &impl Fn(TypeId) -> TypeId) {
+    for p in &mut f.params {
+        p.ty = map_user_ids(&p.ty, map);
+    }
+    f.return_type = map_user_ids(&f.return_type, map);
+    f.throws = f.throws.iter().map(|t| map_user_ids(t, map)).collect();
+    for l in &mut f.locals {
+        l.ty = map_user_ids(&l.ty, map);
+    }
 }
 
 /// Walk a `HirType` rewriting every `User(id)` reference through `f`.

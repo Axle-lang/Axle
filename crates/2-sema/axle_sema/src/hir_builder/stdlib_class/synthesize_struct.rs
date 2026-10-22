@@ -103,7 +103,7 @@ pub(in crate::hir_builder) fn synthesize_struct(
     // it are already compiled against its own unit's arrangement. `field_layout` permutes a
     // record it believes is the compiler's, so packing this one would hand the callee its
     // fields in an order it never agreed to. `is_stdlib_build` holds the producing side, this the consuming one.
-    ctx.program.stdlib_classes.insert(type_id);
+    ctx.program.add_stdlib_class(type_id);
     ctx.naming.ids.insert_type(struct_name.to_string(), type_id);
     Some(type_id)
 }

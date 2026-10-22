@@ -8,7 +8,7 @@
 //! (the method signatures) lowers here.
 
 use axle_ast::declaration::{
-    HasGenericParams, ImplSelfBody, ImplSelfBranch, Parameter, TraitDecl, TraitMethod, TypePattern,
+    HasGenericParams, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern,
 };
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
@@ -24,15 +24,16 @@ use crate::hir_builder::function;
 use crate::hir_builder::types::resolve_type;
 
 /// Lower one trait contract method signature.
-fn lower_contract_method(
-    ctx: &mut LowerCtx,
-    name: &str,
-    params: &[Parameter],
-    return_type: &AxleType,
-    throws: &[AxleType],
-    has_default: bool,
-    span: Span,
-) -> HirTraitMethod {
+fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMethod {
+    let TraitMethod {
+        name,
+        params,
+        return_type,
+        throws,
+        span,
+        ..
+    } = method;
+    let span = *span;
     // Strip a leading `self` / `mut self` receiver from the contract: the contract
     // compares against an impl's *user* params (the impl's receiver is likewise stripped
     // by `convert_method`). A trait instance-method contract is spelled `fn f(self) : T;`.
@@ -60,7 +61,7 @@ fn lower_contract_method(
         return_type,
         throws,
         span,
-        has_default,
+        has_default: method.default_body.is_some(),
     }
 }
 
@@ -220,7 +221,7 @@ pub(in crate::hir_builder) fn lower_impl_self_bodies(
             branch.span,
         );
         ctx.program.set_function(fid, hir_fn);
-        ctx.program.impl_self_methods.push(ImplSelfMethod {
+        ctx.program.record_impl_self_method(ImplSelfMethod {
             trait_id,
             receiver,
             function: fid,
@@ -241,17 +242,7 @@ pub(in crate::hir_builder) fn trait_def(
     let methods = decl
         .methods
         .iter()
-        .map(|m| {
-            lower_contract_method(
-                ctx,
-                &m.name,
-                &m.params,
-                &m.return_type,
-                &m.throws,
-                m.default_body.is_some(),
-                m.span,
-            )
-        })
+        .map(|m| lower_contract_method(ctx, m))
         .collect();
     let extends = decl
         .supertraits

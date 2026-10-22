@@ -198,7 +198,7 @@ fn materialise(
     // Record every stdlib class: its layout is frozen in the embedded
     // `stdlib.bc`, so a per-program layout optimisation must leave it
     // untouched (see `HirProgram::stdlib_classes`).
-    ctx.program.stdlib_classes.insert(type_id);
+    ctx.program.add_stdlib_class(type_id);
     // A heap-lowered throwable stores the exception ref into the catch-variable
     // alloca (vs. a native `i64` handle class); `is_exception_heap` is computed
     // above, so the type is already stamped `HirTypeDef::Exception`. Whether the

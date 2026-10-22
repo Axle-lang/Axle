@@ -76,34 +76,39 @@ pub(crate) fn convert_impl_self_method(
         .build(body)
 }
 
-/// Lower a trait's default method body grafted onto an implementing class
-/// `class_type_id` that omitted the method. The synthesised function takes an
-/// implicit `self : HeapOwned<User(class)>` (carrying the contract's declared
-/// receiver ownership) and is `pin`ned on the class, so the default body's
-/// `self.<method>()` / `self.<field>` references resolve against the
-/// implementing class. The call site dispatches it as a free `Function` with
-/// the receiver prepended (see `try_trait_default_method`).
+/// Lower a trait's default method body grafted onto an implementer `owner` that
+/// omitted the method. The receiver takes the shape the owner's kind demands: a
+/// class or struct by pointer (`self : HeapOwned<User(owner)>`, carrying the
+/// contract's declared ownership and pinned on the owner so `self.<field>` and
+/// `self.<method>()` resolve against it), an enum by value (`self` reads as a
+/// `Param` of the enum value, so `match self` reads the variant tag directly).
+/// Both use the `Method` kind so codegen binds the leading `self` to `Param(0)`;
+/// the call site dispatches the graft as a free `Function` with the receiver
+/// passed as that param, and for an enum the value-to-trait box shim detects the
+/// by-value slot and tail-calls it with the loaded boxed value.
 pub(crate) fn convert_default_method(
     ctx: &mut LowerCtx,
     key: &str,
-    class_type_id: TypeId,
+    owner: TypeId,
+    receiver: DefaultReceiver,
     method: &TraitMethod,
     default_body: &AstBlock,
     span: Span,
 ) -> HirFunction {
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_self(class_type_id, true, trait_method_self_ownership(method))
+    let builder = HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
         .with_throws(throws)
-        .pin_class(class_type_id)
-        // `Method` kind (like `convert_method`) so codegen binds the leading
-        // `self` to `Param(0)` and `self` resolves; the call site dispatches
-        // it as a free `Function` with the receiver passed as that param.
-        .with_kind(KindTemplate::Method(class_type_id))
-        .build(default_body)
+        .with_kind(KindTemplate::Method(owner));
+    let builder = match receiver {
+        DefaultReceiver::Pointer => builder
+            .with_self(owner, true, trait_method_self_ownership(method))
+            .pin_class(owner),
+        DefaultReceiver::Value => builder.with_value_self(HirType::User(owner)),
+    };
+    builder.build(default_body)
 }
 
 /// How a grafted default body takes its receiver: a class or struct by pointer,
@@ -164,32 +169,4 @@ pub(crate) fn convert_dependency_default_method(
         DefaultReceiver::Value => builder.with_value_self(HirType::User(owner)),
     };
     builder.build(body)
-}
-
-/// Lower a trait's default method body grafted onto an implementing enum
-/// `enum_type_id`. An enum is a value type, so — unlike
-/// [`convert_default_method`]'s pointer receiver — the receiver is injected
-/// **by value** (`with_value_self`): `self` in the default body resolves to a
-/// `Param` read of the enum value, so `match self` reads the variant tag
-/// directly. The value→trait box shim detects the by-value `self` slot and
-/// tail-calls it with the loaded boxed enum as the receiver.
-pub(crate) fn convert_default_method_value(
-    ctx: &mut LowerCtx,
-    key: &str,
-    enum_type_id: TypeId,
-    method: &TraitMethod,
-    default_body: &AstBlock,
-    span: Span,
-) -> HirFunction {
-    let return_type = resolve_type(ctx, &method.return_type, span);
-    let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_value_self(HirType::User(enum_type_id))
-        .with_params(trait_method_user_params(method))
-        .with_return_type(return_type)
-        .with_throws(throws)
-        // `Method` kind (like `convert_enum_method`) so `self` binds to the
-        // by-value receiver; the box shim dispatches it as a free `Function`.
-        .with_kind(KindTemplate::Method(enum_type_id))
-        .build(default_body)
 }

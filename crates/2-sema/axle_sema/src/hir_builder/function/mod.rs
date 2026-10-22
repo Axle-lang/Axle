@@ -24,15 +24,15 @@ mod upsert_role;
 use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 pub(crate) use trait_methods::{
-    convert_default_method, convert_default_method_value, convert_dependency_default_method,
-    convert_impl_self_method, DefaultReceiver, DependencyDefault,
+    convert_default_method, convert_dependency_default_method, convert_impl_self_method,
+    DefaultReceiver, DependencyDefault,
 };
 
 use axle_ast::declaration::{
     Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
 };
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{ExternLink, OwnershipKind};
+use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 
@@ -64,14 +64,12 @@ pub(crate) fn convert(
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);
         let declared = declared::resolve(ctx, annotations, Site::of_function(decl));
-        let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
             .with_throws(throws)
             .async_flag(decl.is_async)
-            .native_flag(is_native)
-            .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
+            .with_extern_link(decl.extern_link)
             .declared(declared)
             .with_type_params(type_params.clone())
             .build(&decl.body)
@@ -131,14 +129,12 @@ pub(crate) fn convert_method(
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
     let declared = declared::resolve(ctx, &decl.annotations, Site::of_method(decl));
-    let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(is_native)
-        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
+        .with_extern_link(decl.extern_link)
         .declared(declared)
         .pin_class(mc.class_type_id);
     let builder = if is_instance {
@@ -180,14 +176,12 @@ pub(crate) fn convert_enum_method(
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
     let declared = declared::resolve(ctx, &decl.annotations, Site::of_method(decl));
-    let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(is_native)
-        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
+        .with_extern_link(decl.extern_link)
         .declared(declared);
     let builder = if is_instance {
         // A by-value enum receiver: `self` is the enum value, not a pointer.

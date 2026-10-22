@@ -39,8 +39,8 @@ use std::collections::{HashMap, HashSet};
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, visitor, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
-    NodeIdAllocator, TraitDefaultImpl, TypeId,
+    naming, visitor, FunctionId, HirExpr, HirFunction, HirType, HirVisitMut, NodeIdAllocator,
+    TraitDefaultImpl, TypeId,
 };
 
 use super::trait_default_carry::DependencyGraft;
@@ -48,6 +48,7 @@ use super::trait_source::{TraitScope, VisibleTrait};
 use super::{as_named, supertypes};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, DefaultReceiver};
+use crate::hir_builder::stdlib_class::{map_user_ids, rebind_kind_class, remap_signature_ids};
 
 /// Reserve a `FunctionId` and record a `trait_default_impls` entry for every
 /// defaulted trait method `c` omits. Called from pass 1 (`preregister_ids`):
@@ -73,7 +74,7 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
     for method_name in methods {
         let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
-        ctx.program.trait_default_impls.push(TraitDefaultImpl {
+        ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id,
             method_name,
             function,
@@ -109,7 +110,7 @@ fn reserve_metadata_grafts(
         }
         let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
-        ctx.program.trait_default_impls.push(TraitDefaultImpl {
+        ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id,
             method_name,
             function,
@@ -236,6 +237,7 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                             ctx,
                             &key,
                             class_id,
+                            DefaultReceiver::Pointer,
                             m,
                             default_body,
                             span,
@@ -291,15 +293,7 @@ fn reconstruct_metadata_default(
     if let Some(sid) = f.params.first().and_then(|p| peel_user_id(&p.ty)) {
         type_map.insert(sid, class_id);
     }
-    // Signature annotations the body walk does not reach.
-    for p in &mut f.params {
-        p.ty = remap_type(&p.ty, &type_map);
-    }
-    f.return_type = remap_type(&f.return_type, &type_map);
-    f.throws = f.throws.iter().map(|t| remap_type(t, &type_map)).collect();
-    for l in &mut f.locals {
-        l.ty = remap_type(&l.ty, &type_map);
-    }
+    remap_signature_ids(&mut f, &|id| type_map.get(&id).copied().unwrap_or(id));
     // Fresh node ids + node-type re-map, publishing the high-water mark back.
     ctx.with_node_ids(|ids| {
         MetaBodyRemap {
@@ -310,16 +304,7 @@ fn reconstruct_metadata_default(
     });
     // Rebind onto the user class; `carried_body` keeps later transforms from
     // re-inserting the already-lowered body's cleanup (double-free).
-    let self_param = match &f.kind {
-        HirFunctionKind::Method { self_param, .. } => Some(*self_param),
-        _ => None,
-    };
-    if let Some(self_param) = self_param {
-        f.kind = HirFunctionKind::Method {
-            class: class_id,
-            self_param,
-        };
-    }
+    f.kind = rebind_kind_class(f.kind, class_id);
     f.name = naming::qualify(&c.name, method_name);
     f.carried_body = true;
     Some(f)
@@ -374,24 +359,6 @@ fn peel_user_id(ty: &HirType) -> Option<TypeId> {
     }
 }
 
-/// Rebuild a type with every `User(stdlib_id)` translated through `map`
-/// (identity for an unmapped id). Only the wrappers the carried `self` slot
-/// can wear are rebuilt — the sole place the stdlib-class id appears in a
-/// build-guarded default's signature; any other shape falls through unchanged.
-fn remap_type(ty: &HirType, map: &HashMap<TypeId, TypeId>) -> HirType {
-    let m = |id: TypeId| map.get(&id).copied().unwrap_or(id);
-    match ty {
-        HirType::User(id) => HirType::User(m(*id)),
-        HirType::HeapOwned(i) => HirType::HeapOwned(Box::new(remap_type(i, map))),
-        HirType::HeapShared(i) => HirType::HeapShared(Box::new(remap_type(i, map))),
-        HirType::HeapWeak(i) => HirType::HeapWeak(Box::new(remap_type(i, map))),
-        HirType::Borrow(i) => HirType::Borrow(Box::new(remap_type(i, map))),
-        HirType::Nullable(i) => HirType::Nullable(Box::new(remap_type(i, map))),
-        HirType::ArenaRef(i, r) => HirType::ArenaRef(Box::new(remap_type(i, map)), *r),
-        other => other.clone(),
-    }
-}
-
 /// `HirVisitMut` re-allocating each expression's node id and re-mapping its
 /// type — enough for the build-guarded primitive default body.
 struct MetaBodyRemap<'a> {
@@ -402,7 +369,9 @@ struct MetaBodyRemap<'a> {
 impl HirVisitMut for MetaBodyRemap<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         expr.id = self.ids.fresh();
-        expr.ty = remap_type(&expr.ty, self.type_map);
+        expr.ty = map_user_ids(&expr.ty, &|id| {
+            self.type_map.get(&id).copied().unwrap_or(id)
+        });
         visitor::walk_hir_expr_mut(self, expr);
     }
 }
