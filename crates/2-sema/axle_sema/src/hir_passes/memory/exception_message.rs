@@ -149,7 +149,7 @@ impl ExceptionMessages {
             // A buffer can be handed to one holder. A parameter read anywhere
             // else, or overwritten, is not the buffer the caller handed over by
             // the time the store runs, so its store is copied like any other.
-            let (_, written) = collect_binding_writes(&f.body);
+            let written = collect_binding_writes(&f.body).params;
             bound.extend(
                 scan.stored
                     .iter()

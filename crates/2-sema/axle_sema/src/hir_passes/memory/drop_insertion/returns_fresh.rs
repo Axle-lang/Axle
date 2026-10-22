@@ -33,6 +33,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
@@ -255,7 +256,10 @@ fn returned_storage_under(
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
     }
-    let (written_locals, written_params) = collect_binding_writes(&f.body);
+    let BindingWrites {
+        locals: written_locals,
+        params: written_params,
+    } = collect_binding_writes(&f.body);
     let transferred = Transferred::of(f, &written_locals, &written_params);
     let parked = ParkedLocals::of(&f.body, callees.retains);
     let mut ctx = PathCtx {

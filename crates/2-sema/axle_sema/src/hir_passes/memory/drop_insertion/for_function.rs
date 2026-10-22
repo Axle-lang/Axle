@@ -56,7 +56,7 @@ impl<'a> Walker<'a> {
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
-        let (rebound_locals, _) = collect_binding_writes(&f.body);
+        let rebound_locals = collect_binding_writes(&f.body).locals;
         let moved_out = collect_moved_out(
             &f.body,
             retention.facts,

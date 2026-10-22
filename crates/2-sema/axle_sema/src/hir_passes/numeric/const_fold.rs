@@ -209,7 +209,7 @@ impl HirVisitMut for ConstFolder {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.constants.clear();
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(&function.body).0
+            collect_binding_writes(&function.body).locals
         } else {
             HashSet::new()
         };
@@ -224,7 +224,7 @@ impl HirVisitMut for ConstFolder {
         // A lambda body is its own scope, and its writes are its own: a capture
         // the enclosing function never writes may still be written here.
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(&lambda.body).0
+            collect_binding_writes(&lambda.body).locals
         } else {
             HashSet::new()
         };
@@ -695,14 +695,14 @@ mod tests {
         // The admitting case: a `let` read but never written is exactly as
         // constant as a declared `const`, and must be propagated like one.
         assert!(collect_binding_writes(&block(vec![stmt_of(local_expr(0))]))
-            .0
+            .locals
             .is_empty());
     }
 
     #[test]
     fn test_collect_binding_writes_catches_a_plain_reassignment() {
         assert!(collect_binding_writes(&block(vec![assign_to(0)]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -721,7 +721,7 @@ mod tests {
             ))),
         );
         assert!(collect_binding_writes(&block(vec![stmt_of(nested)]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -737,7 +737,7 @@ mod tests {
             }),
         ));
         assert!(collect_binding_writes(&block(vec![inc]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
 
         let compound = stmt_of(HirExpr::new(
@@ -751,7 +751,7 @@ mod tests {
             }),
         ));
         assert!(collect_binding_writes(&block(vec![compound]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -766,7 +766,7 @@ mod tests {
             HirExprKind::AddrOf(Box::new(local_expr(0))),
         ));
         assert!(collect_binding_writes(&block(vec![addr]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 

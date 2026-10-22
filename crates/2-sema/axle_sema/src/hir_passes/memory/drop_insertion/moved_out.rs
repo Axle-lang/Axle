@@ -546,7 +546,7 @@ fn main() : i32 {
             .keys()
             .copied()
             .collect();
-        let (rebound_locals, _) = axle_hir::collect_binding_writes(&f.body);
+        let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
         let strings = OwnedStringProducers::build(program);
         let callees = CalleeVerdicts::new(program, HashSet::new());
         collect_moved_out(

@@ -88,7 +88,7 @@ fn type_ids(program: &HirProgram, kind: impl Fn(&HirTypeDef) -> bool) -> HashSet
 /// (`axle_hir_facts::ownership::rc::classify_init`) is asked against one, the
 /// same shape `drop_insertion` hands it.
 fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFacts<'a> {
-    let (rebound, _) = collect_binding_writes(&f.body);
+    let rebound = collect_binding_writes(&f.body).locals;
     let awaited = AwaitedValues::of(f, tables.results);
     let mut decls = ObtainedDecls {
         tables,

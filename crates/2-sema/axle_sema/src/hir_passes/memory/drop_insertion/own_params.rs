@@ -77,7 +77,7 @@ fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
             ..CapturePolicy::default()
         },
     );
-    let (_, written) = collect_binding_writes(&f.body);
+    let written = collect_binding_writes(&f.body).params;
     f.params
         .iter()
         .filter(|p| p.ownership.retains_argument())

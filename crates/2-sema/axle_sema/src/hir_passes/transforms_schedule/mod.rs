@@ -25,7 +25,7 @@ use axle_hir::HirProgram;
 
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
-    no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
+    no_hook, Changed, Drive, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
     ScheduledPass,
 };
 
@@ -136,10 +136,12 @@ pub(crate) fn run_pre_check(
         Ok(mut table) => {
             table.run_observed(
                 program,
-                &mut config.inputs(),
-                &config.transforms,
-                prof,
-                watch::observer(),
+                Drive {
+                    sink: &mut config.inputs(),
+                    ctx: &config.transforms,
+                    prof,
+                    observer: watch::observer(),
+                },
             );
         }
         Err(e) => report_schedule_error(errors, &e),
@@ -159,10 +161,12 @@ pub(crate) fn run_post_check(
         Ok(mut table) => {
             table.run_observed(
                 program,
-                &mut config.inputs(),
-                &config.transforms,
-                prof,
-                watch::observer(),
+                Drive {
+                    sink: &mut config.inputs(),
+                    ctx: &config.transforms,
+                    prof,
+                    observer: watch::observer(),
+                },
             );
         }
         Err(e) => report_schedule_error(errors, &e),

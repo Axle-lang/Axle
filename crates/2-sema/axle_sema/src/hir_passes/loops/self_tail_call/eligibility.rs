@@ -7,10 +7,11 @@
 //! conservative, since a refused rewrite costs a stack frame per call while a
 //! wrong one changes what the program computes.
 
+use axle_hir::control_flow::TailExpression;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    control_flow, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirParameter, HirStmtKind,
+    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirParameter, HirStmtKind,
 };
 
 /// Structural gates (see the module doc). Cheap checks first.
@@ -21,7 +22,7 @@ pub(super) fn is_eligible(f: &HirFunction) -> bool {
     ) && !f.is_async
         && f.body.result.is_none()
         && f.params.iter().all(is_tre_shadowable)
-        && control_flow::block_terminates(&f.body, true)
+        && f.body.terminates(TailExpression::Exits)
 }
 
 /// `true` when a parameter can live in a mutable shadow local that the
