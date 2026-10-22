@@ -3,8 +3,8 @@
 //! Shared by every write path in the assignment family (`assign`,
 //! `compound`, `inc_dec`, `addr_of`) and by the read-side index
 //! reuse: `assign`'s `Index` lvalue funnels through the same
-//! `compute_index_gep` the read path uses, so a future change to
-//! the GEP shape can't drift between read and write.
+//! `compute_index_gep` the read path uses, so the GEP shape cannot drift between
+//! read and write.
 //!
 //! The two projection resolvers are also reachable on their own
 //! ([`field_place_ptr`], [`index_place_ptr`]) because `&<place>`

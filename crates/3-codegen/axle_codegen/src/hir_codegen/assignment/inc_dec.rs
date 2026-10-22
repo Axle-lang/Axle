@@ -19,7 +19,7 @@ use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::widths::SignFill;
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
-use super::assign::apply_arith_op;
+use super::assign::{apply_arith_op, CompoundOperands};
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::tbaa::AliasTag;
@@ -68,7 +68,16 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
         IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
-    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, result_ty)?;
+    let new_val = apply_arith_op(
+        cg,
+        arith_op,
+        CompoundOperands {
+            lhs: current,
+            rhs: one,
+            rhs_ty: result_ty,
+            result_ty,
+        },
+    )?;
     // Widen back to the storage shape before the store so an array-element
     // slot is written at its full storage width (no-op for the numeric
     // element types `inc_dec` actually reaches).

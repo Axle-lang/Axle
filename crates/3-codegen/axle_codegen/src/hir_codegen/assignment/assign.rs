@@ -6,7 +6,7 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
-use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType, ScalarSignedness};
+use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
@@ -120,9 +120,15 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         cg.drop_pending_local_store(id.0);
     }
     let rhs = cg.lower_expr(value)?;
+    let operands = CompoundOperands {
+        lhs: current,
+        rhs,
+        rhs_ty: &value.ty,
+        result_ty,
+    };
     let combined = match op {
-        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, &value.ty, result_ty)?,
-        CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, &value.ty, result_ty)?,
+        CompoundOp::Arith(a) => apply_arith_op(cg, a, operands)?,
+        CompoundOp::Bit(b) => apply_bit_op(cg, b, operands)?,
     };
     // Widen the result back to the storage shape (i1 → i8 for `bool[]`)
     // before the store so the byte-wide slot is fully written; the
@@ -147,6 +153,17 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     Ok(combined)
 }
 
+/// The two operands of a compound step and the types that reconcile them: the
+/// right side is coerced from `rhs_ty` to the target's `result_ty`.
+pub(super) struct CompoundOperands<'a, 'ctx> {
+    /// The target's current value.
+    pub lhs: Value<'ctx>,
+    pub rhs: Value<'ctx>,
+    pub rhs_ty: &'a HirType,
+    /// The target's type, which is also the left operand's.
+    pub result_ty: &'a HirType,
+}
+
 /// Bit-family counterpart of [`apply_arith_op`]. Mirrors the dispatch
 /// in `crate::hir_codegen::ops::bit` so a `Compound { op: Bit(_) }` lowers
 /// to the same LLVM instruction as a stand-alone `BitBinary` —
@@ -154,11 +171,14 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 fn apply_bit_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: BitOp,
-    lhs: Value<'ctx>,
-    rhs: Value<'ctx>,
-    rhs_ty: &HirType,
-    result_ty: &HirType,
+    operands: CompoundOperands<'_, 'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let CompoundOperands {
+        lhs,
+        rhs,
+        rhs_ty,
+        result_ty,
+    } = operands;
     // `coerce_numeric` is a no-op on `Vec` and the integer extractions below
     // refuse a lane bundle, so a vector compound takes the stand-alone
     // operator's vector door first, with the lane's signedness.
@@ -212,11 +232,14 @@ fn apply_bit_op<'ctx, 'hir>(
 pub(super) fn apply_arith_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    lhs: Value<'ctx>,
-    rhs: Value<'ctx>,
-    rhs_ty: &HirType,
-    result_ty: &HirType,
+    operands: CompoundOperands<'_, 'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let CompoundOperands {
+        lhs,
+        rhs,
+        rhs_ty,
+        result_ty,
+    } = operands;
     // SIMD compound (`v += w`, `v /= w`): route through the shared vector path so
     // the lane-wise division guard and lane signedness apply as for a stand-alone
     // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar extractions
@@ -235,20 +258,19 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         let out = ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
-        // Delegate to the standalone arith path so the signed-div / -rem guard
-        // fires on compound `x /= y` too; the shared helper owns the canonical
-        // label. A compound target carries no per-node signedness stamp, so the
-        // signed witness matches the standalone path.
+        // Delegate to the standalone arith path so the div / rem guard fires on
+        // `x /= y` too. The target's type is the left operand, so it names the
+        // instruction family (`udiv` vs `sdiv`) the stand-alone operator picks.
         let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
-        // A compound target carries no per-node `div_guard` stamp, so the
-        // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
+        // No per-node `div_guard` stamp exists on a compound target, so every
+        // guard clause stays.
         let out = ops::arith_int(
             cg,
             op,
             l,
             r,
-            ScalarSignedness::Signed,
+            result_ty.scalar_signedness(),
             DivGuardClauses::Full,
         )?;
         Ok(out.into())
