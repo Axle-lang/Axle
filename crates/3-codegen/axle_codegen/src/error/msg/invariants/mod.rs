@@ -17,6 +17,7 @@
 //!                       classes.
 //! * [`control_flow`]  — `if` / loops / `match` / compound assignment.
 //! * [`concurrency`]   — closures, coroutines, spawn / await / join, unwind.
+//! * [`lowering_sites`] — the operand sites a `downcast` refusal names.
 //!
 //! Shapes a sema *gate* should have rejected — where the diagnostic exists
 //! upstream and a program merely slipped past it — live in the sibling
@@ -27,12 +28,14 @@
 mod concurrency;
 mod control_flow;
 mod hir_contract;
+mod lowering_sites;
 mod memory;
 mod types;
 
 pub use concurrency::*;
 pub use control_flow::*;
 pub use hir_contract::*;
+pub use lowering_sites::*;
 pub use memory::*;
 pub use types::*;
 

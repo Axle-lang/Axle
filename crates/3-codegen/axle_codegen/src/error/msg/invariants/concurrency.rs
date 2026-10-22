@@ -53,6 +53,12 @@ pub const CORO_FRAME_DROP_FIELD_IS_STATE_WORD: &str =
 pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
     "coro_create: the frame-drop descriptor entries do not form a constant array";
 
+/// The descriptor entry the target lays out is not the one the runtime walks
+/// (`ASYNC_FRAME_DROP_*`), so a teardown would read the wrong bytes.
+pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =
+    "coro_create: the frame-drop descriptor entry does not match the runtime's \
+     ASYNC_FRAME_DROP stride and field offsets";
+
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
 /// to the coroutine frame by async lowering) but the enclosing function
 /// exposes no `async_frame` — the two must agree, since only an async
