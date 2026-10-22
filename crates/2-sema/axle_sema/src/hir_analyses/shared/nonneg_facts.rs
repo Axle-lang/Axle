@@ -1,46 +1,32 @@
 //! The one non-negativity reader — sources deposit, a single reader decides.
 //!
-//! # Pipeline role
-//!
-//! Several analyses answer "is this value `>= 0`?" each from its own premise:
-//! [`crate::hir_analyses::index_signedness`] from a literal seed no write disturbs,
-//! [`crate::hir_analyses::range`] from a converged interval,
-//! [`crate::hir_analyses::relational`] from a definition fixpoint over the shared
-//! operator table, and a bare literal ([`literal_proves_nonneg`]) — the narrowest
-//! source. Each verdict enters as a **deposit**; every consumer asks
-//! [`axle_sema_kernel::bounds`] rather than re-deciding on its own arithmetic, so
-//! two sources cannot drift apart on the cases their arithmetics differ on.
-//!
-//! A literal is routed here too: what a call site asking `n >= 0` inline gets wrong
-//! is not the comparison but its *surroundings* — whether a widening cast is peeled
-//! first. The peel stays with the caller that owns the premise; the question itself
-//! has one answer, here.
+//! Several analyses answer "is this value `>= 0`?" from their own premise:
+//! [`crate::hir_analyses::index_signedness`] from a literal seed no write
+//! disturbs, [`crate::hir_analyses::range`] from a converged interval,
+//! [`crate::hir_analyses::relational`] from a definition fixpoint, and a bare
+//! literal ([`literal_proves_nonneg`]). Each verdict enters as a **deposit**;
+//! every consumer asks [`axle_sema_kernel::bounds`], so two sources cannot drift
+//! apart on the cases their arithmetics differ on. A caller keeps the premise it
+//! owns (whether a widening cast is peeled first); the question has one answer,
+//! here.
 //!
 //! # Why the reader is not `Interval::is_nonneg`
 //!
-//! [`Interval::is_nonneg`] and [`Interval::is_positive`] answer **true on ⊥**, the
-//! empty interval — the correct lattice reading, and not a proof. ⊥ denotes *no
-//! value at all*, so a bound read off it licenses an elision on code that, by the
-//! producing analysis's own reckoning, never runs; and ⊥ is **arrived at** rather
-//! than asserted ([`Interval::range`] normalises a crossed `lo > hi` to it, and a
-//! narrowing meet against a contradicting guard produces one), so a single ⊥
-//! standing where its producer was wrong about reachability unguards a division or
-//! an indexed write that does run. The trade is asymmetric — a vacuous discharge
-//! buys an elision worth nothing and pays with a silently unguarded access — so
-//! [`axle_sema_kernel::bounds::is_nonneg`] refuses it by contract
-//! ([`axle_sema_kernel::provenance::Why::RefusedVacuous`]), and every reader here
-//! inherits that refusal. A caller that knows a region is dead removes the region;
-//! it does not prove facts about it.
+//! [`Interval::is_nonneg`] answers **true on ⊥**, the empty interval: the right
+//! lattice reading, not a proof. ⊥ is *arrived at* (a crossed `lo > hi`, a
+//! narrowing meet against a contradicting guard), so a ⊥ standing where its
+//! producer was wrong about reachability would unguard a division or an indexed
+//! write that does run. [`axle_sema_kernel::bounds::is_nonneg`] refuses it by
+//! contract ([`axle_sema_kernel::provenance::Why::RefusedVacuous`]); a caller that
+//! knows a region is dead removes the region.
 //!
 //! # Where the anti-wrap argument lives
 //!
-//! In the **deposit rule**, never the reader. Axle's integer arithmetic wraps, so a
-//! *mathematical* `>= 0` is not a *machine* `>= 0`: two large non-negative addends
-//! sum to a negative value in one step with no trap. A depositor may claim a floor
-//! only for a value it also confines — `range`'s two's-complement store clamp keeps
-//! an interval only when it wholly fits the local's declared width, and
-//! `index_signedness` demotes a seed on any write. This module reads what was
-//! deposited; it cannot re-establish a premise a depositor dropped.
+//! In the **deposit rule**, never the reader. Axle's integer arithmetic wraps, so
+//! a mathematical `>= 0` is not a machine `>= 0`: a depositor may claim a floor
+//! only for a value it also confines (`range`'s store clamp, `index_signedness`
+//! demoting a seed on any write). The reader cannot re-establish a premise a
+//! depositor dropped.
 
 use axle_sema_kernel::bounds::{self, Bound, FactStore, Index, Obligation};
 use axle_sema_kernel::interval::Interval;
