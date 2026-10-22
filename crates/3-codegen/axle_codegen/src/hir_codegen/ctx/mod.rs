@@ -41,7 +41,7 @@ mod synth_state;
 
 pub(crate) use cache::{
     block_cache_state,
-    cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex},
+    cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape},
 };
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{CaughtExceptionOwner, Cleanup, HeapPtrSlot, LoopContext};

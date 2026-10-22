@@ -9,7 +9,6 @@
 
 use axle_hir::FpMode;
 
-use axle_codegen_kernel::fp;
 use axle_codegen_kernel::fp::FastMath;
 use axle_codegen_kernel::ir::{Float, Instruction, Value};
 
@@ -31,21 +30,21 @@ pub(in crate::hir_codegen) fn flags_for(mode: FpMode) -> FastMath {
 /// Stamp `mode`'s bundle on the instruction backing a float value.
 pub(in crate::hir_codegen) fn apply_to_float(value: Float<'_>, mode: FpMode) {
     if let Some(inst) = value.instruction() {
-        fp::stamp_fast_math(inst, flags_for(mode));
+        inst.stamp_fast_math(flags_for(mode));
     }
 }
 
 /// Stamp directly, when the caller already holds the instruction — a float
 /// compare answers an `i1` whose owning instruction is the `fcmp`.
 pub(in crate::hir_codegen) fn apply_to_instruction(inst: Instruction<'_>, mode: FpMode) {
-    fp::stamp_fast_math(inst, flags_for(mode));
+    inst.stamp_fast_math(flags_for(mode));
 }
 
 /// Stamp on an FP-producing **result** whose type varies — a float scalar, a
 /// SIMD vector, or the `i1` a float compare yields. The uniform entry point
 /// for the vector-builtin sites.
 pub(in crate::hir_codegen) fn apply_to_value(value: Value<'_>, mode: FpMode) {
-    fp::stamp_fast_math_on_value(value, flags_for(mode));
+    value.stamp_fast_math(flags_for(mode));
 }
 
 #[cfg(test)]

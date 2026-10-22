@@ -17,7 +17,7 @@ use axle_codegen_kernel::{downcast, module};
 
 use super::guard_msg;
 use crate::error::{msg, CodegenError};
-use crate::hir_codegen::runtime_call::emit_runtime_guard;
+use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 use crate::hir_codegen::ProgramCodegen;
 use crate::{error, labels};
 
@@ -90,9 +90,11 @@ pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     emit_runtime_guard(
         cg,
         any_bad,
-        labels::LL_VDIV_GUARD_PANIC,
-        labels::LL_VDIV_GUARD_OK,
-        labels::LL_VDIV_GUARD_ABORT,
+        GuardLabels {
+            panic: labels::LL_VDIV_GUARD_PANIC,
+            ok: labels::LL_VDIV_GUARD_OK,
+            abort: labels::LL_VDIV_GUARD_ABORT,
+        },
         panic_msg,
     )
 }

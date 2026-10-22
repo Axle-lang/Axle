@@ -35,11 +35,9 @@ use crate::labels;
 ///
 /// Integer ops consult a per-block CSE cache keyed on
 /// `(op, lhs_id, rhs_id)`: identical SSA operands and the same
-/// operator produce identical SSA results, so reuse the previously
-/// emitted instruction. Drops e.g. the three identical `(row-1)*50`
-/// re-computations the AST shape produces in one Game-of-Life
-/// neighbour walk. Float ops are intentionally skipped — see the
-/// note on `arith_cache` in `EmitState`.
+/// operator produce identical SSA results, so the earlier
+/// instruction is reused. Float ops are skipped — see the note on
+/// `arith_cache` in `EmitState`.
 pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     b: &HirArithBinary,

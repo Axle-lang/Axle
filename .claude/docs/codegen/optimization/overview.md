@@ -68,7 +68,7 @@ The `intrinsics/` emitters (`assume`, `lifetime`, `memcpy_inline`)
 never spell the `@llvm.*` name inline — each forwards to a
 `labels::LL_INTR_*` constant (`LL_INTR_ASSUME`,
 `LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
-`labels.rs` is the one file answering "what LLVM intrinsics does codegen
+`labels/` is the one module answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
 pointer call-args through the kernel helper
 `axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.

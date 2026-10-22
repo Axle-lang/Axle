@@ -30,7 +30,7 @@ Both markers are declared through the one shared helper
 `declare_lifetime_intrinsic`, which goes through the kernel's
 `module::get_or_declare_fn` with the signature `void(i64, ptr)`. The names
 come from `labels::LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END`, so the
-intrinsic name lives once in `labels.rs`. `emit_start` / `emit_end` return the
+intrinsic name lives once in `labels/`. `emit_start` / `emit_end` return the
 kernel's `IrResult`: a declaration that drifted from `void(i64, ptr)`, or a
 block that takes no call, propagates to the caller.
 

@@ -91,14 +91,31 @@ pub(crate) struct GepCacheKey {
     pub base: SsaId,
     pub index: GepIndex,
     pub elem_ty: LlvmTypeId,
-    /// `true` for the two-index `[0, i]` shape fixed-length arrays use;
-    /// `false` for the flat `[i]` shape of every other pointer wrapper.
     /// Distinct shapes share no entry even when the rest lines up.
-    pub two_index: bool,
-    /// `true` for a prefetch's address, which is emitted **without**
-    /// `inbounds`. The two are different values for one base and index, and
-    /// sharing an entry would hand a hint the stronger claim it deliberately
-    /// does not make — or hand a real access the weaker one, costing the
-    /// folding `inbounds` buys.
-    pub hint: bool,
+    pub shape: GepShape,
+    /// Distinct bounds claims share no entry either.
+    pub bounds: GepBounds,
+}
+
+/// How many indices the GEP walks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GepShape {
+    /// The flat `[i]` shape of every other pointer wrapper.
+    Flat,
+    /// The two-index `[0, i]` shape fixed-length arrays use.
+    Inline,
+}
+
+/// Whether the GEP claims `inbounds`.
+///
+/// A prefetch's address is emitted **without** it. The two are different
+/// values for one base and index: sharing an entry would hand a hint the
+/// stronger claim it deliberately does not make, or hand a real access the
+/// weaker one and cost the folding `inbounds` buys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GepBounds {
+    /// A real access: the address carries `inbounds`.
+    Inbounds,
+    /// A prefetch's address: no in-bounds claim.
+    Hint,
 }

@@ -57,7 +57,35 @@ pub(in crate::hir_codegen) fn layout_of(
         | HirType::HeapShared(_)
         | HirType::Borrow(_)
         | HirType::ArenaRef(_, _) => ty.peel_class_id(),
-        _ => None,
+        // `HeapWeak` may already be freed and the rest are not pointer
+        // wrappers over a class, so no byte count behind them is promised.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Unit
+        | HirType::String
+        | HirType::Bool
+        | HirType::Char
+        | HirType::HeapWeak(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => None,
     }?;
     let st = cg.resolve_struct_type(class_id).ok()?;
     let abi = cg.abi_layout();

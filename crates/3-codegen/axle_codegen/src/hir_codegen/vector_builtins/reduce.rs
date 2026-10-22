@@ -46,7 +46,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let v = downcast::expect_vector(cg.lower_expr(&args[0])?, "vec sum: operand is a vector")?;
+    let v = downcast::expect_vector(cg.lower_expr(&args[0])?, msg::VEC_SUM_OPERAND_IS_A_VECTOR)?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     if has_runtime_kernel(shape) && shape.elem.is_float() {
         return emit_runtime_reduce(
@@ -67,7 +67,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     // one is associative and takes none. That is the whole difference.
     let (intrinsic, call_args, label) = if shape.elem.is_float() {
         let zero =
-            downcast::expect_float_type(elem_ll, "vec fadd-reduce accumulator lane is a float")?
+            downcast::expect_float_type(elem_ll, msg::VEC_FADD_REDUCE_ACCUMULATOR_LANE_IS_A_FLOAT)?
                 .const_zero();
         (
             labels::ll_reduce_fadd_intrinsic(shape.lanes, scalar_tag),
@@ -127,7 +127,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     }
     let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
-        "vec reduce min/max: operand is a vector",
+        msg::VEC_REDUCE_MIN_MAX_OPERAND_IS_A_VECTOR,
     )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let op = end.vector_op();

@@ -281,8 +281,7 @@ mod tests {
     /// sweep and the intra-loop sweep: the exit path must null the slot
     /// after freeing it, exactly as the break/continue path does. With
     /// both paths nulling, no slot reachable from two sweeps is ever
-    /// freed twice — the double-free guarantee no longer rests on the
-    /// runtime free happening to be null-idempotent.
+    /// freed twice, whether or not the runtime free is null-idempotent.
     #[test]
     fn test_emit_owned_ffi_string_frees_exit_path_nulls_slot_after_free() {
         let ir = owned_ffi_string_exit_ir();

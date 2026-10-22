@@ -76,8 +76,14 @@ pub(super) fn lower_compare<'ctx, 'hir>(
     let [lhs, rhs] = args else {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
-    let a = downcast::expect_vector(cg.lower_expr(lhs)?, "vec compare: lhs is a vector operand")?;
-    let b = downcast::expect_vector(cg.lower_expr(rhs)?, "vec compare: rhs is a vector operand")?;
+    let a = downcast::expect_vector(
+        cg.lower_expr(lhs)?,
+        msg::VEC_COMPARE_LHS_IS_A_VECTOR_OPERAND,
+    )?;
+    let b = downcast::expect_vector(
+        cg.lower_expr(rhs)?,
+        msg::VEC_COMPARE_RHS_IS_A_VECTOR_OPERAND,
+    )?;
     let result_ty = vec_llvm_ty(cg, shape.integer_mask())?;
     let label = relation.label();
     let cmp = if shape.elem.is_float() {

@@ -85,7 +85,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<Int<'ctx>, CodegenError> {
         Ok(downcast::expect_int(
             self.lower_expr(expr)?,
-            "lower_int: operand is statically an integer",
+            msg::LOWER_INT_OPERAND_IS_STATICALLY_AN_INTEGER,
         )?)
     }
 
@@ -98,7 +98,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<Pointer<'ctx>, CodegenError> {
         Ok(downcast::expect_ptr(
             self.lower_expr(expr)?,
-            "lower_ptr: operand is statically a pointer",
+            msg::LOWER_PTR_OPERAND_IS_STATICALLY_A_POINTER,
         )?)
     }
 

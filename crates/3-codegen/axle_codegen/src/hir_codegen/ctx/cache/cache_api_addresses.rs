@@ -155,7 +155,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Re-assignments through `Assign(Local(_), _)` invalidate via
     /// `invalidate_heap_ptr`; alias-leaking calls clear via
     /// `clear_local_load_cache`. Both correctly tear down the
-    /// fn-scope cache when the dominance assumption no longer holds.
+    /// fn-scope cache once the dominance assumption fails.
     pub(in crate::hir_codegen) fn record_heap_ptr_dominator_stable(
         &mut self,
         slot: HeapPtrSlot,

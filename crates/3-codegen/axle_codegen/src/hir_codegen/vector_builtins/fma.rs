@@ -53,15 +53,15 @@ pub(super) fn lower_fma<'ctx, 'hir>(
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let a = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
-        "fma multiplicand operand lowers to a float vector",
+        msg::FMA_MULTIPLICAND_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let b = downcast::expect_vector(
         cg.lower_expr(&args[1])?,
-        "fma multiplier operand lowers to a float vector",
+        msg::FMA_MULTIPLIER_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let c = downcast::expect_vector(
         cg.lower_expr(&args[2])?,
-        "fma addend operand lowers to a float vector",
+        msg::FMA_ADDEND_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let inputs = FmaInputs {
         shape,

@@ -113,7 +113,36 @@ pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
         HirType::Char => {
             attach_fixed_range(md, value, CHAR_STORAGE_WIDTH, 0, CHAR_RANGE_HI_EXCLUSIVE)
         }
-        _ => Ok(()),
+        // Only `bool` and `char` have a value range narrower than their storage.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::HeapWeak(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => Ok(()),
     }
 }
 

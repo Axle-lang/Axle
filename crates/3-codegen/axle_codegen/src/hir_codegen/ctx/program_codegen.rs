@@ -256,7 +256,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             opts,
             state: EmitState::default(),
             // Built once here (not per builtin call); a registry row that
-            // no longer matches the spec table is refused before any IR.
+            // disagrees with the spec table is refused before any IR.
             builtins: builtins::build_builtin_dispatcher()?,
         })
     }

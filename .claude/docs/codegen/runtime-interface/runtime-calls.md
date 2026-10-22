@@ -100,7 +100,7 @@ of `axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
 | Helper | Purpose |
 |---|---|
 | `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
-| `emit_runtime_guard(cg, bad: Cond, panic_bb_label, ok_bb_label, abort_label, panic_msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
+| `emit_runtime_guard(cg, bad: Cond, GuardLabels { panic, ok, abort }, panic_msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
 
 The array-bounds trap is not in this table either: every guard that aborts
 through `axle_panic_oob(index, len)` — an element access, a word's span, a

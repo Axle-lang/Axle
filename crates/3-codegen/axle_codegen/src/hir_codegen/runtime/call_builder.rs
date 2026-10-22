@@ -179,18 +179,6 @@ fn check_args_against<'ctx>(
     }
 }
 
-/// Emit `axle_panic_msg(msg_ptr); unreachable;` at the current
-/// builder position. The message is interned as a private
-/// `\0`-terminated module global (deduped against
-/// `cstring_cache`, so a panic site reusing the same text
-/// reaches the same global), and the call uses the same shared
-/// `RuntimeCall` machinery as everything else in this module.
-///
-/// Used by codegen-synthesised guards (array-size, signed-div
-/// overflow, …) where the error is **not** a user-throwable
-/// exception — calling `axle_unhandled_exception` from those
-/// sites produced the misleading "exception at 0x0" stderr line
-/// because no exception was ever in flight.
 impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// The pointer to `msg`'s NUL-terminated global, minting it once per
     /// distinct message.
@@ -215,6 +203,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     }
 }
 
+/// Emit `axle_panic_msg(msg_ptr); unreachable;` at the builder position.
+///
+/// For codegen-synthesised guards (array size, signed-div overflow, …) whose
+/// error is not a user-throwable exception: `axle_unhandled_exception` would
+/// report an exception that was never in flight.
 pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     msg: &str,
@@ -236,25 +229,32 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 /// // builder positioned at the ok continuation
 /// ```
 ///
-/// Single entry point for the open-coded `panic_bb + ok_bb +
-/// cond_branch + emit_panic_msg + position_at_end` pattern. Every
-/// runtime guard (array-size, signed div-by-zero, future overflow /
-/// null-deref / bounds-check guards) routes through here so the
-/// branch-weight profile and panic-bb shape stay consistent.
-///
-/// `bad` is the i1 condition — `true` means panic. The caller
-/// builds it (typically a single `build_int_compare`); the helper
-/// owns everything else.
+/// The names a runtime guard gives its IR.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct GuardLabels<'a> {
+    /// The block holding the abort.
+    pub(in crate::hir_codegen) panic: &'a str,
+    /// The block execution continues in.
+    pub(in crate::hir_codegen) ok: &'a str,
+    /// The `axle_panic_msg` call's name.
+    pub(in crate::hir_codegen) abort: &'a str,
+}
+
+/// Every runtime guard (array size, signed div-by-zero, overflow, null-deref,
+/// bounds) routes through here so the branch-weight profile and panic-block
+/// shape stay consistent. `bad` is the i1 condition, `true` meaning panic.
 pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: Cond<'ctx>,
-    panic_bb_label: &str,
-    ok_bb_label: &str,
-    abort_label: &str,
+    labels: GuardLabels<'_>,
     panic_msg: &str,
 ) -> Result<(), CodegenError> {
-    emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
-        emit_panic_msg(cg, panic_msg, abort_label)
+    let blocks = SplitLabels {
+        abort_block: labels.panic,
+        ok_block: labels.ok,
+    };
+    emit_guard_with(cg, bad, &blocks, |cg| {
+        emit_panic_msg(cg, panic_msg, labels.abort)
     })
 }
 
@@ -275,19 +275,14 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: Cond<'ctx>,
-    panic_bb_label: &str,
-    ok_bb_label: &str,
+    blocks: &SplitLabels<'_>,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
     // The blocks, the branch and the fold of a compare that cannot be true are
     // the kernel's guard skeleton — the same one `guard_index` and the
     // narrowing window ride. A `None` is that fold: nothing was emitted and
     // the builder stands where it did, so the caller simply continues.
-    let labels = SplitLabels {
-        abort_block: panic_bb_label,
-        ok_block: ok_bb_label,
-    };
-    let Some(split) = cg.ir().guard_split(bad, &labels)? else {
+    let Some(split) = cg.ir().guard_split(bad, blocks)? else {
         return Ok(());
     };
     // The builder stands in the panic block: the abort body is the caller's,

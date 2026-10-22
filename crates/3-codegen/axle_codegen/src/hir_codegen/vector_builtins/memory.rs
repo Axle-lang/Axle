@@ -157,14 +157,14 @@ pub(super) fn lower_store_compressed<'ctx, 'hir>(
     let access = IndexAccess::unchecked(cg, buf, idx);
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     let gep = compute_index_gep(cg, access, plan)?.ptr();
-    let mask = downcast::expect_vector(cg.lower_expr(mask)?, "compress mask is a vector")?;
+    let mask = downcast::expect_vector(cg.lower_expr(mask)?, msg::COMPRESS_MASK_IS_A_VECTOR)?;
     let selected = cg.ir().vector_int_compare(
         IntCmp::Ne,
         mask,
         mask.repr().const_zero(),
         labels::LL_VEC_STORE_COMPRESSED_MASK,
     )?;
-    let lanes = downcast::expect_vector(cg.lower_expr(val)?, "compressed value is a vector")?;
+    let lanes = downcast::expect_vector(cg.lower_expr(val)?, msg::COMPRESSED_VALUE_IS_A_VECTOR)?;
     let name = module::vector_intrinsic_symbol(
         labels::LL_INTR_COMPRESS_STORE,
         shape.lanes,

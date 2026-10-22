@@ -2,8 +2,6 @@
 //!
 //! Logic (`&&` / `||`) lives in a separate module because it
 //! needs basic-block branching for short-circuit semantics.
-//! Range produces a runtime value and is punted until the stdlib
-//! wrappers land.
 //!
 //! Internal split:
 //! - [`arith`]: arithmetic ops (+, -, *, /, %) — integer / float

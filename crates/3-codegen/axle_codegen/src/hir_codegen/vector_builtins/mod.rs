@@ -177,6 +177,6 @@ pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     shape: VectorShape,
 ) -> Result<VectorRepr<'ctx>, CodegenError> {
     let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
-    downcast::expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
+    downcast::expect_vector_type(mapped, msg::VEC_BUILTIN_SHAPE_MAPS_TO_AN_LLVM_VECTOR_TYPE)
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }

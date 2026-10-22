@@ -191,7 +191,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let raw = self
             .resolve_param(ASYNC_FRAME_PARAM, ctx_hint::LOAD)?
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
-        let frame_ptr = downcast::expect_ptr(raw, "async frame parameter is a pointer")?;
+        let frame_ptr = downcast::expect_ptr(raw, msg::ASYNC_FRAME_PARAMETER_IS_A_POINTER)?;
         Ok((frame_ty, frame_ptr))
     }
 
@@ -239,7 +239,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             | HirTypeDef::Exception { methods, .. }
             | HirTypeDef::Struct { methods, .. }
             | HirTypeDef::Enum { methods, .. } => methods,
-            _ => return Err(internal_err(msg::type_id_not_class(class))),
+            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
+                return Err(internal_err(msg::type_id_not_class(class)))
+            }
         };
         let fn_id = methods
             .get(method.0 as usize)

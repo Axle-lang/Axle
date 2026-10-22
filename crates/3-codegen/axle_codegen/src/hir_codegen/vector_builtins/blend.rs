@@ -31,12 +31,14 @@ pub(super) fn lower_select<'ctx, 'hir>(
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let mask_vec =
-        downcast::expect_vector(cg.lower_expr(&args[0])?, "select mask lowers to a vector")?;
+    let mask_vec = downcast::expect_vector(
+        cg.lower_expr(&args[0])?,
+        msg::SELECT_MASK_LOWERS_TO_A_VECTOR,
+    )?;
     let a_vec =
-        downcast::expect_vector(cg.lower_expr(&args[1])?, "select 'a' operand is a vector")?;
+        downcast::expect_vector(cg.lower_expr(&args[1])?, msg::SELECT_A_OPERAND_IS_A_VECTOR)?;
     let b_vec =
-        downcast::expect_vector(cg.lower_expr(&args[2])?, "select 'b' operand is a vector")?;
+        downcast::expect_vector(cg.lower_expr(&args[2])?, msg::SELECT_B_OPERAND_IS_A_VECTOR)?;
     let mask_ll_ty = mask_vec.repr();
     let zero = mask_ll_ty.const_zero();
     let cmp = cg
@@ -68,7 +70,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     }
     let v_in = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
-        "shuffle source operand is a vector",
+        msg::SHUFFLE_SOURCE_OPERAND_IS_A_VECTOR,
     )?;
     let mask = cg
         .lower_expr(&args[1])?
@@ -104,9 +106,11 @@ pub(super) fn lower_permute<'ctx, 'hir>(
         [a, b, mask] => (a, Some(b), mask),
         _ => return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA)),
     };
-    let a = downcast::expect_vector(cg.lower_expr(first)?, "shuffle source is a vector")?;
+    let a = downcast::expect_vector(cg.lower_expr(first)?, msg::SHUFFLE_SOURCE_IS_A_VECTOR)?;
     let b = match second {
-        Some(b) => downcast::expect_vector(cg.lower_expr(b)?, "shuffle second source is a vector")?,
+        Some(b) => {
+            downcast::expect_vector(cg.lower_expr(b)?, msg::SHUFFLE_SECOND_SOURCE_IS_A_VECTOR)?
+        }
         None => a.repr().undef(),
     };
     let mask = cg

@@ -47,7 +47,9 @@ fn physical_field_descs(
         }
         // Enums / aliases / traits are not accessed as `obj.field` with
         // this origin; opt them out of path-aware TBAA.
-        _ => return None,
+        HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+            return None
+        }
     };
     // The number of leading header slots (1 for a normal class's
     // `__type_id`, 0 otherwise), read as a fact so the offset is never

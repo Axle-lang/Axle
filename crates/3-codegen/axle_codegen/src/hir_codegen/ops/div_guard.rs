@@ -21,7 +21,7 @@ use axle_codegen_kernel::widths::SignFill;
 use super::const_div;
 use super::guard_msg;
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime_call::emit_runtime_guard;
+use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -199,7 +199,12 @@ impl GuardBlocks {
         traps: Cond<'ctx>,
         message: &str,
     ) -> Result<(), CodegenError> {
-        emit_runtime_guard(cg, traps, self.panic, self.ok, self.abort, message)
+        let labels = GuardLabels {
+            panic: self.panic,
+            ok: self.ok,
+            abort: self.abort,
+        };
+        emit_runtime_guard(cg, traps, labels, message)
     }
 }
 
