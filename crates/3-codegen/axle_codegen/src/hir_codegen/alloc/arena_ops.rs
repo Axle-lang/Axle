@@ -54,6 +54,8 @@ mod field {
     pub(super) const CHUNKS_LEN: u32 = 3;
     /// `@axle_arena_bigs_len` — live big-allocation count.
     pub(super) const BIGS_LEN: u32 = 4;
+    /// How many slots the blob holds.
+    pub(super) const COUNT: usize = 5;
 }
 
 /// The layout of one blob: the five arena globals, in [`field`]'s order.
@@ -64,7 +66,7 @@ mod field {
 fn blob_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();
-    let fields: [Repr<'ctx>; 5] = [
+    let fields: [Repr<'ctx>; field::COUNT] = [
         i64_ty.into(),
         ptr_ty.into(),
         i64_ty.into(),

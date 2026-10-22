@@ -58,10 +58,10 @@ pub(in crate::hir_codegen) fn is_tagged_nullable(
 /// * anything else → a non-null `T` widening, wrapped as `{ true, v }`.
 ///
 /// The first test compares types rather than shapes because a payload
-/// may itself be a struct: once a value type can sit in a nullable, "is
-/// a struct" no longer distinguishes the wrapper from its
-/// payload, and a bare `Event` would be passed through as if it were
-/// already wrapped — a `{ i1, T }` slot filled with a `T`.
+/// may itself be a struct: a value type can sit in a nullable, so "is a
+/// struct" cannot tell the wrapper from its payload, and a bare `Event` would
+/// be passed through as if already wrapped — a `{ i1, T }` slot filled with a
+/// `T`.
 ///
 /// A no-op for any non-nullable target or a `Nullable` over a
 /// pointer-shaped inner.

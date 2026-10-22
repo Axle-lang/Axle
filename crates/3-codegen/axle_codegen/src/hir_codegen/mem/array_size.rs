@@ -228,7 +228,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     size_v: Int<'ctx>,
     header: Option<u64>,
 ) -> Result<Int<'ctx>, CodegenError> {
-    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+    use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 
     let i64_ty = cg.types().int(IntBits::B64);
     // The `{ i64, i1 }(i64, i64)` signature both intrinsics share. Built by the
@@ -281,9 +281,11 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     emit_runtime_guard(
         cg,
         bad,
-        labels::LL_ARR_SIZE_OVF_PANIC,
-        labels::LL_ARR_SIZE_OVF_OK,
-        labels::LL_ARR_SIZE_OVF_ABORT,
+        GuardLabels {
+            panic: labels::LL_ARR_SIZE_OVF_PANIC,
+            ok: labels::LL_ARR_SIZE_OVF_OK,
+            abort: labels::LL_ARR_SIZE_OVF_ABORT,
+        },
         abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
     )?;
     Ok(total)

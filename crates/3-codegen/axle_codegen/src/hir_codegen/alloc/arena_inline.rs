@@ -387,8 +387,8 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
         let rewound = cg.ir().load_int_at(g.cursor, labels::LL_ARENA_CUR_LOAD)?;
         cg.ir().store_at(slot, rewound)?;
     }
-    // It also popped the excess chunks, so the active chunk — and with it the
-    // base / cap the fast path caches — is no longer the one the slots hold.
+    // It also popped the excess chunks, so the base / cap slots the fast path
+    // caches describe a chunk that may no longer be active.
     refill_chunk_slots(cg)?;
     paths.close(&cg.ir())?;
     Ok(())

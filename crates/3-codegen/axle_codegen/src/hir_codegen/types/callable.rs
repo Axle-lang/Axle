@@ -20,6 +20,10 @@ use axle_codegen_kernel::{calls, types};
 use super::table::HirTypeMapper;
 use crate::error::CodegenError;
 
+/// Parameters a signature may carry beyond the user's: the closure environment
+/// and the failure record.
+const IMPLICIT_PARAMS: usize = 2;
+
 /// How a callable carries a failure, if at all.
 ///
 /// [`Self::Tagged`] is what a function this program compiles takes when
@@ -73,8 +77,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         shape: CallShape,
         fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        // The user parameters, the closure environment, the failure record.
-        let mut param_tys = FnParams::with_capacity(params.len() + 2);
+        let mut param_tys = FnParams::with_capacity(params.len() + IMPLICIT_PARAMS);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);
         }

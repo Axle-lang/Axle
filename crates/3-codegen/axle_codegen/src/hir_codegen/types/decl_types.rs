@@ -327,12 +327,14 @@ fn union_storage<'ctx>(
     size: u64,
     align: u32,
 ) -> Result<ArrayRepr<'ctx>, CodegenError> {
-    let (elem, elem_bytes) = match align {
-        1 => (cg.types().int(IntBits::B8), 1u64),
-        2 => (cg.types().int(IntBits::B16), 2),
-        4 => (cg.types().int(IntBits::B32), 4),
-        _ => (cg.types().int(IntBits::B64), 8),
+    let elem_bits = match align {
+        1 => IntBits::B8,
+        2 => IntBits::B16,
+        4 => IntBits::B32,
+        _ => IntBits::B64,
     };
+    let elem = cg.types().int(elem_bits);
+    let elem_bytes = elem_bits.bytes().unsigned_abs();
     // The same conversion door as every other array type, re-worded: what is
     // too large here is a union's storage, not an element count a user wrote.
     array_type_of(elem, size.div_ceil(elem_bytes).max(1))

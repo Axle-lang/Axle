@@ -380,9 +380,12 @@ pub(super) fn write_array_header<'ctx, 'hir>(
     // The forward half of the same coordinate system the header slots below
     // step back through: one width, named once, and the kernel carries the
     // obligation for both directions.
-    let user = cg
-        .ir()
-        .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)?;
+    // SAFETY: `base` is the start of a buffer allocated with the header in front
+    // of its payload, so the header step stays inside the allocation.
+    let user = unsafe {
+        cg.ir()
+            .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)
+    }?;
     let cap_slot = cg.ir().array_cap_field(user, labels::LL_ARR_HDR_CAP_GEP)?;
     cg.ir().store_at(cap_slot, count)?;
     let len_slot = cg.ir().array_len_field(user, labels::LL_ARR_HDR_LEN_GEP)?;

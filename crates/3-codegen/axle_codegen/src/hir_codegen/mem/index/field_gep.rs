@@ -8,7 +8,7 @@ use axle_codegen_kernel::ir::{Addr, Pointer};
 use axle_codegen_kernel::types::StructRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::{GepCacheKey, GepIndex};
+use crate::hir_codegen::ctx::{GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::hir_codegen::ProgramCodegen;
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
@@ -39,9 +39,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         base: recv_ptr.ssa_id(),
         index: GepIndex::Field(index),
         elem_ty: struct_ty.llvm_type_id(),
-        two_index: false,
+        shape: GepShape::Flat,
         // A field GEP is never a prefetch address.
-        hint: false,
+        bounds: GepBounds::Inbounds,
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(Addr::assume(cached, holds));

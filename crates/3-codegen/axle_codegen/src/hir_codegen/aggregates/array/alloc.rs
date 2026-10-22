@@ -180,7 +180,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     // value is its true signed value and the shared checked-size helper traps
     // on an overflowing `count * sizeof(elem)` rather than under-allocating a
     // header-less buffer.
-    let count_i64 = if count_v.bits() == 64 {
+    let count_i64 = if count_v.bits() == IntBits::B64.bits() {
         count_v
     } else {
         cg.ir()

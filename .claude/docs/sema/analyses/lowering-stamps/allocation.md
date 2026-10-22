@@ -228,4 +228,4 @@ is declared to the scheduler.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; **Unverified:** codegen's refusal of it at heap sites was not located | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |
+| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/malloc_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |

@@ -193,10 +193,10 @@ mod size_inclusion_tests {
     /// `double`s with no other symptom; `l1d_float_array_element_width.axle`
     /// catches the same drift end to end.
     ///
-    /// The *alignment* operand is no longer derived from this size — it is the
+    /// The *alignment* operand is not derived from this size: it is the
     /// element's ABI alignment (`layout::elem_alignment`), which equals the
     /// size for every primitive here and does **not** for a composite. That
-    /// property is guarded end to end instead, by
+    /// property is guarded end to end by
     /// `crates/6-tools/axle_cli/tests/integration/array_element_align_ir.rs`,
     /// which reads the emitted `align` operands off a non-power-of-two element.
     #[test]
