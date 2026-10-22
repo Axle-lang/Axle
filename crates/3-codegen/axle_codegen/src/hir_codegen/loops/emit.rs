@@ -109,6 +109,62 @@ pub(super) fn emit_condition<'ctx, 'hir>(
     branch_weights::attach(cg.md(), br, BranchProfile::LoopContinuation(trip_count))
 }
 
+/// The blocks one iteration's body is wired between.
+///
+/// `continue_target` is whichever block runs the next step of the loop, so a
+/// `continue` statement inside the body jumps there.
+pub(super) struct IterationSites<'ctx> {
+    pub(super) body_bb: Block<'ctx>,
+    pub(super) continue_target: Block<'ctx>,
+    pub(super) exit_bb: Block<'ctx>,
+}
+
+/// Lower one iteration's body inside its loop context and discharge what the
+/// iteration owes on its fall-through edge: the arena rewind and the owned FFI
+/// strings, as `break` and `continue` do on their own edges
+/// (`stmt::break_continue`). No terminator is emitted — the caller decides
+/// whether the tail carries the step or branches to an update block.
+pub(super) fn lower_iteration<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    sites: IterationSites<'ctx>,
+    body: &HirBlock,
+    scope: IterationScope,
+) -> Result<(), CodegenError> {
+    cg.ir().position(sites.body_bb);
+    // Snapshot the bump position at the top of the iteration so the rewind
+    // reclaims exactly this iteration's allocations.
+    let arena_mark = scope
+        .arena_per_iteration
+        .then(|| arena_inline::emit_arena_mark(cg))
+        .transpose()?;
+    // Gated apart from the bump mark: both calls land in the hot loop, and a
+    // body of plain data — what the per-iteration arena exists for — must keep
+    // paying nothing.
+    let arena_finalizer_mark = scope
+        .arena_finalizers_per_iteration
+        .then(|| arena_finalizer::emit_mark(cg))
+        .transpose()?;
+
+    let ffi_string_depth = cg.push_loop_context(
+        sites.continue_target,
+        sites.exit_bb,
+        arena_mark,
+        arena_finalizer_mark,
+    );
+    let body_result = lower_block(cg, body);
+    cg.state.scopes.pop_loop()?;
+    body_result?;
+
+    // A self-terminated body needs neither cleanup: its edges carry their own.
+    if !cg.current_block_is_terminated() {
+        // Else the slot is overwritten next iteration without a free; only
+        // non-escaping strings register, and the freed slot is nulled.
+        cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
+        cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
+    }
+    Ok(())
+}
+
 /// Lower the body inside its loop context, discharge what the iteration owes,
 /// and close the back-edge.
 ///
@@ -122,40 +178,13 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
     body: &HirBlock,
     scope: IterationScope,
 ) -> Result<Option<Instruction<'ctx>>, CodegenError> {
-    cg.ir().position(blocks.body);
     let continue_target = blocks.continue_target(shape);
-
-    let arena_mark = scope
-        .arena_per_iteration
-        .then(|| arena_inline::emit_arena_mark(cg))
-        .transpose()?;
-    // Captured beside the bump position and gated separately: both calls land
-    // in the hot loop, and a body of plain data — what the per-iteration arena
-    // exists for — must keep paying nothing.
-    let arena_finalizer_mark = scope
-        .arena_finalizers_per_iteration
-        .then(|| arena_finalizer::emit_mark(cg))
-        .transpose()?;
-
-    let ffi_string_depth = cg.push_loop_context(
+    let sites = IterationSites {
+        body_bb: blocks.body,
         continue_target,
-        blocks.exit,
-        arena_mark,
-        arena_finalizer_mark,
-    );
-    let body_result = lower_block(cg, body);
-    cg.state.scopes.pop_loop()?;
-    body_result?;
-
-    // End-of-iteration cleanups before the back-edge, exactly as `break` and
-    // `continue` run them in `stmt::break_continue`.
-    if !cg.current_block_is_terminated() {
-        // Free this iteration's owned FFI strings, or the slot is overwritten
-        // next iteration without a free. Only non-escaping strings register
-        // here, and the freed slot is nulled so the exit sweep never re-frees.
-        cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
-        cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
-    }
+        exit_bb: blocks.exit,
+    };
+    lower_iteration(cg, sites, body, scope)?;
 
     if cg.current_block_is_terminated() {
         return Ok(None);

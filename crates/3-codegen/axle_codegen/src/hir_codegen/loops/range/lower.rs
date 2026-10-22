@@ -9,11 +9,12 @@ use axle_hir::{HirBoundsPrecheck, HirRangeBinary, HirType, LocalId};
 use axle_codegen_kernel::ir::{Block, PhiSeal, Value};
 
 use super::blocks::RangeBlocks;
-use super::body::{emit_range_body, RangeBodySites};
+use super::body::emit_range_body;
 use super::compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
 use super::latch::{emit_range_increment_in_body_tail, emit_range_update, InductionNuw};
 use super::plan::{compare_signedness, induction_nuw, RangeLoopPlan};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::loops::emit::IterationSites;
 use crate::hir_codegen::loops::precheck;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{numeric, ProgramCodegen};
@@ -78,7 +79,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 
     emit_range_body(
         cg,
-        RangeBodySites {
+        IterationSites {
             body_bb: blocks.body,
             // `continue` lands on whichever block runs the increment — the
             // dedicated update block when the body needs one, otherwise the
