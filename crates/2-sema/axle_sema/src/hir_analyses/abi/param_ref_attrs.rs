@@ -177,7 +177,7 @@ mod tests {
     }
 
     /// `lhs + rhs` — a computed value that does not root to a single
-    /// parameter, standing in for a (currently untypeable) pointer
+    /// parameter, standing in for an (untypeable) pointer
     /// arithmetic write base.
     fn arith(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {

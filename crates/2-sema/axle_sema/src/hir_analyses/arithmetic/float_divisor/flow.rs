@@ -33,7 +33,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::query::control_flow;
+use axle_hir::query::control_flow::TailExpression;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirBlock, HirConditional, HirDoWhileStmt, HirElse, HirExpr, HirForLoopStmt, HirForOfStmt,
@@ -303,7 +303,7 @@ impl<'a> FlowWalk<'a> {
 /// Whether control cannot fall out of the end of `block`: it returns or throws
 /// on every path, or its last statement jumps to a loop edge.
 fn leaves_block(block: &HirBlock) -> bool {
-    control_flow::block_terminates(block, false)
+    block.terminates(TailExpression::FallsThrough)
         || matches!(
             block.stmts.last().map(|stmt| &stmt.kind),
             Some(HirStmtKind::Break | HirStmtKind::Continue)

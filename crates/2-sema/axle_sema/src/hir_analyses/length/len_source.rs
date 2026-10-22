@@ -95,7 +95,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
         let mut pass = Complete {
             buf_counts,
-            rebound: collect_binding_writes(&f.body).0,
+            rebound: collect_binding_writes(&f.body).locals,
         };
         pass.visit_block(&mut f.body);
         FrameLengths {

@@ -102,7 +102,7 @@ fn cmp_facts(
 pub(crate) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> {
     let hi = keys.intern(r.hi)?;
     let lo = keys.intern(r.lo)?;
-    Some((DiffKey::new(hi, lo), MaxBound(r.c)))
+    Some((DiffKey::new(hi, lo), MaxBound { limit: r.c }))
 }
 
 #[cfg(test)]

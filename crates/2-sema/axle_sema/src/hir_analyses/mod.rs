@@ -97,6 +97,7 @@ mod schedule_row;
 
 use axle_common::Profiler;
 use axle_hir::HirProgram;
+use axle_sema_kernel::pass::Drive;
 
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
@@ -125,7 +126,15 @@ pub(crate) fn run_all(
     let ctx = AnalysesCtx { run_optional };
     match schedule::analyses_table() {
         Ok(mut table) => {
-            table.run_observed(program, &mut (), &ctx, prof, watch::observer());
+            table.run_observed(
+                program,
+                Drive {
+                    sink: &mut (),
+                    ctx: &ctx,
+                    prof,
+                    observer: watch::observer(),
+                },
+            );
         }
         Err(e) => report_schedule_error(errors, &e),
     }

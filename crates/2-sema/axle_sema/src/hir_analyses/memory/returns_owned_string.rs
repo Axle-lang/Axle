@@ -177,7 +177,7 @@ fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
 /// borrowed field or an alias, and a caller freeing that would release storage
 /// it does not own.
 fn handed_back_params(f: &HirFunction) -> HashSet<u32> {
-    let (_, written) = axle_hir::collect_binding_writes(&f.body);
+    let written = axle_hir::collect_binding_writes(&f.body).params;
     f.params
         .iter()
         .filter(|p| p.ownership == OwnershipKind::Owned)

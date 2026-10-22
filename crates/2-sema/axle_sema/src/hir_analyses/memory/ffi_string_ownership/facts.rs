@@ -201,7 +201,7 @@ impl OwnedStringFacts {
 /// This applies the same reading one level deeper — to decide whether the
 /// *enclosing body* lets its own parameter escape — so a shim that stashed a
 /// borrowed argument would already be a use-after-free at the direct call
-/// site today. Same exposure, not more.
+/// site. Same exposure, not more.
 ///
 /// A body-to-body chain (`feed(s)` calling `helper(s)`) stays conservative:
 /// clearing it needs a call-graph fixpoint over the retention set, which this

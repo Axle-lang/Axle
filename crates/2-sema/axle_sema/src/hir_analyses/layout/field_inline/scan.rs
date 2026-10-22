@@ -212,7 +212,7 @@ impl HirVisit for UseScan<'_> {
                 self.reach_through(&f.receiver);
             }
             // A literal `T { a: … }` writes its fields outside any `Assign`, so the write
-            // rule applies; it cannot fire on a candidate today (**E0741** refuses class
+            // rule applies; it cannot fire on a candidate (**E0741** refuses class
             // brace-init), but relaxing E0741 would open a silent use-after-free.
             HirExprKind::StructInit(s) => {
                 for f in &s.fields {

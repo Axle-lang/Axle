@@ -96,7 +96,7 @@ impl ParamAccessWalk {
     /// (`captured_params`): a base that does not root cleanly can only
     /// lose bits, never leave a parameter falsely clean — a wrong
     /// `readonly` would let `-O2` delete the store (a miscompile). The
-    /// pointer-arithmetic case is latent today (the type system rejects
+    /// pointer-arithmetic case is latent (the type system rejects
     /// `ptr + off`), but the backstop keeps the attribute sound if it lands.
     fn mark_computed_write_base(&mut self, e: &HirExpr) {
         let mut collector = ParamCollector {

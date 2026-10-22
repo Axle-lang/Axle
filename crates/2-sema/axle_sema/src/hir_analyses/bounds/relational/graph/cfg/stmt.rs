@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::query::BindingWrites;
 use axle_hir::{
     HirElse, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind, LocalId, ParamId,
 };
@@ -357,7 +358,10 @@ impl Cfg<'_> {
         let HirExprKind::RangeBinary(range) = &fs.iterable.kind else {
             return Payload::default();
         };
-        let (written_locals, written_params) = axle_hir::collect_binding_writes(&fs.body);
+        let BindingWrites {
+            locals: written_locals,
+            params: written_params,
+        } = axle_hir::collect_binding_writes(&fs.body);
         if written_locals.contains(v) {
             return Payload::default();
         }

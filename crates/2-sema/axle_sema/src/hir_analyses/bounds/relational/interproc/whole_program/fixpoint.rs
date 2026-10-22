@@ -137,7 +137,9 @@ fn assumptions_for(
                     continue;
                 };
                 if h != l {
-                    out[unit].entry.push((DiffKey::new(h, l), MaxBound(0)));
+                    out[unit]
+                        .entry
+                        .push((DiffKey::new(h, l), MaxBound { limit: 0 }));
                 }
             }
             Candidate::Loop {
@@ -145,7 +147,7 @@ fn assumptions_for(
                 header,
                 hi,
                 lo,
-            } => out[unit].headers[header].push((DiffKey::new(hi, lo), MaxBound(0))),
+            } => out[unit].headers[header].push((DiffKey::new(hi, lo), MaxBound { limit: 0 })),
         }
     }
     add_granted(&mut out, granted);

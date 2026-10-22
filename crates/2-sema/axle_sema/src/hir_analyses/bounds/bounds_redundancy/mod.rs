@@ -40,7 +40,7 @@
 //! covered keeps the conservative `Checked`. Rule 6 is what makes
 //! `a[v + 2]; v = 100000; a[v];` fail, checked where the access is recorded.
 //!
-//! **Rule 6 is redundant today, deliberately.** Rule 5 already rejects that shape:
+//! **Rule 6 is redundant, deliberately.** Rule 5 already rejects that shape:
 //! `nonneg_locals` drops any local the body writes, so removing rule 6 changes no
 //! emitted guard. What it buys is that the coverage argument no longer *depends* on
 //! that coincidence: a future refinement admitting a written-but-provably-positive
@@ -67,6 +67,7 @@ mod spine;
 use std::collections::HashSet;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::query::BindingWrites;
 use axle_hir::{collect_binding_writes, FunctionId, HirNodeId, HirProgram, LocalId, Reason};
 
 use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
@@ -82,7 +83,10 @@ pub(crate) fn run(program: &mut HirProgram) {
         // not recomputed. Its pass runs earlier in the same schedule, so the
         // field is fresh here.
         let nonneg = &f.nonneg_locals;
-        let (written_locals, written_params) = collect_binding_writes(&f.body);
+        let BindingWrites {
+            locals: written_locals,
+            params: written_params,
+        } = collect_binding_writes(&f.body);
 
         let mut scan = Scan::new_build(&written_locals, &written_params);
         scan.walk(&mut f.body);

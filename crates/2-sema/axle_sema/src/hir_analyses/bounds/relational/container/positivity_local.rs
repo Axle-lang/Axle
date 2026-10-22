@@ -25,7 +25,7 @@
 //!
 //! The two channels that hand a local's storage to code this sweep cannot read
 //! are taking its address and capturing it; both are refused structurally rather
-//! than by reasoning about what today's `CaptureMode` supports.
+//! than by reasoning about what `CaptureMode` supports.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};

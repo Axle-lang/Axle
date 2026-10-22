@@ -121,7 +121,7 @@ pub(super) fn granted_entry_facts(units: &[Unit], round: &Round) -> Vec<Vec<(Dif
                         continue;
                     }
                     if let Some(bound) = guaranteed_bound(units, round, &sites, hi, lo) {
-                        out.push((DiffKey::new(hi_local, lo_local), MaxBound(bound)));
+                        out.push((DiffKey::new(hi_local, lo_local), MaxBound { limit: bound }));
                     }
                 }
             }

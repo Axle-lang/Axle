@@ -200,16 +200,19 @@ pub(crate) fn run_dataflow(
     let caps = scan.cs_caps();
     let cs_floor: Vec<(DiffKey, MaxBound)> = cs_keys
         .iter()
-        .map(|&csk| (DiffKey { hi: 0, lo: csk }, MaxBound(0)))
+        .map(|&csk| (DiffKey { hi: 0, lo: csk }, MaxBound { limit: 0 }))
         // The matching **ceiling**: a container reports its size through an accessor of
         // a fixed width, so the size cannot exceed that width's greatest value. Injected
         // with the floor — a type-level truth holding at every node — and it is what
         // gives an index a bound by a *constant*, without which no product escapes overflow.
-        .chain(
-            cs_keys
-                .iter()
-                .filter_map(|&csk| Some((DiffKey { hi: csk, lo: 0 }, MaxBound(*caps.get(&csk)?)))),
-        )
+        .chain(cs_keys.iter().filter_map(|&csk| {
+            Some((
+                DiffKey { hi: csk, lo: 0 },
+                MaxBound {
+                    limit: *caps.get(&csk)?,
+                },
+            ))
+        }))
         .collect();
     // An array's element count is never negative. Re-injected at every node like
     // the size floor, it lets a counter that starts at zero and is bounded by an
@@ -219,7 +222,7 @@ pub(crate) fn run_dataflow(
         .keys
         .array_length_keys()
         .into_iter()
-        .map(|k| (DiffKey { hi: 0, lo: k }, MaxBound(0)))
+        .map(|k| (DiffKey { hi: 0, lo: k }, MaxBound { limit: 0 }))
         .collect();
     // The length / size upper-bound terms an index is proven `< bound` against, and
     // the counter-carried index bindings pinned opposite them at each merge (see
@@ -298,7 +301,7 @@ pub(crate) fn run_dataflow(
         // Re-assert post-grow capacity (`t < cap'`), shifted counter bounds
         // (`x + c` in place of `x`), and the refined `ContainerSize` edges.
         for &(dk, mb) in grown.iter().chain(&shifted).chain(&cs_reassert) {
-            tighten(&mut d, dk, mb.0);
+            tighten(&mut d, dk, mb.limit);
         }
         // What the callee guarantees at its exits, instantiated onto the actuals
         // — after the kills, like every other post-call re-assertion.

@@ -32,8 +32,8 @@ pub(crate) fn seed_assign(
         if let (Some(lt), Some(lr)) = (len_of_target(target), len_term_of(rhs, recv)) {
             if lt != lr {
                 if let (Some(a), Some(b)) = (keys.intern(lt), keys.intern(lr)) {
-                    assume.push((DiffKey::new(a, b), MaxBound(0)));
-                    assume.push((DiffKey::new(b, a), MaxBound(0)));
+                    assume.push((DiffKey::new(a, b), MaxBound { limit: 0 }));
+                    assume.push((DiffKey::new(b, a), MaxBound { limit: 0 }));
                 }
             }
         }
@@ -48,8 +48,8 @@ pub(crate) fn seed_assign(
         }
         if let (Some(a), Some(b)) = (keys.intern(target), keys.intern(t)) {
             // target == t + off  ⟺  target − t ≤ off  ∧  t − target ≤ −off.
-            assume.push((DiffKey::new(a, b), MaxBound(off)));
-            assume.push((DiffKey::new(b, a), MaxBound(-off)));
+            assume.push((DiffKey::new(a, b), MaxBound { limit: off }));
+            assume.push((DiffKey::new(b, a), MaxBound { limit: -off }));
         }
         return;
     }
@@ -61,13 +61,13 @@ pub(crate) fn seed_assign(
                 // `x % arr.length` < arr.length.
                 Some((m @ Term::Len(_), 0)) => {
                     if let (Some(a), Some(mk)) = (keys.intern(target), keys.intern(m)) {
-                        assume.push((DiffKey::new(a, mk), MaxBound(-1)));
+                        assume.push((DiffKey::new(a, mk), MaxBound { limit: -1 }));
                     }
                 }
                 // `x % k` < k for a positive literal k: target ≤ k − 1.
                 Some((Term::Zero, k)) if k > 0 => {
                     if let Some(a) = keys.intern(target) {
-                        assume.push((DiffKey::new(a, 0), MaxBound(k - 1)));
+                        assume.push((DiffKey::new(a, 0), MaxBound { limit: k - 1 }));
                     }
                 }
                 // A variable / non-length modulus cannot be proven positive here.
@@ -84,8 +84,8 @@ pub(crate) fn seed_assign(
             (operand_affine(&m.count, recv), len_of_target(target))
         {
             if let (Some(a), Some(b)) = (keys.intern(lt), keys.intern(ct)) {
-                assume.push((DiffKey::new(a, b), MaxBound(coff))); // len − count ≤ coff
-                assume.push((DiffKey::new(b, a), MaxBound(-coff))); // count − len ≤ −coff
+                assume.push((DiffKey::new(a, b), MaxBound { limit: coff })); // len − count ≤ coff
+                assume.push((DiffKey::new(b, a), MaxBound { limit: -coff })); // count − len ≤ −coff
             }
         }
     }

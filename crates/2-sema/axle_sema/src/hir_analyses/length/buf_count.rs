@@ -51,7 +51,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         if f.locals.iter().all(|l| l.static_buf_count.is_none()) {
             continue;
         }
-        let (written, _) = collect_binding_writes(&f.body);
+        let written = collect_binding_writes(&f.body).locals;
         for l in f.locals.iter_mut() {
             if written.contains(&l.id) {
                 l.static_buf_count = None;

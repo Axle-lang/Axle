@@ -91,7 +91,7 @@ impl HirVisit for DivGuardStamper<'_> {
         if let HirExprKind::ArithBinary(a) = &expr.kind {
             // The signed UB guard only fires on integer `Div` / `Mod`, so
             // gate the stamp on the same shape; `expr.ty` is the result
-            // type (every Axle scalar integer is signed today).
+            // type (every Axle scalar integer is signed).
             if matches!(a.op, ArithOp::Div | ArithOp::Mod) && expr.ty.is_integer() {
                 let literal = a.rhs.as_int_literal();
                 let safe = literal.is_some_and(|n| n >= 1);

@@ -192,7 +192,7 @@ impl<'a> SizeCtx<'a> {
         };
         let idx_key = keys.intern(idx_term)?;
         let cs_key = keys.intern(Term::ContainerSize(place))?;
-        Some((DiffKey::new(idx_key, cs_key), MaxBound(c)))
+        Some((DiffKey::new(idx_key, cs_key), MaxBound { limit: c }))
     }
 
     /// The per-argument [`ArgKeys`] for the interprocedural entry-fact query,
