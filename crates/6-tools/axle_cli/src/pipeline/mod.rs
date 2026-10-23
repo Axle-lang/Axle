@@ -1,21 +1,13 @@
-//! Compilation pipeline orchestration.
+//! Compilation pipeline orchestration: lex, parse, sema (which includes the
+//! ownership analysis), then codegen from the HIR.
 //!
-//! Chains all compilation passes:
-//! 1. Lexical analysis (tokenize)
-//! 2. Parsing (tokens → AST)
-//! 3. Semantic analysis (type checking, name resolution)
-//! 4. Memory safety analysis
-//! 5. Code generation (AST → LLVM IR)
-//!
-//! Internal split:
-//! - this file: pipeline options, embedded stdlib metadata cache,
-//!   `run_analysis_pipeline` (passes 1-4), small convenience entry
-//!   points (`run_pipeline*`, `run_check_pipeline*`), and the
-//!   `analyze_capturing` test-facing driver.
-//! - [`emit`]: output-artefact emission (`EmitKind`,
-//!   `compile_to_binary*`, `compile_emit_with_opts`). Re-exported
-//!   here so the public path `axle_cli::pipeline::EmitKind` stays
-//!   unchanged.
+//! - this file: pipeline options, the embedded stdlib metadata cache, the
+//!   `Compiler` configuration (`make_compiler`), the convenience entry points
+//!   (`run_pipeline*`, `run_check_pipeline*`) and the `analyze_capturing`
+//!   test-facing driver.
+//! - [`front`]: the analysis half (`run_analysis_pipeline`, `analyse_unit`).
+//! - [`emit`]: artefact emission (`EmitKind`, `compile_to_binary*`,
+//!   `compile_emit_with_opts`), re-exported here as the public path.
 
 mod decisions;
 mod emit;
@@ -42,7 +34,9 @@ use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
-use axle_codegen::{Compiler, OptLevel, Reloc, TargetSpec};
+use axle_codegen::{
+    AllocStats, Compiler, DefaultLinkage, NativeTuning, OptLevel, Profiling, Reloc, TargetSpec,
+};
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
 
@@ -53,21 +47,19 @@ use crate::errors;
 #[derive(Clone, Default)]
 pub struct PipelineOptions {
     /// IR optimization level (`-O 0..3` from the CLI). The default is `O1`:
-    /// every HIR transform, no LLVM pass pipeline. `O0` drops the optional HIR
-    /// transforms as well, and is the level a differential asks about.
+    /// every HIR transform, plus LLVM's canonicalisation spec and cost-model
+    /// inliner. `O0` drops the optional HIR transforms and every LLVM pass.
     pub opt_level: OptLevel,
     /// Verbosity level (`-v` count from the CLI). 0 = quiet
     /// (default), 1+ = print pass-by-pass timings to stderr.
     pub verbose: u8,
-    /// When `Some`, print per-phase timings to stderr regardless
-    /// of the `verbose` count. Mirrors `cargo --timings`-style
-    /// instrumentation; the CLI sets this from a `--timings` flag.
+    /// Print per-phase timings to stderr regardless of the `verbose` count
+    /// (`--timings`).
     pub timings: bool,
-    /// Cross-compilation override. When `Some`, codegen targets the
-    /// supplied triple instead of the host. The CLI parses
-    /// `--target <triple>` through [`TargetSpec::from_triple_str`]
-    /// before populating this; an unknown triple is rejected at the
-    /// CLI layer rather than reaching codegen.
+    /// Cross-compilation override: codegen targets this triple instead of the
+    /// host. The CLI parses `--target <triple>` through
+    /// [`TargetSpec::from_triple_str`], so an unknown triple is rejected before
+    /// codegen.
     pub target: Option<TargetSpec>,
     /// External libraries to link beyond the runtime/system set
     /// (`--link-lib`, or the manifest `[link] libs`). Decorated per
@@ -76,25 +68,22 @@ pub struct PipelineOptions {
     /// Directories searched for those libraries (`--lib-path`, or the
     /// manifest `[link] paths`).
     pub lib_paths: Vec<String>,
-    /// Explicit `target-cpu` (`--target-cpu`). When `Some`, it overrides the
-    /// default CPU — the target's portable baseline — and is threaded to
-    /// codegen's machine constructors and per-fn attributes. The literal
-    /// `native` is special: it selects host tuning rather than naming a CPU.
-    /// `None` keeps the baseline.
+    /// Explicit `target-cpu` (`--target-cpu`), overriding the target's portable
+    /// baseline in codegen's machine constructors and per-fn attributes. The
+    /// literal `native` selects host tuning rather than naming a CPU. `None`
+    /// keeps the baseline.
     pub target_cpu: Option<String>,
     /// Explicit `target-features` (`--target-features`), paired with
     /// [`PipelineOptions::target_cpu`].
     pub target_features: Option<String>,
-    /// Force position-independent code / a PIE executable (`--pie`),
-    /// re-enabling ASLR on hardened distros. Default `false`: a final
-    /// ELF/Linux executable links non-PIE (`-no-pie`) for smaller, faster
-    /// relocations. Ignored on macOS / Windows (already PIC) and on the
-    /// relocatable-artefact emit paths.
+    /// Force position-independent code and a PIE executable (`--pie`),
+    /// re-enabling ASLR on hardened distros. Without it a final ELF/Linux
+    /// executable links non-PIE (`-no-pie`) for smaller relocations. Ignored on
+    /// macOS / Windows (already PIC) and on the relocatable-artefact emit paths.
     pub pie: bool,
     /// Count the produced program's allocations (`--alloc-stats`). Redirects
     /// the linked module's allocator declarations onto the runtime's counting
-    /// stand-ins, which report at exit. Default `false`, and `false` produces
-    /// exactly the code it always did — the redirect *is* the instrumentation.
+    /// stand-ins, which report at exit; off emits no instrumentation.
     pub alloc_stats: bool,
     /// Emit the profiler's entry / exit hooks, and charge this build's
     /// allocations to the call path that made them.
@@ -119,26 +108,24 @@ pub struct PipelineOptions {
 
 impl PipelineOptions {
     /// The triple this build emits against: the one `--target` named, or the
-    /// host. The same answer `axle_codegen`'s compiler reaches on its own
-    /// side, spelled here so a driver that has to resolve something *for* the
-    /// build — a staticlib path, a cache key's link line — asks one question
-    /// rather than re-deciding it.
+    /// host. It is the answer `axle_codegen`'s compiler reaches on its own, so
+    /// a driver resolving something *for* the build (a staticlib path, a cache
+    /// key's link line) asks one question rather than re-deciding it.
     pub fn effective_target(&self) -> TargetSpec {
         self.target.clone().unwrap_or_else(TargetSpec::host)
     }
 
     /// What this build *is* — the facts a port's `when` is tested against.
     ///
-    /// The same value decides two things that must never disagree: which
-    /// triple codegen emits against, and which port of a module tree
-    /// `axle_project` puts in the compilation unit. An explicit
-    /// `--target` wins; with none, a build is for the host.
+    /// The same value decides which triple codegen emits against and which port
+    /// of a module tree `axle_project` puts in the compilation unit, so the two
+    /// never disagree. An explicit `--target` wins; with none, a build is for
+    /// the host.
     ///
-    /// Features are not in here, and deliberately: they are folded in
-    /// per crate by the resolver, because a dependency's are declared in
-    /// its manifest and asked for by the edge that names it. What the
-    /// build's flags carry is [`PipelineOptions::features`], addressed to
-    /// the root crate alone.
+    /// Features are not in here: the resolver folds them in per crate, because
+    /// a dependency's are declared in its manifest and asked for by the edge
+    /// that names it. The build's flags carry [`PipelineOptions::features`],
+    /// addressed to the root crate alone.
     pub fn target_facts(&self) -> TargetFacts {
         match self.target.as_ref() {
             Some(t) => TargetFacts::new(t.platform, t.arch),
@@ -146,19 +133,19 @@ impl PipelineOptions {
         }
     }
 
-    /// The SIMD capabilities of the code this build emits, resolved from the
-    /// same `--target`, `--target-cpu` and `--target-features` that
-    /// [`make_compiler`] hands codegen — so sema's lane widths and FMA licence
-    /// match the instruction set the functions are stamped with, not the
-    /// machine running the compiler (unless `--target-cpu native` says so).
+    /// The SIMD capabilities of the code this build emits, from the same
+    /// `--target`, `--target-cpu` and `--target-features` [`make_compiler`]
+    /// hands codegen, so sema's lane widths and FMA licence match the
+    /// functions' instruction set and not the compiling machine's (unless
+    /// `--target-cpu native` says so).
     pub fn simd_capabilities(&self) -> SimdCapabilities {
         target_compiler("simd_capabilities", self).simd_capabilities()
     }
 
-    /// Spend the program's own answer to the link line: the libraries its
-    /// `extern "C" from "…"` blocks named, published by sema on
-    /// [`HirProgram::link_libs`] for this target, join whatever the manifest
-    /// and `--link-lib` asked for, de-duplicated in first-seen order.
+    /// Join the libraries the program's `extern "C" from "…"` blocks named
+    /// ([`HirProgram::link_libs`], published by sema for this target) to what
+    /// the manifest and `--link-lib` asked for, de-duplicated in first-seen
+    /// order.
     ///
     /// One door for the driver's three paths (single source, single crate,
     /// workspace); the list is taken as sema left it.
@@ -171,19 +158,16 @@ impl PipelineOptions {
     }
 }
 
-/// Deserialize the embedded `stdlib_meta.bin` once per process,
-/// then prepend the runtime's metadata so sema sees both. The
-/// bytes live in `axle_stdlib::STDLIB_METADATA` (produced by
-/// `axle_stdlib/build.rs`) and `axle_runtime::RUNTIME_METADATA`
-/// (produced by `axle_runtime/build.rs`); both are linked in via
-/// `include_bytes!`.
+/// The embedded stdlib metadata, decoded once per process, with the runtime's
+/// modules ahead of it so sema sees both. The blobs are
+/// `axle_stdlib::STDLIB_METADATA` and `axle_runtime::RUNTIME_METADATA`, each
+/// produced by its crate's `build.rs` and linked in with `include_bytes!`.
 ///
-/// The runtime side may be empty. The merge is unconditional, so a runtime
-/// that emits non-empty metadata reaches user sema without a pipeline edit.
+/// The runtime side may be empty; the merge is unconditional, so metadata a
+/// runtime emits reaches user sema without a pipeline edit.
 ///
-/// Panics on a stdlib deserialisation failure (the canonical
-/// "binary is corrupt" case). An empty or unreadable
-/// `RUNTIME_METADATA` is treated as "no runtime classes today".
+/// A corrupt or stale-schema blob panics with an `expect` naming it: the binary
+/// is damaged and reinstalling is the fix.
 fn stdlib_metadata() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
@@ -191,10 +175,9 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
             "stdlib_meta.bin embedded in this binary failed to deserialize or carries \
                  a stale schema. The axle binary is corrupted — please reinstall.",
         );
-        // Empty `RUNTIME_METADATA` is the documented "no runtime classes"
-        // state, but a *non-empty* blob that fails to deserialize means the
-        // embedded bytes are corrupt — the same case as the stdlib blob
-        // above, so fail loudly rather than dropping every runtime class.
+        // An empty blob means "no runtime classes"; a non-empty one that fails
+        // to decode is corrupt like the stdlib blob, so fail loudly rather than
+        // dropping every runtime class.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).expect(
                 "runtime_meta.bin embedded in this binary failed to deserialize or carries \
@@ -208,28 +191,32 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
     })
 }
 
-/// The `--target-cpu` value that means "the machine compiling". Resolved by
-/// [`make_compiler`] into host tuning rather than handed to LLVM as a literal
-/// CPU name (which would be no CPU at all).
+/// The `--target-cpu` value meaning "the machine compiling", which
+/// [`make_compiler`] turns into host tuning instead of handing LLVM a literal
+/// CPU name that names no CPU.
 const NATIVE_TARGET_CPU: &str = "native";
 
 /// The `(cpu, features, native_tuning)` a `PipelineOptions`' `--target-cpu` /
 /// `--target-features` resolve to.
 ///
-/// `native` selects host tuning: the literal drops out of the CPU axis, so
-/// codegen's host-tuned branch answers instead, and the flag is raised. Every
-/// other spelling and any `--target-features` pass through unchanged — a
-/// features-only override keeps whatever CPU axis the build default chose.
-fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>, bool) {
+/// `native` drops out of the CPU axis and raises host tuning, so codegen's
+/// host-tuned branch answers. Every other spelling and any `--target-features`
+/// pass through unchanged; a features-only override keeps whatever CPU axis the
+/// build default chose.
+fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>, NativeTuning) {
     if opts.target_cpu.as_deref() == Some(NATIVE_TARGET_CPU) {
-        (None, opts.target_features.clone(), true)
+        (None, opts.target_features.clone(), NativeTuning::Host)
     } else {
-        (opts.target_cpu.clone(), opts.target_features.clone(), false)
+        (
+            opts.target_cpu.clone(),
+            opts.target_features.clone(),
+            NativeTuning::Portable,
+        )
     }
 }
 
-/// A `Compiler` carrying the target axes of `opts` and nothing else: the
-/// triple, the CPU, the feature string and the host-tuning request.
+/// A `Compiler` carrying only the target axes of `opts`: the triple, the CPU,
+/// the feature string and the host-tuning request.
 ///
 /// The one place those four are decided, so the compiler that emits the build
 /// ([`make_compiler`]) and the one that answers which SIMD capabilities sema
@@ -246,23 +233,23 @@ fn target_compiler(name: &str, opts: &PipelineOptions) -> Compiler {
     }
 }
 
-/// Build a `Compiler` configured with the per-invocation pipeline
-/// options (opt level + optional cross-compilation target).
-/// Centralised so every emit path applies the same configuration —
-/// adding a new knob only requires editing this one helper.
+/// The `Compiler` every emit path uses, configured from `opts`: target axes,
+/// optimisation level, the embedded stdlib and runtime bitcode and native
+/// leaves, instrumentation intents, codegen units, and link libraries. One
+/// helper so a new knob is added once.
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
     let mut compiler = target_compiler(path, opts)
         .with_opt_level(opts.opt_level)
-        .with_internal_linkage_default(true)
+        .with_internal_linkage_default(DefaultLinkage::Internal)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
-        .with_alloc_stats(opts.alloc_stats)
-        .with_profile(opts.profile)
+        .with_alloc_stats(AllocStats::requested(opts.alloc_stats))
+        .with_profile(Profiling::requested(opts.profile))
         .with_codegen_units(opts.codegen_units);
-    // `--pie` pins PIC explicitly; the override wins over the final-exe
-    // intent set at the binary emit site, so the ELF link stays PIE.
+    // The explicit PIC wins over the final-exe intent the binary emit site
+    // sets, so the ELF link stays PIE.
     if opts.pie {
         compiler = compiler.with_reloc_mode(Reloc::Pic);
     }
@@ -275,18 +262,9 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
     compiler
 }
 
-/// Run the complete compilation pipeline.
+/// Analyse and compile `source` (named `path` in diagnostics) to LLVM IR text.
 ///
-/// Executes passes 1-5 (lex, parse, sema, safety, codegen).
-/// Returns LLVM IR on success, or prints errors to stderr and returns Err on failure.
-///
-/// # Arguments
-/// * `source` - Raw Axle source code
-/// * `path` - File path (for error reporting)
-///
-/// # Returns
-/// `Ok(ir)` if compilation succeeds (LLVM IR as string)
-/// `Err(())` if any pass fails (errors already printed to stderr)
+/// `Err(())` means a phase failed and its errors are already on stderr.
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     run_pipeline_with_opts(source, path, PipelineOptions::default())
@@ -326,7 +304,7 @@ pub fn run_pipeline_unit(
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
-    // Pass 5: Code generation — HIR in, LLVM IR out.
+    // Codegen: HIR in, LLVM IR text out.
     let ir = match make_compiler(&entry.path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
@@ -338,13 +316,9 @@ pub fn run_pipeline_unit(
     Ok(ir)
 }
 
-/// Run a partial pipeline for type checking and semantic analysis (no codegen).
+/// Run the analysis half only (no codegen), for `axle check`.
 ///
-/// Executes passes 1-4 only. Useful for `axle check` command.
-///
-/// # Returns
-/// `Ok(())` if checks pass
-/// `Err(())` if any pass fails (errors already printed to stderr)
+/// `Err(())` means a phase failed and its errors are already on stderr.
 #[allow(clippy::result_unit_err)]
 pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
     run_check_pipeline_with_opts(source, path, PipelineOptions::default())
@@ -357,8 +331,8 @@ pub fn run_check_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    // `axle check --verbose` reports the front-end pass timings (lex /
-    // parse / sema sub-passes); there's no codegen on this path.
+    // `axle check --verbose` reports the front-end timings; there is no
+    // codegen on this path.
     let prof = make_profiler(&opts);
     let result = front::run_analysis_pipeline(
         source,
@@ -393,18 +367,22 @@ pub fn run_check_pipeline_unit(
     result.map(|_| ())
 }
 
-/// Test-facing analysis driver: runs lex → parse → sema and returns
-/// **typed** errors instead of printing them, so a harness can assert
-/// on error codes (e.g. `EXPECT_ERROR: E0008`). The production path
-/// goes through [`run_check_pipeline`], which prints to stderr and
-/// returns `Result<(), ()>`.
+/// How [`analyze_capturing`] ended: the typed errors of the phase that failed.
 pub enum AnalysisOutcome {
+    /// Lex, parse and sema all passed.
     Passed,
+    /// Lexing failed.
     Lexer(Vec<axle_lexer::LexError>),
+    /// Parsing failed.
     Parser(Vec<axle_parser::ParseError>),
+    /// Sema rejected the program.
     Sema(Vec<axle_sema::SemanticError>),
 }
 
+/// Test-facing analysis driver: lex → parse → sema, returning **typed** errors
+/// instead of printing them, so a harness can assert on error codes (e.g.
+/// `EXPECT_ERROR: E0008`). The production path is [`run_check_pipeline`], which
+/// prints to stderr.
 pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
@@ -417,8 +395,8 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
-    // No target flag: sema plans against the SIMD baseline, what a flag-less
-    // build resolves to (`PipelineOptions::simd_capabilities`).
+    // No target flag: sema plans against the SIMD baseline a flag-less build
+    // resolves to (`PipelineOptions::simd_capabilities`).
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
@@ -432,10 +410,9 @@ mod tests {
 
     #[test]
     fn test_pipeline_empty_program_rejects_no_main() {
-        // Sema surfaces "no main function" as E0001 instead of
-        // letting the linker fail late. Library compilation isn't
-        // supported yet, so every user-facing source must carry
-        // its own entry point.
+        // Sema surfaces "no main function" as E0001 instead of letting the
+        // linker fail late: every user-facing source carries its own entry
+        // point.
         let source = "// empty";
         let result = run_pipeline(source, "test.axle");
         assert!(result.is_err());
@@ -504,7 +481,11 @@ mod tests {
         let (cpu, features, native) = resolve_cpu_attrs(&opts);
         assert_eq!(cpu, None, "`native` is not a CPU name to hand to LLVM");
         assert_eq!(features, None);
-        assert!(native, "`native` must raise the host-tuning request");
+        assert_eq!(
+            native,
+            NativeTuning::Host,
+            "`native` must raise the host-tuning request"
+        );
     }
 
     /// Any other `--target-cpu`, and any `--target-features`, pass through
@@ -519,7 +500,11 @@ mod tests {
         let (cpu, features, native) = resolve_cpu_attrs(&opts);
         assert_eq!(cpu.as_deref(), Some("znver3"));
         assert_eq!(features.as_deref(), Some("+avx2"));
-        assert!(!native, "an explicit CPU is not a host-tuning request");
+        assert_eq!(
+            native,
+            NativeTuning::Portable,
+            "an explicit CPU is not a host-tuning request"
+        );
     }
 
     /// Sema plans lanes against `simd_capabilities`, and the functions are
@@ -584,6 +569,10 @@ mod tests {
         let (cpu, features, native) = resolve_cpu_attrs(&PipelineOptions::default());
         assert_eq!(cpu, None);
         assert_eq!(features, None);
-        assert!(!native, "a no-flag build must not tune for the host");
+        assert_eq!(
+            native,
+            NativeTuning::Portable,
+            "a no-flag build must not tune for the host"
+        );
     }
 }

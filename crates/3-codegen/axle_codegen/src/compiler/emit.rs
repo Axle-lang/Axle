@@ -1,8 +1,9 @@
 //! The [`Compiler`] entry points: HIR → IR text / binary / bitcode /
-//! assembly / object. Each lowers through the shared
-//! `prepare_user_module` pipeline (except the bitcode path, which
-//! produces the blobs user compiles later link against) and emits via
-//! `crate::binary`.
+//! assembly / object.
+//!
+//! Each lowers through `prepare_user_module` and emits through
+//! `crate::binary`; the bitcode path bypasses it because it produces the blobs
+//! user compiles later fold in.
 
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
@@ -16,7 +17,7 @@ use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_kernel::module::Module;
 
 use super::pipeline;
-use super::{parallel, Compiler};
+use super::{parallel, Compiler, DefaultLinkage};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
@@ -27,10 +28,9 @@ use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
 
 impl Compiler {
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
-    /// Folds in every `extra_bitcodes` blob BEFORE optimisation so the
-    /// IR matches what `compile_hir_to_binary` actually feeds the
-    /// backend.
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text, after
+    /// the `extra_bitcodes` fold and the level's pass pipeline, so it matches
+    /// what `compile_hir_to_binary` feeds the backend.
     pub fn compile_hir_to_ir_str(
         &self,
         hir: &axle_hir::HirProgram,
@@ -41,25 +41,20 @@ impl Compiler {
         Ok(module.ir_text())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text
-    /// **as this crate emits it** — before `run_passes` touches it.
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text **as this
+    /// crate emits it**, before `run_passes` touches it.
     ///
     /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
-    /// *after* the pass pipeline, which below `-O2` is already
+    /// after the pass pipeline, which from `-O1` is at least
     /// `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`
-    /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)).
-    /// So the only IR that entry point can observe has already had its allocas
-    /// promoted, its inlinable callees folded and its control flow simplified —
-    /// which is exactly the work that hides how good the emitted module was to
-    /// begin with.
+    /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)),
+    /// so promoted allocas and folded callees hide how good the emitted module
+    /// was. This is the artefact to measure what Axle hands LLVM: a redundant
+    /// instruction visible here and absent there was cleaned up by the
+    /// optimiser, not avoided by the compiler.
     ///
-    /// This is the artefact to measure when the goal is the quality of what
-    /// Axle hands LLVM rather than the quality of what LLVM makes of it: a
-    /// redundant instruction pair visible here and absent there was cleaned up
-    /// by the optimiser, not avoided by the compiler.
-    ///
-    /// `extra_bitcodes` are still folded in, so the module is the same one the
-    /// pipeline would have optimised — only unoptimised.
+    /// `extra_bitcodes` are folded in, so it is the module the pipeline would
+    /// have optimised.
     pub fn compile_hir_to_ir_str_raw(
         &self,
         hir: &axle_hir::HirProgram,
@@ -69,18 +64,16 @@ impl Compiler {
         Ok(module.ir_text())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
-    /// native binary.
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a native
+    /// binary.
     ///
-    /// At `-O ≥ 2` the configured target machine is built once and
-    /// shared between the pipeline and the object emit, so the
-    /// `create_target_machine` scrape of the CPU name and feature
-    /// string runs once per compile rather than twice.
-    /// `prof` records codegen's stages under `axle build --verbose` — the
-    /// HIR→IR build, the LLVM pipeline, and object emit + link, plus the
-    /// reachability probe when the program is split across units
-    /// ([`crate::timings`] holds every row name and depth). Pass `None` on
-    /// every non-verbose path for zero overhead.
+    /// At `-O ≥ 2` the configured target machine is built once and shared
+    /// between the pipeline and the object emit.
+    ///
+    /// `prof` records codegen's stages under `axle build --verbose`: the HIR→IR
+    /// build, the LLVM pipeline, object emit + link, and the reachability probe
+    /// when the program is split across units ([`crate::timings`] holds the
+    /// rows). `None` costs nothing.
     pub fn compile_hir_to_binary(
         &self,
         hir: &axle_hir::HirProgram,
@@ -88,12 +81,13 @@ impl Compiler {
         prof: Option<&Profiler>,
     ) -> Result<(), Vec<CodegenError>> {
         let target = self.effective_target();
-        // Surface a typed `RuntimeLibNotFound` before burning a full
-        // codegen pass that would only blow up at lld anyway.
-        binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
-        // Create the output's parent directory up-front, like the object / asm /
-        // bitcode paths do: otherwise `axle build -o dist/app` with a missing
-        // `dist/` surfaces a low-level lld error instead of `failed_to_create_dir`.
+        // A typed `RuntimeLibNotFound` before a full codegen pass that would
+        // only fail at lld.
+        target
+            .verify_runtime_libs_available()
+            .map_err(|e| vec![e])?;
+        // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
+        // lld error instead of `failed_to_create_dir`.
         ensure_parent_dir(output)?;
 
         let link = self.link_config();
@@ -104,13 +98,12 @@ impl Compiler {
             reloc: self.reloc_mode(),
             prof,
         };
-        // The whole-program module is built first whatever the unit count: the
-        // single-module build, and the reachability probe a split needs, since
-        // only `internalize_post_link` + `globaldce` say which bodies are reached.
-        //
-        // Which row it is filed under is decided *before* it is built, from the
-        // HIR alone (`may_split`), so the stage carries the same memory reading
-        // every other stage does — a duration filed after the fact cannot.
+        // The whole-program module is built first whatever the unit count: it
+        // is the single-module build and the reachability probe a split needs,
+        // since only `internalize_post_link` + `globaldce` say which bodies are
+        // reached. Its timing row is decided from the HIR alone (`may_split`)
+        // before it is built, so the stage carries the same memory reading as
+        // every other.
         let context = Context::new();
         let row = if self.may_split(hir) {
             REACH_PROBE
@@ -131,8 +124,8 @@ impl Compiler {
         self.emit_split_binary(hir, &units, &plan)
     }
 
-    /// Optimise and emit the whole-program module the binary path already
-    /// built. This is the single-module build from `run_passes` onwards.
+    /// Optimise and emit the whole-program module the binary path built: the
+    /// single-module build from `run_passes` onwards.
     fn finish_single_module(
         &self,
         module: &Module<'_>,
@@ -156,11 +149,8 @@ impl Compiler {
     }
 
     /// The split binary path: one object per unit, built concurrently, then a
-    /// single link over all of them.
-    ///
-    /// The link stays serial: it is one process over the whole program, and
-    /// what it costs is a function of the archives on its command line rather
-    /// than of how many objects precede them.
+    /// single link over all of them. The link is serial: its cost follows the
+    /// archives on its command line, not the number of objects.
     fn emit_split_binary(
         &self,
         hir: &axle_hir::HirProgram,
@@ -179,14 +169,13 @@ impl Compiler {
         })
     }
 
-    /// Whether this build can end up with more than one unit, decided from
-    /// the HIR before any module exists.
+    /// Whether this build can end up with more than one unit, decided from the
+    /// HIR before any module exists.
     ///
-    /// Only ever *over*-estimates: the weight is taken over every emittable
-    /// body, and asking the built module for reachability can only remove
-    /// some. So a `false` here is final — which is what lets the
-    /// whole-program module be timed under its real name from the start
-    /// instead of being named once its duration is already measured.
+    /// Only over-estimates: the weight covers every emittable body and the
+    /// built module's reachability can only remove some. A `false` is final,
+    /// which lets the whole-program module be timed under its real row from
+    /// the start.
     fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
         match self.codegen_units {
             Some(n) => n > 1,
@@ -201,18 +190,14 @@ impl Compiler {
     ///
     /// An explicit `--codegen-units` wins; otherwise the count follows the
     /// program's stamped weight and the machine's parallelism
-    /// ([`crate::units::unit_count_for`]). A cross-compile is not special here:
-    /// the split is in how the program is lowered, not in what it is lowered
-    /// to.
+    /// ([`crate::units::unit_count_for`]), cross-compile included.
     fn unit_plans(&self, hir: &axle_hir::HirProgram, probe: &Module<'_>) -> Vec<UnitPlan> {
-        // `Some(1)` is the pin, and it is answered without reading the probe at
-        // all: the caller asked for the single-module build and gets it.
+        // The pin is answered without reading the probe.
         if self.codegen_units == Some(1) {
             return vec![UnitPlan::whole_program()];
         }
         let emitted = EmittedSet::from_defined_symbols(hir, &defined_symbols(probe));
-        // An explicit count is handed over as asked: `units::plan` holds the
-        // ceiling for both paths, so it is not restated here.
+        // `units::plan` holds the ceiling for both paths.
         let requested = match self.codegen_units {
             Some(n) => n,
             None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
@@ -221,9 +206,8 @@ impl Compiler {
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
-    /// bitcode. Entry point for the stdlib build pipeline — skips the
-    /// bitcode link + the layout pin (this very call produces the
-    /// blobs that user compiles later link against).
+    /// bitcode, the stdlib build's entry point. It skips the bitcode fold and
+    /// the layout pin: it produces the blobs user compiles fold in.
     pub fn compile_hir_to_bitcode(
         &self,
         hir: &axle_hir::HirProgram,
@@ -231,37 +215,31 @@ impl Compiler {
         let blob = self.blob_compiler();
         let context = Context::new();
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
-        // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
-        // builds the very blobs user compiles later link against), so it
-        // stamps the probes and unwind tables and verifies through the same
-        // shared helpers directly: an `--emit bitcode` artefact is linked by a
-        // foreign tool that never runs the post-link pass.
+        // An `--emit bitcode` artefact is linked by a foreign tool that never
+        // runs the post-link pass, so the probes and unwind tables are stamped
+        // and the module verified here.
         post_link::stamp_stack_probes(&module, &blob.effective_target());
         post_link::stamp_unwind_tables(&module);
         pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
-        // `Module::bitcode` includes the trailing nul terminator the kernel's
-        // reader expects back, and these bytes feed that reader directly, so keep
-        // it; the strict-reader trim happens at the CLI write boundary.
+        // `Module::bitcode` ends with the nul terminator the kernel's reader
+        // expects; the CLI trims it for strict readers at its write boundary.
         Ok(module.bitcode())
     }
 
-    /// A configuration clone pinned to the invariants a relocatable
-    /// bitcode blob must hold, whatever the caller set for a final
-    /// binary: `PIC` (a blob user compiles later link against can never
-    /// carry `Static`/absolute relocations) and external linkage on
-    /// every body (`internal_linkage_default` off — a future flip of the
-    /// default must not stamp `Internal` on stdlib/runtime bodies, which
-    /// would break post-link resolution against them). Belt-and-suspenders
-    /// over the fact that the build.rs blob path already uses a default
-    /// `Compiler`.
+    /// A clone pinned to what a relocatable bitcode blob must hold whatever
+    /// the caller set for a final binary: `PIC` (absolute relocations would
+    /// break user compiles that fold the blob in) and external linkage on every
+    /// body (`Internal` stdlib or runtime bodies would break post-link
+    /// resolution against them).
     fn blob_compiler(&self) -> Self {
         self.clone()
             .with_reloc_mode(Reloc::Pic)
-            .with_internal_linkage_default(false)
+            .with_internal_linkage_default(DefaultLinkage::External)
     }
 
-    /// Compile HIR to bitcode and write to `output`.
+    /// Compile HIR to bitcode and write it to `output`, creating its parent
+    /// directory.
     pub fn compile_hir_to_bitcode_file(
         &self,
         hir: &axle_hir::HirProgram,
@@ -282,8 +260,8 @@ impl Compiler {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Assembly)
     }
 
-    /// Compile HIR to a native object file (`.o` / `.obj`) — no
-    /// linker. Useful for `--emit=object` and incremental-link flows.
+    /// Compile HIR to a native object file (`.o` / `.obj`), unlinked
+    /// (`--emit=object`).
     pub fn compile_hir_to_object(
         &self,
         hir: &axle_hir::HirProgram,
@@ -295,12 +273,10 @@ impl Compiler {
     /// Compile, run the passes, and write `file_type` to `output`.
     ///
     /// The artefact is written through the machine the passes ran on, as the
-    /// binary path does: that machine carries `--target-cpu` /
-    /// `--target-features` when they are given, where a machine rebuilt for
-    /// the host would lend its own features to every function the flags left
-    /// without a `target-features` attribute. Below `-O2` no pass machine
-    /// exists and the machine is generic, which is what host tuning answers
-    /// there anyway.
+    /// binary path does: it carries `--target-cpu` / `--target-features`,
+    /// where a machine rebuilt for the host would lend its own features to
+    /// every function the flags left without a `target-features` attribute.
+    /// Below `-O2` no pass machine exists and the emit machine is generic.
     fn compile_hir_to_target_file(
         &self,
         hir: &axle_hir::HirProgram,
@@ -328,18 +304,16 @@ impl Compiler {
     }
 }
 
-/// How many units the machine can build at once. One when the platform will
-/// not say, which keeps a build that cannot ask from splitting into work it
-/// has no threads for.
+/// How many units the machine can build at once; one when the platform will
+/// not say, so such a build does not split into work it has no threads for.
 fn host_parallelism() -> usize {
     thread::available_parallelism()
         .map(NonZeroUsize::get)
         .unwrap_or(1)
 }
 
-/// `mkdir -p` for an output path's parent — shared by every entry
-/// point that writes a file. No-op when the parent is `.` (current
-/// dir) or already exists.
+/// `mkdir -p` for an output path's parent; a no-op for a bare filename or an
+/// existing directory.
 fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     let Some(parent) = output.parent() else {
         return Ok(());
@@ -353,11 +327,10 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
 
 /// The LLVM symbol of every function `module` **defines**.
 ///
-/// Read after the module has been internalised and dead-stripped, so it is the
-/// set the program actually reaches — the whole point of asking a built module
-/// rather than the HIR. A bodyless declaration is not a definition and is
-/// excluded; a name that is not valid UTF-8 cannot match an Axle symbol and is
-/// dropped rather than lossily converted.
+/// Read after internalisation and dead-stripping, so it is the set the program
+/// reaches, which the HIR cannot say. A bodyless declaration is excluded; a
+/// name that is not valid UTF-8 cannot match an Axle symbol and is dropped
+/// rather than lossily converted.
 fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
     module
         .functions()
@@ -374,47 +347,41 @@ mod tests {
     use axle_codegen_kernel::machine::Reloc;
 
     use super::ensure_parent_dir;
-    use crate::compiler::Compiler;
+    use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
     use crate::target::{Arch, Platform, TargetSpec};
 
-    /// The bitcode blob path must stay `PIC` even when the source
-    /// `Compiler` was configured for a final ELF/Linux executable
-    /// (which would otherwise resolve to `Static`) — a relocatable blob
-    /// with absolute relocations breaks the post-link user resolution.
+    /// A final ELF/Linux executable would resolve to `Static`, but the blob
+    /// path stays `PIC`: absolute relocations in a relocatable blob break the
+    /// post-link user resolution.
     #[test]
     fn test_blob_compiler_forces_pic_over_final_exe_linux() {
         let compiler = Compiler::new("blob_test")
             .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
-            .with_final_exe(true)
-            .with_internal_linkage_default(true);
+            .with_final_exe(FinalArtifact::Executable)
+            .with_internal_linkage_default(DefaultLinkage::Internal);
         let blob = compiler.blob_compiler();
         assert_eq!(blob.reloc_mode(), Reloc::Pic);
         assert!(
-            !blob.internal_linkage_default,
+            !blob.internal_linkage_default.is_internal(),
             "a bitcode blob must keep every body external"
         );
     }
 
-    /// A bare filename has an empty parent component — nothing to
-    /// create, and turning that into an error would break the common
-    /// `axle build -o app` invocation.
+    /// A bare filename has an empty parent, which must not be an error
+    /// (`axle build -o app`).
     #[test]
     fn test_ensure_parent_dir_bare_filename_is_noop_ok() {
         assert!(ensure_parent_dir(Path::new("just_a_file.txt")).is_ok());
     }
 
-    /// A `./file` path resolves its parent to `.` (the current
-    /// directory), which always exists — `create_dir_all(".")` must be
-    /// a no-op success.
+    /// A `./file` path's parent is `.`, which always exists.
     #[test]
     fn test_ensure_parent_dir_dot_parent_is_noop_ok() {
         assert!(ensure_parent_dir(Path::new("./just_a_file.txt")).is_ok());
     }
 
-    /// A missing nested parent chain must be created (`mkdir -p`
-    /// semantics) so `axle build -o dist/app` with a fresh `dist/`
-    /// yields the typed `failed_to_create_dir` path instead of a
-    /// low-level "cannot open output file" from lld.
+    /// A missing nested parent chain is created, so `axle build -o dist/app`
+    /// with a fresh `dist/` does not fail with lld's "cannot open output file".
     #[test]
     fn test_ensure_parent_dir_creates_missing_nested_parent() {
         let tid = format!("{:?}", thread::current().id());

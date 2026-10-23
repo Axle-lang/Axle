@@ -17,7 +17,7 @@ use std::{fs, path, process, thread};
 
 use serde_json::{json, Value};
 
-use axle_codegen::OptLevel;
+use axle_codegen::{FinalArtifact, OptLevel};
 
 use crate::compile::{codegen_fail, make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};
@@ -79,7 +79,7 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
 
     if let Err(errors) = unit
         .link_into(make_compiler("mcp_run", opt))
-        .with_final_exe(true)
+        .with_final_exe(FinalArtifact::Executable)
         .compile_hir_to_binary(&unit.hir, &exe, None)
     {
         return codegen_fail(&errors, &unit.source);

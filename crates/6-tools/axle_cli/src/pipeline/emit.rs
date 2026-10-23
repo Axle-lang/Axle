@@ -1,11 +1,11 @@
-//! Output / artefact emission paths: `compile_to_binary`,
-//! `compile_emit_with_opts`, and the `EmitKind` enum that selects
-//! between binary / LLVM IR / bitcode / assembly / object / HIR /
-//! AST dumps.
+//! Artefact emission: `compile_to_binary`, `compile_emit_with_opts` and the
+//! `emit_hir` router that writes whichever `EmitKind` was asked for from an
+//! analysed program.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use axle_codegen::FinalArtifact;
 use axle_hir::decision::Decision;
 use axle_sema::pretty;
 
@@ -18,11 +18,9 @@ use crate::{errors, profile_map};
 /// are labelled inside `Compiler::compile_hir_to_binary`).
 const CODEGEN: &str = "codegen";
 
-/// Collapse a codegen result into the pipeline's `Result<(), ()>`:
-/// on success hand the produced artefact to `consume`; on failure
-/// render the typed codegen errors through the standard diagnostic
-/// path. Every `--emit=…` arm funnels through here so the Ok/Err
-/// shape lives once.
+/// Hand a codegen artefact to `consume`, or render the typed codegen errors
+/// through the standard diagnostic path. Every `--emit=…` arm that runs codegen
+/// funnels through here so the Ok/Err shape lives once.
 fn consume_codegen<T>(
     result: Result<T, Vec<axle_codegen::CodegenError>>,
     sources: &errors::SourceIndex,
@@ -37,33 +35,36 @@ fn consume_codegen<T>(
     }
 }
 
-/// Write a produced artefact to `output`, surfacing an I/O failure as
-/// an `error:` line and `Err(())`. Shared by every file-emitting arm.
+/// Write an artefact to `output`; an I/O failure becomes an `error:` line and
+/// `Err(())`.
 fn write_artifact(output: &str, bytes: impl AsRef<[u8]>) -> Result<(), ()> {
     fs::write(output, bytes).map_err(|e| {
         eprintln!("error: failed to write {}: {}", output, e);
     })
 }
 
-/// What artefact `axle build --emit=…` should produce. The default
-/// (`Binary`) is the ordinary build pipeline.
+/// What artefact `axle build --emit=…` should produce.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EmitKind {
+    /// A linked executable: the ordinary build.
     #[default]
     Binary,
+    /// Textual LLVM IR after the level's pass pipeline.
     Llvm,
     /// Textual LLVM IR **as codegen emits it**, before the LLVM pass pipeline
     /// runs. `Llvm` prints the optimised module — even below `-O2`, where the
     /// canonicalisation set still promotes allocas and folds trivial callees —
     /// so this is the one that answers "what did Axle actually produce".
     LlvmRaw,
+    /// LLVM bitcode (`.bc`) after the level's pass pipeline.
     Bitcode,
     /// Native assembly text (`.s`).
     Asm,
     /// Native object file (`.o` / `.obj`), pre-link.
     Object,
+    /// The pretty-printed HIR after analysis.
     Hir,
-    /// AST debug dump (provisional `{:#?}` — same shape as `Hir`).
+    /// The parsed AST as a `{:#?}` debug dump.
     Ast,
     /// A C header (`.h`) declaring this program's `extern "C"` exports,
     /// and the `extern "C"` records their signatures name.
@@ -76,19 +77,10 @@ pub enum EmitKind {
     Decisions,
 }
 
-/// Compile directly to a binary without IR string round-trip.
+/// Compile `source` (named `path` in diagnostics) straight to a binary at
+/// `output`, with no IR text round-trip.
 ///
-/// Executes passes 1-5 (lex, parse, sema, safety, codegen) and emits to binary directly.
-/// This avoids parsing errors from IR export/import cycles.
-///
-/// # Arguments
-/// * `source` - Raw Axle source code
-/// * `path` - File path (for error reporting)
-/// * `output` - Output binary path
-///
-/// # Returns
-/// `Ok(())` if compilation succeeds
-/// `Err(())` if any pass fails (errors already printed to stderr)
+/// `Err(())` means a phase failed and its errors are already on stderr.
 #[allow(clippy::result_unit_err)]
 pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
     compile_to_binary_with_opts(source, path, output, PipelineOptions::default())
@@ -118,7 +110,7 @@ pub fn compile_to_binary_with_opts(
     let output_path = PathBuf::from(output);
     let result = prof.time(CODEGEN, 0, || {
         make_compiler(path, &opts)
-            .with_final_exe(true)
+            .with_final_exe(FinalArtifact::Executable)
             .compile_hir_to_binary(&hir, &output_path, Some(&prof))
     });
     render(&prof);
@@ -127,9 +119,8 @@ pub fn compile_to_binary_with_opts(
     })
 }
 
-/// Run the pipeline up to codegen and write the chosen artefact to
-/// `output`. Replaces the binary-only path when the user passes
-/// `--emit={llvm,bitcode,hir}`.
+/// Analyse `source` and write the artefact `emit` names to `output`; the
+/// `--emit=…` counterpart of [`compile_to_binary`].
 #[allow(clippy::result_unit_err)]
 pub fn compile_emit_with_opts(
     source: &str,
@@ -146,9 +137,9 @@ pub fn compile_emit_with_opts(
     compile_emit_unit(&one, output, emit, opts)
 }
 
-/// [`compile_emit_with_opts`] over a resolved unit — each module under
-/// its own `SourceId`, so a codegen diagnostic frames against the file it
-/// belongs to and `--emit=ast` prints the tree the analysis was handed.
+/// [`compile_emit_with_opts`] over a resolved unit: each module under its own
+/// `SourceId`, so a codegen diagnostic frames against its own file and
+/// `--emit=ast` prints the tree the analysis was handed.
 #[allow(clippy::result_unit_err)]
 pub fn compile_emit_unit(
     files: &[axle_project::UnitFile],
@@ -157,14 +148,13 @@ pub fn compile_emit_unit(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    // An object file is a library: it is linked into someone else's program,
-    // and that program brings the entry point. Requiring one here would
-    // refuse the artefact for lacking the very thing its consumer supplies.
+    // An object or header is linked or included by someone else's program,
+    // which brings the entry point; requiring one here would refuse the
+    // artefact for lacking what its consumer supplies.
     let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
-    // The journal is filled by the analysis, and only while a recorder is live,
-    // so the bracket has to span `analyse_unit` rather than the emission that
-    // reads the log. Only this arm opens one — the others read the `HirProgram`
-    // and have no recorder live, so `record` writes nothing for them.
+    // The journal is filled by the analysis while a recorder is live, so the
+    // recorder spans `analyse_unit`, not the emission that reads the log. Only
+    // this arm opens one; for the others `record` writes nothing.
     let recorder = if emit == EmitKind::Decisions {
         axle_hir::decision::recorder()
     } else {
@@ -202,13 +192,11 @@ pub fn compile_emit_unit(
 }
 
 /// Everything one [`emit_hir`] call reads: the analysed program, where the
-/// chosen artefact goes, and the machinery every arm reaches for.
+/// artefact goes, and the machinery every arm reaches for.
 ///
-/// Named rather than positional so the two `&str` destinations — `path` (the
-/// module name) and `output` (the file) — cannot be swapped at a call site, and
-/// `emit` reads beside the artefact it selects. Both callers, the single-source
-/// and the workspace path, build the same bundle; only how `hir` is produced
-/// differs.
+/// Named so the two `&str` destinations, `path` (the module name) and `output`
+/// (the file), cannot be swapped at a call site. The single-source and the
+/// workspace path build the same bundle; only how `hir` is produced differs.
 pub(super) struct EmitRequest<'a> {
     /// The analysed HIR every arm lowers or dumps.
     pub hir: &'a axle_hir::HirProgram,
@@ -232,9 +220,9 @@ pub(super) struct EmitRequest<'a> {
     pub decisions: &'a [Decision],
 }
 
-/// Emit the chosen artefact from the [`EmitRequest`]'s already-analysed
-/// program. Shared by the single-source [`compile_emit_with_opts`] and the
-/// workspace [`super::compile_workspace_emit`] paths.
+/// Emit the artefact `req.emit` names from its already-analysed program;
+/// shared by the single-source [`compile_emit_with_opts`] and the workspace
+/// [`super::compile_workspace_emit`] paths.
 #[allow(clippy::result_unit_err)]
 pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
     let EmitRequest {
@@ -253,15 +241,14 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
             let output_path = PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts)
-                    .with_final_exe(true)
+                    .with_final_exe(FinalArtifact::Executable)
                     .compile_hir_to_binary(hir, &output_path, Some(prof))
             });
             consume_codegen(result, sources, |()| {
                 deploy_link_dlls(opts, &output_path);
-                // The profiler's function table, written beside the artefact
-                // and only for the build that asked for the hooks. This is
-                // the one place the compiler's function ids and the
-                // `SourceMap`'s file and line are both in hand.
+                // The profiler's function table, beside the artefact: the one
+                // place the compiler's function ids and the `SourceMap`'s file
+                // and line are both in hand.
                 if opts.profile {
                     profile_map::write(hir, sources, &output_path);
                 }
@@ -284,10 +271,9 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
             let bytes = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_bitcode(hir)
             });
-            // Strip inkwell's trailing nul terminator so the `.bc` file is a
-            // clean bitcode stream a strict reader (llvm-dis, `clang -flto`)
-            // accepts — the in-memory blobs keep the nul for inkwell's own
-            // round-trip.
+            // The trailing nul terminator is trimmed so a strict reader
+            // (llvm-dis, `clang -flto`) accepts the file; in-memory blobs keep
+            // it for the kernel's own round-trip.
             consume_codegen(bytes, sources, |bytes| {
                 write_artifact(output, axle_codegen::bitcode_bytes_for_file(&bytes))
             })
@@ -300,8 +286,8 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
             });
             consume_codegen(result, sources, |()| Ok(()))
         }
-        // No codegen: the header is what the program already declared,
-        // spelled in C. Nothing here consults the target.
+        // No codegen: the header spells in C what the program declared, and
+        // nothing here consults the target.
         EmitKind::Header => {
             let stem = Path::new(output)
                 .file_stem()
@@ -320,25 +306,22 @@ pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
             consume_codegen(result, sources, |()| Ok(()))
         }
         EmitKind::Ast => {
-            // The tree the analysis was handed, printed as it stands: a
-            // re-parse could only differ from it.
+            // A re-parse could only differ from the tree the analysis was
+            // handed.
             write_artifact(output, format!("{program:#?}\n"))
         }
-        // The journal the analysis filled, not the `HirProgram`: a refusal is a
-        // record of what a pass concluded, and only the recorder saw it live.
+        // A refusal is what a pass concluded, and only the live recorder saw
+        // it, so this reads the journal, not the `HirProgram`.
         EmitKind::Decisions => write_artifact(output, decisions::render(decisions)),
     }
 }
 
-/// Copy each linked library's runtime DLL next to the produced
-/// executable, so a `[link]`-dependent binary runs in place without
-/// PATH surgery: for every `[link]` / `--link-lib` entry, the first
-/// `<lib>.dll` found in the configured `--lib-path` directories is
-/// copied beside `output`. A library with no DLL in the search dirs
-/// is silently fine — static and system libraries resolve at link
-/// time and need no sidecar. A copy that fails is surfaced as a
-/// warning (the build itself succeeded; only in-place running is
-/// affected).
+/// Copy each linked library's runtime DLL beside the executable, so a
+/// `[link]`-dependent binary runs in place: for every `[link]` / `--link-lib`
+/// entry, the first `<lib>.dll` in the `--lib-path` directories. A library with
+/// no DLL there is fine, since static and system libraries need no sidecar. A
+/// failed copy is a warning: the build succeeded and only in-place running is
+/// affected.
 fn deploy_link_dlls(opts: &PipelineOptions, output: &Path) {
     let dest_dir = match output.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
@@ -353,7 +336,7 @@ fn deploy_link_dlls(opts: &PipelineOptions, output: &Path) {
                 continue;
             }
             let dst = dest_dir.join(&dll_name);
-            // Re-building into the DLL's own directory: nothing to do.
+            // Building into the DLL's own directory needs no copy.
             let same = match (src.canonicalize(), dst.canonicalize()) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => false,

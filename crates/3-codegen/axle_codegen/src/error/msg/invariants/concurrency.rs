@@ -32,9 +32,9 @@ pub const ENV_CAPTURE_OUTSIDE_CLOSURE: &str =
 pub const CORO_CREATE_NOT_LOWERED: &str =
     "internal: CoroCreate reached codegen before the coroutine lowering is wired";
 
-/// `frame_drops_global` computed a `None` byte offset for an owned frame
-/// field index — the index is out of range for the LLVM frame struct, i.e.
-/// sema's async-frame layout and codegen's have drifted. Distinct from
+/// The frame-drop table found no byte offset for an owned frame field index:
+/// the index is out of range for the LLVM frame struct, so sema's async-frame
+/// layout and codegen's have drifted. Distinct from
 /// [`CORO_CREATE_NOT_LOWERED`], which marks the whole coroutine lowering as
 /// unwired rather than a bad field index.
 pub const CORO_FRAME_DROP_FIELD_OUT_OF_RANGE: &str =

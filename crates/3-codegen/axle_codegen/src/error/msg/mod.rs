@@ -1,15 +1,11 @@
 //! Error message templates and builders for repeated diagnostics.
 //!
-//! Production-grade codegen errors should never be "a string written
-//! in place twice". Every message that appears more than once, and
-//! every structured phrase that weaves a HIR id / symbol name into a
-//! fixed template, lives here so renaming the spelling is a single
-//! edit and grep stays useful. Prefer `msg::struct_layout_missing(id)`
-//! to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
+//! Every message that appears more than once, and every phrase weaving a HIR
+//! id or symbol name into a fixed template, lives here so a rewording is one
+//! edit: `msg::struct_layout_missing(id)`, never an inline `format!`.
 //!
-//! Grouped by the question a message answers, not by when it was added;
-//! the top-level module flat-re-exports everything so call sites stay on
-//! the short `error::msg::FOO` path without naming the sub-module.
+//! Grouped by the question a message answers; the top-level module
+//! flat-re-exports everything so call sites stay on `error::msg::FOO`.
 //!
 //! * [`layout`]     — id-table / struct-layout lookup misses: sema should
 //!                    have populated the entry and did not.
@@ -17,7 +13,7 @@
 //! * [`cast`]       — cast / coercion / category-mismatch.
 //! * [`builtin`]    — builtin / system / printf / spawn / await
 //!                    dispatcher.
-//! * [`exception`]  — `throw` / `free` / `?.` / `Namespace::variant`
+//! * [`exception`]  — `throw` / `catch` / `?.` / `Namespace::variant`
 //!                    / diamond-merge.
 //! * [`linker`]     — LLVM PassManager / linker / bitcode /
 //!                    object-emit / temp-dir.

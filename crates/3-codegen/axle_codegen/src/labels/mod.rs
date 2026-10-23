@@ -1,28 +1,27 @@
 //! Every name codegen hands to LLVM that is not a runtime ABI symbol.
 //!
-//! Three kinds live here, and the difference matters to a reader chasing one:
+//! Three kinds live here:
 //!
 //! * **Value and basic-block labels** — the `name` argument of a kernel
 //!   builder call. Cosmetic to the linker, load-bearing to a reader of an
-//!   `--emit=llvm` dump and to the IR-shape guards that assert on it, which
-//!   is why two guards must never share a spelling (LLVM renames the second).
+//!   `--emit=llvm` dump and to the IR-shape guards that assert on it, so two
+//!   guards must never share a spelling (LLVM renames the second).
 //! * **`llvm.*` intrinsic symbols** — resolved by LLVM itself, so a
 //!   misspelling is an undefined symbol rather than an ugly dump. The
-//!   width-parametric ones are *stems*: the call site's width is joined on by
-//!   `axle_codegen_kernel::intrinsics::int_intrinsic_symbol`.
+//!   width-parametric ones are *stems*, joined with the call site's width by
+//!   `axle_codegen_kernel::module::int_intrinsic_symbol`.
 //! * **ELF section names** — read by the linker's `--gc-sections`.
 //!
-//! Runtime ABI symbols (`__axle_*`, `axle_*`) are **not** here: they are
-//! `axle_common::abi`'s, because the runtime and the compiler must agree on
-//! them (CONV-005). This module is the compiler's own vocabulary, which nothing
-//! outside the back end reads.
+//! Runtime ABI symbols (`__axle_*`, `axle_*`) are not here: they belong to
+//! `axle_common::abi`, which the runtime and the compiler must agree on. This
+//! module is the compiler's own vocabulary and nothing outside the back end
+//! reads it.
 //!
-//! Submodules follow the language taxonomy `hir_codegen/`'s folders use
-//! (allocation, control flow, aggregates, exceptions, concurrency, …), so a
-//! subsystem's labels are found by the construct they lower, not by scanning;
-//! every name is re-exported flat. Constants are named `LL_<CONTEXT>` — no
-//! dots in a Rust ident, so the dots survive only inside the string, where a
-//! `.ll` dump reads them.
+//! Each submodule is one family, named for the language construct it lowers
+//! (the taxonomy of `hir_codegen/`'s folders), and every name is re-exported
+//! flat. Constants are `LL_<CONTEXT>` (a Rust ident has no dots) holding the
+//! text a `.ll` dump shows; a numbered name comes from an `ll_*` factory in
+//! `factories`.
 
 mod access;
 mod aggregates;

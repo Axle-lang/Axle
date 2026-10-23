@@ -1,4 +1,10 @@
-//! Allocation, arena, array-size and bounds-guard labels: the names a heap, arena or frame allocation and the checks around it carry in a dump.
+//! Labels of the allocation family: stack, heap and arena allocation, the
+//! arena's inlined mark / reset / bump fast path, array byte-size overflow
+//! guards, and the bounds, narrowing and hoisted-precheck guards.
+//!
+//! Names are `<site>.<role>` (`arena.fast`, `arr.size.ovf.abort`); the
+//! `.panic` / `.ok` / `.abort` suffixes name the blocks of one guard so the
+//! guards of a function never collide.
 
 use axle_codegen_kernel::bounds::{GuardLabels, SplitLabels};
 
@@ -12,9 +18,8 @@ pub const LL_ARENA_FINALIZER_MARK: &str = "arena.final.mark";
 /// The `axle_arena_run_finalizers_to` call on an arena scope's exit edge.
 pub const LL_ARENA_RUN_FINALIZERS: &str = "arena.run.finalizers";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
-/// The `@axle_arena_cursor` load feeding the inlined mark's pack.
-/// Distinct from [`LL_ARENA_CUR_LOAD`] (the bump prologue's own load)
-/// so the two sites stay tellable apart in a dumped module.
+/// The `@axle_arena_cursor` load feeding the inlined mark's pack; distinct
+/// from [`LL_ARENA_CUR_LOAD`], the bump prologue's own load.
 pub const LL_ARENA_MARK_CUR_LOAD: &str = "arena.mark.cur";
 /// The entry `alloca` holding the bump cursor (mem2reg-promoted); the fast
 /// path bumps it instead of the `@axle_arena_cursor` thread-local.
@@ -37,9 +42,8 @@ pub const LL_ARENA_RESET_UNCHANGED: &str = "arena.reset.unchanged";
 pub const LL_ARENA_RESET_FAST_BB: &str = "arena.reset.fast";
 pub const LL_ARENA_RESET_SLOW_BB: &str = "arena.reset.slow";
 pub const LL_ARENA_RESET_DONE_BB: &str = "arena.reset.done";
-// Basic-block / SSA names emitted by the inlined arena fast-path
-// (`alloc::arena_inline::emit_arena_alloc`). Centralised here so
-// the IR vocabulary stays consistent and grep-able.
+// Blocks and values of the inlined arena fast path
+// (`alloc::arena_inline::emit_arena_alloc`).
 pub const LL_ARENA_FAST_BB: &str = "arena.fast";
 pub const LL_ARENA_SLOW_BB: &str = "arena.slow";
 pub const LL_ARENA_DONE_BB: &str = "arena.done";
@@ -62,7 +66,7 @@ pub const LL_ARENA_SLOW_NULL_ABORT: &str = "arena.slow.null.abort";
 pub const LL_ARENA_PHI: &str = "arena.alloc";
 /// The program's four arena operations (`alloc/arena_ops.rs`). Each `SAVE_*` /
 /// `LOAD_*` names the word it moves, spelled apart so a dump tells a `save`
-/// from a `load` of the same word; the GEPs between carry [`LL_NOOP`].
+/// from a `load` of the same word; each `*_SLOT` names the blob field's GEP.
 pub const LL_ARENA_OPS_SAVE_CURSOR: &str = "arena.ops.save.cursor";
 pub const LL_ARENA_OPS_SAVE_CHUNK_BASE: &str = "arena.ops.save.chunk.base";
 pub const LL_ARENA_OPS_SAVE_CHUNK_END: &str = "arena.ops.save.chunk.end";
@@ -73,14 +77,39 @@ pub const LL_ARENA_OPS_LOAD_CHUNK_BASE: &str = "arena.ops.load.chunk.base";
 pub const LL_ARENA_OPS_LOAD_CHUNK_END: &str = "arena.ops.load.chunk.end";
 pub const LL_ARENA_OPS_LOAD_CHUNKS_LEN: &str = "arena.ops.load.chunks.len";
 pub const LL_ARENA_OPS_LOAD_BIGS_LEN: &str = "arena.ops.load.bigs.len";
+pub const LL_ARENA_OPS_SAVE_CURSOR_SLOT: &str = "arena.ops.save.cursor.slot";
+pub const LL_ARENA_OPS_SAVE_CHUNK_BASE_SLOT: &str = "arena.ops.save.chunk.base.slot";
+pub const LL_ARENA_OPS_SAVE_CHUNK_END_SLOT: &str = "arena.ops.save.chunk.end.slot";
+pub const LL_ARENA_OPS_SAVE_CHUNKS_LEN_SLOT: &str = "arena.ops.save.chunks.len.slot";
+pub const LL_ARENA_OPS_SAVE_BIGS_LEN_SLOT: &str = "arena.ops.save.bigs.len.slot";
+pub const LL_ARENA_OPS_LOAD_CURSOR_SLOT: &str = "arena.ops.load.cursor.slot";
+pub const LL_ARENA_OPS_LOAD_CHUNK_BASE_SLOT: &str = "arena.ops.load.chunk.base.slot";
+pub const LL_ARENA_OPS_LOAD_CHUNK_END_SLOT: &str = "arena.ops.load.chunk.end.slot";
+pub const LL_ARENA_OPS_LOAD_CHUNKS_LEN_SLOT: &str = "arena.ops.load.chunks.len.slot";
+pub const LL_ARENA_OPS_LOAD_BIGS_LEN_SLOT: &str = "arena.ops.load.bigs.len.slot";
+/// The words the inlined arena mark packs from and the reset unpacks into
+/// (`alloc/arena_inline.rs`): each load, shift and mask of the packed layout.
+pub const LL_ARENA_MARK_CHUNKS_LOAD: &str = "arena.mark.chunks";
+pub const LL_ARENA_MARK_BIGS_LOAD: &str = "arena.mark.bigs";
+pub const LL_ARENA_MARK_CHUNKS_HI: &str = "arena.mark.chunks.hi";
+pub const LL_ARENA_MARK_BIGS_MID: &str = "arena.mark.bigs.mid";
+pub const LL_ARENA_MARK_CURSOR_LO: &str = "arena.mark.cursor.lo";
+pub const LL_ARENA_MARK_HI: &str = "arena.mark.hi";
+pub const LL_ARENA_RESET_MARKED_CHUNKS: &str = "arena.reset.marked.chunks";
+pub const LL_ARENA_RESET_BIGS_SHIFTED: &str = "arena.reset.bigs.shifted";
+pub const LL_ARENA_RESET_MARKED_BIGS: &str = "arena.reset.marked.bigs";
+pub const LL_ARENA_RESET_MARKED_CURSOR: &str = "arena.reset.marked.cursor";
+pub const LL_ARENA_RESET_CUR_CHUNKS: &str = "arena.reset.cur.chunks";
+pub const LL_ARENA_RESET_CUR_BIGS: &str = "arena.reset.cur.bigs";
+pub const LL_ARENA_RESET_CHUNKS_EQ: &str = "arena.reset.chunks.eq";
+pub const LL_ARENA_RESET_BIGS_EQ: &str = "arena.reset.bigs.eq";
 /// The `free` handing one blob back, and the prologue call registering the
 /// four operations with the runtime.
 pub const LL_ARENA_OPS_BLOB_FREE: &str = "arena.ops.blob.free";
 pub const LL_ARENA_OPS_REGISTER_CALL: &str = "arena.ops.register";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
-/// Empty label for void-returning runtime hint calls (THP advice,
-/// allocator metadata, …). LLVM accepts the empty string and won't
-/// allocate an SSA name for the call instruction.
+/// Empty label for void-returning runtime hint calls (THP advice, allocator
+/// metadata, …): LLVM allocates no SSA name for it.
 pub const LL_NOOP: &str = "";
 pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";

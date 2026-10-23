@@ -1,4 +1,8 @@
-//! Labels of spawn, await, join, coroutine and atomic lowering.
+//! Labels of the concurrency lowerings: spawn and await call sites, coroutine
+//! frames, the join-all state machine, atomics and the spawn thunk.
+//!
+//! Names are `<construct>.<role>`; the join-resume machine uses
+//! `join_resume.<step>`, and a spawn thunk's helper values use `thunk.*`.
 
 // ── Concurrency: spawn / await ───────────────────────────────────────────────
 /// The `axle_task_spawn` call site. The launch labels are named apart (and from
@@ -107,7 +111,7 @@ pub const LL_THUNK_COMPOSITE_BOX_BB: &str = "thunk.composite.box";
 /// Basic-block label for the throw-fast-path (exception in flight —
 /// return i64 0 without allocating the result box).
 pub const LL_THUNK_COMPOSITE_THROW_BB: &str = "thunk.composite.throw";
-/// Result of the exception-conditional merge inside the thunk.
+/// The exception-conditional merge block inside the thunk.
 pub const LL_THUNK_COMPOSITE_MERGE_BB: &str = "thunk.composite.merge";
 /// Phi node merging the boxed pointer or 0 after the exception check.
 pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
@@ -116,6 +120,14 @@ pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
 pub const LL_THUNK_RESULT_RELEASE_BB: &str = "thunk.result.release";
 /// Continuation after a discarded result's release.
 pub const LL_THUNK_RESULT_RELEASE_END_BB: &str = "thunk.result.release.end";
+/// Work block that frees the object of a spawned `new` whose constructor raised.
+pub const LL_THUNK_CTOR_FAILED_BB: &str = "thunk.ctor.failed";
+/// Continuation after the failed-constructor release.
+pub const LL_THUNK_CTOR_FAILED_END_BB: &str = "thunk.ctor.failed.end";
+/// A discarded result's address, nulled when its target raised.
+pub const LL_THUNK_RESULT_OR_NULL: &str = "thunk.result.or_null";
+/// A driven coroutine's widened result read back as an address.
+pub const LL_THUNK_RESULT_ADDR: &str = "thunk.result.addr";
 /// Entry slot a discarded struct result is spilled into before its destructor
 /// runs. Named apart from `ll_thunk_arg`: that one numbers a launched argument,
 /// and a dump of the thunk must not read the result as one.

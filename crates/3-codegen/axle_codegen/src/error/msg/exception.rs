@@ -1,6 +1,5 @@
-//! `throw` / `free` / `?.` / `Namespace::variant` / diamond-merge
-//! diagnostics — failure modes around the throw-and-catch and
-//! safe-access lowering paths.
+//! Diagnostics for the throw-and-catch, `?.` safe-access, scoped-enum-path and
+//! diamond-merge lowerings. Each is a sema↔codegen drift, never a user error.
 
 use std::fmt::Debug;
 
@@ -14,22 +13,18 @@ pub fn throw_operand_not_pointer(ty: impl Debug) -> String {
     )
 }
 
-/// A `catch x : T` clause's exception type is not a class — sema
-/// should have rejected this before codegen. Surfaced loudly
-/// because silently skipping the clause would leave its handler
-/// basic block orphaned in the CFG (LLVM verifier reject).
+/// A `catch x : T` clause whose type is not a class. Refused rather than
+/// skipped, which would orphan the handler block in the CFG.
 pub const CATCH_NON_CLASS_TYPE: &str =
     "catch clause's exception type is not a class — sema must reject this";
 
-/// `match_any_id` received an empty id set — `catch_closure` is
-/// guaranteed to return at least the `expected_id`, so an empty set is
-/// a sema↔codegen drift rather than a user error.
+/// `match_any_id` received an empty id set, though `catch_closure` always
+/// returns at least the `expected_id`.
 pub const CATCH_CLOSURE_EMPTY: &str =
     "catch dispatch reached an empty id closure — catch_closure must return at least expected_id";
 
 /// A `?.` whose field index names no field of the type it was resolved
-/// against. Sema resolved the index off that same declaration, so the two
-/// disagreeing is drift, not a user error.
+/// against, though sema resolved it off that same declaration.
 pub fn safe_field_unknown_field(origin: impl Debug, index: u32) -> String {
     format!(
         "safe field access resolved index {} on {:?}, which declares no such \
@@ -38,14 +33,13 @@ pub fn safe_field_unknown_field(origin: impl Debug, index: u32) -> String {
     )
 }
 
-/// `?.` safe-field receiver lowered to a non-pointer LLVM
-/// value — sema should have caught this before codegen.
+/// A `?.` receiver that lowered to a non-pointer value.
 pub fn safe_field_receiver_not_pointer(llvm_ty: impl Debug) -> String {
     format!("safe_field expects a pointer receiver, got {:?}", llvm_ty)
 }
 
-/// Scoped path references a namespace that isn't an `enum` HIR
-/// type. Associated-constant lowering is a follow-up.
+/// Scoped path references a namespace that isn't an `enum` HIR type; only
+/// enum variants lower as scoped paths.
 pub fn scoped_path_not_enum(id: TypeId) -> String {
     format!(
         "ScopedPath namespace TypeId({}) is not an enum (only enum \
@@ -54,8 +48,7 @@ pub fn scoped_path_not_enum(id: TypeId) -> String {
     )
 }
 
-/// Scoped path with a variant name that isn't in the enum's
-/// variants list — sema should have rejected this.
+/// A scoped path naming a variant the enum does not declare.
 pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
     format!(
         "ScopedPath variant `{}` not found on enum TypeId({})",
@@ -63,9 +56,8 @@ pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
     )
 }
 
-/// An enum's stamped backing type mapped to a non-integer LLVM type —
-/// sema guarantees a signed integer backing, so this is a sema↔codegen
-/// drift, not a user error.
+/// An enum's stamped backing type mapped to a non-integer value type, though
+/// sema guarantees a signed integer backing.
 pub fn enum_backing_not_int(id: TypeId) -> String {
     format!(
         "enum TypeId({}) backing did not map to an integer type",
@@ -73,9 +65,8 @@ pub fn enum_backing_not_int(id: TypeId) -> String {
     )
 }
 
-/// A sema-stamped `variant_index` fell outside the enum's variant
-/// list — the enum *is* an enum (unlike `scoped_path_not_enum`), but
-/// the index is out of range, a sema↔codegen drift.
+/// A stamped `variant_index` outside the enum's variant list; unlike
+/// `scoped_path_not_enum`, the enum is an enum.
 pub fn enum_variant_index_oor(id: TypeId, idx: u32) -> String {
     format!(
         "variant index {} out of range for enum TypeId({})",
@@ -83,8 +74,8 @@ pub fn enum_variant_index_oor(id: TypeId, idx: u32) -> String {
     )
 }
 
-/// A variant's payload field index fell outside the variant's declared
-/// field list — sema↔codegen drift on the destructure side.
+/// A payload field index outside the variant's declared fields, on the
+/// destructure side.
 pub fn enum_payload_field_index_oor(id: TypeId, idx: u32) -> String {
     format!(
         "payload field index {} out of range for enum TypeId({})",
@@ -92,8 +83,8 @@ pub fn enum_payload_field_index_oor(id: TypeId, idx: u32) -> String {
     )
 }
 
-/// The two branches of a ternary/if-expr produced different
-/// LLVM types — symptom of a permissive sema path.
+/// The two branches of a ternary or if-expression produced different value
+/// types, the symptom of a permissive sema path.
 pub fn diamond_type_mismatch(then_ty: impl Debug, else_ty: impl Debug) -> String {
     format!(
         "diamond branches produced mismatched LLVM types: {:?} vs {:?}",

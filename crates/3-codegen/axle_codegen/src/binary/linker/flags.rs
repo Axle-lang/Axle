@@ -1,45 +1,40 @@
 //! Linker flag / env single-source-of-truth for the binary stage.
 //!
-//! Every linker *policy* flag — dead-section GC, ICF, link-time merge,
-//! symbol strip, stack hardening, dynamic-symbol scoping — is declared
-//! here as a `const` (never an inline literal at the call site), so a
-//! flag rename or a policy change lands in one place. `linker.rs` reads
-//! these and assembles the per-platform `Command`; this module holds no
-//! logic beyond the pure `elf_strip_flag` selector. The *structural*
-//! driver options that carry no size/hardening policy (`-fuse-ld`, `-o`,
-//! `-B`, the `-l`/`-L` system libs) stay inline in `linker.rs`.
+//! Every linker *policy* flag (dead-section GC, ICF, link-time merge, symbol
+//! strip, stack hardening, dynamic-symbol scoping) is a `const` here, so a
+//! rename or policy change lands in one place. `argv.rs` assembles the
+//! per-platform command line from them; the only logic here is the pure
+//! `SymbolRetention` selector. The structural driver options carrying no
+//! size or hardening policy (`-fuse-ld`, `-o`, `-B`, the system `-l` libs) stay
+//! inline in `argv.rs`.
 //!
-//! Split by platform: the `/…` MSVC-shaped flags feed `lld-link` on
-//! Windows targets; the `-Wl,…` GNU-ld-shaped flags feed the cc-driven
-//! `ld.lld` on Unix (ELF) targets; the macOS `-Wl,…` set feeds ld64.
-//! The three sets are never mixed on one line.
+//! Split by platform, and never mixed on one line: `/…` MSVC-shaped flags feed
+//! `lld-link`; `-Wl,…` GNU-ld-shaped flags feed the cc-driven `ld.lld` on ELF;
+//! the macOS `-Wl,…` set feeds ld64.
+
+use std::env;
 
 // ── Shared ───────────────────────────────────────────────────────────
 
-/// Env sentinel honoured by `axle profile`: when set, keep the
-/// symbol / debug information the profiler (`axle profile` / blondie)
-/// needs to resolve sampled addresses — a sidecar `.pdb` on Windows,
-/// the `.symtab` on ELF. Unset (the release default) strips it for the
-/// smallest binary.
+/// When set, the link keeps the symbols the profiler (`axle profile` /
+/// blondie) resolves sampled addresses with: a sidecar `.pdb` on Windows, the
+/// `.symtab` on ELF. Unset, the release default strips them.
 pub const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
 
 // ── Windows (lld-link, MSVC link.exe shape) ──────────────────────────
 
-/// A console program, and — because no `/ENTRY` is named beside it — one
-/// entered through the CRT's own `mainCRTStartup`, which initialises the C
-/// runtime, calls `main`, and turns its return into the process exit code.
+/// A console program entered through the CRT's own `mainCRTStartup` (no
+/// `/ENTRY` is named beside it), which initialises the C runtime, calls
+/// `main`, and turns its return into the exit code.
 ///
-/// `/ENTRY:main` reads as the smaller answer and is the wrong one: it makes the
-/// program's entry the Axle `main`, so the CRT is never initialised and never
-/// torn down. Two things depend on that teardown running — `axle profile`
-/// writes its dump from an `atexit` hook, and every buffered `stdout` write is
-/// flushed there. What made it look like it worked is that `ucrtbase.dll`
-/// initialises itself when it is loaded, so the allocator answered while the
-/// startup that owns everything else had not run; against a statically linked
-/// CRT there is no such DLL and the first allocation faults.
+/// `/ENTRY:main` would skip CRT init and teardown, and `axle profile` writes
+/// its dump from an `atexit` hook and every buffered `stdout` write is flushed
+/// there. A dynamic CRT hides the omission because `ucrtbase.dll` initialises
+/// itself on load; a static one has no such DLL and the first allocation
+/// faults.
 ///
-/// Axle's `main` takes no arguments and the startup passes three. The C calling
-/// convention leaves the arguments to the caller, so the extra ones are ignored.
+/// Axle's `main` takes no arguments and the startup passes three; the C calling
+/// convention leaves them to the caller, so the extras are ignored.
 pub(super) const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
 pub(super) const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
 pub(super) const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
@@ -51,32 +46,25 @@ pub(super) const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
 pub(super) const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 pub(super) const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 
-/// The static CRT, refused rather than merely not asked for.
+/// The static CRT, refused by name rather than merely not asked for.
 ///
-/// The three above select the dynamic CRT. An object may *also* carry its own
-/// `/DEFAULTLIB` directive, and the Axle archives do: they are compiled
-/// `+crt-static` — [`.cargo/config.toml`](../../../../../../.cargo/config.toml)
-/// forces it so the compiler's own heap matches the `/MT` LLVM libraries it
-/// links — so every one of their objects asks the linker for `libcmt`,
-/// `libucrt` and `libvcruntime` as well. Two CRTs in one image is two heaps: a
-/// block allocated through one and freed through the other is a corruption no
-/// diagnostic reports.
-///
-/// Refusing them by name is what makes the choice above binding, and it fails
-/// the *link* rather than the run when the two disagree.
+/// The libs above select the dynamic CRT, but the Axle archives are compiled
+/// `+crt-static` (matching the `/MT` LLVM libraries the compiler links), so
+/// each object also asks for `libcmt`, `libucrt` and `libvcruntime`. Two CRTs
+/// in one image is two heaps, and a block freed through the other corrupts
+/// silently. Refusing them fails the *link* rather than the run.
 pub(super) const LINKER_NO_STATIC_CRT: [&str; 3] = [
     "/NODEFAULTLIB:libcmt.lib",
     "/NODEFAULTLIB:libucrt.lib",
     "/NODEFAULTLIB:libvcruntime.lib",
 ];
-// `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG / hash
-// seed source in `axle_stdlib::native::numeric::random`).
+/// `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG and hash seed
+/// source).
 pub(super) const LINKER_LIB_BCRYPT: &str = "/DEFAULTLIB:bcrypt.lib";
 
-/// `/OPT:REF,ICF`: drop unreferenced sections (`REF`) and fold
-/// byte-identical COFF sections (`ICF`) — the lld-link analogue of the
-/// Unix `--gc-sections` + `--icf` pair, kept explicit so a linker
-/// default flip can't silently disable size stripping.
+/// `/OPT:REF,ICF`: drop unreferenced sections and fold byte-identical COFF
+/// sections, the lld-link analogue of `--gc-sections` + `--icf`; explicit so a
+/// linker default cannot silently disable size stripping.
 pub(super) const LINKER_OPT_REF_ICF: &str = "/OPT:REF,ICF";
 /// `/DEBUG`: emit a sidecar `.pdb` populated from the COFF
 /// public-symbol table (consumed by `axle profile` / blondie).
@@ -84,64 +72,75 @@ pub(super) const LINKER_DEBUG_PDB_WINDOWS: &str = "/DEBUG";
 
 // ── Unix (cc -fuse-ld=lld, GNU-ld / ELF shape) ───────────────────────
 
-/// `--as-needed`: drop `DT_NEEDED` entries for shared libraries that
-/// end up unreferenced. Order-sensitive — it only governs libraries
-/// that follow it on the link line, so it must precede every `-l<lib>`.
+/// `--as-needed`: drop `DT_NEEDED` entries for unreferenced shared libraries.
+/// It governs only libraries that follow it, so it precedes every `-l<lib>`.
 pub(super) const LINKER_AS_NEEDED: &str = "-Wl,--as-needed";
-/// `-z noexecstack`: mark `PT_GNU_STACK` non-executable — a hardening
-/// default so an object missing the `.note.GNU-stack` marker can't
-/// force an executable stack.
+/// `-z noexecstack`: mark `PT_GNU_STACK` non-executable, so an object missing
+/// the `.note.GNU-stack` marker cannot force an executable stack.
 pub(super) const LINKER_NOEXECSTACK: &str = "-Wl,-z,noexecstack";
 /// `--exclude-libs,ALL`: keep the archive-member symbols (the C
 /// staticlibs) out of the dynamic symbol table of the executable.
 pub(super) const LINKER_EXCLUDE_LIBS_ALL: &str = "-Wl,--exclude-libs,ALL";
-/// `--strip-all`: drop the symbol table and the debug sections — the
-/// release default (smallest binary, no profilable symbol names).
+/// `--strip-all`: drop the symbol table and debug sections, the release
+/// default.
 pub(super) const LINKER_STRIP_ALL: &str = "-Wl,--strip-all";
 /// `--strip-debug`: drop the debug sections but keep `.symtab`, so
-/// `axle profile` can still resolve function names when
-/// `AXLE_DEBUG_INFO` asks for it.
+/// `axle profile` resolves function names when `AXLE_DEBUG_INFO` asks.
 pub(super) const LINKER_STRIP_DEBUG: &str = "-Wl,--strip-debug";
 /// `--gc-sections`: drop unreferenced ELF sections — the linker-level
 /// dead-code strip complementing the pass pipeline's DCE.
 pub(super) const LINKER_GC_SECTIONS: &str = "-Wl,--gc-sections";
-/// `-no-pie`: link a position-dependent (non-PIE) executable. Emitted
-/// only for a final ELF executable built under `Reloc::Static`,
-/// matching the absolute relocations that machine produces. Trades ASLR
-/// for smaller, faster relocations; the `--pie` CLI flag forces the
-/// build back to `PIC` and suppresses this. Never on macOS (ld64 rejects
-/// the GNU spelling) or Windows (COFF).
+/// `-no-pie`: link a position-dependent executable, matching the absolute
+/// relocations of `Reloc::Static`. Emitted only for a final ELF executable;
+/// `--pie` forces `PIC` and suppresses it. Never on macOS (ld64 rejects the
+/// GNU spelling) or Windows (COFF).
 pub(super) const LINKER_NO_PIE: &str = "-no-pie";
-/// `--build-id=none`: suppress the `.note.gnu.build-id` section, whose
-/// hash of the linked image otherwise varies run-to-run. Dropping it
-/// serves the same reproducible-output goal as the generic target CPU.
+/// `--build-id=none`: drop the `.note.gnu.build-id` section, whose hash of the
+/// linked image otherwise varies run to run; reproducible output, like the
+/// generic target CPU.
 pub(super) const LINKER_BUILD_ID_NONE: &str = "-Wl,--build-id=none";
-/// `--icf=safe`: fold binary-identical function bodies lld proves are
-/// never address-compared. Axle monomorphises generics, so a generic
-/// instantiated for several concrete types leaves binary-identical
-/// bodies in the linked `.o`s (incl. the C staticlibs) the pass-level
-/// `mergefunc` never sees together; `safe` (not `all`) preserves
-/// function-pointer identity across instantiations.
+/// `--icf=safe`: fold binary-identical function bodies lld proves are never
+/// address-compared. Monomorphised generics leave identical bodies across the
+/// linked objects that the pass-level `mergefunc` never sees together; `safe`
+/// (not `all`) preserves function-pointer identity across instantiations.
 pub(super) const LINKER_ICF_SAFE: &str = "-Wl,--icf=safe";
 /// `-O2`: enable lld's own string / section merging at link time.
 pub(super) const LINKER_LTO_O2: &str = "-Wl,-O2";
 
 // ── macOS (ld64, Mach-O shape) ───────────────────────────────────────
 
-/// `-dead_strip`: ld64's dead-section elimination — the Mach-O analogue
-/// of `--gc-sections` (ld64 rejects the GNU-ld spelling).
+/// `-dead_strip`: ld64's `--gc-sections` (ld64 rejects the GNU-ld spelling).
 pub(super) const LINKER_DEAD_STRIP_MACOS: &str = "-Wl,-dead_strip";
 /// `-S`: strip debug symbols from the linked Mach-O image.
 pub(super) const LINKER_STRIP_MACOS: &str = "-Wl,-S";
 
-/// ELF strip flag selector: keep the symbol table (`--strip-debug`)
-/// when symbol names are wanted for profiling, else strip everything
-/// (`--strip-all`) for the smallest release binary.
-pub(super) fn elf_strip_flag(keep_symbols: bool) -> &'static str {
-    if keep_symbols {
-        LINKER_STRIP_DEBUG
-    } else {
-        LINKER_STRIP_ALL
+/// Whether the linked image keeps the symbol names a profiler resolves
+/// addresses with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SymbolRetention {
+    /// The release default: smallest binary, no profilable names.
+    Strip,
+    /// A profile run: `.symtab` on ELF, a sidecar `.pdb` on Windows.
+    Keep,
+}
+
+impl SymbolRetention {
+    /// What [`ENV_AXLE_DEBUG_INFO`] asks for.
+    pub(super) fn from_environment() -> Self {
+        if env::var_os(ENV_AXLE_DEBUG_INFO).is_some() {
+            Self::Keep
+        } else {
+            Self::Strip
+        }
+    }
+
+    /// The ELF strip flag: `--strip-debug` keeps `.symtab`, `--strip-all`
+    /// drops everything.
+    pub(super) fn elf_strip_flag(self) -> &'static str {
+        match self {
+            Self::Keep => LINKER_STRIP_DEBUG,
+            Self::Strip => LINKER_STRIP_ALL,
+        }
     }
 }
 
@@ -149,17 +148,16 @@ pub(super) fn elf_strip_flag(keep_symbols: bool) -> &'static str {
 mod tests {
     use super::*;
 
-    /// A profile run (`AXLE_DEBUG_INFO` set) keeps `.symtab` via
-    /// `--strip-debug`; the release default drops everything with
-    /// `--strip-all`. Tested through the pure selector so the branch is
-    /// deterministic (no process-global env mutation).
+    /// A profile run keeps `.symtab` via `--strip-debug`; the release default
+    /// drops everything with `--strip-all`. Tested through the pure selector
+    /// so the branch needs no process-global env mutation.
     #[test]
     fn test_elf_strip_flag_profiling_keeps_symbols() {
-        assert_eq!(elf_strip_flag(true), LINKER_STRIP_DEBUG);
+        assert_eq!(SymbolRetention::Keep.elf_strip_flag(), LINKER_STRIP_DEBUG);
     }
 
     #[test]
     fn test_elf_strip_flag_release_strips_all() {
-        assert_eq!(elf_strip_flag(false), LINKER_STRIP_ALL);
+        assert_eq!(SymbolRetention::Strip.elf_strip_flag(), LINKER_STRIP_ALL);
     }
 }
