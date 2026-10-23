@@ -10,14 +10,9 @@
 //!
 //! Sibling API: [`super::cache_api_array_spill`].
 //!
-//! Each cache is keyed on SSA-value identity (where applicable) and
-//! invalidated by:
-//! - **block change** (auto, via `rotate_caches_for_current_block`),
-//! - **alias-leaking call** (`clear_local_load_cache`),
-//! - **store** (per-cache invalidation rules).
-//!
-//! Methods on `impl ProgramCodegen` so call sites read
-//! `cg.cached_local_load(id)` rather than poking at `cg.state.*`.
+//! A cache is invalidated by a **block change** (`rotate_caches_for_current_block`),
+//! an **alias-leaking call** (`clear_local_load_cache`) or a **store** (its own
+//! rules).
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -29,27 +24,15 @@ use super::{block_caches, cache_keys};
 use crate::hir_codegen::ctx::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
-    /// share a single `load_cache_block` sentinel. Whenever any
-    /// cache lookup or insertion observes that the builder has moved
-    /// to a new basic block, **both** caches must be flushed in
-    /// lockstep — clearing only one and updating the sentinel would
-    /// leave stale entries in the other accessible from the next
-    /// query against the new block (correctness bug: an earlier
-    /// implementation cleared only `local_load_cache`, which let a
-    /// `heap.ptr.load` defined in `for.body` survive into a
-    /// dominator-disjoint `while.body`).
-    ///
-    /// Returns `true` if the block changed and a flush actually
-    /// happened — useful as a one-shot gate for "miss ⇒ return
-    /// `None`" lookup helpers below.
+    /// Flushes every per-block cache in lockstep when the builder has moved to
+    /// a new block. They share one `load_cache_block` sentinel, so clearing only
+    /// some would leave stale entries reachable from the next query (a
+    /// `heap.ptr.load` from `for.body` surviving into a dominator-disjoint
+    /// `while.body`). Returns whether a flush happened, the gate for the
+    /// "miss ⇒ `None`" lookups below.
     pub(in crate::hir_codegen) fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.ir().insert_block();
         if self.state.caches.load_cache_block != current {
-            // Routed through the typed `BlockCacheRegistry`, which asks each
-            // cache the scope its own field declares — so the rest of codegen
-            // reads this method without having to remember which caches are
-            // per-block and which are function-scoped.
             block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
             self.state.caches.load_cache_block = current;
             true
@@ -58,13 +41,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// A read through a block-scoped cache. **Every** one goes through here,
-    /// and that is the point: the rotation happens before the lookup, once,
-    /// rather than as a four-line preamble each accessor is trusted to repeat.
-    ///
-    /// Omitting it is not a compile error and not a failing test — it is a hit
-    /// from a block that does not dominate this one, which is a value reused
-    /// where it was never defined.
+    /// A read through a block-scoped cache. **Every** one goes through here so
+    /// the rotation precedes the lookup once; skipping it is neither a compile
+    /// error nor a failing test, only a hit from a block that does not dominate
+    /// this one.
     pub(super) fn cached_in<K, V>(
         &mut self,
         key: &K,
@@ -95,47 +75,28 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         pick(&mut self.state.caches).insert(key, value);
     }
 
-    /// Look up a previously-cached `Local(id)` load for the current
-    /// basic block. Returns `None` if no cache entry exists or the
-    /// builder has moved to a different block since the cache was
-    /// populated.
+    /// The `Local(id)` load cached for the current block, if any.
     pub(in crate::hir_codegen) fn cached_local_load(&mut self, id: u32) -> Option<Value<'ctx>> {
         self.cached_in(&id, |c| &c.local_load_cache)
     }
 
-    /// Record a freshly-emitted `Local(id)` load so the next read
-    /// in the same block can short-circuit. Mirrors
-    /// [`Self::cached_local_load`]'s block-change reset.
     pub(in crate::hir_codegen) fn record_local_load(&mut self, id: u32, value: Value<'ctx>) {
         self.record_in(id, value, |c| &mut c.local_load_cache);
     }
 
-    /// Drop every cached load — used after function calls
-    /// (callee may write through aliased pointers) and on `&local`
-    /// (defensively pessimistic). Heap-pointer entries follow the
-    /// same fate: a callee that observed `&arr` could `realloc`
-    /// behind our back, so any cached buffer pointer is suspect —
-    /// including the function-scoped cache, since the callee can
-    /// observe whichever alias was passed to it.
+    /// Drop every cached load, after a call (the callee may write through an
+    /// alias) and on `&local`. Heap-pointer entries go too, the function-scoped
+    /// ones included: a callee that saw `&arr` could `realloc` the buffer.
     pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
-        // An alias-leaking call rotates the block AND drops the fn-scoped
-        // pointer cache too (the callee may have realloc'd a buffer); both
-        // scopes come from the same registry, so they cannot drift.
         block_caches::BlockCacheRegistry::new(&mut self.state).clear_for_alias_leaking_call();
     }
 
-    /// Narrower variant of [`Self::clear_local_load_cache`] for
-    /// memory writes through a known buffer pointer (memset / memcpy
-    /// idioms). The buffer-pointer SSA identity is unchanged — only
-    /// the contents shift — so we drop the value caches
-    /// (`local_load_cache`, `gep_value_cache`, `arith_cache`) but keep
-    /// the pointer caches (`heap_ptr_cache`, `heap_ptr_cache_fn`)
-    /// alive so subsequent `arr[i]` accesses across BBs hit without
-    /// re-loading the alloca slot. Without this split, a `for (idx of
-    /// 0..N) { arr[idx] = c; }` zero-fill right after a `let arr =
-    /// T[N]()` would wipe the dominator-stable pointer entry primed
-    /// by `var_decl` and force a `load ptr, ptr %arr` at every later
-    /// index site in the function.
+    /// Narrower [`Self::clear_local_load_cache`] for a write through a known
+    /// buffer (memset / memcpy idioms): the buffer pointer's identity is
+    /// unchanged, only its contents, so the value caches go and the pointer
+    /// caches (`heap_ptr_cache`, `heap_ptr_cache_fn`) stay. Otherwise a
+    /// zero-fill loop would wipe the pointer entry `var_decl` primed and force
+    /// a reload of the slot at every later index site.
     pub(in crate::hir_codegen) fn invalidate_loads_through_buffer(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
@@ -144,10 +105,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.pending_local_stores.clear();
     }
 
-    /// Look up an integer-arith result previously emitted in the
-    /// current basic block with the same `(op, lhs, rhs)` SSA
-    /// operands. Returns `Some(V)` on hit, `None` after a block
-    /// change or on first sight.
+    /// The integer-arith result already emitted in this block for the same
+    /// `(op, lhs, rhs)`.
     pub(in crate::hir_codegen) fn cached_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
@@ -155,9 +114,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.cached_in(&key, |c| &c.arith_cache)
     }
 
-    /// Record a freshly emitted integer-arith result so the next
-    /// occurrence of the same `(op, lhs, rhs)` in the same block
-    /// reuses it.
     pub(in crate::hir_codegen) fn record_arith(
         &mut self,
         key: cache_keys::ArithCacheKey,
@@ -166,10 +122,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.record_in(key, value, |c| &mut c.arith_cache);
     }
 
-    /// Look up a previously-cached cast (`sext` / `zext` / `trunc`)
-    /// in the current basic block. Returns `Some(V)` when the same
-    /// `(opcode, src_ssa_id, dst_width)` triple was emitted earlier;
-    /// `None` after a block change or on first sight.
+    /// The cast already emitted in this block for the same
+    /// `(opcode, src, dst_width)`.
     pub(in crate::hir_codegen) fn cached_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
@@ -177,8 +131,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.cached_in(&key, |c| &c.cast_cache)
     }
 
-    /// Record a freshly-emitted cast so a subsequent identical cast
-    /// in the same block reuses the SSA result.
     pub(in crate::hir_codegen) fn record_cast(
         &mut self,
         key: cache_keys::CastCacheKey,
@@ -187,14 +139,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.record_in(key, value, |c| &mut c.cast_cache);
     }
 
-    /// Set the pending-store entry for `id` to `new` and erase the
-    /// previous one if present. A surviving entry implies no
-    /// observable consumer ran between the prior store and `new`
-    /// (every such consumer would have called
-    /// [`Self::clear_local_load_cache`] /
-    /// [`Self::invalidate_loads_through_buffer`] /
-    /// [`Self::drop_pending_local_store`] / the rotate-for-new-block
-    /// hook first), so the prior store is dead and safe to erase.
+    /// Set the pending store of `id` to `new`, erasing the previous one. A
+    /// surviving entry means no consumer ran between the two stores (each would
+    /// have cleared or dropped it first), so the prior store is dead.
     pub(in crate::hir_codegen) fn record_pending_local_store(
         &mut self,
         id: u32,
@@ -202,10 +149,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) {
         self.rotate_caches_for_current_block();
         if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {
-            // Rotate (above) clears pending on a block change, so a
-            // surviving prior belongs to the current block; one living
-            // elsewhere means a missed rotation — erasing it would drop a
-            // still-live store. Debug-caught, no release behaviour.
+            // Rotation clears pending entries on a block change, so a prior
+            // from another block is a missed rotation and its store still live.
             debug_assert_eq!(
                 prior.block(),
                 self.ir().insert_block(),
@@ -215,9 +160,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// Drop the pending entry for `id` without erasing the
-    /// instruction — called by the real-load path on cache miss so
-    /// the just-emitted load keeps the prior store live.
+    /// Drop the pending entry of `id` without erasing the store, so the
+    /// real load a cache miss emits keeps it live.
     pub(in crate::hir_codegen) fn drop_pending_local_store(&mut self, id: u32) {
         self.state.caches.pending_local_stores.remove(&id);
     }

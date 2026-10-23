@@ -4,40 +4,25 @@
 //! Entry: a declared result type. Exit: the encoding both directions read, or
 //! `None` for a type the slot cannot carry.
 //!
-//! # Why this is one function and not two matches
+//! # Why one function and not two matches
 //!
 //! A `spawn`'s result is encoded in the thunk and decoded at the consumption
-//! site. The two conversions must be exact inverses, and when each is
-//! written as its own `match` over `HirType` nothing holds them together
-//! except the discipline of whoever edits one of them. `builder/abi64.rs` says
-//! what that costs:
-//!
-//! > The failure mode when they are written as two independent `match`es is
-//! > the worst kind available — a value silently corrupted across a thread
-//! > boundary, surfacing far from the site that encoded it, with no
-//! > diagnostic.
-//!
-//! So the type decides the encoding here, once, and
+//! site; the two must be exact inverses, and two independent matches hold
+//! together only by the discipline of whoever edits them (a value corrupted
+//! across a thread boundary, far from its encoder, with no diagnostic). So the
+//! type decides the encoding once and
 //! [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::ir::FnBuilder::widen_to_abi64)
-//! and its `narrow_from_abi64` twin are two projections of that one value. A
-//! variant added to `Abi64Encoding` breaks both directions in the kernel; a
-//! variant added to `HirType` breaks the match below. Reciprocity stops being
-//! a sentence.
+//! and its `narrow_from_abi64` twin are projections of that one value. A
+//! variant added to `Abi64Encoding` breaks both in the kernel; one added to
+//! `HirType` breaks the match below, which is exhaustive so a new type must be
+//! classified by hand rather than fall into a wildcard.
 //!
-//! # What `None` means, and why it is not a gap
+//! # What `None` means
 //!
-//! Sema's async return-type gate (E0729) refuses a result type the round trip
-//! cannot carry, so a `None` reaching a caller is a sema ↔ codegen drift
-//! rather than a feature a user is missing. Both callers surface it as a typed
-//! internal error.
-//!
-//! The set this answers `Some` for is the set E0729 admits: both read
-//! `HirType::is_handle_portable`, and `contract_tests` asserts the two coincide
-//! over every variant.
-//!
-//! The match is exhaustive over `HirType` on purpose: a new variant must be
-//! classified by hand rather than fall into a wildcard that answers "cannot
-//! cross" for something that can, or — worse — the reverse.
+//! Sema's E0729 refuses a result type the round trip cannot carry, so a `None`
+//! reaching a caller is a sema/codegen drift, surfaced as a typed internal
+//! error. The set answering `Some` is the set E0729 admits (both read
+//! `HirType::is_handle_portable`; `contract_tests` asserts they coincide).
 
 use axle_hir::HirType;
 

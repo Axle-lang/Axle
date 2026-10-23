@@ -1,16 +1,15 @@
 //! `@llvm.memset.inline` emission helper — the memset twin of
 //! [`super::memcpy_inline`], under the same contract.
 //!
-//! Used for byte-replicable array fills whose total byte count folds to a small
-//! literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).
-//! Larger constant sizes stay on the regular `build_memset` path so LLVM keeps
-//! the choice between inline and libc call based on its own heuristic.
+//! Used for byte-replicable array fills whose byte count folds to a literal
+//! within [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES);
+//! larger constants stay on `memset_buffer`, where LLVM chooses between inline
+//! and libc call.
 //!
 //! Entry: a destination pointer, a byte pattern, and a constant length the
-//! caller has already held under the ceiling
-//! (`aggregates::array::fill`). Unlike its memcpy twin there is one region
-//! here, so no overlap obligation exists. Exit: the stores are emitted at the
-//! builder's current position and no block boundary is crossed.
+//! caller (`aggregates::array::fill`) already held under the ceiling; with one
+//! region there is no overlap obligation. Exit: the stores are emitted at the
+//! builder's position and no block boundary is crossed.
 
 use axle_common::IntBits;
 
@@ -23,17 +22,13 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// LLVM symbol for the `i64`-length `@llvm.memset.inline` intrinsic —
-/// the single source of the spelling is [`labels::LL_INTR_MEMSET_INLINE_I64`].
 const INTR_MEMSET_INLINE: &str = labels::LL_INTR_MEMSET_INLINE_I64;
 
-/// Idempotently fetch / declare `@llvm.memset.inline.p0.i64` on the
-/// module. Signature: `void (ptr, i8, i64, i1)`.
+/// Fetch or declare `@llvm.memset.inline.p0.i64`, `void (ptr, i8, i64, i1)`.
 ///
 /// # Errors
-/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when the
-/// intrinsic is already declared with a signature other than
-/// `void(ptr, i8, i64, i1)`.
+/// The kernel's [`module::get_or_declare_fn`] drift error when it is already
+/// declared with another signature.
 fn intr_memset_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,

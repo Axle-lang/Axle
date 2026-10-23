@@ -1,18 +1,14 @@
 //! One worker thunk per distinct launch shape, however many sites launch it.
 //!
 //! A thunk is a function of what it enters, what it does with the value, the
-//! layout of the argument block, and what it does with each argument once the
-//! target returns — and of nothing else about the site. Two sites agreeing on
-//! all four would emit the same body twice; the second reuses the first.
+//! argument block's layout, and what it does with each argument once the target
+//! returns, and of nothing else about the site; two sites agreeing on all four
+//! share one body. Sites differing in any one need two: a handed and a lent
+//! argument release differently after the call, and a shared body would release
+//! the lent value or leak the handed one.
 //!
-//! Each component is a different answer, and two sites differing in any one
-//! of them need two thunks: a site that hands its argument to the task and one
-//! that lends it emit different releases after the call, and sharing a body
-//! would release a lent value or leak a handed one.
-//!
-//! The table is a list, searched linearly: the key holds types that are only
-//! comparable, and a module holds as many entries as it has distinct launch
-//! shapes.
+//! The table is a list searched linearly: the key holds types that are only
+//! comparable, and a module has few distinct launch shapes.
 
 use axle_hir::{ArgHandover, AsyncDropKind, FunctionId, HandedRelease, HirType, TypeId};
 

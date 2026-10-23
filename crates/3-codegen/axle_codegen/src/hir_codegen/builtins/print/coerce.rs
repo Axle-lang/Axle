@@ -19,7 +19,7 @@ use axle_codegen_kernel::ir::{Cond, Value};
 use axle_codegen_kernel::types::FloatBits;
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::builtins::widen::widen_int;
+use crate::hir_codegen::builtins::widen::Widening;
 use crate::hir_codegen::{nullable, ProgramCodegen};
 use crate::labels;
 
@@ -54,23 +54,21 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
         // `i1` widened to the wrapper's `i32`; the directive renders it as
         // `true` / `false`.
         HirType::Bool => {
-            let widened = widen_value(
-                cg,
-                value,
-                IntBits::B32,
-                Signedness::Unsigned,
-                labels::LL_PRINT_ZEXT,
-            )?;
+            let widened = Widening {
+                target: IntBits::B32,
+                signedness: Signedness::Unsigned,
+                label: labels::LL_PRINT_ZEXT,
+            }
+            .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_B_SPEC, widened))
         }
         HirType::I8 | HirType::I16 | HirType::I32 => {
-            let widened = widen_value(
-                cg,
-                value,
-                IntBits::B32,
-                Signedness::Signed,
-                labels::LL_PRINT_SEXT,
-            )?;
+            let widened = Widening {
+                target: IntBits::B32,
+                signedness: Signedness::Signed,
+                label: labels::LL_PRINT_SEXT,
+            }
+            .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_D_SPEC, widened))
         }
         HirType::I64 => Ok(PrintArg::present(&PRINTF_LD_SPEC, value)),
@@ -81,13 +79,12 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
         // `i32`: `u32(4000000000)` is not an `i32`, and every `u8`/`u16`/`u32`
         // is exactly an `i64`.
         HirType::U8 | HirType::U16 | HirType::U32 => {
-            let widened = widen_value(
-                cg,
-                value,
-                IntBits::B64,
-                Signedness::Unsigned,
-                labels::LL_PRINT_ZEXT,
-            )?;
+            let widened = Widening {
+                target: IntBits::B64,
+                signedness: Signedness::Unsigned,
+                label: labels::LL_PRINT_ZEXT,
+            }
+            .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_LD_SPEC, widened))
         }
         HirType::F32 => {
@@ -170,21 +167,6 @@ fn coerce_nullable<'ctx, 'hir>(
         value,
         absent: Some(absent),
     })
-}
-
-/// Widen an integer `value` to `target`; a non-integer or an already-wide
-/// operand passes through (the type check upstream makes the former defensive).
-fn widen_value<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    value: Value<'ctx>,
-    target: IntBits,
-    signedness: Signedness,
-    label: &str,
-) -> Result<Value<'ctx>, CodegenError> {
-    match value.as_int() {
-        Some(int_v) => Ok(widen_int(cg, int_v, target, signedness, label)?.into()),
-        None => Ok(value),
-    }
 }
 
 /// Promote an `f32` to `f64`. An `f64` or non-float passes through, since

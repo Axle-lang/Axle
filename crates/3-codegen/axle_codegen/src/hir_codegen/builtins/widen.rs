@@ -8,27 +8,49 @@
 use axle_common::IntBits;
 
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::Int;
+use axle_codegen_kernel::ir::{Int, Value};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 
-/// Extend `value` to `target` bits, `sext` for a signed source and `zext` for
-/// an unsigned one — a `sext` would invent a sign bit an unsigned value lacks.
-pub(super) fn widen_int<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    value: Int<'ctx>,
-    target: IntBits,
-    signedness: Signedness,
-    label: &str,
-) -> Result<Int<'ctx>, CodegenError> {
-    if value.bits() >= target.bits() {
-        return Ok(value);
+/// An extension to `target` bits: `sext` for a signed source and `zext` for an
+/// unsigned one, since a `sext` would invent a sign bit an unsigned value lacks.
+#[derive(Clone, Copy)]
+pub(super) struct Widening<'a> {
+    pub(super) target: IntBits,
+    pub(super) signedness: Signedness,
+    /// The name the extension instruction carries.
+    pub(super) label: &'a str,
+}
+
+impl Widening<'_> {
+    /// Extend `value`, or return it untouched when it is already wide enough.
+    pub(super) fn apply_to_int<'ctx>(
+        self,
+        cg: &ProgramCodegen<'ctx, '_>,
+        value: Int<'ctx>,
+    ) -> Result<Int<'ctx>, CodegenError> {
+        if value.bits() >= self.target.bits() {
+            return Ok(value);
+        }
+        let target_ty = cg.types().int(self.target);
+        let widened = match self.signedness {
+            Signedness::Signed => cg.ir().int_s_extend(value, target_ty, self.label)?,
+            Signedness::Unsigned => cg.ir().int_z_extend(value, target_ty, self.label)?,
+        };
+        Ok(widened)
     }
-    let target_ty = cg.types().int(target);
-    let widened = match signedness {
-        Signedness::Signed => cg.ir().int_s_extend(value, target_ty, label)?,
-        Signedness::Unsigned => cg.ir().int_z_extend(value, target_ty, label)?,
-    };
-    Ok(widened)
+
+    /// [`Self::apply_to_int`] over a value that may not be an integer, which
+    /// passes through (the type check upstream makes that case defensive).
+    pub(super) fn apply_to_value<'ctx>(
+        self,
+        cg: &ProgramCodegen<'ctx, '_>,
+        value: Value<'ctx>,
+    ) -> Result<Value<'ctx>, CodegenError> {
+        match value.as_int() {
+            Some(int_v) => Ok(self.apply_to_int(cg, int_v)?.into()),
+            None => Ok(value),
+        }
+    }
 }

@@ -1,25 +1,20 @@
 //! `__string_clone(s)` — the container element acquisition, emitted as IR.
 //!
-//! A container acquires its own reference to every element it stores and never
-//! takes the caller's. A `string` carries no refcount to share, so the
-//! acquisition is a copy of the payload, which sema emits at the container
-//! mutator's **call site** (`hir_passes::string_acquire`). Codegen decides
-//! nothing here and only transcribes that call (CONV-001) — what this module
-//! chooses is *how* to transcribe it.
+//! A container acquires its own reference to every element it stores. A
+//! `string` carries no refcount to share, so the acquisition is a copy of the
+//! payload, which sema emits at the container mutator's **call site**
+//! (`hir_passes::string_acquire`); codegen transcribes that call and chooses
+//! *how*.
 //!
 //! ## Why inline rather than a call
 //!
-//! As one call to the `axle_string_clone` staticlib symbol the copy is an
-//! **opaque barrier**: no LTO across `libaxle_runtime.a`, so every register
-//! spills around it and alias analysis learns nothing about the fresh buffer.
-//! Rust's `String::clone` is a `malloc` + `memcpy` LLVM sees through; inlining
-//! makes ours the same.
-//!
-//! What one acquisition costs is most of what separates a `HashMap<string,
-//! i64>` from the same map on an `i64` key: hash, compare, this copy, and the
-//! displaced payload's free. Inlined, the copy is a small part of that gap; as
-//! an opaque call it dominated it, because none of the surrounding work could
-//! be folded against a call the optimiser could not see into.
+//! One call to the `axle_string_clone` staticlib symbol is an **opaque
+//! barrier**: no LTO across `libaxle_runtime.a`, so every register spills
+//! around it and alias analysis learns nothing about the fresh buffer. Rust's
+//! `String::clone` is a `malloc` + `memcpy` LLVM sees through; inlining makes
+//! ours the same. The copy is most of what separates a `HashMap<string, i64>`
+//! from one on an `i64` key (hash, compare, copy, the displaced payload's
+//! free), and none of the surrounding work folds against an opaque call.
 //!
 //! ## Shape
 //!
@@ -32,45 +27,35 @@
 //! done:  phi [copy, slow]
 //! ```
 //!
-//! The three cold edges converge on one block, and that block is the **runtime
-//! shim**. It owns the out-of-memory contract
-//! (`AxleString::build` raises `IllegalStateException` and hands back the null
-//! sentinel), and reproducing that contract in IR would give it two owners. So
-//! the inline path handles only the case it can handle exactly, and every other
-//! case is the shim's, unchanged.
+//! The three cold edges converge on the **runtime shim**, which owns the
+//! out-of-memory contract (`AxleString::build` raises `IllegalStateException`
+//! and returns the null sentinel); reproducing it in IR would give it two
+//! owners. The inline path handles only what it can handle exactly.
 //!
-//! ## The three guards, and why each is not optional
+//! ## The three guards
 //!
-//! * **Null source.** A `string` is non-nullable in the type system, but the
-//!   OOM sentinel is an out-of-band null that escapes it — the shim tests for it
-//!   (`axle_string_byte_len(null) == 0`), so the inline path must too, or an
-//!   allocation failure upstream turns a raised exception into a fault at
-//!   `src - 8`.
-//! * **Payload ceiling.** [`STRING_MAX_PAYLOAD_BYTES`] is the same bound
-//!   `alloc_string_uninit` applies, read from the one place it is written. Left
-//!   out, `len + HEADER + 1` can wrap to a small request that `malloc` grants
-//!   and the `memcpy` then overruns — a heap overflow, not a failed allocation.
-//! * **`malloc` returning null.** The array path (`aggregates::array::alloc`)
-//!   does not test it, because a failed array allocation faults on first write
-//!   either way. Here the runtime *raises* instead, so testing it is what keeps
-//!   an OOM an exception rather than a segfault.
+//! * **Null source.** A `string` is non-nullable, but the OOM sentinel is an
+//!   out-of-band null; the shim tests for it, so the inline path must, or an
+//!   upstream allocation failure becomes a fault at `src - 8`.
+//! * **Payload ceiling.** [`STRING_MAX_PAYLOAD_BYTES`] is the bound
+//!   `alloc_string_uninit` applies. Without it `len + HEADER + 1` can wrap to a
+//!   small request `malloc` grants and the `memcpy` overruns.
+//! * **`malloc` returning null.** The array path skips this, since a failed
+//!   array allocation faults on first write. Here the runtime *raises*, so the
+//!   test keeps an OOM an exception rather than a segfault.
 //!
-//! ## Codegen writes the string layout here
+//! ## One layout, two transcribers
 //!
 //! Codegen *writes* a string header here and reads one in
-//! `builtins::strings::lower_string_byte_len`. Both
-//! read their constants from `axle_common::limits`, and the runtime's `HEADER`
-//! is defined as `STRING_HEADER_SIZE` rather than restated — so there is one
-//! layout with two transcribers, not two layouts. The end-to-end lock is the
-//! acquisition corpus: `compile_pass/ownership/*_clones_its_string_*` reads the
-//! stored copy back through `containsKey` / `contains`, which hash and compare
-//! it via the *runtime's* `axle_string_byte_len`. A header written differently
-//! here reports a wrong length there.
+//! `builtins::strings::lower_string_byte_len`; both take their constants from
+//! `axle_common::limits`, and the runtime's `HEADER` is defined as
+//! `STRING_HEADER_SIZE`. The end-to-end lock is
+//! `compile_pass/ownership/*_clones_its_string_*`, which reads the copy back
+//! through the *runtime's* `axle_string_byte_len`.
 //!
-//! A cloned literal loses [`STRING_STATIC_LEN_TAG`]: the copy is on the heap, so
-//! it is releasable and the container's per-slot teardown treats every element
-//! alike. Carrying the tag over would make `axle_string_free` a no-op on the
-//! copy — a leak with nothing to report it.
+//! A cloned literal loses [`STRING_STATIC_LEN_TAG`]: the copy is on the heap and
+//! releasable, and keeping the tag would make `axle_string_free` a silent no-op
+//! on it.
 
 use axle_common::abi::symbol;
 use axle_common::limits::{
@@ -95,20 +80,16 @@ use crate::labels;
 
 /// `__string_clone(s) : string` — copy `s`'s payload into a fresh owned buffer.
 ///
-/// The three preconditions are stated here rather than inside the steps: they
-/// *are* the shape, and the module doc's block diagram is meant to be readable
-/// off this function.
+/// The three preconditions are stated here, not inside the steps: they *are*
+/// the shape.
 pub(super) fn lower_string_clone<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (exactly one string) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(1)` check before this lowering runs.
     let src = cg.lower_expr(&args[0])?;
     let src = downcast::expect_ptr(src, msg::STRING_CLONE_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER)?;
 
-    // Every failed precondition lands on the shim, so the region names that
-    // block once and no step below has to carry it.
+    // Every failed precondition lands on the shim, named once here.
     let path = FastPath::open(
         &cg.ir(),
         FastPathLabels {
@@ -143,11 +124,8 @@ pub(super) fn lower_string_clone<'ctx, 'hir>(
 }
 
 /// One precondition of the hot path: `cond` must hold to continue in `next`,
-/// and anything else is the shim's.
-///
-/// All three are phrased positively — `src != null`, `len <= ceiling`,
-/// `base != null` — so the cold edge is the false one on each, which is what
-/// the flipped profile says.
+/// else the shim runs. All three are phrased positively, so the cold edge is
+/// the false one, which the flipped profile says.
 fn cold_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     path: &FastPath<'ctx>,
@@ -382,7 +360,7 @@ mod tests {
     /// be wrong.
     ///
     /// The allocation is the whole point of the module — reaching it through
-    /// the opaque `axle_string_clone` shim instead is what made the clone a
+    /// the opaque `axle_string_clone` shim instead would make the clone a
     /// barrier. What matters is not *which* allocator it is but that the call
     /// carries the allocator attributes, since that is what tells LLVM the
     /// result aliases nothing live and lets the `memcpy` below be optimised
@@ -463,7 +441,7 @@ mod tests {
         );
     }
 
-    /// Error case (CONV-033): a non-pointer source must surface a typed error
+    /// Error case: a non-pointer source must surface a typed error
     /// rather than panic inside `downcast::expect_ptr`.
     #[test]
     fn test_string_clone_non_pointer_source_errors() {

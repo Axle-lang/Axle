@@ -1,5 +1,6 @@
 //! `print(...)` / `println(...)` lowering — typed `axle_printf_*` /
-//! `axle_eprintf_*` wrappers from `axle_runtime.lib`.
+//! `axle_eprintf_*` wrappers from the runtime staticlib
+//! (`axle_runtime::printf`).
 //!
 //! One call per argument; for `println` the newline rides in the last
 //! argument's format string, and only a zero-argument `println()` emits a

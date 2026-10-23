@@ -4,7 +4,7 @@
 //! handle slot would never be freed. Sema stamps the release the value is owed
 //! (`SpawnResult::Discarded`); this module transcribes it in the thunk, right
 //! after the target returns. A `String`, a `Shared` reference or an owned
-//! `Object` is released with the runtime's discarded-result primitives. The
+//! `Object` is released with the primitives an owned teardown uses. The
 //! shapes those cannot name — an `Array` (`T[]`), a `Struct` with a destructor,
 //! a stdlib `Handle` — are released by the code a transferred value of that
 //! shape gets ([`super::handover::release_one`]); a handle's is a call to the
@@ -112,7 +112,9 @@ fn release_by_kind<'ctx, 'hir>(
     };
     let raised = post_call_check::poll_raised(cg)?;
     let null = cg.pointer_type().const_null();
-    let ptr = cg.ir().select(raised, null, ptr, labels::LL_NOOP)?;
+    let ptr = cg
+        .ir()
+        .select(raised, null, ptr, labels::LL_THUNK_RESULT_OR_NULL)?;
     match release {
         AsyncDropKind::String => free_string(cg, ptr),
         AsyncDropKind::Owned(class) => drop_owned(cg, class, ptr),
@@ -136,7 +138,11 @@ fn released_pointer<'ctx, 'hir>(
         )?)),
         ThunkValue::Widened(slot) => {
             let ptr_ty = cg.pointer_type();
-            Ok(Some(cg.ir().int_to_ptr(slot, ptr_ty, labels::LL_NOOP)?))
+            Ok(Some(cg.ir().int_to_ptr(
+                slot,
+                ptr_ty,
+                labels::LL_THUNK_RESULT_ADDR,
+            )?))
         }
     }
 }

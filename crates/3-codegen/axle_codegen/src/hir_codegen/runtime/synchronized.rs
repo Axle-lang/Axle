@@ -20,22 +20,24 @@ use axle_hir::{HirExpr, MonitorExclusion};
 use axle_codegen_kernel::ir::Pointer;
 
 use super::call_builder::RuntimeCall;
-use super::{dispatch_stmt, Cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
+use crate::hir_codegen::{dispatch_stmt, Cleanup, ProgramCodegen};
 use crate::labels;
 
+/// Lower the block under its lock, or alone when `exclusion` is `Vacuous`.
+///
+/// The unlock rides the cleanup stack so an early `return` / `throw` releases
+/// it; the frame is popped before the body's error propagates, since an orphan
+/// `MutexUnlock` frame would leak into the next function. No `Drop` guard can
+/// do that pop: `emit_cleanup` needs `&mut cg`.
 pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lock: &HirExpr,
     body: &axle_hir::HirBlock,
     exclusion: MonitorExclusion,
 ) -> Result<(), CodegenError> {
-    // A vacuous monitor takes nothing: no lock call, and no cleanup frame to
-    // release it. Returning before the push is what keeps the pop below honest
-    // — it is a tripwire that reports an unbalanced stack, so a site that
-    // skipped the push and reached it would turn a working program into an
-    // internal error.
+    // Must return before the push: the pop below reports an unbalanced stack.
     if exclusion == MonitorExclusion::Vacuous {
         return dispatch_stmt::lower_block(cg, body);
     }
@@ -46,21 +48,13 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
         .scopes
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
-    // Pop unconditionally before propagating any body Err so the cleanup_stack
-    // stays balanced — otherwise the next function inherits an orphan
-    // MutexUnlock frame. A `Drop` guard can't run user code (`emit_cleanup` needs
-    // `&mut cg`), so restore the stack manually.
     let body_result = dispatch_stmt::lower_block(cg, body);
-    // The push above guarantees a frame on every nominal path. An empty stack
-    // means the body emission popped a frame it does not own — a structural
-    // breach the typed door reports; skipping the unlock loop instead would leak
-    // the mutex permanently.
+    // An empty stack means the body popped a frame it does not own; the typed
+    // door reports it, where skipping the unlock would leak the mutex.
     let frame = cg.state.scopes.pop_cleanup()?;
     body_result?;
-    // If the body terminated (return / throw / unconditional break),
-    // `emit_pending_cleanups` already released this lock as part of
-    // the walk; the popped frame is discarded. Otherwise we emit the
-    // unlock here for the fall-through path.
+    // A terminated body already released the lock through
+    // `emit_pending_cleanups`; only the fall-through path unlocks here.
     if !cg.current_block_is_terminated() {
         for cleanup in frame.iter().rev() {
             emit_cleanup(cg, *cleanup)?;

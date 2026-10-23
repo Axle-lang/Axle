@@ -1,11 +1,9 @@
 //! What LLVM may assume about the memory behind an Axle pointer.
 //!
-//! `dereferenceable(n)` and `align(n)` describe the *pointee*, and are asked
-//! on two positions — a parameter slot and the return slot — from the same
-//! evidence. One copy, because the two must agree: a size derived one way
-//! for a parameter and another for a return is two claims about one class,
-//! and the one that overstates is undefined behaviour on the first
-//! speculated load.
+//! `dereferenceable(n)` and `align(n)` describe the *pointee* and are asked on
+//! a parameter slot and the return slot from the same evidence: one copy, since
+//! two sizes for one class would make the overstating one undefined behaviour
+//! on the first speculated load.
 //!
 //! Entry: an [`HirType`] the caller has already proven non-null — that stamp
 //! is sema's and is read there, not here. Exit: the layout, or `None` when
@@ -18,10 +16,9 @@ use axle_codegen_kernel::annotate;
 
 use crate::hir_codegen::ctx::ProgramCodegen;
 
-// The ceiling the kernel caps claims at, and the one Axle's tiers are built to
-// meet, are stated in the two layers that own them (R-09); this is the only one
-// that sees both. Were the kernel's the higher, an access through an arena or
-// header-backed address would claim alignment that tier never gave it.
+// The kernel's claim ceiling and the one Axle's tiers meet live in the two
+// layers that own them; only here are both visible. Were the kernel's higher,
+// an arena or header-backed access would claim alignment its tier never gave.
 const _: () = assert!(annotate::MAX_CLAIMABLE_ALIGN == limits::ALLOCATION_ALIGN);
 
 /// What a pointer's pointee is worth telling LLVM.
@@ -30,24 +27,17 @@ pub(in crate::hir_codegen) struct PointeeLayout {
     /// Bytes of live storage the pointer addresses.
     pub(in crate::hir_codegen) size: u64,
     /// The alignment the type asks for. Under opaque pointers LLVM has erased
-    /// the pointee type, so unstated it assumes the worst and scalarises. The
-    /// allocators honour it only up to [`limits::ALLOCATION_ALIGN`], and the
-    /// kernel's `align` door caps what is filed at that ceiling
-    /// ([`annotate::MAX_CLAIMABLE_ALIGN`]), so an over-aligned class is stated
-    /// at what its storage has.
-    ///
-    /// Reported as measured, including the trivial `0` / `1` that LLVM
-    /// already assumes — whether a value is worth *stating* is the filing
-    /// site's call, not the layout's.
+    /// the pointee, so unstated it assumes the worst and scalarises. Allocators
+    /// honour it only up to [`limits::ALLOCATION_ALIGN`], which the kernel's
+    /// `align` door caps at ([`annotate::MAX_CLAIMABLE_ALIGN`]). Reported as
+    /// measured, trivial `0` / `1` included: whether it is worth *stating* is
+    /// the filing site's call.
     pub(in crate::hir_codegen) align: u64,
 }
 
-/// The layout behind `ty`, when it is a pointer wrapper over a live, sized
-/// user class.
-///
-/// `weak` is excluded with every non-class type: its payload may already be
-/// freed, so no byte count behind it is a promise codegen can make. A size
-/// of zero says nothing rather than saying zero.
+/// The layout behind `ty`, when it is a pointer wrapper over a live, sized user
+/// class. `weak` is excluded with every non-class type, its payload possibly
+/// freed; a size of zero says nothing rather than saying zero.
 pub(in crate::hir_codegen) fn layout_of(
     cg: &ProgramCodegen<'_, '_>,
     ty: &HirType,

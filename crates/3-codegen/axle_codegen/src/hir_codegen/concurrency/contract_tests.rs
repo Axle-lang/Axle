@@ -101,7 +101,7 @@ fn probe_cg_with_user_class<'ctx, 'hir>(
     let mut cg = probe_cg(context, hir);
     let st = cg.types().named_struct("Point");
     st.set_body(&[cg.types().int(IntBits::B32).into()], Packing::Padded);
-    cg.mcg.type_mapper.register_user_type(user.0, st);
+    cg.mcg.type_mapper.register_user_type(user, st);
     cg
 }
 
@@ -124,7 +124,7 @@ fn class_def(name: &str) -> HirTypeDef {
 /// A program declaring one non-handle class, and the id it was registered under.
 ///
 /// A dummy takes slot 0, so the class is never [`TypeId`]'s unresolved
-/// sentinel (CONV-025).
+/// sentinel.
 fn hir_with_user_class() -> (HirProgram, TypeId) {
     let mut hir = HirProgram::new();
     hir.add_type(class_def("Dummy"));

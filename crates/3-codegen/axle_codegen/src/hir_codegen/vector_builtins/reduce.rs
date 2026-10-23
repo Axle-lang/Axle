@@ -2,9 +2,8 @@
 //!
 //! For each shape we either:
 //! - call the multi-versioned runtime trampoline
-//!   `__axle_simd_reduce_<op>_<elem>x<lanes>` when registered
-//!   (currently the four float shapes f32x4/f32x8/f64x2/f64x4 for
-//!   `sum`, plus `max`/`min` via baseline kernels), or
+//!   `__axle_simd_reduce_<op>_<elem>x<lanes>` when the shape has a
+//!   [`RuntimeKernel`] and a float lane, or
 //! - emit the inline `llvm.vector.reduce.*` intrinsic, which LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
@@ -16,7 +15,8 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{CallSite, Value, Vector};
 use axle_codegen_kernel::types::VectorRepr;
 
-use super::{call_intrinsic, has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use super::runtime_kernel::RuntimeKernel;
+use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
@@ -48,7 +48,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     }
     let v = downcast::expect_vector(cg.lower_expr(&args[0])?, msg::VEC_SUM_OPERAND_IS_A_VECTOR)?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    if has_runtime_kernel(shape) && shape.elem.is_float() {
+    if RuntimeKernel::of(shape).is_some() && shape.elem.is_float() {
         return emit_runtime_reduce(
             cg,
             &ReduceInputs {
@@ -90,7 +90,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
 ///
 /// Named rather than positional because the answer decides three things that
 /// must agree — the trampoline symbol, the LLVM intrinsic and the SSA label —
-/// and a `bool` reaching them reads as `true` at the call site (CONV-015).
+/// and a `bool` reaching them reads as `true` at the call site.
 /// It is also the one value the dispatcher's `VectorOp::Max` arm has to hand
 /// over: [`Self::vector_op`] rebuilds the discriminant from it, so the two
 /// spellings of the question cannot drift apart.
@@ -131,7 +131,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let op = end.vector_op();
-    if has_runtime_kernel(shape) && shape.elem.is_float() {
+    if RuntimeKernel::of(shape).is_some() && shape.elem.is_float() {
         return emit_runtime_reduce(
             cg,
             &ReduceInputs {
@@ -182,9 +182,8 @@ fn minmax_label(lane_is_float: bool, end: Extremum) -> &'static str {
     }
 }
 
-/// Reduce-op operand bundle — wraps the `(shape, llvm vector type,
-/// op-discriminant, input SSA value)` quadruple that
-/// `emit_runtime_reduce` consumes. Kills a 5-positional-arg signature.
+/// The `(shape, llvm vector type, op-discriminant, input SSA value)` that
+/// `emit_runtime_reduce` consumes, as one value.
 struct ReduceInputs<'ctx> {
     shape: VectorShape,
     vec_ty: VectorRepr<'ctx>,
@@ -405,9 +404,8 @@ mod tests {
         );
     }
 
-    /// All four answers, because the label is picked from two facts and the
-    /// bug it replaced was one of them being ignored: the end was read and the
-    /// lane kind was not, so every integer reduction answered to a float name.
+    /// All four answers, because the label is picked from two facts: a label
+    /// keyed on the end alone would name every integer reduction after a float.
     #[test]
     fn test_minmax_label_names_the_lane_kind_and_the_end() {
         assert_eq!(

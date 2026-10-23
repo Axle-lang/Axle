@@ -1,33 +1,22 @@
 //! `@llvm.memcpy.inline` emission helper — one half of the inline-copy
 //! contract [`super`] states.
 //!
-//! Used for array-slice copies whose total byte count folds to a
-//! small literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).
-//! Larger constant sizes stay on the regular `build_memcpy` path so LLVM keeps
-//! the choice between inline and libc call based on its own heuristic.
+//! Used for array-slice copies whose byte count folds to a literal within
+//! [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES);
+//! larger constants stay on the regular `memcpy_buffer` path, where LLVM chooses
+//! between inline and libc call.
 //!
-//! # Entry invariants, and which of them anybody holds
-//!
-//! `@llvm.memcpy.inline` carries two preconditions, and they are discharged
-//! very differently:
+//! # Entry invariants, and who holds them
 //!
 //! * **The byte count fits the ceiling.** Held by sema:
 //!   `hir_passes::array_idioms::recognise::pick_bulk_mode` answers
-//!   `ArrayBulkMode::RuntimeIntrinsic` for any total past
-//!   `MEMCPY_INLINE_MAX_BYTES`, so an `Inline { bytes }` stamp is the ceiling
-//!   already checked. Nothing re-checks it here (CONV-001).
-//! * **The two regions do not overlap.** Held by nobody, in the sense the
-//!   intrinsic means it. Overlap is LLVM UB on this intrinsic and on plain
-//!   `@llvm.memcpy` alike, and the only screen is `loops::idiom`'s
-//!   `is_same_buffer`, which compares the two resolved base pointers by **SSA
-//!   identity** — so two locals bound to one buffer read as distinct and the
-//!   copy is emitted. What keeps that from being a live miscompile is a
-//!   property of the caller rather than of this door: both sides are addressed
-//!   from the *same* range, so the two regions are either disjoint or exactly
-//!   equal, and a `memcpy` of a region onto itself lowers to a load and a store
-//!   of the bytes it already holds. A caller that ever offsets one side
-//!   independently would create the partial overlap this argument does not
-//!   cover.
+//!   `ArrayBulkMode::RuntimeIntrinsic` past the ceiling, so an
+//!   `Inline { bytes }` stamp is the check already made.
+//! * **The two regions do not overlap.** Held by sema: it mints an `ArrayCopy`
+//!   only when `receivers_provably_distinct` (`hir_passes::array_idioms`)
+//!   proves the two buffers distinct allocations, and `loops::idiom` emits no
+//!   copy when both sides resolve to one SSA pointer. Overlap is UB here as for
+//!   plain `@llvm.memcpy`.
 
 use axle_common::IntBits;
 
@@ -40,17 +29,13 @@ use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic —
-/// the single source of the spelling is [`labels::LL_INTR_MEMCPY_INLINE_I64`].
 const INTR_MEMCPY_INLINE: &str = labels::LL_INTR_MEMCPY_INLINE_I64;
 
-/// Idempotently fetch / declare `@llvm.memcpy.inline.p0.p0.i64` on
-/// the module.
+/// Fetch or declare `@llvm.memcpy.inline.p0.p0.i64` on the module.
 ///
 /// # Errors
-/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when the
-/// intrinsic is already declared with a signature other than
-/// `void(ptr, ptr, i64, i1)`.
+/// The kernel's [`module::get_or_declare_fn`] drift error when it is already
+/// declared with a signature other than `void(ptr, ptr, i64, i1)`.
 fn intr_memcpy_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
@@ -74,11 +59,8 @@ fn intr_memcpy_inline<'ctx>(
 /// Emit `call void @llvm.memcpy.inline(ptr align A %dst, ptr align A
 /// %src, i64 N, i1 false)` at the builder's current position.
 ///
-/// Both preconditions — the byte ceiling and non-overlap — are the caller's,
-/// and the module header says who actually holds each and how far.
-///
-/// `alignment` is the proof the array-element layout helper minted for the
-/// element; this door carries it rather than re-minting it.
+/// Both preconditions are the caller's; the module header says who holds each.
+/// `alignment` is the proof the element layout minted, carried not re-minted.
 pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dst: Pointer<'ctx>,
@@ -100,17 +82,14 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
             .and(is_volatile),
         labels::LL_NOOP,
     )?;
-    // Stamp `align(N)` on the two pointer args so LLVM's lowering
-    // can widen the inlined load+store pair to a vector store. The
-    // attribute is rejected for `align <= 1`, where the default ABI
-    // alignment already applies.
+    // `align(N)` lets LLVM widen the inlined pair to a vector store; the
+    // attribute is rejected at `align <= 1`, the ABI default.
     if alignment.bytes() > 1 {
         annotate::apply_call_param_align(cg.types(), site, alignment, 0);
         annotate::apply_call_param_align(cg.types(), site, alignment, 1);
     }
-    // An inlined `memcpy` writes memory like any other, so it invalidates what
-    // was cached through it — the same duty `memset_buffer` carries for the
-    // library form, discharged here because this one emits its own call.
+    // The same invalidation `memset_buffer` carries for the library form, owed
+    // here because this form emits its own call.
     cg.invalidate_loads_through_buffer();
     Ok(())
 }

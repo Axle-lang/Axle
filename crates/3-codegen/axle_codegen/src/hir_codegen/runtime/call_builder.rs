@@ -14,7 +14,10 @@
 //! `void`, because a `void` return is one the table can hold and a symbol that
 //! has one wants a row.
 //!
-//! [`Self::arg`] adds one argument, whatever its shape.
+//! [`RuntimeCall::arg`] adds one argument, whatever its shape.
+//!
+//! The panic-message and guard emitters below serve the codegen-synthesised
+//! checks that abort through `axle_panic_msg` rather than throw.
 
 use axle_common::abi::symbol;
 
@@ -23,12 +26,12 @@ use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Function, Value};
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::runtime_attrs;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
@@ -71,24 +74,19 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         }
     }
 
-    /// Add one argument, in call order.
-    ///
-    /// It takes the value and nothing else: the parameter type the declaration
-    /// needs comes from the value itself, so there is no second list to state
-    /// it in and nothing for it to disagree with. A pointer, an integer and a
-    /// struct returned by value all go through this one door.
+    /// Add one argument, in call order. The parameter type the declaration
+    /// needs comes from the value itself, so there is no second list to
+    /// disagree with: a pointer, an integer and a struct returned by value all
+    /// go through this one door.
     pub(in crate::hir_codegen) fn arg(mut self, value: impl Into<Value<'ctx>>) -> Self {
         self.args.push(value);
         self
     }
 
-    /// Declare the function and emit the call.
-    /// Returns `Some(value)` when the callee has a non-void return
-    /// and LLVM produced a basic value for it; `None` for void.
-    ///
-    /// Callers built through [`Self::shaped`] should reach for
-    /// [`Self::build_basic`] instead — it folds the `.ok_or_else` boilerplate
-    /// and embeds the symbol name in the diagnostic.
+    /// Declare the function and emit the call. `Some(value)` when the callee
+    /// returns a basic value, `None` for void; a caller built through
+    /// [`Self::shaped`] wants [`Self::build_basic`], which names the symbol in
+    /// its diagnostic.
     ///
     /// # Errors
     /// For a catalogued symbol, `msg::runtime_arg_count_off_catalogue` or
@@ -126,22 +124,15 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         if may_move_arena {
             arena_inline::refill_chunk_slots(cg)?;
         }
-        // The callee is opaque to this frame: it may write through a pointer it
-        // was handed, and a stdlib native may `realloc` the buffer behind one.
-        // A load cached before the call would otherwise answer from memory the
-        // callee has already moved.
-        //
-        // Invalidating here rather than at each site is the point: this is the
-        // one place a runtime call is emitted, so no future one can forget.
+        // The callee may write through a pointer it was handed, and a stdlib
+        // native may `realloc` the buffer behind one; invalidating at this one
+        // emission point means no site can forget.
         cg.clear_local_load_cache();
         Ok(downcast::call_site_basic(site))
     }
 
-    /// Emit the call and assert it produced a basic value. Convenience over
-    /// [`Self::build`] for the typed-return path — a caller that expects a
-    /// value would otherwise repeat the same `.ok_or_else(internal_err(…))`
-    /// at every site. The symbol name goes into the diagnostic here, so no
-    /// site needs its own error constant.
+    /// [`Self::build`] for a callee that must return a value; the error names
+    /// the symbol, so no site needs its own constant.
     pub(in crate::hir_codegen) fn build_basic(
         self,
         label: &str,
@@ -152,13 +143,9 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     }
 }
 
-/// Refuse arguments that are not what the declared function takes.
-///
-/// The comparison is possible only because the declaration comes from the
-/// catalogue rather than from the arguments: a signature assembled out of the
-/// values agrees with any set of them, so the values have nothing to be wrong
-/// against. Against the row they do — a count the callee does not take, or a
-/// width it does not read.
+/// Refuse arguments that are not what the declared function takes. Possible
+/// only because the declaration comes from the catalogue: a signature assembled
+/// out of the values agrees with any set of them.
 fn check_args_against<'ctx>(
     symbol: &str,
     f: Function<'ctx>,
@@ -180,13 +167,10 @@ fn check_args_against<'ctx>(
 }
 
 impl<'ctx> ProgramCodegen<'ctx, '_> {
-    /// The pointer to `msg`'s NUL-terminated global, minting it once per
-    /// distinct message.
-    ///
-    /// Shared because two emitters hand a message to the same abort: the guard
-    /// blocks below, and the allocation refusal check the kernel emits. Two
-    /// globals for one string is a byte-for-byte duplicate in every binary that
-    /// allocates.
+    /// The pointer to `msg`'s NUL-terminated global, minted once per distinct
+    /// message: the guard blocks below and the kernel's allocation refusal check
+    /// hand messages to the same abort, and two globals would duplicate the
+    /// string in every binary that allocates.
     pub(in crate::hir_codegen) fn panic_message_ptr(
         &mut self,
         msg: &str,
@@ -222,13 +206,6 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     Ok(())
 }
 
-/// Emit a runtime guard:
-///
-/// ```text
-/// if bad { axle_panic_msg(panic_msg); unreachable; }
-/// // builder positioned at the ok continuation
-/// ```
-///
 /// The names a runtime guard gives its IR.
 #[derive(Clone, Copy)]
 pub(in crate::hir_codegen) struct GuardLabels<'a> {
@@ -240,9 +217,15 @@ pub(in crate::hir_codegen) struct GuardLabels<'a> {
     pub(in crate::hir_codegen) abort: &'a str,
 }
 
-/// Every runtime guard (array size, signed div-by-zero, overflow, null-deref,
-/// bounds) routes through here so the branch-weight profile and panic-block
-/// shape stay consistent. `bad` is the i1 condition, `true` meaning panic.
+/// Emit a runtime guard (array size, signed div-by-zero, overflow, null-deref,
+/// bounds), so the branch-weight profile and panic-block shape stay consistent:
+///
+/// ```text
+/// if bad { axle_panic_msg(panic_msg); unreachable; }
+/// // builder positioned at the ok continuation
+/// ```
+///
+/// `bad` is the i1 condition, `true` meaning panic.
 pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: Cond<'ctx>,
@@ -258,45 +241,34 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     })
 }
 
-/// Shared skeleton for a runtime guard: `if bad { <fill_panic>;
-/// unreachable }`, with the builder left on the ok continuation.
-/// `fill_panic` emits the abort body (a panic-msg call or a typed panic call)
-/// and the terminating `unreachable`. Centralises the `RuntimeErrorGuard`
-/// branch-weight profile so every guard site (array-size, signed
-/// div-by-zero, …) stays consistent.
+/// Shared skeleton for a runtime guard: `if bad { <fill_panic>; unreachable }`,
+/// with the builder left on the ok continuation. `fill_panic` emits the abort
+/// body and the terminating `unreachable`.
 ///
-/// **No `@llvm.assume(!bad)` is emitted here.** The panic arm ends in
-/// `unreachable`, so the branch itself already states that `bad` is false in
-/// every block the ok arm dominates — an assume restating it is a value, an
-/// `xor` and a call carrying no information LLVM did not have from the
-/// terminator. An assume belongs where a check was *elided* and the fact has
-/// no other carrier (`expr::args`), not where the
-/// check was taken.
+/// **No `@llvm.assume(!bad)` is emitted.** The panic arm ends in `unreachable`,
+/// so the branch already says `bad` is false in every block the ok arm
+/// dominates; an assume restating it is a value, an `xor` and a call carrying
+/// nothing new. An assume belongs where a check was *elided* and the fact has no
+/// other carrier (`expr::args`).
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bad: Cond<'ctx>,
     blocks: &SplitLabels<'_>,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
-    // The blocks, the branch and the fold of a compare that cannot be true are
-    // the kernel's guard skeleton — the same one `guard_index` and the
-    // narrowing window ride. A `None` is that fold: nothing was emitted and
-    // the builder stands where it did, so the caller simply continues.
+    // The kernel's guard skeleton, shared with `guard_index` and the narrowing
+    // window. `None` is the fold of a compare that cannot be true: nothing was
+    // emitted and the builder stands where it did.
     let Some(split) = cg.ir().guard_split(bad, blocks)? else {
         return Ok(());
     };
-    // The builder stands in the panic block: the abort body is the caller's,
-    // and the kernel's receipt is what moves on to the ok path afterwards.
+    // The builder stands in the panic block; the kernel's receipt moves on to
+    // the ok path. The branch itself carries the invariant downstream (a
+    // `count <= 0` guard leaves every later `count` known-positive).
     fill_panic(cg)?;
-    // The panic arm ends in `unreachable`, so the branch itself already
-    // states that `bad` is false in every block the ok block dominates — that
-    // is what carries the invariant downstream (a `count <= 0` guard leaves
-    // every later `count` use known-positive), and it needs no restating.
     let br = cg.ir().resume_after_guard(split);
-    // The `RuntimeErrorGuard` profile (see `branch_weights::BranchProfile`) was
-    // authored for this site: without it LLVM treats the unwind-and-abort branch
-    // as equally likely, leaving the panic block inline with the hot path and
-    // stretching the I-cache window around every bounds / divisor check.
+    // Without the profile LLVM weighs the abort as likely, leaving the panic
+    // block inline and stretching the I-cache window around every check.
     branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     Ok(())
 }

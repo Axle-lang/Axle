@@ -1,15 +1,13 @@
 //! One catalogued row, projected onto the kernel's attribute plan and
 //! attached.
 //!
-//! A row of the sibling `catalogue`'s table is a set of *facts*;
-//! [`RuntimeAttrSet::plan`] projects it onto [`FnAttrPlan`], and
-//! `annotate::apply_fn_plan` is the single site that attaches anything. The
-//! projection is what makes a row testable: a plan is a value with
-//! `PartialEq`, so "what does `malloc`'s row come to" is an equality assertion
-//! needing no LLVM context and no printed IR to search — and the plan is
-//! screened whole before the first attribute lands, so a row naming an
-//! `allocsize` argument the declaration does not have is refused here instead
-//! of at a module-wide `verify()`.
+//! A row of the sibling `catalogue` is a set of *facts*;
+//! [`RuntimeAttrSet::plan`] projects it onto [`FnAttrPlan`] and
+//! `annotate::apply_fn_plan` is the single site that attaches anything. A plan
+//! is a value with `PartialEq`, so "what does `malloc`'s row come to" is an
+//! equality assertion with no LLVM context, and the plan is screened whole
+//! before the first attribute lands: a row naming an `allocsize` argument the
+//! declaration lacks is refused here, not at a module-wide `verify()`.
 //!
 //! Three doors, because three kinds of declaration may read the table and they
 //! may not read the same rows: [`apply`] for a symbol codegen emits the call
@@ -61,27 +59,22 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
     apply_set(types, symbol, fn_val, set)
 }
 
-/// Apply the catalogued attribute set for `symbol` to a *native*
-/// (`@link(symbol = …)`) declaration, but only when the entry is a pure
-/// `memory(read)` query. No-op for any other symbol.
+/// Apply the catalogued set for `symbol` to a *native* (`@link(symbol = …)`)
+/// declaration, only when the entry is a pure `memory(read)` query; a no-op
+/// otherwise.
 ///
-/// Native FFI declarations carry no analysed body, so the sema purity
-/// pass is silent on them and [`crate::hir_codegen::functions::declare`]
-/// otherwise stamps only `nounwind`. The catalogue is the single source
-/// of truth for the runtime queries whose effect IS known — this reads
-/// the same table the `declare_runtime` path uses.
+/// A native declaration has no analysed body, so the sema purity pass is silent
+/// and [`crate::hir_codegen::functions::declare`] stamps only `nounwind`; the
+/// catalogue is where the effect of a runtime query is known.
 ///
-/// The `MemoryEffect::ReadOnly` gate is deliberate: the allocator /
-/// mutating rows (`malloc`, `calloc`, `free`, the arena / refcount
-/// helpers) shape codegen-owned call sites through `allocsize` /
-/// `alloc_family` / return-`noalias`, which are meaningful only where
-/// codegen controls the exact ABI — never on a foreign binding. Gating on
-/// the read-only summary leaves those bindings untouched (a pure reader
-/// carries none of those allocation-shaping columns, so `apply_set` stamps
-/// exactly the read-purity summary `nounwind` / `nofree` / `willreturn` /
-/// `memory(read)`). The narrower location-axis summaries — e.g. the
-/// `memory(inaccessiblemem: read)` of `axle_arena_mark` — are likewise
-/// out: they describe a helper whose call sites codegen emits itself.
+/// The `MemoryEffect::ReadOnly` gate is deliberate: allocator and mutating rows
+/// (`malloc`, `free`, the arena and refcount helpers) shape codegen-owned call
+/// sites through `allocsize` / `alloc_family` / return-`noalias`, meaningful
+/// only where codegen controls the ABI, never on a foreign binding. A pure
+/// reader carries none of those columns, so `apply_set` stamps exactly the
+/// read-purity summary. The narrower location-axis summaries (the
+/// `memory(inaccessiblemem: read)` of `axle_arena_mark`) describe helpers whose
+/// call sites codegen emits itself, so they are out too.
 pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     types: Types<'ctx>,
     symbol: &str,
@@ -96,19 +89,15 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
     apply_set(types, symbol, fn_val, set)
 }
 
-/// Stamp the producer attributes (`noalias` return / `nofree` /
-/// `willreturn`) on a *native* (`@link(symbol = …)`) stdlib string producer whose
-/// linked symbol is a catalogued `native_producer` row. No-op for any other
-/// symbol.
+/// Stamp the producer attributes (`noalias` return / `nofree` / `willreturn`)
+/// on a *native* (`@link(symbol = …)`) stdlib string producer whose symbol is a
+/// catalogued `native_producer` row; a no-op otherwise.
 ///
-/// The counterpart of [`apply_if_readonly_query`] for the allocating side:
-/// `__stringRepeat` / `__txtFormatDecimal` are bodyless native fns, so the
-/// sema purity pass is silent and only `nounwind` is stamped upstream — yet
-/// they allocate a fresh, distinct buffer and free nothing, exactly like the
-/// codegen-emitted `__stringConcat`. The `native_producer` gate is the reason
-/// the row is applied here and not through [`apply`]: it fires only for the
-/// producer rows, so no allocator / driving row is ever re-shaped on a
-/// foreign binding.
+/// The allocating counterpart of [`apply_if_readonly_query`]: `__stringRepeat`
+/// and `__txtFormatDecimal` are bodyless, so sema is silent, yet they allocate a
+/// fresh distinct buffer and free nothing, like the codegen-emitted
+/// `__stringConcat`. The `native_producer` gate keeps any allocator or driving
+/// row from being re-shaped on a foreign binding.
 pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     types: Types<'ctx>,
     symbol: &str,
@@ -127,11 +116,10 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
 /// `memory` verdict. An uncatalogued symbol answers `false`.
 ///
 /// A callee that writes nothing can neither mark nor rewind the arena nor swap
-/// its chunk, so the runtime-call door skips the cursor flush and the chunk
-/// refill around it. The direction is the row's: an under-claim here is the
-/// same silent miscompile the attribute itself would be, which is why the
-/// answer is derived from the one verdict LLVM is also handed rather than kept
-/// as a second list.
+/// its chunk, so the runtime-call door skips the cursor flush and chunk refill
+/// around it. An under-claim here is the same silent miscompile as in the
+/// attribute, hence the answer comes from the one verdict LLVM is handed, not a
+/// second list.
 pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
     row(symbol).is_some_and(|set| set.memory.writes_nothing())
 }
@@ -139,19 +127,11 @@ pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
 /// The attribute plan the catalogue projects for `symbol`, or `None` when the
 /// table holds no row for it.
 ///
-/// This re-exposes the projection and nothing else: the value comes from
-/// [`RuntimeAttrSet::plan`], the same one [`apply_set`] hands to
-/// `annotate::apply_fn_plan`, so a guard reading here and a declaration stamped
-/// by [`apply`] cannot disagree about what a row says.
-///
-/// It exists because every other check of the catalogue stops at the crate
-/// boundary. `apply` is `pub(in crate::hir_codegen)`, and a plan is not
-/// printable without an LLVM context, so the pair "the row says X" and "the
-/// emitted declaration carries X" had no single reader: the catalogue's own
-/// suite holds a row to the other rows and to the declared signature, and the
-/// isolated IR guards read one symbol each. This closes that seam the cheap
-/// way — a caller compares structure (which attribute, which position), never
-/// a rendering this module would have had to re-implement.
+/// The value is [`RuntimeAttrSet::plan`], the one [`apply_set`] hands to
+/// `annotate::apply_fn_plan`, so a guard reading it and a declaration stamped by
+/// [`apply`] cannot disagree about what a row says. Public because `apply` is
+/// crate-private and a plan is not printable without an LLVM context: a caller
+/// compares structure (which attribute, which position), never a rendering.
 pub fn planned_runtime_attributes(symbol: &str) -> Option<FnAttrPlan> {
     row(symbol).map(|set| set.plan(symbol))
 }
@@ -174,13 +154,9 @@ impl RuntimeAttrSet {
     /// The row projected onto the kernel's attribute plan — the whole of
     /// what this symbol deserves, as one value.
     ///
-    /// `symbol` is read for the one fact that is not a column:
-    /// `noreturn` comes from `abi::never_returns`, not from a row of this
-    /// table. Sema reads the same list — a `catch` handler whose only
-    /// statement is `exit` ends the path it is written on, and nothing else
-    /// can tell that handler from one that forgets to yield a value. Two
-    /// lists of one fact drift, and this one would drift between a
-    /// diagnostic and an optimisation.
+    /// `noreturn` is the one fact that is not a column: it comes from
+    /// `abi::never_returns`, the list sema reads too, so a diagnostic and an
+    /// optimisation cannot disagree about which calls end a path.
     fn plan(self, symbol: &str) -> FnAttrPlan {
         FnAttrPlan {
             fn_attrs: self.fn_attrs(symbol),
@@ -325,7 +301,7 @@ mod tests {
     /// knows e.g. `axle_shared_alloc` returns can't be freed
     /// through `free`, and `__axle_runtime_huge_alloc` returns
     /// can't be `axle_shared_free`'d. Lock the partition here so
-    /// a future allocator added to the wrong family fails the
+    /// an allocator added to the wrong family fails the
     /// test instead of producing silently-incorrect aliasing
     /// assumptions downstream.
     #[test]
@@ -356,8 +332,8 @@ mod tests {
     }
 
     /// Every exception / abort path is cold — LLVM can then keep
-    /// the bodies off the hot icache lines. Regression-locked here
-    /// so a future entry that mirrors one of these helpers can't
+    /// the bodies off the hot icache lines. Pinned here so
+    /// an entry that mirrors one of these helpers cannot
     /// silently drop the flag.
     #[test]
     fn exception_paths_are_cold() {
@@ -519,8 +495,8 @@ mod tests {
     }
 
     /// `nofree` is OFF for the helpers that free (or sit on the free
-    /// chain): `refcount_decrement` (last-drop → dtor + shared_free),
-    /// `arena_reset` (recycles every chunk) and `arena_reset_to_mark`
+    /// chain): `axle_refcount_decrement` (last-drop → dtor + shared_free),
+    /// `axle_arena_reset` (recycles every chunk) and `axle_arena_reset_to_mark`
     /// (recycles the chunks taken since the mark).
     #[test]
     fn freeing_helpers_omit_nofree() {
@@ -634,8 +610,8 @@ mod tests {
 
     /// The variadic `axle_string_concat_n` allocator carries the SAME producer
     /// attributes as its binary sibling `__stringConcat`, so a flat 3+-part
-    /// concat is not pessimised harder than a 2-part one. Locks the parity: a
-    /// future edit that drops one side's `nounwind` / `noalias` / `nofree` /
+    /// concat is not pessimised harder than a 2-part one. Locks the parity: an
+    /// edit that drops one side's `nounwind` / `noalias` / `nofree` /
     /// `willreturn` fails here. Neither carries an `allocsize` hint (the result
     /// size is the sum of the parts' lengths, not a single-argument function).
     #[test]
@@ -1408,8 +1384,8 @@ mod tests {
     /// **The class-of-bug lock.** The allocator model (`allocsize` +
     /// `allockind` + `alloc-family`) may be carried by EXACTLY the
     /// base-pointer allocators and no other symbol. Re-adding it to
-    /// `SHARED_ALLOC` (or to any future offset-returning allocator) reddens
-    /// this test — the -O2 miscompile cannot silently return.
+    /// `SHARED_ALLOC` (or to any offset-returning allocator) reddens
+    /// this test, so the -O2 miscompile cannot return silently.
     #[test]
     fn allocator_model_is_carried_by_exactly_the_base_pointer_allocators() {
         for (name, set) in CATALOG {
@@ -1512,10 +1488,9 @@ mod tests {
     /// `alloc-family` partitions the allocator graph into exactly the intended
     /// alloc/free pairing groups: the libc `malloc`/`calloc` pair, the huge-page
     /// `huge_alloc`/`huge_calloc` pair, and one single-allocator family each for
-    /// arena and frame. Crucially `axle_shared` has NO members — `SHARED_ALLOC`
-    /// dropped its family with the rest of the allocator model. A future
-    /// allocator landing in the wrong family (or re-adding `axle_shared`)
-    /// reddens here.
+    /// arena and frame. `axle_shared` has NO members: `SHARED_ALLOC` returns an offset pointer and
+    /// carries no allocator model. An allocator landing in the wrong family (or
+    /// an `axle_shared` family) reddens here.
     #[test]
     fn alloc_family_partition_is_exactly_the_intended_groups() {
         use std::collections::HashMap;
@@ -1601,7 +1576,7 @@ mod tests {
 
     /// `nosync` is stamped on EXACTLY the helpers that touch no atomic /
     /// observable synchronised state: the two exception-state pollers, the
-    /// pure `sdiv_magic` transform, and the host cache-size query.
+    /// pure `axle_sdiv_magic` transform, and the host cache-size query.
     #[test]
     fn nosync_is_carried_by_exactly_the_pure_and_polling_helpers() {
         for (name, set) in CATALOG {
@@ -1992,8 +1967,8 @@ mod tests {
 
     /// Stamping `SHARED_ALLOC` through the real `apply` path emits a
     /// return-position `noalias` and NONE of the allocator-model attributes in
-    /// the printed IR. This is the standing proof at the IR level: even if a
-    /// future edit reintroduced the columns to the row, this reads the actual
+    /// the printed IR. This is the standing proof at the IR level: even if an
+    /// edit put the columns back on the row, this reads the actual
     /// LLVM output and fails.
     #[test]
     fn apply_shared_alloc_emits_noalias_but_no_allocator_model_in_ir() {

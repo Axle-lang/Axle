@@ -2,16 +2,11 @@
 //!
 //! # Why it lives here and not on `EmitState`
 //!
-//! [`super::block_caches`] owns the two entries that decide when each of these
-//! fields is emptied: `rotate_for_new_block` for the per-block ones,
-//! `clear_for_alias_leaking_call` for the function-scoped ones. Neither list is
-//! kept by hand — the scope is the wrapper each field is declared with, and
-//! `BlockCaches::scoped` registers the lot once — so a cache cannot be omitted
-//! from a flush by a field added to the struct and forgotten beside one: the
-//! registration is what the registry asks, and it is counted.
-//!
-//! The struct sits beside the registry so a field and the line that clears it
-//! are one `Read` apart, rather than a pairing kept from memory.
+//! [`super::block_caches`] owns the two entries that empty these fields:
+//! `rotate_for_new_block` for the per-block ones, `clear_for_alias_leaking_call`
+//! for the function-scoped ones. Neither list is kept by hand: the scope is the
+//! wrapper each field is declared with and `BlockCaches::scoped` registers the
+//! lot once, so a new field cannot be forgotten by a flush.
 //!
 //! # Entry / exit invariants
 //!
@@ -56,10 +51,8 @@ pub(crate) struct SharedArm<'ctx> {
     pub(crate) source: FailureSource,
 }
 
-/// Per-block + per-function caches that speed up -O0 IR by mirroring
-/// what mem2reg / GVN do at -O2+. Reset between functions via
-/// [`Self::reset`]; the per-block sub-caches additionally rotate
-/// when the builder moves to a fresh basic block.
+/// Per-block and per-function caches that stand in for what mem2reg / GVN do
+/// at -O2+. The per-block ones rotate when the builder moves to a fresh block.
 pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block load cache for `Local` reads.
     pub(crate) local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>,
@@ -76,79 +69,48 @@ pub(crate) struct BlockCaches<'ctx> {
     pub(crate) llc_bytes: FnScoped<Option<Int<'ctx>>>,
     /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>,
-    /// Per-basic-block GEP store-forwarding cache.
-    ///
-    /// The key is the SSA identity of the GEP pointer (`gep.ssa_id()`).
-    /// This is sound because no cached instruction is erased before the
-    /// cache is invalidated: the only
-    /// `erase_from_basic_block` on this path concerns pending `store`s
-    /// (`record_pending_local_store`), never the GEP pointers keyed
-    /// here, so a key's backing address is never freed-then-recycled
-    /// while its entry is live. The cache is block-scoped and broadly
-    /// invalidated (block rotation, aliasing calls,
-    /// `invalidate_all_gep_values`), so a stale identity cannot survive
-    /// into a later block.
+    /// Per-basic-block GEP store-forwarding cache, keyed by the GEP pointer's
+    /// SSA identity. Sound because no keyed instruction is erased while its
+    /// entry lives: the only `erase_from_basic_block` on this path concerns
+    /// pending `store`s, never the GEPs, so an identity is never recycled.
     pub(crate) gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>,
-    /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
-    /// keyed by the field GEP's SSA identity. Distinct from
-    /// `gep_value_cache` on purpose: it holds the value at its **HIR
-    /// type** (the field path loads at `map(result_ty)` with no
-    /// storage/narrow round-trip), so sharing that storage-typed cache
-    /// would read a field back at the wrong width. Read-only (seeded from
-    /// a load, never a store); invalidation regime documented on the
-    /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
-    /// methods (block rotation, aliasing call, `Field`/`Deref` store).
+    /// Per-basic-block `obj.field` read forwarding, keyed by the field GEP's
+    /// SSA identity. Apart from `gep_value_cache` because it holds the value at
+    /// its **HIR type**; sharing the storage-typed cache would read a field back
+    /// at the wrong width. Seeded from loads only; invalidation is documented on
+    /// `invalidate_all_gep_values`.
     pub(crate) field_load_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: BlockScoped<HashMap<ArithCacheKey, Value<'ctx>>>,
-    /// Per-basic-block CSE for *single-operand* casts
-    /// (`sext` / `zext` / `trunc`). A pure cast of the same SSA
-    /// source to the same destination width always produces the
-    /// same SSA result; without this cache the GEP-index widening
-    /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
-    /// the two GEPs lower independently.
+    /// Per-basic-block CSE for single-operand casts (`sext` / `zext` /
+    /// `trunc`); without it `arr[i] + brr[i]` widens `i` twice, the two GEPs
+    /// lowering independently.
     pub(crate) cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>,
-    /// `LocalId.0` → its most recent `store` instruction. A new
-    /// store to the same slot erases this one when no intercalated
-    /// real load / alias-leaking call / block transition has
-    /// invalidated the entry — the prior store was consumed only by
-    /// the `local_load_cache` store-forward, not by any LLVM load.
+    /// `LocalId.0` → its most recent `store`. A new store to the slot erases it
+    /// unless a real load, an alias-leaking call or a block change intervened:
+    /// only the `local_load_cache` forward consumed it, not an LLVM load.
     pub(crate) pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>,
-    /// Per-basic-block cache for `expr::args::array_arg_pointer`'s
-    /// non-lvalue spill: the entry alloca backing a computed (not
-    /// `Local` / `Param`) static-array argument, keyed by the
-    /// argument's `HirNodeId`. If the exact same expression node is
-    /// ever lowered a second time in the same block — a transform pass
-    /// can clone a subtree without minting fresh `HirNodeId`s
-    /// (`auto_vectorize`'s documented duplication contract is the one
-    /// place this already happens elsewhere in the pipeline) — this
-    /// reuses the first spill instead of allocating + storing again.
-    /// Sound regardless of why the repeat happened: the alloca lives
-    /// in the entry block (it dominates every block) and nothing else
-    /// ever writes through it, so the cached pointer stays valid for
-    /// as long as the cache entry itself does; block rotation and an
-    /// alias-leaking call still flush it defensively, same as
-    /// `gep_value_cache`.
+    /// Per-basic-block cache of `expr::args::array_arg_pointer`'s spill: the
+    /// entry alloca backing a computed static-array argument, keyed by the
+    /// argument's `HirNodeId`. A node lowered twice in one block (a transform
+    /// can clone a subtree without minting fresh ids) reuses the first spill.
+    /// Sound because the alloca dominates every block and nothing else writes
+    /// through it; rotation and alias-leaking calls still flush it.
     pub(crate) array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>,
-    /// Per-function memo of the unwind arm emitted for a cleanup set —
-    /// [`CleanupSetId`] → the cold block that replays it.
+    /// Per-function memo of the unwind arm emitted for a [`CleanupSetId`].
     ///
-    /// **Not a value cache, and not in [`Self::scoped`]**: a block is not a
-    /// value and no call can invalidate which block an arm lives in, so neither
-    /// a block rotation nor an alias-leaking call has anything to say about it.
-    /// Its scope is the function, which `reset_per_function_state` already gives
-    /// it by replacing the whole [`BlockCaches`].
-    ///
-    /// Entry: empty. Exit: an entry names a block of the function being emitted,
-    /// reached only from sites `drop_insertion` proved replay the same list.
+    /// **Not a value cache, and not in [`Self::scoped`]**: no call can
+    /// invalidate which block an arm lives in. Its scope is the function, which
+    /// replacing the whole [`BlockCaches`] already gives it. Entries name blocks
+    /// of the function being emitted, reached only from sites `drop_insertion`
+    /// proved replay the same list.
     unwind_arms: HashMap<CleanupSetId, SharedArm<'ctx>>,
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {
     fn default() -> Self {
-        /// Buckets pre-allocated per cache: `HashMap::new` allocates lazily and
-        /// rehashes as it grows, so paying them up front trades one allocation
-        /// for none on the codegen hot path.
+        /// Buckets pre-allocated per cache, trading one allocation up front for
+        /// the rehashing a lazily grown map pays on the codegen hot path.
         const CACHE_PRESIZE_BUCKETS: usize = 64;
         Self {
             local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
@@ -179,18 +141,13 @@ impl<'ctx> BlockCaches<'ctx> {
         self.unwind_arms.insert(set, arm);
     }
 
-    /// Every cache, registered with the scope its field declares.
+    /// Every cache, registered with the scope its field declares: the one list,
+    /// beside the declarations. `ScopedCacheSet::live_entries` makes a missing
+    /// cache visible as one still full after an invalidation.
     ///
-    /// The one list of caches, next to the declarations rather than at the
-    /// invalidation points: a field wrapped `BlockScoped` says where its
-    /// entries die, and this hands the set the wrapper rather than re-deciding.
-    /// It is **testable** — `ScopedCacheSet::live_entries` counts what is held,
-    /// so a cache missing below is a cache still full after an invalidation.
-    ///
-    /// `load_cache_block` is not here on purpose: it is not a cache but the
-    /// block the block-scoped ones are valid *for*, and rotation sets it
-    /// rather than clearing it. `unwind_arms` is not here either — see its own
-    /// doc: its scope is the function, and neither flush has an answer for it.
+    /// `load_cache_block` is absent because it is the block the block-scoped
+    /// caches are valid *for*, which rotation sets rather than clears;
+    /// `unwind_arms` because its scope is the function.
     pub(crate) fn scoped(&mut self) -> ScopedCacheSet<'_> {
         let mut set = ScopedCacheSet::new();
         set.add(&mut self.local_load_cache)

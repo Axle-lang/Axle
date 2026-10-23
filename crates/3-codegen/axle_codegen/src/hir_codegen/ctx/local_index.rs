@@ -1,17 +1,10 @@
 //! Per-function `LocalId → HirLocal` resolution.
 //!
-//! `current_local` is on the per-expression hot path: every
-//! alloca-backed local read consults it for the sema-stamped
-//! `HirLocal` fields (`slot_class`, `owns_ffi_string`,
-//! `static_buf_count`, `load_nonnull`). To keep that lookup O(1) the
-//! per-function [`build_local_index`](ProgramCodegen::build_local_index)
-//! builds a dense positional index `LocalId.0 → position in f.locals`
-//! once at `emit_body` entry.
-//!
-//! The index stores *offsets* into the HIR's own locals table, never a
-//! copy of a stamped field, so the CONV-004 "EmitState mirrors no
-//! HIR-stamped fact" contract holds — `current_local` returns a borrow
-//! straight off `hir.functions[..].locals`.
+//! `current_local` is on the per-expression hot path, so
+//! [`build_local_index`](ProgramCodegen::build_local_index) builds a dense
+//! `LocalId.0 → position in f.locals` index once per function. It stores
+//! offsets into the HIR's own table, never a copy of a stamped field,
+//! and `current_local` borrows straight off `hir.functions[..].locals`.
 
 use axle_hir::{HirLocal, ParamRcConvention};
 
@@ -20,21 +13,10 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Direct lookup of the `HirLocal` for the binding with id `id`
-    /// in the function currently being emitted. Returns `None`
-    /// outside an active `emit_body` frame, or when the id is
-    /// out-of-range (e.g. a freshly synthesised loop binding the
-    /// HIR table never registered — match-pattern binders go through
-    /// this path).
-    ///
-    /// Replaces the per-function `EmitState` HashMap mirrors
-    /// (`local_slot_classes`, `owned_ffi_string_locals`,
-    /// `heap_buf_sizes`): codegen reads the sema-stamped `HirLocal`
-    /// fields directly through this helper.
-    ///
-    /// O(1): resolves through the per-function positional index
-    /// (`LocalId.0 → position in f.locals`), built once at `emit_body`
-    /// entry by [`Self::build_local_index`].
+    /// The `HirLocal` of binding `id` in the function being emitted; `None`
+    /// outside `emit_body` or for an id the HIR table never registered
+    /// (match-pattern binders). O(1) through the index
+    /// [`Self::build_local_index`] builds.
     pub(in crate::hir_codegen) fn current_local(
         &self,
         id: axle_hir::LocalId,
@@ -47,15 +29,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         f.locals.get(pos as usize)
     }
 
-    /// The `HirParameter` for the parameter with id `id` in the function
-    /// currently being emitted. Returns `None` outside an active
-    /// `emit_body` frame, or when no parameter carries that id.
-    ///
-    /// A linear scan of `f.params` (never the per-expression hot path — a
-    /// refcount node over a bare parameter is rare, and a signature carries
-    /// at most `MAX_FUNCTION_PARAMS` slots), returning a borrow straight off
-    /// the HIR so codegen reads the sema-stamped `rc_convention` /
-    /// `abi_attrs` fields without mirroring them (CONV-004).
+    /// The `HirParameter` with id `id` in the function being emitted. A linear
+    /// scan: a refcount node over a bare parameter is rare and a signature is
+    /// short.
     pub(in crate::hir_codegen) fn current_param(
         &self,
         id: axle_hir::ParamId,

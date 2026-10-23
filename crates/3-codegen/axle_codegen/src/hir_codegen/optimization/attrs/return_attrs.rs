@@ -2,7 +2,7 @@
 //! `dereferenceable`, as comparable data attached to a declaration.
 //!
 //! Every one projects a fact sema stamped, and codegen derives no nullness or
-//! aliasing fact of its own (CONV-001):
+//! aliasing fact of its own:
 //!
 //! - `nonnull` — from `return_nullability` read against the effective return
 //!   type: a pointer-typed return the type says is never null is non-null.
@@ -96,7 +96,7 @@ mod tests {
         let i64_ty = context.types().int(IntBits::B64);
         let st = context.types().named_struct("T.Klass");
         st.set_body(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
-        cg.mcg.type_mapper.register_user_type(CLASS_ID.0, st);
+        cg.mcg.type_mapper.register_user_type(CLASS_ID, st);
         cg
     }
 

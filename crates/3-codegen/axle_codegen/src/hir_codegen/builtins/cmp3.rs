@@ -2,17 +2,14 @@
 //! static-dispatched from the operand's compile-time type to the right
 //! backend.
 //!
-//! Dispatched here at codegen rather than in sema for the same reason
-//! `hash_key` is: the monomorphisation pass clones a generic body
-//! verbatim and the `compare` call resolves to the right backend at
-//! lowering time based on `args[0].ty` (concrete after sema's
-//! instantiation pass). This is the enabler for a pure-Axle generic
-//! `sort()` — a `.compareTo()` method would resolve on `TypeParam`
-//! during the single generic type-check, so a name-resolved builtin is
-//! the only clean path.
+//! Dispatched here for the reason `hash_key` is: monomorphisation clones a
+//! generic body verbatim and the call resolves on `args[0].ty`, concrete after
+//! instantiation. It enables a pure-Axle generic `sort()`, where a
+//! `.compareTo()` would resolve on `TypeParam` during the one generic
+//! type-check.
 //!
-//! Both operands share a type (the caller passes two `T` values), so
-//! the dispatch keys off `args[0].ty` (with ownership wrappers peeled):
+//! Both operands share a type, so dispatch keys off `args[0].ty` with ownership
+//! wrappers peeled:
 //!
 //! | operand type                      | lowering                                     |
 //! |-----------------------------------|----------------------------------------------|
@@ -22,11 +19,10 @@
 //! | `string`                          | `__stringCompare(a, b) : i32` (pure-Axle)    |
 //! | `User(_)` (class handle)          | `ptrtoint` → unsigned `icmp` (pointer identity) |
 //!
-//! Integers use two comparisons (`a>b`, `a<b`) each zero-extended to
-//! `i32` and subtracted, yielding exactly `{-1, 0, +1}` with no branch.
-//! Signedness follows the type — `HirType::scalar_signedness`, the same
-//! answer every other lowerer reads. `bool` / `char`
-//! are unsigned (a signed `i1` would read `true` as `-1`).
+//! Integers use two comparisons (`a>b`, `a<b`), zero-extended and subtracted,
+//! yielding `{-1, 0, +1}` with no branch. Signedness follows the type
+//! (`HirType::scalar_signedness`); `bool` / `char` are unsigned, as a signed
+//! `i1` would read `true` as `-1`.
 //!
 //! Floats impose a **NaN-last total order**: a `NaN` sorts after every
 //! non-NaN value and two `NaN`s compare equal. Without this, the plain
@@ -63,10 +59,8 @@ pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (two operands) is guaranteed by the dispatcher's `Arity::Exact(2)`
-    // check. Peel the ownership wrappers sema attaches to user bindings so the
-    // dispatcher sees the underlying value type; the ABI representation is
-    // identical, so the peel is shared with `hash_key` / `sortKey`.
+    // The ABI representation is the same under the ownership wrappers sema
+    // attaches to user bindings (shared with `hash_key` / `sortKey`).
     let arg_ty = args[0].ty.peel_ownership();
     let a = cg.lower_expr(&args[0])?;
     let b = cg.lower_expr(&args[1])?;
@@ -130,14 +124,20 @@ fn three_way_ptr<'ctx, 'hir>(
     let a = downcast::expect_ptr(a, msg::COMPARE_USER_CLASS_OPERAND_LOWERS_TO_A_POINTER)?;
     let b = downcast::expect_ptr(b, msg::COMPARE_USER_CLASS_OPERAND_LOWERS_TO_A_POINTER)?;
     let i64_ty = cg.types().int(IntBits::B64);
-    let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
-    let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
-    let a_gt_b = cg
-        .ir()
-        .int_compare(IntCmp::unsigned(OrderRel::Gt), ai, bi, labels::LL_NOOP)?;
-    let a_lt_b = cg
-        .ir()
-        .int_compare(IntCmp::unsigned(OrderRel::Lt), ai, bi, labels::LL_NOOP)?;
+    let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_COMPARE_ADDR_A)?;
+    let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_COMPARE_ADDR_B)?;
+    let a_gt_b = cg.ir().int_compare(
+        IntCmp::unsigned(OrderRel::Gt),
+        ai,
+        bi,
+        labels::LL_COMPARE_GT,
+    )?;
+    let a_lt_b = cg.ir().int_compare(
+        IntCmp::unsigned(OrderRel::Lt),
+        ai,
+        bi,
+        labels::LL_COMPARE_LT,
+    )?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -153,8 +153,8 @@ fn three_way_int<'ctx, 'hir>(
     let of = Signedness::from_signed(signedness.is_signed());
     let gt = IntCmp::ordered(OrderRel::Gt, of);
     let lt = IntCmp::ordered(OrderRel::Lt, of);
-    let a_gt_b = cg.ir().int_compare(gt, a, b, labels::LL_NOOP)?;
-    let a_lt_b = cg.ir().int_compare(lt, a, b, labels::LL_NOOP)?;
+    let a_gt_b = cg.ir().int_compare(gt, a, b, labels::LL_COMPARE_GT)?;
+    let a_lt_b = cg.ir().int_compare(lt, a, b, labels::LL_COMPARE_LT)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -167,22 +167,34 @@ fn three_way_float<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let a = downcast::expect_float(a, msg::COMPARE_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
     let b = downcast::expect_float(b, msg::COMPARE_FLOAT_OPERAND_LOWERS_TO_A_FLOAT)?;
-    let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
-    let ordered_lt = cg.ir().float_compare(FloatCmp::Lt, a, b, labels::LL_NOOP)?;
+    let ordered_gt = cg
+        .ir()
+        .float_compare(FloatCmp::Gt, a, b, labels::LL_COMPARE_GT)?;
+    let ordered_lt = cg
+        .ir()
+        .float_compare(FloatCmp::Lt, a, b, labels::LL_COMPARE_LT)?;
     // `fcmp uno x, x` is true iff x is NaN.
     let a_nan = cg
         .ir()
-        .float_compare(FloatCmp::IsNan, a, a, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, a, a, labels::LL_COMPARE_A_NAN)?;
     let b_nan = cg
         .ir()
-        .float_compare(FloatCmp::IsNan, b, b, labels::LL_NOOP)?;
-    let not_a_nan = cg.ir().cond_not(a_nan, labels::LL_NOOP)?;
-    let not_b_nan = cg.ir().cond_not(b_nan, labels::LL_NOOP)?;
-    // a is NaN, b is not → a sorts after b; symmetric for b.
-    let a_nan_only = cg.ir().cond_and(a_nan, not_b_nan, labels::LL_NOOP)?;
-    let b_nan_only = cg.ir().cond_and(b_nan, not_a_nan, labels::LL_NOOP)?;
-    let a_gt_b = cg.ir().cond_or(ordered_gt, a_nan_only, labels::LL_NOOP)?;
-    let a_lt_b = cg.ir().cond_or(ordered_lt, b_nan_only, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, b, b, labels::LL_COMPARE_B_NAN)?;
+    let not_a_nan = cg.ir().cond_not(a_nan, labels::LL_COMPARE_A_NUMBER)?;
+    let not_b_nan = cg.ir().cond_not(b_nan, labels::LL_COMPARE_B_NUMBER)?;
+    // A NaN against a number sorts after it.
+    let a_nan_only = cg
+        .ir()
+        .cond_and(a_nan, not_b_nan, labels::LL_COMPARE_A_NAN_ONLY)?;
+    let b_nan_only = cg
+        .ir()
+        .cond_and(b_nan, not_a_nan, labels::LL_COMPARE_B_NAN_ONLY)?;
+    let a_gt_b = cg
+        .ir()
+        .cond_or(ordered_gt, a_nan_only, labels::LL_COMPARE_GT)?;
+    let a_lt_b = cg
+        .ir()
+        .cond_or(ordered_lt, b_nan_only, labels::LL_COMPARE_LT)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -194,16 +206,14 @@ fn three_way_from_flags<'ctx, 'hir>(
     a_lt_b: Cond<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let i32_ty = cg.types().int(IntBits::B32);
-    // The two truths become numbers here and nowhere else: `(a > b) - (a < b)`
-    // is the three-way result, and widening is what turns a predicate into the
-    // `0` / `1` it contributes.
+    // Widening turns each predicate into the `0` / `1` it contributes.
     let gt = cg
         .ir()
-        .int_z_extend(a_gt_b.as_int(), i32_ty, labels::LL_NOOP)?;
+        .int_z_extend(a_gt_b.as_int(), i32_ty, labels::LL_COMPARE_GT_WIDE)?;
     let lt = cg
         .ir()
-        .int_z_extend(a_lt_b.as_int(), i32_ty, labels::LL_NOOP)?;
-    Ok(cg.ir().int_sub(gt, lt, labels::LL_NOOP)?.into())
+        .int_z_extend(a_lt_b.as_int(), i32_ty, labels::LL_COMPARE_LT_WIDE)?;
+    Ok(cg.ir().int_sub(gt, lt, labels::LL_COMPARE_RESULT)?.into())
 }
 
 /// String ordering via the pure-Axle `__stringCompare(a, b) : i32`
@@ -222,6 +232,6 @@ fn call_string_compare<'ctx, 'hir>(
     let args = CallArgs::new().and(a).and(b);
     let signature = args.fn_type(i32_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
-    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &args, labels::LL_COMPARE_STRING_CALL)?;
     cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE)
 }

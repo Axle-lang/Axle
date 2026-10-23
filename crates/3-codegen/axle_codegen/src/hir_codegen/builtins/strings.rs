@@ -1,16 +1,12 @@
-//! `__string_byte_at(s, i)` / `__string_byte_len(s)` — pure-LLVM
-//! byte and BYTE-length primitives over `AxleString`'s null-
-//! terminated buffer. Distinct from the `String.length` property
-//! (codepoint count, UTF-8 aware) and `String.byteAt(i)` (bounds-checked,
-//! returns -1 on OOB) — those keep their FFI shims because the
-//! inline lowering doesn't reproduce those semantics.
+//! `__string_byte_at(s, i)` / `__string_byte_len(s)` and the `string_word*_at`
+//! word reads — inline byte, byte-length and word reads over `AxleString`'s
+//! NUL-terminated buffer. Distinct from the `String.length` property
+//! (codepoint count) and the bounds-checked `String.byteAt(i)` (-1 on OOB),
+//! which keep their FFI shims.
 //!
-//! `AxleString` lowers to a single `ptr` (see
-//! `axle_runtime::marshal`), so byte access is one
-//! `getelementptr i8 + load i8`, and length is the O(1) `i64`
-//! length-header read at `ptr - STRING_HEADER_SIZE`. Reached only
-//! from the byte-iterating FNV-1a hash loop in
-//! `axle/text/hashing.axle`.
+//! `AxleString` lowers to one `ptr`, so a byte read is `getelementptr i8` +
+//! `load i8` and the length the O(1) `i64` header at `ptr - STRING_HEADER_SIZE`.
+//! Reached from the string hash loops in `axle/text/hashing.axle`.
 
 use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_common::IntBits;
@@ -25,17 +21,12 @@ use crate::error::{msg, CodegenError};
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::labels;
 
-/// `string_byte_at(s, i) : i32` — load the unsigned byte at
-/// `s.ptr + i`. Caller is responsible for bounds (the builtin is
-/// `_unchecked` semantically); the typical pattern is the hash
-/// loop that walks until the NUL terminator returned from the
-/// last byte.
+/// `string_byte_at(s, i) : i32` — the unsigned byte at `s.ptr + i`. The caller
+/// owns the bounds: the builtin is the unchecked form.
 pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (string + index) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let i_val = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
@@ -44,44 +35,37 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     )?;
     let i8_ty = cg.types().int(IntBits::B8);
     let i32_ty = cg.types().int(IntBits::B32);
-    // SAFETY: `AxleString` is a ptr to a NUL-terminated heap buffer. The caller
-    // guarantees `i < length(s)` — `__string_byte_at` is the unchecked form
-    // (unlike the bounds-checked `s.byteAt(i)` shim, which returns -1 on OOB) —
-    // so `s_ptr + i` stays inside the allocation and `byte_gep`'s `inbounds`
-    // obligation holds.
-    let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
-    let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?;
-    // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
-    // without sign-extending high bytes. Matches the FFI shim's
-    // i32 return that pure-Axle callers already consume.
-    let widened = cg.ir().int_z_extend(byte, i32_ty, labels::LL_NOOP)?;
+    // SAFETY: the caller guarantees `i < length(s)` (this is the unchecked
+    // form), so `s_ptr + i` stays inside the allocation and `byte_gep`'s
+    // `inbounds` obligation holds.
+    let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_STRING_BYTE_PTR)? };
+    let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_STRING_BYTE)?;
+    // Zero-extended, matching the FFI shim's i32 return, so `& 0xff` and
+    // arithmetic mixing never see a sign-extended high byte.
+    let widened = cg
+        .ir()
+        .int_z_extend(byte, i32_ty, labels::LL_STRING_BYTE_WIDE)?;
     Ok(widened.into())
 }
 
 /// `string_word_at(s, off) : i64` — load the eight bytes at `s.ptr + off` as
 /// one little-endian word.
 ///
-/// The wide sibling of [`lower_string_byte_at`], and the reason it exists: a
-/// word assembled from eight byte loads is eight loads, seven shifts and seven
-/// ors for something the buffer already holds contiguously, and no pass in the
-/// pipeline puts it back together (`foldConsecutiveLoads` runs before the
-/// unroller that would expose the eight loads to it).
+/// The wide sibling of [`lower_string_byte_at`]: a word assembled from eight
+/// byte loads is eight loads, seven shifts and seven ors for what the buffer
+/// holds contiguously, and no pass puts it back together
+/// (`foldConsecutiveLoads` runs before the unroller that would expose them).
 ///
-/// The load is **byte-aligned**: `off` is an arbitrary byte offset into the
-/// payload, so claiming the word's natural alignment would be a promise about
-/// the address rather than a description of it.
+/// The load is **byte-aligned**: `off` is an arbitrary offset, so claiming the
+/// natural alignment would promise something about the address.
 ///
-/// Little-endian by construction — the word reproduces `byte[0] | byte[1] << 8 |
-/// …` exactly on a little-endian target, which is what lets a caller replace an
-/// assembly loop with this and keep its digest. A big-endian target needs
-/// `__bswap_i64` on the result, and that is the caller's to apply because only
-/// the caller knows whether the byte order is load-bearing.
+/// Little-endian by construction: the word equals `byte[0] | byte[1] << 8 | …`
+/// on a little-endian target. A big-endian target needs `__bswap_i64` on the
+/// result, which only the caller knows to apply.
 pub(super) fn lower_string_word_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (string + offset) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let off = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
@@ -89,15 +73,13 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
         msg::STRING_WORD_AT_SOURCE_AXLESTRING_LOWERS_TO_A_POINTER,
     )?;
     let i64_ty = cg.types().int(IntBits::B64);
-    // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, which is
-    // the builtin's documented obligation (a wider one than
-    // `__string_byte_at`'s `off < len`). Within it the eight bytes at
-    // `s_ptr + off` all sit inside the backing allocation, so `byte_gep`'s
-    // `inbounds` obligation holds for the whole word.
-    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
+    // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, so all
+    // eight bytes sit inside the allocation and `byte_gep`'s `inbounds`
+    // obligation holds for the whole word.
+    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_STRING_WORD_PTR)? };
     Ok(cg
         .ir()
-        .load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?
+        .load_unaligned(i64_ty, word_ptr, labels::LL_STRING_WORD)?
         .into())
 }
 
@@ -109,8 +91,6 @@ pub(super) fn lower_string_word32_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (string + offset) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let off = cg.lower_int(&args[1])?;
     let s_ptr = downcast::expect_ptr(
@@ -121,31 +101,27 @@ pub(super) fn lower_string_word32_at<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     // SAFETY: the caller guarantees `off + 4 <= __string_byte_len(s)`, so the
     // four bytes sit inside the allocation and `byte_gep`'s `inbounds` holds.
-    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
-    let word = cg.ir().load_unaligned(i32_ty, word_ptr, labels::LL_NOOP)?;
-    Ok(cg.ir().int_z_extend(word, i64_ty, labels::LL_NOOP)?.into())
+    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_STRING_WORD_PTR)? };
+    let word = cg
+        .ir()
+        .load_unaligned(i32_ty, word_ptr, labels::LL_STRING_WORD32)?;
+    Ok(cg
+        .ir()
+        .int_z_extend(word, i64_ty, labels::LL_STRING_WORD32_WIDE)?
+        .into())
 }
 
-/// `string_len(s) : i64` — the O(1) length-header read. Every
-/// `string` payload is preceded by its `i64` byte length at
-/// `ptr - STRING_HEADER_SIZE` (the start of the libc allocation,
-/// see `axle_common::limits::STRING_HEADER_SIZE`), so the length is
-/// a single aligned `load` plus the mask that strips
-/// `STRING_STATIC_LEN_TAG` — the high bit codegen sets on literal
-/// globals to mark them as static, read-only buffers. This mirrors
-/// the runtime leaf `axle_string_byte_len`
-/// (`axle_runtime::marshal::string_len`), which folds to the
-/// same `load` + `and` at its own call sites.
+/// `string_len(s) : i64` — the O(1) length-header read: the `i64` at
+/// `ptr - STRING_HEADER_SIZE`, masked of `STRING_STATIC_LEN_TAG`, the high bit
+/// codegen sets on literal globals. Mirrors the runtime leaf
+/// `axle_string_byte_len`, which folds to the same `load` + `and`.
 ///
-/// The header is authoritative over a NUL scan: it counts the bytes
-/// the string actually holds, so an interior NUL does not truncate the
-/// hashed span.
+/// The header is authoritative over a NUL scan: an interior NUL does not
+/// truncate the hashed span.
 pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (exactly one string) is guaranteed by the builtin
-    // dispatcher's `Arity::Exact(1)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let s_ptr = downcast::expect_ptr(
         s_val,
@@ -158,10 +134,8 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     let raw = cg
         .ir()
         .load_int_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?;
-    // Mask off the static-literal tag: a literal's header carries the
-    // length OR'd with the high bit, so an unmasked read would report
-    // ~2^63 bytes. The mask takes its width from the value it masks, which
-    // took it from the slot — the door named it, so this site does not.
+    // A literal's header carries the length OR'd with the static tag; the mask
+    // takes its width from the slot's value, so this site names none.
     let mask = cg
         .ir()
         .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, SignFill::Zeroed);
@@ -295,7 +269,7 @@ mod tests {
         );
     }
 
-    /// Error case (CONV-033): `string_byte_at` called with a non-pointer
+    /// Error case: `string_byte_at` called with a non-pointer
     /// (a bare int) receiver must surface a typed error rather than
     /// crash inside `downcast::expect_ptr`.
     #[test]
