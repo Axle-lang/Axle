@@ -27,6 +27,15 @@ use crate::hir_codegen::mem::IndexGuard;
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
+/// The `i64` start and clamped element count of a bulk operation.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct BulkRange<'ctx> {
+    /// First element touched.
+    pub(in crate::hir_codegen) lo: Int<'ctx>,
+    /// Number of elements, never negative.
+    pub(in crate::hir_codegen) count: Int<'ctx>,
+}
+
 /// One buffer of a checked copy: the place it is read from, and where its
 /// element count lives.
 #[derive(Clone, Copy)]
@@ -39,17 +48,19 @@ pub(in crate::hir_codegen) struct BulkSide<'h> {
 /// or `count` is zero.
 pub(in crate::hir_codegen) fn trap_outside<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    lo: Int<'ctx>,
-    count: Int<'ctx>,
+    range: BulkRange<'ctx>,
     dst: BulkSide<'_>,
     src: BulkSide<'_>,
 ) -> Result<(), CodegenError> {
-    let (dst_len, src_len) = match (known_len(cg, dst)?, known_len(cg, src)?) {
+    let BulkRange { lo, count } = range;
+    let (dst_len, src_len) = match (dst.known_len(cg)?, src.known_len(cg)?) {
         (Some(d), Some(s)) => (d, s),
+        // Giving the unknown side the known length makes its test the known
+        // side's: one expression, and no trap from a length it never had.
         (Some(one), None) | (None, Some(one)) => (one, one),
         (None, None) => return Ok(()),
     };
-    let zero = cg.ir().const_like(lo, 0)?;
+    let zero = cg.ir().const_exact(lo.repr(), 0)?;
 
     let copies = cg.ir().int_compare(
         IntCmp::signed(OrderRel::Gt),
@@ -108,15 +119,17 @@ pub(in crate::hir_codegen) fn trap_outside<'ctx>(
     Ok(())
 }
 
-/// The length of `side`'s buffer, or `None` when it has none to read.
-fn known_len<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    side: BulkSide<'_>,
-) -> Result<Option<Int<'ctx>>, CodegenError> {
-    match side.len {
-        HirLenSource::Unknown => Ok(None),
-        HirLenSource::Const(_) | HirLenSource::Header => {
-            Ok(Some(mem::stamped_array_len(cg, side.receiver, side.len)?))
+impl BulkSide<'_> {
+    /// The length of this side's buffer, or `None` when it has none to read.
+    fn known_len<'ctx>(
+        self,
+        cg: &mut ProgramCodegen<'ctx, '_>,
+    ) -> Result<Option<Int<'ctx>>, CodegenError> {
+        match self.len {
+            HirLenSource::Unknown => Ok(None),
+            HirLenSource::Const(_) | HirLenSource::Header => {
+                Ok(Some(mem::stamped_array_len(cg, self.receiver, self.len)?))
+            }
         }
     }
 }

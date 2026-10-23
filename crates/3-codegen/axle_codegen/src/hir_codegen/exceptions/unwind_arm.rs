@@ -27,12 +27,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     }
 
     /// The arm an earlier site of `replay`'s set already emitted, when this site
-    /// may branch to it — same cleanups, and the same source to read the failure
-    /// from.
+    /// may branch to it: same cleanups, same source to read the failure from.
     ///
-    /// The cleanup count is part of the match: it is the one thing about a reused
-    /// arm this site can check for itself, and a list edited apart from its twins
-    /// shows up as a count that no longer agrees.
+    /// The cleanup count is part of the match because it is the one thing about a
+    /// reused arm this site can check itself; a list edited apart from its twins
+    /// shows up as a count that disagrees.
     pub(super) fn shared_arm_for(
         &self,
         replay: UnwindReplay<'_>,
@@ -45,27 +44,25 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             .map(|arm| arm.block)
     }
 
-    /// `true` when the post-call unwind edge carries no code at all between its
-    /// entry and its terminator, so the exception can stay where the callee left
-    /// it.
+    /// Whether the post-call unwind edge carries no code between its entry and
+    /// its terminator, so the exception can stay where the callee left it.
     ///
-    /// One conjunct per thing that edge can emit, in the order it emits them:
+    /// One conjunct per thing that edge can emit:
     ///
-    /// * a try-scope on the stack routes into its dispatch chain, which consumes
-    ///   the `(value, class_id)` pair as SSA and so needs the take;
-    /// * an active `finally` body is arbitrary user code, and it must not
-    ///   re-observe the in-flight exception through its own post-call poll —
-    ///   that is the whole reason the take happens before it;
-    /// * a non-empty [`steps`] runs `synchronized` unlocks,
-    ///   owned-FFI-string frees, the caught objects of the handlers the exception
-    ///   is leaving, or the arena rewind;
+    /// * a try-scope routes into its dispatch chain, which consumes the
+    ///   `(value, class_id)` pair as SSA and so needs the take;
+    /// * an active `finally` body is user code that must not re-observe the
+    ///   in-flight exception through its own post-call poll, so the take
+    ///   happens before it;
+    /// * a non-empty [`steps`] chain runs `synchronized` unlocks, FFI-string
+    ///   frees, caught-object frees or the arena rewind;
     /// * a call-site unwind cleanup releases the owned locals live here;
-    /// * a failure sitting somewhere this frame's caller does not look has to be
-    ///   moved first ([`failure_is_where_the_caller_looks`]).
+    /// * a failure somewhere this frame's caller does not look has to be moved
+    ///   first ([`failure_is_where_the_caller_looks`]).
     ///
-    /// The first three are about the frame ([`frame_contributes_no_cleanup`]), the
-    /// last two about the site. Any one of the five makes the take load-bearing; with
-    /// all five absent, the take plus its matching `__axle_throw` cancel out.
+    /// The first three are about the frame ([`frame_contributes_no_cleanup`]),
+    /// the last two about the site. With all five absent, the take and its
+    /// matching `__axle_throw` cancel out.
     pub(super) fn is_bare_unwind_edge(
         &self,
         unwind_cleanups: &[HirStmt],
@@ -77,9 +74,8 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     }
 
     /// Whether a failure found at `source` is already what this frame's caller
-    /// reads: the runtime slot for a frame the caller polls, the record for a frame
-    /// that returns the tag. The last conjunct of [`is_bare_unwind_edge`], and the
-    /// only one about the failure rather than the frame or the cleanup list.
+    /// reads: the runtime slot for a frame the caller polls, the record for a
+    /// frame that returns the tag.
     fn failure_is_where_the_caller_looks(&self, source: FailureSource) -> bool {
         match source {
             FailureSource::RuntimeSlot => !self.current_fn_takes_failure_slot(),
@@ -87,15 +83,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         }
     }
 
-    /// The three conjuncts of [`is_bare_unwind_edge`] that are about the **frame**
-    /// rather than about the site's own cleanup list: no enclosing `try`, no active
-    /// `finally`, an empty [`steps`] chain.
-    ///
-    /// Read by [`is_bare_unwind_edge`] and by [`frame_allows_shared_arm`], and it is one
-    /// function for the reason the two asks agree: both answer "is there anything
-    /// here besides the cleanups". A further contributor written into one caller and
-    /// not the other is a site sharing an arm built without it — a `synchronized`
-    /// unlock, say, emitted by the arm of a `synchronized`-free site.
+    /// No enclosing `try`, no active `finally`, an empty [`steps`] chain: the
+    /// frame-side conjuncts of [`is_bare_unwind_edge`], shared with
+    /// [`frame_allows_shared_arm`] because both ask "is there anything here
+    /// besides the cleanups". A contributor known to only one of them would let a
+    /// site share an arm built without it.
     fn frame_contributes_no_cleanup(&self) -> bool {
         !self.state.scopes.has_open_try()
             && self.current_finally_depth() == 0

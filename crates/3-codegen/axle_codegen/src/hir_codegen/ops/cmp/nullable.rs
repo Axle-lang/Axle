@@ -1,44 +1,38 @@
-//! Comparison lowering for a tagged `Nullable<value-primitive>`
-//! operand — a `{ i1 present, T value }` struct. Peeled off ahead of
-//! the scalar / pointer paths (which assume plain operands) by the
-//! `cmp` dispatcher in the parent module.
+//! Comparison lowering for a tagged `Nullable<value-primitive>` operand, a
+//! `{ i1 present, T value }` struct. The `cmp` dispatcher peels it off ahead of
+//! the scalar / pointer paths, which assume plain operands.
 
-use axle_hir::{CmpOp, HirType, ScalarSignedness};
+use axle_hir::{CmpOp, HirType};
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
 
-use super::{value_cmp, CmpOperand, Operands};
+use super::{value_cmp, CmpSpec, Operands};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{nullable, ProgramCodegen};
 use crate::labels;
 
-/// `==` / `!=` where one operand is a tagged `Nullable<value-primitive>`
-/// (`{ i1 present, T value }`). Returns `Some(i1)` when handled, `None`
-/// when neither operand is a tagged nullable (the caller proceeds with
-/// its scalar / pointer paths).
+/// A comparison where one operand is a tagged `Nullable<value-primitive>`;
+/// `Some(i1)` when handled, `None` when neither operand is one.
 ///
-/// `null` participates in every comparison as a value that satisfies no
-/// ordering and equals only itself: a present nullable compares by its
-/// payload, an absent one is unequal to any concrete value (and to a
-/// present nullable), `!= null` is "present", and two absent nullables
-/// are equal. The result folds the present flag(s) into the payload
-/// compare with `select`s — no branches, so the hot path stays cheap.
+/// `null` satisfies no ordering and equals only itself: a present nullable
+/// compares by its payload, an absent one is unequal to any concrete value (and
+/// to a present nullable), `!= null` means "present", and two absent nullables
+/// are equal. The present flag(s) fold into the payload compare with `select`s,
+/// not branches.
 ///
-/// Three shapes for the other operand, each identified by its **type**:
-/// a second tagged nullable, the bare `null` literal (which lowers to a
-/// null pointer whatever its annotation), or a concrete value.
+/// The other operand has one of three shapes, each identified by its **type**: a
+/// second tagged nullable, the bare `null` literal (a null pointer whatever its
+/// annotation), or a concrete value.
 pub(super) fn cmp_nullable<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: CmpOp,
-    lhs: CmpOperand<'ctx, '_>,
-    rhs: CmpOperand<'ctx, '_>,
-    signedness: ScalarSignedness,
+    spec: CmpSpec<'_>,
+    operands: Operands<'ctx, '_>,
 ) -> Result<Option<Value<'ctx>>, CodegenError> {
-    // Identify the tagged-nullable side, its payload type, and the other
-    // operand. Asked of the types: a payload may itself be a struct, so
-    // the `{ i1, T }` wrapper and a bare aggregate are the same
-    // `StructValue` and the shape no longer tells them apart.
+    let CmpSpec { op, signedness, .. } = spec;
+    let Operands { lhs, rhs } = operands;
+    // Asked of the types: a payload may itself be a struct, so the `{ i1, T }`
+    // wrapper and a bare aggregate are the same `StructValue`.
     let (nv, inner, other) = match (lhs.ty, rhs.ty) {
         (HirType::Nullable(inner), _) if nullable::is_tagged_nullable_inner(cg, inner) => {
             (lhs.value, inner.as_ref(), rhs)
@@ -49,20 +43,16 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         _ => return Ok(None),
     };
     let other_raw = other.value;
-    // A tagged-nullable operand normally lowers to `{ i1, T }`. Lowered to a
-    // pointer instead, it is a bare `null` carrying a tagged annotation — defer
-    // to the pointer-pair path (`ptr == null`) rather than treating it as a struct.
+    // Lowered to a pointer instead of `{ i1, T }`, it is a bare `null` carrying a
+    // tagged annotation: the pointer-pair path handles it.
     let Some(present) = nullable::present_flag(cg, nv)? else {
         return Ok(None);
     };
-    // The constant an absent operand contributes: `!= null` / a one-sided
-    // mismatch is `true` only for `NotEq`; `==`-of-equals and every
-    // ordering yield `false` when absent.
+    // What an absent operand contributes: `true` only for `NotEq`.
     let absent = cg.const_bool(matches!(op, CmpOp::NotEq)).as_int();
 
-    // Bare `null` literal on the other side (a null pointer): no payload to
-    // compare — the result is the present flag (`!= null`) or its negation
-    // (`== null`); an ordering against `null` is vacuously `false`.
+    // Bare `null` on the other side: no payload, so the result is the present
+    // flag (`!= null`) or its negation (`== null`); an ordering is `false`.
     if other_raw.as_pointer().is_some() {
         let res = match op {
             CmpOp::NotEq => present.as_int(),
@@ -70,21 +60,28 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
                 .ir()
                 .cond_not(present, labels::LL_NULLABLE_IS_NULL)?
                 .as_int(),
-            _ => absent,
+            CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => absent,
         };
         return Ok(Some(res.into()));
     }
 
-    // A second tagged nullable: both payloads exist only when both are
-    // present. Both-absent compares equal (`== → true`); exactly one
-    // present is a mismatch (`!= → true`); otherwise compare payloads.
+    // A second tagged nullable: both payloads exist only when both are present;
+    // both absent is equal, exactly one present a mismatch.
     if nullable::is_tagged_nullable(cg, other.ty) {
         let other_present = nullable::present_flag(cg, other_raw)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
         let payload_cmp = downcast::expect_int(
-            value_cmp(cg, op, Operands::both(lv, rv, inner), inner, signedness)?,
+            value_cmp(
+                cg,
+                CmpSpec {
+                    op,
+                    common_ty: inner,
+                    signedness,
+                },
+                Operands::both(lv, rv, inner),
+            )?,
             "nullable payload compare yields i1",
         )?;
         let both_present =
@@ -109,16 +106,18 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         return Ok(Some(res.into()));
     }
 
-    // Concrete value: compare the payload at the inner type, fold in the
-    // present flag. An absent nullable yields the `absent` constant.
+    // Concrete value: the payload compare at the inner type, folded with the
+    // present flag.
     let value = nullable::extract_value(cg, nv)?;
     let payload_cmp = downcast::expect_int(
         value_cmp(
             cg,
-            op,
+            CmpSpec {
+                op,
+                common_ty: inner,
+                signedness,
+            },
             Operands::both(value, other_raw, inner),
-            inner,
-            signedness,
         )?,
         "nullable payload cmp yields i1",
     )?;

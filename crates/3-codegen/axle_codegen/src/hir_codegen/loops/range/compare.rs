@@ -3,20 +3,21 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
-use axle_hir::HirExpr;
+use axle_hir::{HirExpr, RangeSignedness};
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Block, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::expr::range_value::UpperBound;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::{numeric, ProgramCodegen};
 use crate::labels;
 
-/// Step 1 — destructure for-of pattern + RangeBinary iterable.
-/// Sema must only route a RangeBinary to this lowering, so a
-/// non-Range iterable is a sema bug surfaced as Internal.
+/// Destructures the for-of pattern and its `RangeBinary` iterable into the
+/// induction local and the range. Sema routes only a `RangeBinary` here, so
+/// anything else is an internal error.
 pub(super) fn unpack_range_pattern<'a>(
     pattern: &axle_hir::HirForPattern,
     iterable: &'a HirExpr,
@@ -38,29 +39,37 @@ pub(super) fn unpack_range_pattern<'a>(
     Ok((local_id, range))
 }
 
-/// Header step — emit `i < hi` (or `i <= hi`) in the current
-/// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
-/// already created by the caller; we just consume its SSA value.
-/// The shape of a range-loop bounds test: the induction value, the
-/// element type, the upper bound, the two target blocks, and the two
-/// flags (inclusivity + signedness) that pick the LLVM predicate.
-/// Grouped so the seven shape parameters travel as one named unit.
+/// A range-loop bounds test: the induction value, the element type, the upper
+/// bound, the two target blocks, and the inclusivity and signedness that pick
+/// the LLVM predicate.
 pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) i_value: Value<'ctx>,
     pub(super) elem_ty: &'a axle_hir::HirType,
     pub(super) hi_expr: &'a HirExpr,
-    pub(super) inclusive: bool,
+    pub(super) upper: UpperBound,
     pub(super) body_bb: Block<'ctx>,
     pub(super) exit_bb: Block<'ctx>,
     /// How the induction and the bound are compared: unsigned only when sema
     /// proved both bounds non-negative.
     pub(super) signedness: Signedness,
-    /// The sema-stamped bound on this loop's iteration count — the
-    /// back-edge `!prof` weight reads it rather than deriving a count
-    /// from `hi_expr`.
+    /// The sema-stamped bound on the iteration count, read by the back-edge
+    /// `!prof` weight instead of deriving a count from `hi_expr`.
     pub(super) trip_count: axle_hir::HirTripCount,
 }
 
+impl RangeCompare<'_, '_> {
+    /// The header compare's reading of a range's `RangeSignedness` stamp:
+    /// unsigned only when both bounds are proven non-negative.
+    pub(super) fn reading_of(stamp: RangeSignedness) -> Signedness {
+        match stamp {
+            RangeSignedness::BothNonNeg => Signedness::Unsigned,
+            RangeSignedness::MixedSigned => Signedness::Signed,
+        }
+    }
+}
+
+/// Emits `i < hi` (or `i <= hi`) in the current block and branches to `body_bb`
+/// / `exit_bb`, consuming the SSA value of the caller's φ for `i`.
 pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cmp: RangeCompare<'ctx, 'a>,
@@ -68,10 +77,9 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
     let hi_val = numeric::coerce_numeric(cg, hi_val, &cmp.hi_expr.ty, cmp.elem_ty)?;
     // The bound's inclusivity is the relation; the signedness is the reading.
-    let rel = if cmp.inclusive {
-        OrderRel::Le
-    } else {
-        OrderRel::Lt
+    let rel = match cmp.upper {
+        UpperBound::Inclusive => OrderRel::Le,
+        UpperBound::Exclusive => OrderRel::Lt,
     };
     let cond = cg.ir().int_compare(
         IntCmp::ordered(rel, cmp.signedness),

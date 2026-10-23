@@ -1,10 +1,9 @@
 //! Expression-level lowerings.
 //!
-//! Houses the `HirExprKind` dispatcher plus every expression-shape
-//! lowering that does not have its own dedicated sibling module.
-//! Specialised flavours live under `aggregates/`, `assignment/`,
-//! `mem/`, `ops/`, `loops/`, `concurrency/`; everything else —
-//! including `match_expr` — sits here.
+//! Houses the `HirExprKind` dispatcher plus every expression-shape lowering
+//! without a dedicated sibling module. Specialised flavours live under
+//! `aggregates/`, `assignment/`, `mem/`, `ops/`, `loops/`, `concurrency/`;
+//! everything else, `match_expr` included, sits here.
 
 pub mod args;
 pub mod calls;
@@ -21,6 +20,7 @@ pub mod match_expr;
 mod match_pattern;
 mod narrow_guard;
 pub mod numeric;
+mod payload_lowerers;
 pub mod range_value;
 pub mod rtti;
 pub mod strings;
@@ -28,14 +28,13 @@ pub mod stubs;
 pub mod super_call;
 pub mod trait_dispatch;
 
-// ── The re-export wall ──
 // The lowering files here reach helpers one level up in `hir_codegen`; naming
 // them makes `use super::ProgramCodegen` resolve, so a child's `use` block
 // addresses one module rather than two.
 //
 // `#[allow(unused_imports)]` is load-bearing: a child reaches these through
-// `super::Foo`, which the unused-import lint does not credit back — so the wall
-// cannot say which of its names is still reached.
+// `super::Foo`, which the unused-import lint does not credit back, so the
+// re-exports cannot say which names are reached.
 
 #[allow(unused_imports)]
 pub(crate) use super::{
@@ -47,8 +46,7 @@ pub(crate) use super::{
 pub(crate) use super::{
     ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
-// `compile_hir_to_module` lives at hir_codegen root, reached from
-// `mod tests` blocks inside the moved files via
-// `crate::compile_hir_to_module`.
+// `compile_hir_to_module` lives at the `hir_codegen` root, reached from the
+// `mod tests` blocks here via `crate::compile_hir_to_module`.
 #[allow(unused_imports)]
 pub(crate) use super::compile_hir_to_module;

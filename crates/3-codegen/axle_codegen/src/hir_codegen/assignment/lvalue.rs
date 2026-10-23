@@ -1,17 +1,14 @@
 //! Resolve a `HirLValue` to its backing LLVM pointer.
 //!
-//! Shared by every write path in the assignment family (`assign`,
-//! `compound`, `inc_dec`, `addr_of`) and by the read-side index
-//! reuse: `assign`'s `Index` lvalue funnels through the same
-//! `compute_index_gep` the read path uses, so the GEP shape cannot drift between
-//! read and write.
+//! Shared by `assign`, `compound` and `inc_dec`. An `Index` lvalue funnels
+//! through the same `compute_index_gep` the read path uses, so the GEP shape
+//! cannot drift between read and write.
 //!
 //! The two projection resolvers are also reachable on their own
-//! ([`field_place_ptr`], [`index_place_ptr`]) because `&<place>`
-//! addresses the very same storage a write to that place would reach.
-//! An `&arr[i]` that computed its own address — or worse, spilled the
-//! element's *value* into a temporary — would hand out a pointer the
-//! write path never agrees with.
+//! ([`field_place_ptr`], [`index_place_ptr`]) because `addr_of` takes `&<place>`
+//! through them: an `&arr[i]` that computed its own address, or spilled the
+//! element's *value* into a temporary, would hand out a pointer the write path
+//! never agrees with.
 
 use axle_hir::{HirExpr, HirLValue, TypeId};
 
@@ -22,21 +19,18 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
-/// Resolve a `HirLValue` to the address it writes through, carrying the type
-/// that address holds.
+/// The address a `HirLValue` writes through, carrying the type that address
+/// holds.
 ///
-/// Every arm answers the type from its own authority rather than from a second
-/// opinion handed in beside it: a field and an element take it from the layout
-/// the GEP was computed through, a binding from the HIR type its alloca was
-/// created at (`stmt::var_decl`), a deref from the pointer's own payload. A
-/// store through the result is then measured against what is really there —
-/// which an LLVM pointer, carrying no pointee type, cannot say by itself.
+/// Every arm answers the type from its own authority: a field and an element
+/// from the layout the GEP was computed through, a binding from the type its
+/// alloca was created at (`stmt::var_decl`), a deref from the pointer's own
+/// payload. A store through the result is then measured against what is really
+/// there, which an LLVM pointer carries no pointee type to say.
 ///
-/// `Local` / `Param` go through `LocalSlot::as_alloca` /
-/// `ParamSlot::as_alloca`, which fail loudly if the slot is
-/// `Direct` — sema's `slot_class` stamps `Alloca` on every binding a
-/// statement rebinds or a site addresses, so a write site here is
-/// unreachable on `Direct`.
+/// `Local` / `Param` go through `as_alloca`, which refuses a `Direct` slot:
+/// sema's `slot_class` stamps `Alloca` on every binding a statement rebinds or a
+/// site addresses, so a write site never reaches `Direct`.
 pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lv: &HirLValue,
@@ -50,7 +44,14 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             index,
             origin,
             ..
-        } => field_place_ptr(cg, receiver, *index, origin.0),
+        } => field_place_ptr(
+            cg,
+            receiver,
+            FieldRef {
+                index: *index,
+                origin: *origin,
+            },
+        ),
         HirLValue::Index {
             receiver,
             idx,
@@ -72,40 +73,38 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
     }
 }
 
-/// GEP that addresses `receiver.field_{index}` as a writable
-/// pointer. Mirrors the read-side pattern in `crate::hir_codegen::mem::field`
-/// but stops at the GEP — the caller stores into the returned
-/// pointer.
+/// A field named by its logical position and the type that declares it.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct FieldRef {
+    pub(in crate::hir_codegen) index: u32,
+    pub(in crate::hir_codegen) origin: TypeId,
+}
+
+/// The writable address of `receiver.field_{index}`: the GEP the read side
+/// (`mem::field`) builds, stopping before the load.
 ///
-/// The receiver is resolved to the pointer addressing its *backing
-/// storage* via [`crate::hir_codegen::mem::place_base_ptr`],
-/// so the store lands on the real slot: a by-value `struct`
-/// local/param resolves to its own alloca — `p.x = …` mutates `p` in
-/// place (value-type field semantics) — and a heap-pointer receiver (a
-/// `HeapOwned` class instance, `self`, …) writes through the object
-/// pointer. Sema rejects field writes on by-value temporaries upstream
-/// (`cannot_mutate_temporary_field`), so the resolver only ever sees a
-/// receiver with real storage here.
+/// The receiver is resolved through [`mem::place_base_ptr`] to its *backing
+/// storage*, so the store lands on the real slot: a by-value `struct` local or
+/// param resolves to its own alloca (`p.x = …` mutates `p` in place), and a
+/// heap-pointer receiver (a `HeapOwned` instance, `self`) writes through the
+/// object pointer. Sema rejects field writes on by-value temporaries
+/// (`cannot_mutate_temporary_field`), so the receiver always has real storage.
 pub(super) fn field_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
-    index: u32,
-    origin: u32,
+    field: FieldRef,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let origin_ty = TypeId::new(origin);
-    let st = cg.resolve_struct_type(origin_ty)?;
+    let st = cg.resolve_struct_type(field.origin)?;
     let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP, labels::LL_LV_IDX)?;
-    let index = cg.phys_field_index(origin_ty, index);
+    let index = cg.phys_field_index(field.origin, field.index);
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }
 
-/// The address a local's slot is — the slot's own record of it.
+/// The address of a local's slot, with the type the slot itself recorded.
 ///
-/// The type is not recomputed here. `stmt::var_decl` created the alloca at a
-/// type and the slot kept it, so the write addresses exactly what was made.
-/// Asking a second source is what put a `[8 x i32]` in front of a pointer
-/// slot: `let a : i32[] = i32[8](0)` allocas at the declared dynamic type
-/// while `HirLocal::ty` answers the static one.
+/// The type is not recomputed from `HirLocal::ty`: `let a : i32[] = i32[8](0)`
+/// allocas at the declared dynamic type while `HirLocal::ty` answers the static
+/// one, so a second source would put a `[8 x i32]` in front of a pointer slot.
 fn local_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: axle_hir::LocalId,
@@ -113,8 +112,7 @@ fn local_place_addr<'ctx, 'hir>(
     cg.resolve_local(id, ctx_hint::LVALUE)?.as_alloca()
 }
 
-/// The address a parameter's slot is — [`local_place_addr`] for the other
-/// binding kind, and for the same reason.
+/// [`local_place_addr`] for a parameter, for the same reason.
 fn param_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: axle_hir::ParamId,
@@ -125,11 +123,10 @@ fn param_place_addr<'ctx, 'hir>(
 /// The address `*p = …` writes through: the pointer's own value, holding what
 /// the pointer's type says it points at.
 ///
-/// Sema's `deref_non_pointer` gate guarantees the operand is a pointer; a
-/// non-pointer reaching here is a sema↔codegen drift, surfaced as a typed error
-/// rather than an `into_pointer_value()` panic. The payload type is asked of
-/// the same operand, so a pointer with no payload is that same drift and not a
-/// width to guess at.
+/// Sema's `deref_non_pointer` gate guarantees a pointer operand; anything else
+/// is sema↔codegen drift and a typed error. The payload type is asked of the
+/// same operand, so a pointer with no payload is that drift too, not a width to
+/// guess.
 fn deref_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -145,11 +142,10 @@ fn deref_place_addr<'ctx, 'hir>(
     Ok(Addr::assume(ptr, cg.mcg.type_mapper.map(pointee)?))
 }
 
-/// GEP for `receiver[idx] = …` (and for `&receiver[idx]`, which
-/// addresses the same element). Delegates to
-/// [`crate::hir_codegen::mem::compute_index_gep`] so read, write and
-/// address-of paths stay in lockstep — including the guard policy and
-/// the length source sema stamped on the access.
+/// The GEP for `receiver[idx] = …` and for `&receiver[idx]`, which addresses the
+/// same element. It delegates to [`mem::compute_index_gep`] so read, write and
+/// address-of share the guard policy and the length source sema stamped on the
+/// access.
 pub(super) fn index_place_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: mem::IndexAccess<'_>,

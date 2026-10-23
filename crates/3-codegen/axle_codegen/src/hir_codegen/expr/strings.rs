@@ -2,16 +2,15 @@
 //!
 //! A flat `StringConcat` of [`STRING_CONCAT_VARIADIC_MIN_PARTS`] or more parts
 //! (a `+` chain or an interpolation) is emitted as a single variadic
-//! `axle_string_concat_n(parts, count)` — one allocation, each part copied
-//! once (O(N)). A 2-part concat (`a + b`) keeps the binary path, which routes
-//! through [`AbiResolver`] so a custom stdlib can override the concat symbol
-//! via `StdlibMetadata::internal_functions`.
+//! `axle_string_concat_n(parts, count)`: one allocation, each part copied once
+//! (O(N)). A 2-part concat (`a + b`) keeps the binary path, which routes through
+//! [`AbiResolver`] so a custom stdlib can override the concat symbol via
+//! `StdlibMetadata::internal_functions`.
 //!
-//! The parts vec is the fact sema stamped: codegen reads its length, it never
-//! re-derives a concat shape by walking HIR (CONV-001). Sema's lowering
-//! flattens a `+` chain into one node and merges adjacent constants, so a
-//! `a + b + c` chain and an interpolation arrive in the same flat shape and
-//! the variadic path here fires for both.
+//! The parts vec is the fact sema stamped: codegen reads its length and never
+//! walks the HIR for a concat shape. Sema's lowering flattens a `+` chain into
+//! one node and merges adjacent constants, so a `a + b + c` chain and an
+//! interpolation arrive in the same shape and both take the variadic path.
 
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
@@ -30,14 +29,14 @@ use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 
+/// Lowers a `StringConcat` to its owned result string.
 pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     if parts.is_empty() {
-        // Invariant: HIR's `StringConcat` comes from `a + b` or interpolation,
-        // always ≥ 2 operands. A null pointer returned silently would crash the
-        // runtime; fail loudly so the sema regression shows.
+        // `StringConcat` always has at least 2 operands; a silent null would
+        // crash the runtime.
         return Err(internal_err(msg::STRING_CONCAT_EMPTY));
     }
     if parts.len() >= STRING_CONCAT_VARIADIC_MIN_PARTS {
@@ -51,12 +50,11 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     Ok(acc)
 }
 
-/// Emit the O(N) join: materialise a `[count x ptr]` parts array in the entry
-/// block, lower each part into its slot, then hand `(base, count)` to
-/// `axle_string_concat_n`. The parts are copied by the runtime — never
-/// consumed — so their own owned temporaries are still freed by the existing
-/// `ffi_string_ownership` drops; the variadic result is owned exactly like the
-/// binary concat's, released through the same `axle_string_free` path.
+/// The O(N) join: a `[count x ptr]` parts array in the entry block, each part
+/// lowered into its slot, then `(base, count)` handed to `axle_string_concat_n`.
+/// The runtime copies the parts and consumes none, so their owned temporaries
+/// are still freed by the existing `ffi_string_ownership` drops; the result is
+/// owned like the binary concat's, released through `axle_string_free`.
 fn concat_variadic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
@@ -69,8 +67,8 @@ fn concat_variadic<'ctx, 'hir>(
     for (i, part) in parts.iter().enumerate() {
         let value = cg.lower_expr(part)?;
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
-        // The alloca is `[parts.len() x ptr]` and `i` runs below it, so the
-        // claim is one the kernel *checks* rather than one this site asserts.
+        // `i` runs below the `[parts.len() x ptr]` alloca's length; the kernel
+        // checks that claim.
         let inside = InBounds::from_const_bound(idx_i, parts.len() as u64)
             .ok_or_else(|| internal_err(msg::literal_slot_not_in_its_own_buffer(i, parts.len())))?;
         let slot = cg.ir().element_addr(
@@ -92,8 +90,8 @@ fn concat_variadic<'ctx, 'hir>(
         .build_basic(labels::LL_STR_CONCAT_N_CALL)
 }
 
-/// Declare (idempotent) + call the runtime's
-/// `__axle_stdlib_text___string_concat(i8*, i8*) -> i8*`.
+/// Declares (idempotently) and calls the stdlib's
+/// `__axle_stdlib_text___string_concat(ptr, ptr) -> ptr`.
 fn lower_pair<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: Value<'ctx>,

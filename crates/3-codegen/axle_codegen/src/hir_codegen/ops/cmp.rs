@@ -1,13 +1,12 @@
-//! Comparison op lowering: the `cmp` dispatcher, the numeric
-//! `scalar_cmp` core, and the dedicated pointer-pair `cmp_pointers`
-//! path. The nullable-operand and string-content comparisons live in
-//! the `nullable` / `strings` submodules.
+//! Comparison op lowering: the `cmp` dispatcher, the numeric `scalar_cmp` core,
+//! and the pointer-pair `cmp_pointers` path. Nullable-operand and string-content
+//! comparisons live in the `nullable` / `strings` submodules.
 
 mod nullable;
 pub(in crate::hir_codegen) mod strings;
 
 use axle_common::IntBits;
-use axle_hir::{CmpOp, HirExpr, HirType, ScalarSignedness};
+use axle_hir::{CmpOp, HirCmpBinary, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
@@ -17,252 +16,225 @@ use axle_codegen_kernel::types::IntRepr;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
-use crate::hir_codegen::{aggregates, ProgramCodegen};
+use crate::hir_codegen::{aggregates, read, ProgramCodegen};
 use crate::labels;
 
-/// One side of a comparison: the sema-stamped type of the operand, and
-/// the value it lowered to.
+/// One side of a comparison: the sema-stamped type of the operand and the value
+/// it lowered to.
 ///
-/// The two travel together everywhere below, and separating them is how
-/// a lowering reads one operand's type against the other's value — a
-/// mistake nothing would catch, since both sides have the same Rust
-/// types. Pairing them also stops the shape of the *value* from being
-/// asked what the *type* knows: `{ i1, T }` and a two-field struct are
-/// the same `StructValue`, so "is this a nullable" is a question only
-/// the type can answer.
+/// They travel together so a lowering cannot read one operand's type against the
+/// other's value, which nothing would catch since both sides share Rust types.
+/// Pairing also stops the *value's* shape from being asked what the *type*
+/// knows: `{ i1, T }` and a two-field struct are the same `StructValue`, so "is
+/// this a nullable" only the type can answer. An LLVM integer carries no
+/// signedness either: `4000000000` and `-294967296` are the same bits, and only
+/// the HIR type says which reading was meant.
 #[derive(Clone, Copy)]
 pub(super) struct CmpOperand<'ctx, 'a> {
     pub(super) ty: &'a HirType,
     pub(super) value: Value<'ctx>,
 }
 
-/// Lower a comparison. Always yields an `i1` (bool).
-///
-/// `unified_ty` is the sema-stamped common operand type — codegen
-/// reads it directly instead of re-running the promotion rule.
-/// `signedness` is the sema stamp picking the `S*` vs `U*` integer
-/// order predicate (every current scalar is signed).
-pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: CmpOp,
-    lhs: &HirExpr,
-    rhs: &HirExpr,
-    unified_ty: &HirType,
-    signedness: ScalarSignedness,
-) -> Result<Value<'ctx>, CodegenError> {
-    let l_raw = cg.lower_expr(lhs)?;
-    let r_raw = cg.lower_expr(rhs)?;
-    // A tagged `Nullable<value-primitive>` operand (a `{ i1, T }` struct): `x ==
-    // null` is a present-flag test, and `x == concrete` folds the flag into the
-    // payload compare. Must precede every path below, which assume scalar /
-    // pointer operands.
-    let l = CmpOperand {
-        ty: &lhs.ty,
-        value: l_raw,
-    };
-    let r = CmpOperand {
-        ty: &rhs.ty,
-        value: r_raw,
-    };
-    if let Some(res) = nullable::cmp_nullable(cg, op, l, r, signedness)? {
-        return Ok(res);
-    }
-    // `string | null` against a concrete `string`: content compare with a
-    // null guard. Must precede the pointer shortcut, which would compare
-    // the two `AxleString` pointers by identity.
-    if let Some(res) = strings::cmp_string_nullable(cg, op, lhs, rhs, l_raw, r_raw)? {
-        return Ok(res);
-    }
-    // String comparison is by content, not pointer identity: route to the stdlib
-    // `__stringEquals`. Read off the sema-stamped `unified_ty` — a monomorphised
-    // `HashMap<string, V>` key compare has `body_subst` rewrite the operand to
-    // `String`, so this fires there too. Must precede the pointer-pair shortcut.
-    if matches!(unified_ty, HirType::String) {
-        return strings::cmp_strings(cg, op, l_raw, r_raw);
-    }
-    // Pointer / null comparison: bypass the numeric coercion path and emit
-    // `icmp eq/ne` straight on the pointer pair. Reached by `q == null` and
-    // `q1 == q2` once sema's strict null discipline let them through.
-    if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
-        return cmp_pointers(cg, op, l_raw, r_raw);
-    }
-    value_cmp(
-        cg,
-        op,
-        Operands::new(l_raw, r_raw, lhs, rhs),
-        unified_ty,
-        signedness,
-    )
-}
-
-/// A comparison's two operands: the values already lowered, and the HIR types
-/// they came from.
-///
-/// The types travel with the values because the coercion needs them — an LLVM
-/// integer carries no signedness, so `4000000000` and `-294967296` are the same
-/// bits and only the HIR type says which reading was meant. Grouped rather than
-/// passed as a fourth and fifth positional, which is also what keeps a
-/// comparison's own typing out of the argument list (CONV-014).
+/// A comparison's two operands.
+#[derive(Clone, Copy)]
 pub(super) struct Operands<'ctx, 'a> {
-    l: Value<'ctx>,
-    r: Value<'ctx>,
-    l_ty: &'a HirType,
-    r_ty: &'a HirType,
+    pub(super) lhs: CmpOperand<'ctx, 'a>,
+    pub(super) rhs: CmpOperand<'ctx, 'a>,
 }
 
 impl<'ctx, 'a> Operands<'ctx, 'a> {
-    pub(super) fn new(
-        l: Value<'ctx>,
-        r: Value<'ctx>,
-        l_expr: &'a HirExpr,
-        r_expr: &'a HirExpr,
-    ) -> Self {
-        Self {
-            l,
-            r,
-            l_ty: &l_expr.ty,
-            r_ty: &r_expr.ty,
-        }
-    }
-
-    /// Both operands read as the same type — the nullable payload path, where
-    /// the two sides are the same inner type by construction.
+    /// Both operands read as the same type: the nullable payload path, where the
+    /// two sides share the inner type by construction.
     pub(super) fn both(l: Value<'ctx>, r: Value<'ctx>, ty: &'a HirType) -> Self {
         Self {
-            l,
-            r,
-            l_ty: ty,
-            r_ty: ty,
+            lhs: CmpOperand { ty, value: l },
+            rhs: CmpOperand { ty, value: r },
         }
     }
 }
 
-/// Compare two plain operands at `common_ty`.
-///
-/// An enum value materialises in two shapes: a variant literal is the
-/// bare tag, while a load from an enum-typed slot yields the
-/// single-field `%T.<Enum>` wrapper struct. The comparison consumes the
-/// tag, so an enum operand is unwrapped to it first — read off the
-/// sema-stamped type, never re-derived from the value's shape.
-///
-/// The nullable path calls this on its unwrapped payloads rather than
-/// [`scalar_cmp`] directly: a `Color | null` compared against a
-/// `Color::Green` has to reach the same tag unwrap the bare comparison
-/// does, and routing it around this function is what left it landing in
-/// the numeric core with a struct in hand.
-pub(super) fn value_cmp<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: CmpOp,
-    operands: Operands<'ctx, '_>,
-    common_ty: &HirType,
-    signedness: ScalarSignedness,
-) -> Result<Value<'ctx>, CodegenError> {
-    let Operands { l, r, l_ty, r_ty } = operands;
-    let (l, r) = if aggregates::is_user_enum(cg, common_ty) {
-        (
-            aggregates::unwrap_enum_tag(cg, l)?,
-            aggregates::unwrap_enum_tag(cg, r)?,
-        )
-    } else {
-        (l, r)
-    };
-    scalar_cmp(cg, op, Operands { l, r, l_ty, r_ty }, common_ty, signedness)
+/// What a comparison is, apart from its operands: the operator, the sema-stamped
+/// common operand type (never re-running the promotion rule), and the stamp
+/// picking the signed vs unsigned integer order predicate.
+#[derive(Clone, Copy)]
+pub(super) struct CmpSpec<'a> {
+    pub(super) op: CmpOp,
+    pub(super) common_ty: &'a HirType,
+    pub(super) signedness: ScalarSignedness,
 }
 
-/// Numeric / char comparison once both operands are known scalars.
-/// Coerces each side to `common_ty` (the sema-stamped promotion result)
-/// and emits the float or integer predicate. Factored out so the
-/// `Nullable<value-primitive>` payload compare reuses the exact same
-/// rule on the unwrapped value. `signedness` (the sema stamp) picks the
-/// `S*` vs `U*` order predicate on the integer path.
+/// Lowers a comparison to an `i1`.
+pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    b: &HirCmpBinary,
+) -> Result<Value<'ctx>, CodegenError> {
+    let spec = CmpSpec {
+        op: b.op,
+        common_ty: &b.unified_ty,
+        signedness: b.signedness,
+    };
+    let l_raw = cg.lower_expr(&b.lhs)?;
+    let r_raw = cg.lower_expr(&b.rhs)?;
+    let operands = Operands {
+        lhs: CmpOperand {
+            ty: &b.lhs.ty,
+            value: l_raw,
+        },
+        rhs: CmpOperand {
+            ty: &b.rhs.ty,
+            value: r_raw,
+        },
+    };
+    // A tagged `Nullable<value-primitive>` operand (`{ i1, T }`): `x == null` is a
+    // present-flag test, `x == concrete` folds the flag into the payload compare.
+    // Precedes every path below, which assume scalar / pointer operands.
+    if let Some(res) = nullable::cmp_nullable(cg, spec, operands)? {
+        return Ok(res);
+    }
+    // `string | null` against a `string`: content compare with a null guard.
+    // Precedes the pointer shortcut, which would compare the pointers by identity.
+    if let Some(res) = strings::cmp_string_nullable(cg, spec.op, operands)? {
+        return Ok(res);
+    }
+    // Strings compare by content through the stdlib `__stringEquals`. Read off
+    // `unified_ty`, so a monomorphised `HashMap<string, V>` key compare, whose
+    // operand `body_subst` rewrites to `String`, takes this path too. Precedes
+    // the pointer-pair shortcut.
+    if matches!(spec.common_ty, HirType::String) {
+        return strings::cmp_strings(cg, spec.op, operands);
+    }
+    // `q == null` and `q1 == q2` compare the pointer pair directly, bypassing
+    // numeric coercion.
+    if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
+        return cmp_pointers(cg, spec.op, operands);
+    }
+    value_cmp(cg, spec, operands)
+}
+
+/// Compares two plain operands at `spec.common_ty`.
+///
+/// An enum value materialises in two shapes: a variant literal is the bare tag,
+/// a load from an enum-typed slot the single-field `%T.<Enum>` wrapper struct.
+/// The comparison consumes the tag, so an enum operand is unwrapped first, as
+/// the sema-stamped type says rather than as the value's shape suggests.
+///
+/// The nullable path calls this on its unwrapped payloads rather than
+/// [`scalar_cmp`]: a `Color | null` compared against `Color::Green` must reach
+/// the same tag unwrap, or the numeric core receives a struct.
+pub(super) fn value_cmp<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    spec: CmpSpec<'_>,
+    operands: Operands<'ctx, '_>,
+) -> Result<Value<'ctx>, CodegenError> {
+    if !read::layout::is_user_enum(cg, spec.common_ty) {
+        return scalar_cmp(cg, spec, operands);
+    }
+    let unwrapped = Operands {
+        lhs: CmpOperand {
+            value: aggregates::unwrap_enum_tag(cg, operands.lhs.value)?,
+            ..operands.lhs
+        },
+        rhs: CmpOperand {
+            value: aggregates::unwrap_enum_tag(cg, operands.rhs.value)?,
+            ..operands.rhs
+        },
+    };
+    scalar_cmp(cg, spec, unwrapped)
+}
+
+/// The float predicate of `op`. `!=` is unordered (`NaN != x` is true, as in
+/// IEEE), since an ordered predicate would make `NaN != NaN` false.
+fn float_predicate(op: CmpOp) -> FloatCmp {
+    match op {
+        CmpOp::Eq => FloatCmp::Eq,
+        CmpOp::NotEq => FloatCmp::Ne,
+        CmpOp::Less => FloatCmp::Lt,
+        CmpOp::LessEq => FloatCmp::Le,
+        CmpOp::Greater => FloatCmp::Gt,
+        CmpOp::GreaterEq => FloatCmp::Ge,
+    }
+}
+
+/// The integer predicate of `op`: equality is signedness-invariant, the
+/// orderings split into signed and unsigned by the sema stamp.
+fn int_predicate(op: CmpOp, signedness: ScalarSignedness) -> IntCmp {
+    let order = |rel: OrderRel| {
+        if signedness.is_signed() {
+            IntCmp::signed(rel)
+        } else {
+            IntCmp::unsigned(rel)
+        }
+    };
+    match op {
+        CmpOp::Eq => IntCmp::Eq,
+        CmpOp::NotEq => IntCmp::Ne,
+        CmpOp::Less => order(OrderRel::Lt),
+        CmpOp::LessEq => order(OrderRel::Le),
+        CmpOp::Greater => order(OrderRel::Gt),
+        CmpOp::GreaterEq => order(OrderRel::Ge),
+    }
+}
+
+/// Numeric / char comparison of two known scalars: coerces each side to
+/// `spec.common_ty` (the sema-stamped promotion result) and emits the float or
+/// integer predicate. Separate so the `Nullable<value-primitive>` payload
+/// compare reuses the same rule.
 fn scalar_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: CmpOp,
+    spec: CmpSpec<'_>,
     operands: Operands<'ctx, '_>,
-    common_ty: &HirType,
-    signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let Operands { l, r, l_ty, r_ty } = operands;
-    let l = coerce_numeric(cg, l, l_ty, common_ty)?;
-    let r = coerce_numeric(cg, r, r_ty, common_ty)?;
+    let CmpSpec {
+        op,
+        common_ty,
+        signedness,
+    } = spec;
+    let l = coerce_numeric(cg, operands.lhs.value, operands.lhs.ty, common_ty)?;
+    let r = coerce_numeric(cg, operands.rhs.value, operands.rhs.ty, common_ty)?;
     if common_ty.is_float() {
-        let pred = match op {
-            CmpOp::Eq => FloatCmp::Eq,
-            // Unordered: `NaN != x` is true (IEEE / Rust semantics).
-            // `ONE` (ordered) would wrongly make `NaN != NaN` false.
-            CmpOp::NotEq => FloatCmp::Ne,
-            CmpOp::Less => FloatCmp::Lt,
-            CmpOp::LessEq => FloatCmp::Le,
-            CmpOp::Greater => FloatCmp::Gt,
-            CmpOp::GreaterEq => FloatCmp::Ge,
-        };
         let cmp_result = cg.ir().float_compare(
-            pred,
+            float_predicate(op),
             downcast::expect_float(l, "cmp lhs coerces to float")?,
             downcast::expect_float(r, "cmp rhs coerces to float")?,
             labels::LL_FCMP,
         )?;
-        // Float compares accept fast-math flags too; stamp via the
-        // underlying instruction.
+        // Float compares accept fast-math flags too.
         if let Some(inst) = cmp_result.as_int().instruction() {
             fast_math::apply_to_instruction(inst, cg.current_fp_mode());
         }
-        Ok(cmp_result.into())
-    } else {
-        // Equality is signedness-invariant; the ordering predicates split
-        // signed (`S*`) vs unsigned (`U*`) per the sema stamp. Every
-        // current scalar is signed, so the `S*` arm is taken today.
-        let pred = match (op, signedness.is_signed()) {
-            (CmpOp::Eq, _) => IntCmp::Eq,
-            (CmpOp::NotEq, _) => IntCmp::Ne,
-            (CmpOp::Less, true) => IntCmp::signed(OrderRel::Lt),
-            (CmpOp::Less, false) => IntCmp::unsigned(OrderRel::Lt),
-            (CmpOp::LessEq, true) => IntCmp::signed(OrderRel::Le),
-            (CmpOp::LessEq, false) => IntCmp::unsigned(OrderRel::Le),
-            (CmpOp::Greater, true) => IntCmp::signed(OrderRel::Gt),
-            (CmpOp::Greater, false) => IntCmp::unsigned(OrderRel::Gt),
-            (CmpOp::GreaterEq, true) => IntCmp::signed(OrderRel::Ge),
-            (CmpOp::GreaterEq, false) => IntCmp::unsigned(OrderRel::Ge),
-        };
-        Ok(cg
-            .ir()
-            .int_compare(
-                pred,
-                downcast::expect_int(l, "cmp lhs coerces to int")?,
-                downcast::expect_int(r, "cmp rhs coerces to int")?,
-                labels::LL_ICMP,
-            )?
-            .as_int()
-            .into())
+        return Ok(cmp_result.into());
     }
+    Ok(cg
+        .ir()
+        .int_compare(
+            int_predicate(op, signedness),
+            downcast::expect_int(l, "cmp lhs coerces to int")?,
+            downcast::expect_int(r, "cmp rhs coerces to int")?,
+            labels::LL_ICMP,
+        )?
+        .as_int()
+        .into())
 }
 
-/// Pointer comparison helper. `q == null`, `null != q`, and
-/// `ptr_a == ptr_b` all route through here. We `ptrtoint i64` both
-/// sides (well-defined under LLVM's pointer↔int rules for opaque
-/// pointers) and emit a regular `icmp eq/ne`. Ordering ops are
-/// rejected upstream — sema's `is_ordered` only accepts numeric /
-/// char / unit, so a `<` between pointers can't reach this site.
+/// `q == null`, `null != q` and `ptr_a == ptr_b`. A mixed pointer / integer pair
+/// is compared as `ptrtoint i64` words. Ordering ops are rejected upstream:
+/// sema's `is_ordered` accepts only numeric / char / unit.
 fn cmp_pointers<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: Value<'ctx>,
-    r_raw: Value<'ctx>,
+    operands: Operands<'ctx, '_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let pred = match op {
         CmpOp::Eq => IntCmp::Eq,
         CmpOp::NotEq => IntCmp::Ne,
-        // Ordering on pointers is rejected by sema (`is_ordered` accepts only
-        // numeric / char / unit), so this arm is a sema/codegen drift; fail loud
-        // rather than coerce to `EQ`, which would mask the upstream bug.
+        // Sema/codegen drift; coercing to `Eq` would mask the upstream bug.
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }
     };
     let fb = cg.ir();
-    // Fast path: when both operands are pointers, LLVM accepts `icmp eq ptr`
-    // directly — no need to detour through ptrtoint + int icmp. Saves two
-    // instructions per pointer comparison.
+    let (l_raw, r_raw) = (operands.lhs.value, operands.rhs.value);
+    // Two pointers compare as `icmp ptr` directly.
     if let (Some(lp), Some(rp)) = (l_raw.as_pointer(), r_raw.as_pointer()) {
         return Ok(fb
             .ptr_compare(pred, lp, rp, labels::LL_ICMP)?
@@ -270,28 +242,40 @@ fn cmp_pointers<'ctx, 'hir>(
             .into());
     }
     let i64_ty = cg.types().int(IntBits::B64);
-    let li = as_word(&fb, l_raw, i64_ty, "cmp_pointers lhs must be int-like")?;
-    let ri = as_word(&fb, r_raw, i64_ty, "cmp_pointers rhs must be int-like")?;
+    let lhs = WordSource {
+        value: l_raw,
+        invariant: "cmp_pointers lhs must be int-like",
+    };
+    let rhs = WordSource {
+        value: r_raw,
+        invariant: "cmp_pointers rhs must be int-like",
+    };
+    let li = as_word(&fb, lhs, i64_ty)?;
+    let ri = as_word(&fb, rhs, i64_ty)?;
     Ok(fb
         .int_compare(pred, li, ri, labels::LL_ICMP)?
         .as_int()
         .into())
 }
 
+/// One side of a pointer comparison, with the refusal that names it.
+struct WordSource<'ctx> {
+    value: Value<'ctx>,
+    invariant: &'static str,
+}
+
 /// One side of a pointer comparison as a machine word: a pointer reinterpreted,
 /// an integer as it stands.
 ///
-/// The mixed shape is what reaches here — a `q == 0` whose right side sema
-/// typed as an integer — and `invariant` names the side, so a third kind is a
-/// refusal that says which operand was wrong.
+/// The mixed shape reaches here (`q == 0`, the right side typed as an integer by
+/// sema); `invariant` names the side so a third kind says which operand was wrong.
 fn as_word<'ctx>(
     fb: &FnBuilder<'ctx, '_>,
-    v: Value<'ctx>,
+    source: WordSource<'ctx>,
     word: IntRepr<'ctx>,
-    invariant: &'static str,
 ) -> Result<Int<'ctx>, CodegenError> {
-    match v.as_pointer() {
+    match source.value.as_pointer() {
         Some(p) => Ok(fb.ptr_to_int(p, word, labels::LL_PTR_TO_INT)?),
-        None => Ok(downcast::expect_int(v, invariant)?),
+        None => Ok(downcast::expect_int(source.value, source.invariant)?),
     }
 }

@@ -1,24 +1,20 @@
 //! Codegen for `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
 //! `HirStmtKind::ArrayMove`.
 //!
-//! These stmts are synthesised by sema's
-//! `axle_sema::hir_passes::array_idioms` pass when the
-//! body of a `for i of lo..hi` loop matches one of three shapes:
+//! Sema's `axle_sema::hir_passes::array_idioms` synthesises these statements
+//! when the body of a `for i of lo..hi` loop matches one of three shapes:
 //!
-//!   1. **Constant fill** — `arr[i] = byte_const`. Lowered here to
+//!   1. **Constant fill**: `arr[i] = byte_const`, lowered to
 //!      `@llvm.memset(arr + lo, byte, (hi - lo) * sizeof(elem))`.
-//!   2. **Element copy** — `dst[i] = src[i]` (distinct buffers).
-//!      Lowered here to
+//!   2. **Element copy**: `dst[i] = src[i]` (distinct buffers), lowered to
 //!      `@llvm.memcpy(dst + lo, src + lo, (hi - lo) * sizeof(elem))`.
-//!   3. **Same-array affine shift** — `a[i + d] = a[i + s]` with
-//!      `d < s`. Lowered here to `@llvm.memmove`, since the two
-//!      offsets address the same buffer at potentially overlapping
-//!      ranges (LLVM has no `.inline` variant for `memmove`, so this
-//!      always routes through the runtime intrinsic).
+//!   3. **Same-array affine shift**: `a[i + d] = a[i + s]` with `d < s`,
+//!      lowered to `@llvm.memmove` since the two offsets address the same
+//!      buffer at potentially overlapping ranges (LLVM has no `.inline`
+//!      variant for `memmove`, so it always routes through the intrinsic).
 //!
-//! The match / soundness gates live in sema (see the rewriter for
-//! the full list); codegen only emits the intrinsic and never inspects
-//! loop bodies for idioms.
+//! The match and soundness gates live in sema; codegen only emits the
+//! intrinsic and never inspects loop bodies for idioms.
 
 use axle_common::IntBits;
 use axle_hir::{
@@ -30,26 +26,33 @@ use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::ir::{Int, Pointer};
 
-use super::bulk_bounds::{self, BulkSide};
+use super::bulk_bounds::{self, BulkRange, BulkSide};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
+use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
 use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
-/// Entry point for `HirStmtKind::ArrayFill`. Sema's `array_idioms`
-/// settled the memset byte at synthesis time and stamped it on
-/// `af.fill_byte`; codegen reads the field directly instead of
-/// re-deriving it (CONV-001).
+/// The element a bulk operation moves: its type and its size in bytes as an
+/// `i64` operand.
+#[derive(Clone, Copy)]
+struct BulkElement<'a, 'ctx> {
+    ty: &'a HirType,
+    size: Int<'ctx>,
+}
+
+/// Lowers `HirStmtKind::ArrayFill` to a memset of the byte sema stamped on
+/// `fill.fill_byte`.
 ///
 /// [`FillByte::Const`] passes a constant `i8` straight to the memset.
-/// [`FillByte::Runtime`] — reserved for a single-byte element — lowers
-/// the carried expression once and normalises it to the `i8` memset
-/// operand (a `bool`/`i1` value zero-extends; an `i8` is used as-is).
+/// [`FillByte::Runtime`], reserved for a single-byte element, lowers the carried
+/// expression once and normalises it to the `i8` operand (a `bool`/`i1`
+/// zero-extends; an `i8` is used as-is).
 pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    af: &HirArrayFillStmt,
+    fill: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
-    let byte = match &af.fill_byte {
+    let byte = match &fill.fill_byte {
         FillByte::Const(b) => cg
             .ir()
             .const_exact(cg.types().int(IntBits::B8), i128::from(*b))?,
@@ -63,103 +66,109 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
             )?
         }
     };
-    emit_memset_for_range(cg, &af.dst, &af.range, &af.elem_ty, byte)
+    emit_memset_for_range(cg, fill, byte)
 }
 
-/// Entry point for `HirStmtKind::ArrayCopy`. Sema guarantees both
-/// receivers are indexable buffers and share the same element type. The
-/// same-SSA-pointer guard remains here as a defensive check — sema
-/// can only filter on textual identity, not LLVM SSA identity. A
-/// [`BulkBounds::Checked`] copy traps before copying when its range
-/// passes either buffer ([`bulk_bounds::trap_outside`]).
+/// Lowers `HirStmtKind::ArrayCopy` to a memcpy. Sema guarantees both receivers
+/// are indexable buffers of the same element type. The same-SSA-pointer test in
+/// `emit_memcpy_for_range` stays because sema can only filter on textual
+/// identity, not LLVM SSA identity. A [`BulkBounds::Checked`] copy traps before
+/// copying when its range passes either buffer ([`bulk_bounds::trap_outside`]).
 pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ac: &HirArrayCopyStmt,
+    copy: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
-    if ac.dst.ty.peel_indexable().is_none() || ac.src.ty.peel_indexable().is_none() {
+    if copy.dst.ty.peel_indexable().is_none() || copy.src.ty.peel_indexable().is_none() {
         return Err(internal_err(msg::ARRAY_COPY_NON_INDEXABLE_RECEIVER));
     }
-    emit_memcpy_for_range(cg, ac)
+    emit_memcpy_for_range(cg, copy)
 }
 
-/// Entry point for `HirStmtKind::ArrayMove`. Sema's `array_idioms`
-/// recognises this shape only for a same-array affine index shift
-/// (`a[i + dst_offset] = a[i + src_offset]`, `dst_offset < src_offset`)
-/// — the direction under which the loop's sequential semantics is
-/// provably equivalent to `@llvm.memmove`. `dst` and `src` are
-/// guaranteed to denote the identical buffer, so the backing pointer
-/// is resolved from each receiver independently and offset twice; both
-/// resolutions read the same underlying local, so they always yield
-/// the same runtime address even when their SSA values differ.
+/// Lowers `HirStmtKind::ArrayMove` to a memmove. Sema recognises this shape only
+/// for a same-array affine index shift (`a[i + dst_offset] = a[i + src_offset]`,
+/// `dst_offset < src_offset`), the direction in which the loop's sequential
+/// semantics equals `@llvm.memmove`. `dst` and `src` denote the identical
+/// buffer, so the pointer is resolved from each receiver independently and
+/// offset twice; both read the same underlying local and yield the same runtime
+/// address even when their SSA values differ.
 pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    am: &HirArrayMoveStmt,
+    shift: &HirArrayMoveStmt,
 ) -> Result<(), CodegenError> {
-    if !am.dst.ty.is_pointer_like() || !am.src.ty.is_pointer_like() {
+    if !shift.dst.ty.is_pointer_like() || !shift.src.ty.is_pointer_like() {
         return Err(internal_err(msg::ARRAY_MOVE_NON_POINTER_RECEIVER));
     }
-    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&am.elem_ty)?;
-    let elem_size = cg
-        .ir()
-        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
-        .map_err(|_| internal_err(msg::MEMMOVE_IDIOM_UNSIZED))?;
-    // Same element alignment as `emit_memset_for_range` — both sides carry
-    // the same element type, so one proof applies to both pointers.
-    let align = array::elem_alignment(cg, &am.elem_ty)?.bytes();
+    let element = bulk_element(cg, &shift.elem_ty, msg::MEMMOVE_IDIOM_UNSIZED)?;
+    // Both sides carry the same element type, so one alignment proof covers both.
+    let align = array::elem_alignment(cg, &shift.elem_ty)?.bytes();
 
-    let dst_buffer = resolve_array_buffer_ptr(cg, &am.dst)?;
-    let src_buffer = resolve_array_buffer_ptr(cg, &am.src)?;
+    let dst_buffer = resolve_array_buffer_ptr(cg, &shift.dst)?;
+    let src_buffer = resolve_array_buffer_ptr(cg, &shift.src)?;
 
-    // Bounds are lowered once and shared by both offsets: an ArrayMove's
-    // `dst`/`src` are the same buffer, so a second evaluation would repeat
+    // Lowered once and shared by both offsets: a second evaluation would repeat
     // the original loop header's side effects.
-    let (lo_i64, count) = lower_range_bounds(cg, &am.range)?;
+    let range = lower_range_bounds(cg, &shift.range)?;
     let total_bytes = cg
         .ir()
-        .int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
-    let dst_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, &am.elem_ty, am.dst_offset)?;
-    let src_start_bytes = offset_bytes_from_lo(cg, lo_i64, elem_size, &am.elem_ty, am.src_offset)?;
+        .int_mul(range.count, element.size, labels::LL_ARR_FILL_BYTES)?;
+    let dst_start = shifted_start_bytes(cg, range.lo, shift.dst_offset, element)?;
+    let src_start = shifted_start_bytes(cg, range.lo, shift.src_offset, element)?;
 
-    let dst_ptr = offset_buffer(cg, dst_buffer, dst_start_bytes)?;
-    let src_ptr = offset_buffer(cg, src_buffer, src_start_bytes)?;
+    let dst_ptr = offset_buffer(cg, dst_buffer, dst_start)?;
+    let src_ptr = offset_buffer(cg, src_buffer, src_start)?;
     cg.memmove_buffer(dst_ptr, align, src_ptr, align, total_bytes)?;
     Ok(())
 }
 
-/// Lower `range.lo` / `range.hi` to the `i64` induction start and the
-/// non-negative-clamped element count — the one door every bulk lowerer in
-/// this file takes, `ArrayMove` for both of its sides and
-/// [`scale_extent`] for the single-side `memset` / `memcpy`.
+/// `elem`'s storage size as an `i64` operand, refusing with `unsized_message`
+/// when the element has none.
+fn bulk_element<'a, 'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    elem: &'a HirType,
+    unsized_message: &str,
+) -> Result<BulkElement<'a, 'ctx>, CodegenError> {
+    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+    let size = cg
+        .ir()
+        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
+        .map_err(|_| internal_err(unsized_message))?;
+    Ok(BulkElement { ty: elem, size })
+}
+
+/// Lowers `range.lo` / `range.hi` to the `i64` induction start and the
+/// non-negative-clamped element count: the one door every bulk lowerer here
+/// takes, `ArrayMove` for both sides and [`scale_extent`] for the single-side
+/// `memset` / `memcpy`.
 ///
-/// One door because each bound is lowered **exactly once**: a bound is an
-/// arbitrary expression the original `for i of lo..hi` header evaluated once,
-/// and a second evaluation both repeats its side effects and can answer a
-/// different number — which here is the length operand of an `@llvm.memset` /
+/// Each bound is lowered **exactly once**: the original `for i of lo..hi` header
+/// evaluated it once, and a second evaluation repeats its side effects and can
+/// answer a different number, here the length of an `@llvm.memset` /
 /// `@llvm.memcpy` over a buffer sized from the first answer.
 ///
-/// The count is clamped to `max(count, 0)`. A reversed dynamic range
-/// (`hi < lo`) runs the original loop **zero** times; as a length it would be
-/// a negative `i64`, which LLVM reads as a multi-exabyte unsigned span — an
-/// out-of-bounds write where the loop wrote nothing. Sema's `array_idioms`
-/// does not gate the runtime-bounds case, so the clamp is what preserves the
-/// zero-iteration reading.
+/// The count is clamped to `max(count, 0)`. A reversed dynamic range (`hi < lo`)
+/// runs the original loop **zero** times; as a length it would be a negative
+/// `i64`, which LLVM reads as a multi-exabyte unsigned span. Sema's
+/// `array_idioms` does not gate the runtime-bounds case, so the clamp preserves
+/// the zero-iteration reading.
 fn lower_range_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
-) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
+) -> Result<BulkRange<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     let lo_v = cg.lower_int(&range.lo)?;
     let hi_v = cg.lower_int(&range.hi)?;
+    // Each bound widens by its own type: an unsigned bound with its high bit set
+    // is a large count, not a negative one.
     let lo_i64 = cg.ir().int_widen(
         lo_v,
         i64_ty,
-        Signedness::Signed,
+        Signedness::from_signed(range.lo.ty.scalar_signedness().is_signed()),
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
     let hi_i64 = cg.ir().int_widen(
         hi_v,
         i64_ty,
-        Signedness::Signed,
+        Signedness::from_signed(range.hi.ty.scalar_signedness().is_signed()),
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
     let count = cg
@@ -172,109 +181,92 @@ fn lower_range_bounds<'ctx, 'hir>(
         count
     };
     let count = clamp_count_nonneg(cg, count)?;
-    Ok((lo_i64, count))
+    Ok(BulkRange { lo: lo_i64, count })
 }
 
-/// `(lo_i64 + index_offset) * elem_size`, constant-folded when both
-/// the shifted start and the element size are statically known.
-/// Mirrors the start-offset half of [`scale_extent`], extended
-/// with the compile-time `index_offset` an `ArrayMove` settles on
-/// `dst_offset` / `src_offset`.
-fn offset_bytes_from_lo<'ctx, 'hir>(
+/// `(lo + index_offset) * elem_size`, constant-folded when both the shifted
+/// start and the element size are statically known. The start-offset half of
+/// [`scale_extent`], extended with the compile-time `index_offset` of an
+/// `ArrayMove`.
+fn shifted_start_bytes<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     lo_i64: Int<'ctx>,
-    elem_size: Int<'ctx>,
-    elem: &HirType,
     index_offset: i64,
+    element: BulkElement<'_, 'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     let offset_const = cg.ir().const_exact(i64_ty, i128::from(index_offset))?;
     let shifted_lo = cg
         .ir()
         .int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
-    if let Some(s) = array::elem_size_bytes(cg, elem) {
-        // Fold only a non-negative shifted start: a negative one would
-        // const-fold a huge unsigned offset, so it takes the dynamic multiply.
-        if let Some(lo_const) = shifted_lo.sign_extended() {
-            if lo_const >= 0 {
-                return Ok(cg
-                    .ir()
-                    .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(s)))?);
-            }
-        }
+    // Fold only a non-negative shifted start: a negative one would const-fold a
+    // huge unsigned offset, so it takes the dynamic multiply.
+    let folded = array::elem_size_bytes(cg, element.ty)
+        .zip(shifted_lo.sign_extended())
+        .filter(|(_, lo_const)| *lo_const >= 0);
+    if let Some((size, lo_const)) = folded {
+        return Ok(cg
+            .ir()
+            .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(size)))?);
     }
     Ok(cg
         .ir()
-        .int_mul(shifted_lo, elem_size, labels::LL_ARR_FILL_BYTES)?)
+        .int_mul(shifted_lo, element.size, labels::LL_ARR_FILL_BYTES)?)
 }
 
+/// Emits the memset over the clamped range, from the element's alignment.
 fn emit_memset_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    range: &HirRangeBinary,
-    elem_hir: &HirType,
+    fill: &HirArrayFillStmt,
     byte: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
-    let elem_size = cg
-        .ir()
-        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
-        .map_err(|_| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
-    let buffer = resolve_array_buffer_ptr(cg, receiver)?;
-    // Stating the element's alignment lets LLVM widen the memset to vector
-    // stores; `elem_alignment` derives and caps it.
-    let align = array::elem_alignment(cg, elem_hir)?.bytes();
+    let element = bulk_element(cg, &fill.elem_ty, msg::MEMSET_IDIOM_UNSIZED)?;
+    let buffer = resolve_array_buffer_ptr(cg, &fill.dst)?;
+    // Stating the alignment lets LLVM widen the memset to vector stores.
+    let align = array::elem_alignment(cg, &fill.elem_ty)?.bytes();
 
-    let (lo_i64, count) = lower_range_bounds(cg, range)?;
-    let (start_offset_bytes, total_bytes) = scale_extent(cg, lo_i64, count, elem_size, elem_hir)?;
+    let range = lower_range_bounds(cg, &fill.range)?;
+    let (start_offset_bytes, total_bytes) = scale_extent(cg, range, element)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
     cg.memset_buffer(dst, align, byte, total_bytes)?;
     Ok(())
 }
 
+/// Emits the bounds trap of a checked copy, then the memcpy sema's lowering mode
+/// picks.
 fn emit_memcpy_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ac: &HirArrayCopyStmt,
+    copy: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
-    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&ac.elem_ty)?;
-    let elem_size = cg
-        .ir()
-        .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
-        .map_err(|_| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
-    // Same element alignment as `emit_memset_for_range` — both buffers carry
-    // the same element type, so one proof applies to both `dst` and `src`. The
-    // inline emitter carries the proof; the `memcpy_buffer` operand reads its
-    // scalar.
-    let align = array::elem_alignment(cg, &ac.elem_ty)?;
-    let dst_buffer = resolve_array_buffer_ptr(cg, &ac.dst)?;
-    let src_buffer = resolve_array_buffer_ptr(cg, &ac.src)?;
-    let (lo_i64, count) = lower_range_bounds(cg, &ac.range)?;
-    if let BulkBounds::Checked { dst_len, src_len } = ac.bounds {
+    let element = bulk_element(cg, &copy.elem_ty, msg::MEMCPY_IDIOM_UNSIZED)?;
+    // Both buffers carry the same element type, so one alignment proof covers
+    // `dst` and `src`.
+    let align = array::elem_alignment(cg, &copy.elem_ty)?;
+    let dst_buffer = resolve_array_buffer_ptr(cg, &copy.dst)?;
+    let src_buffer = resolve_array_buffer_ptr(cg, &copy.src)?;
+    let range = lower_range_bounds(cg, &copy.range)?;
+    if let BulkBounds::Checked { dst_len, src_len } = copy.bounds {
         let dst = BulkSide {
-            receiver: &ac.dst,
+            receiver: &copy.dst,
             len: dst_len,
         };
         let src = BulkSide {
-            receiver: &ac.src,
+            receiver: &copy.src,
             len: src_len,
         };
-        bulk_bounds::trap_outside(cg, lo_i64, count, dst, src)?;
+        bulk_bounds::trap_outside(cg, range, dst, src)?;
     }
     // `arr[i] = arr[i]` copies nothing, and `llvm.memcpy` over an overlapping
     // range is UB; the bounds trap above still fires for an out-of-range span.
-    if is_same_buffer(dst_buffer, src_buffer) {
+    if dst_buffer.ssa_id() == src_buffer.ssa_id() {
         return Ok(());
     }
-    let (start_offset_bytes, total_bytes) =
-        scale_extent(cg, lo_i64, count, elem_size, &ac.elem_ty)?;
+    let (start_offset_bytes, total_bytes) = scale_extent(cg, range, element)?;
     let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
-    // Sema picked the shape: `Inline` routes through `@llvm.memcpy.inline`
-    // (a fixed load+store sequence); `RuntimeIntrinsic` leaves the form to
-    // `@llvm.memcpy`'s own heuristics.
-    use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
-
-    match ac.lower_mode {
+    // `Inline` is a fixed load+store sequence (`@llvm.memcpy.inline`);
+    // `RuntimeIntrinsic` leaves the form to `@llvm.memcpy`'s own heuristics.
+    match copy.lower_mode {
         ArrayBulkMode::Inline { bytes } => {
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
@@ -285,21 +277,20 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     Ok(())
 }
 
-/// Advance a byte-addressed buffer by `start_offset_bytes`. A zero
-/// constant offset (the `lo == 0` common case) returns the buffer
-/// unchanged so no redundant GEP is emitted.
+/// Advances a byte-addressed buffer by `start_offset_bytes`; a zero constant
+/// offset (`lo == 0`) returns the buffer unchanged, with no redundant GEP.
 fn offset_buffer<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     buffer: Pointer<'ctx>,
     start_offset_bytes: Int<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    if is_zero_constant(start_offset_bytes) {
+    if start_offset_bytes.is_const() && start_offset_bytes.zero_extended() == Some(0) {
         return Ok(buffer);
     }
     // SAFETY: the offset stays within the allocation. `array_idioms` emits a bulk
     // op only when it proved the `[lo, hi)` span lies within the buffer's element
-    // count (or, for a `BulkBounds::Checked` copy, after `bulk_bounds::trap_outside`
-    // stopped a span past either buffer); an unproven span keeps the guarded scalar
+    // count, or, for a `BulkBounds::Checked` copy, after `bulk_bounds::trap_outside`
+    // stopped a span past either buffer; an unproven span keeps the guarded scalar
     // loop, and a reversed range is clamped to zero length.
     let gep = unsafe {
         cg.ir()
@@ -308,18 +299,12 @@ fn offset_buffer<'ctx, 'hir>(
     Ok(gep)
 }
 
-fn is_same_buffer<'ctx>(a: Pointer<'ctx>, b: Pointer<'ctx>) -> bool {
-    a.ssa_id() == b.ssa_id()
-}
-
 /// The element-0 pointer of a bulk operation's array receiver.
 ///
-/// One call, and its refusal is propagated rather than retried: the shared
-/// resolver lowers the receiver itself before it can refuse, so a second
-/// attempt would evaluate that expression twice — and an idiom's receiver is
-/// an expression the rewritten `for i of lo..hi` loop evaluated once. It would
-/// also answer nothing new, since the same lowering yields the same value,
-/// while replacing a refusal that names the type with one that does not.
+/// One call, its refusal propagated rather than retried: the shared resolver
+/// lowers the receiver before it can refuse, so a second attempt would evaluate
+/// an expression the original loop evaluated once, and would only replace a
+/// refusal that names the type with one that does not.
 fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -329,56 +314,49 @@ fn resolve_array_buffer_ptr<'ctx, 'hir>(
 
 /// The `(start offset, total length)` byte pair a single-side `memset` /
 /// `memcpy` takes: [`lower_range_bounds`]'s element pair scaled by the element
-/// width.
+/// width, const-folded when the start, the count and the element's static width
+/// are known, else real multiplies.
 ///
-/// The scaling is const-folded when both the start and the count are known and
-/// the element carries a static width; otherwise both become real multiplies.
-/// The bounds themselves are not computed here — they come through the one
-/// door, so this side and `ArrayMove`'s cannot evaluate a bound a different
-/// number of times, and a checked copy tests the same values it copies.
+/// The bounds come through the one door, so this side and `ArrayMove`'s cannot
+/// evaluate a bound a different number of times, and a checked copy tests the
+/// values it copies.
 fn scale_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lo_i64: Int<'ctx>,
-    count: Int<'ctx>,
-    elem_size: Int<'ctx>,
-    elem: &HirType,
+    range: BulkRange<'ctx>,
+    element: BulkElement<'_, 'ctx>,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    if let Some(s) = array::elem_size_bytes(cg, elem) {
-        if let (Some(lo_const), Some(count_const)) = (lo_i64.sign_extended(), count.sign_extended())
-        {
-            // Fold only a non-negative offset and strictly-positive count: a
-            // reversed literal range yields a negative count that as `u64`
-            // would const-fold a multi-exabyte memset, so it takes the
-            // dynamic path.
-            if lo_const >= 0 && count_const > 0 {
-                let start = cg
-                    .ir()
-                    .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(s)))?;
-                let total = cg
-                    .ir()
-                    .const_exact(i64_ty, i128::from((count_const as u64).saturating_mul(s)))?;
-                return Ok((start, total));
-            }
-        }
+    // Fold only a non-negative offset and strictly-positive count: a reversed
+    // literal range yields a negative count that as `u64` would const-fold a
+    // multi-exabyte memset, so it takes the dynamic path.
+    let folded = array::elem_size_bytes(cg, element.ty)
+        .zip(range.lo.sign_extended().zip(range.count.sign_extended()))
+        .filter(|(_, (lo_const, count_const))| *lo_const >= 0 && *count_const > 0);
+    if let Some((size, (lo_const, count_const))) = folded {
+        let start = cg
+            .ir()
+            .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(size)))?;
+        let total = cg.ir().const_exact(
+            i64_ty,
+            i128::from((count_const as u64).saturating_mul(size)),
+        )?;
+        return Ok((start, total));
     }
     let start_offset_bytes = cg
         .ir()
-        .int_mul(lo_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+        .int_mul(range.lo, element.size, labels::LL_ARR_FILL_BYTES)?;
     let total_bytes = cg
         .ir()
-        .int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
+        .int_mul(range.count, element.size, labels::LL_ARR_FILL_BYTES)?;
     Ok((start_offset_bytes, total_bytes))
 }
 
-/// Clamp a signed `i64` element count to `max(count, 0)` so a
-/// reversed dynamic range produces a zero-length bulk op rather than a
-/// huge-unsigned out-of-bounds span. Emits `select (count s>= 0),
-/// count, 0`.
+/// Clamps a signed `i64` element count to `max(count, 0)` with `select (count
+/// s>= 0), count, 0`, so a reversed dynamic range yields a zero-length bulk op
+/// rather than a huge unsigned span.
 ///
-/// A constant count keeps its constancy across this: the compare and the
-/// select both fold at assembly time, so a caller reading the clamped count
-/// back with `sign_extended` still sees a number.
+/// A constant count stays constant: the compare and select fold at assembly
+/// time, so `sign_extended` on the clamped count still answers a number.
 fn clamp_count_nonneg<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,
@@ -394,13 +372,6 @@ fn clamp_count_nonneg<'ctx, 'hir>(
     Ok(cg
         .ir()
         .select(is_nonneg, count, zero, labels::LL_ARR_FILL_COUNT_I64)?)
-}
-
-fn is_zero_constant(v: Int) -> bool {
-    if !v.is_const() {
-        return false;
-    }
-    matches!(v.zero_extended(), Some(0))
 }
 
 #[cfg(test)]

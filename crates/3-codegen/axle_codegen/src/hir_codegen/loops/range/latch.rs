@@ -1,9 +1,11 @@
 //! Induction step and back-edge emission for the range loop.
 //!
-//! The `for-of` range engine carries its induction as a header φ, so the
-//! "close the iteration" work — increment, `!llvm.loop` metadata, branch
-//! back to the header — forms a unit of its own, separate from the body
-//! lowering that precedes it.
+//! The `for-of` range engine carries its induction as a header φ, so closing
+//! the iteration (increment, `!llvm.loop` metadata, branch back to the header)
+//! is a unit of its own, separate from the body lowering before it.
+
+use axle_common::VectorizeHint;
+use axle_hir::RangeSignedness;
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Block, Int, Value};
@@ -14,14 +16,24 @@ use crate::hir_codegen::loops::metadata;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Whether the induction step may carry the `nuw` (no-unsigned-wrap)
-/// flag. Only sound when sema proved both range bounds ≥ 0
-/// (`RangeSignedness::BothNonNeg`): a range that can start negative
-/// (`for i of -5..5`) steps through `-1 → 0`, i.e. `add (0xFFFF_FFFF),
-/// 1`, an unsigned wrap that `nuw` would turn into poison — and the
-/// header then branches on that poison (immediate UB). The signed
-/// `nsw` flag stays sound under the `hi < TYPE_MAX` precondition
-/// regardless of bound sign, so it is applied unconditionally.
+impl InductionNuw {
+    /// The answer for a range's `RangeSignedness` stamp, the one that decides the
+    /// header compare's reading: a range that can start negative steps through
+    /// `-1 → 0`, where a `nuw` add poisons the φ the header branches on.
+    pub(super) fn of(stamp: RangeSignedness) -> Self {
+        match stamp {
+            RangeSignedness::BothNonNeg => Self::Allowed,
+            RangeSignedness::MixedSigned => Self::Forbidden,
+        }
+    }
+}
+
+/// Whether the induction step may carry `nuw` (no-unsigned-wrap). Sound only
+/// when sema proved both range bounds ≥ 0 (`RangeSignedness::BothNonNeg`): a
+/// range that can start negative (`for i of -5..5`) steps through `-1 → 0`, an
+/// unsigned wrap that `nuw` would turn into poison, which the header then
+/// branches on (immediate UB). `nsw` stays sound under the `hi < TYPE_MAX`
+/// precondition whatever the bound signs, so it is always applied.
 #[derive(Clone, Copy)]
 pub(super) enum InductionNuw {
     /// Both bounds proven non-negative → `nuw` is sound.
@@ -30,32 +42,33 @@ pub(super) enum InductionNuw {
     Forbidden,
 }
 
-/// Emit `i = i + 1` on the for-of-range induction with `nsw`, and
-/// `nuw` only when `nuw == InductionNuw::Allowed`.
+/// One iteration's induction step: the φ value being stepped, the header the
+/// back-edge returns to, the loop-metadata hint it carries, and whether the step
+/// may carry `nuw`.
+#[derive(Clone, Copy)]
+pub(super) struct InductionStep<'ctx> {
+    pub(super) induction: Value<'ctx>,
+    pub(super) header_bb: Block<'ctx>,
+    pub(super) vectorize_hint: Option<VectorizeHint>,
+    pub(super) nuw: InductionNuw,
+}
+
+/// Emits `i = i + 1` with `nsw`, and `nuw` only when `nuw ==
+/// InductionNuw::Allowed`.
 ///
-/// Range semantics: the effective interval is `[lo, hi)` for an
-/// exclusive `lo..hi` and `[lo, hi]` for an inclusive `lo..=hi`.
-/// **Precondition for the `nsw` flag**: `hi < TYPE_MAX` of the
-/// element type. The post-increment runs once past the last in-range
-/// value (`hi` exclusive, or `hi + 1` after the inclusive `hi`); with
-/// `hi == TYPE_MAX` on an inclusive range that final `+ 1` would
-/// overflow and `nsw` makes the result poison. Sema's `range_check`
-/// is the layer that would reject a literal inclusive range reaching
-/// the type's max; for non-literal bounds the case is statically
-/// undecidable and the precondition is the caller's contract.
-/// **`nuw` is gated on the range's `RangeSignedness` stamp**: the comparison predicate
-/// (`emit_range_compare`) already drops to signed `SLT`/`SLE` for a
-/// range that can start negative, so the increment must match — a
-/// `nuw` on `-1 + 1` poisons the phi and the header branch reads
-/// poison. When `nuw` is allowed the instruction carries both flags (as
-/// clang and rustc emit here), which is the canonical shape
-/// IndVarSimplify matches to widen the induction to `i64`.
+/// `nsw` rests on `hi < TYPE_MAX` of the element type: the post-increment runs
+/// once past the last in-range value, so an inclusive range ending at `TYPE_MAX`
+/// would overflow there.
+///
+/// `nuw` follows the range's `RangeSignedness` stamp, as the header compare does.
+/// With both flags the instruction has the shape IndVarSimplify matches to widen
+/// the induction.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     i_int: Int<'ctx>,
-    one: Int<'ctx>,
     nuw: InductionNuw,
 ) -> Result<Int<'ctx>, CodegenError> {
+    let one = cg.ir().const_exact(i_int.repr(), 1)?;
     let flags = match nuw {
         InductionNuw::Allowed => IntWrapFlags::NSW_NUW,
         InductionNuw::Forbidden => IntWrapFlags::NSW,
@@ -65,98 +78,73 @@ fn build_induction_inc<'ctx, 'hir>(
         .int_arith_flags(FlaggedOp::Add, i_int, one, flags, labels::LL_LOOP_IND_INC)?)
 }
 
-/// Update step — emit `next = i + 1` in a dedicated `update_bb` and
-/// branch back to `header_bb`. Used only when the body can `continue`
-/// to this block; otherwise [`emit_range_increment_in_body_tail`]
-/// collapses the extra basic block into the body itself.
+/// Emits `next = i + 1` in a dedicated `update_bb` and branches back to
+/// `header_bb`. Used only when the body can `continue` to this block; otherwise
+/// [`emit_range_increment_in_body_tail`] folds the extra block into the body.
 ///
-/// First closes the body's fall-through edge if it's still open — the
-/// body lowering does not emit its own trailing branch, so every body
-/// BB that didn't self-terminate (return / throw) needs us to wire it
-/// to `update_bb` here.
+/// First closes the body's fall-through edge: body lowering emits no trailing
+/// branch, so every body block that did not self-terminate (return / throw) is
+/// wired to `update_bb` here.
 ///
-/// Returns the SSA value of `next` (emitted by [`emit_latch`]), which
-/// becomes the second incoming edge of the header phi (after the
-/// preheader's `lo`). Step is hardcoded to 1; non-1 strides would need
-/// a new HIR shape.
+/// Returns the SSA value of `next` (emitted by `emit_latch`), the second
+/// incoming edge of the header φ after the preheader's `lo`. The step is
+/// hardcoded to 1; other strides would need a new HIR shape.
 pub(super) fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     update_bb: Block<'ctx>,
-    i_value: Value<'ctx>,
-    header_bb: Block<'ctx>,
-    vectorize_hint: Option<axle_common::VectorizeHint>,
-    nuw: InductionNuw,
+    step: InductionStep<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Close the body's fall-through if it's still open — the body
-    // lowering does not emit its own trailing branch.
     cg.ir().branch_to(update_bb)?;
     cg.ir().position(update_bb);
-    emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)
+    emit_latch(cg, step)
 }
 
-/// Emit `next = i + 1` and the unconditional back-edge to `header_bb`
-/// in the builder's current block, attaching loop metadata to the
-/// latch branch when a vectorize hint is present. Returns the `next`
-/// SSA value that feeds the header phi.
+/// Emits `next = i + 1` and the unconditional back-edge to `header_bb` in the
+/// current block, attaching loop metadata to the latch branch when a vectorize
+/// hint is present. Returns the `next` value that feeds the header φ.
 fn emit_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    i_value: Value<'ctx>,
-    header_bb: Block<'ctx>,
-    vectorize_hint: Option<axle_common::VectorizeHint>,
-    nuw: InductionNuw,
+    step: InductionStep<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let i_int = downcast::expect_int(i_value, "range induction value is an integer")?;
-    let one = cg.ir().const_exact(i_int.repr(), 1)?;
-    let next = build_induction_inc(cg, i_int, one, nuw)?;
-    let latch_br = cg.ir().br(header_bb)?;
-    if let Some(hint) = vectorize_hint {
+    let i_int = downcast::expect_int(step.induction, "range induction value is an integer")?;
+    let next = build_induction_inc(cg, i_int, step.nuw)?;
+    let latch_br = cg.ir().br(step.header_bb)?;
+    if let Some(hint) = step.vectorize_hint {
         metadata::attach_loop_metadata(cg, latch_br, hint)?;
     }
     Ok(next.into())
 }
 
-/// Increment-folded variant — emit `next = i + 1` at the **tail of
-/// the body block** when the loop has no `continue` statement to
-/// service. Saves a basic block and an unconditional branch per
-/// iteration vs the dedicated `update_bb` path; matters at -O0
-/// where simplifycfg doesn't run, and stays correct at -O2+ because
-/// `simplify-cfg` would have produced the same CFG anyway.
+/// Increment-folded variant: emits `next = i + 1` at the **tail of the body
+/// block** when the loop has no `continue` to service. It saves a block and an
+/// unconditional branch per iteration against the `update_bb` path, which
+/// matters at `-O0` where simplifycfg does not run.
 ///
-/// Returns `(next_value, increment_bb)`. `increment_bb` is whichever
-/// block the body builder ended up positioned at after `lower_block`
-/// — it may NOT be `body_bb` itself if the body opened sub-blocks
-/// (e.g. an `if` whose merge block becomes the new tail). The
-/// caller wires the header phi back-edge against `increment_bb`.
+/// Returns `(next_value, increment_bb)`. `increment_bb` is the block the builder
+/// ended on after `lower_block`, which is not `body_bb` when the body opened
+/// sub-blocks (an `if` whose merge becomes the tail); the caller wires the
+/// header φ back-edge against it.
 ///
-/// **Self-terminated body** — the body has no fall-through to attach
-/// the increment to, yet the header phi already expects this
-/// predecessor. A fresh unreachable block carries the increment and
-/// the back-edge instead; DCE drops it, and LLVM accepts an
-/// unreachable predecessor in a phi.
+/// **Self-terminated body**: it has no fall-through to attach the increment to,
+/// yet the header φ expects this predecessor. A fresh unreachable block carries
+/// the increment and the back-edge; DCE drops it, and LLVM accepts an
+/// unreachable φ predecessor.
 pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     body_bb: Block<'ctx>,
-    i_value: Value<'ctx>,
-    header_bb: Block<'ctx>,
-    vectorize_hint: Option<axle_common::VectorizeHint>,
-    nuw: InductionNuw,
+    step: InductionStep<'ctx>,
 ) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
-    // Body lowering may have moved the builder to a downstream BB
-    // (e.g. through an `if` merge). The increment must land on the
-    // CURRENT insert block — that's the one whose terminator
-    // becomes the loop back-edge.
+    // The current insert block is the one whose terminator becomes the back-edge.
     let increment_bb = cg.ir().insert_block().unwrap_or(body_bb);
 
-    // Self-terminated body: no fall-through, so the increment goes in a
-    // fresh unreachable block that keeps the phi's back-edge predecessor.
     if cg.current_block_is_terminated() {
         let function = cg.current_function()?;
         let dead_bb = cg.ir().append_in(function, labels::LL_FOR_UPDATE_DEAD);
         cg.ir().position(dead_bb);
-        let next = emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)?;
+        let next = emit_latch(cg, step)?;
         return Ok((next, dead_bb));
     }
 
-    let next = emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)?;
+    let next = emit_latch(cg, step)?;
     Ok((next, increment_bb))
 }

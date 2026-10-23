@@ -24,30 +24,35 @@ use crate::labels;
 
 /// The blocks a loop runs through.
 pub(super) struct LoopBlocks<'ctx> {
-    /// Holds the condition — which for a `do-while` is the *post*-body test,
-    /// emitted there so the body can `continue` to it.
+    /// Holds the condition, which for a `do-while` is the *post*-body test so
+    /// the body can `continue` to it.
     pub(super) header: Block<'ctx>,
-    /// Holds one iteration's statements, and the latch that ends it.
+    /// One iteration's statements and the latch that ends it.
     pub(super) body: Block<'ctx>,
     /// A `for`'s dedicated update block, when it has an update expression.
     pub(super) update: Option<Block<'ctx>>,
-    /// Where the loop leaves — the builder's position once the shape is
-    /// closed, and what `break` branches to.
+    /// Where `break` branches and the builder lands once the loop is closed.
     pub(super) exit: Block<'ctx>,
 }
 
+/// Whether a `for` header carries an update expression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UpdateStep {
+    Present,
+    Absent,
+}
+
 impl<'ctx> LoopBlocks<'ctx> {
-    /// Append every block the shape needs, before any of them is filled.
+    /// Appends every block the shape needs before any is filled.
     ///
     /// All at once because the branches cross: the header tests into the body
     /// and out to the exit, and a `for`'s latch goes to the update rather than
-    /// back to the header. A block appended when its predecessor wants it puts
-    /// them in emission order instead of source order, which reads as a
-    /// different loop in the dumped IR for no difference in behaviour.
+    /// the header. Appending each block when its predecessor wants it would order
+    /// them by emission instead of by source, which reads as a different loop in
+    /// the dumped IR.
     ///
-    /// `update` exists only where there is something to put in it — a `for`
-    /// with an update expression. An empty one would cost a branch the latch
-    /// has to take and `simplifycfg` has to remove.
+    /// `update` exists only for a `for` with an update expression; an empty one
+    /// would cost a branch the latch takes and `simplifycfg` removes.
     ///
     /// # Errors
     /// [`CodegenError::Internal`] when there is no enclosing function to append
@@ -55,21 +60,21 @@ impl<'ctx> LoopBlocks<'ctx> {
     pub(super) fn open(
         cg: &ProgramCodegen<'ctx, '_>,
         shape: LoopShape,
-        has_update: bool,
+        update_step: UpdateStep,
     ) -> Result<Self, CodegenError> {
         let function = cg.current_function()?;
         let (header_label, body_label, exit_label) = labels_for(shape);
         Ok(Self {
             header: cg.ir().append_in(function, header_label),
             body: cg.ir().append_in(function, body_label),
-            update: (matches!(shape, LoopShape::For) && has_update)
+            update: (matches!(shape, LoopShape::For) && update_step == UpdateStep::Present)
                 .then(|| cg.ir().append_in(function, labels::LL_FOR_UPDATE)),
             exit: cg.ir().append_in(function, exit_label),
         })
     }
 
-    /// Where a `continue` lands: a `for`'s update block when it has one, and
-    /// otherwise the header — which for a `do-while` is its post-body test.
+    /// Where a `continue` lands: a `for`'s update block when it has one, else
+    /// the header (a `do-while`'s post-body test).
     fn continue_target(&self, shape: LoopShape) -> Block<'ctx> {
         match shape {
             LoopShape::While | LoopShape::DoWhile => self.header,
@@ -84,20 +89,29 @@ pub(super) struct IterationScope {
     pub(super) arena_finalizers_per_iteration: bool,
 }
 
-/// Emit the header's test and the branch it drives.
+/// What a loop header tests and where the test leads.
+pub(super) struct HeaderTest<'a, 'ctx> {
+    pub(super) shape: LoopShape,
+    pub(super) condition: Option<&'a HirExpr>,
+    pub(super) blocks: &'a LoopBlocks<'ctx>,
+    pub(super) trip_count: HirTripCount,
+}
+
+/// Emits the header's test and the branch it drives, for all three shapes.
 ///
-/// One emission for all three shapes; what differs is only where the
-/// condition comes from. A `while` or `for` may have none — an infinite loop
-/// falls through to the body — whereas a `do-while`'s header *is* its
-/// post-body test, so a missing one is a lowering breach rather than an
-/// infinite loop.
+/// A `while` or `for` may have no condition (an infinite loop falls through to
+/// the body); a `do-while`'s header *is* its post-body test, so a missing one is
+/// a lowering breach.
 pub(super) fn emit_condition<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    shape: LoopShape,
-    condition: Option<&HirExpr>,
-    blocks: &LoopBlocks<'ctx>,
-    trip_count: HirTripCount,
+    test: HeaderTest<'_, 'ctx>,
 ) -> Result<(), CodegenError> {
+    let HeaderTest {
+        shape,
+        condition,
+        blocks,
+        trip_count,
+    } = test;
     cg.ir().position(blocks.header);
     let cond = match (shape, condition) {
         (_, Some(c)) => cg.lower_cond(c)?,
@@ -109,20 +123,18 @@ pub(super) fn emit_condition<'ctx, 'hir>(
     branch_weights::attach(cg.md(), br, BranchProfile::LoopContinuation(trip_count))
 }
 
-/// The blocks one iteration's body is wired between.
-///
-/// `continue_target` is whichever block runs the next step of the loop, so a
-/// `continue` statement inside the body jumps there.
+/// The blocks one iteration's body is wired between; a `continue` in the body
+/// jumps to `continue_target`, the block that runs the loop's next step.
 pub(super) struct IterationSites<'ctx> {
     pub(super) body_bb: Block<'ctx>,
     pub(super) continue_target: Block<'ctx>,
     pub(super) exit_bb: Block<'ctx>,
 }
 
-/// Lower one iteration's body inside its loop context and discharge what the
+/// Lowers one iteration's body inside its loop context and discharges what the
 /// iteration owes on its fall-through edge: the arena rewind and the owned FFI
 /// strings, as `break` and `continue` do on their own edges
-/// (`stmt::break_continue`). No terminator is emitted — the caller decides
+/// (`stmt::break_continue`). No terminator is emitted; the caller decides
 /// whether the tail carries the step or branches to an update block.
 pub(super) fn lower_iteration<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -131,15 +143,13 @@ pub(super) fn lower_iteration<'ctx, 'hir>(
     scope: IterationScope,
 ) -> Result<(), CodegenError> {
     cg.ir().position(sites.body_bb);
-    // Snapshot the bump position at the top of the iteration so the rewind
-    // reclaims exactly this iteration's allocations.
+    // The rewind then reclaims exactly this iteration's allocations.
     let arena_mark = scope
         .arena_per_iteration
         .then(|| arena_inline::emit_arena_mark(cg))
         .transpose()?;
     // Gated apart from the bump mark: both calls land in the hot loop, and a
-    // body of plain data — what the per-iteration arena exists for — must keep
-    // paying nothing.
+    // plain-data body must keep paying nothing.
     let arena_finalizer_mark = scope
         .arena_finalizers_per_iteration
         .then(|| arena_finalizer::emit_mark(cg))
@@ -157,7 +167,7 @@ pub(super) fn lower_iteration<'ctx, 'hir>(
 
     // A self-terminated body needs neither cleanup: its edges carry their own.
     if !cg.current_block_is_terminated() {
-        // Else the slot is overwritten next iteration without a free; only
+        // Otherwise the slot is overwritten next iteration without a free. Only
         // non-escaping strings register, and the freed slot is nulled.
         cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
         cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
@@ -165,19 +175,29 @@ pub(super) fn lower_iteration<'ctx, 'hir>(
     Ok(())
 }
 
-/// Lower the body inside its loop context, discharge what the iteration owes,
-/// and close the back-edge.
+/// One iteration of a loop: its shape, blocks, body and arena scope.
+pub(super) struct LoopIteration<'a, 'ctx> {
+    pub(super) shape: LoopShape,
+    pub(super) blocks: &'a LoopBlocks<'ctx>,
+    pub(super) body: &'a HirBlock,
+    pub(super) scope: IterationScope,
+}
+
+/// Lowers the body inside its loop context, discharges what the iteration owes,
+/// and closes the back-edge.
 ///
-/// Answers the back-edge branch when it *is* the latch — that is, when no
-/// dedicated update block exists for LLVM's `!llvm.loop` metadata to hang off
-/// instead.
+/// Answers the back-edge branch when it *is* the latch, that is when no
+/// dedicated update block exists for LLVM's `!llvm.loop` metadata to hang off.
 pub(super) fn emit_body_and_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    shape: LoopShape,
-    blocks: &LoopBlocks<'ctx>,
-    body: &HirBlock,
-    scope: IterationScope,
+    iteration: LoopIteration<'_, 'ctx>,
 ) -> Result<Option<Instruction<'ctx>>, CodegenError> {
+    let LoopIteration {
+        shape,
+        blocks,
+        body,
+        scope,
+    } = iteration;
     let continue_target = blocks.continue_target(shape);
     let sites = IterationSites {
         body_bb: blocks.body,
@@ -194,7 +214,7 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
     Ok(blocks.update.is_none().then_some(br))
 }
 
-/// Emit a `for`'s update block, answering its branch — which is the latch
+/// Emits a `for`'s update block and answers its branch, which is the latch
 /// whenever the block exists.
 pub(super) fn emit_update_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

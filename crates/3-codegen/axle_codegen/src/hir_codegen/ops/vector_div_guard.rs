@@ -1,11 +1,10 @@
 //! Lane-wise divisor guard for vector `Div` / `Mod`.
 //!
-//! Mirrors the scalar `emit_signed_div_guard` / `emit_float_div_guard`
-//! (in [`super::div_guard`]) lifted lane-wise: build a per-lane "bad divisor"
-//! `<N x i1>` mask, fold it to one `i1` via `llvm.vector.reduce.or`,
-//! and route it through the shared `emit_runtime_guard` abort so a
-//! vector `/` `%` can never produce the poison / `±Inf` lane its scalar
-//! counterpart would have trapped on.
+//! The scalar `emit_signed_div_guard` / `emit_float_div_guard` (in
+//! [`super::div_guard`]) lifted lane-wise: a per-lane "bad divisor" `<N x i1>`
+//! mask, folded to one `i1` via `llvm.vector.reduce.or` and routed through the
+//! shared `emit_runtime_guard` abort, so a vector `/` `%` never produces the
+//! poison / `±Inf` lane its scalar counterpart would have trapped on.
 
 use axle_hir::{HirType, ScalarSignedness};
 
@@ -15,24 +14,25 @@ use axle_codegen_kernel::ir::{Cond, Vector};
 use axle_codegen_kernel::widths::SignFill;
 use axle_codegen_kernel::{downcast, module};
 
+use super::arith::ArithOperands;
 use super::guard_msg;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 use crate::hir_codegen::ProgramCodegen;
 use crate::{error, labels};
 
-/// Emit the divisor guard for a vector `Div` / `Mod`. The float and
-/// signed-int paths trap a zero divisor (and, for signed ints, the
-/// `INT_MIN / -1` overflow lane); unsigned integer lanes trap a zero
-/// divisor only — `INT_MIN / -1` is not UB for `udiv`/`urem`, and the
-/// signed overflow check would wrongly abort valid unsigned operands
-/// like `255 / 255`.
+/// Emits the divisor guard for a vector `Div` / `Mod`. Float and signed-int
+/// lanes trap a zero divisor (signed also the `INT_MIN / -1` lane); unsigned
+/// lanes trap a zero divisor only, since the signed overflow check would
+/// wrongly abort valid unsigned operands like `255 / 255`.
 pub(super) fn emit_vector_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lv: Vector<'ctx>,
-    rv: Vector<'ctx>,
+    operands: ArithOperands<Vector<'ctx>>,
     signedness: ScalarSignedness,
 ) -> Result<(), CodegenError> {
+    let ArithOperands {
+        lhs: lv, rhs: rv, ..
+    } = operands;
     let vec_ty = rv.repr();
     let lanes = vec_ty.lanes();
     let (bad_vec, panic_msg) = if vec_ty.element().as_float().is_some() {

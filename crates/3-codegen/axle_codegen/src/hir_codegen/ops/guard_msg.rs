@@ -1,11 +1,6 @@
-//! Runtime panic messages for the division divisor guards.
-//!
-//! Each string is baked into the binary via `axle_panic_msg` and
-//! printed to stderr when a `/` or `%` hits a zero divisor (or the
-//! `INT_MIN / -1` signed-overflow shape). Centralised here so the
-//! scalar (`arith.rs`) and lane-wise vector (`vector_div_guard.rs`)
-//! guards phrase the same failure identically and a wording change
-//! touches one place rather than five call sites.
+//! Runtime panic messages for the division divisor guards, baked into the
+//! binary through `axle_panic_msg`. Shared by the scalar and lane-wise vector
+//! guards so the same failure reads the same on both.
 
 /// Scalar signed `/` `%`: zero divisor or `INT_MIN / -1` overflow.
 pub(super) const SIGNED_DIV: &str =

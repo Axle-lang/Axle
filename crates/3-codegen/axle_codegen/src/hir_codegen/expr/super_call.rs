@@ -23,7 +23,6 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     };
     let base_ctor = cg.resolve_function(ctor_fid)?;
 
-    // Resolve `self` — the first param of the enclosing function.
     let self_param_id = cg
         .state
         .bindings
@@ -32,9 +31,8 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
     let self_val = self_slot.read(cg.ir(), labels::LL_SUPER_SELF)?;
 
-    // Width matching against the base ctor's signature is sema's:
-    // `super_arg_check` wraps mismatched numerics in a `HirCast`.
-    let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::None)?;
+    // Sema's `super_arg_check` wraps width-mismatched numerics in a `HirCast`.
+    let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::NoCarrier)?;
     cg.ir().call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())
 }

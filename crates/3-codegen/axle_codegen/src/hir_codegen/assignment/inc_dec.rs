@@ -1,19 +1,17 @@
 //! `x++`, `x--`, `++x`, `--x` lowering.
 //!
-//! Reuses `super::assign::apply_arith_op` for the +/- step and
-//! `super::after_store::after_store` for what the write then owes, so this
-//! path and the compound-assignment one share both implementations.
+//! Reuses [`super::assign`]'s `apply_arith_op` for the +/- step and
+//! [`super::after_store`] for what the write then owes, so this path and the
+//! compound-assignment one share both.
 //!
 //! ## Overflow
 //!
-//! The `+ 1` / `- 1` step is emitted via `apply_arith_op` — same
-//! `add` / `sub` instructions as bare `x = x + 1`, no `nsw` / `nuw`
-//! flags. Matches Axle's spec-level wrap semantics
-//! (see `axle_sema::hir_builder::expr::binary::arith` doc-comment):
-//! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
+//! The step emits the same `add` / `sub` as bare `x = x + 1`, with no `nsw` /
+//! `nuw`: `x++` on `i32::MAX` wraps to `i32::MIN` and never traps (the wrap
+//! semantics `axle_sema::hir_builder::expr::binary::arith` documents). Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+use axle_hir::{ArithOp, HirIncDecExpr, HirType, IncDecOp};
 
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::widths::SignFill;
@@ -26,22 +24,23 @@ use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
+/// Lowers `x++` / `x--` / `++x` / `--x`; a postfix form yields the old value,
+/// a prefix form the new one.
 pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    target: &HirLValue,
-    op: IncDecOp,
+    step: &HirIncDecExpr,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let (target, op) = (&step.target, step.op);
     let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = array_storage::is_array_element_target(target);
-    // Load through the array's storage shape and narrow to the HIR shape, keeping
-    // read↔write in lock-step as `compound` / `assign`. Only numeric element
-    // types reach here, whose storage == map, so it is a no-op that stops drift.
+    // Only numeric element types reach here, whose storage shape is their mapped
+    // shape, so the narrow below is a no-op that keeps read and write in step
+    // with `compound` / `assign`.
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    // Load through `load_with` (not a raw `build_load`) so `x++` carries the same
-    // TBAA / `!align` / `!noundef` metadata as the `x += 1` compound path — a raw
-    // load silently strips the aliasing info. Under a reinterpreting place the
-    // door states none of it, which is the same answer at both callers.
+    // `load_with` gives `x++` the TBAA / `!align` / `!noundef` metadata of the
+    // `x += 1` path; a raw load strips the aliasing info. Under a reinterpreting
+    // place the door states none of it, for both callers alike.
     let loaded = cg.load_with(
         addr,
         result_ty,
@@ -50,10 +49,8 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     )?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
-    // The load consumed the slot's most recent store; drop it from the
-    // pending-store DSE tracker so the upcoming increment store doesn't
-    // erase the init store this read depends on (a raw `build_load` on
-    // a local pointer bypasses the invariant `load_local` maintains).
+    // The load consumed the slot's last store: without dropping its pending
+    // entry the increment store would erase the init store this read depends on.
     if let Some(id) = target.as_local() {
         cg.drop_pending_local_store(id.0);
     }
@@ -78,19 +75,15 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
             result_ty,
         },
     )?;
-    // Widen back to the storage shape before the store so an array-element
-    // slot is written at its full storage width (no-op for the numeric
-    // element types `inc_dec` actually reaches).
+    // No-op for the numeric element types that reach here.
     let stored = if is_array_elem {
         array_storage::widen_to_storage(cg, new_val, result_ty)?
     } else {
         new_val
     };
     let store_inst = cg.store_with(addr, stored, result_ty, AliasTag::of_place(target))?;
-    // `arr[i]++` writes through `ptr`, so it owes the same four as `assign` /
-    // `compound` — not least the GEP forwarding cache, or a later `arr[i]` read
-    // in this block would observe the pre-increment value an earlier load
-    // cached.
+    // `arr[i]++` owes the same four as `assign` / `compound`; skipping the GEP
+    // forwarding cache would let a later `arr[i]` read see the pre-increment value.
     after_store(
         cg,
         target,
@@ -101,7 +94,6 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
             storage_shaped: stored,
         },
     )?;
-    // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
         IncDecOp::PreInc | IncDecOp::PreDec => new_val,

@@ -1,9 +1,10 @@
-//! Control flow in expression position: `Ternary`, `If`, `Block`.
+//! Control flow in expression position: `Ternary`, `??` and `Block`.
 //!
-//! All three produce a value and are lowered as basic-block
-//! diamonds with a phi at the merge.
+//! Ternary and `??` are basic-block diamonds with a φ at the merge (`??` is a
+//! `select` when sema stamped it branchless); `Block` lowers its statements in
+//! place.
 
-use axle_hir::{HirBlock, HirExpr, HirNullCoalesce, HirType};
+use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce, HirType};
 
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::regions::{
@@ -16,39 +17,33 @@ use crate::hir_codegen::nullable::{self, NullTest};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 
-/// `lhs ?? rhs` — routes to the branchless or the branching lowering by
-/// the sema-stamped `nc.branchless` flag (CONV-001: the shape decision is
-/// read off the HIR, never re-derived here). `branchless` is set only when
-/// `rhs` is side-effect-free and non-trapping, so a `select` that evaluates
-/// both arms is sound.
+/// Lowers `lhs ?? rhs` branchlessly or by branching, as the sema-stamped
+/// `nc.branchless` says. It is set only when `rhs` is side-effect-free and
+/// non-trapping, which makes a `select` that evaluates both arms sound.
 pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     nc: &HirNullCoalesce,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     if nc.branchless {
-        null_coalesce_select(cg, &nc.lhs, &nc.rhs, result_ty)
+        null_coalesce_select(cg, nc, result_ty)
     } else {
-        null_coalesce_branch(cg, &nc.lhs, &nc.rhs, result_ty)
+        null_coalesce_branch(cg, nc, result_ty)
     }
 }
 
-/// Branchless `lhs ?? rhs` — `select present, lhs, rhs`. Both operands are
-/// evaluated unconditionally: sound because sema only stamps `branchless`
-/// when `rhs` is side-effect-free and non-trapping. Emits no basic block,
-/// so the value stays in a register across a hot loop instead of forcing a
-/// `cond-br` + phi. Mirrors the two nullable representations of the
-/// branching path: a tagged `{ i1, T }` selects on its present flag, an
-/// opaque pointer selects on `!= null`.
+/// Branchless `lhs ?? rhs` as `select present, lhs, rhs`, both operands
+/// evaluated. It emits no block, so the value stays in a register across a hot
+/// loop instead of a `cond-br` + φ. A tagged `{ i1, T }` selects on its present
+/// flag, an opaque pointer on `!= null`.
 fn null_coalesce_select<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lhs: &HirExpr,
-    rhs: &HirExpr,
+    nc: &HirNullCoalesce,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let (lhs, rhs) = (&*nc.lhs, &*nc.rhs);
     let lhs_val = cg.lower_expr(lhs)?;
-    // Coerce the fallback to the result width (`i64_null ?? -1` widens the
-    // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
+    // Widens `i64_null ?? -1`'s `i32` fallback; a no-op for pointer results.
     let rhs_val = cg.lower_expr(rhs)?;
     let rhs_val = numeric::coerce_numeric(cg, rhs_val, &rhs.ty, result_ty)?;
     let (present, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Present)?;
@@ -57,19 +52,16 @@ fn null_coalesce_select<'ctx, 'hir>(
         .select(present, live_lhs, rhs_val, labels::LL_COALESCE_SELECT)?)
 }
 
-/// Branching `lhs ?? rhs` — evaluate `lhs` once, branch on null, fall
-/// through to `rhs` when null. The phi at the merge picks the live value.
-/// `lhs` is evaluated *before* the branch so its potentially expensive
-/// sub-expression runs at most once; `rhs` only runs on the null path — the
-/// lowering chosen when `rhs` may have a side effect or trap.
+/// Branching `lhs ?? rhs`: `lhs` is evaluated once before the branch, and `rhs`
+/// runs only on the null path, the lowering chosen when `rhs` may have a side
+/// effect or trap. The φ at the merge picks the live value.
 fn null_coalesce_branch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lhs: &HirExpr,
-    rhs: &HirExpr,
+    nc: &HirNullCoalesce,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Evaluate the (possibly nullable) lhs once, then reduce it to the
-    // test and the value that flows on the non-null edge.
+    let (lhs, rhs) = (&*nc.lhs, &*nc.rhs);
+    // Reduced to the null test and the value flowing on the non-null edge.
     let lhs_val = cg.lower_expr(lhs)?;
     let (is_null, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Absent)?;
 
@@ -84,34 +76,30 @@ fn null_coalesce_branch<'ctx, 'hir>(
     )?;
     branch_weights::attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
 
-    // The fallback may itself early-terminate (a block-expr ending in
-    // `return` / `throw` / `break`), in which case it never reaches the merge
-    // and owes no φ incoming — the region reads that from the builder.
+    // A fallback that early-terminates (a block ending in `return` / `throw` /
+    // `break`) never reaches the merge and owes no φ incoming; the region reads
+    // that from the builder.
     let rhs_val = cg.lower_expr(rhs)?;
-    // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an i32) by
-    // widening it to the result type; the φ needs both incomings at the exact
-    // result width. A no-op for pointer-shaped results.
+    // The φ needs both incomings at the exact result width, and sema accepts a
+    // narrower fallback (`i64_null ?? -1`). A no-op for pointer results.
     let rhs_val = numeric::coerce_numeric(cg, rhs_val, &rhs.ty, result_ty)?;
 
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(guard.seal(&cg.ir(), ty, rhs_val, live_lhs, labels::LL_IFX_PHI)?)
 }
 
-/// `cond ? then : else` and the `if`-expression — a two-way region joined by
-/// a φ.
+/// `cond ? then : else`: a two-way region joined by a φ.
 ///
-/// The blocks and the branch are [`CondBranch`]'s; what stays here is the
-/// pair of facts the kernel has no view on: each arm's value has to reach the
-/// φ at the diamond's own result type, and two live arms disagreeing on that
-/// type is a sema bug worth a diagnostic naming both.
+/// The blocks and the branch are [`CondBranch`]'s; what stays here is what the
+/// kernel has no view on: each arm's value must reach the φ at the diamond's
+/// result type, and two live arms disagreeing on it is a sema bug that deserves a
+/// diagnostic naming both.
 pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: &HirExpr,
-    then_expr: &HirExpr,
-    else_expr: &HirExpr,
+    diamond: &HirConditional,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let c = cg.lower_cond(cond)?;
+    let c = cg.lower_cond(&diamond.cond)?;
     let region = CondBranch::open(
         &cg.ir(),
         c,
@@ -122,28 +110,26 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
         },
     )?;
 
-    let then_val = lower_arm(cg, then_expr, result_ty)?;
+    let then_val = lower_arm(cg, &diamond.then_expr, result_ty)?;
     let region = region.otherwise(&cg.ir(), then_val)?;
-    let else_val = lower_arm(cg, else_expr, result_ty)?;
+    let else_val = lower_arm(cg, &diamond.else_expr, result_ty)?;
 
     refuse_arm_type_mismatch(then_val, else_val)?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(region.seal(&cg.ir(), ty, else_val, labels::LL_IFX_PHI)?)
 }
 
-/// Lower one arm at the builder's current position and bring its value to the
-/// diamond's result type. `None` when the arm terminated on its own — an
-/// inner `return`, `throw` or `break` reaches no join and contributes no
-/// incoming.
+/// Lowers one arm at the builder's position and brings its value to the
+/// diamond's result type; `None` when the arm terminated on its own (an inner
+/// `return`, `throw` or `break` reaches no join).
 ///
-/// Two coercions, both emitted inside the arm's own block. Sema's
-/// `TernaryBranch` assignability accepts an arm narrower than the result
-/// (`c ? aI64 : bI32` stamps the ternary `i64` off the then-arm and leaves the
-/// else-arm `i32`) without wrapping it in a `Cast`, so the width is matched
-/// here — the same reason `match_expr` and `null_coalesce` coerce their arms.
-/// And when the result is a tagged `Nullable<value-primitive>`, a bare scalar
-/// arm or a `null` literal has to be lifted into the `{ i1, T }` struct, or it
-/// would disagree with the φ's own type.
+/// Two coercions, both emitted inside the arm's block. Sema's `TernaryBranch`
+/// assignability accepts an arm narrower than the result (`c ? aI64 : bI32`
+/// stamps the ternary `i64` off the then-arm and leaves the else-arm `i32`)
+/// without a `Cast`, so the width is matched here, as `match_expr` and
+/// `null_coalesce` do. And when the result is a tagged
+/// `Nullable<value-primitive>`, a bare scalar arm or a `null` literal is lifted
+/// into the `{ i1, T }` struct, or it would disagree with the φ's type.
 fn lower_arm<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -161,10 +147,9 @@ fn lower_arm<'ctx, 'hir>(
 
 /// Two live arms must reach the φ at one type.
 ///
-/// The kernel refuses the mismatch too, but from a position that can only
-/// name the φ; this one renders both LLVM types, which is what says *which*
-/// arm drifted. An arm that terminated contributes no incoming and so cannot
-/// disagree with anything.
+/// The kernel refuses the mismatch too, but can only name the φ; this one
+/// renders both LLVM types, which says *which* arm drifted. A terminated arm
+/// contributes no incoming and cannot disagree.
 fn refuse_arm_type_mismatch(
     then_val: Option<Value<'_>>,
     else_val: Option<Value<'_>>,
@@ -177,15 +162,13 @@ fn refuse_arm_type_mismatch(
     Ok(())
 }
 
-/// `Block(HirBlock)` as an expression — walks the stmts and returns
-/// the trailing `result` value. A block without a trailing expression
-/// evaluates to `Unit` (`i8 0`).
+/// `Block(HirBlock)` as an expression: its statements, then the trailing
+/// `result` value.
 ///
-/// Important: `super::dispatch_stmt::lower_block` already evaluates `block.result`
-/// for its side effects on the statement path (function bodies, if-stmt
-/// branches, loop bodies) where the value is discarded. In expression
-/// position we own the result, so we lower the stmts on our own and
-/// evaluate `result` once.
+/// `dispatch_stmt::lower_block` evaluates `block.result` for side effects only,
+/// on the statement path where the value is discarded. In expression position
+/// the result is the value, so the statements are lowered here and `result` is
+/// evaluated once.
 pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
@@ -194,23 +177,18 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     for stmt in &block.stmts {
         dispatch_stmt::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
-            // Early terminator (inner `return` / `throw` / `break`): the merge
-            // value is unreachable, and the caller still needs *something* to
-            // put in its φ or its slot.
-            //
-            // A zero of the block's **own** type, not of `Unit`: nothing reads it
-            // either way, but a `Unit` here is an `i8` handed to a caller holding
-            // an `i32` slot — a dead store of the wrong width, indistinguishable
-            // from a live one that is wrong.
+            // The merge value is unreachable but the caller needs something for
+            // its φ or slot: a zero of the block's **own** type, since a `Unit`
+            // `i8` handed to an `i32` slot is a wrong-width dead store that looks
+            // like a live one.
             let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
             return Ok(cg.zero_of(llvm_ty));
         }
     }
     match &block.result {
         Some(r) => cg.lower_expr(r),
-        // No trailing expression. `Unit` is the whole story; otherwise every
-        // path diverged, so the value is unreachable — typed for the same reason
-        // the early-terminator arm types its own: an untyped dead store lies.
+        // No trailing expression: `Unit`, or every path diverged and the value is
+        // unreachable, typed for the reason above.
         None => {
             let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
             Ok(cg.zero_of(llvm_ty))
@@ -283,11 +261,9 @@ mod tests {
             .unwrap();
     }
 
-    /// Regression: a `??` whose `rhs` early-terminates (a block-expr
-    /// ending in `return`) must not feed the dead rhs edge into the
-    /// merge phi. Before the fix the phi listed `(rhs_val, rhs_exit)`
-    /// even though no `br` reached `merge_bb`, so the phi's predecessor
-    /// set disagreed with the CFG and `verify()` rejected the function.
+    /// A `??` whose `rhs` early-terminates (a block ending in `return`) must not
+    /// feed the dead rhs edge into the merge φ, or its predecessor set disagrees
+    /// with the CFG and `verify()` rejects the function.
     #[test]
     fn null_coalesce_rhs_returns_verifies() {
         let lhs = HirExpr::new(

@@ -1,11 +1,10 @@
 //! Assignment family: `=`, compound (`+=`, …), inc/dec, AddrOf, Deref.
 //!
-//! Every `HirLValue` variant produces an LLVM pointer. `Field`
-//! emits a struct-GEP against the user-type layout registered in
-//! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
-//! matching the rvalue path in `mem::index`.
+//! Every `HirLValue` variant produces an LLVM pointer. `Field` emits a
+//! struct-GEP against the user-type layout; `Index` emits an array-or-pointer
+//! GEP matching the rvalue path in `mem::index`.
 //!
-//! Split into focused sub-modules, one question each:
+//! One question per sub-module:
 //!
 //! | Module | Answers |
 //! |---|---|
@@ -26,6 +25,7 @@ mod store_shape;
 
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
+pub(super) use lvalue::FieldRef;
 
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -37,34 +37,29 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 
-/// Write to a field whose child sema folded **into** its parent
-/// (`inline_fields`): construct the child in the sub-object's storage instead
+/// Writes to a field whose child sema folded **into** its parent
+/// (`inline_fields`): constructs the child in the sub-object's storage instead
 /// of allocating one and storing a pointer to it.
 ///
-/// This is where the allocation disappears. The field is a `%T.Child` in the
-/// parent, so there is no pointer to store — and the value being assigned is,
-/// by the gate that chose this field, always a fresh `new Child(…)`. Running
-/// the allocation pipeline's initialisation half over the GEP is what makes the
-/// sub-object indistinguishable from the separate object it replaces.
+/// The field is a `%T.Child` in the parent, so there is no pointer to store, and
+/// the gate that chose this field guarantees the assigned value is a fresh
+/// `new Child(…)`. Running the allocation pipeline's initialisation half over
+/// the GEP makes the sub-object indistinguishable from the separate object it
+/// replaces.
 ///
-/// Unpacking the allocation variant here is the reason this lives in `mod.rs`
-/// (CONV-002): it is a declared variant unpacker, not a shape decision. The
-/// decision was `field_inline`'s, and it carries the promise this match relies
-/// on — *every* write to an inlined field is a fresh allocation. A value of any
-/// other shape means that promise was broken upstream, so it is an internal
-/// error rather than a silently different lowering.
-///
-/// `SharedAlloc` is absent on purpose and is not an omission: a `Shared<T>`
-/// field is refcounted and never inlinable, so a shared allocation cannot reach
-/// an inlined field. It lands in the error arm with everything else.
+/// Unpacking the allocation variant is why this lives in `mod.rs` (a declared
+/// variant unpacker, not a shape decision). Any other shape means the
+/// `field_inline` promise broke upstream and is an internal error, not a
+/// different lowering. `SharedAlloc` lands in that arm on purpose: a `Shared<T>`
+/// field is refcounted and never inlinable.
 pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
-    index: u32,
-    origin: axle_hir::TypeId,
+    field: FieldRef,
     value: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
+    let origin = field.origin;
+    let dest_addr = lvalue::field_place_ptr(cg, receiver, field)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => allocation::AllocSite::new(a),
         HirExprKind::ArenaAlloc(a) => {
@@ -73,29 +68,23 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };
     allocation::construct_in_place(cg, dest_addr.ptr(), site)?;
-    // The sub-object's address is its value, the same answer a read of the
-    // field gives — so `let w = (p.a = new Wrap(1))` and a later `p.a` name one
-    // location, as they would have with a pointer field.
+    // The sub-object's address is its value, as for a read of the field, so
+    // `let w = (p.a = new Wrap(1))` and a later `p.a` name one location.
     Ok(dest_addr.ptr().into())
 }
 
+/// Lowers `&operand` to the address of the operand's storage; a by-value
+/// operand with no storage gets a fresh entry-block temporary.
 pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Anyone holding the resulting pointer can subsequently write
-    // through it, invalidating any value the load cache had recorded
-    // for the same local. Drop the whole cache rather than guess
-    // who took which address.
+    // Whoever holds the pointer can write through it, invalidating cached
+    // loads; the whole cache goes rather than guessing which local was taken.
     cg.clear_local_load_cache();
-    // A *place* operand is addressed through the very resolver the write
-    // path uses, so `&p` and a store to `p` name one location. A
-    // by-value operand has no location, and only then is a temporary
-    // materialised.
-    //
-    // `as_alloca` fails loudly on `Direct` slots — taking the address of
-    // a binding sema marked immutable is a bug that should surface here
-    // rather than silently materialise an alloca.
+    // A place operand uses the write path's resolvers, so `&p` and a store to
+    // `p` name one location; only a by-value operand gets a temporary.
+    // `as_alloca` refuses a `Direct` slot instead of silently materialising one.
     match &operand.kind {
         HirExprKind::Local(id) => cg
             .resolve_local(*id, ctx_hint::ADDR_OF)?
@@ -105,10 +94,8 @@ pub(super) fn addr_of<'ctx, 'hir>(
             .resolve_param(*id, ctx_hint::ADDR_OF)?
             .as_alloca()
             .map(|a| a.ptr().into()),
-        // `&arr[i]` / `&obj.f` project into storage that already exists.
-        // Every fact the GEP needs — the widening signedness, the bounds
-        // policy, the length source, the owning type — is read off the
-        // node sema stamped; none of it is recomputed here (CONV-001).
+        // `&arr[i]` / `&obj.f` project into existing storage; every GEP fact is
+        // read off the node sema stamped.
         HirExprKind::Index(i) => lvalue::index_place_ptr(
             cg,
             IndexAccess {
@@ -121,7 +108,11 @@ pub(super) fn addr_of<'ctx, 'hir>(
         )
         .map(|p| p.ptr().into()),
         HirExprKind::Field(f) => {
-            lvalue::field_place_ptr(cg, &f.receiver, f.index, f.origin.0).map(|p| p.ptr().into())
+            let field = FieldRef {
+                index: f.index,
+                origin: f.origin,
+            };
+            lvalue::field_place_ptr(cg, &f.receiver, field).map(|p| p.ptr().into())
         }
         // `&*p` is `p`: the operand already *is* the address, so
         // re-loading through it would hand back the pointee.
@@ -132,11 +123,73 @@ pub(super) fn addr_of<'ctx, 'hir>(
             }
             Ok(v)
         }
-        _ => {
-            // A by-value operand (`&42`, `&(a + b)`, a call result) owns no
-            // storage, so evaluate into a fresh entry alloca and hand back its
-            // address. There is no stable identity across re-evaluations, which is
-            // why this arm is reached only when the operand names no place.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Global(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => {
+            // A by-value operand (`&42`, `&(a + b)`, a call result) owns no storage:
+            // evaluate into a fresh entry alloca and hand back its address.
             let v = cg.lower_expr(operand)?;
             let ty = cg.mcg.type_mapper.map(&operand.ty)?;
             let tmp = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
@@ -145,21 +198,20 @@ pub(super) fn addr_of<'ctx, 'hir>(
     }
 }
 
+/// Lowers the rvalue `*operand` as a byte-aligned load through the pointer.
 pub(super) fn deref<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // sema's `pointer_ops::dereference` gate guarantees a `*p` operand is
-    // a pointer; a non-pointer value here is sema↔codegen drift.
+    // Sema's `pointer_ops::dereference` gate guarantees a pointer operand.
     let ptr = cg
         .lower_expr(operand)?
         .as_pointer()
         .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    // Byte alignment: `p` is a value the program computed, so nothing proves
-    // the address is naturally aligned for what it points at — the same reason
-    // the access carries no alias tag (`tbaa::AliasTag`).
+    // `p` is program-computed, so nothing proves natural alignment for the
+    // pointee, nor an alias tag (`tbaa::AliasTag`).
     cg.ir()
         .load_unaligned(ty, ptr, labels::LL_DEREF)
         .map_err(Into::into)

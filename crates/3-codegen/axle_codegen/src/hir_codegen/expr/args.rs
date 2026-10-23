@@ -1,10 +1,9 @@
 //! Argument lowering.
 //!
-//! Several call-emission sites need the same step: lower each HIR argument and
-//! collect the values into the [`CallArgs`] a call is emitted from. These free
-//! functions own that loop so the sites stay a single
-//! `args::lower_args(...)?` call, and the per-argument bounds sema proved are
-//! announced from one place.
+//! Several call-emission sites lower each HIR argument and collect the values
+//! into the [`CallArgs`] a call is emitted from. These functions own that loop,
+//! so the sites stay a single `args::lower_args(...)?` call and the
+//! per-argument bounds sema proved are announced from one place.
 
 use axle_hir::{CallEffect, HirExpr, HirExprKind, ProvenRange};
 
@@ -24,16 +23,15 @@ use crate::labels;
 ///
 /// A `Call` node carries the proofs positionally on its [`CallEffect`], so they
 /// travel with the node through inlining and monomorphisation. The other
-/// argument-bearing sites — a constructor invocation, a `super(...)` chain —
-/// are not `Call` nodes and have no carrier, which is a distinct state from
-/// "carrier present, nothing proved" and is spelled as its own variant rather
-/// than a synthesised empty effect.
+/// argument-bearing sites (a constructor invocation, a `super(...)` chain) have
+/// no carrier, a state distinct from "carrier present, nothing proved", so it is
+/// its own variant rather than a synthesised empty effect.
 #[derive(Clone, Copy)]
 pub(in crate::hir_codegen) enum ArgProofs<'a> {
     /// Read positionally off the call node's stamped effect.
     Stamped(&'a CallEffect),
     /// No carrier at this site: nothing is proved about any argument.
-    None,
+    NoCarrier,
 }
 
 impl ArgProofs<'_> {
@@ -41,28 +39,25 @@ impl ArgProofs<'_> {
     fn at(self, index: usize) -> ProvenRange {
         match self {
             ArgProofs::Stamped(e) => e.arg_range(index),
-            ArgProofs::None => ProvenRange::Unknown,
+            ArgProofs::NoCarrier => ProvenRange::Unknown,
         }
     }
 }
 
-/// Lower a slice of HIR expression args into the
-/// [`CallArgs`], which is what a call is emitted from. Sized up front so
-/// repeated pushes never regrow it.
+/// Lowers HIR argument expressions into the [`CallArgs`] a call is emitted from.
 pub(in crate::hir_codegen) fn lower_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<CallArgs<'ctx>, CodegenError> {
     let mut out = CallArgs::with_capacity(args.len());
-    push_lowered_args(cg, &mut out, args, proofs)?;
+    push_lowered_args(cg, &mut out, ArgList { args, proofs })?;
     Ok(out)
 }
 
-/// Variant that prepends one already-lowered value before the args —
-/// typical for method calls where the receiver is supplied separately
-/// and threaded as the first slot. The prepended value is not part of
-/// `args`, so the proof indices still line up with the HIR list.
+/// [`lower_args`] with one already-lowered value first, typically a method
+/// receiver supplied separately. It is not part of `args`, so the proof indices
+/// still line up with the HIR list.
 pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     first: Value<'ctx>,
@@ -71,32 +66,32 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
 ) -> Result<CallArgs<'ctx>, CodegenError> {
     let mut out = CallArgs::with_capacity(args.len() + 1);
     out.push(first);
-    push_lowered_args(cg, &mut out, args, proofs)?;
+    push_lowered_args(cg, &mut out, ArgList { args, proofs })?;
     Ok(out)
 }
 
-/// Lower each argument in `args` and append it to `out`: the one owner of the
-/// per-argument convention, shared by both collection entry points. The caller
-/// pre-sizes `out`.
+/// The arguments of one call site and what was proved about them.
+struct ArgList<'a> {
+    args: &'a [HirExpr],
+    proofs: ArgProofs<'a>,
+}
+
+/// Lowers each argument and appends it to `out`: the one owner of the
+/// per-argument convention, shared by both entry points.
 fn push_lowered_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     out: &mut CallArgs<'ctx>,
-    args: &[HirExpr],
-    proofs: ArgProofs<'_>,
+    list: ArgList<'_>,
 ) -> Result<(), CodegenError> {
-    for (i, a) in args.iter().enumerate() {
-        out.push(lower_arg(cg, a, proofs.at(i))?);
+    for (i, a) in list.args.iter().enumerate() {
+        out.push(lower_arg(cg, a, list.proofs.at(i))?);
     }
     Ok(())
 }
 
-/// Lower a single argument, applying ABI shaping. Statically-sized
-/// inline arrays (`T[N]`) are passed as opaque pointers to their
-/// backing storage rather than aggregate values — see
-/// [`crate::hir_codegen::types::HirTypeMapper::param_abi_type`] for the
-/// rationale. Without this, the by-value path would force a full
-/// `[N x T]` SSA load at every call site and LLVM legalisation would
-/// expand it into one scalar load per element.
+/// Lowers a single argument, applying ABI shaping: a static `T[N]` is passed as
+/// an opaque pointer to its backing storage rather than an aggregate value (see
+/// [`crate::hir_codegen::types::HirTypeMapper::param_abi_type`] for why).
 fn lower_arg<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
@@ -107,44 +102,55 @@ fn lower_arg<'ctx>(
     }
     let v = cg.lower_expr(arg)?;
     let reading = Signedness::from_signed(arg.ty.scalar_signedness().is_signed());
-    announce_arg_range(cg, v, range, reading)?;
-    // Nothing is adapted here: an enum-typed argument already carries its own
-    // layout, and a `T | null` argument is fed the right representation upstream
-    // — sema wraps a widening one in a `NullableWrap` cast, an already-nullable
-    // one arrives in the target shape.
+    announce_arg_range(
+        cg,
+        ArgValue {
+            value: v,
+            range,
+            reading,
+        },
+    )?;
+    // Nothing is adapted here: an enum argument carries its own layout, and a
+    // `T | null` argument arrives in the target shape, sema having wrapped a
+    // widening one in a `NullableWrap` cast.
     Ok(v)
 }
 
-/// Announce this argument's proven bound to the optimiser: `assume(arg >= floor)`
-/// right before the call — and, when the announced range also carries a
-/// `ceiling`, a second `assume(arg <= ceiling)`. After LLVM inlines an accessor
-/// like `ArrayList.get`, these facts dominate its `index < 0` guard and (when
-/// the ceiling is tight enough) its upper-bounds guard, so the guard(s) — and
-/// the `T | null` they feed — fold away.
-///
-/// A no-op for an unproven argument, a bound sema judged inert, or a
-/// non-integer value. Both questions — what was proved, and whether announcing
-/// it buys anything — are answered by `ProvenRange::to_announce` on the call
-/// node, so codegen re-derives nothing (CONV-001): the negative floor, the
-/// unbounded-above range and ⊥ are all withheld there, and `ceiling: None` is
-/// the type's spelling of "nothing is announced above".
-///
-/// `reading` is the argument type's own signedness: the bounds are mathematical
-/// integers, and the compare LLVM sees is a bit pattern at that signedness. The
-/// kernel door `FnBuilder::assume_int_in_range` holds the width check, so a
-/// bound the type cannot hold in `reading` is a broken stamp rather than a hint
-/// to drop, and surfaces as an internal codegen error.
-fn announce_arg_range<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    v: Value<'ctx>,
+/// A lowered argument, what was proved about it, and the signedness its type
+/// reads its bits with.
+struct ArgValue<'ctx> {
+    value: Value<'ctx>,
     range: ProvenRange,
     reading: Signedness,
+}
+
+/// Announces this argument's proven bound to the optimiser: `assume(arg >= floor)`
+/// right before the call, and `assume(arg <= ceiling)` when the range carries a
+/// ceiling. After LLVM inlines an accessor like `ArrayList.get`, these facts
+/// dominate its `index < 0` guard and, when the ceiling is tight enough, its
+/// upper-bounds guard, so the guards fold away.
+///
+/// A no-op for an unproven argument, a bound sema judged inert, or a non-integer
+/// value: `ProvenRange::to_announce` answers both what was proved and whether
+/// announcing it buys anything.
+///
+/// `reading` is the argument type's own signedness: the bounds are mathematical
+/// integers and the compare LLVM sees is a bit pattern at that signedness. The
+/// kernel door `FnBuilder::assume_int_in_range` holds the width check, so a bound
+/// the type cannot hold in `reading` is a broken stamp and an internal error.
+fn announce_arg_range<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arg: ArgValue<'ctx>,
 ) -> Result<(), CodegenError> {
+    let ArgValue {
+        value: v,
+        range,
+        reading,
+    } = arg;
     let Some(announced) = range.to_announce() else {
         return Ok(());
     };
-    // The door refuses a non-integer as a shape error; an argument with no
-    // integer range to state is a withhold, not a failure.
+    // The door refuses a non-integer as a shape error; here it is a withhold.
     if v.as_int().is_none() {
         return Ok(());
     }
@@ -162,11 +168,10 @@ fn announce_arg_range<'ctx>(
     Ok(())
 }
 
-/// Resolve the backing-storage pointer of a statically-sized array
-/// argument. A variant unpacker on the addressing path: `Local` /
-/// `Param` resolve their slot address directly, any other shape is
-/// lowered and spilled to a fresh entry alloca so the callee receives
-/// a pointer either way.
+/// The backing-storage pointer of a statically-sized array argument. A variant
+/// unpacker on the addressing path: `Local` / `Param` resolve their slot address
+/// directly, any other shape is lowered and spilled to an entry alloca so the
+/// callee receives a pointer either way.
 fn array_arg_pointer<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
@@ -175,10 +180,8 @@ fn array_arg_pointer<'ctx>(
         HirExprKind::Local(id) => {
             let s = cg.resolve_local(*id, ctx_hint::ADDR_OF)?;
             match s {
-                // A local array lives inline in its own alloca, so the
-                // alloca address IS the array's backing storage — pass it
-                // straight through. (Contrast the `Param::Alloca` arm
-                // below, which must *load* a pointer.)
+                // The alloca of a local array IS its backing storage (contrast
+                // the `Param::Alloca` arm, which must *load* a pointer).
                 slot::LocalSlot::Alloca(a) => Ok(a.ptr().into()),
                 slot::LocalSlot::Direct(v) => Ok(v),
             }
@@ -187,10 +190,9 @@ fn array_arg_pointer<'ctx>(
             let s = cg.resolve_param(*id, ctx_hint::ADDR_OF)?;
             match s {
                 slot::ParamSlot::Direct(v) => Ok(v),
-                // An array *parameter* was passed by pointer and spilled: the
-                // alloca holds the pointer, not the array, so load it.
-                // Returning `p` (as the local arm does) would hand the callee a
-                // pointer-to-pointer and land every GEP one indirection off.
+                // The alloca of a spilled array *parameter* holds the pointer, not
+                // the array; handing it on as the local arm does would give the
+                // callee a pointer-to-pointer.
                 slot::ParamSlot::Alloca(a) => {
                     let ptr_ty = cg.pointer_type();
                     Ok(cg
@@ -201,9 +203,9 @@ fn array_arg_pointer<'ctx>(
             }
         }
         _ => {
-            // A computed array temp; reuse a cached spill when this node was
-            // lowered already in the block (a transform can clone a subtree
-            // without fresh `HirNodeId`s). The entry-block alloca is stable.
+            // A computed array temp reuses the spill of an earlier lowering of
+            // this node in the block (a transform can clone a subtree without
+            // fresh `HirNodeId`s).
             if let Some(ptr) = cg.cached_array_arg_spill(arg.id) {
                 return Ok(ptr.into());
             }
@@ -285,9 +287,11 @@ mod tests {
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
         announce_arg_range(
             &mut cg,
-            v,
-            ArgProofs::Stamped(&effect).at(0),
-            Signedness::Signed,
+            ArgValue {
+                value: v,
+                range: ArgProofs::Stamped(&effect).at(0),
+                reading: Signedness::Signed,
+            },
         )
         .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
@@ -317,9 +321,11 @@ mod tests {
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, POS_INF)));
         announce_arg_range(
             &mut cg,
-            v,
-            ArgProofs::Stamped(&effect).at(0),
-            Signedness::Signed,
+            ArgValue {
+                value: v,
+                range: ArgProofs::Stamped(&effect).at(0),
+                reading: Signedness::Signed,
+            },
         )
         .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
@@ -342,8 +348,12 @@ mod tests {
         let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
-        announce_arg_range(&mut cg, v, ArgProofs::None.at(0), Signedness::Signed)
-            .expect("announce_arg_range must succeed");
+        let arg = ArgValue {
+            value: v,
+            range: ArgProofs::NoCarrier.at(0),
+            reading: Signedness::Signed,
+        };
+        announce_arg_range(&mut cg, arg).expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
@@ -362,9 +372,11 @@ mod tests {
         let effect = effect_with(ProvenRange::ProvenButInert(Interval::range(0, 1023)));
         announce_arg_range(
             &mut cg,
-            v,
-            ArgProofs::Stamped(&effect).at(0),
-            Signedness::Signed,
+            ArgValue {
+                value: v,
+                range: ArgProofs::Stamped(&effect).at(0),
+                reading: Signedness::Signed,
+            },
         )
         .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
@@ -385,9 +397,11 @@ mod tests {
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
         announce_arg_range(
             &mut cg,
-            v,
-            ArgProofs::Stamped(&effect).at(1),
-            Signedness::Signed,
+            ArgValue {
+                value: v,
+                range: ArgProofs::Stamped(&effect).at(1),
+                reading: Signedness::Signed,
+            },
         )
         .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
@@ -530,7 +544,7 @@ mod tests {
                 HirExprKind::IntLiteral(33),
             ),
         ];
-        let out = lower_args_prepended(&mut cg, receiver, &args, ArgProofs::None)
+        let out = lower_args_prepended(&mut cg, receiver, &args, ArgProofs::NoCarrier)
             .expect("lower_args_prepended must succeed");
         assert_eq!(
             out.len(),

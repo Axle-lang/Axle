@@ -1,11 +1,10 @@
 //! HIR `Cast` expression lowering.
 //!
-//! The `CastKind` carried by the HIR tells us exactly which LLVM
-//! instruction to emit — sema already classified the (source,
-//! target) pair.
+//! The `CastKind` carried by the HIR names the LLVM instruction to emit; sema
+//! already classified the (source, target) pair.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
+use axle_hir::{CastKind, HirCastExpr, NarrowingFit, ScalarSignedness};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
@@ -14,66 +13,81 @@ use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::widths::IntWrapFlags;
 use axle_codegen_kernel::{downcast, module};
 
-use super::narrow_guard::checked_narrow;
+use super::narrow_guard::{checked_narrow, NarrowTypes};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::{aggregates, nullable};
 use crate::labels;
 
+/// A value being converted: what is converted, to which LLVM type, and the
+/// sema-stamped signedness that picks the instruction.
+#[derive(Clone, Copy)]
+pub(super) struct Conversion<'ctx> {
+    pub(super) value: Value<'ctx>,
+    pub(super) target: Repr<'ctx>,
+    pub(super) signedness: ScalarSignedness,
+}
+
+/// Lowers a `Cast` by the sema-stamped `CastKind`.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    c: &axle_hir::HirCastExpr,
+    c: &HirCastExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (expr, to, kind, signedness) = (&c.expr, &c.to, c.kind, c.signedness);
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.mcg.type_mapper.map(to)?;
+    let conversion = Conversion {
+        value: v,
+        target: target_ty,
+        signedness,
+    };
     match kind {
-        // The source signedness (sema stamp) picks `zext` vs `sext` on the
-        // widening — an unsigned source zero-extends, and reading the stamp
-        // is what keeps a `u8` from arriving negative. Truncation is
-        // signedness-invariant.
-        CastKind::IntWidening => int_widen(cg, v, target_ty, signedness),
-        CastKind::IntTruncation => narrow(cg, v, target_ty, c.narrowing_fit.value, signedness),
+        // The stamped source signedness picks `zext` vs `sext`, which keeps a
+        // `u8` from arriving negative. Truncation is signedness-invariant.
+        CastKind::IntWidening => width_match(cg, conversion),
+        CastKind::IntTruncation => narrow(cg, conversion, c.narrowing_fit.value),
         // The same conversion, with the claim it carries checked.
         CastKind::CheckedIntNarrowing => {
-            checked_narrow(cg, v, &c.expr.ty, to, target_ty, signedness)
+            let types = NarrowTypes {
+                from: &c.expr.ty,
+                to,
+            };
+            checked_narrow(cg, conversion, types)
         }
-        CastKind::IntToFloat => int_to_float(cg, v, target_ty, signedness),
-        CastKind::FloatToInt => float_to_int(cg, v, target_ty, signedness),
+        CastKind::IntToFloat => int_to_float(cg, conversion),
+        CastKind::FloatToInt => float_to_int(cg, conversion),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
-        // `ptr → extern "C" (…) => R`: both sides are one opaque LLVM pointer,
-        // so the value passes unchanged. The cast exists on the Axle side for
-        // the type change and the `unsafe` gate, not to emit an instruction.
+        // `ptr → extern "C" (…) => R`: both sides are one opaque LLVM pointer.
+        // The cast exists for the type change and the `unsafe` gate.
         CastKind::PtrToFn => Ok(v),
-        // `enum → int` — unwrap the single-field `{ tag }` wrapper to its
-        // discriminant, then reconcile the tag width with the target int.
+        // `enum → int`: unwrap the single-field `{ tag }` wrapper, then
+        // reconcile the tag width with the target int.
         CastKind::EnumToInt => {
             let tag = aggregates::unwrap_enum_tag(cg, v)?;
             cg.match_int_width(
                 downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
-                // The stamp, which for an enum operand is its **backing** type's
-                // rule: `enum E : u8` widens with `zext`, `enum E : i8` with
-                // `sext`. `User(id)`'s own default would sign-extend `E::B = 200`.
+                // For an enum operand the stamp is its **backing** type's rule
+                // (`enum E : u8` widens with `zext`, `enum E : i8` with `sext`);
+                // `User(id)`'s own default would sign-extend `E::B = 200`.
                 signedness,
             )
             .map(Into::into)
         }
-        // Upcast (child → parent) is a no-op since the child's LLVM
-        // struct layout is a prefix of the parent's by construction.
+        // The child's LLVM struct layout is a prefix of the parent's by
+        // construction.
         CastKind::Upcast => Ok(v),
-        // Downcast (parent → child) needs a runtime type check (TypeId tag slot
-        // + tag-equality check + ClassCastException). Refuse it here so a
-        // mismatched layout cannot silently return garbage.
+        // A downcast needs a runtime type check (TypeId tag slot, tag-equality
+        // check, ClassCastException); refusing it keeps a mismatched layout from
+        // silently returning garbage.
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
-        // `T → T | null` widening at a call boundary — lift the value
-        // into the nullable representation the parameter declares.
+        // `T → T | null` at a call boundary: lifts the value into the nullable
+        // representation the parameter declares.
         CastKind::NullableWrap => nullable::coerce_nullable_boundary(cg, to, v),
-        // `T | null → T` after a proven-non-null narrowing — extract the
-        // payload from the tagged struct; a pointer-shaped nullable is
-        // already its payload, so it passes through.
+        // `T | null → T` after a proven-non-null narrowing: extracts the payload
+        // of a tagged struct; a pointer-shaped nullable is already its payload.
         CastKind::NullableUnwrap => match v.as_struct() {
             Some(_) => nullable::extract_value(cg, v),
             None => Ok(v),
@@ -85,8 +99,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
 /// The elements of a `Shared<T[]>`: its handle addresses the array's
 /// `[capacity | length]` header, so the array's own pointer is the handle
-/// advanced past it — the pointer every array reader expects, the length one
-/// word before it.
+/// advanced past it, with the length one word before.
 fn shared_array_payload<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     handle: Value<'ctx>,
@@ -101,45 +114,34 @@ fn shared_array_payload<'ctx, 'hir>(
     Ok(payload.into())
 }
 
-/// Widen an integer whose source signedness is the sema stamp — a thin
-/// name over [`ProgramCodegen::match_int_width`], which is where the
-/// `zext` / `sext` choice is made. The fact is read off the stamp, never
-/// re-derived from the value's width.
-fn int_widen<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-    target_ty: Repr<'ctx>,
-    signedness: ScalarSignedness,
-) -> Result<Value<'ctx>, CodegenError> {
-    width_match(cg, v, target_ty, signedness)
-}
-
-/// Narrow an integer to `target_ty`, carrying `nsw` when sema proved the operand
-/// fits it.
+/// Narrows an integer to the target type, carrying `nsw` when sema proved the
+/// operand fits it.
 ///
-/// The flag records the witness for what is left after sema's
-/// `narrowing_roundtrip`: the pairs that rewrite finds in the tree are already
-/// gone, and a pair LLVM assembles itself by inlining a narrow API is not folded
-/// from the flag.
+/// The flag is the witness for what remains after sema's `narrowing_roundtrip`
+/// has removed the pairs it finds in the tree; a pair LLVM assembles by inlining
+/// a narrow API is not folded from the flag.
 ///
-/// A width that needs no truncation at all (equal, or a widening reached through
-/// this arm) routes to [`width_match`] unchanged — there is no truncation to
-/// flag, and claiming otherwise on a `sext` would be a flag on the wrong opcode.
+/// A width needing no truncation (equal, or a widening reaching this arm) routes
+/// to [`width_match`]: there is nothing to flag, and the flag on a `sext` would
+/// sit on the wrong opcode.
 fn narrow<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-    target_ty: Repr<'ctx>,
-    fit: axle_hir::NarrowingFit,
-    signedness: ScalarSignedness,
+    conversion: Conversion<'ctx>,
+    fit: NarrowingFit,
 ) -> Result<Value<'ctx>, CodegenError> {
     if fit != NarrowingFit::SignedValue {
-        return width_match(cg, v, target_ty, signedness);
+        return width_match(cg, conversion);
     }
-    let iv = downcast::expect_int(v, "IntTruncation cast source lowers to an integer")?;
-    let target =
-        downcast::expect_int_type(target_ty, "IntTruncation cast target is an integer type")?;
+    let iv = downcast::expect_int(
+        conversion.value,
+        "IntTruncation cast source lowers to an integer",
+    )?;
+    let target = downcast::expect_int_type(
+        conversion.target,
+        "IntTruncation cast target is an integer type",
+    )?;
     if iv.bits() <= target.bits() {
-        return width_match(cg, v, target_ty, signedness);
+        return width_match(cg, conversion);
     }
     Ok(cg
         .ir()
@@ -147,71 +149,72 @@ fn narrow<'ctx, 'hir>(
         .into())
 }
 
-/// Reconcile an int value's width against `target_ty` via the single
-/// [`ProgramCodegen::match_int_width`] helper. `IntWidening` and
-/// `IntTruncation` both route here: the helper picks the extension from
-/// `signedness` and the direction from the runtime width pair, so a sema
-/// mis-classification (e.g. an `IntTruncation` stamped on an equal-width
-/// pair) degrades to a defensive identity rather than a raw
-/// `build_int_truncate` LLVM-verifier crash.
+/// Reconciles an int value's width against the target through the single
+/// [`ProgramCodegen::match_int_width`], where the `zext` / `sext` choice is made.
+/// `IntWidening` and `IntTruncation` both route here: the helper takes the
+/// extension from the stamped signedness and the direction from the width pair,
+/// so a mis-classified `IntTruncation` on an equal-width pair degrades to an
+/// identity rather than a verifier failure.
 fn width_match<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-    target_ty: Repr<'ctx>,
-    signedness: ScalarSignedness,
+    conversion: Conversion<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     cg.match_int_width(
         downcast::expect_int(
-            v,
+            conversion.value,
             "width_match reconciles an integer value against the target int width",
         )?,
-        downcast::expect_int_type(target_ty, "int-width cast target is an integer type")?,
-        signedness,
+        downcast::expect_int_type(
+            conversion.target,
+            "int-width cast target is an integer type",
+        )?,
+        conversion.signedness,
     )
     .map(Into::into)
 }
 
-/// Int → float, `sitofp` or `uitofp` as the stamp says. The two differ on
-/// exactly the top half of the source's range: `u64(2^63)` is `9.22e18` read
-/// unsigned and `-9.22e18` read signed.
+/// Int → float, `sitofp` or `uitofp` as the stamp says; they differ on exactly
+/// the top half of the source's range (`u64(2^63)` is `9.22e18` unsigned and
+/// `-9.22e18` signed).
 fn int_to_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-    target_ty: Repr<'ctx>,
-    signedness: ScalarSignedness,
+    conversion: Conversion<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let iv = downcast::expect_int(v, "IntToFloat cast source lowers to an integer")?;
+    let iv = downcast::expect_int(
+        conversion.value,
+        "IntToFloat cast source lowers to an integer",
+    )?;
     let float_ty =
-        downcast::expect_float_type(target_ty, "IntToFloat cast target is a float type")?;
-    // One door, one fact: the signedness and the label it prints under travel
-    // together, so a branch cannot pick one and forget the other.
-    let (of, name) = match signedness {
+        downcast::expect_float_type(conversion.target, "IntToFloat cast target is a float type")?;
+    // The signedness and its label travel together, so a branch cannot pick one
+    // and forget the other.
+    let (of, name) = match conversion.signedness {
         ScalarSignedness::Signed => (Signedness::Signed, labels::LL_SITOFP),
         ScalarSignedness::Unsigned => (Signedness::Unsigned, labels::LL_UITOFP),
     };
     Ok(cg.ir().int_to_float(iv, float_ty, of, name)?.into())
 }
 
-/// Float → signed int via the **saturating** intrinsic
-/// `@llvm.fptosi.sat.iN.fM`: out-of-range inputs clamp to the target
-/// int bounds and NaN maps to `0`, so the conversion is total (never
-/// poison) — which is what lets one spelling serve both `x as i32` and the
-/// stdlib's named roundings (`Math::round`, `truncToInt` / `floorToInt` /
-/// `ceilToInt`): they differ in how they round the *value*, and this is the
-/// step that then makes it fit.
+/// Float → int via the **saturating** intrinsic `@llvm.fptosi.sat.iN.fM` (or
+/// `fptoui.sat`): out-of-range inputs clamp to the target bounds and NaN maps to
+/// `0`, so the conversion is total, never poison. That lets one spelling serve
+/// `x as i32` and the stdlib's named roundings (`Math::round`, `truncToInt`,
+/// `floorToInt`, `ceilToInt`), which differ only in how they round the *value*
+/// before it is made to fit.
 fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-    target_ty: Repr<'ctx>,
-    signedness: ScalarSignedness,
+    conversion: Conversion<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let fv = downcast::expect_float(v, "FloatToInt cast source lowers to a float")?;
-    let int_ty = downcast::expect_int_type(target_ty, "FloatToInt cast target is an integer type")?;
+    let fv = downcast::expect_float(conversion.value, "FloatToInt cast source lowers to a float")?;
+    let int_ty = downcast::expect_int_type(
+        conversion.target,
+        "FloatToInt cast target is an integer type",
+    )?;
     let float_bits = fv.repr().bits()?.bits();
-    // The saturating intrinsic the *target* signedness names: `fptoui.sat`
-    // clamps a negative input to `0`, where `fptosi.sat` would clamp it to
-    // `INT_MIN` and hand an unsigned slot the largest value there is.
-    let name = if signedness.is_signed() {
+    // The *target* signedness names the intrinsic: `fptoui.sat` clamps a negative
+    // input to `0`, where `fptosi.sat` would clamp to `INT_MIN` and hand an
+    // unsigned slot its largest value.
+    let name = if conversion.signedness.is_signed() {
         labels::ll_fptosi_sat_intrinsic(int_ty.bits(), float_bits)
     } else {
         labels::ll_fptoui_sat_intrinsic(int_ty.bits(), float_bits)
@@ -256,20 +259,18 @@ fn fptrunc<'ctx, 'hir>(
         .into())
 }
 
-/// Same-category reinterpret — same-width int→int / float→float
-/// becomes a `bitcast`; pointer→pointer is a no-op since opaque
-/// pointers are typeless. Cross-category is a sema bug surfaced
-/// via [`msg::reinterpret_type_mismatch`].
+/// Same-category reinterpret: same-width int→int / float→float is a `bitcast`,
+/// pointer→pointer a no-op since opaque pointers are typeless. Anything else is
+/// a sema bug, reported via [`msg::reinterpret_type_mismatch`].
 fn reinterpret<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,
     target_ty: Repr<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     if let (Some(iv), Some(it)) = (v.as_int(), target_ty.as_int()) {
-        // LLVM `bitcast` requires equal bit widths — sema's CastKind
-        // classifier guarantees that for `Reinterpret`, but a regression there
-        // would surface here as a cryptic LLVM verifier failure. Catch it
-        // loudly.
+        // `bitcast` requires equal widths, which sema's classifier guarantees for
+        // `Reinterpret`; the assert names a classifier regression instead of an
+        // LLVM verifier failure.
         debug_assert_eq!(
             iv.bits(),
             it.bits(),
@@ -284,14 +285,12 @@ fn reinterpret<'ctx, 'hir>(
         if target_ty.as_pointer().is_some() {
             return Ok(v);
         }
-        // `ptr -> i64` — LLVM `ptrtoint`. Used by user-side `unsafe` code
-        // doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
+        // `ptrtoint`, for `unsafe` pointer arithmetic (`(p as i64 + i*4) as ptr<T>`).
         if let Some(it) = target_ty.as_int() {
             return Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into());
         }
     }
-    // `i64 -> ptr` — LLVM `inttoptr`. Other half of the same pointer-arith
-    // roundtrip.
+    // `inttoptr`, the other half of that roundtrip.
     if let (Some(iv), Some(pt)) = (v.as_int(), target_ty.as_pointer()) {
         return Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into());
     }
@@ -314,14 +313,10 @@ mod tests {
     use crate::error::CodegenError;
     use crate::hir_codegen::expr::compile_hir_to_module;
 
-    /// `CastKind::Downcast` must refuse to lower. Sema's classifier
-    /// today maps User→User to Reinterpret (so this path isn't
-    /// reachable from Axle source yet), but the
-    /// HIR variant exists with the documented "runtime check required"
-    /// contract. If sema ever starts emitting `Downcast` directly, we
-    /// want codegen to fail loudly rather than emit a no-op. Keep the
-    /// guard tested here so a future sema refactor can't silently
-    /// regress it.
+    /// `CastKind::Downcast` must refuse to lower. Sema's classifier maps
+    /// User→User to `Reinterpret`, so Axle source does not reach this path, but
+    /// the variant carries the "runtime check required" contract and must fail
+    /// loudly rather than emit a no-op.
     #[test]
     fn downcast_is_rejected_as_unsupported() {
         let src = HirExpr::new(
@@ -356,11 +351,8 @@ mod tests {
         let ctx = Context::new();
         let result = compile_hir_to_module(&hir, &ctx, "t");
         let errs = result.expect_err("downcast should bail out of codegen");
-        // Assert against the structured `Unsupported` variant +
-        // its `feature` payload rather than a `format!("{:?}", e)`
-        // round-trip. Decouples the test from the Debug representation
-        // — adding fields to the enum cannot silently regress the
-        // assertion.
+        // The structured `Unsupported` variant and its `feature` payload, not a
+        // `Debug` round-trip.
         assert!(
             errs.iter().any(|e| matches!(
                 e,
@@ -417,11 +409,8 @@ mod tests {
         module.ir_text()
     }
 
-    /// `i32 → i64` widening must emit `sext` — every scalar Axle integer
-    /// is signed today, so `IntWidening` with the default (signed) stamp
-    /// routes through the sign-extending arm. A `zext` here would corrupt
-    /// every negative `i32` widened to `i64` (e.g. `-1_i32` would widen to
-    /// `4294967295_i64` instead of `-1_i64`).
+    /// `i32 → i64` widening with the default (signed) stamp must emit `sext`; a
+    /// `zext` would widen `-1_i32` to `4294967295_i64`.
     #[test]
     fn i32_to_i64_emits_sext() {
         let ir = compile_cast_of_param(HirType::I32, HirType::I64, CastKind::IntWidening);
@@ -435,13 +424,9 @@ mod tests {
         );
     }
 
-    /// `IntWidening` stamped [`axle_hir::ScalarSignedness::Unsigned`]
-    /// must emit `zext`, not `sext` — the codegen-side half of the
-    /// signed/unsigned split `int_widen` implements. Unreachable from
-    /// today's Axle source (every scalar int is signed), but the HIR
-    /// contract allows it and codegen must honour the stamp it is given
-    /// rather than always assuming `Signed` (CONV-001: the fact is
-    /// sema's to stamp, codegen's only to read).
+    /// `IntWidening` stamped [`axle_hir::ScalarSignedness::Unsigned`] must emit
+    /// `zext`, not `sext`: the codegen half of the split `int_widen` implements,
+    /// honouring the stamp rather than assuming `Signed`.
     #[test]
     fn unsigned_int_widening_emits_zext_not_sext() {
         let src = HirExpr::new(
@@ -495,12 +480,11 @@ mod tests {
 
     /// `IntToFloat` emits the opcode its stamp names, both ways.
     ///
-    /// The pair is the assertion, and the reason the door takes the fact rather
-    /// than being two doors: `sitofp` and `uitofp` agree on every input whose
+    /// The pair is the assertion: `sitofp` and `uitofp` agree on every input whose
     /// top bit is clear, so a branch that picked the label and left the opcode
-    /// behind produces valid IR and a wrong number only above `i64::MAX / 2`.
+    /// behind yields valid IR and a wrong number only above `i64::MAX / 2`.
     /// `tests/samples/compile_pass/types/unsigned_decl_and_print.axle` is the
-    /// end-to-end half; this is the one that names the instruction.
+    /// end-to-end half; this one names the instruction.
     #[test]
     fn int_to_float_emits_the_opcode_its_stamp_names() {
         fn ir_for(signedness: ScalarSignedness) -> String {
@@ -623,10 +607,8 @@ mod tests {
         );
     }
 
-    /// `IntTruncation` routes through `width_match` → `match_int_width`,
-    /// which on a wider→narrower pair emits `trunc`. Exercises the
-    /// defensive shared path (the previous `build_int_truncate`-raw
-    /// lowering had no identity / mis-classification guard).
+    /// `IntTruncation` routes through `width_match` → `match_int_width`, which on
+    /// a wider→narrower pair emits `trunc`.
     #[test]
     fn i64_to_i32_emits_trunc() {
         let ir = compile_cast_of_param(HirType::I64, HirType::I32, CastKind::IntTruncation);

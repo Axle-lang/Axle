@@ -1,17 +1,16 @@
 //! Lowering of `Range<T>` as a value.
 //!
-//! `a..b` / `a..=b` materialises a `{ T start, T end, i1 inclusive }`
-//! struct so bare range expressions (`let r = 0..10;`, range-as-arg,
-//! etc.) compile into real SSA values. The optimised
-//! `for x of (lo..hi)` path in `lower::for_of_range` reads `lo` /
-//! `hi` straight off the HIR and never materialises this struct;
-//! every other Range usage flows through here.
+//! `a..b` / `a..=b` materialises a `{ T start, T end, i1 inclusive }` struct so
+//! bare range expressions (`let r = 0..10;`, a range argument) are real SSA
+//! values. `for x of (lo..hi)` reads `lo` / `hi` straight off the HIR in
+//! `loops::range` and never materialises this struct; every other use of a range
+//! flows through here.
 //!
-//! Const-fold path emits a `const_named_struct` when all three
-//! fields are LLVM constants, which skips the alloca + 3 stores +
-//! load round-trip a `0..10` literal would otherwise pay at -O0.
+//! When all three fields are LLVM constants the result is a constant struct,
+//! which skips the alloca, stores and load a `0..10` literal would otherwise pay
+//! at `-O0`.
 
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirRangeBinary, HirType};
 
 use axle_codegen_kernel::ir::{Float, Int, Value};
 use axle_codegen_kernel::types::{Packing, StructRepr};
@@ -20,17 +19,42 @@ use super::{numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 
-/// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
-/// struct value. The element type is peeled from `range_ty`'s
-/// `Range(elem)` payload (stamped by sema) here rather than in the
-/// dispatcher, keeping the dispatcher a pure router.
+/// Whether a range's upper bound belongs to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum UpperBound {
+    /// `lo..=hi`.
+    Inclusive,
+    /// `lo..hi`.
+    Exclusive,
+}
+
+impl UpperBound {
+    /// The bound `range` is written with.
+    pub(in crate::hir_codegen) fn of(range: &HirRangeBinary) -> Self {
+        if range.inclusive {
+            Self::Inclusive
+        } else {
+            Self::Exclusive
+        }
+    }
+}
+
+/// The three fields of a materialised `Range<T>`.
+struct RangeFields<'ctx> {
+    start: Value<'ctx>,
+    end: Value<'ctx>,
+    inclusive: Int<'ctx>,
+}
+
+/// Emits `a..b` / `a..=b` as a `{ T start, T end, i1 inclusive }` struct value.
+/// The element type is the `Range(elem)` payload of `range_ty`, stamped by sema.
 pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lo: &HirExpr,
-    hi: &HirExpr,
-    inclusive: bool,
+    range: &HirRangeBinary,
     range_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let (lo, hi) = (&*range.lo, &*range.hi);
+    let upper = UpperBound::of(range);
     let elem_ty = range_ty
         .range_elem()
         .ok_or_else(|| internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE))?;
@@ -44,19 +68,21 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     let lo_v = numeric::coerce_numeric(cg, lo_v, &lo.ty, elem_ty)?;
     let hi_v = cg.lower_expr(hi)?;
     let hi_v = numeric::coerce_numeric(cg, hi_v, &hi.ty, elem_ty)?;
-    let inc_v = cg.const_bool(inclusive);
+    let inc_v = cg.const_bool(upper == UpperBound::Inclusive);
 
-    // Const-fold path: both bounds are LLVM constants for `0..10` or `K..M` with
-    // `let K` already in SSA. Build a `const_named_struct` directly, skipping the
-    // alloca + 3 stores + load (IR not emitted at -O0, dissolved by mem2reg at
-    // -O1); falls through when either bound is a runtime value.
-    if let Some(folded) = try_const_range(struct_ty, lo_v, hi_v, inc_v.as_int()) {
+    // Both bounds constant (`0..10`, or `K..M` with `let K` already in SSA):
+    // the struct is built directly; a runtime bound falls through.
+    let fields = RangeFields {
+        start: lo_v,
+        end: hi_v,
+        inclusive: inc_v.as_int(),
+    };
+    if let Some(folded) = try_const_range(struct_ty, &fields) {
         return Ok(folded);
     }
 
-    // Spill into an entry-block alloca, GEP each field, store, load
-    // the whole struct as the result value. Same shape as
-    // `aggregates::tuple_init`.
+    // The shape of `aggregates::tuple_init`: spill into an entry-block alloca
+    // and load the whole struct.
     let alloca = cg.entry_slot(struct_ty.into(), labels::LL_RANGE_ALLOCA)?;
     let f0 = cg
         .ir()
@@ -76,29 +102,24 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
         .map_err(|_| internal_err(msg::RANGE_STRUCT_LOAD_FAILED))
 }
 
-/// Returns a folded `Range<T>` const struct value when all three
-/// fields are LLVM constants. Reuses the exact `struct_ty` the runtime
-/// path built (`{ T, T, i1 }`), so the const and runtime layouts cannot
-/// drift and consumers (loop lowering, function args carrying a
-/// `Range<T>`) see the same shape either way. Returns `None` when any
-/// field is a non-const SSA value; the caller then runs the
-/// alloca/store/load fallback.
+/// The folded `Range<T>` constant when all three fields are LLVM constants,
+/// `None` otherwise. It reuses the `struct_ty` of the runtime path, so the
+/// constant and runtime layouts cannot drift.
 fn try_const_range<'ctx>(
     struct_ty: StructRepr<'ctx>,
-    lo: Value<'ctx>,
-    hi: Value<'ctx>,
-    inc: Int<'ctx>,
+    fields: &RangeFields<'ctx>,
 ) -> Option<Value<'ctx>> {
-    let lo_const = is_basic_const(lo)?;
-    let hi_const = is_basic_const(hi)?;
-    if !inc.is_const() {
+    let start = constant_value(fields.start)?;
+    let end = constant_value(fields.end)?;
+    if !fields.inclusive.is_const() {
         return None;
     }
-    let s = struct_ty.const_fields(&[lo_const, hi_const, inc.into()]);
-    Some(s.into())
+    let folded = struct_ty.const_fields(&[start, end, fields.inclusive.into()]);
+    Some(folded.into())
 }
 
-fn is_basic_const(v: Value<'_>) -> Option<Value<'_>> {
+/// `v` when it is an integer or float LLVM constant.
+fn constant_value(v: Value<'_>) -> Option<Value<'_>> {
     let known = v.as_int().is_some_and(Int::is_const) || v.as_float().is_some_and(Float::is_const);
     known.then_some(v)
 }
