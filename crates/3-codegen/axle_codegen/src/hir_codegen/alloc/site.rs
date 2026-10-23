@@ -1,56 +1,36 @@
-//! `AllocSite` — the caller's description of one `new T(args)`.
-//!
-//! # Why this is its own module
-//!
-//! Split from [`super::heap`], which owns the allocation *pipeline*: take the
-//! storage, build into it. This owns the **question** that pipeline is asked —
-//! which class, which arguments, whether the constructor is still owed, which
-//! cleanups the unwind edge replays, and what the object registers with its
-//! allocator. Those five travel together through every stage (CONV-014), and a
-//! reader looking for "what does a call site hand the allocator" should not have
-//! to read the lowering to find out.
+//! `AllocSite`: the caller's description of one `new T(args)`, split from
+//! [`super::heap`] (the pipeline) so what a call site hands the allocator is
+//! readable without reading the lowering. Its fields travel together through
+//! every stage.
 
 use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, TypeId, UnwindReplay};
 
-/// One `new T(args)` site: the class, its constructor arguments, whether
-/// the constructor call is still owed here, and the cleanups the post-ctor
-/// unwind edge replays.
-///
-/// The four fields travel together through the whole allocation pipeline
-/// (CONV-014), and grouping them keeps `ctor` next to the `args` it governs
-/// instead of trailing as a fifth positional.
+/// One `new T(args)` site.
 #[derive(Clone, Copy)]
 pub(in crate::hir_codegen) struct AllocSite<'a> {
     /// The class being constructed.
     pub ty: TypeId,
     /// The constructor arguments, in source order.
     pub args: &'a [HirExpr],
-    /// Whether the constructor still has to be invoked here. Read off
-    /// [`HirAllocation::ctor`] — never re-derived from the shape of the
-    /// statements that follow the allocation.
+    /// Whether the constructor has to run here, from
+    /// [`HirAllocation::ctor`], never from the statements after the allocation.
     pub ctor: CtorDisposition,
-    /// The owned-local cleanups the post-ctor unwind edge replays, and the set
-    /// they belong to — read off the allocation's own [`axle_hir::UnwindEdge`],
-    /// never re-derived here (CONV-001).
+    /// The owned-local cleanups the post-ctor unwind edge replays, from the
+    /// allocation's own [`axle_hir::UnwindEdge`].
     pub unwind: UnwindReplay<'a>,
-    /// The destructor an arena-resident object registers with the arena, when
-    /// tearing it down does anything — read off
-    /// [`axle_hir::HirArenaAllocation::finalizer`], never re-derived from a
-    /// registry here (CONV-001). `None` on every other tier: their teardown is
-    /// placed by `drop_insertion` as ordinary statements.
+    /// The destructor an arena-resident object registers with the arena, from
+    /// [`axle_hir::HirArenaAllocation::finalizer`]. `None` on every other tier,
+    /// whose teardown `drop_insertion` places as statements.
     pub finalizer: Option<FunctionId>,
-    /// The constructor this site runs, resolved by sema — read off
-    /// [`axle_hir::HirAllocation::ctor_fid`] / [`axle_hir::HirArenaAllocation::ctor_fid`],
-    /// never re-selected here (CONV-001). A class may declare several; the wrong
-    /// one is a call with the wrong arguments, so the choice travels with the
-    /// node. `None` is a class that declares none of its own, where codegen
-    /// falls back to the nearest ancestor's.
+    /// The constructor this site runs, from `HirAllocation::ctor_fid` /
+    /// `HirArenaAllocation::ctor_fid`: a class may declare several, and the
+    /// wrong one is a call with the wrong arguments. `None` is a class declaring
+    /// none, where codegen falls back to the nearest ancestor's.
     pub ctor_fid: Option<FunctionId>,
 }
 
 impl<'a> AllocSite<'a> {
-    /// The site described by an allocation payload, carrying its stamped
-    /// constructor disposition, its resolved constructor and its unwind edge.
+    /// The site of an allocation payload.
     pub(in crate::hir_codegen) fn new(a: &'a HirAllocation) -> Self {
         Self {
             ty: a.ty,
@@ -62,11 +42,8 @@ impl<'a> AllocSite<'a> {
         }
     }
 
-    /// A site whose HIR node carries no splice disposition — an arena
-    /// allocation, or a bare `Foo(args)` call expression. Neither is ever
-    /// spliced, so the constructor is invoked. `ctor_fid` is the resolved
-    /// constructor read off the node, or `None` where the node carries none (a
-    /// `Foo(args)` call target has no allocation node to read it from).
+    /// A site whose constructor is always invoked (an arena allocation or a bare
+    /// `Foo(args)` call); `ctor_fid` is `None` where the node carries none.
     pub(in crate::hir_codegen) fn invoked(
         ty: TypeId,
         args: &'a [HirExpr],
@@ -83,13 +60,8 @@ impl<'a> AllocSite<'a> {
         }
     }
 
-    /// The same site, registering `dtor` with the arena once constructed.
-    ///
-    /// Separate from a field on [`Self::invoked`] because only one tier can
-    /// answer anything but `None`: a heap or stack object's teardown is placed
-    /// by `drop_insertion` as statements in the body, and only an arena object
-    /// — whose storage is reclaimed in bulk with nothing walking it — hands its
-    /// destructor to the allocator instead.
+    /// The same site, registering `dtor` with the arena once constructed. Only an
+    /// arena object, reclaimed in bulk, hands its destructor to the allocator.
     pub(in crate::hir_codegen) fn with_finalizer(mut self, dtor: Option<FunctionId>) -> Self {
         self.finalizer = dtor;
         self

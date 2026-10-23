@@ -1,9 +1,8 @@
 //! Leaf-literal lowerings: `IntLiteral`, `FloatLiteral`, `BoolLiteral`,
 //! `CharLiteral`, `NullLiteral`.
 //!
-//! Every scalar literal routes here so the dispatcher stays a pure
-//! router that emits no IR itself — even the one-line bool / char / null
-//! constructions, for symmetry with `lower_int` / `lower_float`.
+//! Every scalar literal routes here so the dispatcher emits no IR itself, even
+//! for the one-line bool / char / null constants.
 
 use axle_common::IntBits;
 use axle_hir::HirType;
@@ -15,13 +14,12 @@ use axle_codegen_kernel::widths::SignFill;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Lower an integer literal to a constant of its own type's width.
+/// Lowers an integer literal to a constant of its own type's width.
 ///
 /// The **one** place a source literal stops being a mathematical integer and
-/// becomes machine bits. It arrives carried at the width a literal may denote
-/// (`i128` — no 64-bit integer holds both `i64::MIN` and `u64::MAX`) and leaves
-/// as an LLVM constant of the type's width, through the kernel's
-/// `const_of_kind`. The type picks the width; nothing here enumerates one.
+/// becomes machine bits. It arrives as an `i128` (no 64-bit integer holds both
+/// `i64::MIN` and `u64::MAX`) and leaves as an LLVM constant of the type's
+/// width through the kernel's `const_of_kind`; the type picks the width.
 pub(in crate::hir_codegen) fn lower_int<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: i128,
@@ -33,6 +31,7 @@ pub(in crate::hir_codegen) fn lower_int<'ctx, 'hir>(
     Ok(cg.ir().const_of_kind(kind, value).into())
 }
 
+/// Lowers a float literal to an `f32` or `f64` constant by its type.
 pub(in crate::hir_codegen) fn lower_float<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: f64,

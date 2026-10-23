@@ -1,22 +1,11 @@
-//! `[a, b, c]` literals + `T[count]` / `T[count](value)` constructors.
+//! `[a, b, c]` literals and `T[count]` / `T[count](value)` constructors.
 //!
-//! Two emission shapes:
-//!
-//! * `[a, b, c]` (HIR `ArrayInit`) — alloca on the stack, populate
-//!   slot by slot, load as a basic value.
-//! * `T[count](value)` (HIR `ArrayRepeat`) — heap-allocate via
-//!   `build_array_malloc` and keep the buffer pointer as the SSA
-//!   result. The fill phase then dispatches between a single
-//!   `llvm.memset` intrinsic (when `value` is a byte-replicable
-//!   constant) and an open-coded element loop (everything else).
-//!
-//! Split into per-concern submodules:
-//! * [`init`]   — `[a, b, c]` slot-by-slot lowering
-//! * [`repeat`] — `T[count](value)` orchestrator
-//! * [`alloc`]  — buffer allocation (stack / calloc / malloc / huge)
-//! * [`fill`]   — fill paths (memset fast path, loop fallback)
-//! * [`layout`] — element byte size + alignment, the one answer every
-//!   byte extent above is computed from
+//! `[a, b, c]` (`ArrayInit`) allocas on the stack, fills slot by slot and loads
+//! as a basic value. `T[count](value)` (`ArrayRepeat`) heap-allocates and keeps
+//! the buffer pointer as the SSA result; the fill is one `llvm.memset` when
+//! `value` is a byte-replicable constant, an open-coded element loop otherwise.
+//! [`init`], [`repeat`], [`alloc`], [`fill`] and [`layout`] split those concerns;
+//! [`layout`] is the one answer every byte extent is computed from.
 
 mod alloc;
 mod concat;
@@ -33,8 +22,6 @@ pub(in crate::hir_codegen) use repeat::{
     array_repeat, ArrayRepeatPlan, BufferLayout, InitialContent,
 };
 
-// The element-layout answers ([`layout`]) are reused outside this folder: by
-// `mem::malloc_array` to fold a constant-count allocation to one literal byte
-// size (LLVM rejects `mul`/`add` constant expressions in bitcode) and by
-// `loops::idiom` to fold `count * sizeof(elem)` in the memset fast path.
+// Reused by `mem::malloc_array` and `loops::idiom` to fold a constant extent to
+// one literal (LLVM rejects `mul`/`add` constant expressions in bitcode).
 pub(in crate::hir_codegen) use layout::{elem_alignment, elem_size_bytes};

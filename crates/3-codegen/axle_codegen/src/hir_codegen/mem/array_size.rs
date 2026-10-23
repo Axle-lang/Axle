@@ -1,31 +1,23 @@
 //! The byte-size arithmetic behind every heap array allocation.
 //!
-//! One allocation's request is `header + count * sizeof(T)`, and getting it
-//! wrong in the arithmetic — not in the allocator — is what turns a large count
-//! into a heap-corruption primitive: the product wraps, the buffer is sized for
-//! the wrapped total, the header still records the full `count`, and every
-//! indexed write past the wrap runs outside the allocation. So the overflow
-//! policy lives here, in one place, shared by every site that sizes such a
-//! buffer — [`super::malloc_array`], the dynamic `T[]` literal, and the
-//! teardown that recomputes the same total to hand `huge_free` its munmap
-//! length:
+//! One request is `header + count * sizeof(T)`. A wrapped product is a
+//! heap-corruption primitive: the buffer is sized for the wrapped total while
+//! the header records the full `count`, so indexed writes past the wrap run
+//! outside the allocation. The overflow policy therefore lives here, shared by
+//! [`super::malloc_array`], the dynamic `T[]` literal and the teardown that
+//! recomputes the total for `huge_free`:
 //!
-//! * a statically known count folds to a single literal through
-//!   `checked_mul` / `checked_add` — LLVM rejects `mul` / `add` constant
-//!   *expressions* in bitcode, so a const-count allocation must not emit one;
-//! * a dynamic count emits the checked-arithmetic intrinsics
-//!   (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and traps
-//!   at the call site rather than wrapping — unless the caller's
-//!   [`CountBound`] says the total is already known to fit.
+//! * a statically known count folds to one literal through `checked_mul` /
+//!   `checked_add`, because LLVM rejects `mul` / `add` constant *expressions* in
+//!   bitcode;
+//! * a dynamic count emits the checked intrinsics
+//!   (`@llvm.umul.with.overflow.i64`, `@llvm.uadd.with.overflow.i64`) and traps
+//!   at the call site, unless the caller's [`CountBound`] says the total fits.
 //!
-//! Entry invariant: the count reaching here is non-negative, and two
-//! mechanisms hold it at the two moments the count becomes readable. A
-//! constant count is refused by sema before codegen runs
-//! (`hir_checks::allocation_count`: a negative one, and one whose total
-//! overflows `u64`, which is the same hazard one step further out); a count
-//! that is only a value at run time keeps the `count >= 0` guard
-//! ([`super::malloc_array`]) ahead of the arithmetic. Reading it
-//! zero-extended is therefore its true value either way.
+//! Entry invariant: the count is non-negative. A constant count is refused by
+//! sema (`hir_checks::allocation_count`, also for a total overflowing `u64`); a
+//! runtime count keeps the `count >= 0` guard ([`super::malloc_array`]) ahead of
+//! the arithmetic. Reading it zero-extended is therefore its true value.
 
 use axle_common::{abi, IntBits};
 use axle_hir::HirType;
@@ -37,19 +29,15 @@ use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
-/// byte-size arithmetic and the `i64` header slots; a no-op when it is
-/// already i64.
+/// Sign-extends a `malloc<T>(count)` count to the i64 of the byte-size arithmetic
+/// and the header slots.
 ///
-/// **Signed, where [`super::index::gep`] widens an index from a sema stamp.**
-/// The two are not one question wearing two hats. An index carries
-/// [`axle_hir::IndexSignedness`], because a `zext` there is a claim about the
-/// value that also feeds an `inbounds` GEP. A count carries no such stamp and
-/// needs none: everything downstream reads the widened value as **unsigned**
-/// (`Int::zero_extended`, `@llvm.umul.with.overflow.i64`), and sign-extension
-/// is what keeps a negative count negative-shaped there — an enormous unsigned
-/// operand the overflow intrinsic traps on. Zero-extending would turn `-1` into
-/// a plausible count of `4294967295` and size a buffer for it.
+/// **Signed, unlike [`super::index::gep`]'s index widening**, which follows a
+/// sema [`axle_hir::IndexSignedness`] because a `zext` there feeds an `inbounds`
+/// GEP. A count has no such stamp and is read **unsigned** downstream, so
+/// sign-extension keeps a negative count an enormous operand the overflow
+/// intrinsic traps on, where zero-extending would turn `-1` into a plausible
+/// `4294967295`.
 pub(super) fn widen_count_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,
@@ -63,25 +51,19 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
         .int_s_extend(count, i64_ty, labels::LL_ARR_COUNT_I64)?)
 }
 
-/// `header + count * sizeof(elem)`, as an i64 value, where `header` is
-/// the tier's `[capacity|length]` prefix byte count (`resolve_tier`'s
-/// `header_size`).
+/// `header + count * sizeof(elem)` as an i64, `header` being the tier's
+/// `[capacity|length]` prefix byte count.
 ///
-/// When both the count and the element storage size are statically
-/// known the whole byte count folds to one literal: LLVM rejects
-/// `mul` / `add` *constant expressions* in bitcode, so a const-count
-/// allocation (the common stdlib case, e.g. the HashMap ctor's
-/// `malloc<i8>(32)`) must not emit a constexpr. A dynamic count emits
-/// real instructions — one operand is a runtime value, so nothing
-/// folds to a constexpr.
+/// A static count and element size fold to one literal (the common stdlib case,
+/// e.g. `malloc<i8>(32)`), since a constexpr `mul` / `add` is rejected in
+/// bitcode; a dynamic count emits real instructions.
 ///
-/// The element size is `elem`'s own [`HirType::storage_size_bytes`] —
-/// the byte count sema's `alloc_routing` sized the tier with, so the
-/// request can never disagree with the tier it was routed to (CONV-001).
-/// An element type with no storage size (composite / user) takes its width as a
-/// literal off the layout oracle, so a constant count of such elements folds
-/// like a scalar's. The overflow *ceiling* check ([`CountBound`]) still reads
-/// only the HIR-side size: it must decide on the number sema measured.
+/// The element size is [`HirType::storage_size_bytes`], the size sema's
+/// `alloc_routing` routed the tier with, so request and tier cannot disagree. A
+/// composite or user element takes its width as a literal off the layout oracle
+/// so a constant count folds; the overflow *ceiling* ([`CountBound`])
+/// reads only the HIR-side size, since it must decide on the number sema
+/// measured.
 pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size: ArraySize<'ctx, '_>,
@@ -96,18 +78,15 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     let elem_size = elem_size_bytes(cg, elem);
     let size_v = match elem_size {
         Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
-        // A composite element has no byte size in the HIR view; the LLVM storage
-        // type has one, read as a literal off the layout oracle so the product
-        // stays readable to `Int::zero_extended` — which is also what lets a
-        // constant count fold below instead of taking the checked path.
+        // Read as a literal off the layout oracle so a constant count folds
+        // through `Int::zero_extended` below.
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
                 .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
         }
     };
-    // A constant count is read *zero-extended* (the widened value is an unsigned
-    // byte count). That equals the count's value only while non-negative, which
+    // Zero-extended equals the count only while non-negative, which
     // `hir_checks::allocation_count` establishes; the runtime guard covers the rest.
     if let (Some(count_const), Some(sz)) = (count.zero_extended(), size_v.zero_extended()) {
         let bytes = count_const
@@ -118,10 +97,8 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
             })?;
         return Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?);
     }
-    // What is known about the count decides whether the checked pair plus its
-    // panic block are dead weight — the decision itself is [`CountBound`]'s, so
-    // the two callers that know something different about their count state it
-    // rather than each open-coding when a bare product is safe.
+    // [`CountBound`] decides when the checked pair is dead weight, so callers
+    // state what they know instead of open-coding when a bare product is safe.
     if bound.discharges_overflow(elem_size, header) {
         let product = cg
             .ir()
@@ -135,9 +112,8 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     emit_checked_total_bytes(cg, count, size_v, Some(header))
 }
 
-/// One array allocation's byte-size inputs (CONV-014): they travel together from
-/// the lowerer that holds the HIR node down to the arithmetic, and two of them are
-/// `u64`-shaped.
+/// One array allocation's byte-size inputs, travelling together from the lowerer
+/// down to the arithmetic.
 pub(in crate::hir_codegen) struct ArraySize<'ctx, 'a> {
     /// The i64-widened element count.
     pub(in crate::hir_codegen) count: Int<'ctx>,
@@ -149,47 +125,34 @@ pub(in crate::hir_codegen) struct ArraySize<'ctx, 'a> {
     pub(in crate::hir_codegen) bound: CountBound,
 }
 
-/// What is known about an element count's magnitude, and with it whether
-/// `count * sizeof(T) + header` needs its overflow trap.
-///
-/// A wrapping product is a heap-corruption primitive — the buffer is sized for
-/// the wrapped total while the header records the full count, so every indexed
-/// write past the wrap runs outside the allocation. The trap is therefore the
-/// default, and each variant below is a reason it can be dropped, named at the
-/// site that holds the reason.
+/// What is known about an element count's magnitude, hence whether
+/// `count * sizeof(T) + header` needs its overflow trap. The trap is the default;
+/// each other variant is a reason to drop it, named at the site holding it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::hir_codegen) enum CountBound {
-    /// Nothing proven about the count — keep the checked arithmetic. This is
-    /// also what an un-run analysis leaves behind, so the cost of not knowing
-    /// is two intrinsics and a branch, never a wrapped product.
+    /// Nothing proven: keep the checked arithmetic. An un-run analysis also lands
+    /// here, so not knowing costs two intrinsics and a branch, never a wrapped
+    /// product.
     Unproven,
-    /// The largest value sema proved `count` can take, read off the count node
-    /// by `program::proven_count_ceiling`.
+    /// The largest value sema proved `count` can take, read by
+    /// `program::proven_count_ceiling`.
     Ceiling(u64),
     /// The count is a capacity read back out of a live `[capacity|length]`
-    /// header. The allocation that wrote that capacity computed this same
-    /// `count * sizeof(T) + header` through this same function and trapped
-    /// rather than wrap, so the product cannot overflow on the way back — the
-    /// header holds a capacity only because a total containing it already fit.
+    /// header. The allocation that wrote it computed this same total through this
+    /// same function and trapped rather than wrap, so it cannot overflow on the
+    /// way back.
     HeaderRoundTrip,
 }
 
 impl CountBound {
-    /// `true` when the total is known to fit in `u64`, so the bare product may
-    /// be emitted in place of the checked pair.
+    /// Whether the total is known to fit in `u64`, so the bare product may
+    /// replace the checked pair.
     ///
-    /// `Ceiling` answers the same question the constant-count path answers, one
-    /// step weaker: if `ceiling * sizeof(T) + header` fits, so does every total
-    /// the run can compute. It is decided by the same `checked_mul` /
-    /// `checked_add` on the same `elem_size` the request is built from, so the
-    /// two paths cannot disagree about what fits — and only when that size is
-    /// statically known *to the HIR*, since widening it to the layout oracle's
-    /// answer would decide the overflow question on a different number than the
-    /// one sema measured.
-    ///
-    /// `HeaderRoundTrip` needs no element size: whatever size the recomputation
-    /// uses is the size the paired allocation used, and that allocation already
-    /// proved the total fits.
+    /// `Ceiling` applies the same `checked_mul` / `checked_add` to the request's
+    /// `elem_size`, and only when the HIR knows that size: the layout oracle's
+    /// answer would decide on a different number than sema measured.
+    /// `HeaderRoundTrip` needs no size, the paired allocation having proved the
+    /// total fits.
     fn discharges_overflow(self, elem_size: Option<u64>, header: u64) -> bool {
         match self {
             CountBound::Unproven => false,
@@ -205,23 +168,12 @@ impl CountBound {
     }
 }
 
-/// Dynamic-count byte size `count * sizeof(T) (+ header)`, computed with
-/// the checked-arithmetic intrinsics (`@llvm.umul.with.overflow.i64` /
-/// `@llvm.uadd.with.overflow.i64`) so a wrapping product aborts at the
-/// call site instead of under-allocating. `header` is the prefix byte
-/// count to add (`Some(ARRAY_HEADER_SIZE)` for the `[cap|len]`-prefixed
-/// `malloc<T>(n)` buffer, `None` for a raw header-less data buffer).
-///
-/// `count` is the non-negative element count (the `count >= 0` guard
-/// runs ahead of this, so its unsigned interpretation is its true
-/// value) and `size_v` the element storage size. Without this guard a
-/// large runtime
-/// `count` wraps the i64 product to a small value, the buffer is sized
-/// for that wrapped total while the header records the full `count`, and
-/// every subsequent indexed write runs past the allocation — silent heap
-/// corruption. The const-count path folds with `checked_mul`/`checked_add`
-/// (above); this is its dynamic-count twin, shared by both heap-array
-/// allocation paths so the overflow policy lives in one place.
+/// `count * sizeof(T) (+ header)` through the checked intrinsics, so a wrapping
+/// product aborts at the call site instead of under-allocating. `header` is
+/// `Some(ARRAY_HEADER_SIZE)` for a `[cap|len]`-prefixed buffer, `None` for a raw
+/// data buffer; `count` is non-negative and `size_v` the element storage size.
+/// The constant-count path folds the same policy with `checked_mul` /
+/// `checked_add`.
 pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,
@@ -231,15 +183,11 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 
     let i64_ty = cg.types().int(IntBits::B64);
-    // The `{ i64, i1 }(i64, i64)` signature both intrinsics share. Built by the
-    // kernel so the struct shape is stated once; declaring against it stays here,
-    // since the declaration is module state the `FnBuilder` does not hold.
+    // The `{ i64, i1 }(i64, i64)` signature both intrinsics share.
     let fn_ty = cg.ir().overflow_intrinsic_type(i64_ty);
 
-    // product = count * sizeof(T), with the overflow bit. A one-byte element needs
-    // neither: `count * 1` is `count` and cannot overflow, so the intrinsic, its
-    // overflow bit and (header-less) the guard branch would be dead work. Every
-    // `u8[]` / `bool[]` buffer takes this path, and `-O0` runs no instcombine.
+    // A one-byte element (every `u8[]` / `bool[]`) cannot overflow, and `-O0`
+    // runs no instcombine to remove the dead intrinsic and guard.
     let (product, mul_ovf) = match size_v.zero_extended() {
         Some(1) => (count, cg.ir().const_bool(false)),
         _ => {
@@ -255,8 +203,7 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
         }
     };
 
-    // total = product + header, with the overflow bit (header-less
-    // buffers skip the add and trap on the multiply alone).
+    // Header-less buffers skip the add and trap on the multiply alone.
     let (total, bad) = match header {
         None => (product, mul_ovf),
         Some(hdr) => {
@@ -270,8 +217,6 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
                 labels::LL_ARR_SIZE_ADD_VAL,
                 labels::LL_ARR_SIZE_ADD_OVF,
             )?;
-            // Abort if either step overflowed: an under-sized buffer is a
-            // heap-corruption primitive, so it must trap, not wrap.
             let bad = cg
                 .ir()
                 .cond_or(mul_ovf, add_ovf, labels::LL_ARR_SIZE_OVF_OR)?;
@@ -297,9 +242,8 @@ mod tests {
 
     use super::CountBound;
 
-    /// The one that is not an optimisation: an unproven count must keep the
-    /// checked pair, because a wrapped product under-allocates a buffer whose
-    /// header still records the full count.
+    /// An unproven count must keep the checked pair: a wrapped product
+    /// under-allocates a buffer whose header records the full count.
     #[test]
     fn test_discharges_overflow_unproven_count_keeps_the_guard() {
         assert!(!CountBound::Unproven.discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
@@ -311,17 +255,15 @@ mod tests {
         assert!(CountBound::Ceiling(1023).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
     }
 
-    /// A ceiling whose own product does not fit proves nothing about the run's:
-    /// the guard stays rather than being dropped on a computation that itself
-    /// overflowed.
+    /// A ceiling whose own product overflows proves nothing, so the guard stays.
     #[test]
     fn test_discharges_overflow_ceiling_whose_product_overflows_keeps_the_guard() {
         assert!(!CountBound::Ceiling(u64::MAX).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
         assert!(!CountBound::Ceiling(u64::MAX / 4).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
     }
 
-    /// The header itself must be counted: a ceiling whose product fits exactly
-    /// still overflows once the `[capacity|length]` prefix is added.
+    /// The header counts: a ceiling whose product fits overflows once the
+    /// `[capacity|length]` prefix is added.
     #[test]
     fn test_discharges_overflow_ceiling_ignoring_the_header_keeps_the_guard() {
         assert!(!CountBound::Ceiling(u64::MAX).discharges_overflow(Some(1), ARRAY_HEADER_SIZE));
@@ -329,17 +271,16 @@ mod tests {
             .discharges_overflow(Some(1), ARRAY_HEADER_SIZE));
     }
 
-    /// A composite element has no HIR-side storage size, and the ceiling was
-    /// measured against one — so the two would be comparing different numbers.
+    /// A composite element has no HIR-side size, and the ceiling was measured
+    /// against one, so the two would compare different numbers.
     #[test]
     fn test_discharges_overflow_ceiling_without_an_element_size_keeps_the_guard() {
         assert!(!CountBound::Ceiling(4).discharges_overflow(None, ARRAY_HEADER_SIZE));
     }
 
-    /// A capacity read back out of a header was written by an allocation that
-    /// computed this same total and trapped rather than wrap — including for a
-    /// composite element, whose size comes from the same layout oracle on both
-    /// sides.
+    /// A capacity read back from a header was written by an allocation that
+    /// computed this same total and trapped rather than wrap, composite elements
+    /// included (the same layout oracle serves both sides).
     #[test]
     fn test_discharges_overflow_header_round_trip_drops_the_guard() {
         assert!(CountBound::HeaderRoundTrip.discharges_overflow(Some(8), ARRAY_HEADER_SIZE));

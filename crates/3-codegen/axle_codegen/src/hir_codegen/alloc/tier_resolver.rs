@@ -1,119 +1,88 @@
 //! Single allocation-tier resolver + tier-correct buffer free.
 //!
-//! `resolve_tier` is the one place a sema-stamped
-//! [`HirAllocStrategy`] is mapped to the runtime allocator /
-//! deallocator symbol pair codegen must emit, so a tier is never
-//! re-derived from a recomputed size and the alloc/free sides stay
-//! paired (CONV-001/005). A strategy that owns no runtime buffer
-//! (stack alloca / arena bump / stdlib FFI handle) has no such pair and
-//! cannot reach a dynamic heap-buffer site — it is refused with a typed
-//! `internal_err` rather than collapsed to libc.
+//! `resolve_tier` maps a sema-stamped [`HirAllocStrategy`] to the runtime
+//! allocator codegen emits, so a tier is never re-derived from a recomputed size
+//! and the alloc and free sides stay paired. A strategy that owns no runtime
+//! buffer (stack alloca, arena bump, stdlib FFI handle) has no allocator and is
+//! refused with a typed `internal_err` rather than collapsed to libc.
 //!
-//! `emit_buffer_free` is the single tier-correct buffer deallocation,
-//! consumed by every array-teardown variant (`Free`, `FreeArray`,
-//! `DropArray`). It reads the sema-stamped `free_size` discriminator —
-//! `Some(n)` is the mmap'd huge tier (`__axle_runtime_huge_free(base,
-//! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
-//! mirror of `resolve_tier`'s deallocator column.
+//! `emit_buffer_free` is the one tier-correct buffer deallocation behind
+//! `Free`, `FreeArray` and `DropArray`. The sema-stamped `free_size` picks the
+//! tier: `Some(n)` is the mmap'd huge tier, `None` the libc tier.
 
-use axle_common::abi::{fn_name, symbol};
+use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_common::IntBits;
 use axle_hir::HirAllocStrategy;
 
 use axle_codegen_kernel::ir::Pointer;
 
-use super::runtime_call::RuntimeCall;
-use super::ProgramCodegen;
-use crate::abi_resolver::runtime_symbol;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// The runtime allocator / deallocator symbol pair and header prefix for
-/// one allocation tier. `allocator` / `deallocator` are
-/// `axle_common::abi::symbol` names (CONV-005). `header_size` is the
-/// `[capacity|length]` prefix a dynamic array carries ahead of its elements;
-/// in the shared tier that prefix sits behind the allocator's own refcount
-/// header, at the start of the payload it hands back.
+/// Which allocator family backs a heap buffer. Carried by the plan so a caller
+/// asks the tier, never the spelling of a symbol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum TierKind {
+    /// `malloc` / `calloc`, released by `free`.
+    Libc,
+    /// mmap'd pages, released by size.
+    Huge,
+    /// The refcounted allocator (`axle_shared_alloc`).
+    Shared,
+}
+
+/// The runtime allocator and header prefix of one allocation tier.
 pub(in crate::hir_codegen) struct TierOps {
-    /// Runtime allocator symbol (`malloc` / `calloc` / `huge_alloc` / …).
+    pub kind: TierKind,
+    /// `axle_common::abi::symbol` name of the allocator.
     pub allocator: &'static str,
-    /// Paired deallocator symbol (`free` / `huge_free` / `shared_free`).
-    pub deallocator: &'static str,
-    /// Byte prefix carried ahead of the user-visible pointer.
+    /// Byte prefix a dynamic array carries ahead of its elements. In the
+    /// shared tier it sits behind the allocator's own refcount header.
     pub header_size: u64,
 }
 
 impl TierOps {
-    /// `true` when the buffer is released through the huge-page
-    /// deallocator (`munmap`), i.e. it came from the huge tier.
+    /// Whether the buffer came from the huge tier.
     pub fn is_huge(&self) -> bool {
-        self.deallocator == symbol::HUGE_FREE
+        self.kind == TierKind::Huge
     }
 }
 
-/// Map a sema-stamped [`HirAllocStrategy`] to its runtime allocator /
-/// deallocator pair. The heap-buffer tiers (`Libc*` / `Huge*` /
-/// `SharedAlloc`) resolve to a symbol pair; the storage-only tiers
-/// (`StackAlloca` / `ArenaBump` / `StdlibFfiHandle`) own no runtime
-/// buffer symbol and are refused — a dynamic heap-buffer site must never
-/// see them.
+/// The runtime allocator for a sema-stamped [`HirAllocStrategy`]. The
+/// storage-only tiers (`StackAlloca`, `ArenaBump`, `StdlibFfiHandle`) own no
+/// runtime buffer, and a heap-buffer site never carries one.
 ///
 /// # Errors
-/// [`internal_err`](crate::error::internal_err) when `strategy` is a
-/// storage-only tier that cannot reach a runtime allocator site.
+/// An internal error when `strategy` is a storage-only tier.
 pub(in crate::hir_codegen) fn resolve_tier(
     strategy: HirAllocStrategy,
 ) -> Result<TierOps, CodegenError> {
-    let ops = match strategy {
-        HirAllocStrategy::LibcMalloc => TierOps {
-            allocator: symbol::MALLOC,
-            deallocator: symbol::FREE,
-            header_size: ARRAY_HEADER_SIZE,
-        },
-        HirAllocStrategy::LibcCalloc => TierOps {
-            allocator: symbol::CALLOC,
-            deallocator: symbol::FREE,
-            header_size: ARRAY_HEADER_SIZE,
-        },
-        HirAllocStrategy::HugeAlloc => TierOps {
-            allocator: symbol::HUGE_ALLOC,
-            deallocator: symbol::HUGE_FREE,
-            header_size: ARRAY_HEADER_SIZE,
-        },
-        HirAllocStrategy::HugeCalloc => TierOps {
-            allocator: symbol::HUGE_CALLOC,
-            deallocator: symbol::HUGE_FREE,
-            header_size: ARRAY_HEADER_SIZE,
-        },
-        // An array in the shared tier (`Shared::wrap(malloc<T>(n))`) lays its
-        // own `[capacity | length]` header at the start of the shared payload;
-        // the refcount header in front of it is the allocator's.
-        HirAllocStrategy::SharedAlloc => TierOps {
-            allocator: symbol::SHARED_ALLOC,
-            deallocator: symbol::SHARED_FREE,
-            header_size: ARRAY_HEADER_SIZE,
-        },
+    let (kind, allocator) = match strategy {
+        HirAllocStrategy::LibcMalloc => (TierKind::Libc, symbol::MALLOC),
+        HirAllocStrategy::LibcCalloc => (TierKind::Libc, symbol::CALLOC),
+        HirAllocStrategy::HugeAlloc => (TierKind::Huge, symbol::HUGE_ALLOC),
+        HirAllocStrategy::HugeCalloc => (TierKind::Huge, symbol::HUGE_CALLOC),
+        HirAllocStrategy::SharedAlloc => (TierKind::Shared, symbol::SHARED_ALLOC),
         HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::StdlibFfiHandle => {
             return Err(internal_err(msg::TIER_RESOLVER_NON_HEAP_STRATEGY))
         }
     };
-    Ok(ops)
+    Ok(TierOps {
+        kind,
+        allocator,
+        header_size: ARRAY_HEADER_SIZE,
+    })
 }
 
-/// Tier-correct release of a heap-array backing buffer at `base` (the
-/// real allocation base, already header-adjusted by the caller). The
-/// single buffer-free emitter behind `Free` / `FreeArray` / `DropArray`:
-///
-/// * `Some(n)` — the mmap'd huge tier: `__axle_runtime_huge_free(base,
-///   n)` unmaps the exact original byte size sema stamped.
-/// * `None` — the libc tier: `libc::free(base)`.
-///
-/// The `free_size` discriminator is the sema-stamped tier fact; codegen
-/// only transcribes it, so the deallocator always matches the allocator
-/// the paired site emitted (CONV-001).
+/// Releases the array buffer at `base` (the allocation base, already
+/// header-adjusted). `Some(n)` unmaps the `n` bytes sema stamped for the huge
+/// tier; `None` frees through libc. The stamp is the tier fact, so the
+/// deallocator matches the allocator the paired site emitted.
 pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: Pointer<'ctx>,
@@ -121,18 +90,16 @@ pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match free_size {
         Some(n) => {
-            let sym = runtime_symbol(fn_name::HUGE_FREE)?;
             let size = cg
                 .ir()
                 .const_exact(cg.types().int(IntBits::B64), i128::from(n))?;
-            RuntimeCall::new(cg, sym)
+            RuntimeCall::new(cg, symbol::HUGE_FREE)
                 .arg(base)
                 .arg(size)
                 .build(labels::LL_HUGE_FREE_CALL)?;
         }
         None => {
-            let sym = runtime_symbol(fn_name::FREE)?;
-            RuntimeCall::new(cg, sym)
+            RuntimeCall::new(cg, symbol::FREE)
                 .arg(base)
                 .build(labels::LL_FREE_CALL)?;
         }

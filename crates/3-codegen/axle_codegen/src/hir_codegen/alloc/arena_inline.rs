@@ -1,13 +1,11 @@
 //! Inlined arena fast-path — the mark / reset / cursor lifecycle.
 //!
-//! The entry-block `mark` and the scope-exit `reset` lower to
-//! bump-pointer / bit-twiddling instructions emitted directly into the
-//! caller's IR; per-site `ArenaAlloc` bumping lives in the sibling
-//! `arena_alloc` module, which reads the globals + cursor slot owned
-//! here. The Rust runtime is called only on cold edges: the active chunk
-//! being full (allocation), or a chunk/big having been pushed since the
-//! mark (reset). The common paths never cross the FFI boundary — the win
-//! lands at `-O0`, before any inliner runs.
+//! The entry-block `mark` and the scope-exit `reset` lower to arithmetic emitted
+//! into the caller's IR; per-site `ArenaAlloc` bumping lives in the sibling
+//! `arena_alloc` module, which reads the globals and cursor slot owned here. The
+//! runtime is called only on cold edges: a full chunk (allocation), or a chunk
+//! or big allocation pushed since the mark (reset). The common paths never cross
+//! the FFI boundary, which pays off at `-O0`, before any inliner runs.
 //!
 //! ## State (five thread-local module globals, lazily created)
 //!
@@ -31,7 +29,7 @@
 //!   layout the runtime's `axle_arena_mark` produces / `reset_to_mark`
 //!   unpacks.
 //! - **Reset** (`emit_arena_reset_to_mark`): unpack the marked counts; when
-//!   they still equal the live count globals the rewind is a bare `store` to
+//!   they equal the live count globals the rewind is a bare `store` to
 //!   `@axle_arena_cursor`. Only a count mismatch drops to the runtime
 //!   `axle_arena_reset_to_mark`, which pops + frees the excess.
 
@@ -76,9 +74,8 @@ pub(crate) struct ChunkSlots<'ctx> {
 // Module-level lazy state
 // ─────────────────────────────────────────────────────────────────
 
-/// Lazily create-or-fetch the arena fast-path globals.
-/// Idempotent across allocation sites: every `arena_alloc`
-/// emission reuses the same `@axle_arena_cursor` etc.
+/// The arena fast-path globals, created on first use and shared by every
+/// allocation site.
 ///
 /// **INVARIANT — one arena state per binary, not per module.** These five
 /// globals are the cursor and the chunk-table mirror that every allocation and
@@ -104,9 +101,8 @@ pub(super) fn arena_globals<'ctx, 'hir>(
         module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
     let chunk_end =
         module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
-    // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
-    // path compares, so neither needs an FFI call. Init 0: before the first
-    // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
+    // The counts mirror the runtime's tables, so mark and reset need no FFI call;
+    // they start at 0 like the empty arena.
     let chunks_len =
         module::get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
     let bigs_len = module::get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
@@ -123,8 +119,7 @@ pub(super) fn arena_globals<'ctx, 'hir>(
         bigs_len.set_initializer(zero);
     }
 
-    // The type each slot holds is named here, once, and travels with the
-    // pointer from now on.
+    // The slot type is named once here and travels with the address.
     let g = ArenaGlobals {
         cursor: Addr::assume(cursor.address(), i64_ty),
         chunk_base: Addr::assume(chunk_base.address(), ptr_ty),
@@ -140,7 +135,7 @@ pub(super) fn arena_globals<'ctx, 'hir>(
 /// unit allocates.
 ///
 /// The owner is fixed before the partition is known, so it may well emit no
-/// `ArenaAlloc` at all — and the importers' declarations still have to resolve
+/// `ArenaAlloc` at all — and the importers' declarations have to resolve
 /// against something. Creating the definitions unconditionally is what makes
 /// the owner's role independent of which bodies it drew.
 pub(in crate::hir_codegen) fn define_shared_state(
@@ -153,17 +148,16 @@ pub(in crate::hir_codegen) fn define_shared_state(
 // Mark / reset / cursor lifecycle
 // ─────────────────────────────────────────────────────────────────
 
-/// Emit the inlined arena mark: `mark = (chunks << 48) | (bigs << 32) |
-/// (cursor & 0xFFFFFFFF)`, packed from the three globals with no FFI call.
-/// Paired with [`emit_arena_reset_to_mark`] at every exit edge of the scope
-/// being marked — a function body (`HirFunction::uses_arena`) or a
-/// per-iteration-arena-scoped loop body (`HirLoopMeta::arena_per_iteration`).
+/// The arena mark of a scope: `(chunks << 48) | (bigs << 32) | (cursor &
+/// 0xFFFFFFFF)`, packed from the globals with no FFI call. Paired with
+/// [`emit_arena_reset_to_mark`] at every exit edge of a function body
+/// (`HirFunction::uses_arena`) or a per-iteration arena loop body
+/// (`HirLoopMeta::arena_per_iteration`).
 ///
-/// The packed layout is the exact contract the runtime's `axle_arena_mark`
-/// produces and `axle_arena_reset_to_mark` unpacks. Creating the globals
-/// here rather than probing for them is load-bearing: a mark that precedes
-/// the module's first `ArenaAlloc` would otherwise find no globals and bake
-/// constant `0`s into the mark, rewinding the enclosing scope.
+/// The layout is the contract the runtime's `axle_arena_mark` produces and
+/// `axle_arena_reset_to_mark` unpacks. The globals are created here rather than
+/// probed for: a mark before the module's first `ArenaAlloc` would otherwise
+/// bake constant `0`s into the mark and rewind the enclosing scope.
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Int<'ctx>, CodegenError> {
@@ -172,41 +166,45 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     let cursor = cg
         .ir()
         .load_int_at(g.cursor, labels::LL_ARENA_MARK_CUR_LOAD)?;
-    let chunks = cg.ir().load_int_at(g.chunks_len, labels::LL_NOOP)?;
-    let bigs = cg.ir().load_int_at(g.bigs_len, labels::LL_NOOP)?;
-    // mark = (chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF).
-    // The runtime's `axle_arena_reset_to_mark` unpacks the same layout; the
-    // packing/unpacking constants are the two halves of one contract.
+    let chunks = cg
+        .ir()
+        .load_int_at(g.chunks_len, labels::LL_ARENA_MARK_CHUNKS_LOAD)?;
+    let bigs = cg
+        .ir()
+        .load_int_at(g.bigs_len, labels::LL_ARENA_MARK_BIGS_LOAD)?;
     let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
     let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
     let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
-    let chunks_hi = cg.ir().left_shift(chunks, sh48, labels::LL_NOOP)?;
-    let bigs_mid = cg.ir().left_shift(bigs, sh32, labels::LL_NOOP)?;
-    let cursor_lo = cg.ir().and(cursor, lo_mask, labels::LL_NOOP)?;
-    let hi = cg.ir().or(chunks_hi, bigs_mid, labels::LL_NOOP)?;
+    let chunks_hi = cg
+        .ir()
+        .left_shift(chunks, sh48, labels::LL_ARENA_MARK_CHUNKS_HI)?;
+    let bigs_mid = cg
+        .ir()
+        .left_shift(bigs, sh32, labels::LL_ARENA_MARK_BIGS_MID)?;
+    let cursor_lo = cg
+        .ir()
+        .and(cursor, lo_mask, labels::LL_ARENA_MARK_CURSOR_LO)?;
+    let hi = cg.ir().or(chunks_hi, bigs_mid, labels::LL_ARENA_MARK_HI)?;
     let mark = cg.ir().or(hi, cursor_lo, labels::LL_ARENA_MARK_PACK)?;
-    // Create the bump-cursor slot, seeded with the inherited cursor. The fast
-    // path bumps this entry `alloca` (mem2reg promotes it to registers / φs)
-    // instead of `@axle_arena_cursor`, so a call-free loop carries no
-    // thread-local store; the global is synced only at barriers.
+    // The fast path bumps this promotable slot instead of `@axle_arena_cursor`,
+    // so a call-free loop carries no thread-local store; the global is synced
+    // only at barriers (`sync_arena_cursor`).
     let slot = cg
         .ir()
         .slot_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
     cg.ir().store_at(slot, cursor)?;
     cg.state.bindings.arena_cursor_slot = Some(slot);
-    // Same discipline for the chunk's base / cap, whose loads the fast path
-    // would otherwise repeat every iteration.
+    // Same for the chunk's base and cap, whose loads would repeat per iteration.
     chunk_slots(cg)?;
     Ok(mark)
 }
 
-/// Get-or-create the entry `alloca`s holding the active chunk's base pointer
-/// and offset cap, seeded from the globals at the current position.
+/// The entry slots caching the active chunk's base and offset cap, seeded from
+/// the globals at the current position.
 ///
-/// Mirrors [`cursor_slot`], and mirrors it deliberately: the two answer the
-/// same question about the same chunk, and a base cached against a cap that is
-/// not its own would allocate past the end of a chunk. Created together, and
-/// refilled together by [`refill_chunk_slots`], so the pair cannot skew.
+/// Created together and refilled together by [`refill_chunk_slots`]: a base
+/// cached against a cap that is not its own would allocate past the end of a
+/// chunk.
 pub(super) fn chunk_slots<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<ChunkSlots<'ctx>, CodegenError> {
@@ -223,28 +221,22 @@ pub(super) fn chunk_slots<'ctx, 'hir>(
     Ok(slots)
 }
 
-/// Reload the chunk base / cap slots from their globals.
+/// Reloads the chunk base / cap slots from their globals.
 ///
-/// Why they are cached at all: LLVM cannot hoist these two thread-local loads
-/// out of an allocation loop on its own, at any level. The globals' addresses
-/// are handed to `axle_arena_alloc_slow`, and the loop stores through arena
-/// pointers, so alias analysis must assume a store may have written them — a
-/// call-free loop reloaded both every iteration. In slots whose address never
-/// escapes, `mem2reg` promotes them to φs and the fast path becomes register
-/// arithmetic.
+/// They are cached because the globals' addresses are handed to
+/// `axle_arena_alloc_slow` and the loop stores through arena pointers, so alias
+/// analysis must assume a store rewrote them and LLVM cannot hoist the loads out
+/// of an allocation loop. In slots whose address never escapes, `mem2reg`
+/// promotes them to φs.
 ///
-/// Called at every point the **runtime** can have swapped the active chunk:
-/// the inlined slow path, the cold reset branch, and after any call. The fast
-/// path never writes these two, so nothing else can invalidate them.
+/// Called wherever the **runtime** can have swapped the active chunk: the inlined
+/// slow path, the cold reset branch and after any call. The fast path never
+/// writes them, so nothing else invalidates them.
 ///
-/// The after-a-call refill is the conservative choice, and deliberately so. One
-/// could argue a callee always leaves them as it found them — it marks at
-/// entry, and a chunk swap bumps `chunks_len`, so its own reset takes the cold
-/// branch and restores the pre-call chunk. That argument is sound and rests on
-/// four separate invariants, one of which (`axle_arena_reset` zeroing all three
-/// globals) the runtime header marks as bypassable by design. Re-loading costs
-/// exactly the two loads this frame emits at every call site, and the win
-/// this exists for is the call-free loop, where it costs nothing at all.
+/// The after-a-call refill is conservative towards correctness: assuming a
+/// callee restores the chunk it found would rest on several runtime invariants,
+/// while the refill costs two loads per call site and nothing in a call-free
+/// loop.
 pub(in crate::hir_codegen) fn refill_chunk_slots(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
@@ -259,10 +251,9 @@ pub(in crate::hir_codegen) fn refill_chunk_slots(
     Ok(())
 }
 
-/// Get-or-create the entry `alloca` holding this scope's bump cursor. Normally
-/// created by [`emit_arena_mark`]; the lazy path (an alloc with no mark, not
-/// expected since `uses_arena` implies a mark) seeds it from
-/// `@axle_arena_cursor` at the current position.
+/// The entry slot holding this scope's bump cursor. [`emit_arena_mark`] creates
+/// it; the lazy path (an allocation with no mark, which `uses_arena` rules out)
+/// seeds it from `@axle_arena_cursor`.
 pub(super) fn cursor_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Addr<'ctx>, CodegenError> {
@@ -280,19 +271,16 @@ pub(super) fn cursor_slot<'ctx, 'hir>(
     Ok(slot)
 }
 
-/// Refresh `@axle_arena_cursor` from the bump-cursor slot so a callee's mark
-/// observes the current bump position.
+/// Writes the bump-cursor slot back to `@axle_arena_cursor` so a callee's mark
+/// observes the current position. A no-op when the function took no mark.
 ///
-/// **Load-bearing for memory safety.** The fast path bumps the slot, not the
-/// global, so between allocations the global is stale. A callee marks the
-/// global, allocates from there, then rewinds to its mark on exit — so it must
-/// mark the *current* cursor, or it would allocate over this frame's live arena
-/// objects. Called before every user / runtime call in an arena-using function,
-/// and before a park: a park moves the globals onto the context being left, so
-/// an unflushed slot parks a cursor this frame has already bumped past.
-/// `chunk_base` / `chunk_end` need no sync: the runtime (never the inlined fast
-/// path) writes them, so the global stays current. A no-op when the function
-/// took no mark.
+/// **Load-bearing for memory safety.** The fast path bumps the slot, so between
+/// allocations the global is stale; a callee marks the global and rewinds to it,
+/// and would otherwise allocate over this frame's live arena objects. Called
+/// before every user / runtime call in an arena-using function, and before a
+/// park: a park moves the globals onto the context being left, so an unflushed
+/// slot parks a cursor this frame has already bumped past. `chunk_base` /
+/// `chunk_end` need no sync, since only the runtime writes them.
 pub(in crate::hir_codegen) fn sync_arena_cursor(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
@@ -305,16 +293,12 @@ pub(in crate::hir_codegen) fn sync_arena_cursor(
     Ok(())
 }
 
-/// Emit the inlined reset-to-mark.
+/// Rewinds the arena to `mark`.
 ///
-/// The common case — the arena scope allocated only within the chunk that was
-/// active at the mark — is a bare cursor rewind with no FFI call: unpack the
-/// marked `(chunks, bigs, cursor)`, and if the live chunk / big counts still
-/// equal the marked ones, `store marked_cursor → @axle_arena_cursor`. Only when
-/// a chunk swap or a big allocation happened since the mark (counts differ) does
-/// the cold path call `axle_arena_reset_to_mark(mark, cursor, base, end,
-/// chunks_len, bigs_len)`, which pops + frees the excess and writes every global
-/// (cursor/base/end and the two counts) back to the marked state.
+/// When the live chunk and big counts equal the marked ones (the scope allocated
+/// within the chunk active at the mark), it is a bare store of the marked cursor
+/// with no FFI call. Otherwise the cold path calls `axle_arena_reset_to_mark`,
+/// which frees the excess and writes all five globals back.
 pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     mark: Int<'ctx>,
@@ -322,29 +306,48 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     let g = arena_globals(cg)?;
 
-    // Unpack the marked state — the exact inverse of the pack in
-    // `emit_arena_mark` / the runtime's slow reset.
+    // Inverse of the pack in `emit_arena_mark`.
     let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
     let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
     let bigs_mask = i64_ty.const_bits(ARENA_MARK_COUNT_MASK, SignFill::Zeroed);
     let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
-    let marked_chunks = cg
+    let marked_chunks = cg.ir().right_shift(
+        mark,
+        sh48,
+        Signedness::Unsigned,
+        labels::LL_ARENA_RESET_MARKED_CHUNKS,
+    )?;
+    let bigs_shifted = cg.ir().right_shift(
+        mark,
+        sh32,
+        Signedness::Unsigned,
+        labels::LL_ARENA_RESET_BIGS_SHIFTED,
+    )?;
+    let marked_bigs = cg
         .ir()
-        .right_shift(mark, sh48, Signedness::Unsigned, labels::LL_NOOP)?;
-    let bigs_shifted = cg
+        .and(bigs_shifted, bigs_mask, labels::LL_ARENA_RESET_MARKED_BIGS)?;
+    let marked_cursor = cg
         .ir()
-        .right_shift(mark, sh32, Signedness::Unsigned, labels::LL_NOOP)?;
-    let marked_bigs = cg.ir().and(bigs_shifted, bigs_mask, labels::LL_NOOP)?;
-    let marked_cursor = cg.ir().and(mark, lo_mask, labels::LL_NOOP)?;
+        .and(mark, lo_mask, labels::LL_ARENA_RESET_MARKED_CURSOR)?;
 
-    let cur_chunks = cg.ir().load_int_at(g.chunks_len, labels::LL_NOOP)?;
-    let cur_bigs = cg.ir().load_int_at(g.bigs_len, labels::LL_NOOP)?;
-    let chunks_eq = cg
+    let cur_chunks = cg
         .ir()
-        .int_compare(IntCmp::Eq, cur_chunks, marked_chunks, labels::LL_NOOP)?;
-    let bigs_eq = cg
+        .load_int_at(g.chunks_len, labels::LL_ARENA_RESET_CUR_CHUNKS)?;
+    let cur_bigs = cg
         .ir()
-        .int_compare(IntCmp::Eq, cur_bigs, marked_bigs, labels::LL_NOOP)?;
+        .load_int_at(g.bigs_len, labels::LL_ARENA_RESET_CUR_BIGS)?;
+    let chunks_eq = cg.ir().int_compare(
+        IntCmp::Eq,
+        cur_chunks,
+        marked_chunks,
+        labels::LL_ARENA_RESET_CHUNKS_EQ,
+    )?;
+    let bigs_eq = cg.ir().int_compare(
+        IntCmp::Eq,
+        cur_bigs,
+        marked_bigs,
+        labels::LL_ARENA_RESET_BIGS_EQ,
+    )?;
     let unchanged = cg
         .ir()
         .cond_and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;
@@ -358,22 +361,20 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
             join: labels::LL_ARENA_RESET_DONE_BB,
         },
     )?;
-    // `unchanged` true is the hot rewind; the cold free path lands on the
-    // false edge — same inverted shape as the alloc's `fits` branch.
+    // `unchanged` true is the hot rewind, so the profile lands inverted, as on
+    // the allocation's `fits` branch.
     branch_weights::attach_flipped(cg.md(), paths.branch(), BranchProfile::ArenaChunkExhausted)?;
 
     let slot = cg.state.bindings.arena_cursor_slot;
 
-    // Fast: bare cursor rewind. Rewind the global (for the caller) and the
-    // slot (for a post-reset alloc, e.g. a per-loop scope's next iteration).
+    // Rewind the global (for the caller) and the slot (for the next iteration
+    // of a per-loop scope).
     cg.ir().store_at(g.cursor, marked_cursor)?;
     if let Some(slot) = slot {
         cg.ir().store_at(slot, marked_cursor)?;
     }
     let paths = paths.otherwise(&cg.ir(), None)?;
 
-    // Slow: hand the whole reset to the runtime, which frees the excess
-    // chunks/bigs and writes every global back — including the two counts.
     RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK)
         .arg(mark)
         .arg(g.cursor.ptr())
@@ -382,13 +383,12 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
         .arg(g.chunks_len.ptr())
         .arg(g.bigs_len.ptr())
         .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
-    // The runtime rewound `@axle_arena_cursor`; reload the slot from it.
+    // The runtime rewound the global; reload the slot from it.
     if let Some(slot) = slot {
         let rewound = cg.ir().load_int_at(g.cursor, labels::LL_ARENA_CUR_LOAD)?;
         cg.ir().store_at(slot, rewound)?;
     }
-    // It also popped the excess chunks, so the base / cap slots the fast path
-    // caches describe a chunk that may no longer be active.
+    // Excess chunks were popped, so the cached base / cap may be stale.
     refill_chunk_slots(cg)?;
     paths.close(&cg.ir())?;
     Ok(())

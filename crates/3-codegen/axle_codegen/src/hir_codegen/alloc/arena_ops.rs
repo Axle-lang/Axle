@@ -15,7 +15,7 @@
 //! The runtime holds the blob as a `*mut u8` and reads no field of it, so the
 //! layout is checked by nothing but this module: `save` and `load` must agree
 //! on the five slots, and a transposition swaps two arena words while the
-//! module still verifies. The field order is named once, in [`field`].
+//! module verifies. The field order is named once, in [`field`].
 //!
 //! # Entry / exit invariants
 //!
@@ -157,32 +157,56 @@ fn build_save<'ctx, 'hir>(
     let blob = blob_parameter(synth.function())?;
     let g = arena_inline::arena_globals(cg)?;
 
-    // The GEPs stay unnamed: the load feeding each store names the word.
     let cursor = cg
         .ir()
         .load_int_at(g.cursor, labels::LL_ARENA_OPS_SAVE_CURSOR)?;
-    cg.ir()
-        .store_field(blob_ty, blob, field::CURSOR, cursor, labels::LL_NOOP)?;
+    cg.ir().store_field(
+        blob_ty,
+        blob,
+        field::CURSOR,
+        cursor,
+        labels::LL_ARENA_OPS_SAVE_CURSOR_SLOT,
+    )?;
     let base = cg
         .ir()
         .load_at(g.chunk_base, labels::LL_ARENA_OPS_SAVE_CHUNK_BASE)?;
-    cg.ir()
-        .store_field(blob_ty, blob, field::CHUNK_BASE, base, labels::LL_NOOP)?;
+    cg.ir().store_field(
+        blob_ty,
+        blob,
+        field::CHUNK_BASE,
+        base,
+        labels::LL_ARENA_OPS_SAVE_CHUNK_BASE_SLOT,
+    )?;
     let end = cg
         .ir()
         .load_int_at(g.chunk_end, labels::LL_ARENA_OPS_SAVE_CHUNK_END)?;
-    cg.ir()
-        .store_field(blob_ty, blob, field::CHUNK_END, end, labels::LL_NOOP)?;
+    cg.ir().store_field(
+        blob_ty,
+        blob,
+        field::CHUNK_END,
+        end,
+        labels::LL_ARENA_OPS_SAVE_CHUNK_END_SLOT,
+    )?;
     let chunks = cg
         .ir()
         .load_int_at(g.chunks_len, labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN)?;
-    cg.ir()
-        .store_field(blob_ty, blob, field::CHUNKS_LEN, chunks, labels::LL_NOOP)?;
+    cg.ir().store_field(
+        blob_ty,
+        blob,
+        field::CHUNKS_LEN,
+        chunks,
+        labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN_SLOT,
+    )?;
     let bigs = cg
         .ir()
         .load_int_at(g.bigs_len, labels::LL_ARENA_OPS_SAVE_BIGS_LEN)?;
-    cg.ir()
-        .store_field(blob_ty, blob, field::BIGS_LEN, bigs, labels::LL_NOOP)?;
+    cg.ir().store_field(
+        blob_ty,
+        blob,
+        field::BIGS_LEN,
+        bigs,
+        labels::LL_ARENA_OPS_SAVE_BIGS_LEN_SLOT,
+    )?;
 
     cg.ir().ret(None)?;
     Ok(synth.close(&cg.ir()))
@@ -210,32 +234,52 @@ fn build_load<'ctx, 'hir>(
     let g = arena_inline::arena_globals(cg)?;
 
     let cursor = cg.ir().load_at(
-        cg.ir()
-            .struct_gep(blob_ty, blob, field::CURSOR, labels::LL_NOOP)?,
+        cg.ir().struct_gep(
+            blob_ty,
+            blob,
+            field::CURSOR,
+            labels::LL_ARENA_OPS_LOAD_CURSOR_SLOT,
+        )?,
         labels::LL_ARENA_OPS_LOAD_CURSOR,
     )?;
     cg.ir().store_at(g.cursor, cursor)?;
     let base = cg.ir().load_at(
-        cg.ir()
-            .struct_gep(blob_ty, blob, field::CHUNK_BASE, labels::LL_NOOP)?,
+        cg.ir().struct_gep(
+            blob_ty,
+            blob,
+            field::CHUNK_BASE,
+            labels::LL_ARENA_OPS_LOAD_CHUNK_BASE_SLOT,
+        )?,
         labels::LL_ARENA_OPS_LOAD_CHUNK_BASE,
     )?;
     cg.ir().store_at(g.chunk_base, base)?;
     let end = cg.ir().load_at(
-        cg.ir()
-            .struct_gep(blob_ty, blob, field::CHUNK_END, labels::LL_NOOP)?,
+        cg.ir().struct_gep(
+            blob_ty,
+            blob,
+            field::CHUNK_END,
+            labels::LL_ARENA_OPS_LOAD_CHUNK_END_SLOT,
+        )?,
         labels::LL_ARENA_OPS_LOAD_CHUNK_END,
     )?;
     cg.ir().store_at(g.chunk_end, end)?;
     let chunks = cg.ir().load_at(
-        cg.ir()
-            .struct_gep(blob_ty, blob, field::CHUNKS_LEN, labels::LL_NOOP)?,
+        cg.ir().struct_gep(
+            blob_ty,
+            blob,
+            field::CHUNKS_LEN,
+            labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN_SLOT,
+        )?,
         labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN,
     )?;
     cg.ir().store_at(g.chunks_len, chunks)?;
     let bigs = cg.ir().load_at(
-        cg.ir()
-            .struct_gep(blob_ty, blob, field::BIGS_LEN, labels::LL_NOOP)?,
+        cg.ir().struct_gep(
+            blob_ty,
+            blob,
+            field::BIGS_LEN,
+            labels::LL_ARENA_OPS_LOAD_BIGS_LEN_SLOT,
+        )?,
         labels::LL_ARENA_OPS_LOAD_BIGS_LEN,
     )?;
     cg.ir().store_at(g.bigs_len, bigs)?;

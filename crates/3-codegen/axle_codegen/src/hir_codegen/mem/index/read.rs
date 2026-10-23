@@ -1,6 +1,5 @@
-//! `arr[i]` read path — loads the element through the shared GEP
-//! dispatcher ([`super::gep::compute_index_gep`]) and consults the
-//! per-block store-forwarding cache so a repeated read of the same
+//! `arr[i]` read path: loads the element through the shared GEP dispatcher and
+//! consults the per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
 use axle_hir::{AccessBytes, HirType};
@@ -14,18 +13,11 @@ use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
-/// `arr[i]` — pick the GEP shape from `receiver.ty`.
+/// `arr[i]`: the GEP shape comes from `receiver.ty`, then the element is loaded.
 ///
-/// Thin wrapper over [`super::gep::compute_index_gep`] that loads the
-/// element. Read and write paths share the same dispatcher.
-///
-/// Before falling through to a real `load`, consults the per-block
-/// GEP store-forwarding cache: when the same SSA GEP was just
-/// written in this block and no aliasing event has happened since,
-/// reuse the storage-typed value already in flight. The cached
-/// value is storage-shaped (it was post-`widen_to_storage` at the
-/// store site), so it's run through `narrow_to_hir` in lockstep
-/// with the real-load path.
+/// When the same SSA GEP was just written in this block with no aliasing event
+/// since, the value in flight is reused; it is storage-shaped, so it goes through
+/// `narrow_to_hir` like a real load.
 pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: gep::IndexAccess<'_>,
@@ -38,16 +30,11 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
-    // The width comes from the address, which took it from the `ElemGep` the GEP
-    // was computed through; deriving it again off `result_ty` was two answers to
-    // one question. The `!range` the element type implies (Bool → `[0,2)`,
-    // Char → `[0,0x110000)`) is `load_with`'s to attach, not this site's.
+    // The width comes from the address; `load_with` attaches the `!range` the
+    // element type implies (Bool, Char).
     let tag = AliasTag::of(bytes);
     let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
-    // Seed the forwarding cache so a second read of the same SSA
-    // GEP in the same block hits without going through the load.
-    // Use the load-side seeder which doesn't invalidate the entries
-    // for unrelated GEPs — reads don't change memory.
+    // A read changes no memory, so unrelated cache entries stay.
     cg.seed_gep_value_from_load(gep, raw);
     array_storage::narrow_to_hir(cg, raw, result_ty)
 }

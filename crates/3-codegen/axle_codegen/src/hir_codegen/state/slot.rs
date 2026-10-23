@@ -1,50 +1,39 @@
 //! Local / param binding storage classification.
 //!
-//! Function-scoped bindings live in two vec-backed maps —
-//! `state.bindings.locals: DenseMap<LocalSlot>` and
-//! `state.bindings.params: DenseMap<ParamSlot>` (vec-backed because
-//! ids are monotone). Each slot enum carries the Direct-vs-Alloca
-//! distinction, so every reader goes through a `match` the borrow /
-//! IR shape guards exhaustively rather than cascading lookups across
-//! separate alloca / SSA maps. A third storage class (`Phi`,
-//! `Captured`, …) breaks every site that has not opted in.
+//! Function-scoped bindings live in two dense maps (`state.bindings.locals` and
+//! `.params`, dense because sema mints ids monotonically). Each slot enum carries
+//! the Direct-vs-Alloca distinction, so every reader goes through an exhaustive
+//! `match` and a third storage class breaks every site that has not opted in.
 //!
-//! `as_alloca` is the write-side accessor — `Direct` is by construction
-//! immutable: sema's `slot_class` stamps it for a binding no statement
-//! rebinds and no site takes the address of, and the for-of induction
-//! variable is bound `Direct` outright. Asking for the alloca of a
+//! `Direct` is immutable by construction: sema's `slot_class` stamps it for a
+//! binding no statement rebinds and no site takes the address of (the for-of
+//! induction variable is bound `Direct` outright). Asking for the alloca of a
 //! `Direct` slot is a sema bug and surfaces as [`CodegenError::Internal`].
 
 use axle_codegen_kernel::ir::{Addr, FnBuilder, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Storage classification for a `LocalId`. Either the binding lives
-/// as a direct SSA value (immutable, no alloca) or behind an entry-block
-/// alloca (mutable / address-taken — the canonical shape).
+/// Where a `LocalId` lives: a direct SSA value (immutable, no alloca) or an
+/// entry-block alloca (mutable or address-taken, the canonical shape).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum LocalSlot<'ctx> {
-    /// Bound once via SSA — no alloca was emitted. Reads return the
-    /// value verbatim; a write or an address-of is a sema bug, because
-    /// sema stamps `Direct` only for a binding it proved immutable.
+    /// Bound once via SSA, with no alloca. Reads return the value verbatim; a
+    /// write or address-of is a sema bug, since `Direct` is stamped only for a
+    /// binding proved immutable.
     Direct(Value<'ctx>),
     /// Bound to an entry-block alloca, **with the type it was created at**.
-    /// Reads emit `load`; writes emit `store`; `&local` returns the alloca
-    /// pointer directly.
     ///
-    /// The type is carried rather than re-derived, because the two derivations
-    /// disagreed: `let a : i32[] = i32[8](0)` allocas at the declared dynamic
-    /// type — a pointer — while `HirLocal::ty` answered the static `i32[8]`, so
-    /// a write resolved through the binding addressed a `[8 x i32]` that is not
-    /// what is there. One record, made where the slot is made.
+    /// The type is carried because `let a : i32[] = i32[8](0)` allocas at the
+    /// declared dynamic type (a pointer) while `HirLocal::ty` answers the static
+    /// `i32[8]`, so a write through the binding would address a `[8 x i32]` that
+    /// is not there.
     Alloca(Addr<'ctx>),
 }
 
 impl<'ctx> LocalSlot<'ctx> {
-    /// Resolve to the backing alloca. Fails loudly on `Direct` —
-    /// writing through (or taking the address of) an immutable
-    /// SSA binding is a sema bug, since `slot_class` stamps `Direct`
-    /// only where it proved the binding carries no write and no `&`.
+    /// The backing alloca; `Direct` is refused, since `slot_class` stamps it only
+    /// where no write and no `&` exist.
     pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {
             LocalSlot::Alloca(a) => Ok(*a),
@@ -53,22 +42,21 @@ impl<'ctx> LocalSlot<'ctx> {
     }
 }
 
-/// Storage classification for a `ParamId`. Mirrors [`LocalSlot`] but
-/// distinguishable in the type system so the four insert sites in
-/// `bind_parameters` can't accidentally swap maps.
+/// Where a `ParamId` lives. Mirrors [`LocalSlot`] as a distinct type so the two
+/// maps cannot be swapped by accident.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ParamSlot<'ctx> {
-    /// Read-only param — `slot_class` proved no body statement writes
-    /// through it and no site takes its address. The LLVM
-    /// `FunctionValue` parameter is the SSA value verbatim.
+    /// Read-only param: `slot_class` proved no statement writes it or takes its
+    /// address, so the incoming SSA value is used verbatim.
     Direct(Value<'ctx>),
-    /// Mutated or address-taken param — bound to an entry-block alloca
-    /// initialised from the incoming SSA value, with the type it was created
-    /// at. See [`LocalSlot::Alloca`].
+    /// Mutated or address-taken param, bound to an entry-block alloca initialised
+    /// from the incoming value, with the type it was created at (see
+    /// [`LocalSlot::Alloca`]).
     Alloca(Addr<'ctx>),
 }
 
 impl<'ctx> ParamSlot<'ctx> {
+    /// The parameter's current value: the SSA value, or a load from its alloca.
     pub(in crate::hir_codegen) fn read(
         &self,
         fb: FnBuilder<'ctx, '_>,
@@ -80,6 +68,7 @@ impl<'ctx> ParamSlot<'ctx> {
         }
     }
 
+    /// The backing alloca; `Direct` is refused as for [`LocalSlot::as_alloca`].
     pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {
             ParamSlot::Alloca(a) => Ok(*a),
@@ -90,11 +79,8 @@ impl<'ctx> ParamSlot<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    //! Unit guards on the slot abstraction. The integration coverage
-    //! lives in the codegen test suite (every existing `samples.rs`
-    //! sample exercises the read/write paths through these slots);
-    //! the asserts here pin down the *type-level* invariants that
-    //! make those tests possible.
+    //! Unit guards on the type-level invariants of the slots; the read/write
+    //! paths through them are covered by the codegen sample suite.
 
     use axle_common::IntBits;
 
@@ -106,11 +92,8 @@ mod tests {
     use crate::labels;
     use axle_codegen_kernel::widths::SignFill;
 
-    /// Writing through a `LocalSlot::Direct` must fail loudly with
-    /// `CodegenError::Internal`. Pre-fix, the cascade
-    /// `direct_locals.get().or_else(locals.get())` simply fell
-    /// through to a stale `Internal("not bound")` from a different
-    /// site; the new behaviour names the mistake.
+    /// Asking a `LocalSlot::Direct` for its alloca fails with
+    /// `CodegenError::Internal` naming the mistake.
     #[test]
     fn direct_local_rejects_alloca_request() {
         let ctx = Context::new();
@@ -149,7 +132,7 @@ mod tests {
         assert_eq!(
             back.holds(),
             ctx.types().int(IntBits::B32).into(),
-            "and the type it was created at — the whole reason the slot keeps one"
+            "and the type it was created at, the reason the slot keeps one"
         );
     }
 

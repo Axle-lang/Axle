@@ -18,32 +18,28 @@ use crate::hir_codegen::expr::leaves::locals;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Lower `HirExprKind::Closure` into the fat `{ code, env }` value.
+/// Lowers `HirExprKind::Closure` into the fat `{ code, env }` value.
 pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     closure: &HirClosure,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // The hoisted body already carries the closure ABI (`closure_env` is
-    // `Some`), so its `FunctionValue` is the code pointer directly.
+    // The hoisted body already carries the closure ABI, so its address is the
+    // code pointer.
     let code = cg.resolve_function(closure.fid)?.address();
 
     let field_tys: Vec<_> = closure.captures.iter().map(|c| c.ty.clone()).collect();
     let env_st = env_struct_type(cg, &field_tys)?;
 
-    // Allocate the environment in the tier sema stamped.
     let env_ptr = match closure.env_tier {
         EnvTier::Heap => cg.emit_struct_malloc(env_st)?,
-        // The entry alloca dies with the creating frame, so this tier is sound
-        // only where the closure value cannot outlive it. The escape stamp that
-        // is the whole guarantee is stated in `closures`' module docs.
+        // Sound only where the closure cannot outlive the creating frame; the
+        // escape stamp is the whole guarantee (see the `closures` module docs).
         EnvTier::Stack => cg.entry_slot(env_st.into(), labels::LL_CLOSURE_ENV)?.ptr(),
-        // Stage 1 never stamps `Shared` — a refcounted environment is a
-        // later stage. Fail loudly rather than emit a wrong-tier alloc.
+        // Sema stamps only `Stack` or `Heap`.
         EnvTier::Shared => return Err(internal_err(msg::UNSUPPORTED_CLOSURE_SHARED_ENV)),
     };
 
-    // Store each capture (read in this — the creating — frame) into its
-    // environment field, in capture order.
+    // Captures are read in the creating frame and stored in capture order.
     for (i, capture) in closure.captures.iter().enumerate() {
         let value = read_capture_source(cg, &capture.source)?;
         let field_ptr = cg.ir().struct_gep(
@@ -53,23 +49,18 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             &labels::ll_closure_env_gep(i as u32),
         )?;
         cg.ir().store_at(field_ptr, value)?;
-        // A `Shared<T>` captured into an escaping environment is co-owned: the
-        // environment holds an independent strong reference, so bump the count.
-        // Sema stamps `refcount_on_capture` (heap tier + `Shared` field); the
-        // matching dec is the `DropClosureEnv` teardown's per-field walk.
-        //
-        // The inc trails the store, which is sound because
-        // [`read_capture_source`] emits a `Local` or `Param` load and nothing
-        // in between can release the referent. A capture source able to run
-        // user code would have to take the inc ahead of the store.
+        // A `Shared<T>` captured into a heap environment is co-owned: the
+        // environment holds its own strong reference (sema's
+        // `refcount_on_capture`), released by the `DropClosureEnv` walk. The inc
+        // trails the store because `read_capture_source` is a plain load that
+        // cannot release the referent; a source able to run user code would need
+        // the inc first.
         if capture.refcount_on_capture {
             let shared_ptr = downcast::expect_ptr(value, "a co-owned Shared capture is a pointer")?;
-            // No HIR `RefcountInc` node carries this capture-time inc (it
-            // rides the closure environment's field-store instead) —
-            // resolve atomicity from the captured class at this call site.
+            // No HIR `RefcountInc` node carries this inc, so atomicity comes
+            // from the captured class. Nullability is sema's stamp: the type
+            // cannot answer, since a zeroed-slot capture keeps its `HeapShared(_)` type.
             let atomicity = cg.refcount_atomicity(capture.ty.peel_class_id());
-            // The type cannot answer: a capture of a zeroed-slot local is still
-            // `HeapShared(_)`, so sema's stamp decides (CONV-001).
             refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr, capture.nullability)?;
         }
     }
@@ -80,16 +71,15 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
     Ok(fat.into())
 }
 
-/// Read a captured binding in the creating frame — a `Local` or a `Param`
-/// load. `self` capture is rejected in sema (E0700), so it never reaches
-/// codegen; surface an internal error if it somehow does.
+/// Loads a captured `Local` or `Param` in the creating frame. Capturing `self` is
+/// rejected in sema (E0700), so it is an internal error here.
 fn read_capture_source<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     source: &CaptureSource,
 ) -> Result<Value<'ctx>, CodegenError> {
     match source {
-        CaptureSource::Local(id) => locals::load_local(cg, id.0),
-        CaptureSource::Param(id) => locals::load_param(cg, id.0),
+        CaptureSource::Local(id) => locals::load_local(cg, *id),
+        CaptureSource::Param(id) => locals::load_param(cg, *id),
         CaptureSource::SelfRecv => Err(internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE)),
     }
 }

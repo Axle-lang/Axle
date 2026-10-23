@@ -70,11 +70,8 @@ fn old_length<'ctx>(
     old_user: Pointer<'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let zero_slot = cg
-        .ir()
-        .alloca_in_entry(i64_ty, labels::LL_REALLOC_ZERO_LEN)?;
-    cg.ir()
-        .store_at(Addr::assume(zero_slot, i64_ty), i64_ty.const_zero())?;
+    let zero_slot = cg.entry_slot(i64_ty.into(), labels::LL_REALLOC_ZERO_LEN)?;
+    cg.ir().store_at(zero_slot, i64_ty.const_zero())?;
     let len_slot = cg
         .ir()
         .array_len_field(old_user, labels::LL_ARR_HDR_LEN_GEP)?;
@@ -84,7 +81,7 @@ fn old_length<'ctx>(
             .ptr_compare(IntCmp::Eq, old_user, null, labels::LL_REALLOC_OLD_IS_NULL)?;
     let slot = cg.ir().select(
         is_null,
-        zero_slot,
+        zero_slot.ptr(),
         len_slot.ptr(),
         labels::LL_REALLOC_OLD_LEN_ADDR,
     )?;
