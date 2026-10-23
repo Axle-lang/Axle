@@ -36,7 +36,7 @@ const A_TYPE_CLAIM_ON_A_REINTERPRETING_ACCESS: &str =
 
 /// The byte-buffer door was handed a claim about elements wider than a byte:
 /// that is the word type claimed of bytes, the reinterpretation
-/// [`MetadataWriter::stamp_bytes_type`] refuses.
+/// [`MdBuilder::stamp_bytes_type`] refuses.
 const A_WIDE_ELEMENT_CLAIM_ON_A_WORD: &str =
     "stamp_byte_type_on_word: the claim must name a one-byte element type";
 
@@ -48,19 +48,21 @@ const A_WIDE_ELEMENT_CLAIM_ON_A_WORD: &str =
 /// a call. Opaque on purpose — a back end builds these with [`MdBuilder`] and
 /// never takes one apart.
 #[derive(Debug, Clone, Copy)]
-pub struct MdOperand<'ctx>(BasicMetadataValueEnum<'ctx>);
+pub struct MdOperand<'ctx> {
+    llvm: BasicMetadataValueEnum<'ctx>,
+}
 
 impl<'ctx> MdOperand<'ctx> {
     /// A node nested inside another node's operand list — how a TBAA tag names
     /// the type node it is contained in.
     pub(crate) fn of_node(node: inkwell::values::MetadataValue<'ctx>) -> Self {
-        MdOperand(node.into())
+        MdOperand { llvm: node.into() }
     }
 
     /// The operand as inkwell spells it, for the two builders in this module
     /// family that hand a list to LLVM.
     pub(crate) fn llvm(&self) -> BasicMetadataValueEnum<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -82,14 +84,16 @@ impl<'ctx> MdBuilder<'ctx> {
     /// A uniqued node `!{ operands… }`. An empty slice is the presence
     /// marker `!{}` that `!nonnull` / `!noundef` / `!invariant.load` attach as.
     pub fn node(self, operands: &[MdOperand<'ctx>]) -> MdNode<'ctx> {
-        let raw: Vec<BasicMetadataValueEnum<'ctx>> = operands.iter().map(|o| o.0).collect();
+        let raw: Vec<BasicMetadataValueEnum<'ctx>> = operands.iter().map(|o| o.llvm).collect();
         md_node(self.ctx, &raw)
     }
 
     /// An interned `!"text"` operand, for the nodes LLVM keys by name (a TBAA
     /// type descriptor, a loop hint).
     pub fn string(self, text: &str) -> MdOperand<'ctx> {
-        MdOperand(md_string(self.ctx, text).into())
+        MdOperand {
+            llvm: md_string(self.ctx, text).into(),
+        }
     }
 
     /// An integer operand of `kind`.
@@ -100,12 +104,12 @@ impl<'ctx> MdBuilder<'ctx> {
     /// whatever the instruction underneath holds. Naming the kind at the site
     /// is the caller saying which of those it is writing.
     pub fn int_operand(self, kind: IntKind, value: u64) -> MdOperand<'ctx> {
-        MdOperand(
-            int_type_of(self.ctx, kind)
+        MdOperand {
+            llvm: int_type_of(self.ctx, kind)
                 .llvm()
                 .const_int(value, false)
                 .into(),
-        )
+        }
     }
 
     /// The `i1` operand a loop hint's boolean property carries.
@@ -114,12 +118,13 @@ impl<'ctx> MdBuilder<'ctx> {
     /// integer and `i1` is not one. Widening it to `i8` is not a near miss:
     /// LLVM's hint reader wants the bit and skips a property it cannot read.
     pub fn flag(self, value: bool) -> MdOperand<'ctx> {
-        MdOperand(
-            self.ctx
+        MdOperand {
+            llvm: self
+                .ctx
                 .bool_type()
                 .const_int(u64::from(value), false)
                 .into(),
-        )
+        }
     }
 
     /// An integer operand at an explicit bit width.
@@ -130,7 +135,9 @@ impl<'ctx> MdBuilder<'ctx> {
     /// `None` when LLVM holds no integer type that wide.
     pub fn int_operand_of_width(self, bits: NonZeroU32, value: u64) -> Option<MdOperand<'ctx>> {
         let ty = self.ctx.custom_width_int_type(bits).ok()?;
-        Some(MdOperand(ty.const_int(value, false).into()))
+        Some(MdOperand {
+            llvm: ty.const_int(value, false).into(),
+        })
     }
 
     /// The `!prof` branch-weight node; `taken` weights the true edge.

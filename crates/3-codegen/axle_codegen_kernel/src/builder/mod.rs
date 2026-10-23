@@ -153,8 +153,8 @@ pub(crate) use refusal::{
 };
 pub(crate) use repr::int_type_of;
 pub use repr::{
-    ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, NulTerminator, Packing, PointerRepr, Repr,
-    StructRepr, VectorRepr,
+    ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr,
+    VectorRepr,
 };
 pub use signature::{abi_fn_type, array_type_of, nth_param, AbiParam, AbiReturn, ShapedReturn};
 pub use symbol::{Function, Global};
@@ -170,10 +170,10 @@ pub use word::{ByteSwap, WordLoad, WordShape, WordSpan};
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit through LLVM and answer in the kernel's vocabulary.
     ///
-    /// The one place an LLVM answer becomes a kernel value. Every door below
-    /// is `self.emit(|b| b.build_…(…))` and nothing else, so the crossing is
-    /// written once rather than at each of them — and a door that forgot to
-    /// make it would not compile.
+    /// The one place an LLVM answer becomes a kernel value. A door is
+    /// `self.emit(|b| b.build_…(…))` or one of the two variants below, so the
+    /// crossing is written once rather than at each door — and a door that
+    /// forgot to make it would not compile.
     pub(crate) fn emit<R: sealed::Wraps<'ctx>>(
         &self,
         instruction: impl FnOnce(&'a Builder<'ctx>) -> Result<R::Llvm, BuilderError>,
@@ -264,12 +264,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.builder.get_insert_block().map(Block::wrap)
     }
 
-    /// `true` when the current block already has a terminator (so a
-    /// fall-through branch would be rejected by LLVM). Also `false` when
-    /// no block is positioned at all — "nothing to terminate" and "not
-    /// yet terminated" read the same to a caller deciding whether to
-    /// bridge; an emission on an unpositioned builder still fails with
-    /// its own `UnsetPosition` error.
+    /// `true` when the current block already has a terminator, so a
+    /// fall-through branch would be rejected by LLVM. Also `false` when no
+    /// block is positioned at all: "nothing to terminate" and "not yet
+    /// terminated" read the same to a caller deciding whether to bridge, and an
+    /// emission on an unpositioned builder fails with its own error.
     pub fn is_terminated(&self) -> bool {
         self.builder
             .get_insert_block()

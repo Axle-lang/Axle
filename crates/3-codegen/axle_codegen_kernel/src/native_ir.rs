@@ -1,24 +1,28 @@
-//! Named inlinable-IR-leaf registry — the L0 mechanism behind "fold this
-//! self-contained blob of textual LLVM IR into the module as
-//! `available_externally` so the optimiser can inline it at its call
-//! sites instead of resolving them across a static-library boundary".
+//! Named IR-leaf registry — the L0 mechanism behind "fold this self-contained
+//! blob of textual LLVM IR into the module as `available_externally` so the
+//! optimiser can inline it at its call sites instead of resolving them across
+//! a static-library boundary", or as `linkonce_odr` when the leaf must stay
+//! out of line.
 //!
-//! A back-end (e.g. `axle_codegen`) collects [`NativeIrLeaf`]s from
-//! wherever it sources native hot-path bodies (a runtime crate's
-//! `build.rs` output, in Axle's case) into one [`NativeIrRegistry`] and
-//! folds them all into a destination module with a single
-//! [`NativeIrRegistry::fold_into`] call. The registry is pure bookkeeping
-//! over [`crate::link::import_ir_as_available_externally`] — it decides
-//! nothing about *when* to fold (gating on optimisation level / target is
-//! the back-end's policy) and knows nothing about what a leaf's body does;
-//! it only carries named blobs and folds them in registration order.
+//! A back-end (e.g. `axle_codegen`) collects [`NativeIrLeaf`]s from wherever it
+//! sources native hot-path bodies (a runtime crate's `build.rs` output, in
+//! Axle's case) into one [`NativeIrRegistry`] per folding mode and folds them
+//! all into a destination module with a single
+//! [`NativeIrRegistry::fold_into`] or [`NativeIrRegistry::fold_into_linkonce`]
+//! call. The registry is pure bookkeeping over
+//! [`crate::link::import_ir_as_available_externally`] and
+//! [`crate::link::import_ir_as_linkonce_odr`]: it decides nothing about *when*
+//! to fold (gating on optimisation level / target is the back-end's policy) and
+//! knows nothing about what a leaf's body does; it only carries named blobs and
+//! folds them in registration order.
 
 use crate::context::Context;
 use crate::ir_module::Module;
 use crate::link::{import_ir_as_available_externally, import_ir_as_linkonce_odr, ModuleLinkError};
 
-/// One named blob of self-contained textual LLVM IR to fold into a
-/// module as `available_externally`. `ir` may be empty — e.g. the
+/// One named blob of self-contained textual LLVM IR to fold into a module
+/// as `available_externally` or `linkonce_odr`, by the registry call that
+/// folds it. `ir` may be empty — e.g. the
 /// producing build script could not run its native compiler — in which
 /// case the leaf is a documented no-op rather than a special case the
 /// caller must handle.
@@ -45,7 +49,7 @@ impl NativeIrLeaf {
 /// A [`NativeIrLeaf`] that failed to fold, carrying its name alongside
 /// the kernel's [`ModuleLinkError`] so the caller's diagnostic can name
 /// the offending leaf without the kernel formatting a message itself
-/// (CONV-008 stays the back-end's responsibility).
+/// (message wording stays the back end's responsibility).
 #[derive(Debug)]
 pub struct NativeIrFoldError {
     /// The [`NativeIrLeaf::name`] that failed to fold.

@@ -17,9 +17,10 @@ use axle_common::IntBits;
 
 use crate::annotate::ProvenAlignment;
 use crate::calls::FnParams;
-use crate::ir::{Context, IrError};
+use crate::ir::{Context, IrError, Value};
 use crate::module::{get_or_define_tls_global, GlobalScope, Linkage, TlsModel};
-use crate::types::{NulTerminator, Packing, Repr};
+use crate::types::{Packing, Repr};
+use crate::widths::SignFill;
 
 #[test]
 fn test_get_or_define_tls_global_stamps_internal_linkage_and_thread_local() {
@@ -320,7 +321,15 @@ fn test_an_interned_c_string_is_content_addressed() {
 fn test_a_content_addressed_global_carries_all_three_attributes() {
     let ctx = Context::new();
     let module = ctx.open_module("content");
-    let bytes = ctx.types().const_bytes(b"hello", NulTerminator::Appended);
+    let byte = ctx.types().int(IntBits::B8);
+    let text: Vec<Value> = b"hello"
+        .iter()
+        .map(|b| byte.const_bits(u64::from(*b), SignFill::Zeroed).into())
+        .collect();
+    let bytes = ctx
+        .types()
+        .const_array(byte.into(), &text)
+        .expect("constant bytes form a constant array");
 
     crate::module::define_content_addressed(&module, "text", bytes.into());
 

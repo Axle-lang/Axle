@@ -17,25 +17,29 @@ use crate::builder::{FnBuilder, Types};
 use crate::ir_module::Module;
 
 /// The arena a compilation's LLVM state lives in.
-pub struct Context(LlvmContext);
+pub struct Context {
+    llvm: LlvmContext,
+}
 
 impl Context {
     /// A fresh, empty context.
     #[must_use]
     pub fn new() -> Self {
-        Self(LlvmContext::create())
+        Self {
+            llvm: LlvmContext::create(),
+        }
     }
 
     /// The LLVM types living in it.
     #[must_use]
     pub fn types(&self) -> Types<'_> {
-        Types::of(&self.0)
+        Types::of(&self.llvm)
     }
 
     /// A fresh, empty module named `name`.
     #[must_use]
     pub fn open_module(&self, name: &str) -> Module<'_> {
-        Module::open(&self.0, name)
+        Module::open(&self.llvm, name)
     }
 
     /// Parse textual LLVM IR into a fresh module, `label` naming the buffer in
@@ -62,7 +66,7 @@ impl Context {
     /// LLVM's message when `text` is not well-formed IR.
     pub fn parse_ir(&self, text: &[u8], label: &str) -> Result<Module<'_>, String> {
         let buffer = MemoryBuffer::create_from_memory_range_copy(text, label);
-        self.0
+        self.llvm
             .create_module_from_ir(buffer)
             .map(Module::adopt)
             .map_err(|e| e.to_string())
@@ -72,14 +76,14 @@ impl Context {
     #[must_use]
     pub fn open_builder(&self) -> Builder<'_> {
         Builder {
-            ctx: &self.0,
-            builder: self.0.create_builder(),
+            ctx: &self.llvm,
+            builder: self.llvm.create_builder(),
         }
     }
 
     /// The context itself, for the kernel's own use.
     pub(crate) fn llvm(&self) -> &LlvmContext {
-        &self.0
+        &self.llvm
     }
 }
 

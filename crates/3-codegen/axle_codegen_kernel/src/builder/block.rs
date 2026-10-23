@@ -26,25 +26,27 @@ use super::{Function, Instruction};
 
 /// A basic block in the function being emitted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Block<'ctx>(BasicBlock<'ctx>);
+pub struct Block<'ctx> {
+    llvm: BasicBlock<'ctx>,
+}
 
 impl<'ctx> Block<'ctx> {
     /// Adopt an LLVM block. Crate-private: a `Block` exists because a builder
     /// op made one, so there is no way to name a block the emitter did not
     /// obtain from the kernel.
     pub(crate) fn wrap(block: BasicBlock<'ctx>) -> Self {
-        Self(block)
+        Self { llvm: block }
     }
 
     /// The block behind the handle, for the kernel's own emission.
     pub(crate) fn llvm(self) -> BasicBlock<'ctx> {
-        self.0
+        self.llvm
     }
 
     /// The function this block belongs to, or `None` for a block that has been
     /// detached from one.
     pub fn parent(self) -> Option<Function<'ctx>> {
-        self.0.get_parent().map(Function::wrap)
+        self.llvm.get_parent().map(Function::wrap)
     }
 
     /// The first instruction, or `None` for an empty block.
@@ -52,14 +54,14 @@ impl<'ctx> Block<'ctx> {
     /// The anchor an attribution walk starts from: a debug location is
     /// attached to instructions, so a block with none has nothing to carry it.
     pub fn first_instruction(self) -> Option<Instruction<'ctx>> {
-        self.0.get_first_instruction().map(Instruction::wrap)
+        self.llvm.get_first_instruction().map(Instruction::wrap)
     }
 
     /// The last instruction, or `None` for an empty block.
     ///
     /// The other end of the pair an attribution walk brackets with.
     pub fn last_instruction(self) -> Option<Instruction<'ctx>> {
-        self.0.get_last_instruction().map(Instruction::wrap)
+        self.llvm.get_last_instruction().map(Instruction::wrap)
     }
 
     /// The block's terminator, or `None` while it is still open.
@@ -67,7 +69,7 @@ impl<'ctx> Block<'ctx> {
     /// Asked of a block the caller is *not* positioned in — for the one it is,
     /// the builder answers with `is_terminated`.
     pub fn terminator(self) -> Option<Instruction<'ctx>> {
-        self.0.get_terminator().map(Instruction::wrap)
+        self.llvm.get_terminator().map(Instruction::wrap)
     }
 
     /// `true` when no branch names this block.
@@ -76,7 +78,7 @@ impl<'ctx> Block<'ctx> {
     /// would keep it, and a reader of the dump would look for the path that
     /// leads there.
     pub fn is_unreferenced(self) -> bool {
-        self.0.get_first_use().is_none()
+        self.llvm.get_first_use().is_none()
     }
 
     /// Move this block to sit immediately after `other`.
@@ -85,7 +87,7 @@ impl<'ctx> Block<'ctx> {
     /// about blocks it owns, never something an emitter does to a block it was
     /// handed. `Err` when the two belong to different functions.
     pub(crate) fn move_after(self, other: Block<'ctx>) -> Result<(), ()> {
-        self.0.move_after(other.0)
+        self.llvm.move_after(other.llvm)
     }
 
     /// The block's label, as LLVM holds it.
@@ -94,6 +96,6 @@ impl<'ctx> Block<'ctx> {
     /// than what the caller asked for — which is the point at a site that
     /// reports a location back to a reader of that IR.
     pub fn name(self) -> String {
-        self.0.get_name().to_string_lossy().into_owned()
+        self.llvm.get_name().to_string_lossy().into_owned()
     }
 }

@@ -168,7 +168,9 @@ pub struct NullGuardLabels<'a> {
 /// `cond_br` reads exactly like the correct one.
 #[must_use = "an open guard leaves the builder inside the guarded block; \
               close it to reach the join"]
-pub struct NullGuard<'ctx>(CondGuard<'ctx>);
+pub struct NullGuard<'ctx> {
+    guard: CondGuard<'ctx>,
+}
 
 impl<'ctx> NullGuard<'ctx> {
     /// Open on `ptr`, positioning the builder in the guarded block.
@@ -181,20 +183,22 @@ impl<'ctx> NullGuard<'ctx> {
         labels: NullGuardLabels<'_>,
     ) -> IrResult<Self> {
         let is_null = fb.is_null(ptr, labels.compare)?;
-        Ok(Self(CondGuard::open(
-            fb,
-            is_null,
-            GuardedEdge::WhenFalse,
-            CondGuardLabels {
-                work: labels.work,
-                join: labels.join,
-            },
-        )?))
+        Ok(Self {
+            guard: CondGuard::open(
+                fb,
+                is_null,
+                GuardedEdge::WhenFalse,
+                CondGuardLabels {
+                    work: labels.work,
+                    join: labels.join,
+                },
+            )?,
+        })
     }
 
     /// The emitted branch, for a caller with a profile to attach.
     pub fn branch(&self) -> Instruction<'ctx> {
-        self.0.branch()
+        self.guard.branch()
     }
 
     /// Close a region that produces nothing. See [`CondGuard::close`].
@@ -202,7 +206,7 @@ impl<'ctx> NullGuard<'ctx> {
     /// # Errors
     /// Propagates [`CondGuard::close`]'s.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
-        self.0.close(fb)
+        self.guard.close(fb)
     }
 
     /// Close a region that answers a question, with `null_value` on the skipped
@@ -218,7 +222,7 @@ impl<'ctx> NullGuard<'ctx> {
         null_value: Value<'ctx>,
         phi_label: &str,
     ) -> IrResult<Value<'ctx>> {
-        self.0.seal(fb, ty, work_value, null_value, phi_label)
+        self.guard.seal(fb, ty, work_value, null_value, phi_label)
     }
 
     /// [`CondGuard::seal_cond`] for a null guard: the φ of two predicates,
@@ -233,6 +237,6 @@ impl<'ctx> NullGuard<'ctx> {
         null_value: Cond<'ctx>,
         phi_label: &str,
     ) -> IrResult<Cond<'ctx>> {
-        self.0.seal_cond(fb, work_value, null_value, phi_label)
+        self.guard.seal_cond(fb, work_value, null_value, phi_label)
     }
 }

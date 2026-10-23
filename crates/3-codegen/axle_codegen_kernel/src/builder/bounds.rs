@@ -1,10 +1,8 @@
 //! The index guard, and the evidence it produces.
 //!
-//! Split from [`super::gep`] because it answers a different question and needs
-//! none of that module's `unsafe`: `gep` computes addresses, this one
-//! *constrains an index* so an address may be computed with an `inbounds`
-//! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
-//! one audited module — rather than spreading it to a second.
+//! Apart from [`super::gep`] because it needs none of that module's `unsafe`:
+//! `gep` computes addresses, this one *constrains an index* so an address may
+//! be computed with an `inbounds` claim.
 
 use super::sealed::Wraps;
 use super::{Block, CallArgs, FnBuilder, Function, Instruction, Int, IntCmp, IrResult, OrderRel};
@@ -13,33 +11,25 @@ use crate::builder::Cond;
 /// Evidence that an index has been constrained to its allocation.
 ///
 /// `inbounds` is a promise to LLVM, not a description: claim it on an index
-/// that can run past the allocation and the optimiser is entitled to fold
-/// against the claim — including deleting a bounds check a few instructions
-/// later, which turns a clean trap into a wrong read. The obligation was
-/// carried by an `unsafe` block and a `// SAFETY:` paragraph naming the guard
-/// emitted above it, and nothing tied the two: moving the guard left the
-/// paragraph behind, still true-looking.
-///
-/// So the claim is a value now. [`FnBuilder::guard_index`] mints one by
-/// *emitting* the comparison and the branch that make an out-of-range index
-/// unreachable — that one cannot be forged. [`InBounds::assume_static`] is the
-/// other door, for an index a compile-time bound already settles, and it is
-/// named so every unproven claim is one grep and carries its reason at the
-/// site.
+/// that can run past the allocation and the optimiser may fold against the
+/// claim, deleting a later bounds check and turning a clean trap into a wrong
+/// read. The claim is therefore a value nothing can forge.
+/// [`FnBuilder::guard_index`] mints one by *emitting* the comparison and the
+/// branch that make an out-of-range index unreachable;
+/// [`InBounds::assume_static`] is the other door, for an index a compile-time
+/// bound already settles, named so every unproven claim is one grep and
+/// carries its reason at the site.
 #[derive(Debug, Clone, Copy)]
 pub struct InBounds<'ctx> {
     /// Why the index is in range, for the reader who finds this call.
     reason: &'static str,
     /// The index this evidence is *about*.
     ///
-    /// Without it the token says only "some guard was emitted somewhere", which
-    /// is not what `inbounds` needs. [`FnBuilder::guard_condition`] mints one
-    /// for **any** condition a caller guarded — the narrowing window guard
-    /// already mints one for an integer range check with no GEP anywhere near
-    /// it — so a token with no identity could be carried from that guard to an
-    /// unrelated element address and claim a bound nothing established.
-    /// [`FnBuilder::element_addr`] compares this against the index it is given
-    /// and refuses a mismatch.
+    /// [`FnBuilder::guard_condition`] mints one for **any** guarded condition,
+    /// the narrowing window guard's integer range check among them, so a token
+    /// with no identity could travel to an unrelated element address and claim
+    /// a bound nothing established. [`FnBuilder::element_addr`] refuses a
+    /// mismatch.
     index: Int<'ctx>,
 }
 
@@ -47,22 +37,18 @@ pub struct InBounds<'ctx> {
 ///
 /// The absence of a proof is a **value**, not a caller-written excuse and not a
 /// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
-/// no claim. That is what makes an unbacked *indexed* `inbounds`
-/// unrepresentable rather than merely discouraged: `element_gep` is
-/// crate-private, so no caller reaches an element address without passing
-/// through an [`InBounds`](crate::bounds::InBounds) this module minted.
+/// no claim. `element_gep` is crate-private, so an unbacked *indexed*
+/// `inbounds` is unrepresentable: no caller reaches an element address without
+/// an [`InBounds`](crate::bounds::InBounds) this module minted.
 ///
-/// [`FnBuilder::byte_gep`] is the other family and stays `unsafe`, because its
-/// obligation is not an index: a byte step at a runtime offset has no bound to
-/// compare against, so there is no proof to mint and an `unsafe fn` is the
-/// honest way to say the obligation is the caller's. The header walk built on
-/// it is the exception that needs no `unsafe` —
+/// [`FnBuilder::byte_gep`] is the other family and stays `unsafe`: a byte step
+/// at a runtime offset has no bound to compare against, so there is no proof to
+/// mint. The header walk built on it needs no `unsafe` —
 /// [`FnBuilder::header_slot`](crate::ir::FnBuilder::header_slot) checks both
-/// ends of the slot against the header the caller declares.
+/// ends of the slot against the declared header.
 ///
-/// The shape is [`crate`]'s house pattern for "no proof": an arm of the answer
-/// that a consumer must handle, mirroring `axle_sema_kernel`'s
-/// `Claim::Unproven` and the existing `element_gep_unchecked` route.
+/// The shape mirrors `axle_sema_kernel`'s `Claim::Unproven`: an arm a consumer
+/// must handle.
 pub enum IndexProof<'ctx> {
     /// The index was constrained. `getelementptr inbounds`.
     Bounded(InBounds<'ctx>),
@@ -113,10 +99,9 @@ impl<'ctx> InBounds<'ctx> {
 
 /// What the abort block calls when the index is out of range.
 ///
-/// A function and its arguments rather than a closure, for the reason
-/// the heap allocator's null check takes that shape: the abort is one call and an
-/// `unreachable`, and taking it as data keeps this module free of the caller's
-/// error type.
+/// A function and its arguments rather than a closure: the abort is one call
+/// and an `unreachable`, and taking it as data keeps this module free of the
+/// caller's error type.
 pub struct GuardAbort<'ctx, 'a> {
     /// The function the abort block calls.
     pub panic_fn: Function<'ctx>,
@@ -127,10 +112,7 @@ pub struct GuardAbort<'ctx, 'a> {
 /// The two blocks a guard's split names.
 ///
 /// Separate from [`GuardLabels`] because [`FnBuilder::guard_split`] emits
-/// neither a compare nor a call, so those two names would be fields it
-/// silently ignores — and a caller filling them would get a compare and a call
-/// named after nothing, with no error to say so. Its one caller passed `""`
-/// for both, which was the tell.
+/// neither a compare nor a call: fields it would silently ignore name nothing.
 #[derive(Clone, Copy)]
 pub struct SplitLabels<'a> {
     /// The block the cold path branches to. Whatever it ends in — an abort, an
@@ -144,10 +126,8 @@ pub struct SplitLabels<'a> {
 /// What a guard emitted: the claim it minted, and the branch it emitted to
 /// mint it.
 ///
-/// A named pair, because the `None` says something the two `Option`s of a tuple
-/// could not: the compare folded to a constant false, so nothing was emitted
-/// and there is no branch to weight. Its sibling `WindowGuard` already names
-/// the same answer where it holds several.
+/// A named pair, because a `None` branch says what a tuple could not: the
+/// compare folded to a constant false, so nothing was emitted.
 pub struct GuardEmission<'ctx> {
     /// The in-bounds claim, which holds either way — a compare that cannot be
     /// true is a proof.
@@ -163,8 +143,7 @@ pub struct GuardLabels<'a> {
     /// Names the compare whose true value takes the abort path.
     pub compare: &'a str,
     /// The two blocks, composed rather than restated: a guard *is* a split
-    /// plus a compare and a call, and spelling the two names again here is two
-    /// places for them to drift.
+    /// plus a compare and a call.
     pub split: SplitLabels<'a>,
     /// Names the call inside the abort block.
     pub abort_call: &'a str,

@@ -2,7 +2,7 @@
 //! constructor — and [`crate::machine::MachineCache`], its per-owner memo.
 //! Cover the happy host-triple path, the `Static` relocation variant (a
 //! static-release build must still construct a machine), the unknown-triple
-//! error case, and the cache-hit reuse (CONV-033).
+//! error case, and the cache-hit reuse.
 
 use std::rc::Rc;
 

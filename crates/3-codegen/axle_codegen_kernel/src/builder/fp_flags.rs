@@ -23,42 +23,44 @@ use super::{instruction_of, Instruction, Value};
 /// caller composing `NO_NANS | NO_INFS` should not have to find a name for
 /// that pair here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FastMath(u32);
+pub struct FastMath {
+    flags: u32,
+}
 
 impl FastMath {
     /// No flags — strict IEEE semantics, and what a mode that has proven
     /// nothing must ask for.
-    pub const NONE: Self = Self(0);
+    pub const NONE: Self = Self { flags: 0 };
     /// Reassociation of floating-point operations.
-    pub const ALLOW_REASSOC: Self = Self(1 << 0);
+    pub const ALLOW_REASSOC: Self = Self { flags: 1 << 0 };
     /// No operand or result is a NaN.
-    pub const NO_NANS: Self = Self(1 << 1);
+    pub const NO_NANS: Self = Self { flags: 1 << 1 };
     /// No operand or result is an infinity.
-    pub const NO_INFS: Self = Self(1 << 2);
+    pub const NO_INFS: Self = Self { flags: 1 << 2 };
     /// The sign of a zero carries no meaning.
-    pub const NO_SIGNED_ZEROS: Self = Self(1 << 3);
+    pub const NO_SIGNED_ZEROS: Self = Self { flags: 1 << 3 };
     /// A division may become a reciprocal multiply.
-    pub const ALLOW_RECIPROCAL: Self = Self(1 << 4);
+    pub const ALLOW_RECIPROCAL: Self = Self { flags: 1 << 4 };
     /// A multiply and an add may fuse.
-    pub const ALLOW_CONTRACT: Self = Self(1 << 5);
+    pub const ALLOW_CONTRACT: Self = Self { flags: 1 << 5 };
     /// A libm call may be approximated.
-    pub const APPROX_FUNC: Self = Self(1 << 6);
+    pub const APPROX_FUNC: Self = Self { flags: 1 << 6 };
 
     /// Every flag — what LLVM prints as the `fast` shorthand.
-    pub const ALL: Self = Self(
-        Self::ALLOW_REASSOC.0
-            | Self::NO_NANS.0
-            | Self::NO_INFS.0
-            | Self::NO_SIGNED_ZEROS.0
-            | Self::ALLOW_RECIPROCAL.0
-            | Self::ALLOW_CONTRACT.0
-            | Self::APPROX_FUNC.0,
-    );
+    pub const ALL: Self = Self {
+        flags: Self::ALLOW_REASSOC.flags
+            | Self::NO_NANS.flags
+            | Self::NO_INFS.flags
+            | Self::NO_SIGNED_ZEROS.flags
+            | Self::ALLOW_RECIPROCAL.flags
+            | Self::ALLOW_CONTRACT.flags
+            | Self::APPROX_FUNC.flags,
+    };
 
     /// `true` when the bundle claims nothing, so stamping it is a no-op the
     /// callers below skip rather than emit.
     pub fn is_empty(self) -> bool {
-        self.0 == 0
+        self.flags == 0
     }
 }
 
@@ -66,7 +68,9 @@ impl BitOr for FastMath {
     type Output = Self;
 
     fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self {
+            flags: self.flags | other.flags,
+        }
     }
 }
 
@@ -86,7 +90,7 @@ impl Instruction<'_> {
         // bitset, so this is a cast rather than a re-encoding.
         let _ = self
             .llvm()
-            .set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.0));
+            .set_fast_math_flags(FastMathFlags::from_bits_truncate(flags.flags));
     }
 }
 

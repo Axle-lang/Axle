@@ -8,12 +8,10 @@
 //! **import** folds bodies in only for the optimiser to inline, re-tagged
 //! `available_externally` so no competing symbol is emitted and a
 //! non-inlined call still resolves to the static library's single copy —
-//! that shape takes textual IR for a single-file leaf, and bitcode for a
-//! whole crate. All three share the same "parse a buffer into a fresh
-//! module → `link_in_module`" dance; the import paths additionally strip
-//! host-CPU tuning attributes so the inliner never blocks on a
-//! feature-subset check, and the whole-crate one re-tags globals as well
-//! as functions, because only a crate carries globals to collide on.
+//! that shape takes textual IR for a single-file leaf. The entry points share
+//! the same "parse a buffer into a fresh module → `link_in_module`" dance;
+//! the import paths additionally strip host-CPU tuning attributes so the
+//! inliner never blocks on a feature-subset check.
 //!
 //! Pure inkwell mechanism — references no Axle domain type (R-09). The
 //! *decision* to import a given blob, and how its failure is phrased for
@@ -48,11 +46,10 @@ pub const LL_ATTR_PROBE_STACK: &str = "probe-stack";
 /// the guard in one step.
 pub const LL_PROBE_STACK_INLINE_ASM: &str = "inline-asm";
 
-/// The refusal a non-NUL-terminated (or empty) buffer earns, worded once
-/// for the three entry points that share the guard. LLVM's parser reads one
-/// byte past the length it is handed and requires it to be NUL; inkwell
-/// asserts that invariant on the buffer constructors, so an unterminated
-/// blob would abort the process instead of surfacing a diagnostic.
+/// The refusal a non-NUL-terminated (or empty) buffer earns, worded once for
+/// the entry points that share the guard. LLVM's IR lexer reads one byte past
+/// the length it is handed, and the producers of these blobs terminate them, so
+/// a missing NUL means a producer half-ran.
 const ERR_NOT_NUL_TERMINATED: &str =
     "the IR buffer must be NUL-terminated for LLVM's parser (it reads one byte past the length)";
 
@@ -71,18 +68,14 @@ pub enum ModuleLinkError {
     Link(String),
 }
 
-/// An empty blob is a missing file read as a present one — the shape a
-/// truncated copy or an interrupted download takes.
-const ERR_EMPTY_BITCODE: &str = "bitcode blob is empty";
-
 /// Refuse a buffer that does not end with a NUL byte (and is therefore also
 /// non-empty).
 ///
-/// **This is the three textual/compiled-in entry points' own precondition,
+/// **This is the textual/compiled-in entry points' own precondition,
 /// not LLVM's.** `create_from_memory_range` passes `input.len()` and
 /// `RequiresNullTerminator = false`, and asserts nothing — so an
 /// unterminated blob does not abort, it simply parses whatever is there.
-/// The guard is kept because those three are handed blobs `build.rs`
+/// The guard exists because those entry points are handed blobs `build.rs`
 /// compiled in, where the terminator is the producer's own invariant: a blob
 /// missing it is a build step that half-ran, and saying so as a typed
 /// [`ModuleLinkError::Parse`] beats a parse failure further down that names
@@ -90,8 +83,6 @@ const ERR_EMPTY_BITCODE: &str = "bitcode blob is empty";
 ///
 /// What it does **not** catch is truncation: bitcode is padded to four bytes
 /// with zeros, so a blob cut short almost always still ends in one.
-/// [`import_bitcode_as_available_externally`] therefore does not use this —
-/// it is fed a file, which has no terminator to check.
 fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
     match bytes.last() {
         Some(0) => Ok(()),
@@ -101,25 +92,21 @@ fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
 
 /// Parse a **textual** LLVM-IR blob and fold it into `dest` with every
 /// definition re-tagged `available_externally` and its host-CPU tuning
-/// attributes stripped, so the optimiser inlines the leaves at their call
-/// sites instead of calling across an opaque static-library boundary. The
-/// real definitions live elsewhere (the linked staticlib), so
-/// `available_externally` emits no competing symbol and any non-inlined
-/// call still resolves.
+/// attributes stripped, so the optimiser inlines the leaves instead of calling
+/// across an opaque static-library boundary. The real definitions live in the
+/// linked staticlib, so no competing symbol is emitted and a non-inlined call
+/// still resolves.
 ///
-/// `name` labels the memory buffer (it surfaces in LLVM's own
-/// diagnostics). The blob **must** be NUL-terminated — inkwell's buffer
-/// constructor asserts it — which is checked here and returned as a
-/// [`ModuleLinkError::Parse`] rather than left to abort the process.
+/// `name` labels the memory buffer in LLVM's diagnostics. The blob **must** be
+/// NUL-terminated, which is checked here and returned as a
+/// [`ModuleLinkError::Parse`].
 ///
-/// `dest`'s triple / data layout are copied onto the parsed module before
-/// linking to rule out a spurious mismatch in `link_in_module` when the
-/// two describe the same target in different spellings.
+/// `dest`'s triple and data layout are copied onto the parsed module, ruling
+/// out a spurious `link_in_module` mismatch between two spellings of one target.
 ///
-/// Crate-private, with [`NativeIrRegistry`](crate::module::NativeIrRegistry) as the
-/// door: the registry folds a set of leaves in registration order and names
-/// the failing one, and a back end holding both would have a second way to
-/// fold one leaf that carries neither.
+/// Crate-private, with [`NativeIrRegistry`](crate::module::NativeIrRegistry) as
+/// the door: it folds leaves in registration order and names the failing one,
+/// which a direct call would not.
 ///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
@@ -178,19 +165,16 @@ pub fn link_bitcode_module<'ctx>(
 /// duplicate and is discarded by `globaldce` when unreferenced.
 ///
 /// Unlike [`import_ir_as_available_externally`], this suits a leaf that must
-/// stay **out-of-line**: `available_externally` requires the call to inline
-/// (or it falls back to an external symbol resolved from the staticlib),
-/// whereas a `linkonce_odr` definition satisfies the reference in-module. The
-/// caller pairs it with `#[inline(never)]` on the body when the whole point is
-/// a single hoistable call (e.g. a loop-invariant magic-division prep LICM
-/// lifts to the preheader), so the definition is never dragged inline.
+/// stay **out-of-line**: `available_externally` needs the call to inline (or
+/// falls back to the staticlib's symbol), whereas a `linkonce_odr` definition
+/// satisfies the reference in-module. The caller pairs it with
+/// `#[inline(never)]` when the point is a single hoistable call, such as the
+/// loop-invariant magic-division prep LICM lifts to the preheader.
 ///
-/// `dest`'s triple / data layout are copied onto the parsed module before
-/// linking, exactly as in [`import_ir_as_available_externally`].
-///
-/// Crate-private for the same reason as its `available_externally` sibling:
-/// [`NativeIrRegistry::fold_into_linkonce`](crate::module::NativeIrRegistry) is
-/// the door.
+/// Triple and data layout are copied as in
+/// [`import_ir_as_available_externally`], and it is crate-private for the same
+/// reason: [`NativeIrRegistry::fold_into_linkonce`](crate::module::NativeIrRegistry)
+/// is the door.
 ///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
@@ -212,91 +196,6 @@ pub(crate) fn import_ir_as_linkonce_odr<'ctx>(
     relabel_defs_as_linkonce_odr(&extra);
     dest.link_in_module(extra)
         .map_err(|e| ModuleLinkError::Link(e.to_string()))
-}
-
-/// Parse a **bitcode** blob and fold it into `dest` with every definition
-/// re-tagged `available_externally`, so the optimiser may inline its bodies
-/// while the linker still resolves each symbol to the single copy in the
-/// static library.
-///
-/// This is [`import_ir_as_available_externally`]'s whole-crate sibling, and
-/// the difference is [`relabel_globals_as_available_externally`]: a
-/// single-file leaf carries no global with an initialiser, a whole crate
-/// carries many, and a merged *definition* of one collides at the link
-/// (`duplicate symbol`) with the copy the archive already defines.
-///
-/// **Why `available_externally` and not a verbatim merge plus
-/// `internalize`.** Both leave the linker happy, and only this one is
-/// correct. Internalising gives the user module its own private copy of the
-/// runtime's mutable state — the `Shared<T>` block cache's thread-local
-/// among it — beside the archive's. Two caches on one thread is not a link
-/// error and not a crash: blocks allocated through one and freed through
-/// the other migrate silently, and the thread teardown drains only one of
-/// them. `available_externally` emits no competing definition, so a
-/// non-inlined call and every reference to that thread-local resolve to the
-/// archive's single copy.
-///
-/// **This one takes the blob exactly as it was read**, and that is the one
-/// contract it does not share with its textual neighbours. They must be
-/// NUL-terminated because LLVM's *IR* parser reads its buffer as a C string;
-/// bitcode is length-delimited and carries no terminator, and the blob here
-/// is a file's contents shipped beside the static library. Appending a NUL
-/// to make it look like the others is what breaks it: bitcode is padded to a
-/// four-byte boundary, so the extra byte shifts the length off the boundary
-/// and the parse fails as `Invalid bitcode signature` — a message that reads
-/// exactly like a version mismatch and is not one.
-///
-/// `name` labels the memory buffer for LLVM's diagnostics.
-///
-/// **Which blob this is for.** The argument above is about a *whole-crate*
-/// blob: one defining globals with initialisers, mutable runtime state among
-/// them. Neither blob `axle_codegen` merges is that — the stdlib's, whose body
-/// is merged verbatim so the linker finds every Axle-defined non-extern fn, and
-/// the runtime's, a handful of hand-written forwarders defining no global. A
-/// whole-crate blob is the shape this exists for, and the door it goes through
-/// rather than `link_bitcode_module` plus `internalize`.
-///
-/// # Errors
-/// [`ModuleLinkError::Parse`] when `bitcode` is empty or does not parse;
-/// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
-pub fn import_bitcode_as_available_externally<'ctx>(
-    dest: &Module<'ctx>,
-    ctx: &'ctx Context,
-    bitcode: &[u8],
-    name: &str,
-) -> Result<(), ModuleLinkError> {
-    let (dest, ctx) = (dest.llvm(), ctx.llvm());
-    if bitcode.is_empty() {
-        return Err(ModuleLinkError::Parse(ERR_EMPTY_BITCODE.to_string()));
-    }
-    let buf = MemoryBuffer::create_from_memory_range_copy(bitcode, name);
-    let extra = LlvmModule::parse_bitcode_from_buffer(&buf, ctx)
-        .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
-    extra.set_triple(&dest.get_triple());
-    extra.set_data_layout(&dest.get_data_layout());
-    relabel_defs_as_available_externally(&extra);
-    relabel_globals_as_available_externally(&extra);
-    dest.link_in_module(extra)
-        .map_err(|e| ModuleLinkError::Link(e.to_string()))
-}
-
-/// Re-tag every **defined** global in `module` as `available_externally`.
-///
-/// The function-side companion of [`relabel_defs_as_available_externally`],
-/// and the half a single-file leaf never needed: a whole-crate blob defines
-/// globals the linked archive defines too, and merging a second definition
-/// is a `duplicate symbol` at the link.
-///
-/// A declaration is left alone — only a definition can be
-/// `available_externally`, and inkwell reports the distinction as
-/// [`GlobalValue::is_declaration`].
-fn relabel_globals_as_available_externally(module: &LlvmModule<'_>) {
-    for g in module.get_globals() {
-        if g.is_declaration() {
-            continue;
-        }
-        g.set_linkage(Linkage::AvailableExternally);
-    }
 }
 
 /// Re-tag every **defined** function in `module` as `available_externally`

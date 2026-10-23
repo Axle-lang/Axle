@@ -275,8 +275,8 @@ impl<'ctx> FnParams<'ctx> {
 /// How a call's arguments fail to fit the callee, when they do.
 ///
 /// Data, not a message: which argument and what the two sides say is the
-/// kernel's to find, and the sentence a user reads is the back end's to write
-/// (CONV-008). The types are rendered as LLVM spells them — `i64`, `ptr` — so
+/// kernel's to find, and the sentence a user reads is the back end's to write.
+/// The types are rendered as LLVM spells them — `i64`, `ptr` — so
 /// the sentence names what the reader will see in the IR.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgMismatch {

@@ -3,9 +3,9 @@
 //!
 //! A back end that maps its own types to machine ones needs the whole family
 //! and no builder: the mapping is a property of the context, and is settled
-//! long before there is a function to emit into. Holding a context directly
-//! would mean that, and hands the holder every door LLVM has — which
-//! is the reach this vocabulary exists to close.
+//! long before there is a function to emit into. Holding LLVM's context for
+//! that would hand the holder every door LLVM has, which is the reach this
+//! vocabulary exists to close.
 //!
 //! [`FnBuilder`](super::FnBuilder)'s type doors are one line over this family
 //! each, so a lowerer holding a carrier and a mapper holding only [`Types`]
@@ -22,8 +22,8 @@ use axle_common::{IntBits, IntKind};
 use super::repr::{int_type, int_type_of, pointer_type};
 use super::sealed::Wraps;
 use super::{
-    Array, FloatBits, FloatRepr, FnBuilder, IntRepr, NulTerminator, Packing, PointerRepr, Repr,
-    Struct, StructRepr, Value, VectorRepr,
+    Array, FloatBits, FloatRepr, FnBuilder, IntRepr, Packing, PointerRepr, Repr, Struct,
+    StructRepr, Value, VectorRepr,
 };
 
 /// The types of one LLVM context, under this vocabulary's names.
@@ -65,7 +65,9 @@ impl<'ctx> Types<'ctx> {
     /// holds.
     #[must_use]
     pub fn bool(&self) -> IntRepr<'ctx> {
-        IntRepr(self.ctx.bool_type())
+        IntRepr {
+            llvm: self.ctx.bool_type(),
+        }
     }
 
     /// An integer of exactly `bits`, for the one shape a target width cannot
@@ -77,7 +79,7 @@ impl<'ctx> Types<'ctx> {
     pub fn int_of_width(&self, bits: u32) -> Option<IntRepr<'ctx>> {
         NonZeroU32::new(bits)
             .and_then(|b| self.ctx.custom_width_int_type(b).ok())
-            .map(IntRepr)
+            .map(|llvm| IntRepr { llvm })
     }
 
     /// The address representation. See [`pointer_type`].
@@ -89,20 +91,12 @@ impl<'ctx> Types<'ctx> {
     /// The floating-point representation of `bits`.
     #[must_use]
     pub fn float(&self, bits: FloatBits) -> FloatRepr<'ctx> {
-        FloatRepr(match bits {
-            FloatBits::B32 => self.ctx.f32_type(),
-            FloatBits::B64 => self.ctx.f64_type(),
-        })
-    }
-
-    /// `bytes` as a constant run of `i8`, with a trailing NUL when `terminator`
-    /// appends one — what a C string literal is before it is interned.
-    #[must_use]
-    pub fn const_bytes(&self, bytes: &[u8], terminator: NulTerminator) -> Array<'ctx> {
-        Array::wrap(
-            self.ctx
-                .const_string(bytes, terminator == NulTerminator::Appended),
-        )
+        FloatRepr {
+            llvm: match bits {
+                FloatBits::B32 => self.ctx.f32_type(),
+                FloatBits::B64 => self.ctx.f64_type(),
+            },
+        }
     }
 
     /// An anonymous constant aggregate holding `fields`.
@@ -133,8 +127,10 @@ impl<'ctx> Types<'ctx> {
     /// An anonymous register aggregate of `fields`.
     #[must_use]
     pub fn struct_of(&self, fields: &[Repr<'ctx>], packing: Packing) -> StructRepr<'ctx> {
-        let fields: Vec<BasicTypeEnum<'ctx>> = fields.iter().map(|f| f.0).collect();
-        StructRepr(self.ctx.struct_type(&fields, packing == Packing::Packed))
+        let fields: Vec<BasicTypeEnum<'ctx>> = fields.iter().map(|f| f.llvm).collect();
+        StructRepr {
+            llvm: self.ctx.struct_type(&fields, packing == Packing::Packed),
+        }
     }
 
     /// A named register aggregate, its fields not yet stated.
@@ -143,14 +139,16 @@ impl<'ctx> Types<'ctx> {
     /// name it, then state its fields once the name resolves.
     #[must_use]
     pub fn named_struct(&self, name: &str) -> StructRepr<'ctx> {
-        StructRepr(self.ctx.opaque_struct_type(name))
+        StructRepr {
+            llvm: self.ctx.opaque_struct_type(name),
+        }
     }
 
     /// `lanes` values of `element`, computed together — `None` when
     /// `element` is an aggregate, which has no vector form.
     #[must_use]
     pub fn vector(&self, element: impl Into<Repr<'ctx>>, lanes: u32) -> Option<VectorRepr<'ctx>> {
-        let lanes_of = match element.into().0 {
+        let lanes_of = match element.into().llvm {
             BasicTypeEnum::IntType(t) => t.vec_type(lanes),
             BasicTypeEnum::FloatType(t) => t.vec_type(lanes),
             BasicTypeEnum::PointerType(t) => t.vec_type(lanes),
@@ -161,7 +159,7 @@ impl<'ctx> Types<'ctx> {
             | BasicTypeEnum::VectorType(_)
             | BasicTypeEnum::ScalableVectorType(_) => return None,
         };
-        Some(VectorRepr(lanes_of))
+        Some(VectorRepr { llvm: lanes_of })
     }
 }
 

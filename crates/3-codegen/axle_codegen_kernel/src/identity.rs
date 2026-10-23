@@ -1,29 +1,25 @@
 //! `value.ssa_id()` — the identity of an LLVM value or type, as a typed key.
 //!
-//! A per-block CSE cache keyed on "the same GEP", "the same pair of operands"
-//! or "the same struct type" needs *identity*, not structure: two
-//! `getelementptr` instructions with equal operands are still two
-//! instructions, and folding them into one slot hands a caller the value
-//! computed for the other.
-//!
-//! LLVM already has that identity — the address it interns the `Value` or
-//! `Type` at — and inkwell exposes it through `AsValueRef` / `AsTypeRef`.
+//! A per-block CSE cache keyed on "the same GEP" needs *identity*, not
+//! structure: two `getelementptr` instructions with equal operands are still
+//! two instructions, and folding them into one slot hands a caller the value
+//! computed for the other. LLVM already has that identity, the address it
+//! interns the `Value` or `Type` at, and inkwell exposes it through
+//! `AsValueRef` / `AsTypeRef`.
 //!
 //! [`SsaId`] and [`LlvmTypeId`] are types rather than a bare `u64` because a
-//! GEP key holds three of them at once — a base pointer, an index, an element
-//! type — and transposing two compiles, returning the address computed for a
-//! different GEP. The third comes from LLVM's *type* table while the first two
-//! come from its value table, two unrelated spaces whose numbers can collide
-//! with nothing in a `u64` to say which is which. Neither type hands its number
-//! back: comparing and hashing are all a cache does with it.
+//! GEP key holds three ids at once (base pointer, index, element type) and
+//! transposing two compiles. The element type comes from LLVM's *type* table
+//! and the others from its value table, two unrelated spaces whose numbers can
+//! collide. Neither type hands its number back: comparing and hashing are all
+//! a cache does with it.
 //!
-//! An identity is stable while the module lives, and unique among live values —
-//! which is all a cache cleared per block or per function needs. It is **not** a
-//! name, not stable across runs, and meaningless once the module is dropped:
+//! An identity is stable while the module lives and unique among live values,
+//! which is all a cache cleared per block or per function needs. It is **not**
+//! a name, not stable across runs, and meaningless once the module is dropped:
 //! LLVM reuses the storage, so an id outliving its value can collide with an
-//! unrelated one. A cache holding ids past the module's life is the one misuse
-//! this module cannot prevent, and the reason the caches that use it are all
-//! scope-bound.
+//! unrelated one. That is the one misuse this module cannot prevent, and why
+//! every cache using it is scope-bound.
 
 use inkwell::types::AsTypeRef;
 use inkwell::values::AsValueRef;

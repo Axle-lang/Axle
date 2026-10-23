@@ -14,10 +14,8 @@
 //! direction: a rejected constant is a typed error at the site that asked, an
 //! accepted wrong one is a literal no later pass has reason to question.
 //!
-//! The `_like` family takes its width from a value already in hand. That is
-//! the question a site asks when it writes "a one, as wide as this" — and
-//! reading the width off the operand is what keeps a mask and the value it
-//! masks from drifting apart.
+//! `zero_of` and `undef_of` take their type from a representation already in
+//! hand, which keeps a mask and the value it masks from drifting apart.
 
 use inkwell::types::BasicTypeEnum;
 
@@ -44,11 +42,10 @@ const NO_SCALABLE_VECTOR: &str = "a scalable vector has no statically sized unde
 /// `i32` is `255` zero-filled and `-1` sign-extended — so the site that wrote
 /// the pattern is the only one that can say.
 ///
-/// An enum and not a `bool`, because `const_bits(ty, mask, SignFill::Zeroed)` names the
-/// question nowhere: a reader has to find the signature to learn what `false`
-/// refused (CONV-015). It is also the direction that goes wrong silently — a
-/// mask filled with ones where zeroes were meant is a valid constant, and the
-/// `and` that keeps those bits reports nothing.
+/// An enum and not a `bool`: `const_bits(ty, mask, false)` names the question
+/// nowhere, and a reader has to find the signature to learn what `false` meant.
+/// The mistake is silent too — a mask filled with ones where zeroes were meant
+/// is a valid constant, and the `and` that keeps those bits reports nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignFill {
     /// The pattern's high bit fills the width above it — what a negative
@@ -128,19 +125,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.const_exact(self.int_type(bits), value)
     }
 
-    /// `value` as a constant as wide as `of`.
-    ///
-    /// # Errors
-    /// See [`Self::const_exact`].
-    pub fn const_like(&self, of: Int<'ctx>, value: i128) -> IrResult<Int<'ctx>> {
-        self.const_exact(of.repr(), value)
-    }
-
-    /// Zero, as wide as `of`.
-    pub fn zero_like(&self, of: Int<'ctx>) -> Int<'ctx> {
-        self.const_bits(of.repr(), 0, SignFill::Zeroed)
-    }
-
     /// An integer constant of width `repr` holding the bits of `v`, with
     /// `fill` deciding what the width above `v` takes.
     ///
@@ -169,8 +153,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     // `const_of_kind` is the door for a width the language names. The three
-    // below stay because their width is the machine's — an `i64` byte offset, an
-    // `i64` count, an `i8` buffer byte — not a type the language has.
+    // below exist because their width is the machine's — an `i64` byte offset,
+    // an `i64` count, an `i8` buffer byte — not a type the language has.
 
     /// An `i64` constant equal to `v`.
     pub fn const_i64(&self, v: i64) -> Int<'ctx> {
@@ -242,15 +226,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// `values` as one constant run of `element`, or `None` when any of them
-    /// is not a constant of that kind.
-    ///
-    /// The kind test is here rather than at the call site because LLVM hangs
-    /// `const_array` off the *element* type: folding a literal means
-    /// recovering the element kind and narrowing every value to it, which is a
-    /// match over LLVM's enum and the one thing a back end has no way to
-    /// write. Refusing is always safe — the caller that gets `None` builds the
-    /// run in memory, the fold being an optimisation rather than a
-    /// correctness gate.
+    /// is not a constant of that kind. See [`Types::const_array`](super::Types::const_array).
     pub fn const_array(&self, element: Repr<'ctx>, values: &[Value<'ctx>]) -> Option<Array<'ctx>> {
         const_array_of(element, values)
     }
@@ -276,8 +252,8 @@ pub(super) fn const_array_of<'ctx>(
         BasicTypeEnum::StructType(t) => Some(Array::wrap(
             t.const_array(&constants::<Struct>(values, |v| v.is_const())?),
         )),
-        // The kinds no caller folds yet. Named rather than defaulted so
-        // adding one is a decision, and refusing costs only the fold.
+        // No caller folds these kinds. Named rather than defaulted so adding
+        // one is a decision, and refusing costs only the fold.
         BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::ArrayType(_)
         | BasicTypeEnum::VectorType(_)

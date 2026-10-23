@@ -43,7 +43,9 @@ pub(crate) fn claimable_align<N: From<u32> + Ord>(n: N) -> N {
 /// state more than any allocator on these targets returns, however large the
 /// proof it was handed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProvenAlignment(u32);
+pub struct ProvenAlignment {
+    bytes: u32,
+}
 
 impl ProvenAlignment {
     /// The claim for an address proven to be a multiple of `bytes`.
@@ -53,7 +55,9 @@ impl ProvenAlignment {
     /// `align` operand LLVM rejects at `verify()`, refused here at the claim.
     pub fn claim(bytes: u32) -> IrResult<Self> {
         require_representable_align(u64::from(bytes))?;
-        Ok(Self(claimable_align(bytes)))
+        Ok(Self {
+            bytes: claimable_align(bytes),
+        })
     }
 
     /// The claim for an alignment a module's data layout reported for a type —
@@ -77,12 +81,14 @@ impl ProvenAlignment {
     /// two: the exponent is clamped so the shift cannot overflow, and the result
     /// is capped by [`claimable_align`] like every other claim.
     pub fn from_exponent(exponent: u32) -> Self {
-        Self(claimable_align(1u32 << exponent.min(31)))
+        Self {
+            bytes: claimable_align(1u32 << exponent.min(31)),
+        }
     }
 
     /// The alignment, in bytes, the access will state.
     pub fn bytes(self) -> u32 {
-        self.0
+        self.bytes
     }
 }
 

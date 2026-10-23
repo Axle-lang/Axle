@@ -123,18 +123,20 @@ pub enum TargetMachineError {
 /// emit both take one — so it is a type rather than something rebuilt at each
 /// site. It is `!Send`, `!Sync` and `!Clone` in LLVM, which is why
 /// [`MachineCache`] hands out `Rc`s of one construction.
-pub struct Machine(LlvmMachine);
+pub struct Machine {
+    llvm: LlvmMachine,
+}
 
 impl Machine {
     /// The machine behind the handle, for the kernel's own emission.
     pub(crate) fn llvm(&self) -> &LlvmMachine {
-        &self.0
+        &self.llvm
     }
 
     /// The data layout this machine imposes, in LLVM's own spelling.
     #[must_use]
     pub fn data_layout(&self) -> String {
-        self.0
+        self.llvm
             .get_target_data()
             .get_data_layout()
             .as_str()
@@ -166,7 +168,7 @@ pub fn build_machine(
         .map_err(|e| TargetMachineError::UnknownTriple(e.to_string()))?;
     target
         .create_target_machine(&triple, cpu, features, opt.llvm(), reloc.llvm(), CODE_MODEL)
-        .map(Machine)
+        .map(|llvm| Machine { llvm })
         .ok_or(TargetMachineError::MachineUnavailable)
 }
 
@@ -415,7 +417,7 @@ pub fn records_pic(module: &Module<'_>) -> bool {
 ///
 /// Canonical per triple — CPU, features, optimisation level and relocation
 /// model do not influence it — so the scrape uses a generic machine, and the
-/// first miss (a machine construction, some milliseconds) is paid once.
+/// first miss (a machine construction) is paid once.
 fn layout_of(triple: &str) -> Option<String> {
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));

@@ -60,7 +60,7 @@ pub(crate) fn operand_value(op: Operand<'_>) -> Option<BasicValueEnum<'_>> {
 /// types and not on the enum, so a caller writes the dispatch — and the copy
 /// that only cared about floats wrote `_ => None`, which is a new
 /// `BasicValueEnum` variant silently annotating nothing. One copy with every
-/// arm named makes the next variant a build failure instead (CONV-003).
+/// arm named makes the next variant a build failure instead.
 pub fn instruction_of(value: Value<'_>) -> Option<Instruction<'_>> {
     let inst = match value.llvm() {
         BasicValueEnum::IntValue(v) => v.as_instruction(),

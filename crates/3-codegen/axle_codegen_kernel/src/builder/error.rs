@@ -30,7 +30,7 @@ pub enum IrError {
     Shape {
         /// The invariant, worded once as a `&'static str` so a matcher can
         /// compare against the same constant the refusal was built from and
-        /// the wording stays a single source (CONV-008).
+        /// the wording stays a single source.
         invariant: &'static str,
         /// The datum only the kernel held at the refusal — *which* symbol
         /// drifted, *which* slot exceeded the arity, *which* predecessor

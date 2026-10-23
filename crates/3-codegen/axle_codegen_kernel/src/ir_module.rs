@@ -23,12 +23,9 @@ use crate::builder::{FnRepr, Function, Global, Repr, Value};
 /// How far a symbol's name reaches, and what the linker may do with it.
 ///
 /// The five LLVM linkages this back end emits, out of the dozen LLVM names.
-/// The two folding ones are here because [`import_bitcode_as_available_externally`]
-/// and its `linkonce_odr` sibling stamp them, and a reader that collapsed them
-/// into `External` would answer that a body meant to be discarded is one the
-/// linker must keep.
-///
-/// [`import_bitcode_as_available_externally`]: crate::module::import_bitcode_as_available_externally
+/// The two folding ones are here because the native-IR folds stamp them, and a
+/// reader that collapsed them into `External` would answer that a body meant to
+/// be discarded is one the linker must keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Linkage {
     /// Visible to the linker: a definition another object may call, or a
@@ -89,28 +86,32 @@ impl Linkage {
 
 /// One translation unit.
 #[derive(Debug)]
-pub struct Module<'ctx>(LlvmModule<'ctx>);
+pub struct Module<'ctx> {
+    llvm: LlvmModule<'ctx>,
+}
 
 impl<'ctx> Module<'ctx> {
     /// A fresh, empty module named `name`, living in `ctx`.
     pub(crate) fn open(ctx: &'ctx LlvmContext, name: &str) -> Self {
-        Self(ctx.create_module(name))
+        Self {
+            llvm: ctx.create_module(name),
+        }
     }
 
     /// Adopt a module the kernel itself produced — IR parsed back in.
     pub(crate) fn adopt(module: LlvmModule<'ctx>) -> Self {
-        Self(module)
+        Self { llvm: module }
     }
 
     /// The module behind the handle, for the kernel's own emission.
     pub(crate) fn llvm(&self) -> &LlvmModule<'ctx> {
-        &self.0
+        &self.llvm
     }
 
     /// The function named `name`, or `None` when this module names none.
     #[must_use]
     pub fn function(&self, name: &str) -> Option<Function<'ctx>> {
-        self.0.get_function(name).map(Function::wrap)
+        self.llvm.get_function(name).map(Function::wrap)
     }
 
     /// Declare `name` with signature `ty` at `linkage`, unconditionally.
@@ -127,14 +128,14 @@ impl<'ctx> Module<'ctx> {
         linkage: Option<Linkage>,
     ) -> Function<'ctx> {
         Function::wrap(
-            self.0
+            self.llvm
                 .add_function(name, ty.llvm(), linkage.map(Linkage::llvm)),
         )
     }
 
     /// Every function this module declares or defines, in module order.
     pub fn functions(&self) -> impl Iterator<Item = Function<'ctx>> + '_ {
-        self.0.get_functions().map(Function::wrap)
+        self.llvm.get_functions().map(Function::wrap)
     }
 
     /// Give every function this module **defines** the string attribute
@@ -146,14 +147,14 @@ impl<'ctx> Module<'ctx> {
     /// went through one. A declaration is skipped: the attribute describes a
     /// body, and its definition is another module's.
     pub fn stamp_string_attribute_on_definitions(&self, key: &str, value: &str) {
-        for f in self.0.get_functions() {
+        for f in self.llvm.get_functions() {
             if f.count_basic_blocks() == 0
                 || f.get_string_attribute(AttributeLoc::Function, key)
                     .is_some()
             {
                 continue;
             }
-            let attr = self.0.get_context().create_string_attribute(key, value);
+            let attr = self.llvm.get_context().create_string_attribute(key, value);
             f.add_attribute(AttributeLoc::Function, attr);
         }
     }
@@ -174,7 +175,7 @@ impl<'ctx> Module<'ctx> {
     /// return-only kind.
     pub fn stamp_enum_attribute_on_definitions(&self, kind: AttrKind) {
         let kind_id = enum_kind_id(kind);
-        for f in self.0.get_functions() {
+        for f in self.llvm.get_functions() {
             if f.count_basic_blocks() == 0
                 || f.get_enum_attribute(AttributeLoc::Function, kind_id)
                     .is_some()
@@ -184,33 +185,33 @@ impl<'ctx> Module<'ctx> {
             // Built here rather than through `attributes::kind::enum_attr`, which
             // takes a `&Context`: this module holds the `ContextRef` view, and that
             // is the type `create_enum_attribute` is reached through.
-            let attr = self.0.get_context().create_enum_attribute(kind_id, 0);
+            let attr = self.llvm.get_context().create_enum_attribute(kind_id, 0);
             f.add_attribute(AttributeLoc::Function, attr);
         }
     }
 
-    /// The first of them, or `None` for a module with none.
+    /// The first function in module order, or `None` for a module with none.
     #[must_use]
     pub fn first_function(&self) -> Option<Function<'ctx>> {
-        self.0.get_first_function().map(Function::wrap)
+        self.llvm.get_first_function().map(Function::wrap)
     }
 
     /// The global named `name`, or `None` when this module holds none.
     #[must_use]
     pub fn global(&self, name: &str) -> Option<Global<'ctx>> {
-        self.0.get_global(name).map(Global::wrap)
+        self.llvm.get_global(name).map(Global::wrap)
     }
 
     /// Add a global of `ty` named `name`, with no initialiser — a declaration
     /// until the caller installs one.
     pub fn declare_global(&self, name: &str, ty: impl Into<Repr<'ctx>>) -> Global<'ctx> {
         let ty = ty.into();
-        Global::wrap(self.0.add_global(ty.llvm(), None, name))
+        Global::wrap(self.llvm.add_global(ty.llvm(), None, name))
     }
 
     /// Every global this module holds, in module order.
     pub fn globals(&self) -> impl Iterator<Item = Global<'ctx>> + '_ {
-        self.0.get_globals().map(Global::wrap)
+        self.llvm.get_globals().map(Global::wrap)
     }
 
     /// The target triple this module is pinned to.
@@ -220,7 +221,11 @@ impl<'ctx> Module<'ctx> {
     /// which may run over a module some other step produced.
     #[must_use]
     pub fn triple(&self) -> String {
-        self.0.get_triple().as_str().to_string_lossy().into_owned()
+        self.llvm
+            .get_triple()
+            .as_str()
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// The data layout this module was pinned to, in LLVM's own spelling.
@@ -230,7 +235,7 @@ impl<'ctx> Module<'ctx> {
     /// describes, so asking anything else would answer about a different target.
     #[must_use]
     pub fn data_layout(&self) -> String {
-        self.0
+        self.llvm
             .get_data_layout()
             .as_str()
             .to_string_lossy()
@@ -240,7 +245,7 @@ impl<'ctx> Module<'ctx> {
     /// `true` when the module declares nothing at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.get_first_function().is_none() && self.0.get_first_global().is_none()
+        self.llvm.get_first_function().is_none() && self.llvm.get_first_global().is_none()
     }
 
     /// Record `value` under the module flag `name`, unless one is already
@@ -251,30 +256,30 @@ impl<'ctx> Module<'ctx> {
     /// Skipping is what makes the stamp idempotent across the sites that reach
     /// for it.
     pub fn set_flag_once(&self, name: &str, value: impl Into<Value<'ctx>>) {
-        if self.0.get_flag(name).is_some() {
+        if self.llvm.get_flag(name).is_some() {
             return;
         }
         let value = value.into().llvm();
-        self.0
+        self.llvm
             .add_basic_value_flag(name, FlagBehavior::Warning, value.as_basic_value_enum());
     }
 
     /// `true` when the module flag `name` is recorded.
     #[must_use]
     pub fn has_flag(&self, name: &str) -> bool {
-        self.0.get_flag(name).is_some()
+        self.llvm.get_flag(name).is_some()
     }
 
     /// The module contents as bitcode.
     #[must_use]
     pub fn bitcode(&self) -> Vec<u8> {
-        self.0.write_bitcode_to_memory().as_slice().to_vec()
+        self.llvm.write_bitcode_to_memory().as_slice().to_vec()
     }
 
     /// The module contents as the textual IR a reader checks.
     #[must_use]
     pub fn ir_text(&self) -> String {
-        self.0.print_to_string().to_string()
+        self.llvm.print_to_string().to_string()
     }
 
     /// `Err` with LLVM's own complaint when the module is not well-formed IR.
@@ -283,7 +288,7 @@ impl<'ctx> Module<'ctx> {
     /// block with no terminator — which no later stage reports against the
     /// site that built them.
     pub fn verify(&self) -> Result<(), String> {
-        self.0
+        self.llvm
             .verify()
             .map_err(|e| e.to_string_lossy().into_owned())
     }
@@ -323,7 +328,7 @@ impl<'ctx> Function<'ctx> {
     /// Remove this function from its module when nothing refers to it; answer
     /// whether it was removed.
     ///
-    /// The use check is the whole of the door, and why this module carries an
+    /// The use check is the whole of the door, and why this door carries an
     /// `unsafe` exemption: LLVM's deletion is undefined while an operand still
     /// names the function, so the check lives here once rather than beside an
     /// `unsafe` at every caller.

@@ -44,13 +44,15 @@ use crate::ir::{IrError, IrResult};
 /// [`IrError::Shape`](crate::ir::IrError::Shape). Build one with [`md_node`] / [`branch_weights_node`];
 /// nest it inside another node's operand list with [`Self::as_operand`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MdNode<'ctx>(MetadataValue<'ctx>);
+pub struct MdNode<'ctx> {
+    llvm: MetadataValue<'ctx>,
+}
 
 impl<'ctx> MdNode<'ctx> {
     /// This node as an operand for a *parent* node's list (a TBAA tag
     /// references its type node this way).
     pub fn as_operand(self) -> writer::MdOperand<'ctx> {
-        writer::MdOperand::of_node(self.0)
+        writer::MdOperand::of_node(self.llvm)
     }
 
     /// The node this one names as its first operand, when that operand is a
@@ -63,8 +65,8 @@ impl<'ctx> MdNode<'ctx> {
     /// argument-position enum it comes back in — inside this crate.
     #[must_use]
     pub fn base_node(self) -> Option<MdNode<'ctx>> {
-        match self.0.get_node_values()?.first()? {
-            BasicMetadataValueEnum::MetadataValue(base) => Some(MdNode(*base)),
+        match self.llvm.get_node_values()?.first()? {
+            BasicMetadataValueEnum::MetadataValue(base) => Some(MdNode { llvm: *base }),
             _ => None,
         }
     }
@@ -77,7 +79,7 @@ impl<'ctx> MdNode<'ctx> {
     /// argument-position enum back in a caller's hands.
     #[cfg(test)]
     pub(crate) fn into_raw(self) -> MetadataValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -101,7 +103,9 @@ pub(crate) fn md_node<'ctx>(
     ctx: &'ctx Context,
     operands: &[BasicMetadataValueEnum<'ctx>],
 ) -> MdNode<'ctx> {
-    MdNode(ctx.metadata_node(operands))
+    MdNode {
+        llvm: ctx.metadata_node(operands),
+    }
 }
 
 /// Resolve the numeric metadata kind id `name` maps to in `ctx`.
@@ -131,7 +135,7 @@ pub(crate) fn set_metadata<'ctx>(
     kind_id: u32,
     node: MdNode<'ctx>,
 ) -> IrResult<()> {
-    inst.set_metadata(node.0, kind_id).map_err(|_| {
+    inst.set_metadata(node.llvm, kind_id).map_err(|_| {
         IrError::shape("set_metadata: LLVM refused the attachment for this instruction/kind")
     })
 }

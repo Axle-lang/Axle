@@ -24,29 +24,26 @@ impl<'ctx> IntRepr<'ctx> {
     /// How wide this integer is.
     #[must_use]
     pub fn bits(self) -> u32 {
-        self.0.get_bit_width()
+        self.llvm.get_bit_width()
     }
 
     /// `v` as a constant of this width, LLVM truncating what does not fit.
     ///
     /// A **bit pattern** door, and the counterpart of
     /// [`FnBuilder::const_exact`](super::FnBuilder::const_exact), which refuses
-    /// a width that would change the value. Minted against the representation
-    /// rather than through a builder because a constant is not emitted: it has
-    /// no position, and demanding a builder for one is what sends a caller
-    /// looking for the context instead.
+    /// a width that would change the value.
     ///
     /// `fill` says what the bits above `v`'s own width take, which is the half
     /// the pattern alone cannot answer.
     #[must_use]
     pub fn const_bits(self, v: u64, fill: SignFill) -> Int<'ctx> {
-        Int::wrap(self.0.const_int(v, fill.sign_extends()))
+        Int::wrap(self.llvm.const_int(v, fill.sign_extends()))
     }
 
     /// The zero of this width.
     #[must_use]
     pub fn const_zero(self) -> Int<'ctx> {
-        Int::wrap(self.0.const_zero())
+        Int::wrap(self.llvm.const_zero())
     }
 
     /// Every bit set — `-1` read as signed, the type maximum read as
@@ -54,7 +51,7 @@ impl<'ctx> IntRepr<'ctx> {
     /// starts from.
     #[must_use]
     pub fn const_all_ones(self) -> Int<'ctx> {
-        Int::wrap(self.0.const_all_ones())
+        Int::wrap(self.llvm.const_all_ones())
     }
 }
 
@@ -70,7 +67,7 @@ impl<'ctx> FloatRepr<'ctx> {
     /// read back from outside the kernel can carry; answering `f64` for it
     /// would misread an `f16` or `f128` as a double.
     pub fn bits(self) -> IrResult<FloatBits> {
-        match self.0.get_bit_width() {
+        match self.llvm.get_bit_width() {
             32 => Ok(FloatBits::B32),
             64 => Ok(FloatBits::B64),
             other => Err(IrError::shape_detail(
@@ -83,13 +80,13 @@ impl<'ctx> FloatRepr<'ctx> {
     /// `v` as a constant of this width. See [`IntRepr::const_bits`].
     #[must_use]
     pub fn const_value(self, v: f64) -> Float<'ctx> {
-        Float::wrap(self.0.const_float(v))
+        Float::wrap(self.llvm.const_float(v))
     }
 
     /// The zero of this width.
     #[must_use]
     pub fn const_zero(self) -> Float<'ctx> {
-        Float::wrap(self.0.const_zero())
+        Float::wrap(self.llvm.const_zero())
     }
 }
 
@@ -97,7 +94,7 @@ impl<'ctx> PointerRepr<'ctx> {
     /// The null address of this space.
     #[must_use]
     pub fn const_null(self) -> Pointer<'ctx> {
-        Pointer::wrap(self.0.const_null())
+        Pointer::wrap(self.llvm.const_null())
     }
 }
 
@@ -129,26 +126,26 @@ impl<'ctx> VectorRepr<'ctx> {
     /// The all-zero value of this lane bundle.
     #[must_use]
     pub fn const_zero(self) -> Vector<'ctx> {
-        Vector::wrap(self.0.const_zero())
+        Vector::wrap(self.llvm.const_zero())
     }
 
     /// How many lanes it holds.
     #[must_use]
     pub fn lanes(self) -> u32 {
-        self.0.get_size()
+        self.llvm.get_size()
     }
 
     /// What one lane is.
     #[must_use]
     pub fn element(self) -> Repr<'ctx> {
-        Repr::wrap(self.0.get_element_type())
+        Repr::wrap(self.llvm.get_element_type())
     }
 
     /// A bundle of this shape whose lanes hold nothing yet — the start of a
     /// run of inserts that fills every one of them.
     #[must_use]
     pub fn undef(self) -> Vector<'ctx> {
-        Vector::wrap(self.0.get_undef())
+        Vector::wrap(self.llvm.get_undef())
     }
 }
 
@@ -156,19 +153,19 @@ impl<'ctx> ArrayRepr<'ctx> {
     /// The all-zero value of this run.
     #[must_use]
     pub fn const_zero(self) -> Array<'ctx> {
-        Array::wrap(self.0.const_zero())
+        Array::wrap(self.llvm.const_zero())
     }
 
     /// What one element of this run is.
     #[must_use]
     pub fn element(self) -> Repr<'ctx> {
-        Repr::wrap(self.0.get_element_type())
+        Repr::wrap(self.llvm.get_element_type())
     }
 
     /// How many elements it holds.
     #[must_use]
     pub fn len(self) -> u32 {
-        self.0.len()
+        self.llvm.len()
     }
 
     /// `true` when it holds none.
@@ -180,7 +177,7 @@ impl<'ctx> ArrayRepr<'ctx> {
     /// A run of this shape holding nothing yet.
     #[must_use]
     pub fn undef(self) -> Array<'ctx> {
-        Array::wrap(self.0.get_undef())
+        Array::wrap(self.llvm.get_undef())
     }
 }
 
@@ -192,14 +189,14 @@ impl<'ctx> StructRepr<'ctx> {
     /// [`Repr`]: a caller holding the struct does not have to widen it to ask.
     #[must_use]
     pub fn is_sized(self) -> bool {
-        self.0.size_of().is_some()
+        self.llvm.size_of().is_some()
     }
 
     /// The representation field `index` holds, or `None` when the struct
     /// declares no such field — out of range, or still opaque.
     #[must_use]
     pub fn field(self, index: u32) -> Option<Repr<'ctx>> {
-        self.0.get_field_type_at_index(index).map(Repr::wrap)
+        self.llvm.get_field_type_at_index(index).map(Repr::wrap)
     }
 
     /// Whether its fields sit end to end rather than at their natural
@@ -207,19 +204,21 @@ impl<'ctx> StructRepr<'ctx> {
     /// because the two layouts put the same field at different offsets.
     #[must_use]
     pub fn is_packed(self) -> bool {
-        self.0.is_packed()
+        self.llvm.is_packed()
     }
 
     /// How many fields this struct declares.
     #[must_use]
     pub fn field_count(self) -> u32 {
-        self.0.count_fields()
+        self.llvm.count_fields()
     }
 
     /// Its name, or `None` for an anonymous aggregate.
     #[must_use]
     pub fn name(self) -> Option<String> {
-        self.0.get_name().map(|n| n.to_string_lossy().into_owned())
+        self.llvm
+            .get_name()
+            .map(|n| n.to_string_lossy().into_owned())
     }
 
     /// State the fields of a named struct declared without them.
@@ -228,21 +227,21 @@ impl<'ctx> StructRepr<'ctx> {
     /// opens, and the only way a type that refers to itself can be built: the
     /// name has to resolve before the field list can mention it.
     pub fn set_body(self, fields: &[Repr<'ctx>], packing: Packing) {
-        let fields: Vec<BasicTypeEnum<'ctx>> = fields.iter().map(|f| f.0).collect();
-        self.0.set_body(&fields, packing == Packing::Packed);
+        let fields: Vec<BasicTypeEnum<'ctx>> = fields.iter().map(|f| f.llvm).collect();
+        self.llvm.set_body(&fields, packing == Packing::Packed);
     }
 
     /// The all-zero value of this aggregate.
     #[must_use]
     pub fn const_zero(self) -> Struct<'ctx> {
-        Struct::wrap(self.0.const_zero())
+        Struct::wrap(self.llvm.const_zero())
     }
 
     /// An aggregate of this shape whose fields hold nothing yet — the start of
     /// a run of inserts that fills every one of them.
     #[must_use]
     pub fn undef(self) -> Struct<'ctx> {
-        Struct::wrap(self.0.get_undef())
+        Struct::wrap(self.llvm.get_undef())
     }
 
     /// This aggregate built from constant `fields`, with no instruction
@@ -255,6 +254,6 @@ impl<'ctx> StructRepr<'ctx> {
     pub fn const_fields(self, fields: &[Value<'ctx>]) -> Struct<'ctx> {
         let fields: Vec<inkwell::values::BasicValueEnum<'ctx>> =
             fields.iter().map(|f| f.llvm()).collect();
-        Struct::wrap(self.0.const_named_struct(&fields))
+        Struct::wrap(self.llvm.const_named_struct(&fields))
     }
 }

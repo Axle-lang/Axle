@@ -14,12 +14,16 @@ use crate::attributes::ProvenAlignment;
 /// A function this module declares or defines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Function<'ctx>(FunctionValue<'ctx>);
+pub struct Function<'ctx> {
+    llvm: FunctionValue<'ctx>,
+}
 
 /// A global this module defines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Global<'ctx>(GlobalValue<'ctx>);
+pub struct Global<'ctx> {
+    llvm: GlobalValue<'ctx>,
+}
 
 impl<'ctx> Function<'ctx> {
     /// Parameter `index`, or `None` when the function declares none there.
@@ -29,13 +33,13 @@ impl<'ctx> Function<'ctx> {
     /// wrote and this cannot re-state.
     #[must_use]
     pub fn param(self, index: u32) -> Option<super::Value<'ctx>> {
-        self.0.get_nth_param(index).map(super::Value::wrap)
+        self.llvm.get_nth_param(index).map(super::Value::wrap)
     }
 
     /// How many parameters it declares.
     #[must_use]
     pub fn param_count(self) -> u32 {
-        self.0.count_params()
+        self.llvm.count_params()
     }
 
     /// How many blocks its body holds — zero for a declaration.
@@ -45,13 +49,13 @@ impl<'ctx> Function<'ctx> {
     /// asks of a callee.
     #[must_use]
     pub fn block_count(self) -> u32 {
-        self.0.count_basic_blocks()
+        self.llvm.count_basic_blocks()
     }
 
     /// Its blocks, in the order LLVM lists them — which is the order they are
     /// laid out in, not the order they were minted in.
     pub fn blocks(self) -> impl Iterator<Item = super::Block<'ctx>> {
-        self.0
+        self.llvm
             .get_basic_blocks()
             .into_iter()
             .map(super::Block::wrap)
@@ -60,7 +64,7 @@ impl<'ctx> Function<'ctx> {
     /// The signature it was declared with.
     #[must_use]
     pub fn repr(self) -> FnRepr<'ctx> {
-        FnRepr::wrap(self.0.get_type())
+        FnRepr::wrap(self.llvm.get_type())
     }
 
     /// Its address, as a value a call can pass or a store can write.
@@ -70,13 +74,13 @@ impl<'ctx> Function<'ctx> {
     /// and a spawn thunk's argument all hold.
     #[must_use]
     pub fn address(self) -> Pointer<'ctx> {
-        Pointer::wrap(self.0.as_global_value().as_pointer_value())
+        Pointer::wrap(self.llvm.as_global_value().as_pointer_value())
     }
 
     /// The symbol name the linker will see.
     #[must_use]
     pub fn name(self) -> String {
-        self.0.get_name().to_string_lossy().into_owned()
+        self.llvm.get_name().to_string_lossy().into_owned()
     }
 
     /// This function as LLVM prints it — its declaration, and its body when it
@@ -87,7 +91,7 @@ impl<'ctx> Function<'ctx> {
     /// would make a substring match answer about a neighbour.
     #[must_use]
     pub fn text(self) -> String {
-        self.0.print_to_string().to_string()
+        self.llvm.print_to_string().to_string()
     }
 
     /// `true` when nothing in the module refers to it.
@@ -97,7 +101,7 @@ impl<'ctx> Function<'ctx> {
     /// resolves.
     #[must_use]
     pub fn is_unused(self) -> bool {
-        self.0
+        self.llvm
             .as_global_value()
             .as_pointer_value()
             .get_first_use()
@@ -108,7 +112,7 @@ impl<'ctx> Function<'ctx> {
     /// an EH pad — [`Self::has_eh_pad`] — and Axle's polling model emits none.
     #[must_use]
     pub fn has_personality(self) -> bool {
-        self.0.has_personality_function()
+        self.llvm.has_personality_function()
     }
 
     /// `true` when any block holds an exception-handling pad — an `invoke`, a
@@ -136,14 +140,14 @@ impl<'ctx> Function<'ctx> {
     pub fn clear_personality(self) {
         use inkwell::llvm_sys::core::LLVMSetPersonalityFn;
 
-        if !self.0.has_personality_function() {
+        if !self.llvm.has_personality_function() {
             return;
         }
-        // SAFETY: `self.0` is a live function value owned by this context;
+        // SAFETY: `self.llvm` is a live function value owned by this context;
         // the C API reads only the value ref it wraps and the operand it is
         // given (null clears the field), and dereferences no other pointer.
         unsafe {
-            LLVMSetPersonalityFn(self.0.as_value_ref(), std::ptr::null_mut());
+            LLVMSetPersonalityFn(self.llvm.as_value_ref(), std::ptr::null_mut());
         }
     }
 }
@@ -152,7 +156,7 @@ impl<'ctx> Global<'ctx> {
     /// Its address — what every load and store of it goes through.
     #[must_use]
     pub fn address(self) -> Pointer<'ctx> {
-        Pointer::wrap(self.0.as_pointer_value())
+        Pointer::wrap(self.llvm.as_pointer_value())
     }
 
     /// Give it the constant `value` as its contents.
@@ -161,7 +165,7 @@ impl<'ctx> Global<'ctx> {
     /// translation unit defines — so this is what turns one into a definition,
     /// and the reason the get-or-define doors leave it to the caller.
     pub fn set_initializer(self, value: impl Into<Value<'ctx>>) {
-        self.0.set_initializer(&value.into().llvm());
+        self.llvm.set_initializer(&value.into().llvm());
     }
 
     /// Require its storage to start at a multiple of `proven` bytes.
@@ -172,7 +176,7 @@ impl<'ctx> Global<'ctx> {
     /// the operand's domain, so a value LLVM has no `align` encoding for never
     /// reaches the global and cannot surface as a late `verify()` abort.
     pub fn set_alignment(self, proven: ProvenAlignment) {
-        self.0.set_alignment(proven.bytes());
+        self.llvm.set_alignment(proven.bytes());
     }
 }
 
@@ -180,11 +184,11 @@ impl<'ctx> Wraps<'ctx> for Function<'ctx> {
     type Llvm = FunctionValue<'ctx>;
 
     fn wrap(f: FunctionValue<'ctx>) -> Self {
-        Self(f)
+        Self { llvm: f }
     }
 
     fn llvm(self) -> FunctionValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -192,11 +196,11 @@ impl<'ctx> Wraps<'ctx> for Global<'ctx> {
     type Llvm = GlobalValue<'ctx>;
 
     fn wrap(g: GlobalValue<'ctx>) -> Self {
-        Self(g)
+        Self { llvm: g }
     }
 
     fn llvm(self) -> GlobalValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -210,13 +214,13 @@ mod adopt_for_tests {
 
     impl<'ctx> From<FunctionValue<'ctx>> for Function<'ctx> {
         fn from(f: FunctionValue<'ctx>) -> Self {
-            Self(f)
+            Self { llvm: f }
         }
     }
 
     impl<'ctx> From<GlobalValue<'ctx>> for Global<'ctx> {
         fn from(g: GlobalValue<'ctx>) -> Self {
-            Self(g)
+            Self { llvm: g }
         }
     }
 }

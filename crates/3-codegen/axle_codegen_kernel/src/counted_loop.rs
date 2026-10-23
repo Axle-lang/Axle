@@ -95,7 +95,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         if slot.holds() != counter_ty.into() {
             return Err(IrError::shape(SLOT_TYPE_MISMATCH));
         }
-        fb.store(slot.ptr(), fb.zero_like(bound))?;
+        fb.store(slot.ptr(), fb.const_exact(counter_ty, 0)?)?;
         fb.br(header)?;
 
         fb.position(header);
@@ -139,7 +139,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         fb.branch_to(self.latch)?;
         fb.position(self.latch);
-        let one = fb.const_like(self.iv, 1)?;
+        let one = fb.const_exact(self.iv.repr(), 1)?;
         let next = fb.int_add(self.iv, one, self.next_label)?;
         fb.store_at(self.slot, next)?;
         fb.br(self.header)?;
