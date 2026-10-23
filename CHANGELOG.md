@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **`/=` and `%=` on an unsigned variable divide as unsigned.** `let mut x : u32 =
+  4000000000; x /= 2;` read the value as negative and produced a wrong quotient;
+  the plain `x / 2` was already right. Compound division and remainder now follow
+  the variable's own signedness.
+- **`array.copy(array, ..)` onto itself still traps outside its bounds.** The
+  early exit for a copy of a buffer onto itself ran before the bounds check, so an
+  out-of-range span silently did nothing.
+- **`spawn new C()` no longer leaks the object when the constructor throws.** The
+  object was allocated, the constructor raised, and the task's `await` dropped a
+  handle that nothing could free. The raised edge now releases the object.
 - **A range pattern over an unsigned value compares it as unsigned.** `match b`
   on a `u8` holding 200 with an arm `100..=255` fell through to the wildcard,
   because the bounds were ordered as signed bytes; the same held for a `u32`

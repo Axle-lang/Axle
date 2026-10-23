@@ -4,7 +4,7 @@
 //!
 //! The three share everything but the door ([`super::spawn_door`]), read off
 //! the stamped `SpawnRuntime`, and the result's fate, read off the stamped
-//! `SpawnResult` (CONV-001). Each argument's handover ([`super::handover`]) is
+//! `SpawnResult`. Each argument's handover ([`super::handover`]) is
 //! raised here and released in the worker.
 //!
 //! The worker-side entry lives in [`super::thunk`]; `resolve_target` builds
@@ -25,7 +25,7 @@ use super::thunk_cache::WalkedRelease;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
-use crate::hir_codegen::concurrency::thunk::{self, ThunkResult};
+use crate::hir_codegen::concurrency::thunk::{self, ThunkPlan, ThunkResult};
 use crate::hir_codegen::exceptions::emit_polled_unwind_check;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -42,16 +42,9 @@ pub(super) enum SpawnKind<'ctx> {
     /// Methods carry the receiver as `args[0]` so the thunk's
     /// pack/unpack walk handles them with no extra plumbing.
     Function(Function<'ctx>),
-    /// `spawn new Class(args)` — allocate the class struct inside
-    /// the thunk via `@malloc`, zero it, call `Class::__ctor(self, args…)`,
-    /// stamp the RTTI `__type_id` tag, then widen `self` (a pointer)
-    /// to `i64` for the handle. `class_id` carries the `TypeId` so the
-    /// thunk can stamp it without re-resolving from the ctor function.
-    Constructor {
-        ctor: Function<'ctx>,
-        struct_ty: StructRepr<'ctx>,
-        class_id: TypeId,
-    },
+    /// `spawn new Class(args)` — allocate the class struct inside the thunk,
+    /// run the constructor, then widen `self` to `i64` for the handle.
+    Constructor(ConstructorLaunch<'ctx>),
     /// `spawn asyncFn(args)` (a `CoroCreate` after async lowering) — the thunk
     /// builds the coroutine frame from the unpacked args and drives it on the
     /// task's own stack; its already-widened `i64` result is the handle value.
@@ -59,6 +52,18 @@ pub(super) enum SpawnKind<'ctx> {
         resume: FunctionId,
         frame_type: TypeId,
     },
+}
+
+/// The pieces of a `spawn new Class(args)` the thunk allocates and constructs
+/// with.
+pub(super) struct ConstructorLaunch<'ctx> {
+    pub(super) ctor: Function<'ctx>,
+    /// Read for `may_throw`, which decides whether the thunk polls after the
+    /// constructor.
+    pub(super) ctor_fid: FunctionId,
+    pub(super) struct_ty: StructRepr<'ctx>,
+    /// Stamped as the RTTI tag without re-resolving it from the constructor.
+    pub(super) class_id: TypeId,
 }
 
 /// Layout plan for a spawn site. `arg_exprs` points at the original
@@ -159,7 +164,15 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = thunk::build_thunk(cg, kind, result, &args_plan, args_struct_size)?;
+    let thunk = thunk::build_thunk(
+        cg,
+        ThunkPlan {
+            kind,
+            result,
+            args: &args_plan,
+            args_struct_size,
+        },
+    )?;
 
     let entry = door::SpawnDoor::of(spawn.runtime);
     let release = match entry.release {
@@ -178,7 +191,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 }
 
 /// What a `spawn` site resolved to: what the worker runs, what it hands back,
-/// and the arguments it is handed (CONV-014).
+/// and the arguments it is handed.
 struct SpawnTarget<'a, 'ctx> {
     /// The callable the spawned task enters.
     kind: SpawnKind<'ctx>,
@@ -226,11 +239,12 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 .or_else(|| read::class::constructor(cg, alloc.ty))
                 .ok_or_else(|| internal_err(msg::SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA))?;
             Ok(SpawnTarget {
-                kind: SpawnKind::Constructor {
+                kind: SpawnKind::Constructor(ConstructorLaunch {
                     ctor: cg.resolve_function(ctor_fid)?,
+                    ctor_fid,
                     struct_ty: cg.resolve_struct_type(alloc.ty)?,
                     class_id: alloc.ty,
-                },
+                }),
                 target_ty: &inner.ty,
                 args: SpawnArgsPlan::of(cg, spawn, &alloc.args)?,
             })

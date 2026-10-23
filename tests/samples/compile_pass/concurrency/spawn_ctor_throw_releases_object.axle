@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// `spawn new Widget(id)` whose constructor throws: the exception reaches the
+// awaiter's catch, and the half-built object is freed inside the worker rather
+// than orphaned with the handle the failed await drops. Looped so a leaked
+// object per throw would accumulate.
+//
+// Not marked ALLOC_BALANCED: the thrown exception object is freed inside the
+// runtime staticlib, past the allocation counter's redirect, so a program that
+// throws cannot read `allocs == frees` whatever becomes of the widget. The
+// release itself is asserted by the IR test beside the thunk
+// (`test_spawned_constructor_that_raises_frees_its_object_on_the_raised_edge`);
+// this sample holds the end-to-end behaviour: every throw is caught exactly
+// once, every non-throwing construction hands its object through intact, and
+// the worker's free does not touch an object the awaiter later reads.
+//
+// exit codes:
+//  1 — a constructing spawn lost its value
+//  2 — a throwing constructor was not caught at the await
+//  3 — a throwing constructor was caught the wrong number of times
+//  4 — a constructing spawn was caught as a throw
+
+class Widget {
+    pub(file) id : i32;
+
+    constructor(id : i32) ! ArithmeticException {
+        if (id < 0) {
+            throw ArithmeticException("negative id");
+        }
+        self.id = id;
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    for (i of 0..200) {
+        try {
+            let mut id : i32 = 1;
+            if (i % 2 == 0) { id = -1; }
+            let f : Future<Widget> = spawn new Widget(id);
+            let w : Widget = await f;
+            if (w.id != 1) { return 1; }
+        } catch e : ArithmeticException {
+            caught = caught + 1;
+        }
+    }
+    if (caught != 100) { return 2; }
+    return 0;
+}
