@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A signed and an unsigned `/` `%` over the same two machine words are two
+// different instructions. `as` between `i32` and `u32` keeps the bits, so the
+// operands of both pairs are the very same values, and the second operation
+// must not reuse the first one's result.
+//
+// exit codes name the case that disagreed.
+
+fn quotients(a : i32, b : i32) : i32 {
+    let signed : i32 = a / b;
+    let unsigned : u32 = (a as u32) / (b as u32);
+    if (signed != 0 - 2) { return 1; }
+    if (unsigned != 2147483646) { return 2; }
+    return 0;
+}
+
+fn remainders(a : i32, b : i32) : i32 {
+    let signed : i32 = a % b;
+    let unsigned : u32 = (a as u32) % (b as u32);
+    if (signed != 0 - 2) { return 3; }
+    if (unsigned != 2) { return 4; }
+    return 0;
+}
+
+fn main() : i32 {
+    let q : i32 = quotients(0 - 4, 2);
+    if (q != 0) { return q; }
+    return remainders(0 - 5, 3);
+}

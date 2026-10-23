@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A range pattern over an unsigned value compares it as unsigned.** `match b`
+  on a `u8` holding 200 with an arm `100..=255` fell through to the wildcard,
+  because the bounds were ordered as signed bytes; the same held for a `u32`
+  above 2^31. Range patterns now use the scrutinee's own signedness.
+- **A signed and an unsigned `/` `%` over the same bits no longer share one
+  result.** In one basic block, `a / b` on `i32` followed by
+  `(a as u32) / (b as u32)` reused the signed quotient for the unsigned one
+  (`-4 / 2` answered `4294967294` instead of `2147483646`). The block's
+  arithmetic reuse now covers only the wrapping `+` `-` `*`, whose result does
+  not depend on signedness.
 - **The generated standard-library reference describes every public method.** A
   `/** … */` comment written before `pub fn` inside a class was dropped, so the
   reference listed a method's signature with an empty description; about three
