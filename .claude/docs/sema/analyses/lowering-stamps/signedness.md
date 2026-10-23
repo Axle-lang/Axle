@@ -25,9 +25,15 @@ nonneg_params     ──▶ HirProgram.nonneg_values (added entries)            
 | Stamp | Field | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `index_signedness` | `HirIndexExpr.idx_signedness`, `HirLValue::Index.idx_signedness` | `hir_analyses::arithmetic::index_signedness` | `mem::index::gep::widen_index` | `zext` (known non-negative) or `sext` |
-| `index_signedness` (range) | `HirRangeBinary.signedness: RangeSignedness` | `hir_analyses::arithmetic::index_signedness` | `loops::range::plan::compare_signedness`, `induction_nuw` | unsigned or signed bound compare, and whether the induction step may carry `nuw` |
+| `index_signedness` (range) | `HirRangeBinary.signedness: RangeSignedness` | `hir_analyses::arithmetic::index_signedness` | `loops::range::compare::RangeCompare::reading_of`, `loops::range::latch::InductionNuw::of` | unsigned or signed bound compare, and whether the induction step may carry `nuw` |
 | `scalar_signedness` | `signedness: ScalarSignedness` on `HirArithBinary`, `HirCmpBinary`, `HirBitBinary`, `HirCastExpr` | `hir_analyses::arithmetic::scalar_signedness` | the arithmetic and cast emitters | `udiv` or `sdiv`, `ult` or `slt`, `lshr` or `ashr`, `zext` or `sext` |
 | `nonneg_params` | added entries in `HirProgram.nonneg_values` | `hir_analyses::arithmetic::nonneg_params` | `ops::arith` (the same table as `range`) | the division operands of a callee are non-negative |
+
+Three places carry no node stamp and read the signedness of the type that owns
+the answer: compound targets, range patterns and the arithmetic reuse cache.
+They are tabled in
+[`../../../codegen/optimization/const-div.md`](../../../codegen/optimization/const-div.md),
+section "Signedness of an integer operation".
 
 ## `index_signedness`
 

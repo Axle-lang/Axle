@@ -48,14 +48,16 @@ row `abi::runtime_fn` holds for it, so the pairing is stated once and the
 signature that same row carries cannot belong to a different symbol. It answers
 nothing a build can override, which is why it takes no resolver.
 
-Its callers are the sites that hold a *key* rather than a symbol because which
-symbol they want is decided at emission — `alloc/{tier_resolver,array_free,
-transitions,heap}.rs` and `alloc/refcount/dec.rs`. The allocation tier picks
-`free` against `__axle_runtime_huge_free`; a program with no `Weak<T>` picks
-`axle_shared_dealloc` against `axle_shared_free` (`free_role` in
-`alloc/refcount/dec.rs`). A site naming one fixed primitive uses its `symbol::*`
-constant directly. An unknown key is an `internal_err`, catching a typo before
-it becomes a link-time failure. See [`runtime-calls.md`](runtime-calls.md).
+A call site picks its door by what it holds:
+
+| The site holds | Door | Example |
+|---|---|---|
+| one fixed primitive, including each arm of a tier match | the `symbol::*` constant, directly | `emit_buffer_free` picks `free` or `__axle_runtime_huge_free` per arm |
+| a `fn_name` key, because the symbol is decided at emission | `runtime_symbol(key)` | `free_role` in `alloc/refcount/dec.rs` picks `axle_shared_dealloc` or `axle_shared_free` by whether the program has a `Weak<T>` |
+| a role a build may rebind | `AbiResolver::resolve_internal(role)` | `StringConcat` |
+
+An unknown key is an `internal_err`, which catches a typo before it becomes a
+link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 
 ## Internal roles
 

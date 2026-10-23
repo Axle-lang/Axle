@@ -56,6 +56,14 @@ not from literals in codegen.
 | `SharedAlloc` | `axle_shared_alloc` (16-byte refcount header) | yes | `axle_shared_free` |
 | `StdlibFfiHandle` | `__axle_stdlib_<Class>_new(args)` | depends on class | depends on class |
 
+### Typed handles the emitters pass around
+
+| Type | Where | Variants or fields | What it replaces |
+|---|---|---|---|
+| `TierKind` | `alloc/tier_resolver.rs` | `Libc`, `Huge`, `Shared` | a caller comparing an allocator's symbol spelling to learn its family |
+| `TierOps` | `alloc/tier_resolver.rs` | `kind`, `allocator`, `header_size` | a symbol, a header size and a tier flag travelling as separate values |
+| `DataInit` | `mem/malloc_array.rs` | `Uninitialised`, `Zeroed` | a positional `bool` for "clear the data region"; `DataInit::zeroed_if` reads sema's `zero_data` stamp |
+
 Sema writes the strategy. The routing pass is `hir_analyses::alloc_routing`.
 
 ## Common tail: zero-init + `invoke_ctor`

@@ -340,7 +340,7 @@ renames, test counts. The git tag annotation may carry that detail.
 - **No magic number.** A literal other than `0`, `1` or a plain index is a named
   `const` whose doc says what it measures — a byte offset, a width, a tag, a
   count — and it lives beside the thing it describes (an ABI offset next to the
-  struct, a label in `labels.rs`, a shared threshold in `axle_common::limits`). Assembly
+  struct, a label in `labels/`, a shared threshold in `axle_common::limits`). Assembly
   takes its offsets as `const` operands computed with `offset_of!`, never as
   digits in the string (CONV-044).
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`

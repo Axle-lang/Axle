@@ -18,19 +18,19 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_target(spec: TargetSpec)         -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
     .with_opt_level(level: OptLevel)       -> Self
-    .with_internal_linkage_default(on)     -> Self   // stamp `Linkage::Internal` on user fns
+    .with_internal_linkage_default(linkage: DefaultLinkage) -> Self   // stamp `Linkage::Internal` on user fns
     .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim
     .with_native_ir_leaves(leaves: &[(&str, &[u8])]) -> Self  // fold native hot leaves as `available_externally` (inlinable)
     .with_linkonce_ir_leaves(leaves)       -> Self   // fold native leaves as `linkonce_odr` (call kept, body never inlined into a loop)
     .with_link_lib(lib)                    -> Self   // external lib (`-l` / `/DEFAULTLIB:`)
     .with_lib_path(dir)                    -> Self   // search dir (`-L` / `/LIBPATH:`)
     .with_reloc_mode(reloc: Reloc)      -> Self   // pin the reloc model, wins over with_final_exe
-    .with_final_exe(on: bool)               -> Self   // final linked ELF/Linux exe → Reloc::Static (`-no-pie`)
+    .with_final_exe(artifact: FinalArtifact) -> Self   // final linked ELF/Linux exe → Reloc::Static (`-no-pie`)
     .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
-    .with_native_tuning(on: bool)          -> Self   // `--target-cpu native`: tune for the host CPU (host target only)
+    .with_native_tuning(tuning: NativeTuning) -> Self   // `--target-cpu native`: tune for the host CPU (host target only)
     .with_codegen_units(units: Option<usize>) -> Self // pin how many object files the binary path emits
-    .with_alloc_stats(on: bool)            -> Self   // diagnostic: count allocations, report at exit
-    .with_profile(on: bool)                -> Self   // diagnostic: entry/exit hooks and per-path allocation charge
+    .with_alloc_stats(stats: AllocStats)  -> Self   // diagnostic: count allocations, report at exit
+    .with_profile(profile: Profiling)    -> Self   // diagnostic: entry/exit hooks and per-path allocation charge
     .opt_level(&self)                      -> OptLevel  // accessor
 
 // Terminal emitters (compiler/emit.rs)
@@ -43,12 +43,30 @@ Compiler::new(module_name: impl Into<String>) -> Self
 .compile_hir_to_binary(&hir, &path, prof)  -> Result<(),       Vec<CodegenError>>  // native executable; `prof: Option<&Profiler>`
 ```
 
+## Compiler intents
+
+Each configuration that was once a bare `bool` is a two-variant enum from
+`compiler/intent.rs`, so a call site reads `with_profile(Profiling::On)`. A
+command-line flag crosses into the enum once, through `AllocStats::requested` or
+`Profiling::requested`.
+
+| Type | Variants (default first) | Setter it types |
+|---|---|---|
+| `FinalArtifact` | `Object`, `Executable` | `with_final_exe` |
+| `DefaultLinkage` | `External`, `Internal` | `with_internal_linkage_default` |
+| `NativeTuning` | `Portable`, `Host` | `with_native_tuning` |
+| `AllocStats` | `Off`, `On` | `with_alloc_stats` |
+| `Profiling` | `Off`, `On` | `with_profile` |
+
+## Errors
+
 `CodegenError` has five variants: `LlvmError`, `EmitError`,
 `Unsupported { feature }`, `Internal`, and `RuntimeLibNotFound`.
 The kernel's `IrError` converts into them through one `From` impl — LLVM's
 own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
-### Foreign code folded into the user module
+
+## Foreign code folded into the user module
 
 Production bitcode merging goes through `with_extra_bitcode`:
 
@@ -63,9 +81,18 @@ Production bitcode merging goes through `with_extra_bitcode`:
 
 Native hot leaves take a second route. `with_native_ir_leaves` (fed
 `axle_runtime::RUNTIME_NATIVE_IR`) registers Rust leaves that are also defined
-in the linked staticlib. `prepare_user_module` folds them as
-`available_externally`, gated to `-O ≥ 2` on a host target, so the optimizer
-inlines them instead of calling across the `libaxle_runtime.a` boundary. See
+in the linked staticlib, and folds them as `available_externally`;
+`with_linkonce_ir_leaves` folds its batch as `linkonce_odr`. The fold is
+`compiler/fold.rs::import_native_ir`, reached from `fold_foreign_code`. It runs
+only when all three hold:
+
+1. the optimiser runs (`OptLevel::runs_optimiser()`, `-O ≥ 2`);
+2. the target is the host;
+3. allocation counting is off, because an allocation inside an inlined leaf is
+   invisible to the allocator redirect.
+
+The optimizer then inlines the leaves instead of calling across the
+`libaxle_runtime.a` boundary. See
 [`optimization/overview.md`](optimization/overview.md), section "Inlining
 native runtime hot leaves".
 
@@ -143,7 +170,7 @@ a bounds-checked table lookup decides nothing.
 - **Zero-offset GEPs are elided.** A struct-field access at field 0 reuses the receiver's pointer and emits no `getelementptr` (`hir_codegen/mem/index/field_gep.rs`, `cached_struct_field_gep`; pinned by `field_access_zero_index_skips_gep` in `mem/tests.rs`).
 - **Zero-field structs skip their zero-initialising store.** `ProgramCodegen::emit_memset_zero` (`alloc/stack.rs`) returns before emitting anything when the struct has no fields.
 - **Diamond with identical arms skips the phi.** `Diamond::seal` (`axle_codegen_kernel/src/diamond.rs`) returns the shared SSA value when both live arms yield the same one and emits no φ (`diamond_both_live_identical_value_skips_the_phi`).
-- **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::function_type` (`hir_codegen/types/table.rs`) takes the parameters as a slice, `&[&HirType]`.
+- **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::callable_fn_type` (`hir_codegen/types/callable.rs`) takes the parameters as a slice, `&[&HirType]`.
 - **`BlockCaches`** maps are created with 64 buckets each (`CACHE_PRESIZE_BUCKETS`, `Default for BlockCaches`, `ctx/cache/block_cache_state.rs`), so the codegen hot path does not rehash while it fills.
 - **`RuntimeCall::build_basic`** delegates to `build` and turns a `None` (a void callee) into a typed `Internal` error that names the symbol (`hir_codegen/runtime/call_builder.rs`).
 

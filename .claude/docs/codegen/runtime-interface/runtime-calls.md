@@ -46,7 +46,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 Typical call — no shape stated anywhere:
 
 ```rust
-RuntimeCall::new(cg, alloc_sym)          // `runtime_symbol(fn_name::SHARED_ALLOC)?`
+RuntimeCall::new(cg, symbol::SHARED_ALLOC)
     .arg(size_i64)
     .build_basic(labels::LL_SHARED_ALLOC)?;
 

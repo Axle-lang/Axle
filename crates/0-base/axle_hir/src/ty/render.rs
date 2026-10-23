@@ -4,7 +4,7 @@
 //! accepts, and `hir_checks::types::print_args` refuses its complement. A
 //! refusal that read a different set would either admit a call codegen cannot
 //! lower or refuse one it can, so the two lists change together
-//! (`hir_codegen/builtins/print.rs`, `coerce_print_arg`).
+//! (`hir_codegen/builtins/print/coerce.rs`, `coerce_print_arg`).
 //!
 //! Exit invariant: a total `match` over the enum, no wildcard, so a new variant
 //! forces an explicit verdict here.

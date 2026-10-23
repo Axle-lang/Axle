@@ -72,8 +72,7 @@ shapes on the pre-pipeline module.
 
 Every dynamic-array backing buffer is released through the single tier-correct
 emitter `tier_resolver::emit_buffer_free(cg, base, free_size)` in
-`alloc/tier_resolver.rs` — the free-side mirror of `resolve_tier`'s deallocator
-column.
+`alloc/tier_resolver.rs` — the free-side mirror of `resolve_tier`.
 
 The element walk of a `FreeArray` with a cleanup has this shape, with the
 buffer free after the loop:

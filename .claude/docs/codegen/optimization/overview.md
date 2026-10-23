@@ -88,7 +88,7 @@ The following emission decisions are unconditional:
 
 | Decision | Effect |
 |---|---|
-| End-user compiles flip `with_internal_linkage_default(true)` so user functions emit `Linkage::Internal` (CLI default ; the stdlib bitcode build leaves it off) | Linker drops dead user functions; smaller binary |
+| End-user compiles flip `with_internal_linkage_default(DefaultLinkage::Internal)` so user functions emit `Linkage::Internal` (CLI default ; the stdlib bitcode build leaves it off) | Linker drops dead user functions; smaller binary |
 | `!noundef` on every scalar `typed_load` (int, float, pointer) | Axle's init-at-decl invariant makes every scalar load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch. Aggregate loads never carry it, since their padding is undefined |
 | Per-fn `"target-cpu"` string attr — the effective target's portable baseline (`x86-64-v2` / `generic`), overridden per axis by `--target-cpu` / `--target-features`, the host CPU only under `--target-cpu native` | LLVM's IR-level pass pipeline sees the CPU choice before object emission at every level ; no level stamps the build machine's CPU |
 | Content-addressed globals (string literals, all-constant array literals) are `private unnamed_addr constant` | Linker folds identical literals across translation units |
@@ -196,7 +196,9 @@ to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
 to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
-`include_bytes!`. At `-O ≥ 2` on a host target,
+`include_bytes!`. At `-O ≥ 2` on a host target with allocation counting off
+(`--alloc-stats` and profiling builds keep the leaves out of line, because an
+allocation inside an inlined leaf is invisible to the allocator redirect),
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
 the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one

@@ -266,7 +266,7 @@ pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
 Per the `Fma` and `Sum` / `Max` / `Min` sections of [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md):
 
 ```llvm
-; FMA — codegen emits this sequence when `has_runtime_kernel(shape)`.
+; FMA — codegen emits this sequence when `RuntimeKernel::for_fma(shape)` answers.
 %a_ptr   = alloca <8 x float>
 %b_ptr   = alloca <8 x float>
 %c_ptr   = alloca <8 x float>
@@ -283,15 +283,24 @@ slot.
 
 ## Shapes NOT routed through the runtime
 
-`has_runtime_kernel(shape)` is the gate
-(`axle_codegen::hir_codegen::vector_builtins::has_runtime_kernel`). It
-reads `axle_common::limits::SIMD_DISPATCH_SHAPES`, the one list that
-the runtime's `define_fma_shape!` / `define_reduce_shape!` registrations
-must match. It returns `true` for exactly the four float shapes
-`(F32, 4)`, `(F32, 8)`, `(F64, 2)`, `(F64, 4)`.
+`RuntimeKernel::of(shape)`
+(`axle_codegen::hir_codegen::vector_builtins::runtime_kernel`) is the gate: a
+typed enum of exactly the four float shapes below, `None` for any other.
+
+| Variant | Shape | Kernel symbols |
+|---|---|---|
+| `F32x4` | `(F32, 4)` | `__axle_simd_fma_f32x4`, `__axle_simd_reduce_*_f32x4` |
+| `F32x8` | `(F32, 8)` | `__axle_simd_fma_f32x8`, `__axle_simd_reduce_*_f32x8` |
+| `F64x2` | `(F64, 2)` | `__axle_simd_fma_f64x2`, `__axle_simd_reduce_*_f64x2` |
+| `F64x4` | `(F64, 4)` | `__axle_simd_fma_f64x4`, `__axle_simd_reduce_*_f64x4` |
+
+A shape listed in the enum and missing from the runtime is a link error; the
+reverse leaves a kernel nothing calls. A codegen test therefore holds the enum
+equal to `axle_common::limits::SIMD_DISPATCH_SHAPES`, the one list the runtime's
+`define_fma_shape!` / `define_reduce_shape!` registrations must match.
 
 FMA is dispatched only when the compiled target has no FMA
-(`fma_needs_runtime_kernel`): a target that already has it lowers the same
+(`RuntimeKernel::for_fma`): a target that already has it lowers the same
 shapes to the inline `llvm.fma.*`, one instruction per vector, with no spill and
 no indirect call. Reductions keep the runtime path on every target.
 
@@ -310,8 +319,7 @@ Every other shape, and every non-FMA / non-reduction op:
 Adding a new dispatched shape = one entry in `SIMD_DISPATCH_SHAPES` +
 a `define_*_shape!` macro invocation in the runtime + (if the host
 ISA differs from the implied lane width) one `#[target_feature]`
-variant. No codegen-side change is needed: `has_runtime_kernel` reads
-the list.
+variant + one `RuntimeKernel` variant, which the equality test demands.
 
 ## Why a separate runtime rather than `ifunc`
 

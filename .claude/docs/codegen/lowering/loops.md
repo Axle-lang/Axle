@@ -116,9 +116,9 @@ promote. The post-increment
 sema-stamped `range.signedness`:
 
 - **`nsw` (no-signed-wrap)** — applied **unconditionally**, sound under
-  the `hi < TYPE_MAX` precondition (`hir_checks::range_check` rejects a
-  literal inclusive range reaching the type max; non-literal bounds are
-  the caller's contract).
+  the `hi < TYPE_MAX` precondition of the element type. `hir_checks::range_check`
+  does not enforce it for a literal inclusive range ending at the type max, so
+  the precondition is the program's contract.
 - **`nuw` (no-unsigned-wrap)** — applied **only** when sema stamped
   `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
   can start negative (`for i of -5..5`) steps through `-1 → 0`
@@ -127,9 +127,9 @@ sema-stamped `range.signedness`:
   `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
 The comparison predicate (`compare.rs::emit_range_compare`) reads the same
-stamp. `range/plan.rs` turns it into the two answers once each —
-`compare_signedness` (a `Signedness` carried on `RangeCompare`) and
-`induction_nuw` — and the compare is `IntCmp::ordered(rel, signedness)`,
+stamp. It is read into the two answers once each —
+`RangeCompare::reading_of` (a `Signedness` carried on `RangeCompare`) and
+`InductionNuw::of` — and the compare is `IntCmp::ordered(rel, signedness)`,
 the relation coming from the bound's inclusivity:
 
 | inclusive | `RangeSignedness` | predicate |

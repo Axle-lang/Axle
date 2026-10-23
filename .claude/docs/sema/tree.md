@@ -1081,7 +1081,7 @@ src/
       mod.rs                                  12
       nullable_repr.rs                       142
       print_args.rs                           63
-  hir_passes/                              33632  (191 fichiers)
+  hir_passes/                              33602  (191 fichiers)
     mod.rs                                    52
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1296,8 +1296,8 @@ src/
         narrow.rs                            286
         three_way.rs                         136
         vector.rs                             82
-    redundancy/                              915  (5 fichiers)
-      dce.rs                                 170
+    redundancy/                              885  (5 fichiers)
+      dce.rs                                 140
       mod.rs                                   5
       cse/                                   740  (3 fichiers)
         key.rs                               212

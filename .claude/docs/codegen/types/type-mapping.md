@@ -17,7 +17,7 @@
 | `Bool` | `IntRepr(i1)` |
 | `Char` | `IntRepr(i32)` (codepoint) |
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
-| `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
+| `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`callable_fn_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
 | `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir::nullable::is_tagged` holds for `T` — every value primitive, and every value type (`struct` / `enum`) other than a stdlib handle class; otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
@@ -125,6 +125,10 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   back; an owning (`string`) field is freed by a tag-keyed `DropEnumPayload`
   at scope exit (`stmt::drop_enum`). See
   [`../lowering/memory.md`](../lowering/memory.md).
+- The write and read sides share one `VariantPayload` from
+  `aggregates::enum_layout::variant_payload_struct`: `layout` (the struct a GEP
+  goes through) and `field_types` (the load type per field), both built from the
+  declared field types so the two sides agree.
 
 Both shapes are the kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
@@ -166,7 +170,7 @@ User struct/class types are declared in **topological order** at Pass 1 (`decl_t
 runtime tag (see the next section). It returns an internal error naming both
 classes, so the build stops instead of an `is` answering true for the wrong class.
 
-## The `__type_id` tag is keyed by name, not by `TypeId`
+## The `__type_id` tag of a normal class is keyed by name, not by `TypeId`
 
 A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
 one carries it trailing, and a class sema proved monomorphic
@@ -210,9 +214,20 @@ built by another, so changing it invalidates every `stdlib.bc` already built.
 
 A derivation is not an injection, so `decl_types::declare_all` checks the
 program's tagged classes for two names landing on one tag and refuses to build.
-A **throwable** class keeps its `TypeId`: its identity already crosses by name
-through the runtime's exception-class registry, and a second bridge over one
-identity would have to be kept in step with the first.
+A **throwable** class keeps its `TypeId` in the trailing slot, the number
+`types/rtti_tag.rs::rtti_tag_value` returns for it. The contract:
+
+- the tag is `TypeId.0` in the compilation that emits the class, which is also
+  the id the runtime's exception-class registry binds to the class name;
+- `main`'s prologue registers the `(name, id)` rows in one
+  `axle_register_exception_classes` call
+  (`read::class::exception_registrations`);
+- `throw` hands that id to the runtime, except for a stdlib exception, which is
+  thrown by name (`read::class::stdlib_exception_name`) because its id differs
+  between the stdlib build and a user build;
+- `catch` resolves through the registry by name, so it crosses units;
+- an `is` against a throwable compares the slot to the comparing unit's own
+  `TypeId`, which agrees only where both units numbered the class alike.
 
 The seam is guarded end to end by
 `tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`,

@@ -33,7 +33,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `Continue` | `break_continue` | `lower_continue` |
 | `Block(b)` | `stmt::dispatcher` | `lower_block` (recurse) |
 | `ForLoop(fl)` | `loops` | `lower_for_loop` |
-| `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; `Range` is the only iterable with a lowering) |
+| `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; only `Range` has a lowering because sema desugars arrays and iteration-protocol classes into a `Range` loop, `hir_builder::stmt::loops`, and refuses the rest with E0517) |
 | `Throw(t)` | `exceptions` | `lower_throw` |
 | `Free(e)` | `free_stmt` (`alloc/free.rs`) | `lower_free` |
 | `FreeArray { … }` | `array_free` (`alloc/array_free.rs`) | `lower_free_array` |
@@ -102,10 +102,10 @@ Routing by family:
 | Class self | `SelfExpr` | `aggregates::self_expr` |
 | Enum | `ScopedPath` `EnumCtor` | `aggregates::{scoped_path,enum_ctor}` |
 | Field | `Field` `SafeField` | `mem::{field,safe_field}` |
-| Index | `Index(i)` | `mem::index` |
+| Index | `Index(i)` | `payload_lowerers::index` → `mem::index` |
 | Struct init | `StructInit(s)` | `mem::struct_init` |
-| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`) |
-| Array alloc | `MallocArray(m)` | `mem::malloc_array` |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`; `ArenaAlloc` unpacks through `payload_lowerers::arena_alloc`) |
+| Array alloc | `MallocArray(m)` | `payload_lowerers::malloc_array` → `mem::malloc_array` |
 | Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` (`alloc/refcount/`) |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |
@@ -206,8 +206,8 @@ wrappers call through:
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
 
 **One lowering, parameterised by the row.** The eleven builtins above do not each
-own a function: the dispatcher rows name `bit::<FAMILY, BITS>`, which is
-`bits::lower_bit_intrinsic::<FAMILY, BITS>` at that pair, and `BitIntrinsicRow::of` resolves
+own a function: the dispatcher rows name `lower_bit_intrinsic::<FAMILY, BITS>`
+(`bits::lower_bit_intrinsic`) at that pair, and `BitIntrinsicRow::of` resolves
 that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape — *one* decision, so the symbol cannot name one width while
 the signature is built at another.

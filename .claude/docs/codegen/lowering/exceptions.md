@@ -339,7 +339,9 @@ and spuriously unwind. They then diverge:
   then re-emit the owned-local cleanups sema stamped on the raising
   node's own unwind edge (`emit_call_site_unwind_cleanups` re-lowers
   the statements the node carries, in LIFO drop order), then
-  `emit_unwind_propagation`, which
+  `emit_unwind_propagation` (also used by `rethrow_exception` when no outer
+  scope exists, whose out-of-frame arm is the failure hand-off
+  `emit_failure_exit`, not a runtime abort), which
   re-stashes the SSA `(ptr, class)` via `__axle_throw` and runs the
   return-undef chain (or `axle_unhandled_exception` in `main`). The
   re-emission is sound against double-free: this edge propagates out

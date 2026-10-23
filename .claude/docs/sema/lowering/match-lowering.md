@@ -186,8 +186,10 @@ below).
 
 - Both bounds are arbitrary HIR expressions (literals, named constants,
   locals), so codegen evaluates them at the match site.
-- Codegen emits two `icmp`s over the *scrutinee's* integer type, so all three
-  of scrutinee, `lo` and `hi` must lower to an integer or a `char`. Each is
+- Codegen emits two `icmp`s over the *scrutinee's* integer type, ordered by that
+  type's signedness (an unsigned scrutinee uses the unsigned predicates), and
+  extends each bound by its own type's signedness. All three of scrutinee,
+  `lo` and `hi` must lower to an integer or a `char`. Each is
   checked and each raises a typed diagnostic (`range_pattern_on_non_integer`,
   `range_pattern_bound_not_integer`, both E0001) before yielding
   `Unsupported`.
