@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::hash::FxBuildHasher;
 use crate::sync::{current_tid, Mutex};
 
-use super::closed::or_closed;
+use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
 use super::{wait_until_spinning, Closed, Holder, NotHeld, Poll};
 
@@ -47,7 +47,7 @@ struct RwState {
     writer_thread: u64,
     /// Writers that found the lock taken and have not had it yet.
     writers_waiting: u32,
-    closed: bool,
+    closed: Openness,
     read_waiters: WaitList,
     write_waiters: WaitList,
 }
@@ -108,10 +108,10 @@ impl TaskRwLock {
     pub fn close(&self) {
         let (readers, writers) = {
             let mut state = self.state.lock();
-            if state.closed {
+            if state.closed == Openness::Shut {
                 return;
             }
-            state.closed = true;
+            state.closed = Openness::Shut;
             (state.read_waiters.drain(), state.write_waiters.drain())
         };
         list::wake_all(readers);
@@ -190,7 +190,7 @@ impl RwState {
             writer: None,
             writer_thread: 0,
             writers_waiting: 0,
-            closed: false,
+            closed: Openness::Open,
             read_waiters: WaitList::new(),
             write_waiters: WaitList::new(),
         }

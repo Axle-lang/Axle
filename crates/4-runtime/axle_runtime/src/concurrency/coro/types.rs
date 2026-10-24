@@ -56,16 +56,21 @@ impl ResultDrop {
     /// resolved beside it.
     ///
     /// Read wherever a kind describes a value: a coroutine's result, a join's
-    /// element, and — through [`SlotDrop::from_abi`] — a frame slot. An unknown
-    /// discriminant, and the collector's, are [`Self::None`]: a runtime paired
-    /// with a newer codegen leaks rather than dispatching on a number it cannot
-    /// interpret, and a value is never treated as a collector.
+    /// element, and — through [`SlotDrop::from_abi`] — a frame slot.
+    ///
+    /// The array and collector kinds describe a frame slot, never a value, so a
+    /// value decodes them as [`Self::None`]. A discriminant outside the ABI also
+    /// releases nothing: a runtime paired with a newer codegen leaks, where
+    /// dispatching on a number it cannot interpret could free a value that is
+    /// not owned. Codegen writes only the `axle_common::abi` discriminants, so
+    /// no valid program reaches that arm.
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
             abi::ASYNC_DROP_STRING => Self::String,
             abi::ASYNC_DROP_SHARED => Self::Shared(dtor),
             abi::ASYNC_DROP_OWNED => Self::Owned(dtor),
-            _ => Self::None,
+            abi::ASYNC_DROP_NONE | abi::ASYNC_DROP_JOIN_STATE | abi::ASYNC_DROP_ARRAY => Self::None,
+            _unrecognised => Self::None,
         }
     }
 
@@ -161,7 +166,11 @@ impl SlotDrop {
         match kind {
             abi::ASYNC_DROP_JOIN_STATE => Self::JoinCollector,
             abi::ASYNC_DROP_ARRAY => Self::Array(dtor),
-            _ => Self::Value(ResultDrop::from_abi(kind, dtor)),
+            abi::ASYNC_DROP_NONE
+            | abi::ASYNC_DROP_STRING
+            | abi::ASYNC_DROP_SHARED
+            | abi::ASYNC_DROP_OWNED => Self::Value(ResultDrop::from_abi(kind, dtor)),
+            unrecognised => Self::Value(ResultDrop::from_abi(unrecognised, dtor)),
         }
     }
 

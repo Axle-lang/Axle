@@ -355,43 +355,20 @@ impl TaskTable {
                         result_drop: c.result_drop,
                     })
                 }
-                _ => None,
+                Some(
+                    TaskEntry::Coro(_)
+                    | TaskEntry::Thread(_)
+                    | TaskEntry::Done { .. }
+                    | TaskEntry::Timer { .. }
+                    | TaskEntry::Io(_)
+                    | TaskEntry::Offload(_)
+                    | TaskEntry::Handoff { .. }
+                    | TaskEntry::Stackful(_)
+                    | TaskEntry::OnLoan,
+                )
+                | None => None,
             })
             .collect()
-    }
-
-    /// The nearest deadline anything of this table waits for — a live timer, or
-    /// a parked task owed a wake — so the idle park ends no later than it.
-    pub(crate) fn nearest_timer(&mut self) -> Option<Monotonic> {
-        match (self.nearest_timer_row(), self.nearest_task_deadline()) {
-            (Some(timer), Some(task)) => Some(timer.min(task)),
-            (timer, task) => timer.or(task),
-        }
-    }
-
-    /// The nearest live timer row's deadline, dropping any whose handle has
-    /// already been consumed (the lingering-deadline case).
-    fn nearest_timer_row(&mut self) -> Option<Monotonic> {
-        loop {
-            let &deadline = self.timers.keys().next()?;
-            // Pop the bucket so the map can be read without aliasing the
-            // `timers` borrow, prune consumed handles, reinsert if any live.
-            let mut handles = self
-                .timers
-                .remove(&deadline)
-                .expect("the key was just read from this map under &mut self");
-            handles.retain(|h| matches!(self.map.get(h), Some(TaskEntry::Timer { .. })));
-            if !handles.is_empty() {
-                self.timers.insert(deadline, handles);
-                return Some(deadline);
-            }
-        }
-    }
-
-    /// How many handles the timer index holds — what the growth test reads.
-    #[cfg(test)]
-    fn indexed_timers(&self) -> usize {
-        self.timers.values().map(Vec::len).sum()
     }
 }
 

@@ -208,18 +208,3 @@ fn wait_registered_until<S, T>(
         park();
     }
 }
-
-/// Park the running task for `slice`, on a timer whose deadline this thread's
-/// loop wakes it at, so the other tasks sharing the thread run through the
-/// pause. A slice under a millisecond still parks one.
-///
-/// The one task-side sleep: the program's own `sleep`
-/// ([`crate::ffi::__axle_sleep`]) comes here.
-pub(crate) fn sleep_in_task(slice: core::time::Duration) {
-    let millis = i64::try_from(slice.as_millis()).unwrap_or(i64::MAX).max(1);
-    // SAFETY: a timer handle minted just above and consumed exactly once here.
-    unsafe {
-        let timer = crate::coro::axle_timer_create(millis);
-        crate::carrier::axle_await(timer);
-    }
-}

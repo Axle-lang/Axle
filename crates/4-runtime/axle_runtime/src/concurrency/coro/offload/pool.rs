@@ -2,18 +2,16 @@
 //!
 //! The pool keeps [`OFFLOAD_POOL_SIZE`] workers for good and grows past them on
 //! demand: a job queued while no worker is idle starts one more, up to
-//! [`OFFLOAD_POOL_MAX`], and a worker beyond the core count that stays idle for
-//! [`IDLE_RETIRE`] leaves. A fixed pool is the wrong shape for what it runs —
-//! blocking calls of unbounded length, an `accept` with no client, a read from
-//! a peer that says nothing — because enough of them hold every worker, and the
-//! next call, however short, queues behind calls that may never return.
+//! [`OFFLOAD_POOL_MAX`], and a worker beyond the core count idle for
+//! [`IDLE_RETIRE`] leaves. A fixed pool is the wrong shape for blocking calls of
+//! unbounded length (an `accept` with no client): enough of them hold every
+//! worker, and the next call queues behind calls that may never return.
 //!
-//! Entry: [`Pool::start`] hands back an independently owned instance and its
-//! core workers' join handles — it names no process-wide state, which is what
-//! lets a test drive queuing, growth and shutdown without touching the
-//! singleton [`super::gate`] keeps. Exit: every submitted job publishes an
-//! outcome into its slot exactly once, panicking or not, and the worker that
-//! ran it survives to take the next one.
+//! Entry: [`Pool::start`] returns an independently owned instance and its core
+//! workers' join handles; it names no process-wide state, so a test drives
+//! queuing, growth and shutdown apart from the singleton [`super::gate`] keeps.
+//! Exit: every submitted job publishes an outcome into its slot exactly once,
+//! panicking or not, and its worker survives to take the next.
 
 use core::time::Duration;
 use std::collections::VecDeque;
@@ -43,18 +41,18 @@ pub(super) const OFFLOAD_POOL_MAX: usize = 256;
 /// How long a worker beyond the core count stays idle before it leaves.
 pub(super) const IDLE_RETIRE: Duration = Duration::from_secs(10);
 
-/// Room for a worker's name: the fixed prefix and a pool index. Built on the
-/// stack rather than with `format!`, whose symbol the linker follows into
-/// `alloc` and `std` in every program (`crate::stackfmt`).
+/// Room for a worker's name: the prefix and a pool index. Built on the stack
+/// because `format!` drags `alloc` and `std` into every program
+/// (`crate::stackfmt`).
 const WORKER_NAME_BYTES: usize = 32;
 
+/// A blocking job as the pool runs it: it returns the outcome the worker
+/// publishes into the submitter's slot.
 pub(super) type Job = Box<dyn FnOnce() -> OffloadOutcome + Send + 'static>;
 
-/// Where a completed job's outcome lands, and who is told about it.
-///
-/// The pool's two clients differ in exactly this: a coroutine client's result
-/// is re-checked by whoever parked on the process-wide completion condvar,
-/// where a handoff's wakes one carrier's own inbox by handle.
+/// Where a completed job's outcome lands, and who is told about it: the
+/// process-wide completion condvar for a coroutine client, one carrier's own
+/// inbox, by handle, for a handoff.
 enum Completion {
     /// [`crate::coro::register_offload`]'s client: publish, then broadcast the
     /// process-wide completion condvar.
@@ -69,11 +67,9 @@ enum Completion {
 }
 
 impl Completion {
-    /// Whether this completion is announced on [`Pool::completed`].
-    ///
-    /// A kick wakes one inbox instead, so counting it in `in_flight` would
-    /// leave [`Pool::has_pending`] true with nobody to notify — the condvar it
-    /// names is not the one that fires.
+    /// Whether this completion is announced on [`Pool::completed`]. A kick wakes
+    /// one inbox instead, so counting it in `in_flight` would leave
+    /// [`Pool::has_pending`] true with nobody to notify.
     fn broadcasts(&self) -> bool {
         matches!(self, Completion::Broadcast(_))
     }
@@ -101,9 +97,8 @@ struct JobEnvelope {
     completion: Completion,
 }
 
-/// The jobs waiting for a worker, and the counts growth decides on — under one
-/// lock, so the question "is anyone free to take this job?" is answered by the
-/// same state the workers change as they take one.
+/// The jobs waiting for a worker and the counts growth decides on, under one
+/// lock so "is anyone free to take this job?" reads the state workers change.
 struct Queue {
     jobs: VecDeque<JobEnvelope>,
     /// Workers alive, the core and the extra ones both.
@@ -112,28 +107,23 @@ struct Queue {
     idle: usize,
 }
 
-/// A pool of worker threads draining a shared job queue — see the module
-/// header for its shape. Owns no global state itself: [`pool()`] lazily starts
-/// the one instance production code uses, and a test may [`Pool::start`] its
-/// own to exercise queuing, growth or shutdown in isolation.
+/// A pool of worker threads draining a shared job queue. [`pool()`] lazily
+/// starts the one instance production uses; a test may [`Pool::start`] its own.
 pub(super) struct Pool {
     queue: Mutex<Queue>,
     has_work: Condvar,
     completed_lock: Mutex<()>,
     completed: Condvar,
     shutdown: AtomicBool,
-    /// **Broadcast** jobs submitted but not yet published. A heuristic for the
-    /// idle park, so `Relaxed`. A handoff is not counted: it never notifies
-    /// `completed`, and [`Pool::has_pending`] would read true with nobody to
-    /// satisfy it.
+    /// **Broadcast** jobs submitted but not yet published; a heuristic for the
+    /// idle park, so `Relaxed`. A handoff is not counted (see
+    /// [`Completion::broadcasts`]).
     in_flight: AtomicUsize,
 }
 
 impl Pool {
-    /// Start `size` persistent workers draining a fresh, empty queue.
-    /// Returns the pool handle plus its workers' join handles — the caller
-    /// decides whether to ever join them: production never does, and a test
-    /// that stops its own pool joins them after asking it to stop.
+    /// Start `size` persistent workers draining a fresh queue. The caller owns
+    /// the join handles: production never joins, a test joins after shutdown.
     pub(super) fn start(size: usize) -> (Arc<Self>, Vec<JoinHandle<()>>) {
         let pool = Arc::new(Pool {
             queue: Mutex::new(Queue {
@@ -263,12 +253,29 @@ impl Pool {
     }
 }
 
-/// Whether a worker parked on an empty queue should keep waiting: only while
-/// the queue is empty AND shutdown hasn't been requested. A queued job is
-/// always drained before a worker exits, even mid-shutdown. Pure, so every
-/// branch is tested without a real pool.
-fn should_keep_waiting(queue_is_empty: bool, shutdown_requested: bool) -> bool {
-    queue_is_empty && !shutdown_requested
+/// Whether the pool was asked to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shutdown {
+    Requested,
+    NotRequested,
+}
+
+impl Shutdown {
+    /// The pool's current verdict.
+    fn of(pool: &Pool) -> Self {
+        if pool.shutdown.load(Ordering::Acquire) {
+            Self::Requested
+        } else {
+            Self::NotRequested
+        }
+    }
+
+    /// Whether a worker that found the queue empty should keep waiting. A
+    /// queued job is always drained before a worker exits, even mid-shutdown:
+    /// the worker pops before it asks.
+    fn keeps_waiting(self) -> bool {
+        self == Self::NotRequested
+    }
 }
 
 /// Start one worker on `pool`, named by `index` — `usize::MAX` for one the
@@ -302,8 +309,7 @@ fn next_job(pool: &Pool) -> Idle {
         if let Some(envelope) = q.jobs.pop_front() {
             return Idle::Run(envelope);
         }
-        let shutdown = pool.shutdown.load(Ordering::Acquire);
-        if !should_keep_waiting(true, shutdown) {
+        if !Shutdown::of(pool).keeps_waiting() {
             q.workers -= 1;
             return Idle::Leave;
         }
@@ -383,13 +389,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn should_keep_waiting_exits_on_shutdown_even_with_an_empty_queue() {
-        assert!(should_keep_waiting(true, false));
-        assert!(!should_keep_waiting(true, true));
-        assert!(!should_keep_waiting(false, false));
-        // A job queued during shutdown is still drained before exit — the
-        // worker's `pop_front` runs unconditionally once the wait breaks.
-        assert!(!should_keep_waiting(false, true));
+    fn test_keeps_waiting_exits_on_shutdown_even_with_an_empty_queue() {
+        assert!(Shutdown::NotRequested.keeps_waiting());
+        assert!(!Shutdown::Requested.keeps_waiting());
     }
 
     #[test]

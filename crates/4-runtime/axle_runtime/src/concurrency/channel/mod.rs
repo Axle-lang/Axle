@@ -55,6 +55,7 @@ mod send;
 mod state;
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests;
 
 pub use recv::{Received, TryReceived};

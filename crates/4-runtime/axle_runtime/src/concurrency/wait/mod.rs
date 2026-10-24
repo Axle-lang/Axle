@@ -48,6 +48,6 @@ pub use rwlock::TaskRwLock;
 pub use semaphore::TaskSemaphore;
 
 // The machinery the primitives are built from, not a surface a caller holds.
-pub(crate) use drive::{sleep_in_task, wait_until, wait_until_deadline, wait_until_spinning, Poll};
+pub(crate) use drive::{wait_until, wait_until_deadline, wait_until_spinning, Poll};
 pub(crate) use holder::Holder;
 pub(crate) use list::{wake, wake_all, WaitList, Waiter};

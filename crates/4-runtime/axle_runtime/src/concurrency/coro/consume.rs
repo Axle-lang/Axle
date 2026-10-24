@@ -1,15 +1,11 @@
 //! Coroutine consumption verbs — what a wait asks of a handle, and the cancel.
 //!
-//! One `extern "C"` entry point here, `axle_coro_cancel`: drop an unfinished
-//! future, or stop waiting on a live task. The two waits the engine exports,
-//! `axle_coro_await` and `axle_coro_wait_for`, choose between parking a task and
-//! driving the loop, which is the carrier's choice to make — they live in
-//! `crate::carrier`'s `drive`, and every one of them asks its question of a
-//! handle through [`consume_or_raise`].
-//!
-//! [`axle_coro_is_done`](super::axle_coro_is_done) (the non-driving readiness
-//! peek) lives in `create.rs`, beside the create entry; `axle_coro_wait_for`
-//! builds both of its waits on it.
+//! One `extern "C"` entry point, `axle_coro_cancel`. The two waits the engine
+//! exports, `axle_coro_await` and `axle_coro_wait_for`, live in
+//! `crate::carrier`'s `drive` because parking a task or driving the loop is the
+//! carrier's choice; each asks its question of a handle through
+//! [`consume_or_raise`]. The readiness peek,
+//! [`axle_coro_is_done`](super::axle_coro_is_done), lives in `create.rs`.
 
 use std::sync::Arc;
 
@@ -34,13 +30,9 @@ pub(crate) enum Consume {
     OwnHandle,
 }
 
-/// Outcome of one *non-restashing* consumption attempt — the join
-/// collector's variant of [`Consume`]. A completed-with-exception handle
-/// hands the captured [`crate::coro::StashedException`] back to the caller
-/// instead of immediately restashing it onto the live thread slot, so a
-/// caller driving several handles (`Async::all`) can defer the restash
-/// until it knows which exception is first **by array order**, not by
-/// settle order.
+/// [`Consume`] without the restash: a completed-with-exception handle hands its
+/// capture back, so a caller driving several handles (`Async::all`) can restash
+/// the first exception **by array order**, not by settle order.
 pub(crate) enum ConsumeRaw {
     Value(i64),
     Exception(StashedException),
@@ -53,18 +45,16 @@ pub(crate) enum ConsumeRaw {
 /// Non-blocking, non-restashing consumption attempt — the shared core
 /// [`try_consume`] and the join collector (`join.rs`) both drive.
 pub(crate) fn try_consume_raw(handle: i64) -> ConsumeRaw {
-    // A ready offload is drained OUTSIDE the table borrow: `slot.take()` +
-    // `raise` + `capture_pending` must not run while the table is held. So the
-    // table work returns either a final answer or the removed offload slot.
+    // A ready offload is drained outside the table borrow, which `slot.take()`,
+    // `raise` and `capture_pending` must not run under.
     enum Step {
         Answer(ConsumeRaw),
         OffloadReady(Arc<OffloadSlot>),
     }
     let step = with_tasks(|map| match map.row(handle) {
         Some(TaskEntry::Done { .. }) => {
-            // `await` consumes `result` — ownership transfers to the caller,
-            // which frees it. `result_drop` only matters on the *cancel*
-            // path (`axle_coro_cancel`), so ignore it here.
+            // Ownership of `result` passes to the caller; `result_drop` matters
+            // only on the cancel path.
             let Some(TaskEntry::Done {
                 result, exception, ..
             }) = map.remove(&handle)
@@ -108,45 +98,36 @@ pub(crate) fn try_consume_raw(handle: i64) -> ConsumeRaw {
         None if current_task_handle() == Some(handle) => Step::Answer(ConsumeRaw::OwnHandle),
         None => Step::Answer(ConsumeRaw::Missing),
     })
-    // With no table the handle is not one this thread filed, which is the
-    // same answer as an absent key — and `Missing` is the loud arm: the
-    // consuming verb raises on it rather than returning a fabricated value.
+    // No table is an absent key; `Missing` is the arm the consuming verb raises
+    // on, rather than returning a fabricated value.
     .unwrap_or(Step::Answer(ConsumeRaw::Missing));
     let slot = match step {
         Step::Answer(c) => return c,
         Step::OffloadReady(slot) => slot,
     };
     let Some(outcome) = slot.take() else {
-        // `is_finished()` was observed true under the same borrow just above,
-        // and a slot is published at most once (see `crate::coro::OffloadSlot`)
-        // — unreachable in practice. Answer like a vanished handle.
+        // Published at most once and observed finished above: answered like a
+        // vanished handle.
         return ConsumeRaw::Missing;
     };
-    // Armed and captured on this thread, outside the table borrow — the same
-    // `into_parts` the handoff drain uses.
+    // Armed and captured on this thread, outside the table borrow.
     let (result, exception, _result_drop) = outcome.into_parts();
     match exception {
         Some(exc) => ConsumeRaw::Exception(exc),
-        // `marshal::raise` arms the slot only for a class the codegen registry
-        // knows; an offload closure that named an unregistered class leaves it
-        // un-armed. Surface the raw result rather than panic across the
-        // `extern "C"` await boundary (CONV-023).
+        // `marshal::raise` arms the slot only for a registered class; an
+        // unregistered one leaves it un-armed, and the raw result is surfaced
+        // rather than a panic across the `extern "C"` boundary.
         None => ConsumeRaw::Value(result),
     }
 }
 
-/// Non-blocking consumption attempt. Returns:
-/// - `Value(v)` when the handle has a ready result to hand off.
-/// - `Pending` when the handle exists but isn't ready.
-/// - `Missing` when the handle is absent (unknown, already consumed, or a task
-///   whose awaiter gave up on it).
-/// - `WrongVerb` when the handle belongs to an OS thread (must use `.join()`).
-/// - `OwnHandle` when the handle is the running task's own.
+/// Non-blocking consumption attempt. `Missing` covers an unknown, consumed or
+/// abandoned handle; `WrongVerb` an OS thread's, which only `.join()` takes.
 pub(crate) fn try_consume(handle: i64) -> Consume {
     match try_consume_raw(handle) {
         ConsumeRaw::Value(v) => Consume::Value(v),
-        // SAFETY: the single-await path restashes immediately — this
-        // thread is about to poll `axle_has_exception` right after.
+        // SAFETY: the single-await path restashes at once, and this thread polls
+        // `axle_has_exception` right after.
         ConsumeRaw::Exception(exc) => {
             unsafe { exc.restash() };
             Consume::Value(0)
@@ -159,14 +140,11 @@ pub(crate) fn try_consume(handle: i64) -> Consume {
 }
 
 /// One `await` attempt, with its refusals raised: `Some(value)` when the
-/// handle settled — its raise, if it carried one, re-stashed on this thread —
-/// or when it was refused and `IllegalStateException` is now pending, and
-/// `None` while it is still pending.
+/// handle settled (its raise re-stashed on this thread) or was refused with an
+/// `IllegalStateException` now pending, `None` while it is pending.
 ///
-/// Every loop that waits on a handle asks through here: the thread's own
-/// drive, the task's park and the coroutine engine's await ask the same
-/// question and differ only in what they do while the answer is `None`. All
-/// three serve the one construct `await`, so the door is not a parameter.
+/// Every wait on a handle asks through here and differs only in what it does
+/// while the answer is `None`; all serve `await`, so the door is not a parameter.
 pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
     let reason = match try_consume(handle) {
         Consume::Value(value) => return Some(value),
@@ -180,41 +158,33 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
 }
 
 /// Drop an unfinished future: the entry is removed and a coroutine's frame is
-/// torn down — the shell plus every owned field its `frame_drops` descriptor
-/// names. An owned `T[]` local of an `async fn` has an `ASYNC_DROP_ARRAY` entry
-/// naming the release codegen emitted for its shape, so it is released with the
-/// rest; an entry naming no function leaks the array. A caller must not free the
-/// frame itself to compensate. A join
-/// frame's descriptor names its collector, whose release cancels the children
-/// it has not collected. Consuming the handle afterwards raises like any
-/// double-consume. No-op on a missing handle.
+/// torn down, the shell plus every owned field its `frame_drops` descriptor
+/// names (an `ASYNC_DROP_ARRAY` entry naming no release function leaks its
+/// array). The caller must not free the frame. A join frame's collector cancels
+/// the children it has not collected. A later consume raises like any
+/// double-consume; a missing handle is a no-op.
 ///
-/// A stackful task — here or out on loan — owns a stack and may hold a lock, so
-/// cancelling it only stops waiting on it
-/// ([`crate::task_table::TaskTable::abandon`]): the task runs to its end and
-/// its outcome is released, not filed — through the release its spawn named
-/// (`axle_task_spawn_releasing`), and leaked, never freed twice, when it named
-/// none. A thread is left in place.
+/// A stackful task, here or on loan, owns a stack and may hold a lock, so
+/// cancelling only stops waiting on it ([`crate::task_table::TaskTable::abandon`]):
+/// it runs to its end and its outcome is released through the release its spawn
+/// named, leaked rather than freed twice when it named none. A thread is left
+/// in place.
+///
+/// A coroutine the round holds has its frame out with the resume loop, so the
+/// request is recorded on its row and the round honours it
+/// ([`crate::coro_round`]).
 ///
 /// The release `match` has no wildcard: a variant with no arm would be a leak
 /// nobody wrote.
-///
-/// A coroutine the round is holding is not cancelled here: its frame is out with
-/// the resume loop, so the request is recorded on its row and the round honours
-/// it when it settles the machine ([`crate::coro_round`]).
 ///
 /// # Safety
 ///
 /// The runtime tables are this thread's own; no pointer argument is dereferenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
-    // Decide and remove under the borrow, then release it *before* tearing the
-    // frame down: the teardown frees owned strings + the frame shell, and a
-    // libc call must not run with this thread's table borrowed.
+    // Removed under the borrow and torn down after it: the teardown calls libc.
     let removed = with_tasks(|table| {
-        // A coroutine in the round's hands owns its frame until the round
-        // settles it: the cancel is recorded on the row and the round honours
-        // it there, rather than dropping it on the floor.
+        // The round owns the frame until it settles it: record the request.
         if let Some(TaskEntry::Coro(c)) = table.get_mut(&handle) {
             if c.running {
                 c.cancel_requested = true;
@@ -223,12 +193,10 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
             }
         }
         match table.get(&handle) {
-            // A thread cannot be cancelled. Leave it in place: the `None` flows to
-            // the no-op arm below.
+            // A thread cannot be cancelled.
             Some(TaskEntry::Thread(_)) => None,
-            // A task's stack and row belong to the carrier, and out on loan the
-            // block is a peer's: the row stays for the outcome the task still
-            // settles, and abandoning it is what turns that outcome into a release.
+            // The row stays for the outcome the task still settles; abandoning
+            // it turns that outcome into a release.
             Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => {
                 table.abandon(handle);
                 None
@@ -242,9 +210,8 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
             None => None,
         }
     })
-    // No table is nothing to remove, which lands on the `None` no-op arm
-    // below: a payload this thread cannot reach is leaked rather than freed
-    // twice, and that is the direction this default runs.
+    // No table removes nothing: a payload this thread cannot reach is leaked
+    // rather than freed twice.
     .flatten();
     // A `Done` payload has no `Drop`, so its `ResultDrop` releases it here.
     match removed {
@@ -260,15 +227,11 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
             exception,
             ..
         }) => {
-            // SAFETY: the entry was removed from the table under the borrow
-            // just above, so this is the only call that will ever observe
-            // `result` — no `await` and no second `cancel` can race it.
-            // `ResultDrop::release` no-ops on `ResultDrop::None` (a scalar
-            // result, or a shape the classification does not cover).
+            // SAFETY: the entry was removed under the borrow above, so this is
+            // the only observer of `result`; no `await` or second `cancel`
+            // can race it.
             unsafe { result_drop.release(result) };
-            // A resolved-with-exception future that is cancelled instead of
-            // awaited discards its captured throw — no `await` will consume
-            // and free it. Free the object here so it does not leak.
+            // No `await` will consume the capture, so it is freed here.
             if let Some(exc) = exception {
                 // SAFETY: the entry is removed and never re-stashed; this is
                 // the abandoned capture's sole owner.
@@ -276,9 +239,7 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
             }
         }
         Some(TaskEntry::Io(io)) => {
-            // Per key, not per descriptor: a task parked on the same fd keeps
-            // its registration. Disarmed before the box drops, so a reused fd
-            // number re-arms cleanly.
+            // Per key: a task parked on the same fd keeps its registration.
             io_poller::disarm_key(handle, io.interest().socket);
         }
         // Released by `OffloadSlot`'s `Drop`, on whichever side holds the last
@@ -286,16 +247,12 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
         Some(TaskEntry::Offload(_)) => {}
         // As above; the kick left on the inbox finds no row and is dropped.
         Some(TaskEntry::Handoff { .. }) => {}
-        // Nothing was removed: a coroutine in the round's hands has the request
-        // recorded for it, a thread is not cancellable, and a task was abandoned
-        // in place.
+        // Nothing removed: recorded for the round, a thread, or an abandoned task.
         None => {}
-        // Nothing but a deadline: the entry *is* the timer, so removing it
-        // from the table above is the whole cancellation.
+        // The entry is the timer, so removing it was the cancellation.
         Some(TaskEntry::Timer { .. }) => {}
-        // Unreachable by the selection above, which leaves a thread in place and
-        // abandons a task rather than removing it — named rather than folded into
-        // a wildcard, so a change to either is a site the compiler sends here.
+        // Unreachable by the selection above; named so a change to it is a
+        // site the compiler sends here.
         Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) | Some(TaskEntry::Thread(_)) => {}
     }
 }

@@ -39,6 +39,7 @@
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
 //! | [`consume`] | `try_consume`, `consume_or_raise`, `axle_coro_cancel` (the waits `axle_coro_await` / `axle_coro_wait_for` are the carrier's) |
+//! | [`sleep`] | `sleep_in_task`, the task-side sleep: a timer awaited |
 //! | [`join`] | `axle_join_begin` / `_step` / `_count` / `_results` / `_finish` — the `Async::all` / `await all` suspending collector |
 
 pub(crate) mod consume;
@@ -46,6 +47,7 @@ pub(crate) mod create;
 pub(crate) mod io;
 pub(crate) mod join;
 pub(crate) mod offload;
+pub(crate) mod sleep;
 pub(crate) mod types;
 
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
@@ -64,6 +66,7 @@ pub use crate::coro_scheduler::register_ready;
 pub(crate) use create::axle_coro_is_done;
 pub use create::axle_timer_create;
 pub(crate) use create::saturating_deadline;
+pub(crate) use sleep::sleep_in_task;
 
 #[cfg(test)]
 mod task_wait_tests;

@@ -3,7 +3,7 @@
 
 use crate::sync::{current_tid, Mutex};
 
-use super::closed::or_closed;
+use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
 use super::{wait_until_spinning, Closed, Holder, Poll};
 
@@ -34,7 +34,7 @@ struct LockState {
     /// owner may be running while it spins.
     owner_thread: u64,
     depth: u32,
-    closed: bool,
+    closed: Openness,
     waiters: WaitList,
 }
 
@@ -50,7 +50,7 @@ impl TaskLock {
                 owner: None,
                 owner_thread: 0,
                 depth: 0,
-                closed: false,
+                closed: Openness::Open,
                 waiters: WaitList::new(),
             }),
         }
@@ -74,10 +74,10 @@ impl TaskLock {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed {
+            if state.closed == Openness::Shut {
                 return;
             }
-            state.closed = true;
+            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);

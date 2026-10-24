@@ -521,6 +521,24 @@ fn test_join_state_drop_kind_maps_to_its_release() {
     unsafe { SlotDrop::JoinCollector.release(0) };
 }
 
+/// A discriminant outside the ABI releases nothing, in either decoder: the
+/// leak-safe direction, never a free of a value that may not be owned.
+#[test]
+fn test_drop_kind_outside_the_abi_decodes_to_no_release() {
+    use crate::coro::types::{ResultDrop, SlotDrop};
+
+    const UNKNOWN_KIND: i64 = 9_999;
+
+    assert!(matches!(
+        ResultDrop::from_abi(UNKNOWN_KIND, None),
+        ResultDrop::None
+    ));
+    assert!(matches!(
+        SlotDrop::from_abi(UNKNOWN_KIND, None),
+        SlotDrop::Value(ResultDrop::None)
+    ));
+}
+
 /// A join cancelled while parked releases the values it collected and cancels
 /// the children it had not reached: a `.timeout` on `Async::all` is its only
 /// cancel, and neither the values nor the pending children have another owner.

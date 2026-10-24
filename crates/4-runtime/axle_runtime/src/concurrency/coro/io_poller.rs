@@ -56,6 +56,8 @@ use crate::coro::{PollInterest, RawSocketHandle};
 #[path = "io_abandon.rs"]
 mod abandon;
 
+use abandon::ArmedKey;
+
 /// How many ready handles one [`wait_ready`] collects.
 ///
 /// A batch size, not a bound on what may be pending: the rest stay armed for
@@ -183,7 +185,7 @@ pub(crate) fn arm(id: i64, interest: PollInterest) -> Armed {
     // it to register.
     let armed = armed_of(unsafe { axle_reactor_arm(id, socket, i32::from(interest.write)) });
     if armed == Armed::Watching {
-        abandon::note_armed(id, socket);
+        ArmedKey { key: id, socket }.note_armed();
     }
     armed
 }
@@ -195,7 +197,7 @@ pub(crate) fn rearm(id: i64, interest: PollInterest) -> Armed {
     // SAFETY: as [`arm`].
     let armed = armed_of(unsafe { axle_reactor_rearm(id, socket, i32::from(interest.write)) });
     if armed == Armed::Watching {
-        abandon::note_armed(id, socket);
+        ArmedKey { key: id, socket }.note_armed();
     }
     armed
 }
@@ -208,7 +210,7 @@ pub(crate) fn disarm_key(key: i64, socket: RawSocketHandle) {
     // SAFETY: a plain scalar pair across the boundary; the reactor
     // dereferences nothing.
     unsafe { axle_reactor_disarm_key(key, socket) };
-    abandon::note_key_released(key, socket);
+    ArmedKey { key, socket }.note_released();
 }
 
 /// Drop `socket`'s registration on this thread's queue as a whole — every

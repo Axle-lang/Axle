@@ -5,7 +5,7 @@ use core::time::Duration;
 use crate::os_time::Monotonic;
 use crate::sync::Mutex;
 
-use super::closed::or_closed;
+use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList};
 use super::{wait_until, wait_until_deadline, Closed, Poll};
 
@@ -20,7 +20,7 @@ pub struct TaskLatch {
 
 struct LatchState {
     count: i32,
-    closed: bool,
+    closed: Openness,
     waiters: WaitList,
 }
 
@@ -31,7 +31,7 @@ impl TaskLatch {
         TaskLatch {
             state: Mutex::new(LatchState {
                 count: if count < 0 { 0 } else { count },
-                closed: false,
+                closed: Openness::Open,
                 waiters: WaitList::new(),
             }),
         }
@@ -61,10 +61,10 @@ impl TaskLatch {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed {
+            if state.closed == Openness::Shut {
                 return;
             }
-            state.closed = true;
+            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);
