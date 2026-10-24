@@ -131,7 +131,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
     passes.extend(
         confine::TABLE
             .iter()
-            .map(|row| Box::new(confine::Confined(row)) as Box<dyn Pass>),
+            .map(|row| Box::new(confine::Confined { row }) as Box<dyn Pass>),
     );
     passes
 }

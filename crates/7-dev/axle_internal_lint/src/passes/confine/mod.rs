@@ -27,15 +27,17 @@ use walk::found_in;
 
 /// A row, as a pass. One per row so `--rule` can name each invariant and a
 /// report reads as the rule that was broken rather than as "confinement".
-pub struct Confined(pub &'static Confinement);
+pub struct Confined {
+    pub(crate) row: &'static Confinement,
+}
 
 impl Pass for Confined {
     fn rule(&self) -> Rule {
-        self.0.rule
+        self.row.rule
     }
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
-        let row = self.0;
+        let row = self.row;
         // The node shapes read their subject out of `axle_hir`: the fields the
         // structs declare for a read, the fields a `set_<fact>` declares for a
         // write. The other shapes answer from their own names, so the scan is

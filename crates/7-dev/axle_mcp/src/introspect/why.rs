@@ -365,14 +365,18 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-    struct Ids(HashSet<axle_hir::HirNodeId>);
+    struct Ids {
+        ids: HashSet<axle_hir::HirNodeId>,
+    }
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            self.0.insert(e.id);
+            self.ids.insert(e.id);
             walk_hir_expr(self, e);
         }
     }
-    let mut ids = Ids(HashSet::new());
+    let mut ids = Ids {
+        ids: HashSet::new(),
+    };
     ids.visit_block(&f.body);
-    ids.0
+    ids.ids
 }
