@@ -29,16 +29,20 @@ under **Breaking**.
   4000000000; x /= 2;` read the value as negative and produced a wrong quotient;
   the plain `x / 2` was already right. Compound division and remainder now follow
   the variable's own signedness.
-- **`array.copy(array, ..)` onto itself still traps outside its bounds.** The
-  early exit for a copy of a buffer onto itself ran before the bounds check, so an
-  out-of-range span silently did nothing.
+- **A `dst[i] = src[i]` copy loop onto its own buffer still traps outside its
+  bounds.** The early exit for a copy that resolves to one buffer ran before the
+  bounds check, so an out-of-range span silently did nothing.
 - **`spawn new C()` no longer leaks the object when the constructor throws.** The
   object was allocated, the constructor raised, and the task's `await` dropped a
   handle that nothing could free. The raised edge now releases the object.
 - **A range pattern over an unsigned value compares it as unsigned.** `match b`
   on a `u8` holding 200 with an arm `100..=255` fell through to the wildcard,
   because the bounds were ordered as signed bytes; the same held for a `u32`
-  above 2^31. Range patterns now use the scrutinee's own signedness.
+  range whose bounds straddle 2^31. Range patterns now use the scrutinee's own
+  signedness.
+- **A bulk array copy, fill or move widens an unsigned range bound as unsigned.**
+  A `u32` or `u64` bound above 2^31 was sign-extended, so the byte offset it
+  produced came out negative; each bound now widens by its own signedness.
 - **A signed and an unsigned `/` `%` over the same bits no longer share one
   result.** In one basic block, `a / b` on `i32` followed by
   `(a as u32) / (b as u32)` reused the signed quotient for the unsigned one
