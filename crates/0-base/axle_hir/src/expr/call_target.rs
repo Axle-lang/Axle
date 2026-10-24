@@ -100,8 +100,6 @@ impl HirCallTarget {
         }
     }
 
-    /// `true` when this call is `__string_clone(..)` — a copy detached from its
-    /// source, so whoever receives the result owns a buffer nobody else names.
     /// The `(class, slot)` a method call names. A trait dispatch names no single
     /// body, and every other target is not a method.
     pub fn as_method(&self) -> Option<(TypeId, MethodId)> {
@@ -131,6 +129,8 @@ impl HirCallTarget {
         }
     }
 
+    /// `true` when this call is `__string_clone(..)` — a copy detached from its
+    /// source, so whoever receives the result owns a buffer nobody else names.
     pub fn is_string_clone(&self) -> bool {
         let HirCallTarget::Builtin(id) = self else {
             return false;

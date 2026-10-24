@@ -3,7 +3,7 @@
 //! Pure, side-effect-free recursion over `HirBlock` / `HirStmt` / `HirExpr` —
 //! no types, no naming, no allocation. Shared so the consumers cannot drift:
 //!
-//! - `axle_sema::hir_checks::flow::reachable_return` (E0001 missing return)
+//! - `axle_sema::hir_checks::flow::reachable_return` (E0009 missing return)
 //!   asks [`HirBlock::terminates`] with [`TailExpression::Exits`]: a block's tail
 //!   expression is the function's implicit return value, so it counts as
 //!   termination.

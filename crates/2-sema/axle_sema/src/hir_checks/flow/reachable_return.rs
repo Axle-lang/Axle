@@ -1,4 +1,4 @@
-//! **E0001 missing return statement** — every path through a non-Unit
+//! **E0009 missing return statement** — every path through a non-Unit
 //! function must end on a `return`, `throw`, or tail expression.
 //!
 //! The structural termination walk lives in
@@ -13,7 +13,7 @@ use axle_hir::{HirFunction, HirTypeDef, TypeId};
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
 
-/// Emit `E0001 missing return statement` if the function body
+/// Emit `E0009 missing return statement` if the function body
 /// doesn't terminate on every path.
 pub(super) fn check_function(
     f: &HirFunction,
