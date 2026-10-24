@@ -24,7 +24,9 @@
 //! alone, that a saved zero is restored exactly, that `enter` installs the
 //! context's word before the entry runs, that two tasks interleaving an
 //! activation each deactivate on their own stack, and that the offset names the
-//! stack an activation pushes on.
+//! stack an activation pushes on. Two more cover the release a cancelled task
+//! needs: an activation left on a stack is handed to the loader's deallocation
+//! routine, and a stack nothing was pushed on never reaches it.
 //!
 //! # Why the second context starts from a laid frame
 //!
@@ -52,6 +54,8 @@
 use alloc::alloc::{alloc, dealloc, Layout};
 use core::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(target_family = "windows")]
+use crate::stack::switch::activation_stack::{handovers, Release};
 use crate::stack::switch::{
     axle_task_switch, init_resume_context, TaskContext, CONTEXT_WORDS, RESUME_ALIGNMENT,
 };
@@ -846,6 +850,127 @@ fn test_teb_activation_stack_word_names_the_stack_an_activation_pushes_on() {
          the offset names another field"
     );
     assert_eq!(frame_after, frame_before, "the deactivation left a frame");
+}
+
+/// A task's activation stack is retired by the runtime, not by the thread
+/// teardown that runs the loader's deallocation: whatever an activation pushed
+/// is still on it when the block goes. A task cancelled between an activation
+/// and its deactivation therefore reaches the loader's routine here, or the
+/// frame and the context reference it holds are lost.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_release_hands_a_cancelled_stacks_frames_to_the_loader() {
+    use activation_api::{ActivateActCtx, ReleaseActCtx};
+
+    let handle = activation_api::create_probe_context();
+    let thread_word = arm::live_activation_stack();
+    let mut stack = ActivationContextStack::empty();
+    let word = stack.attach();
+    // SAFETY: the activation below pushes on the stack this test owns, and the
+    // thread's own word is back in place before the release reaches the loader.
+    unsafe { arm::set_live_activation_stack(word) };
+    let mut cookie = 0usize;
+    // SAFETY: `handle` is the context created above and `cookie` is writable.
+    let activated = unsafe { ActivateActCtx(handle, &mut cookie) };
+    // SAFETY: restores the word read before the activation.
+    unsafe { arm::set_live_activation_stack(thread_word) };
+
+    assert_ne!(activated, 0, "the activation failed");
+    assert!(
+        stack.has_frames(),
+        "the activation pushed nothing on the stack it ran under"
+    );
+
+    let release = stack.release();
+    // SAFETY: the release dropped the frame's reference, and this releases the
+    // one `create_probe_context` took.
+    unsafe { ReleaseActCtx(handle) };
+
+    assert_eq!(
+        release,
+        Release::HandedToLoader,
+        "the loader's deallocation routine did not take the frames"
+    );
+    assert!(
+        !stack.has_frames(),
+        "the stack still names the frames it handed on"
+    );
+    assert_eq!(
+        stack.release(),
+        Release::Empty,
+        "an emptied stack named frames a second time"
+    );
+}
+
+/// The block's own drop is the cancellation path: the task goes with an
+/// activation still active, and no `DeactivateActCtx` ever runs for it.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_dropping_a_cancelled_block_hands_its_frames_to_the_loader() {
+    use activation_api::{ActivateActCtx, ReleaseActCtx};
+
+    use crate::stack::block::{Stack, StackLayout};
+    use crate::task::tcb::{TaskBody, TaskControlBlock, TaskIdentity};
+
+    /// A body the cancelled block never runs.
+    extern "C" fn never_runs(_arg: *mut u8) -> i64 {
+        0
+    }
+
+    let handle = activation_api::create_probe_context();
+    let thread_word = arm::live_activation_stack();
+    let before = handovers();
+
+    let block = TaskControlBlock::prepare(
+        TaskIdentity::new("cancelled", 1),
+        Stack::reserve(StackLayout::DEFAULT).expect("the platform maps a stack"),
+        TaskBody {
+            entry: never_runs,
+            arg: core::ptr::null_mut(),
+        },
+        crate::task_side::resume_into_task,
+    )
+    .expect("the platform prepares a task");
+    let word = block.context.activation_stack;
+    // SAFETY: the activation below pushes on the stack this block owns, and the
+    // thread's own word is back before the block is dropped.
+    unsafe { arm::set_live_activation_stack(word) };
+    let mut cookie = 0usize;
+    // SAFETY: `handle` is live and `cookie` is writable.
+    let activated = unsafe { ActivateActCtx(handle, &mut cookie) };
+    // SAFETY: restores the word read before the activation.
+    unsafe { arm::set_live_activation_stack(thread_word) };
+
+    // The cancel, as the runtime performs it: the block goes with the frame an
+    // activation left on its stack, and nothing deactivates it.
+    drop(block);
+    // SAFETY: the drop handed the frame's reference to the loader, and this
+    // releases the one `create_probe_context` took.
+    unsafe { ReleaseActCtx(handle) };
+
+    assert_ne!(activated, 0, "the activation failed");
+    assert_eq!(
+        handovers() - before,
+        1,
+        "the block's drop kept a live frame off the loader's deallocation routine"
+    );
+}
+
+/// The same drop on a stack nothing was pushed on — every task that never
+/// touches an activation context — must reach neither the loader nor the heap.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_dropping_an_untouched_stack_hands_nothing_over() {
+    let before = handovers();
+    drop(ActivationContextStack::empty());
+    let mut attached = Box::new(ActivationContextStack::empty());
+    attached.attach();
+    drop(attached);
+    assert_eq!(
+        handovers(),
+        before,
+        "an untouched stack reached the loader's routine"
+    );
 }
 
 #[cfg(all(target_arch = "x86_64", target_family = "unix"))]

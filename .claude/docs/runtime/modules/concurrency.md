@@ -421,11 +421,33 @@ rather than a silent fallback.
   pointer in place; a saved word, zero included, is written back exactly, so a
   carrier always resumes under the pointer it left. The stack is hand-built:
   cookie numbering starts at one and each attached stack takes a distinct
-  non-zero id, as the loader's own stacks do. The loader's deallocation never
-  runs over a task's stack, so a task cancelled mid-activation leaks its frames
-  and the frame-list blocks the loader cached on it. The guarding tests are in
-  `stack/switch/tests/` (the switch, `enter`, the two-task interleave and the
-  offset, with one `arm_<arch>_<family>.rs` of register probes per ABI) and `task/tcb.rs` (`prepare` names the block's own stack).
+  non-zero id, as the loader's own stacks do.
+
+  **The frames the loader pushes on it are the loader's to release.** An
+  activation pushes a frame the loader allocated, and a deactivation only caches
+  it again; a task cancelled between the two never calls `DeactivateActCtx`, so
+  the block's teardown is the last place its `ACTIVATION_CONTEXT` reference is
+  dropped and the cached blocks are freed. `ActivationContextStack::release`
+  (`stack/switch/activation_stack.rs`) hands the stack to
+  `ntdll!RtlFreeActivationContextStack`, looked up at run time
+  (`stack/switch/activation_release.rs`) so that no `ntdll` import joins the link
+  line of a program that activates nothing; a host whose `ntdll` does not export
+  the routine keeps its frames rather than freeing them on a guess. The routine
+  is handed a copy of the structure on the process heap, never the block a task
+  owns: the only block it may free is one it could have allocated itself. A stack
+  nothing was pushed on reaches none of this — the release is a null test and a
+  list test. `Drop` is what calls it, so a cancelled or abandoned task, and a
+  thread ending with a task parked, are covered.
+
+  A task that **finishes** hands its block back through
+  `TaskControlBlock::into_stack`, which takes the block apart by hand and so runs
+  no field destructor: the blocks cached on a finished task's stack are still not
+  freed.
+
+  The guarding tests are in `stack/switch/tests/` (the switch, `enter`, the
+  two-task interleave, the offset, and the release of a cancelled task's frames,
+  with one `arm_<arch>_<family>.rs` of register probes per ABI) and `task/tcb.rs`
+  (`prepare` names the block's own stack).
 
 ## `concurrency/carrier/` — the loop and its two `extern "C"` entries
 
@@ -2079,7 +2101,7 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. A task cancelled mid-activation leaks its frames, and frame-list blocks the loader cached on the stack are not freed at teardown. | `concurrency/stack/switch/activation_stack.rs`, if the loader's deallocation were run over a retired stack. |
+| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. A cancelled task hands the frames and the loader's cached blocks to `RtlFreeActivationContextStack`, resolved from `ntdll` at the first stack that holds frames; a task that returns normally still leaves them, because `into_stack` runs no field destructor. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
 | Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 | Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |

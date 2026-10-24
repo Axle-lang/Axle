@@ -60,7 +60,10 @@
 //! activation and its deactivation cannot have its frame popped by another
 //! task of the same thread. A context switched to that no switch has
 //! saved into holds `ACTIVATION_STACK_UNSET` and leaves the thread's pointer as
-//! it is; a saved word, zero included, is written back exactly.
+//! it is; a saved word, zero included, is written back exactly. A block that
+//! drops hands the frames the loader pushed on that stack to the loader's own
+//! deallocation routine, which is what releases a task cancelled between an
+//! activation and its deactivation.
 //!
 //! **The resume frame is the save half's shape, mirrored.** A task that has
 //! never run has no saved frame, so one is laid for it: [`init_resume_context`]
@@ -108,6 +111,8 @@ pub use context::TaskContext;
 #[cfg(target_family = "windows")]
 pub(crate) use context::{offsets as context_offsets, ACTIVATION_STACK_UNSET};
 
+#[cfg(target_family = "windows")]
+mod activation_release;
 #[cfg(target_family = "windows")]
 mod activation_stack;
 #[cfg(target_family = "windows")]
