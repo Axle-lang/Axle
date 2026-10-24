@@ -1370,7 +1370,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                376
-  tests/                                   12185  (47 fichiers)  [test]
+  tests/                                   12186  (47 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1409,9 +1409,9 @@ src/
     tail_release_order.rs                     73
     workspace.rs                             672
     workspace_traits.rs                      351
-    core/                                   2362  (9 fichiers)
+    core/                                   2363  (9 fichiers)
       control_flow.rs                        225
-      declarations.rs                        475
+      declarations.rs                        476
       error_cases.rs                         287
       imports.rs                             249
       mod.rs                                  25

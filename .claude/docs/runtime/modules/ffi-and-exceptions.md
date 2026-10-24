@@ -300,7 +300,7 @@ The standalone leaves (`string_free`, `string_len`, `byte_at`) re-state the
 header size and the static-literal tag because each compiles alone into an IR
 leaf; `marshal/mod.rs` ties every copy to `axle_common::limits` with `const`
 assertions. The leaf that cannot name `crate::string_cache` declares the
-recycler's release by C symbol, and `ffi/contract.rs` pins that spelling to
+recycler's release by C symbol, and `ffi/contract_tests.rs` pins that spelling to
 `axle_common::abi::symbol::STRING_POOL_FREE`.
 
 **Debug mirror of a raise.** In builds with debug assertions, `marshal::raise`
@@ -323,7 +323,7 @@ Three tests hold the other copies to it:
 | Test | Holds |
 |---|---|
 | `axle_reactor` `lib.rs` tests | every exported entry is spelled as its constant, and the verdicts equal `WATCHING` / `UNWATCHED` |
-| `ffi/contract.rs` | the runtime's definitions, `runtime.axle`, `console.axle`, `io.axle` and `io_poller`'s `extern` block name exactly the shared set, and every numeric code `runtime.axle` spells equals the Rust constant |
+| `ffi/contract_tests.rs` | the runtime's definitions, `runtime.axle`, `console.axle`, `io.axle` and `io_poller`'s `extern` block name exactly the shared set, and every numeric code `runtime.axle` spells equals the Rust constant |
 | the per-module `test_*_codes_are_the_abi` | the constants themselves, as literals, so a renumbering in `axle_common` goes red |
 
 ## `ffi/fs_shims/` — filesystem

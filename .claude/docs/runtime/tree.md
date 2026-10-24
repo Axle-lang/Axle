@@ -151,14 +151,15 @@ src/
   halt.rs                                     51
   hash.rs                                     91
   lazy_slot.rs                               109
-  lib.rs                                     426
+  lib.rs                                     433
   stackfmt.rs                                115
   strength_reduce.rs                         137
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17568  (124 fichiers)
+  concurrency/                             17579  (125 fichiers)
     frame_pool.rs                            188
     refusal.rs                               162
+    result_drop.rs                           129
     resume_cells.rs                           26
     shard.rs                                  40
     synchronized.rs                           65
@@ -184,7 +185,7 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4283  (24 fichiers)
+    coro/                                   4138  (23 fichiers)
       consume.rs                             259
       create.rs                              138
       idle_park.rs                           176
@@ -193,13 +194,12 @@ src/
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
       join.rs                                340
-      mod.rs                                  74
+      mod.rs                                  71
       round.rs                               322
       scheduler.rs                            40
-      sleep.rs                                25
       task_wait_tests.rs                     245  [test]
       tests.rs                               919  [test]
-      types.rs                               247
+      types.rs                               130
       offload/                               710  (4 fichiers)
         gate.rs                               54
         mod.rs                               119
@@ -289,16 +289,17 @@ src/
       tests.rs                               116  [test]
       thread_names.rs                         36
       wake.rs                                 38
-    wait/                                   1159  (10 fichiers)
+    wait/                                   1186  (11 fichiers)
       closed.rs                               36
       drive.rs                               210
       holder.rs                               29
       latch.rs                               111
       list.rs                                189
       lock.rs                                164
-      mod.rs                                  53
+      mod.rs                                  55
       rwlock.rs                              268
       semaphore.rs                            99
+      sleep.rs                                25
       tests.rs                               696  [test]
   exception/                                1422  (10 fichiers)
     context.rs                                38
@@ -311,9 +312,9 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5801  (38 fichiers)
-    contract.rs                              146
-    ffi.rs                                   101
+  ffi/                                      5797  (38 fichiers)
+    contract_tests.rs                        146
+    ffi.rs                                    97
     os_env.rs                                294
     os_sleep.rs                              224
     os_time.rs                               298
