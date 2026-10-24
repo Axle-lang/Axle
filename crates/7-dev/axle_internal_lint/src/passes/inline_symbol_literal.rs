@@ -144,7 +144,7 @@ impl Walk {
                     line_of(s.span()),
                     format!("\"{v}\""),
                     "name the label once and pass the name: a `LL_*` const or an \
-                     `ll_*` factory in `labels.rs`, or — in the kernel, which cannot \
+                     `ll_*` factory in `labels/`, or — in the kernel, which cannot \
                      reach it — a file-local `const NAME: &str`"
                         .to_string(),
                 ));
