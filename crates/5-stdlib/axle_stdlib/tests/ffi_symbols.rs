@@ -207,7 +207,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // `spawn f(args)` in a stdlib body: codegen packs the arguments
         // into an untyped block, hands the pair and the release an
         // unclaimed result is owed to the runtime's task entry, and frees
-        // the block on the far side. Defined in `axle_runtime::concurrency`.
+        // the block on the far side. Defined in the runtime's carrier and thread modules.
         symbol::SPAWN_ARGS_ALLOC,
         symbol::TASK_SPAWN_RELEASING,
         symbol::SPAWN_ARGS_FREE,

@@ -6,7 +6,7 @@
 //! Failures of the machinery itself — the IO event loop's orphaned
 //! registration, a completion that panicked, an offload worker that died —
 //! have no door the program wrote and keep their wording beside the code that
-//! raises them (`coro::scheduler::messages`).
+//! raises them (the `messages` module of `coro_scheduler`).
 //!
 //! A message reads `<door>: <reason>`. The door is the source spelling that
 //! reached the runtime — `await`, `.join()`, `spawn` — never the runtime symbol
