@@ -218,6 +218,26 @@ impl HirFunction {
         self.async_result_drop = async_result_drop;
     }
 
+    /// Stamp [`Self::return_nullability`] — the fact's one write door.
+    /// `hir_passes::local_nullability` is the single pass that concludes it.
+    pub fn set_return_nullability(&mut self, return_nullability: crate::PointerNullability) {
+        self.return_nullability = return_nullability;
+    }
+
+    /// Stamp [`Self::async_frame`] — the fact's one write door.
+    /// `hir_passes::async_lowering` concludes it when it replaces the body with
+    /// the resume state machine over this frame type.
+    pub fn set_async_frame(&mut self, async_frame: Option<crate::TypeId>) {
+        self.async_frame = async_frame;
+    }
+
+    /// Stamp [`Self::effective_return_type`] outside the `main` promotion rule.
+    /// `hir_passes::async_lowering` is the single caller: the resume function
+    /// returns the `i64` resume code, not the logical `T`.
+    pub fn set_effective_return_type(&mut self, effective_return_type: HirType) {
+        self.effective_return_type = effective_return_type;
+    }
+
     /// Stamp [`Self::wait`] after construction — the one write door once the
     /// function exists. A source function states it in its literal, read off
     /// its own `@wait`; an import synthesised from stdlib metadata states it

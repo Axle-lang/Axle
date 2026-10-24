@@ -1,42 +1,32 @@
 //! What a callee does with an argument it parks somewhere that outlives the
 //! call — the label [`super::store_away`] saturates along its forwarding edges.
 //!
-//! "The callee keeps it" is a boolean, and a boolean is one bit short of what
-//! the two stores below need told apart:
+//! "The callee keeps it" as a boolean is one bit short of telling these two
+//! stores apart:
 //!
 //! ```axle
 //! class Box { pub(file) xs : i64[]; constructor(xs : i64[]) { self.xs = xs; } }
 //! class Node { pub(file) next : Shared<Node>; constructor(n : Shared<Node>) { self.next = n; } }
 //! ```
 //!
-//! `new Box(buf)` takes `buf`: the caller's binding is dead, and reading it
-//! afterwards reads a buffer the box frees. `new Node(p)` stores the same
-//! `Shared` the caller still holds — the store incs the refcount and the caller
-//! keeps its reference. Read as one boolean the second is indistinguishable from
-//! the first, and a consumer that consumes on it rejects every `Shared`-storing
-//! constructor there is.
+//! `new Box(buf)` takes `buf`: the caller's binding is dead and a read of it
+//! reads a buffer the box frees. `new Node(p)` stores the same `Shared` the caller
+//! still holds: the store incs the refcount and the caller keeps its reference.
+//! As one boolean they coincide, and a consumer that consumes on it rejects every
+//! `Shared`-storing constructor.
 //!
-//! So the fact is a three-rung ladder, and the rung comes from the stored
-//! value's **type**: what a store does to the reference is what the type says it
-//! does, not what the store site looks like. A `string` is the one heap-naming
-//! type that cannot answer for itself, and the reason it reads `Retained` is on
-//! [`Keep::of_stored_type`].
-//!
-//! A **value type** is the second thing the type alone cannot settle: a struct
-//! or an enum is copied into the slot, so a store of one takes nothing, and
-//! whether the copy duplicates a resource is in the definition. That half is
-//! [`StoredTypes`].
+//! So the fact is a three-rung ladder whose rung comes from the stored value's
+//! **type**: what a store does to the reference is what the type says. A `string`
+//! cannot answer for itself (see [`Keep::of_stored_type`]), and a **value type**
+//! is copied into the slot, whether the copy duplicates a resource being in its
+//! definition ([`StoredTypes`]).
 //!
 //! # Which way the ladder runs
 //!
-//! `Nothing ⊑ Retained ⊑ Sole`. The top rung is the strongest claim about the
-//! callee and the one that kills the caller's binding, so a parameter reaching
-//! both a co-owning store and a sole-owning one reads `Sole` — one sole store is
-//! enough.
-//!
-//! An unreadable store reads `Retained`, never `Sole`: `Retained` still keeps
-//! the value alive, which is the answer the boolean owed, while `Sole` would
-//! reject a program on a claim nothing supports.
+//! `Nothing ⊑ Retained ⊑ Sole`. The top rung kills the caller's binding, so a
+//! parameter reaching a co-owning and a sole-owning store reads `Sole`. An
+//! unreadable store reads `Retained`, never `Sole`: it keeps the value alive while
+//! `Sole` would reject a program on an unsupported claim.
 
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
@@ -45,19 +35,15 @@ use axle_hir::{BuiltinId, HirParameter, HirProgram, HirType, TypeId};
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
 ///
-/// `HirType::User(id)` spells a class, an exception, a struct and an enum the
-/// same way, and a store does not treat them alike: a class is parked as the
-/// object itself, a value type is copied into the slot. Which of the two an id
-/// names is in the definition, so the rung needs a door onto it — [`HirProgram`]
-/// while a body is being scanned, and the table `OwnershipFacts` captured from
-/// it when a later pass asks the same question of a store site. One rule, two
-/// sources of the same answer.
+/// `HirType::User(id)` spells a class, exception, struct and enum alike, yet a
+/// class is parked as the object and a value type copied into the slot. The
+/// definition says which, so the rung needs a door onto it: [`HirProgram`] while
+/// a body is scanned, the table `OwnershipFacts` captured from it for a later
+/// store site.
 ///
-/// An id neither source reaches reads as a value type that owns something,
-/// which lands the rung on `Retained`: never `Sole`, because consuming a
-/// binding on a claim nothing supports rejects a valid program, and never
-/// `Nothing`, because that is the rung that lets a caller release what a callee
-/// still holds.
+/// An unreached id reads as a value type that owns something, landing on
+/// `Retained`: not `Sole` (rejects a valid program), not `Nothing` (lets a caller
+/// release what the callee holds).
 pub(crate) trait StoredTypes {
     /// Whether `id` names a value type — a struct or an enum, copied into the
     /// slot it is stored in.
@@ -105,12 +91,9 @@ impl Keep {
         }
     }
 
-    /// The rung that wins when one parameter reaches two stores — or when a
-    /// store meets the convention the signature declared.
-    ///
-    /// Written rung by rung rather than with a wildcard: a rung added to the
-    /// ladder must decide where it joins, since the weakest rung is the one
-    /// answer a join never gives.
+    /// The rung that wins when a parameter reaches two stores, or a store meets
+    /// the declared convention. Written rung by rung: a new rung must decide where
+    /// it joins, since the weakest rung is the one answer a join never gives.
     pub(crate) fn join(self, other: Keep) -> Keep {
         match (self, other) {
             (Keep::Sole, _) | (_, Keep::Sole) => Keep::Sole,
@@ -119,23 +102,18 @@ impl Keep {
         }
     }
 
-    /// `true` when anything at all is kept past the call — the ladder read as
-    /// the single boolean, for the consumers that only ask whether something is
-    /// kept.
+    /// The ladder read as a boolean, for consumers asking only whether anything is kept.
     pub fn retains(self) -> bool {
         !matches!(self, Keep::Nothing)
     }
 
     /// The rung a parameter's declaration keeps its argument at.
     ///
-    /// `own` transfers the value: the callee may park it in a long-lived
-    /// container, so the caller's binding does not survive the call — for a
-    /// value the callee then holds alone. A strong-refcounted handle is not that
-    /// value: `own` on a `Shared<T>` hands the callee one more reference, the
-    /// store that parks it raises the count, and the caller's handle stays as
-    /// live as before — the co-ownership [`Keep::of_stored_type`] reads for the
-    /// same value stored in a field. Read as `Sole`, it would refuse a second
-    /// use of the caller's handle as a use-after-move (E0501), and a `Shared<T>`
+    /// `own` transfers a value the callee then holds alone. A strong-refcounted
+    /// handle is not that value: `own` on a `Shared<T>` hands over one more
+    /// reference (the parking store raises the count) and the caller's handle stays
+    /// live, the co-ownership [`Keep::of_stored_type`] reads for a field. As `Sole`
+    /// it would refuse a second use as a use-after-move (E0501) and a `Shared<T>`
     /// field handed on as a transfer out of `self` (E0765).
     pub(crate) fn declared(p: &HirParameter) -> Keep {
         Keep::of_declaration(p.ownership, &p.ty)
@@ -159,39 +137,24 @@ impl Keep {
 
     /// The rung a store of a value of type `ty` lands on.
     ///
-    /// A co-owned value is stored as a reference; a buffer or an object is
-    /// stored as the thing itself. A scalar, a borrow and a raw pointer have no
-    /// ownership to move, and land on `Nothing`: the store copies a number or an
-    /// address, so the callee holds nothing of the caller's to release, and a
-    /// rung above `Nothing` would shadow the declared convention that still has
-    /// to answer. `Nothing` narrows the retention set, and here it is the true
-    /// answer — there is no block behind a copied `i64` to free.
+    /// A co-owned value is stored as a reference; a buffer or object as itself. A
+    /// scalar, borrow or raw pointer has no ownership to move and lands on
+    /// `Nothing` (a copied number or address leaves nothing to release, and a
+    /// higher rung would shadow the declared convention).
     ///
-    /// A `string` lands on `Retained` though it names heap storage: the
-    /// type cannot say whether the store takes possession, because the same
-    /// type holds a literal into static storage and a freshly allocated buffer.
-    /// The compiler settles it per **field** instead: the string-field ownership
-    /// scan gives a field a destructor only when every store writes an owned
-    /// producer, and a store from an `own` parameter qualifies (the caller gave
-    /// the reference up) while a store from a borrowed one does not — so a
-    /// `string` store proves no possession. Reading it as `Sole` rejects every
-    /// constructor that parks a `string`, which is the shape every exception
-    /// class is built on.
+    /// A `string` lands on `Retained` though it names heap storage: the type
+    /// cannot say whether the store takes possession (a static literal and a fresh
+    /// buffer share it). The compiler settles that per **field**: the string-field
+    /// scan gives a destructor only when every store writes an owned producer. As
+    /// `Sole` it would reject every constructor parking a `string`, the shape of
+    /// every exception class. The gap runs one way, a missing diagnostic for an
+    /// owned field rather than a wrong one.
     ///
-    /// The gap this leaves runs one way: a `string` field that *is* owned, its
-    /// class freeing it in the destructor, stores a value the caller must not
-    /// keep, and no rung here reports that. It is a missing diagnostic rather
-    /// than a wrong one, which is the side to err on — the alternative rejects
-    /// a program that is correct.
-    ///
-    /// A **value type** is copied into the slot, so what the store does to the
-    /// caller's binding is what the copy holds rather than what the store looks
-    /// like. A struct owning nothing lands on `Nothing` — the copy duplicates no
-    /// resource and the caller's binding is untouched — while one owning a
-    /// resource lands on `Retained`, because the slot's copy names that resource
-    /// too and a caller that released it would double-free. Neither takes the
-    /// value, which is what `Sole` would claim; `Sole` is what a class lands on,
-    /// because a class binding is a pointer and the slot takes that pointer.
+    /// A **value type** is copied into the slot, so the rung is what the copy
+    /// holds: owning nothing lands on `Nothing`, owning a resource on `Retained`
+    /// (the copy names it too, and a caller releasing it would double-free).
+    /// Neither takes the value; `Sole` is what a class lands on, whose slot takes
+    /// the pointer.
     pub(crate) fn of_stored_type(ty: &HirType, types: &impl StoredTypes) -> Keep {
         if ty.is_strong_refcounted() || is_string(ty) {
             return Keep::Retained;
@@ -200,8 +163,7 @@ impl Keep {
             return Keep::Sole;
         }
         if let HirType::Nullable(inner) = ty {
-            // A nullable is the same value with a sentinel beside it, so what a
-            // store does to it is what it does to the value inside.
+            // A nullable is the same value plus a sentinel.
             return Keep::of_stored_type(inner, types);
         }
         match ty.sole_owned_class_id() {

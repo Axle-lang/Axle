@@ -116,6 +116,10 @@ pub fn fallback_param_label(id: u32) -> String {
     format!("param#{}", id)
 }
 
+/// Display label for a borrowed address that is not a named binding, in a
+/// diagnostic about the caller's storage.
+pub const ADDRESS_EXPRESSION_LABEL: &str = "<address-expression>";
+
 /// Fallback display label for a class field whose declaring type
 /// declares no field at that index — the identity the HIR carries
 /// when the type table cannot name it. Format: `field#{index}`.

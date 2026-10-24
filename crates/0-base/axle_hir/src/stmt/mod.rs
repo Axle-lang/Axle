@@ -42,7 +42,7 @@ pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
 
-use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
+use crate::expr::{EnvTier, HirExpr, HirExprKind, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 
@@ -74,6 +74,22 @@ impl HirStmt {
     /// Wrap a statement `kind` with its source `span`.
     pub fn new(kind: HirStmtKind, span: Span) -> Self {
         Self { span, kind }
+    }
+
+    /// Stamp `uninit_ok` on the array a `let` statement allocates — the fact's
+    /// one write door, shared by the two passes that prove the zero-fill dead
+    /// (`uninit_alloc` and the calloc elision of `array_idioms`). A statement
+    /// that declares no `T[N]` carries no such fact and is left untouched.
+    pub fn set_declared_array_uninit_ok(&mut self) {
+        let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
+            return;
+        };
+        let Some(init) = decl.init.as_mut() else {
+            return;
+        };
+        if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
+            *uninit_ok = true;
+        }
     }
 }
 

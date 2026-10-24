@@ -371,6 +371,21 @@ impl HirType {
             None
         }
     }
+
+    /// The type a `for … of` variable over a value of this type binds at.
+    ///
+    /// A `Range<T>` yields its bound type; everything else answers through
+    /// [`Self::peel_indexable`], the projection that types `arr[i]`, so
+    /// `for (v of arr)` binds `v` to exactly what `arr[i]` reads. A value with
+    /// no element answers `Error`: the loop's own check refuses it, and an
+    /// element typed `void` would first raise an unrelated diagnostic at every
+    /// use of the variable in the body.
+    pub fn iteration_element(&self) -> HirType {
+        if let Some(elem) = self.range_elem() {
+            return elem.clone();
+        }
+        self.peel_indexable().cloned().unwrap_or(HirType::Error)
+    }
 }
 
 #[cfg(test)]

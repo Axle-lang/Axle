@@ -91,10 +91,6 @@ const ORGANIC: &[Oversized] = &[
         why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs",
-        why: "frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split",
-    },
-    Oversized {
         path: "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs",
         why: "one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs",
     },

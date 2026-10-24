@@ -49,6 +49,17 @@ impl HirFunctionKind {
         }
     }
 
+    /// `Some(class)` when the function is that class's destructor.
+    pub fn destructor_class(self) -> Option<TypeId> {
+        match self {
+            HirFunctionKind::Destructor { class, .. } => Some(class),
+            HirFunctionKind::Free
+            | HirFunctionKind::Method { .. }
+            | HirFunctionKind::StaticMethod { .. }
+            | HirFunctionKind::Constructor { .. } => None,
+        }
+    }
+
     /// `Some(self_param)` for instance methods / ctors / dtors;
     /// `None` for free fns **and** for static methods (no
     /// implicit receiver).

@@ -126,6 +126,20 @@ impl HirAllocation {
     pub fn set_ctor_fid(&mut self, ctor: Option<FunctionId>) {
         self.ctor_fid = ctor;
     }
+
+    /// Stamp [`Self::escape`] — the fact's one write door.
+    /// `hir_passes::escape`'s mandatory analysis is the single pass that
+    /// concludes it.
+    pub fn set_escape(&mut self, escape: AllocEscape) {
+        self.escape = escape;
+    }
+
+    /// Stamp [`Self::ctor`] — the fact's one write door.
+    /// `hir_passes::ctor_inline` is the single pass that splices a constructor
+    /// body into the site.
+    pub fn set_ctor(&mut self, ctor: CtorDisposition) {
+        self.ctor = ctor;
+    }
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena

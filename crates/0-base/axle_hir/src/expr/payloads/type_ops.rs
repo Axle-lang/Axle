@@ -3,7 +3,7 @@
 use crate::expr::{signedness, HirExpr};
 use crate::ids::TypeId;
 use crate::ops::CastKind;
-use crate::stamp::Stamped;
+use crate::stamp::{PassId, Reason, Stamped};
 use crate::ty::HirType;
 
 /// `sizeof<T>()` / `offsetof(T, field)` — one payload for both, because
@@ -67,17 +67,44 @@ pub struct HirCastExpr {
 }
 
 impl HirCastExpr {
-    /// Stamp [`Self::narrowing_fit`] — the fact's one write door (CONV-040).
+    /// Record the interval pass's verdict on [`Self::narrowing_fit`]: a fit when
+    /// the operand's interval lies inside the target window, the conservative
+    /// default otherwise. Rewritten every round, positive and negative.
     ///
-    /// Two passes conclude it from premises that cannot see each other, so
-    /// `git grep set_narrowing_fit` is what states both writers:
-    /// `range::carry::narrowing_fit` proves a *value* premise and rewrites its
-    /// verdict every round, positive and negative; the relational
-    /// `dataflow::width_stamp` proves a *width* premise the interval domain
-    /// cannot see and refines without ever clearing. The who-wins rule that keeps
-    /// the two apart reads the stamp's provenance at each write site, not here —
-    /// this door replaces the write, not the protocol.
-    pub fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<signedness::NarrowingFit>) {
+    /// Declines when the relational pass owns the stamp. Its width premise is
+    /// invisible to the interval domain, which routes every field read and call
+    /// result to top, so silence from this pass carries no information, and
+    /// clearing on it would make the answer depend on which pass ran last.
+    pub fn settle_value_fit(&mut self, fits: bool) {
+        if !matches!(self.narrowing_fit.by, PassId::Lowering | PassId::Range) {
+            return;
+        }
+        self.set_narrowing_fit(if fits {
+            Stamped::new(
+                signedness::NarrowingFit::SignedValue,
+                PassId::Range,
+                Reason::OperandIntervalFitsTarget,
+            )
+        } else {
+            Stamped::default()
+        });
+    }
+
+    /// Record the relational pass's verdict: the receiver's size width bounds the
+    /// operand. Only ever raises the fit, never clears it, because the interval
+    /// pass is the one that owns refutation.
+    pub fn refine_width_fit(&mut self) {
+        self.set_narrowing_fit(Stamped::new(
+            signedness::NarrowingFit::SignedValue,
+            PassId::Relational,
+            Reason::ContainerWidthBound,
+        ));
+    }
+
+    /// The fact's write primitive (CONV-040), reached only through
+    /// [`Self::settle_value_fit`] and [`Self::refine_width_fit`], which carry the
+    /// ownership rule between the two passes that conclude it.
+    fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<signedness::NarrowingFit>) {
         self.narrowing_fit = narrowing_fit;
     }
 }

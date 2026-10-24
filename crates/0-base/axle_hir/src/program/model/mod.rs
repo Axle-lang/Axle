@@ -6,6 +6,7 @@
 //! define, so callers keep naming them through `crate::program`.
 
 pub mod alloc_strategy;
+mod analysis_doors;
 pub mod annotation_value;
 pub mod async_drop;
 pub mod binding;
