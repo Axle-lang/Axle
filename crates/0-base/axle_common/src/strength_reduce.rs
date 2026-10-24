@@ -7,6 +7,20 @@
 //! the *decision* to strength-reduce and the IR *emission*, while this
 //! crate owns the number theory.
 
+/// Width in bits of each field `axle_sdiv_magic` packs into its `aux` word: the
+/// shift in the lowest field, the `add + 1` selector in the next.
+///
+/// `axle_runtime::strength_reduce` keeps a local copy because its native-IR
+/// leaf compiles standalone and may reference no crate; a test there pins the
+/// copy to this value.
+pub const SDIV_AUX_FIELD_BITS: u32 = 8;
+
+/// Bit offset of the `add + 1` selector inside `aux`.
+pub const SDIV_AUX_ADD_OFFSET_BITS: u32 = SDIV_AUX_FIELD_BITS;
+
+/// Bias stored with `add` so `add ∈ {−1, 0, 1}` survives as an unsigned field.
+pub const SDIV_AUX_ADD_BIAS: i128 = 1;
+
 /// Hacker's-Delight signed magic number + shift for division by `d`
 /// (`|d| ≥ 2`), 64-bit. `(M, s)` drive `l / d` as
 /// `(mulhiₛ(l, M) [± l]) >>ₛ s` plus a sign-bit add. Every intermediate is

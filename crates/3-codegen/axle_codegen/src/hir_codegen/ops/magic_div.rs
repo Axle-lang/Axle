@@ -31,6 +31,9 @@
 //! without it the prep would be a per-iteration division-bearing call.
 
 use axle_common::abi::symbol;
+use axle_common::strength_reduce::{
+    SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
+};
 use axle_common::IntBits;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
@@ -49,18 +52,9 @@ use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Width in bits of each field `axle_sdiv_magic` packs into its `aux` word: the
-/// `shift` in the low field, `add + 1` in the next.
-const AUX_FIELD_BITS: u32 = 8;
-
-/// Mask selecting one packed `aux` field.
-const AUX_FIELD_MASK: u64 = (1 << AUX_FIELD_BITS) - 1;
-
-/// Bit offset of the `add + 1` field inside `aux`.
-const AUX_ADD_OFFSET_BITS: u32 = AUX_FIELD_BITS;
-
-/// Bias stored with `add` so `add ∈ {−1, 0, 1}` survives as an unsigned field.
-const AUX_ADD_BIAS: i128 = 1;
+/// Mask selecting one packed `aux` field. The field width, its offset and the
+/// bias are shared with the runtime through `axle_common::strength_reduce`.
+const AUX_FIELD_MASK: u64 = (1 << SDIV_AUX_FIELD_BITS) - 1;
 
 /// An integer arithmetic node together with its lowered operands.
 #[derive(Clone, Copy)]
@@ -195,12 +189,12 @@ fn emit_magic<'ctx, 'hir>(
     let shift = cg.ir().and(aux, byte_mask, labels::LL_MAGIC_SHIFT)?;
     let add_offset = cg
         .ir()
-        .const_exact(i64_ty, i128::from(AUX_ADD_OFFSET_BITS))?;
+        .const_exact(i64_ty, i128::from(SDIV_AUX_ADD_OFFSET_BITS))?;
     let add_hi =
         cg.ir()
             .right_shift(aux, add_offset, Signedness::Unsigned, labels::LL_MAGIC_ADD)?;
     let add_biased = cg.ir().and(add_hi, byte_mask, labels::LL_MAGIC_ADD)?;
-    let add_bias = cg.ir().const_exact(i64_ty, AUX_ADD_BIAS)?;
+    let add_bias = cg.ir().const_exact(i64_ty, SDIV_AUX_ADD_BIAS)?;
     let add = cg
         .ir()
         .int_sub(add_biased, add_bias, labels::LL_MAGIC_ADD)?;

@@ -26,8 +26,9 @@
 use core::hint;
 
 /// Width in bits of each field packed into [`SdivMagic::aux`]; the shift sits
-/// in the lowest field and the `add + 1` selector in the next. Codegen
-/// (`ops/magic_div.rs`) unpacks with the same widths.
+/// in the lowest field and the `add + 1` selector in the next. A local copy of
+/// `axle_common::strength_reduce::SDIV_AUX_FIELD_BITS`, pinned by
+/// `test_aux_layout_matches_axle_common`.
 const AUX_FIELD_BITS: u32 = 8;
 /// Mask selecting one `aux` field.
 const AUX_FIELD_MASK: i64 = (1 << AUX_FIELD_BITS) - 1;
@@ -141,6 +142,18 @@ mod tests {
 
     use super::*;
 
+    /// The standalone leaf must keep a local width; this pins it to the one
+    /// codegen reads, so a bump on either side fails here rather than silently
+    /// decoding `add` from the wrong byte.
+    #[test]
+    fn test_aux_layout_matches_axle_common() {
+        assert_eq!(AUX_FIELD_BITS, strength_reduce::SDIV_AUX_FIELD_BITS);
+        assert_eq!(
+            i128::from(AUX_FIELD_MASK),
+            (1i128 << strength_reduce::SDIV_AUX_ADD_OFFSET_BITS) - 1
+        );
+    }
+
     /// The self-contained [`signed_magic_64`] copy must agree bit-for-bit with
     /// the canonical `axle_common` original on every divisor kind — the pin
     /// that keeps duplicating the body (required by the standalone leaf
@@ -179,8 +192,8 @@ mod tests {
     /// runtime ABI codegen actually consumes.
     fn check(d: i64, probes: &[i64]) {
         let m = axle_sdiv_magic(d);
-        let shift = (m.aux & 0xff) as u32;
-        let add = ((m.aux >> 8) & 0xff) - 1; // {0,1,2} -> {-1,0,1}
+        let shift = (m.aux & AUX_FIELD_MASK) as u32;
+        let add = ((m.aux >> AUX_FIELD_BITS) & AUX_FIELD_MASK) - 1; // {0,1,2} -> {-1,0,1}
         for &l in probes {
             let hi = ((l as i128 * m.magic as i128) >> 64) as i64;
             let q = hi.wrapping_add(add.wrapping_mul(l));
