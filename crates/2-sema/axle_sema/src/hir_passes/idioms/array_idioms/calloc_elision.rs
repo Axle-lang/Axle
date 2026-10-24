@@ -31,7 +31,7 @@ pub(super) fn reconcile(block: &mut HirBlock) {
     }
     for i in 1..block.stmts.len() {
         if fill_covers_whole_buffer(&block.stmts[i - 1], &block.stmts[i]) {
-            flip_uninit_ok(&mut block.stmts[i - 1]);
+            block.stmts[i - 1].set_declared_array_uninit_ok();
         }
     }
 }
@@ -178,16 +178,4 @@ fn range_covers(range: &HirRangeBinary, count: &HirExpr) -> bool {
         return false;
     };
     lo == 0 && hi == if range.inclusive { n - 1 } else { n }
-}
-
-fn flip_uninit_ok(stmt: &mut HirStmt) {
-    let HirStmtKind::VariableDecl(decl) = &mut stmt.kind else {
-        return;
-    };
-    let Some(init) = decl.init.as_mut() else {
-        return;
-    };
-    if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
-        *uninit_ok = true;
-    }
 }

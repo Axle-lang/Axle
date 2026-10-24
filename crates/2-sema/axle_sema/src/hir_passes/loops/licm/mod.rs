@@ -21,7 +21,7 @@
 //! body's writes could still matter to whatever depended on it running in place.
 //!
 //! A hoistable sub-expression buried in a still-variant term is extracted on
-//! its own (`extract_subexprs`), inside the `trivial_leaf_children_mut` family
+//! its own (`SubexprExtractor`), inside the `trivial_leaf_children_mut` family
 //! only — it never crosses a `Call` / `Field` / `Index` / `Match` boundary into
 //! a pattern-bound or nested-loop-scoped local it could mistake for external.
 //!
@@ -64,7 +64,7 @@ use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_analyses::{may_throw, purity};
 use crate::hir_passes::LocalMinter;
-use invariance::{HoistFacts, LoopDeps};
+use invariance::{HoistFacts, LoopDeps, SubexprExtractor};
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
 /// buried invariant sub-expressions out of every function's loops.
@@ -200,21 +200,31 @@ impl Licm<'_> {
         // Whether a load may leave the loop at all, decided once for the
         // whole body: if anything in it writes memory, no read of memory
         // is stable.
-        let loads_hoistable = !invariance::body_writes_memory(body, self.facts);
+        let loads = if invariance::body_writes_memory(body, self.facts) {
+            LoadHoisting::Refused
+        } else {
+            LoadHoisting::Allowed
+        };
         // The same memory write can reach an address-taken scalar through an
         // escaped pointer, changing it with no syntactic reassignment the
         // dep scan would see. Fold those bindings into the variant set so a
         // pure-arithmetic init reading one is never hoisted stale.
-        if !loads_hoistable {
+        if loads == LoadHoisting::Refused {
             poison_address_taken(&mut deps, &self.addr_taken);
         }
-        let mut hoisted = drain_hoistable(body, &mut deps, loads_hoistable, self.facts);
-        hoisted.extend(invariance::extract_subexprs(
-            body,
-            &deps,
-            &mut self.minter,
-            self.ids,
-        ));
+        let rules = HoistRules {
+            loads,
+            facts: self.facts,
+        };
+        let mut hoisted = drain_hoistable(body, &mut deps, rules);
+        hoisted.extend(
+            SubexprExtractor {
+                deps: &deps,
+                minter: &mut self.minter,
+                ids: self.ids,
+            }
+            .extract_from(body),
+        );
         hoisted
     }
 
@@ -247,24 +257,35 @@ impl Licm<'_> {
         }
         // A load leaves the loop only if neither the body nor the `update`
         // writes memory it might read.
-        let loads_hoistable = !invariance::body_writes_memory(&fl.body, self.facts)
-            && !fl
+        let writes_memory = invariance::body_writes_memory(&fl.body, self.facts)
+            || fl
                 .update
                 .as_ref()
                 .is_some_and(|u| invariance::expr_writes_memory(u, self.facts));
+        let loads = if writes_memory {
+            LoadHoisting::Refused
+        } else {
+            LoadHoisting::Allowed
+        };
         // A memory write (body or `update`) may reach an address-taken scalar
         // through an escaped pointer — fold those bindings into the variant
         // set so an init reading one is never hoisted stale.
-        if !loads_hoistable {
+        if loads == LoadHoisting::Refused {
             poison_address_taken(&mut deps, &self.addr_taken);
         }
-        let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, loads_hoistable, self.facts);
-        hoisted.extend(invariance::extract_subexprs(
-            &mut fl.body,
-            &deps,
-            &mut self.minter,
-            self.ids,
-        ));
+        let rules = HoistRules {
+            loads,
+            facts: self.facts,
+        };
+        let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, rules);
+        hoisted.extend(
+            SubexprExtractor {
+                deps: &deps,
+                minter: &mut self.minter,
+                ids: self.ids,
+            }
+            .extract_from(&mut fl.body),
+        );
         hoisted
     }
 }
@@ -285,16 +306,11 @@ fn poison_address_taken(deps: &mut LoopDeps, taken: &AddressTaken) {
 /// A hoisted `let` leaves `body_decls` as it goes, so a following `let`
 /// built on it becomes invariant in the same top-down sweep — a `let`
 /// always precedes its uses, so one pass settles a whole chain.
-fn drain_hoistable(
-    body: &mut HirBlock,
-    deps: &mut LoopDeps,
-    loads_hoistable: bool,
-    facts: HoistFacts,
-) -> Vec<HirStmt> {
+fn drain_hoistable(body: &mut HirBlock, deps: &mut LoopDeps, rules: HoistRules) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
     for stmt in mem::take(&mut body.stmts) {
-        if is_candidate(&stmt, deps, loads_hoistable, facts) {
+        if rules.admits(&stmt, deps) {
             if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
                 deps.body_decls.remove(&vd.local);
             }
@@ -307,33 +323,52 @@ fn drain_hoistable(
     hoisted
 }
 
-/// A top-level `let x = e` whose local is a never-reassigned scalar and
-/// whose `e` is a loop-invariant non-trapping computation.
-///
-/// `e` is a pure-arithmetic tree ([`invariance::is_hoistable_init`]),
-/// always; or — when the body writes no memory — a read of it
-/// ([`invariance::is_hoistable_load`]: `obj.scale`, `arr[k]`, `*p`, and
-/// arithmetic over them) or a call to a function proven pure and
-/// non-throwing ([`invariance::is_hoistable_call`]). The `loads_hoistable`
-/// gate is the whole of the anti-aliasing proof for both surfaces, so it
-/// is decided over the entire body, not per statement, and doubles as the
-/// veto for a pure call: the call itself touches no memory, but the
-/// *caller*'s body might still write something the call's result would
-/// need to have observed had it stayed in place.
-fn is_candidate(stmt: &HirStmt, deps: &LoopDeps, loads_hoistable: bool, facts: HoistFacts) -> bool {
-    let HirStmtKind::VariableDecl(vd) = &stmt.kind else {
-        return false;
-    };
-    let Some(init) = &vd.init else {
-        return false;
-    };
-    let computable = invariance::is_hoistable_init(init)
-        || (loads_hoistable && invariance::is_hoistable_load(init))
-        || (loads_hoistable && invariance::is_hoistable_call(init, facts));
-    vd.ty.is_by_value_scalar()
-        && !deps.mutated_locals.contains(&vd.local)
-        && computable
-        && invariance::operands_all_external(init, deps)
+/// Whether a read of memory may leave the loop, decided once over the whole
+/// body: if anything in it writes memory, no read of memory is stable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoadHoisting {
+    /// The body writes no memory, so loads and pure calls are stable.
+    Allowed,
+    /// The body (or a `for` update) writes memory.
+    Refused,
+}
+
+/// What a candidate `let` is judged against, besides the loop's own variants.
+#[derive(Clone, Copy)]
+struct HoistRules<'a> {
+    loads: LoadHoisting,
+    facts: HoistFacts<'a>,
+}
+
+impl HoistRules<'_> {
+    /// A top-level `let x = e` whose local is a never-reassigned scalar and
+    /// whose `e` is a loop-invariant non-trapping computation.
+    ///
+    /// `e` is a pure-arithmetic tree ([`invariance::is_hoistable_init`]),
+    /// always; or — when [`LoadHoisting::Allowed`] — a read of memory
+    /// ([`invariance::is_hoistable_load`]: `obj.scale`, `arr[k]`, `*p`, and
+    /// arithmetic over them) or a call to a function proven pure and
+    /// non-throwing ([`invariance::is_hoistable_call`]). The load gate is the
+    /// whole of the anti-aliasing proof for both surfaces and doubles as the
+    /// veto for a pure call: the call itself touches no memory, but the
+    /// *caller*'s body might still write something the call's result would need
+    /// to have observed had it stayed in place.
+    fn admits(&self, stmt: &HirStmt, deps: &LoopDeps) -> bool {
+        let HirStmtKind::VariableDecl(vd) = &stmt.kind else {
+            return false;
+        };
+        let Some(init) = &vd.init else {
+            return false;
+        };
+        let loads_allowed = self.loads == LoadHoisting::Allowed;
+        let computable = invariance::is_hoistable_init(init)
+            || (loads_allowed && invariance::is_hoistable_load(init))
+            || (loads_allowed && invariance::is_hoistable_call(init, self.facts));
+        vd.ty.is_by_value_scalar()
+            && !deps.mutated_locals.contains(&vd.local)
+            && computable
+            && invariance::operands_all_external(init, deps)
+    }
 }
 
 #[cfg(test)]

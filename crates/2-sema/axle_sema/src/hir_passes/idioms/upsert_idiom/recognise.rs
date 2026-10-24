@@ -6,8 +6,7 @@
 //! exactly as it was, which costs a probe and nothing else.
 
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, MapUpsertOps,
-    MethodId, TypeId,
+    HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, MapUpsertOps, TypeId,
 };
 
 use super::inert;
@@ -50,7 +49,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
         return None;
     };
     let lookup = as_call(decl.init.as_ref()?)?;
-    let (class, lookup_slot) = method_of(&lookup.target)?;
+    let (class, lookup_slot) = lookup.target.as_method()?;
     let ops = *ops.get(&class)?;
     if lookup_slot != ops.lookup {
         return None;
@@ -131,7 +130,7 @@ fn update_of<'a>(
         return None;
     };
     let update = as_call(expr)?;
-    let (update_class, update_slot) = method_of(&update.target)?;
+    let (update_class, update_slot) = update.target.as_method()?;
     if update_class != class || update_slot != ops.update {
         return None;
     }
@@ -149,17 +148,6 @@ fn update_of<'a>(
 fn as_call(expr: &HirExpr) -> Option<&axle_hir::HirCallExpr> {
     match &expr.kind {
         HirExprKind::Call(c) => Some(c),
-        _ => None,
-    }
-}
-
-/// The `(class, slot)` a method call names.
-///
-/// Only [`HirCallTarget::Method`] answers: a trait dispatch names no single
-/// body, and everything else is not a method at all.
-fn method_of(target: &HirCallTarget) -> Option<(TypeId, MethodId)> {
-    match target {
-        HirCallTarget::Method { class, method } => Some((*class, *method)),
         _ => None,
     }
 }

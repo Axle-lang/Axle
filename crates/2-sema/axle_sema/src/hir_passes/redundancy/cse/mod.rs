@@ -42,8 +42,8 @@ use axle_hir::{
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
-use key::{build_key, Key, KeyCache};
-use writes::{BlockWrites, WriteWindow};
+use key::{Key, KeyCache, KeyScope};
+use writes::WriteWindow;
 
 /// Eliminate repeated pure-arithmetic subexpressions per block.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
@@ -63,6 +63,15 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
         cse.minter.commit_to(f);
     }
     program.restore_node_id_allocator(ids);
+}
+
+/// Where the first occurrence of each repeated key is materialised: the keys
+/// that repeat, the temporaries already minted for them, and the statements the
+/// declarations are appended to.
+struct Emission<'a> {
+    repeated: &'a HashSet<Key>,
+    emitted: &'a mut HashMap<Key, LocalId>,
+    out: &'a mut Vec<HirStmt>,
 }
 
 struct Cse<'a> {
@@ -101,7 +110,11 @@ impl Cse<'_> {
         for (i, stmt) in block.stmts.iter().enumerate() {
             let writes = window.visible_at(i);
             for e in stmt_values(stmt) {
-                count_keys(e, &writes, &mut counts, &mut cache);
+                let mut scope = KeyScope {
+                    writes: &writes,
+                    cache: &mut cache,
+                };
+                count_keys(e, &mut scope, &mut counts);
             }
         }
         let repeated: HashSet<Key> = counts
@@ -121,11 +134,20 @@ impl Cse<'_> {
             // node live in THIS iteration (emit + replace share it).
             cache.clear();
             let writes = window.visible_at(i);
+            let mut scope = KeyScope {
+                writes: &writes,
+                cache: &mut cache,
+            };
+            let mut emission = Emission {
+                repeated: &repeated,
+                emitted: &mut emitted,
+                out: &mut out,
+            };
             for e in stmt_values(&stmt) {
-                self.emit_decls(e, &repeated, &writes, &mut emitted, &mut out, &mut cache);
+                self.emit_decls(e, &mut scope, &mut emission);
             }
             for top in stmt_top_exprs_mut(&mut stmt) {
-                self.replace_in_value(top, &writes, &emitted, &mut cache);
+                self.replace_in_value(top, &mut scope, emission.emitted);
             }
             out.push(stmt);
         }
@@ -134,26 +156,18 @@ impl Cse<'_> {
 
     /// For each repeated key first seen in `e`, materialise `let _cse =
     /// <subtree>` into `out` and record the temporary.
-    fn emit_decls(
-        &mut self,
-        e: &HirExpr,
-        repeated: &HashSet<Key>,
-        writes: &BlockWrites,
-        emitted: &mut HashMap<Key, LocalId>,
-        out: &mut Vec<HirStmt>,
-        cache: &mut KeyCache,
-    ) {
+    fn emit_decls(&mut self, e: &HirExpr, scope: &mut KeyScope<'_>, emission: &mut Emission<'_>) {
         if is_operator_root(e) {
-            if let Some(key) = build_key(e, writes, cache) {
-                if repeated.contains(&key) && !emitted.contains_key(&key) {
+            if let Some(key) = scope.key_of(e) {
+                if emission.repeated.contains(&key) && !emission.emitted.contains_key(&key) {
                     let tmp = self.fresh_local(&e.ty, e.span);
-                    out.push(make_decl(tmp, e.clone()));
-                    emitted.insert(key, tmp);
+                    emission.out.push(make_decl(tmp, e.clone()));
+                    emission.emitted.insert(key, tmp);
                 }
             }
         }
         for c in cse_children(e) {
-            self.emit_decls(c, repeated, writes, emitted, out, cache);
+            self.emit_decls(c, scope, emission);
         }
     }
 
@@ -164,14 +178,13 @@ impl Cse<'_> {
     fn replace_in_value(
         &mut self,
         e: &mut HirExpr,
-        writes: &BlockWrites,
+        scope: &mut KeyScope<'_>,
         emitted: &HashMap<Key, LocalId>,
-        cache: &mut KeyCache,
     ) {
         match &mut e.kind {
-            HirExprKind::Assign(a) => self.replace_in_value(&mut a.value, writes, emitted, cache),
-            HirExprKind::Compound(c) => self.replace_in_value(&mut c.value, writes, emitted, cache),
-            _ => self.replace_keys(e, writes, emitted, cache),
+            HirExprKind::Assign(a) => self.replace_in_value(&mut a.value, scope, emitted),
+            HirExprKind::Compound(c) => self.replace_in_value(&mut c.value, scope, emitted),
+            _ => self.replace_keys(e, scope, emitted),
         }
     }
 
@@ -180,12 +193,11 @@ impl Cse<'_> {
     fn replace_keys(
         &mut self,
         e: &mut HirExpr,
-        writes: &BlockWrites,
+        scope: &mut KeyScope<'_>,
         emitted: &HashMap<Key, LocalId>,
-        cache: &mut KeyCache,
     ) {
         if is_operator_root(e) {
-            if let Some(key) = build_key(e, writes, cache) {
+            if let Some(key) = scope.key_of(e) {
                 if let Some(&tmp) = emitted.get(&key) {
                     let (span, ty) = (e.span, e.ty.clone());
                     *e = self.build_expr(span, ty, HirExprKind::Local(tmp));
@@ -194,7 +206,7 @@ impl Cse<'_> {
             }
         }
         for c in cse_children_mut(e) {
-            self.replace_keys(c, writes, emitted, cache);
+            self.replace_keys(c, scope, emitted);
         }
     }
 
@@ -346,19 +358,14 @@ fn is_operator_root(e: &HirExpr) -> bool {
     )
 }
 
-fn count_keys(
-    e: &HirExpr,
-    writes: &BlockWrites,
-    counts: &mut HashMap<Key, usize>,
-    cache: &mut KeyCache,
-) {
+fn count_keys(e: &HirExpr, scope: &mut KeyScope<'_>, counts: &mut HashMap<Key, usize>) {
     if is_operator_root(e) {
-        if let Some(key) = build_key(e, writes, cache) {
+        if let Some(key) = scope.key_of(e) {
             *counts.entry(key).or_insert(0) += 1;
         }
     }
     for c in cse_children(e) {
-        count_keys(c, writes, counts, cache);
+        count_keys(c, scope, counts);
     }
 }
 

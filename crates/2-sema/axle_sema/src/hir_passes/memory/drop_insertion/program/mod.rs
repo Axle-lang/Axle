@@ -1,0 +1,15 @@
+//! Program-level facts every body's rewrite reads, computed once under a shared
+//! borrow before the first body is touched.
+//!
+//! Entry: the whole `HirProgram`, read-only. Exit: frozen tables (`ProgramTables`) —
+//! destructor registry, callee argument ownership, which functions return a fresh
+//! owned object or closure, which enums own a payload — that the per-function walk
+//! consumes and never recomputes.
+
+pub(super) mod closure_env;
+pub(super) mod collectors;
+pub(super) mod join_ownership;
+pub(super) mod owned_object;
+pub(super) mod program_facts;
+pub(super) mod program_tables;
+pub(in crate::hir_passes) mod returns_fresh;

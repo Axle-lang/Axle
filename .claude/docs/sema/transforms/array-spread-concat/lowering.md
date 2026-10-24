@@ -208,7 +208,7 @@ The element cleanup is the existing `FreeArray { element_cleanup }` (or
   the copy-time increments;
 - a borrowed `string[]` or scalar result is a bare buffer free.
 
-The alias and reassignment guards of `drop_insertion` (`realias.rs`,
+The alias and reassignment guards of `drop_insertion` (`reclaim/reassign.rs`,
 `Walker::defuse_realiased_assigns`) apply to the result without change. A concat result is always a fresh buffer,
 so it always opens a new origin.
 

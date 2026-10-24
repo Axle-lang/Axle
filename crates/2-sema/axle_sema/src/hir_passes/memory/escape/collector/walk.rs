@@ -34,14 +34,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // The slot is born here: pin the loop depth it lives at, so a
             // later write can tell an iteration-local slot from one the
             // loop merely reuses (`outlives_iteration`).
-            HirStmtKind::VariableDecl(v) => self.record_decl_scope(v.local.0),
+            HirStmtKind::VariableDecl(v) => self.record_decl_scope(v.local),
             // A `for`-init declares its binding in the loop's own scope, but
             // the descent reaches it only after `loop_depth` was bumped; pin it
             // at the enclosing depth first (`record_decl_scope` keeps the first).
             HirStmtKind::ForLoop(f) => {
                 if let Some(init) = &f.init {
                     if let HirStmtKind::VariableDecl(v) = &init.kind {
-                        self.record_decl_scope(v.local.0);
+                        self.record_decl_scope(v.local);
                     }
                 }
             }

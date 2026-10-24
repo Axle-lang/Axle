@@ -250,6 +250,17 @@ struct VectorPlan {
     span: Span,
 }
 
+impl VectorPlan {
+    /// The span the vector main loop covers.
+    fn lane_span(&self) -> LaneSpan<'_> {
+        LaneSpan {
+            lo: &self.lo,
+            hi: &self.hi,
+            inclusive: self.inclusive,
+        }
+    }
+}
+
 impl Vectorizer<'_> {
     /// `Some(Block{ vector_main; scalar_tail })` when `stmt` is a
     /// vectorisable `for` — either the element-wise store form
@@ -341,12 +352,10 @@ impl Vectorizer<'_> {
             VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
-            Refusal {
-                blocker: Blocker::TripCountBelowVectorFloor,
-                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-            },
-        )?;
+        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
+            blocker: Blocker::TripCountBelowVectorFloor,
+            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+        })?;
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>`; the check reuses
         // `build_vec` (the pattern's SSOT). `iv == induction` is a placeholder —
@@ -369,19 +378,11 @@ impl Vectorizer<'_> {
             check: *check,
             len_source: *len_source,
         });
-        let prechecks = owed_prechecks(
-            &buffers,
-            LaneSpan {
-                lo: &range.lo,
-                hi: &range.hi,
-                inclusive: range.inclusive,
-            },
-            &self.counts,
-        )
-        .ok_or(Refusal {
-            blocker: Blocker::LoopStartNotANonNegativeLiteral,
-            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
-        })?;
+        let prechecks =
+            owed_prechecks(&buffers, LaneSpan::of_range(range), &self.counts).ok_or(Refusal {
+                blocker: Blocker::LoopStartNotANonNegativeLiteral,
+                detail: PRECHECK_BOUNDS_ABOVE_ONLY,
+            })?;
         Ok(VectorPlan {
             induction,
             iv_ty,

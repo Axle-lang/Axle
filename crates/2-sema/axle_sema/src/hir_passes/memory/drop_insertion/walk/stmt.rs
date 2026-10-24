@@ -1,0 +1,335 @@
+//! Per-statement dispatcher for the drop-insertion walker.
+//!
+//! `Walker::handle_stmt` routes each statement to the cleanup it contributes:
+//! a `VariableDecl` may register an owning binding (`handle_variable_decl`),
+//! a `Return` / `Throw` flushes the current chain skipping bindings the
+//! exit value still reads (`handle_return`), control-flow statements
+//! recurse into their bodies. Split into its own file because the
+//! per-binding ownership reasoning is the densest part of the walker.
+
+use axle_hir::visitor::{self, HirStmtRewrite};
+use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
+
+use super::walker::Walker;
+use crate::error::SemanticError;
+use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
+use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, Raised, TryFrame};
+
+impl Walker<'_> {
+    /// Push a binding onto the innermost cleanup scope, or record a
+    /// scope-imbalance diagnostic when the walker drifted from the
+    /// block structure (should be unreachable). `pub(super)` so the
+    /// per-binding handlers in `walk::decl` register through it.
+    pub(in super::super) fn register_cleanup(&mut self, local: LocalId) {
+        match self.scopes.last_mut().map(|s| &mut s.entries) {
+            Some(scope) => scope.push(CleanupEntry::Release(local)),
+            None => self
+                .errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
+    /// Rewrite a `try` with its body's floor recorded **and what it receives**,
+    /// so an exception this `try` handles releases only what the body declared
+    /// — the handler still reads everything declared before the `try` — while
+    /// one no clause accepts reaches the `try` above, or leaves the function
+    /// (`unwind::unwind_reach`). The catches and the finally are not inside
+    /// the try they belong to, and see the enclosing frames.
+    fn rewrite_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
+        self.try_frames.push(TryFrame::open(
+            self.scopes.len(),
+            &tc.catches,
+            Finally::of(tc.finally_block.as_ref()),
+        ));
+        self.rewrite_block(&mut tc.try_block);
+        self.try_frames.pop();
+        for catch in &mut tc.catches {
+            self.rewrite_block(&mut catch.body);
+        }
+        if let Some(finally_block) = tc.finally_block.as_mut() {
+            self.rewrite_block(finally_block);
+        }
+    }
+
+    /// Take over a source `defer` and push its body onto the innermost
+    /// cleanup scope, at the position the source registered it.
+    ///
+    /// The pass owns the schedule from here on: the body is emitted by the
+    /// exit emitters, LIFO among the releases of the same frame, so a
+    /// `defer b.close()` written under `let b` runs while `b` is still
+    /// whole. Codegen sees no `Defer` statement at all.
+    fn register_defer(&mut self, body: HirStmt) {
+        match self.scopes.last_mut() {
+            Some(scope) => scope.entries.push(CleanupEntry::Defer(Box::new(body))),
+            None => self
+                .errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
+    /// `true` when the block that serial names is still on the stack.
+    /// The block the walk is inside — the innermost open frame.
+    ///
+    /// [`ScopeSerial::NONE_OPEN`] when the stack is empty, which no correct walk
+    /// reaches.
+    pub(in super::super) fn current_scope(&self) -> ScopeSerial {
+        self.scopes
+            .last()
+            .map(|s| s.serial)
+            .unwrap_or(ScopeSerial::NONE_OPEN)
+    }
+
+    pub(in super::super) fn scope_is_open(&self, serial: ScopeSerial) -> bool {
+        self.scopes.iter().any(|s| s.serial == serial)
+    }
+
+    /// Register `local`'s cleanup in the block that serial names, rather than
+    /// in the innermost one.
+    ///
+    /// The two callers differ in where the *decision* is taken.
+    /// [`Self::register_cleanup`] is called from the declaration, where the
+    /// innermost block is the binding's own. This one is called from a field
+    /// store that hands an abandoned buffer to a local declared elsewhere — the
+    /// release is owed when *that* local's block exits, and nowhere else.
+    pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
+        match self.scopes.iter_mut().find(|s| s.serial == serial) {
+            Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
+            None => self
+                .errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
+    /// Remove `local` from every open cleanup scope. Called only where the
+    /// ledger reports that `local` stopped holding its backing's release, so
+    /// the scope stack and the ledger cannot disagree about what will be
+    /// emitted.
+    pub(in super::super) fn drop_scope_entry(&mut self, local: LocalId) {
+        for scope in &mut self.scopes {
+            scope
+                .entries
+                .retain(|e| !matches!(e, CleanupEntry::Release(l) if *l == local));
+        }
+    }
+
+    pub(in super::super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        let span = stmt.span;
+        match stmt.kind {
+            HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
+            HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
+            HirStmtKind::Throw(mut throw) => {
+                // More conservative than `handle_return`: every local the
+                // thrown value reads is skipped, with no scratch-freeable
+                // hoist. A thrown value escapes the frame, so a copy cannot be
+                // proven non-aliasing — keeping the reads alive leaks on the
+                // exception path but never dangles.
+                self.stamp_throwing_calls(&throw.value, span);
+                // Before the releases below: they are what hands the value on,
+                // and the question is who owned it up to here.
+                throw.value_owned = self.thrown_value_is_owned_here(&throw.value);
+                let referenced = collect_locals(&throw.value);
+                // The class this `throw` names decides which enclosing `try`
+                // receives it, and therefore how far down the releases reach.
+                let raised = Raised::from_thrown_class(throw.thrown_class);
+                self.emit_throw_exit_decs(out, &referenced, &raised, span);
+                out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
+            }
+            HirStmtKind::While(mut s) => {
+                // A throwing call in the loop condition (`while (g())`) runs
+                // with the owned locals live; snapshot them on its unwind
+                // edge, in mirror of the `If` condition, so an exception with
+                // no enclosing `try` still releases them (else they leak).
+                self.stamp_throwing_calls(&s.condition, span);
+                self.walk_loop_body(&mut s.body);
+                out.push(HirStmt::new(HirStmtKind::While(s), span));
+            }
+            HirStmtKind::DoWhile(mut s) => {
+                self.stamp_throwing_calls(&s.condition, span);
+                self.walk_loop_body(&mut s.body);
+                out.push(HirStmt::new(HirStmtKind::DoWhile(s), span));
+            }
+            HirStmtKind::ForLoop(mut s) => {
+                // The `for` init binding lives across every iteration, so it is
+                // routed through `walk::stmt` in the enclosing frame — not the
+                // per-iteration body frame — to register its cleanup once.
+                if let Some(init) = s.init.take() {
+                    let mut init = *init;
+                    // Mirror `rewrite_block`'s pre-pass: a value-position block in
+                    // the init hosts owning bindings `walk::stmt` never descends
+                    // into, so only this pre-walk files their cleanup. It is
+                    // add-only — each inner block is rewritten through its own scope
+                    // frame.
+                    self.reaching_value_blocks(|walker| {
+                        visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
+                    });
+                    let mut scratch = Vec::with_capacity(1);
+                    self.handle_stmt(init, &mut scratch);
+                    s.init = scratch.into_iter().next().map(Box::new);
+                }
+                // The condition and update expressions run each iteration
+                // with the owned locals live; a throwing call in either needs
+                // its unwind-edge snapshot, in mirror of the `If` condition.
+                if let Some(cond) = &s.condition {
+                    self.stamp_throwing_calls(cond, span);
+                }
+                if let Some(update) = &s.update {
+                    self.stamp_throwing_calls(update, span);
+                }
+                self.walk_loop_body(&mut s.body);
+                out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
+            }
+            HirStmtKind::ForOf(mut s) => {
+                // The iterable is evaluated with the owned locals live; a
+                // throwing call in it needs its unwind-edge snapshot too.
+                self.stamp_throwing_calls(&s.iterable, span);
+                self.walk_loop_body(&mut s.body);
+                out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
+            }
+            // A `defer` is a registration, not an instruction: it emits nothing
+            // here and its body is scheduled onto the current frame. The walk
+            // that re-emitted this statement never entered the body, so its
+            // ownership is unchanged.
+            HirStmtKind::Defer(body) => self.register_defer(*body),
+            HirStmtKind::Break => {
+                self.emit_loop_exit_decs(out, span);
+                out.push(HirStmt::new(HirStmtKind::Break, span));
+            }
+            HirStmtKind::Free(ptr) => self.free_stmt(ptr, span, out),
+            HirStmtKind::Continue => {
+                self.emit_loop_exit_decs(out, span);
+                out.push(HirStmt::new(HirStmtKind::Continue, span));
+            }
+            HirStmtKind::TryCatch(mut tc) => {
+                self.rewrite_try_catch(&mut tc);
+                out.push(HirStmt::new(HirStmtKind::TryCatch(tc), span));
+            }
+            // Enumerated (no `other =>`): a new loop-bearing statement must
+            // break compilation rather than skip `walk_loop_body`'s refcount
+            // decrements. `VariableDecl` is the only arm that registers a cleanup.
+            other @ (HirStmtKind::Expression(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::Error) => {
+                let around = match &other {
+                    HirStmtKind::Expression(e) => {
+                        self.stamp_throwing_calls(e, span);
+                        self.defuse_realiased_assigns(e);
+                        self.reclaim_reassigned_local(e, span, out);
+                        self.handle_field_store(e, out);
+                        self.around_hand_over(e, span)
+                    }
+                    // An `if (g()) { … }` condition runs with the
+                    // current owned locals live; the branches are
+                    // recursed (with their own scopes) by `rewrite_block`.
+                    HirStmtKind::If(ifs) => {
+                        self.stamp_throwing_calls(&ifs.condition, span);
+                        AroundStatement::default()
+                    }
+                    _ => AroundStatement::default(),
+                };
+                out.extend(around.before);
+                visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
+                out.extend(around.after);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
+    use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
+    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
+
+    /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
+    /// `DropArray` the scope-exit drop would have emitted — header offset and
+    /// tier size included. The operand's own type cannot say either
+    /// (`HeapOwned<i8>` is what a single object carries too), so a free that
+    /// read the type released `base + ARRAY_HEADER_SIZE`.
+    #[test]
+    fn test_free_stmt_on_a_buffer_local_becomes_a_tier_correct_drop_array() {
+        with_walker(|w| {
+            // Filed through the ledger, as the declaration path does — the
+            // plan lives on the backing, so there is no second table to seed.
+            w.releases.claim(
+                Backed::Local(LocalId::new(0)),
+                ReleasePlan::Buffer(ArrayBufferDrop {
+                    has_header: true,
+                    huge_size: Some(4096),
+                }),
+            );
+            let mut out = Vec::new();
+            w.free_stmt(local_operand(0), Span::new(0, 1), &mut out);
+            assert_eq!(out.len(), 1, "a local operand names no place to clear");
+            match out.remove(0).kind {
+                HirStmtKind::DropArray {
+                    has_header,
+                    free_size,
+                    ..
+                } => {
+                    assert!(has_header, "a malloc<T>(n) buffer frees at its header base");
+                    assert_eq!(
+                        free_size,
+                        Some(4096),
+                        "an mmap'd buffer is unmapped at its exact size, not libc-freed"
+                    );
+                }
+                other => panic!("expected a DropArray, got {other:?}"),
+            }
+        });
+    }
+
+    /// An operand with no registered buffer plan — a single `HeapOwned<T>`
+    /// object, a raw `ptr<T>` — keeps `Free`. No header precedes it, and
+    /// aiming a free 16 bytes earlier would be the mirror of the bug above.
+    #[test]
+    fn test_free_stmt_on_a_plain_pointer_stays_a_free() {
+        with_walker(|w| {
+            let mut out = Vec::new();
+            w.free_stmt(local_operand(7), Span::new(0, 1), &mut out);
+            assert!(
+                matches!(out.first().map(|s| &s.kind), Some(HirStmtKind::Free(_))),
+                "an operand with no buffer plan must not gain a header offset"
+            );
+            assert_eq!(out.len(), 1, "a local operand names no place to clear");
+        });
+    }
+
+    /// `register_cleanup` with no open scope frame (the scope stack drifted
+    /// from the block structure — unreachable in a sema-clean compilation)
+    /// must push a typed `drop_insertion_scope_imbalance` diagnostic, never
+    /// panic on an empty-stack index. CONV-023: an "impossible" case is data,
+    /// not a crash.
+    #[test]
+    fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
+        // No scope pushed: the stack is empty.
+        let errors = with_walker(|w| w.register_cleanup(LocalId::new(0)));
+        assert_eq!(
+            errors.len(),
+            1,
+            "register_cleanup on an empty scope stack must record a diagnostic, not panic"
+        );
+    }
+}

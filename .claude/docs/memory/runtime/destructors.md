@@ -74,7 +74,7 @@ deleting the function.
 It is also what lets a release written by hand tell the destructor it already
 happened: a destructor is written once per **class** and cannot know that one
 instance's field was freed, so `free(bx.data)` **clears** `bx.data`, and the
-teardown finds nothing left to release (`drop_insertion::explicit_free`). The
+teardown finds nothing left to release (`drop_insertion::bindings::explicit_free`). The
 place is found by identity, not by how the free was spelled — `free(bx.data)` and
 `let a = bx.data; free(a);` reach one backing, and the release ledger is what
 says so.
@@ -115,7 +115,7 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 - **`HeapAlloc` / `MallocArray`** → an owned class object is `DropOwnedObject` — the class's `drop()` (when it has one) then `libc::free` at the raw pointer, behind a null guard when the binding is nullable, a classless payload a plain free. A heap-owned class is torn down here directly, never through an enclosing `Shared<T>` wrapper; a `MallocArray` buffer takes the tier-correct `FreeArray` / `DropArray` release (the element-walk line below).
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
 - **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk).
-- **A reassigned `string` accumulator** (`s = s + x`, every value it holds its own, every read a copy) → `StringFree` of the value each store supersedes, emitted after the store so the store may read it, and `StringFree` of the final value at scope exit unless a `return` hands it out (`drop_insertion::string_reclaim`). A returned accumulator is the caller's: `returns_owned_string` counts it as an owning producer, by the one predicate both passes read (`hir_analyses::memory::string_accumulator`). A literal it started from is tagged static, and its release is a no-op.
+- **A reassigned `string` accumulator** (`s = s + x`, every value it holds its own, every read a copy) → `StringFree` of the value each store supersedes, emitted after the store so the store may read it, and `StringFree` of the final value at scope exit unless a `return` hands it out (`drop_insertion::reclaim::string_reclaim`). A returned accumulator is the caller's: `returns_owned_string` counts it as an owning producer, by the one predicate both passes read (`hir_analyses::memory::string_accumulator`). A literal it started from is tagged static, and its release is a no-op.
 
 #### What a task is launched with, and what it hands back
 
@@ -362,7 +362,7 @@ it is absent from the chain entirely (see
 
 ### Freeing a scratch read by the returned value
 
-The returned expression is evaluated *after* the exit chain runs, so an owning local the value reads cannot simply be freed first — that would read freed storage. `drop_insertion`'s `Return` handler resolves this in three cases (`handle_return.rs`):
+The returned expression is evaluated *after* the exit chain runs, so an owning local the value reads cannot simply be freed first — that would read freed storage. `drop_insertion`'s `Return` handler resolves this in three cases (`walk/return_exit.rs`):
 
 | Case | Example | What's freed | Why |
 |---|---|---|---|
@@ -427,7 +427,7 @@ what an exception releases is bounded, not the whole frame: the walker records
 `scopes.len()` at the entry of each `try` body (`Walker::try_frames`), and both
 the snapshot a throwing site is stamped with and the releases a `throw`
 statement emits (`emit_throw_exit_decs`) start at the innermost floor.
-The floor is computed by `floor_for` in `drop_insertion::unwind_reach`. The catches and the `finally` are not inside the `try` they
+The floor is computed by `floor_for` in `drop_insertion::unwind::unwind_reach`. The catches and the `finally` are not inside the `try` they
 belong to, and see the enclosing floor.
 
 Codegen replays the stamped list on whichever edge it takes. With no enclosing
@@ -456,7 +456,7 @@ throwing into the `try` must release what the body declared
 (`control_flow/catch_expression_keeps_outer_local.axle`).
 
 The floor is the innermost `try` that **receives** what the site raises, not
-merely the innermost `try` (`drop_insertion::unwind_reach`): a clause accepts a
+merely the innermost `try` (`drop_insertion::unwind::unwind_reach`): a clause accepts a
 class and every subclass of it, a `throw` names its class through
 `HirThrowStmt::thrown_class`, and a call names what its callee declares. A site
 no `try` of the frame receives leaves the function, and its floor is 0 — the

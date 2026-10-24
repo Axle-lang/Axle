@@ -16,14 +16,15 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use super::closure_env::ClosureEnvDrop;
-use super::exit_retention::ExitRetention;
-use super::field_plan::FieldPlan;
-use super::fresh_arrays::FreshArrayProducers;
-use super::program_tables::ProgramTables;
-use super::returns_fresh::ReturnedStorage;
-use super::unwind_reach::Raised;
-use super::Walker;
+use super::elements::fresh_arrays::FreshArrayProducers;
+use super::fields::field_plan::FieldPlan;
+use super::program::closure_env::ClosureEnvDrop;
+use super::program::program_tables::ProgramTables;
+use super::program::returns_fresh::ReturnedStorage;
+use super::unwind::unwind_reach::Raised;
+use super::walk::exit_retention::ExitRetention;
+use super::walk::for_function::WalkSinks;
+use super::walk::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
@@ -119,9 +120,11 @@ impl Fixture {
         Walker::for_function(
             f,
             tables,
-            &mut self.ids,
-            &mut self.errors,
-            &mut self.unwind_stamps,
+            WalkSinks {
+                ids: &mut self.ids,
+                errors: &mut self.errors,
+                unwind_stamps: &mut self.unwind_stamps,
+            },
         )
     }
 }

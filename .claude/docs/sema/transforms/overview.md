@@ -175,7 +175,7 @@ annotation runs after the post-inline rows.
 ## Transforms that are not in either schedule
 
 Six transforms run directly from `SemaPipeline`
-(`hir_builder/pipeline/orchestrate.rs`). Two run before the pre-check half
+(`hir_builder/pipeline/clean_program.rs`). Two run before the pre-check half
 (`synth-destructors`, `prim-bound-dispatch`). Four run after it and before the
 blocking checks: `returns-owned-string`, `upsert-idiom`, `string-acquire`,
 `materialize-temps`. A seventh, `ffi_string_ownership::compute_array_elems`, runs
@@ -194,7 +194,7 @@ half. The last three are the clearest case:
   temporaries to names. Reversing the pair would mean finding a clone, moving it
   into a branch, and keeping its release in step.
 
-The six that run in `orchestrate.rs` go through `pass::watch::run_step`, which
+The six that run in `clean_program.rs` go through `pass::watch::run_step`, which
 files the same ran / gated / inert verdict that the schedule loop files. So "not
 observed" never reads as "changed nothing". Their order and justification are in
 [`../pipeline/overview.md`](../pipeline/overview.md).
@@ -211,4 +211,4 @@ observed" never reads as "changed nothing". Their order and justification are in
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ffi_string_ownership::compute_array_elems` | Runs outside both schedules and is not routed through `pass::watch::run_step`, so the decision journal does not report it | `run_owned_string_elems` in `hir_builder/pipeline/orchestrate.rs` |
+| `ffi_string_ownership::compute_array_elems` | Runs outside both schedules and is not routed through `pass::watch::run_step`, so the decision journal does not report it | `run_owned_string_elems` in `hir_builder/pipeline/clean_program.rs` |

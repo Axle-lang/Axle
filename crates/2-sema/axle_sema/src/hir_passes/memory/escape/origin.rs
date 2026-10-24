@@ -20,14 +20,13 @@
 //! Both peelings share the same projection set ; the only difference
 //! is the alloc-variant filter, captured by [`OriginVariants`].
 //!
-//! The map is keyed by `LocalId.0` for direct array-like access and
-//! cheap re-querying when the caller already has a `Local` read in
-//! hand.
+//! The map is keyed by `LocalId`, so a caller holding a `Local` read queries
+//! it without unwrapping the id.
 
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId};
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.
@@ -43,7 +42,7 @@ pub(in crate::hir_passes) enum OriginVariants {
     AllFour,
 }
 
-/// Per-block `LocalId.0` → alloc-`HirNodeId` map.
+/// Per-block `LocalId` → alloc-`HirNodeId` map.
 ///
 /// Build once with [`OriginMap::build`] ; query as many times as
 /// needed through [`OriginMap::resolve`].
@@ -54,7 +53,7 @@ pub(in crate::hir_passes) struct OriginMap {
     /// dropping it would put the allocation on the stack and let the callee
     /// dangle. A proof that needs "provably still holds that allocation"
     /// (the fresh-return verdict) keeps its own reassignment guard.
-    origins: HashMap<u32, HirNodeId>,
+    origins: HashMap<LocalId, HirNodeId>,
     variants: OriginVariants,
 }
 
@@ -74,20 +73,22 @@ impl OriginMap {
     /// Returns the alloc `HirNodeId` the binding ultimately points
     /// at, or `None` when the binding was initialised from a value
     /// expression that does not lead back to an alloc.
-    pub(in crate::hir_passes) fn lookup_local(&self, local_id: u32) -> Option<HirNodeId> {
-        self.origins.get(&local_id).copied()
+    pub(in crate::hir_passes) fn lookup_local(&self, local: LocalId) -> Option<HirNodeId> {
+        self.origins.get(&local).copied()
     }
 
     /// `true` when `local_id` was recorded as pointing at a known
     /// alloc origin.
-    pub(in crate::hir_passes) fn contains_local(&self, local_id: u32) -> bool {
-        self.origins.contains_key(&local_id)
+    pub(in crate::hir_passes) fn contains_local(&self, local: LocalId) -> bool {
+        self.origins.contains_key(&local)
     }
 
     /// Iterator over every `(local_id, origin)` pair the map carries.
     /// The arena frame-escape fixpoint uses this to propagate
     /// container escape through local-receiver writes.
-    pub(in crate::hir_passes) fn iter_locals(&self) -> impl Iterator<Item = (u32, HirNodeId)> + '_ {
+    pub(in crate::hir_passes) fn iter_locals(
+        &self,
+    ) -> impl Iterator<Item = (LocalId, HirNodeId)> + '_ {
         self.origins.iter().map(|(id, origin)| (*id, *origin))
     }
 
@@ -111,7 +112,7 @@ impl OriginMap {
                 Some(expr.id)
             }
             HirExprKind::Cast(c) => self.resolve(&c.expr),
-            HirExprKind::Local(id) => self.origins.get(&id.0).copied(),
+            HirExprKind::Local(id) => self.origins.get(id).copied(),
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.resolve(&f.receiver),
             HirExprKind::Index(i) => self.resolve(&i.receiver),
             HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => self.resolve(inner),
@@ -130,7 +131,7 @@ impl HirVisit for OriginMap {
         if let HirStmtKind::VariableDecl(v) = &stmt.kind {
             if let Some(init) = &v.init {
                 if let Some(origin) = self.resolve(init) {
-                    self.origins.insert(v.local.0, origin);
+                    self.origins.insert(v.local, origin);
                 }
             }
         }

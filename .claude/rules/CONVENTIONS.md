@@ -565,7 +565,7 @@ the panic unreachable. No vague message.
 **Why**: the message documents why the case cannot happen; a hollow message
 (`"should work"`) is no better than `unwrap`.
 
-**✅**: `hir_passes/memory/drop_insertion/walker_ops.rs`
+**✅**: `hir_passes/memory/drop_insertion/walk/walker_ops.rs`
 `.expect("a call with a live owned binding must be stamped")` — the message names
 the stamp that makes the `None` unreachable.
 

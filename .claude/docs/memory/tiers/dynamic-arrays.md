@@ -252,14 +252,14 @@ Where each caller's answer comes from:
 
 | Caller | `strings` | `objects` |
 |---|---|---|
-| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elem_ownership`, per binding |
+| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding |
 | `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned` — a field is filled only by an `own` / `new` value (a borrow is E0513), so the parent's destructor is its sole releaser |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
 
 #### `elem_ownership` is deny-by-default
 
-`drop_insertion::elem_ownership` grants `Owned` only when all of these hold:
+`drop_insertion::elements::elem_ownership` grants `Owned` only when all of these hold:
 
 - the binding's initialiser is a buffer this scope allocated;
 - every store moves in an object nothing else owns;

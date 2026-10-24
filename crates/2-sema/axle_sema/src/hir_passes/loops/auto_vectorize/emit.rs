@@ -5,7 +5,7 @@
 //!
 //! The residual is dropped — and the rewrite is the bare main loop — when
 //! the trip count is a literal exact multiple of the width
-//! (`legality::tail_is_statically_empty`). It carries no
+//! (`LaneSpan::tail_is_statically_empty`). It carries no
 //! `bounds_prechecks`, so an unreachable residual is a live guard and a
 //! live panic block that nothing downstream removes.
 //!
@@ -23,12 +23,12 @@ use axle_hir::{
     VectorOp,
 };
 
-use crate::hir_passes::loops::auto_vectorize::bounds::IndexedBuffer;
+use crate::hir_passes::loops::auto_vectorize::bounds::{IndexedBuffer, LaneSpan};
 use crate::hir_passes::loops::auto_vectorize::refusal::{
     BODY_NOT_SINGLE_INDEX_STORE, RHS_NOT_A_SAME_INDEX_REBUILD,
 };
 use crate::hir_passes::loops::auto_vectorize::{
-    exhausted, is_local, legality, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
+    exhausted, is_local, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -280,7 +280,7 @@ impl Vectorizer<'_> {
 
         // cond: `iv < n_vec`
         let iv_ref = self.local_ref(iv, &ty, span);
-        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+        let n_vec = self.build_n_vec(plan.lane_span(), &ty, width, span);
         let cond = self.build_expr(
             span,
             HirType::Bool,
@@ -303,7 +303,7 @@ impl Vectorizer<'_> {
         // cover (`super::bounds`).
         let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
         for owed in &plan.prechecks {
-            let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+            let end = self.build_n_vec(plan.lane_span(), &ty, width, span);
             bounds_prechecks.push(owed.against(end, &mut |v| self.int_lit(v, &ty, span)));
         }
 
@@ -337,18 +337,17 @@ impl Vectorizer<'_> {
     /// vector loop didn't cover, reusing the original scalar body and the
     /// original `for-of` induction.
     ///
-    /// `None` when [`legality::tail_is_statically_empty`] proves the
+    /// `None` when [`LaneSpan::tail_is_statically_empty`] proves the
     /// remainder cannot run: the vector loop covers the whole span and the
     /// residual would be a bounds-guarded, panic-block-carrying loop over
     /// an empty range.
     fn emit_scalar_tail(&mut self, plan: &VectorPlan) -> Option<HirStmt> {
-        if legality::tail_is_statically_empty(&plan.lo, &plan.hi, plan.inclusive, plan.shape.lanes)
-        {
+        if plan.lane_span().tail_is_statically_empty(plan.shape.lanes) {
             return None;
         }
         let span = plan.span;
         let width = plan.shape.lanes as i128;
-        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
+        let n_vec = self.build_n_vec(plan.lane_span(), &plan.iv_ty, width, span);
         let iterable = self.build_expr(
             span,
             HirType::Range(Box::new(plan.iv_ty.clone())),
@@ -381,13 +380,12 @@ impl Vectorizer<'_> {
     /// store form and the reduction accumulator share this one builder.
     pub(super) fn build_n_vec(
         &mut self,
-        lo: &HirExpr,
-        hi: &HirExpr,
-        inclusive: bool,
+        lanes: LaneSpan<'_>,
         ty: &HirType,
         width: i128,
         span: Span,
     ) -> HirExpr {
+        let LaneSpan { lo, hi, inclusive } = lanes;
         let span_expr = self.arith(ArithOp::Sub, hi.clone(), lo.clone(), ty, span);
         let count = if inclusive {
             let one = self.int_lit(1, ty, span);

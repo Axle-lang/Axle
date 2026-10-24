@@ -152,7 +152,7 @@ fn lower_one(
     //     the callee's result cannot name it. A result that may alias an
     //     argument (`return h.n;`) leaves that argument with its caller, who
     //     keeps and releases it, so the frame files no drop for it — the Lent
-    //     rule `drop_insertion::moved_out` reads from the same predicate at the
+    //     rule `drop_insertion::bindings::moved_out` reads from the same predicate at the
     //     call site, and the reason the two must agree: a field both the caller
     //     and the teardown release is freed twice.
     if !result_may_borrow_arguments(&program.functions[idx].return_type, result_hands_over) {
@@ -178,7 +178,7 @@ fn lower_one(
         span: synth(span),
         ..HirParameter::default()
     }];
-    f.effective_return_type = HirType::I64;
+    f.set_effective_return_type(HirType::I64);
     // Read before the freshness stamp below is erased.
     let result_drop = if result_hands_over {
         AsyncDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
@@ -190,7 +190,7 @@ fn lower_one(
     // which LLVM rejects. `drop_insertion` read it before this pass ran, so
     // the caller loses nothing.
     f.set_returns_fresh_alloc(Stamped::conservative(false));
-    f.async_frame = Some(layout.type_id);
+    f.set_async_frame(Some(layout.type_id));
     f.set_async_frame_drops(frame_drops);
     f.set_async_array_drops(array_drops);
     f.set_async_result_drop(result_drop);
@@ -286,7 +286,12 @@ impl HirVisitMut for CallSites<'_> {
                     None => return,
                 }
             }
-            _ => return,
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => return,
         };
         let args = mem::take(&mut call.args);
         expr.kind = HirExprKind::CoroCreate(HirCoroCreate {

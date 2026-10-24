@@ -13,6 +13,7 @@ use axle_hir::{
     HirLValue, HirType, LocalId, NodeBuilder, ScalarSignedness, VectorOp, VectorShape,
 };
 
+use crate::hir_builder::expr::dispatch::calls::return_ty::vector_builtin_return_type;
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 
 impl Vectorizer<'_> {
@@ -21,10 +22,8 @@ impl Vectorizer<'_> {
         self.vector_call(shape, VectorOp::Splat, vec![scalar.clone()], scalar.span)
     }
 
-    /// A `HirCallTarget::VectorBuiltin` call node of the given shape / op.
-    /// The result type follows the op: `Store` yields `Unit`, the
-    /// horizontal reductions (`Sum` / `Max` / `Min`) yield the lane scalar
-    /// `elem`, everything else yields the `Vec<elem, lanes>` value.
+    /// A `HirCallTarget::VectorBuiltin` call node of the given shape / op,
+    /// typed by the one table every builder of such a call reads.
     pub(super) fn vector_call(
         &mut self,
         shape: VectorShape,
@@ -32,11 +31,7 @@ impl Vectorizer<'_> {
         args: Vec<HirExpr>,
         span: Span,
     ) -> HirExpr {
-        let ty = match op {
-            VectorOp::Store => HirType::Unit,
-            VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
-            _ => shape.vec(),
-        };
+        let ty = vector_builtin_return_type(shape, op);
         self.build_expr(
             span,
             ty,

@@ -253,7 +253,7 @@ frame cleanup: it runs on every exit path, so an owned value built inside an
 It is freed on both the nominal completion path and the throw/unwind path, by
 two mechanisms:
 
-- **The completion path.** `drop_insertion::handle_decl::register_owned_object_cleanup`
+- **The completion path.** `drop_insertion::walk::decl::register_owned_object_cleanup`
   registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
   inside an `is_async` body. Escape's stack-promotion, whose absence that shape
   would normally signal as "already escaped", never runs there at all — see

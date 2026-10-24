@@ -97,8 +97,20 @@ impl HirVisitMut for Folder<'_> {
         let offset = offset
             .map(|e| self.copy(e))
             .unwrap_or_else(|| self.byte_offset_zero(span));
-        *expr = self.byte_address(span, result_ty, base, offset, signedness);
+        let window = ByteWindow {
+            base,
+            offset,
+            signedness,
+        };
+        *expr = self.byte_address(span, result_ty, window);
     }
+}
+
+/// The pieces of `&(base as ptr<i8>)[offset]`, copied out of the folded chain.
+struct ByteWindow {
+    base: HirExpr,
+    offset: HirExpr,
+    signedness: IndexSignedness,
 }
 
 impl Folder<'_> {
@@ -121,14 +133,12 @@ impl Folder<'_> {
 
     /// `&(base as ptr<i8>)[offset]` — the address `base + offset` bytes, typed as
     /// the pointer the folded cast named.
-    fn byte_address(
-        &mut self,
-        span: Span,
-        result_ty: HirType,
-        base: HirExpr,
-        offset: HirExpr,
-        signedness: IndexSignedness,
-    ) -> HirExpr {
+    fn byte_address(&mut self, span: Span, result_ty: HirType, window: ByteWindow) -> HirExpr {
+        let ByteWindow {
+            base,
+            offset,
+            signedness,
+        } = window;
         let receiver = self.byte_receiver(span, base);
         let index = self.build_expr(
             span,

@@ -19,7 +19,7 @@ use super::fate::FateTables;
 use super::last_use::FunctionFacts;
 use super::stamp;
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::returns_fresh;
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
 /// Write the handover of every launch in every function of `program`.
 ///

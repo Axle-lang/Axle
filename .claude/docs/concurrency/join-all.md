@@ -468,4 +468,4 @@ its own distinct E0739.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Release of aliased child results on cancel | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a cancelled join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::join_ownership`. |
+| Release of aliased child results on cancel | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a cancelled join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::program::join_ownership`. |

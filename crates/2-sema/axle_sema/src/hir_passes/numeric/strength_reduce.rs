@@ -126,7 +126,7 @@ impl StrengthReducer<'_> {
         match ab.op {
             ArithOp::Mul => self.try_rewrite_mul_to_shl(expr),
             ArithOp::Div | ArithOp::Mod => self.try_rewrite_nonneg_pow2(expr),
-            _ => {}
+            ArithOp::Add | ArithOp::Sub => {}
         }
     }
 
@@ -252,7 +252,7 @@ impl StrengthReducer<'_> {
                 }
             }
             // Only `Div`/`Mod` reach here — the caller dispatches the op.
-            _ => return,
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul => return,
         };
         expr.kind = HirExprKind::BitBinary(bit);
     }
@@ -306,7 +306,7 @@ impl StrengthReducer<'_> {
             let folded = match outer_op {
                 ArithOp::Add => c.checked_add(1),
                 ArithOp::Sub => 1i128.checked_sub(c),
-                _ => None,
+                ArithOp::Mul | ArithOp::Div | ArithOp::Mod => None,
             };
             (v, folded)
         } else if let Some((v, c)) = match_self_times_lit(rhs, lhs) {
@@ -314,7 +314,7 @@ impl StrengthReducer<'_> {
             let folded = match outer_op {
                 ArithOp::Add => c.checked_add(1),
                 ArithOp::Sub => c.checked_sub(1),
-                _ => None,
+                ArithOp::Mul | ArithOp::Div | ArithOp::Mod => None,
             };
             (v, folded)
         } else {

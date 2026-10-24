@@ -137,7 +137,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
   `escape/seal.rs`; `record_local_reassign` in both `collector/mod.rs` and
-  `arena/escape.rs`), to a fixpoint
+  `arena/frame_escape/walker.rs`), to a fixpoint
   that also follows alias chains (`q = p; r = q; return r`). The
   reassignment classifier peels a projection the same way the origin map
   does, so `q = c.child; return q;` records the edge on `c`'s alloc — the
@@ -196,7 +196,7 @@ multi-write.
 
 ### 3. `arena/` sub-pass
 
-`hir_passes/memory/escape/arena/{mod, escape, promote, frame_util}.rs` —
+`hir_passes/memory/escape/arena/{mod, promote}.rs` and `arena/frame_escape/` —
 a third sub-pass runs after the heap → stack rewrite. It promotes the
 `HeapAlloc`s the stack pass declined — a value that escapes its block but
 stays confined to the frame — to `ArenaAlloc` (bulk-reclaimed by the
@@ -240,12 +240,12 @@ frame-escaping allocation, or a stdlib handle class stays on the heap.
 Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by
 `borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
-(`arena/escape.rs`) asks `OwnershipFacts::allocation_ctor_args`
+(`arena/frame_escape/walker.rs`) asks `OwnershipFacts::allocation_ctor_args`
 (`axle_hir_facts::ownership::retention`). A retained argument, an `own`
 parameter the constructor stores in a field, is marked frame-escaping. Any
 other argument is tied to its container instead.
 
-`FrameWalker` (`arena/escape.rs`) decides which allocations must stay
+`FrameWalker` (`arena/frame_escape/`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store
 `recv.field = value` normally ties `value`'s lifecycle to the receiver
 alloc's escape status (the fixpoint). The **exception** is a
@@ -463,7 +463,7 @@ storage:
   return path of which — and its tail — **is** the allocation expression
   (`return malloc<i8>(n);`, an array literal) reaches no operand: the buffer
   holds no pointer, and no local named it that the body could have parked in an
-  operand's field first. `hir_passes::drop_insertion::fresh_arrays` collects the
+  operand's field first. `hir_passes::drop_insertion::elements::fresh_arrays` collects the
   set; a builder that fills a local and returns it is outside it, because
   freshness by a local does not prove the buffer was not stored away.
 - **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a

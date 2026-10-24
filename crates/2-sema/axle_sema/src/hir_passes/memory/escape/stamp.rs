@@ -55,8 +55,8 @@ impl HirVisitMut for EscapeStamper {
             // Only the *heap* form carries a question. A `StackAlloc` or an
             // `ArenaAlloc` at this point was placed there by lowering, not by a
             // promotion, and its tier already answers.
-            HirExprKind::HeapAlloc(alloc) => alloc.escape = verdict,
-            HirExprKind::Closure(closure) => closure.escape = verdict,
+            HirExprKind::HeapAlloc(alloc) => alloc.set_escape(verdict),
+            HirExprKind::Closure(closure) => closure.set_escape(verdict),
             _ => {}
         }
     }

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{Finalization, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// A `HeapOwned<class>` field's class id (`None` for a POD / buffer /
-/// shared / borrow field). Mirrors `arena::frame_util::is_heap_owned_object`.
+/// shared / borrow field). Mirrors `arena::frame_escape::classify::is_heap_owned_object`.
 pub(super) fn owned_heap_field_class(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::HeapOwned(inner) => inner.peel_class_id(),
@@ -27,7 +27,10 @@ pub(super) fn owned_heap_field_indices(types: &[(TypeId, HirTypeDef)], class: Ty
     };
     let fields = match def {
         HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. } => fields,
-        _ => return Vec::new(),
+        HirTypeDef::Struct { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => return Vec::new(),
     };
     fields
         .iter()

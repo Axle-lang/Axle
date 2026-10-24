@@ -1,7 +1,7 @@
 //! End-to-end guards for the whole pass: a body in, the cleanup statements
 //! it must and must not carry out.
 //!
-//! These run [`super::driver::run`] (or the block walk under it) over
+//! These run [`driver::run`] (or the block walk under it) over
 //! hand-built HIR, so what they lock is the *pass*, not one module's reading
 //! of it. Counting rules that keep them honest:
 //!
@@ -24,7 +24,7 @@ use axle_hir::{
 };
 
 use super::driver::run;
-use super::unwind_stamp::stamp_node_unwind_cleanups;
+use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use crate::error::SemanticError;
 
 fn sp() -> Span {

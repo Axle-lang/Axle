@@ -36,7 +36,7 @@ use axle_hir::{
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
-use crate::hir_passes::loops::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
+use crate::hir_passes::loops::auto_vectorize::legality::{is_pure_bound, select_lanes};
 use crate::hir_passes::loops::auto_vectorize::refusal::{
     ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS, ADDEND_NOT_A_SAME_INDEX_REBUILD,
     ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC, BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN,
@@ -69,6 +69,17 @@ pub(super) struct ReducePlan {
     prechecks: Vec<OwedPrecheck>,
     body: HirBlock,
     span: axle_diagnostics::Span,
+}
+
+impl ReducePlan {
+    /// The span the vector main loop covers.
+    fn lane_span(&self) -> LaneSpan<'_> {
+        LaneSpan {
+            lo: &self.lo,
+            hi: &self.hi,
+            inclusive: self.inclusive,
+        }
+    }
 }
 
 impl Vectorizer<'_> {
@@ -145,12 +156,10 @@ impl Vectorizer<'_> {
         if elem.is_float() && self.fp_mode != FpMode::Fast {
             return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
-            Refusal {
-                blocker: Blocker::TripCountBelowVectorFloor,
-                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-            },
-        )?;
+        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
+            blocker: Blocker::TripCountBelowVectorFloor,
+            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+        })?;
         let shape = VectorShape::new(elem, lanes);
         // Verify the addend vectorises into `Vec<elem, lanes>`. `iv ==
         // induction` is a discardable placeholder — only the `Some`/`None`
@@ -167,19 +176,11 @@ impl Vectorizer<'_> {
             .ok_or(shape_refusal(ADDEND_NOT_A_SAME_INDEX_REBUILD))?;
         // The buffers are the ones the rebuild actually read, so no admitted
         // shape can bypass the rule.
-        let prechecks = owed_prechecks(
-            &build.buffers,
-            LaneSpan {
-                lo: &range.lo,
-                hi: &range.hi,
-                inclusive: range.inclusive,
-            },
-            &self.counts,
-        )
-        .ok_or(Refusal {
-            blocker: Blocker::LoopStartNotANonNegativeLiteral,
-            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
-        })?;
+        let prechecks = owed_prechecks(&build.buffers, LaneSpan::of_range(range), &self.counts)
+            .ok_or(Refusal {
+                blocker: Blocker::LoopStartNotANonNegativeLiteral,
+                detail: PRECHECK_BOUNDS_ABOVE_ONLY,
+            })?;
         Ok(ReducePlan {
             induction,
             iv_ty,
@@ -286,7 +287,7 @@ impl Vectorizer<'_> {
         let init = decl(iv, ty.clone(), plan.lo.clone(), span);
 
         let iv_ref = self.local_ref(iv, &ty, span);
-        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+        let n_vec = self.build_n_vec(plan.lane_span(), &ty, width, span);
         let cond = self.build_expr(
             span,
             HirType::Bool,
@@ -308,7 +309,7 @@ impl Vectorizer<'_> {
         // cover (`super::bounds`).
         let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
         for owed in &plan.prechecks {
-            let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+            let end = self.build_n_vec(plan.lane_span(), &ty, width, span);
             bounds_prechecks.push(owed.against(end, &mut |v| self.int_lit(v, &ty, span)));
         }
 
@@ -355,12 +356,11 @@ impl Vectorizer<'_> {
     /// sound for the *seeded* tail too: `fold` has already added the vector
     /// partials into `acc`, and an empty residual adds nothing more.
     fn reduce_tail(&mut self, plan: &ReducePlan, width: i128) -> Option<HirStmt> {
-        if legality::tail_is_statically_empty(&plan.lo, &plan.hi, plan.inclusive, plan.shape.lanes)
-        {
+        if plan.lane_span().tail_is_statically_empty(plan.shape.lanes) {
             return None;
         }
         let span = plan.span;
-        let n_vec = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &plan.iv_ty, width, span);
+        let n_vec = self.build_n_vec(plan.lane_span(), &plan.iv_ty, width, span);
         let iterable = self.build_expr(
             span,
             HirType::Range(Box::new(plan.iv_ty.clone())),

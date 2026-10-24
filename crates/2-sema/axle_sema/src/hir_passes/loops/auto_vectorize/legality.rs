@@ -10,26 +10,26 @@ use axle_common::limits::{AUTOVEC_MIN_TRIP_COUNT, SIMD_BASELINE_LANE_BITS};
 use axle_common::SimdCapabilities;
 use axle_hir::{HirExpr, HirExprKind, VectorElem};
 
+use super::bounds::LaneSpan;
+
 /// Widest lane count whose vector loop the trip count actually fills,
 /// starting from the target's widest register and halving down to the
 /// 128-bit baseline. `None` leaves the loop scalar.
 ///
 /// Taking the widest register unconditionally would *lose* loops: a
 /// 12-iteration loop fills eight `i32` lanes but not sixteen, and
-/// [`is_profitable_trip`] would refuse it outright on an AVX-512 host
+/// [`LaneSpan::is_profitable`] would refuse it outright on an AVX-512 host
 /// while a baseline host vectorised it. A runtime trip count reports
 /// profitable at every width, so it always takes the widest.
 pub(super) fn select_lanes(
     caps: SimdCapabilities,
     elem: VectorElem,
-    lo: &HirExpr,
-    hi: &HirExpr,
-    inclusive: bool,
+    span: LaneSpan<'_>,
 ) -> Option<u32> {
     let mut bits = caps.max_lane_bits();
     loop {
         let lanes = bits / elem.bits();
-        if lanes >= 2 && is_profitable_trip(lo, hi, inclusive, lanes) {
+        if lanes >= 2 && span.is_profitable(lanes) {
             return Some(lanes);
         }
         if bits <= SIMD_BASELINE_LANE_BITS {
@@ -39,41 +39,36 @@ pub(super) fn select_lanes(
     }
 }
 
-/// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
-/// vector loop + tail; leave them scalar. A non-constant trip count is
-/// always considered profitable (the tail handles a small remainder).
-pub(super) fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -> bool {
-    // The count itself is `axle_hir::const_trip_count`'s: the inclusive `+ 1`
-    // at `i64::MAX`, a reversed range, and a span too wide for `i64` each have
-    // one right answer, and this pass is not the only consumer that needs it.
-    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
-        // A runtime trip count is always considered profitable — the tail
-        // handles a small remainder.
-        return true;
-    };
-    count >= AUTOVEC_MIN_TRIP_COUNT && count >= u64::from(lanes)
-}
+impl LaneSpan<'_> {
+    /// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
+    /// vector loop + tail; leave them scalar. A runtime trip count is always
+    /// considered profitable — the tail handles a small remainder.
+    ///
+    /// The count itself is `axle_hir::const_trip_count`'s: the inclusive `+ 1` at
+    /// `i64::MAX`, a reversed range, and a span too wide for `i64` each have one
+    /// right answer, and this pass is not the only consumer that needs it.
+    pub(super) fn is_profitable(self, lanes: u32) -> bool {
+        let Some(count) = axle_hir::const_trip_count(self.lo, self.hi, self.inclusive) else {
+            return true;
+        };
+        count >= AUTOVEC_MIN_TRIP_COUNT && count >= u64::from(lanes)
+    }
 
-/// `true` when the residual loop the rewrite appends after the vector main
-/// loop provably runs zero times: both bounds are literals and the trip
-/// count is an exact multiple of the vector width, so `n_vec == hi` and
-/// `for i of n_vec..hi` is empty.
-///
-/// Worth testing because the residual is not free. It is emitted with
-/// `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps
-/// its own runtime guard and its own `axle_panic_oob` block, and no later
-/// pass revisits it — three such loops in the `nucleotides` benchmark, none
-/// of which can execute.
-pub(super) fn tail_is_statically_empty(
-    lo: &HirExpr,
-    hi: &HirExpr,
-    inclusive: bool,
-    lanes: u32,
-) -> bool {
-    let Some(count) = axle_hir::const_trip_count(lo, hi, inclusive) else {
-        return false;
-    };
-    count > 0 && count % u64::from(lanes) == 0
+    /// `true` when the residual loop the rewrite appends after the vector main
+    /// loop provably runs zero times: both bounds are literals and the trip
+    /// count is an exact multiple of the vector width, so `n_vec == hi` and
+    /// `for i of n_vec..hi` is empty.
+    ///
+    /// Worth testing because the residual is not free. It is emitted with
+    /// `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps
+    /// its own runtime guard and its own `axle_panic_oob` block, and no later
+    /// pass revisits it.
+    pub(super) fn tail_is_statically_empty(self, lanes: u32) -> bool {
+        let Some(count) = axle_hir::const_trip_count(self.lo, self.hi, self.inclusive) else {
+            return false;
+        };
+        count > 0 && count % u64::from(lanes) == 0
+    }
 }
 
 /// `true` for a loop bound this pass may duplicate across the main-loop
@@ -113,8 +108,12 @@ mod tests {
         )
     }
 
+    fn span<'e>(lo: &'e HirExpr, hi: &'e HirExpr, inclusive: bool) -> LaneSpan<'e> {
+        LaneSpan { lo, hi, inclusive }
+    }
+
     fn lanes_for(caps: SimdCapabilities, trip: i128) -> Option<u32> {
-        select_lanes(caps, VectorElem::I32, &int(0), &int(trip), false)
+        select_lanes(caps, VectorElem::I32, span(&int(0), &int(trip), false))
     }
 
     #[test]
@@ -149,7 +148,7 @@ mod tests {
             HirExprKind::Local(LocalId::new(0)),
         );
         assert_eq!(
-            select_lanes(avx512, VectorElem::I32, &int(0), &n, false),
+            select_lanes(avx512, VectorElem::I32, span(&int(0), &n, false)),
             Some(16)
         );
     }
@@ -160,7 +159,7 @@ mod tests {
     fn test_select_lanes_refuses_a_one_lane_shape() {
         let baseline = SimdCapabilities::baseline();
         assert_eq!(
-            select_lanes(baseline, VectorElem::I64, &int(0), &int(64), false),
+            select_lanes(baseline, VectorElem::I64, span(&int(0), &int(64), false)),
             Some(2)
         );
     }
@@ -183,60 +182,55 @@ mod tests {
         )
     }
 
-    // ── is_profitable_trip ──────────────────────────────────────────
+    // ── LaneSpan::is_profitable ──────────────────────────────────────────
 
     #[test]
-    fn test_is_profitable_trip_runtime_bounds_always_profitable() {
+    fn test_lane_span_is_profitable_runtime_bounds_always_profitable() {
         // A non-literal bound has an unknown trip count — always rewrite
         // (the main loop simply runs zero times for a small runtime `n`).
-        assert!(is_profitable_trip(&local_expr(0), &lit(100), false, 4));
-        assert!(is_profitable_trip(&lit(0), &local_expr(1), false, 4));
+        assert!(span(&local_expr(0), &lit(100), false).is_profitable(4));
+        assert!(span(&lit(0), &local_expr(1), false).is_profitable(4));
     }
 
     #[test]
-    fn test_is_profitable_trip_below_min_count_is_not_profitable() {
+    fn test_lane_span_is_profitable_below_min_count_is_not_profitable() {
         // count = 4 < AUTOVEC_MIN_TRIP_COUNT (8): leave scalar.
-        assert!(!is_profitable_trip(&lit(0), &lit(4), false, 4));
+        assert!(!span(&lit(0), &lit(4), false).is_profitable(4));
     }
 
     #[test]
-    fn test_is_profitable_trip_at_min_count_is_profitable() {
+    fn test_lane_span_is_profitable_at_min_count_is_profitable() {
         // count = 8 == AUTOVEC_MIN_TRIP_COUNT and >= lanes.
         assert_eq!(AUTOVEC_MIN_TRIP_COUNT, 8);
-        assert!(is_profitable_trip(&lit(0), &lit(8), false, 4));
+        assert!(span(&lit(0), &lit(8), false).is_profitable(4));
     }
 
     #[test]
-    fn test_is_profitable_trip_count_below_lane_width_is_not_profitable() {
+    fn test_lane_span_is_profitable_count_below_lane_width_is_not_profitable() {
         // count = 10 >= min(8) but < lanes(16): a single vector step
         // can't even fill once, so it's not worth it.
-        assert!(!is_profitable_trip(&lit(0), &lit(10), false, 16));
+        assert!(!span(&lit(0), &lit(10), false).is_profitable(16));
     }
 
     #[test]
-    fn test_is_profitable_trip_inclusive_counts_the_endpoint() {
+    fn test_lane_span_is_profitable_inclusive_counts_the_endpoint() {
         // `0..=7` is 8 elements — profitable; `0..7` is 7 — not.
-        assert!(is_profitable_trip(&lit(0), &lit(7), true, 4));
-        assert!(!is_profitable_trip(&lit(0), &lit(7), false, 4));
+        assert!(span(&lit(0), &lit(7), true).is_profitable(4));
+        assert!(!span(&lit(0), &lit(7), false).is_profitable(4));
     }
 
     #[test]
-    fn test_is_profitable_trip_inclusive_max_is_profitable_not_refused() {
+    fn test_lane_span_is_profitable_inclusive_max_is_profitable_not_refused() {
         // `0..=i64::MAX` is 2^63 iterations. The count is computed in `i128`
         // (`axle_hir::const_trip_count`), so the inclusive `+ 1` cannot
         // overflow where an `i64` count would and report *not* profitable.
-        assert!(is_profitable_trip(
-            &lit(0),
-            &lit(i128::from(i64::MAX)),
-            true,
-            4
-        ));
+        assert!(span(&lit(0), &lit(i128::from(i64::MAX)), true).is_profitable(4));
     }
 
     #[test]
-    fn test_is_profitable_trip_reversed_bounds_not_profitable() {
+    fn test_lane_span_is_profitable_reversed_bounds_not_profitable() {
         // hi < lo — degenerate empty/negative span, left scalar.
-        assert!(!is_profitable_trip(&lit(10), &lit(0), false, 4));
+        assert!(!span(&lit(10), &lit(0), false).is_profitable(4));
     }
 
     // ── pure bound / index predicates ───────────────────────────────

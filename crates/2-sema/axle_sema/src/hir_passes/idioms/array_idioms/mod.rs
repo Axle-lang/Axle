@@ -86,6 +86,7 @@ use axle_hir::{
 use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use alias::AliasMap;
+use recognise::NormalisedLoop;
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     // Per-body alias map: aliasing is a body-local property, so a
@@ -222,12 +223,15 @@ fn try_rewrite_for_of(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Option<Vec<HirSt
         HirExprKind::RangeBinary(r) => r,
         _ => return None,
     };
-    if let Some(one) =
-        recognise::recognise_fill_or_copy(induction, range, &for_of.body, stmt.span, facts)
-    {
+    let lp = NormalisedLoop {
+        induction,
+        range,
+        span: stmt.span,
+    };
+    if let Some(one) = recognise::recognise_fill_or_copy(lp, &for_of.body, facts) {
         return Some(vec![one]);
     }
-    let (bulk, residual) = fission::try_peel(induction, range, &for_of.body, facts)?;
+    let (bulk, residual) = fission::try_peel(lp, &for_of.body, facts)?;
     let mut residual_for_of = for_of.clone();
     residual_for_of.body = residual;
     Some(vec![

@@ -49,7 +49,10 @@ pub(super) fn resolve(program: &HirProgram, preserving: &HashSet<FunctionId>) ->
 fn type_name(def: &HirTypeDef) -> &str {
     match def {
         HirTypeDef::Class { name, .. } | HirTypeDef::Struct { name, .. } => name,
-        _ => "",
+        HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => "",
     }
 }
 
@@ -81,7 +84,10 @@ fn verdict(name: &str, outcome: Outcome, detail: impl FnOnce() -> String) {
 fn methods_of(def: &HirTypeDef) -> Option<&[axle_hir::FunctionId]> {
     match def {
         HirTypeDef::Class { methods, .. } | HirTypeDef::Struct { methods, .. } => Some(methods),
-        _ => None,
+        HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => None,
     }
 }
 

@@ -35,7 +35,7 @@ use axle_hir::{
     NodeIdAllocator, ParamId, TypeId,
 };
 
-use substitute::substitute_ctor_body;
+use substitute::CtorSubst;
 
 /// One inlinable constructor, snapshotted under a shared borrow of the
 /// program before the mutable splicing walk begins.
@@ -133,11 +133,16 @@ fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::HirField]> {
             base: None,
             type_params,
             ..
-        } if type_params.is_empty() => Some(fields),
+        } => type_params.is_empty().then_some(fields.as_slice()),
         HirTypeDef::Exception {
             fields, base: None, ..
         } => Some(fields),
-        _ => None,
+        HirTypeDef::Class { .. }
+        | HirTypeDef::Exception { .. }
+        | HirTypeDef::Struct { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => None,
     }
 }
 
@@ -275,7 +280,7 @@ fn rhs_is_field_init_ok(field_ty: &HirType, value: &HirExpr, has_dtor: &HashSet<
 
 /// The class id of a `HeapOwned<class>` object field (`None` for a POD /
 /// buffer / shared / borrow field). Mirrors
-/// `escape::arena::frame_util::is_heap_owned_object`.
+/// `escape::arena::frame_escape::classify::is_heap_owned_object`.
 fn owned_heap_child(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::HeapOwned(inner) => inner.peel_class_id(),
@@ -341,12 +346,17 @@ impl Splicer<'_> {
         if !alloc.args.iter().all(HirExpr::is_pure_arith_leaf) {
             return None;
         }
-        let spliced = substitute_ctor_body(&body, self_param, container, &alloc.args, self.ids);
+        let spliced = CtorSubst {
+            self_param,
+            container,
+            args: &alloc.args,
+        }
+        .splice_body(&body, self.ids);
         alloc.args.clear();
         // The site's own record of what happened to its constructor. Written in
         // the same step as the splice, so an allocation whose body was inlined
         // cannot be found claiming it still owes the call.
-        alloc.ctor = CtorDisposition::InlinedAtSite;
+        alloc.set_ctor(CtorDisposition::InlinedAtSite);
         Some(spliced)
     }
 }

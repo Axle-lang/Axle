@@ -60,7 +60,7 @@ pub(super) struct Gather {
 ///
 /// One per loop. A second over the same table would ask for a line the first
 /// already requested, and one over a different table would double the hint
-/// traffic for a win nothing has measured.
+/// traffic for an unproven win.
 ///
 /// A refusal names the premise the **first candidate** was missing, because
 /// that is the read the author most likely meant. A body with no candidate at
@@ -217,7 +217,7 @@ fn qualify(
 
     // Scalars only. A prefetch reads nothing and so touches no refcount, but an
     // owning element type means the receiver's own indexing carries teardown
-    // decisions this pass has no reason to open — and the measured shape is a
+    // decisions this pass has no reason to open — and the shape that pays is a
     // table of scalars, read through a table of integers.
     let elem = outer
         .receiver
@@ -289,7 +289,7 @@ fn qualify(
 /// body cannot change under it, and arithmetic over them. **Everything else is
 /// refused**, including loads (`Index` / `Field`) and the branching operators —
 /// a load is pure but doubles memory traffic for a hint, and refusing costs at
-/// most a hint on a shape nothing has measured.
+/// most a hint on an unproven shape.
 ///
 /// Division is admitted: a re-emitted divide traps on exactly the operands the
 /// original would, in the same iteration and before it, so the trap a program

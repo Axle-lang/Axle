@@ -6,7 +6,7 @@
 //! tree whose operands all come from **outside** the loop —
 //! [`is_hoistable_init`] + [`operands_all_external`] — and is a `Call`
 //! target proven pure and non-throwing, so the whole call may join it —
-//! [`is_hoistable_call`]. [`extract_subexprs`] is the wider-tree sibling
+//! [`is_hoistable_call`]. [`SubexprExtractor`] is the wider-tree sibling
 //! of the whole-`let` hoist: it pulls a hoistable arithmetic sub-term out
 //! of a larger, still-variant expression instead of requiring the whole
 //! statement to qualify.
@@ -346,106 +346,92 @@ pub(super) fn is_hoistable_call(e: &HirExpr, facts: HoistFacts) -> bool {
 /// and each statement's own top-level value is never itself a
 /// candidate (that is the whole-`let` hoist's job); only a genuine
 /// proper sub-term qualifies.
-pub(super) fn extract_subexprs(
-    body: &mut HirBlock,
-    deps: &LoopDeps,
-    minter: &mut LocalMinter,
-    ids: &mut NodeIdAllocator,
-) -> Vec<HirStmt> {
-    let mut hoisted = Vec::new();
-    for stmt in &mut body.stmts {
-        extract_from_stmt(stmt, deps, minter, ids, &mut hoisted);
-    }
-    hoisted
+pub(super) struct SubexprExtractor<'a> {
+    /// The loop's variant sets: a node reading any of them is not hoistable.
+    pub(super) deps: &'a LoopDeps,
+    /// Mints the `_licm` temporaries.
+    pub(super) minter: &'a mut LocalMinter,
+    /// Mints the replacement `Local` reads.
+    pub(super) ids: &'a mut NodeIdAllocator,
 }
 
-fn extract_from_stmt(
-    stmt: &mut HirStmt,
-    deps: &LoopDeps,
-    minter: &mut LocalMinter,
-    ids: &mut NodeIdAllocator,
-    hoisted: &mut Vec<HirStmt>,
-) {
-    match &mut stmt.kind {
-        HirStmtKind::VariableDecl(vd) => {
-            if let Some(init) = &mut vd.init {
-                extract_children(init, deps, minter, ids, hoisted);
+impl SubexprExtractor<'_> {
+    /// The pre-header `let`s for every hoistable sub-term of `body`'s top-level
+    /// statements, in source order.
+    pub(super) fn extract_from(&mut self, body: &mut HirBlock) -> Vec<HirStmt> {
+        let mut hoisted = Vec::new();
+        for stmt in &mut body.stmts {
+            self.hoist_from_stmt(stmt, &mut hoisted);
+        }
+        hoisted
+    }
+
+    fn hoist_from_stmt(&mut self, stmt: &mut HirStmt, hoisted: &mut Vec<HirStmt>) {
+        match &mut stmt.kind {
+            HirStmtKind::VariableDecl(vd) => {
+                if let Some(init) = &mut vd.init {
+                    self.hoist_from_children(init, hoisted);
+                }
+            }
+            HirStmtKind::Expression(e) => self.hoist_from_children(e, hoisted),
+            _ => {}
+        }
+    }
+
+    /// Search strictly *below* `expr` — `expr` is the statement's own
+    /// top-level value, already judged (accepted or rejected) by the
+    /// whole-`let` hoist, so it is never re-considered here; only a proper
+    /// descendant can be extracted.
+    fn hoist_from_children(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
+        if let Some(children) = expr.trivial_leaf_children_mut() {
+            for child in children {
+                self.hoist_from_expr(child, hoisted);
             }
         }
-        HirStmtKind::Expression(e) => extract_children(e, deps, minter, ids, hoisted),
-        _ => {}
     }
-}
 
-/// Search strictly *below* `expr` — `expr` is the statement's own
-/// top-level value, already judged (accepted or rejected) by the
-/// whole-`let` hoist, so it is never re-considered here; only a proper
-/// descendant can be extracted.
-fn extract_children(
-    expr: &mut HirExpr,
-    deps: &LoopDeps,
-    minter: &mut LocalMinter,
-    ids: &mut NodeIdAllocator,
-    hoisted: &mut Vec<HirStmt>,
-) {
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            extract_from_expr(child, deps, minter, ids, hoisted);
+    /// Depth-first search for the maximal hoistable sub-tree: a node
+    /// qualifying under [`is_hoistable_init`] + [`operands_all_external`] is
+    /// extracted whole (its own children are never separately reconsidered);
+    /// otherwise the search continues into its `trivial_leaf_children_mut` —
+    /// the same family boundary `is_hoistable_init` is built on.
+    fn hoist_from_expr(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
+        if is_hoistable_init(expr) && operands_all_external(expr, self.deps) {
+            self.hoist_in_place(expr, hoisted);
+            return;
         }
+        self.hoist_from_children(expr, hoisted);
     }
-}
 
-/// Depth-first search for the maximal hoistable sub-tree: a node
-/// qualifying under [`is_hoistable_init`] + [`operands_all_external`] is
-/// extracted whole (its own children are never separately reconsidered);
-/// otherwise the search continues into its `trivial_leaf_children_mut` —
-/// the same family boundary `is_hoistable_init` is built on.
-fn extract_from_expr(
-    expr: &mut HirExpr,
-    deps: &LoopDeps,
-    minter: &mut LocalMinter,
-    ids: &mut NodeIdAllocator,
-    hoisted: &mut Vec<HirStmt>,
-) {
-    if is_hoistable_init(expr) && operands_all_external(expr, deps) {
-        hoist_in_place(expr, minter, ids, hoisted);
-        return;
+    /// Replace `expr` in place with a read of a freshly minted temporary,
+    /// pushing `let _licm = <original expr>;` onto `hoisted`. The moved
+    /// subtree keeps its own `HirNodeId`s (no clone, no duplication); only
+    /// the replacement `Local` read is a genuinely new node, minted from
+    /// `ids` exactly as every other post-lowering rewrite mints one.
+    fn hoist_in_place(&mut self, expr: &mut HirExpr, hoisted: &mut Vec<HirStmt>) {
+        let span = expr.span;
+        let ty = expr.ty.clone();
+        let local = self.minter.fresh(|_| "_licm".to_string(), ty.clone(), span);
+        let init = mem::replace(
+            expr,
+            HirExpr::new(
+                self.ids.fresh(),
+                span,
+                ty.clone(),
+                HirExprKind::Local(local),
+            ),
+        );
+        hoisted.push(HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: "_licm".to_string(),
+                ty,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        ));
     }
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            extract_from_expr(child, deps, minter, ids, hoisted);
-        }
-    }
-}
-
-/// Replace `expr` in place with a read of a freshly minted temporary,
-/// pushing `let _licm = <original expr>;` onto `hoisted`. The moved
-/// subtree keeps its own `HirNodeId`s (no clone, no duplication); only
-/// the replacement `Local` read is a genuinely new node, minted from
-/// `ids` exactly as every other post-lowering rewrite mints one.
-fn hoist_in_place(
-    expr: &mut HirExpr,
-    minter: &mut LocalMinter,
-    ids: &mut NodeIdAllocator,
-    hoisted: &mut Vec<HirStmt>,
-) {
-    let span = expr.span;
-    let ty = expr.ty.clone();
-    let local = minter.fresh(|_| "_licm".to_string(), ty.clone(), span);
-    let init = mem::replace(
-        expr,
-        HirExpr::new(ids.fresh(), span, ty.clone(), HirExprKind::Local(local)),
-    );
-    hoisted.push(HirStmt::new(
-        HirStmtKind::VariableDecl(HirVariableDecl {
-            local,
-            name: "_licm".to_string(),
-            ty,
-            init: Some(init),
-            mutability: Mutability::Mutable,
-        }),
-        span,
-    ));
 }
 
 #[cfg(test)]

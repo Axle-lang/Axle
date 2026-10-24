@@ -305,7 +305,7 @@ mod tests {
             ..Default::default()
         });
 
-        let config = PipelineConfig::for_optional(true);
+        let config = PipelineConfig::full();
         let mut errors = Vec::new();
         run_post_check(&mut program, &config, None, &mut errors);
 

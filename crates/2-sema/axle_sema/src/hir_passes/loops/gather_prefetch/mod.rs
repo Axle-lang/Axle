@@ -135,7 +135,7 @@ impl Prefetcher<'_> {
     ///
     /// The first gather only. A second one over the same table would prefetch a
     /// line the first already asked for, and one over a different table would
-    /// double the hint traffic for a second win nothing has measured.
+    /// double the hint traffic for a second, unproven win.
     fn hint_loop(&mut self, body: &mut HirBlock, induction: LocalId, anchor: axle_hir::HirNodeId) {
         match self.first_gather_hint(body, induction) {
             Ok(hint) => {

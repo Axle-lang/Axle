@@ -60,7 +60,7 @@ if [[ -d "${SEMA}/hir_analyses" ]]; then
         echo "  spells. The containers' calls arrive by template instantiation from"
         echo "  stdlib_meta.bin and never cross the lowerer, so the flag reads false"
         echo "  for every HashMap in existence. Derive the flag from the final HIR"
-        echo "  in hir_analyses/layout/hash_key_usage.rs instead."
+        echo "  in hir_analyses/effects/hash_key_usage.rs instead."
         fail=1
     fi
 

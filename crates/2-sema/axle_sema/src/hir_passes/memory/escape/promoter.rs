@@ -68,7 +68,7 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 fn settle_closure_environment(closure: &mut HirClosure, node: HirNodeId) {
     let confined = closure.escape.is_confined();
     if confined {
-        closure.env_tier = EnvTier::Stack;
+        closure.set_env_tier(EnvTier::Stack);
     }
     note(
         node,
@@ -87,7 +87,7 @@ fn settle_closure_environment(closure: &mut HirClosure, node: HirNodeId) {
     let co_owns = matches!(closure.env_tier, EnvTier::Heap | EnvTier::Shared);
     for capture in &mut closure.captures {
         if matches!(capture.ty, HirType::HeapShared(_)) {
-            capture.refcount_on_capture = co_owns;
+            capture.set_refcount_on_capture(co_owns);
         }
     }
 }

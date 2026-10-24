@@ -137,15 +137,6 @@ impl TransformsToggle {
     pub(crate) fn floor() -> Self {
         Self::selecting(|transform| transform.tier() == PassTier::Lower)
     }
-
-    /// The preset for a level: [`Self::all`] unless this is the floor.
-    pub(crate) fn for_optional(enabled: bool) -> Self {
-        if enabled {
-            Self::all()
-        } else {
-            Self::floor()
-        }
-    }
 }
 
 /// Transforms the editor's span index cannot follow: each replaces, moves or
@@ -187,7 +178,7 @@ pub(crate) enum DiagnosticToggle {
 /// Top-level pipeline configuration consumed by [`run`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineConfig {
-    /// Per-pass on/off table. Pre-fill with `for_optional` then override
+    /// Per-pass on/off table. Pre-fill with `full` or `floor` then override
     /// individual flags as needed.
     pub transforms: TransformsToggle,
     /// Diagnostic verbosity.
@@ -206,11 +197,20 @@ pub(crate) struct PipelineConfig {
 }
 
 impl PipelineConfig {
-    /// Default for a CLI / codegen build, with the optional transforms on or off
-    /// per the requested level.
-    pub(crate) fn for_optional(enabled: bool) -> Self {
+    /// A CLI / codegen build with every transform on.
+    pub(crate) fn full() -> Self {
+        Self::with_transforms(TransformsToggle::all())
+    }
+
+    /// A CLI / codegen build at the `-O0` floor: only the transforms something
+    /// mandatory depends on.
+    pub(crate) fn floor() -> Self {
+        Self::with_transforms(TransformsToggle::floor())
+    }
+
+    fn with_transforms(transforms: TransformsToggle) -> Self {
         Self {
-            transforms: TransformsToggle::for_optional(enabled),
+            transforms,
             diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
             lets: LetPropagation::Substitute,
@@ -234,7 +234,7 @@ impl PipelineConfig {
     /// literal is an identifier the span index no longer holds, while a declared
     /// `const` keeps folding because the user asked for it by name.
     pub(crate) fn for_lsp() -> Self {
-        let mut cfg = Self::for_optional(true);
+        let mut cfg = Self::full();
         for transform in SPAN_REWRITING {
             cfg.transforms.disable(*transform);
         }
@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn run_on_empty_program_is_noop() {
         let mut program = HirProgram::new();
-        let cfg = PipelineConfig::for_optional(true);
+        let cfg = PipelineConfig::full();
         run(&mut program, &cfg);
         assert!(program.functions.is_empty());
     }

@@ -25,7 +25,7 @@ use axle_hir_facts::place::alias::peel_transparent;
 use crate::hir_analyses::memory::launch_result::{
     self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
 };
-use crate::hir_passes::memory::drop_insertion::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The program-level facts a handover is decided from, built once per run.
 pub(super) struct FateTables<'a> {

@@ -17,15 +17,14 @@
 //! Entry `promote_arena_allocations`. The destructor-class lookup is the shared
 //! [`super::owned_util::collect_destructor_classes`] and the origin map the shared
 //! [`super::OriginMap`], so the stack and arena passes read one alias graph.
-//! Submodules: [`escape`] (`FrameWalker` + `collect_frame_escape`), [`frame_util`],
+//! Submodules: [`frame_escape`] (`FrameWalker` + `collect_frame_escape`) and
 //! [`promote`] (`ArenaPromoter`).
 //!
 //! The `axle_arena_reset` runs on every exit of the using function, so the arena's
 //! storage lives exactly as long as the frame that owns it — which is why only a
 //! scope-escape-only allocation, and never a frame escape, may join it.
 
-mod escape;
-mod frame_util;
+mod frame_escape;
 mod promote;
 
 use axle_hir::visitor::HirVisitMut;
@@ -34,7 +33,7 @@ use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::owned_util::collect_teardown;
-use escape::collect_frame_escape;
+use frame_escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
 /// Promote every scope-only-escaped `HeapAlloc` to `ArenaAlloc`.

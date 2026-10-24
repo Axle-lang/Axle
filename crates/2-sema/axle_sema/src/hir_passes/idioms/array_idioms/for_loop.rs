@@ -30,6 +30,7 @@ use axle_hir::{
 
 use axle_hir_facts::loops::counted::{step_delta, writes_to};
 
+use super::recognise::NormalisedLoop;
 use super::{fission, recognise, BodyFacts};
 
 /// Rewrite a counted C-style `for` whose body matches the fill / copy
@@ -62,12 +63,15 @@ pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Opt
         hi: Box::new(hi.clone()),
         signedness: RangeSignedness::default(),
     };
-    if let Some(one) =
-        recognise::recognise_fill_or_copy(induction, &range, &for_loop.body, stmt.span, facts)
-    {
+    let lp = NormalisedLoop {
+        induction,
+        range: &range,
+        span: stmt.span,
+    };
+    if let Some(one) = recognise::recognise_fill_or_copy(lp, &for_loop.body, facts) {
         return Some(vec![one]);
     }
-    let (bulk, residual) = fission::try_peel(induction, &range, &for_loop.body, facts)?;
+    let (bulk, residual) = fission::try_peel(lp, &for_loop.body, facts)?;
     let mut residual_for_loop = for_loop.clone();
     residual_for_loop.body = residual;
     Some(vec![

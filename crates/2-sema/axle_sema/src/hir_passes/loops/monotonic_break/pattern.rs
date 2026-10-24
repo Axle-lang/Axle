@@ -26,19 +26,19 @@ use axle_hir::{
 /// Any of these disqualifies the local from the monotonic-flag
 /// transform.
 pub(super) struct ForbiddenLocals {
-    forbidden: HashSet<u32>,
+    forbidden: HashSet<LocalId>,
     /// Locals captured by a `HirExprKind::Closure` environment (fed from
     /// each capture's `CaptureSource::Local`). A captured local is
     /// disqualified from the monotonic-flag transform: even though Stage-1
     /// capture is a by-value copy (the closure holds an independent copy
-    /// and cannot write the outer binding), a future by-reference capture
-    /// could reset the flag from inside the out-of-line closure body this
+    /// and cannot write the outer binding), a by-reference capture
+    /// would be able to reset the flag from inside the out-of-line closure body this
     /// inline walker never sees. Scoping the disqualification to the
     /// *captured* set — rather than blanket-forbidding every local in the
     /// function — is the precision this buys: a monotonic flag that no
     /// closure captures stays optimisable even when the body builds an
     /// unrelated closure.
-    lambda_captured: HashSet<u32>,
+    lambda_captured: HashSet<LocalId>,
     /// `true` when an opaque `HirExprKind::Lambda` — a function value with
     /// no materialised capture set — was seen. Such a node carries no
     /// capture information (its body lives out-of-line in
@@ -64,7 +64,7 @@ impl ForbiddenLocals {
         // An opaque lambda disqualifies every local (no capture set to narrow
         // with); otherwise only a captured local is, its out-of-line body able
         // to reset the flag unseen under reference capture.
-        self.opaque_lambda || self.lambda_captured.contains(&id.0) || self.forbidden.contains(&id.0)
+        self.opaque_lambda || self.lambda_captured.contains(&id) || self.forbidden.contains(&id)
     }
 
     /// Test-only constructor: build the set directly from id lists.
@@ -76,7 +76,7 @@ impl ForbiddenLocals {
             opaque_lambda: false,
         };
         for id in false_assigned.iter().chain(addr_taken.iter()) {
-            s.forbidden.insert(*id);
+            s.forbidden.insert(LocalId::new(*id));
         }
         s
     }
@@ -91,20 +91,20 @@ impl HirVisit for ForbiddenLocals {
                     // literal `true`; any other value can flip it back and break
                     // the "once true, stays true" invariant the rewrite relies on.
                     if !matches!(value.kind, HirExprKind::BoolLiteral(true)) {
-                        self.forbidden.insert(id.0);
+                        self.forbidden.insert(id);
                     }
                 }
                 walk_hir_expr(self, expr);
             }
             HirExprKind::Compound(c) => {
                 if let Some(id) = c.target.as_local() {
-                    self.forbidden.insert(id.0);
+                    self.forbidden.insert(id);
                 }
                 walk_hir_expr(self, expr);
             }
             HirExprKind::AddrOf(inner) => {
                 if let HirExprKind::Local(id) = &inner.kind {
-                    self.forbidden.insert(id.0);
+                    self.forbidden.insert(*id);
                 }
                 walk_hir_expr(self, expr);
             }
@@ -125,7 +125,7 @@ impl HirVisit for ForbiddenLocals {
         // captured local to disqualify it — its out-of-line body could reset the
         // flag unseen. A captured `Param` / `SelfRecv` is never a candidate.
         if let CaptureSource::Local(id) = source {
-            self.lambda_captured.insert(id.0);
+            self.lambda_captured.insert(*id);
         }
     }
 }

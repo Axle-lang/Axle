@@ -1,0 +1,495 @@
+//! What an exit retains: the locals a scope-exit cleanup must leave alone
+//! because the value being handed out may name storage they own.
+//!
+//! Scope-exit cleanup must know, *before* it picks a release, which locals the
+//! exit value reads — a `return`, a `throw`, a block tail. [`ExitRetention`] is
+//! the one answer: it walks the handed-out expression and keeps every local it
+//! reads, except where a call's result provably names none of its operands.
+//!
+//! Entry: three program-level tables, read-only. Exit: the set of locals the
+//! exit must not release, over-approximated towards holding — a leak, never a
+//! double free.
+
+use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirType, LocalId};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
+
+use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
+
+/// What an exit retains: the locals that must outlive the scope-exit cleanup
+/// because the value being handed out may name storage they own, or because a
+/// callee kept one past its return.
+///
+/// The difference from `program::collectors::collect_locals` is the pruning at a
+/// call. Every operand is kept by default, and an operand is dropped only where
+/// the result cannot name what it owns — a scalar, a `string` of a proven
+/// producer, a scalar buffer built at the return
+/// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path, the
+/// operands the callee keeps past its return are kept anyway, for the other
+/// reason: it parked them.
+///
+/// The three tables are program-level and read-only: the callee conventions
+/// come from [`OwnershipFacts`], and the two producer sets from the passes that
+/// prove what a callee mints.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ExitRetention<'a> {
+    pub(in super::super) facts: &'a OwnershipFacts,
+    pub(in super::super) strings: &'a OwnedStringProducers,
+    pub(in super::super) fresh_arrays: &'a FreshArrayProducers,
+}
+
+impl ExitRetention<'_> {
+    /// The locals an exit handing out `result` must not release.
+    pub(in super::super) fn locals_kept_by(&self, result: &HirExpr) -> HashSet<LocalId> {
+        let mut collector = ExitEscapeCollector {
+            locals: HashSet::new(),
+            retention: *self,
+        };
+        collector.visit_expr(result);
+        collector.locals
+    }
+}
+
+struct ExitEscapeCollector<'a> {
+    locals: HashSet<LocalId>,
+    retention: ExitRetention<'a>,
+}
+
+impl HirVisit for ExitEscapeCollector<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Local(id) => {
+                self.locals.insert(*id);
+            }
+            HirExprKind::Call(c) => {
+                if self.result_may_name_an_operand(c, &expr.ty) {
+                    walk_hir_expr(self, expr);
+                    return;
+                }
+                for (i, a) in c.args.iter().enumerate() {
+                    if self.retention.facts.retains_arg(&c.target, i) {
+                        self.visit_expr(a);
+                    }
+                }
+            }
+            // An `ArrayConcat` (`[...a, b]` / `a + b`) allocates a fresh buffer
+            // and copies each segment in — scalars by value, `Shared<U>` by a
+            // per-slot `RefcountInc`, a borrowed string by pointer — so no
+            // source local escapes through it. Pruning the subtree keeps every
+            // source freeable (else `return a + b` leaks its buffers).
+            HirExprKind::ArrayConcat { .. } => {}
+            // Tail `arr[i] = s` yields `s`, and walking the target's receiver
+            // would suppress the array's buffer free. Gated on `string`: an
+            // owning element's per-slot cleanup would free the value that just
+            // escaped.
+            HirExprKind::Assign(a)
+                if matches!(a.target, HirLValue::Index { .. })
+                    && matches!(a.value.ty, HirType::String) =>
+            {
+                if let HirLValue::Index { idx, .. } = &a.target {
+                    self.visit_expr(idx);
+                }
+                self.visit_expr(&a.value);
+            }
+            _ => walk_hir_expr(self, expr),
+        }
+    }
+}
+
+impl ExitEscapeCollector<'_> {
+    /// `true` when this call's result may name storage one of its own operands
+    /// owns — the only ground on which those operands are withheld from the
+    /// scope-exit release.
+    ///
+    /// Asked of the result, where the evidence is: a scalar is its bits, a
+    /// `Unit` is not even that, and a `string` the callee is proven to mint
+    /// ([`OwnedStringProducers::call_returns_owned`]) reaches none of its
+    /// operands. Every other result holds them — a `string` nothing proved to
+    /// mint, a `T | null`, a `Shared<U>`, a raw pointer, an array, a struct.
+    ///
+    /// A callee every return of which *is* a new buffer of scalars
+    /// ([`FreshArrayProducers`]) reaches none of its operands either: the buffer
+    /// holds no pointer and no name of it existed to park it in an operand.
+    ///
+    /// Neither verdict the callee carries answers it. Freshness says what the
+    /// result *is*, never what it was built from: a minted `Wrapper` may hold
+    /// its argument's buffer, and E0513 refuses returning a borrowed
+    /// *parameter*, not storing a borrow of its field in a fresh object. The
+    /// argument's own convention says who owns the value that was passed, never
+    /// where the bytes that come back live: `fn firstOf(l : ArrayList<string>)
+    /// : string { return l.get(0) ?? ""; }` hands back an element `l` still
+    /// owns. Both readings freed what the caller had just been handed.
+    ///
+    /// Which way it errs: towards **holding**, so towards leaking. Closing the
+    /// cases that remain needs a fact about *dependence* — what a result is
+    /// made of — which nothing computes.
+    fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
+        if result.is_value_primitive() || matches!(result, HirType::Unit) {
+            return false;
+        }
+        if matches!(result, HirType::String) {
+            return !self
+                .retention
+                .strings
+                .call_returns_owned(&call.target, self.retention.facts);
+        }
+        let names_new_buffer = result.is_scalar_buffer()
+            && self
+                .retention
+                .fresh_arrays
+                .call_yields_fresh_array(&call.target, self.retention.facts);
+        !names_new_buffer
+    }
+}
+
+/// The exit-retention rule under the shapes that compose it.
+///
+/// The rule has four independent axes — the result's shape, how the callee
+/// treats each operand, whether the callee is proven to mint a `string`, and
+/// which of the two pruned arms is reached — and a defect on any one axis
+/// shows only in a combination, not in that axis alone. These pin the combinations:
+/// a call inside a call, one local reaching the exit through two operands at
+/// once, a target nothing resolves, and the shapes that are pruned whole.
+#[cfg(test)]
+mod tests {
+    use axle_common::OwnershipKind::{Borrowed, Owned};
+    use axle_hir::HirType;
+
+    use crate::hir_passes::memory::drop_insertion::exit_scene::{
+        CallSketch, ExitScene, ARGUMENT, CALLEE, INNER_CALLEE, SECOND_SOURCE,
+    };
+    use crate::hir_passes::memory::drop_insertion::test_support::local_operand;
+
+    /// `return f(buf)` where the result is storage the caller comes to own:
+    /// `buf` is held, whatever `f` proves about the result's identity. Nothing
+    /// here says what is *reachable from* that result, and a fresh object with a
+    /// field pointing into `buf` is the counterexample.
+    #[test]
+    fn test_exit_retention_keeps_a_borrowed_arg_of_an_in_domain_call() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// An `own` argument outlives the call whatever the result is: the callee
+    /// took ownership of it, so the exit must not release it.
+    #[test]
+    fn test_exit_retention_keeps_own_arg_a_proven_callee_parks() {
+        let scene = ExitScene::new().with_callee(&[Owned]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A borrowed argument of a `string`-returning callee nothing proves mints
+    /// is held: the result may be bytes the argument itself owns, and the
+    /// argument's convention says who owns the value that was passed, never
+    /// where the bytes that come back live.
+    #[test]
+    fn test_exit_retention_holds_a_borrowed_arg_of_an_unproven_string_callee() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(
+            scene.keeps(&call, ARGUMENT),
+            "nothing proved the callee minted that buffer, so the argument may own it"
+        );
+    }
+
+    /// …and is pruned when the callee *is* proven to mint: a fresh buffer holds
+    /// none of its operands, which is the whole reason the producer fact is
+    /// consulted here rather than every `string` call holding its operands
+    /// alive.
+    #[test]
+    fn test_exit_retention_prunes_a_borrowed_arg_of_a_proven_string_producer() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_string_producer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// `return buf` — the local IS the value, never freeable.
+    #[test]
+    fn test_exit_retention_keeps_directly_returned_local() {
+        let scene = ExitScene::new();
+        assert!(scene.keeps(&local_operand(ARGUMENT), ARGUMENT));
+    }
+
+    /// `outer(inner(h))` — the shape that shows why a verdict cannot license
+    /// the pruning. Both results are storage the caller comes to own, so both
+    /// operands are held:
+    ///
+    ///     fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }
+    ///     fn outer(x : Wrapper) : i8[]    { return x.w; }
+    ///
+    /// `inner` mints its result — the `Wrapper` is fresh and is not `h` — and
+    /// its field is `h`'s buffer all the same. Pruning `h` because the result
+    /// is fresh released the buffer the caller was handed; the program read
+    /// the second call's bytes out of the first call's value.
+    #[test]
+    fn test_exit_retention_a_fresh_result_does_not_license_pruning_its_sources() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee(&[Borrowed]);
+        let inner = CallSketch::function(INNER_CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        let outer = CallSketch::function(CALLEE).on(inner).returning_a_buffer();
+        assert_eq!(scene.retained_by(&outer), vec![ARGUMENT]);
+    }
+
+    /// The same nesting the other way round: the OUTER callee proves nothing,
+    /// so its result may be a field of its argument — which is the inner
+    /// call's result, which may in turn be the storage `h` owns. Both are
+    /// held.
+    #[test]
+    fn test_exit_retention_unproven_outer_call_keeps_everything_below_it() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee(&[Borrowed]);
+        let inner = CallSketch::function(INNER_CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        let outer = CallSketch::function(CALLEE).on(inner).returning_a_buffer();
+        assert!(scene.keeps(&outer, ARGUMENT));
+    }
+
+    /// One local reaching the exit through two operands of one proven call:
+    /// borrowed in the first slot, `own` in the second. The `own` slot keeps
+    /// it — a callee that takes ownership outlives the call whatever it
+    /// returns — and the pruning of the first slot must not hide that.
+    #[test]
+    fn test_exit_retention_a_slot_that_keeps_is_not_hidden_by_a_slot_that_prunes() {
+        let scene = ExitScene::new().with_callee(&[Borrowed, Owned]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert_eq!(scene.retained_by(&call), vec![ARGUMENT]);
+    }
+
+    /// A target with no static parameter list — a trait method here, a
+    /// constructor or a builtin equally — resolves to no verdict and no
+    /// convention. Every operand is held: the conservative answer is the only
+    /// one available, and it is a leak rather than a release too many.
+    #[test]
+    fn test_exit_retention_an_unresolvable_target_keeps_every_operand() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::unresolvable()
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// No target kind is privileged: a method with an in-domain result holds its
+    /// receiver exactly as a free function holds its parameter, whatever the
+    /// verdict says the result is. `sock.getInputStream()` yields a fresh
+    /// stream that is not the socket and stops working the moment the socket
+    /// closes — the verdict speaks to identity, never to survival.
+    #[test]
+    fn test_exit_retention_an_in_domain_result_holds_a_methods_receiver() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_method_resolving_to_the_callee();
+        let call = CallSketch::method()
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A concat copies each segment into a buffer of its own, so no source is
+    /// named by the result — even when a segment is a call nothing proves. The
+    /// whole subtree is pruned, or a returned concat would leak both sources.
+    #[test]
+    fn test_exit_retention_array_concat_prunes_even_unproven_segments() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let unproven_segment = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        let concat = ExitScene::spread_concat(vec![unproven_segment, local_operand(SECOND_SOURCE)]);
+        assert!(scene.retained_by(&concat).is_empty());
+    }
+
+    /// The shape the defect was found in: a `string`-returning callee nothing
+    /// proves mints holds its borrowed argument. Here that argument is the
+    /// receiver —
+    ///
+    ///     fn firstOf(l : ArrayList<string>) : string { return l.get(0) ?? ""; }
+    ///
+    /// — and the result is the element the list's own buffer still holds. The
+    /// convention says the caller keeps `l` alive across the call; it says
+    /// nothing about the bytes that come back, and releasing `l` at the same
+    /// exit frees them.
+    #[test]
+    fn test_exit_retention_an_unproven_string_callee_keeps_its_borrowed_argument() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// …through the receiver rather than a parameter, which no target kind
+    /// excuses: the same callee reached as a method hands back a field of
+    /// `self` just as readily, and a target-kind filter here is what let the
+    /// release through.
+    #[test]
+    fn test_exit_retention_an_unproven_string_method_keeps_its_borrowed_receiver() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_method_resolving_to_the_callee();
+        let call = CallSketch::method()
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// The one `string` result that is pruned: the callee is proven to hand
+    /// back a buffer it minted, so the result reaches none of its operands.
+    /// Without this the rule would hold every operand of every `string` call —
+    /// a leak for `"a" + b` and everything shaped like it.
+    #[test]
+    fn test_exit_retention_a_proven_string_producer_prunes_its_borrowed_argument() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_string_producer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(scene.retained_by(&call).is_empty());
+    }
+
+    /// The scalar arm is not "not a `String`" — a nullable `string` carries
+    /// storage and holds its operand too. This is the shape the release was
+    /// observed through: the `??` of a list getter, whose `Nullable(string)`
+    /// result a frame freed the list under.
+    #[test]
+    fn test_exit_retention_an_unproven_nullable_string_result_keeps_its_operand() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::Nullable(Box::new(HirType::String)));
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A scalar result is its bits: the caller receives a copy, so no operand's
+    /// storage is reachable from it and the borrowed argument stays freeable.
+    /// The pruning that survives, and the reason the rule asks about the
+    /// result's shape rather than holding every operand of every call.
+    #[test]
+    fn test_exit_retention_a_scalar_result_prunes_its_borrowed_argument() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::I64);
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// `Unit` names no storage at all, so the operands are freeable again —
+    /// held only where the callee's own convention parks them, which the
+    /// pruned arm still asks.
+    #[test]
+    fn test_exit_retention_a_unit_result_prunes_its_borrowed_argument() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::Unit);
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// The fallback is still not a blanket prune: an `own` argument of a
+    /// `string`-returning callee is held whatever the result proves.
+    #[test]
+    fn test_exit_retention_an_own_argument_of_a_string_callee_is_kept() {
+        let scene = ExitScene::new().with_callee(&[Owned]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A shared result keeps a borrowed argument too. The counted object is off
+    /// the single-owner ledger, so the verdict has no identity claim to make
+    /// about it, and a factory handing back something built over the operand's
+    /// storage is not something this pass can rule out. Held, therefore — the
+    /// leak side, as everywhere in this rule.
+    #[test]
+    fn test_exit_retention_a_shared_result_keeps_a_borrowed_argument() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::HeapShared(Box::new(HirType::I8)));
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A by-value `User` result IS in the domain: a struct or enum the caller
+    /// comes to own is exactly what the ledger files. An unproven callee
+    /// returning one holds its arguments.
+    #[test]
+    fn test_exit_retention_a_by_value_user_result_is_inside_the_domain() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::user_value());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A callee every return of which builds a scalar buffer where it returns
+    /// it reaches none of its operands, so the borrowed argument is freeable.
+    #[test]
+    fn test_exit_retention_a_fresh_scalar_buffer_producer_prunes_its_borrowed_argument() {
+        let scene = ExitScene::new().with_callee_returning_a_new_scalar_buffer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::scalar_buffer());
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// The proof is about a buffer result: a call to the same callee typed as
+    /// anything else (a coroutine's future, an object) names more than the
+    /// buffer, and keeps the argument.
+    #[test]
+    fn test_exit_retention_a_proven_buffer_callee_with_a_non_buffer_result_keeps_its_argument() {
+        let scene = ExitScene::new().with_callee_returning_a_new_scalar_buffer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::user_value());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// …and the same call to a callee nothing proves builds a new buffer keeps
+    /// the argument.
+    #[test]
+    fn test_exit_retention_a_scalar_buffer_callee_without_the_proof_keeps_its_argument() {
+        let scene = ExitScene::new()
+            .with_callee_returning_a_new_scalar_buffer()
+            .without_the_buffer_proof();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::scalar_buffer());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A verdict index the table does not reach — a callee resolved to a
+    /// `FunctionId` past the end of the computed verdicts — is `Unproven`,
+    /// not "absent, therefore fine". A short table must not silently license
+    /// the release this rule exists to withhold.
+    #[test]
+    fn test_exit_retention_a_verdict_index_past_the_table_reads_as_unproven() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+}

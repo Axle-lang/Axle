@@ -2,7 +2,7 @@
 # A release is filed through one door, and an origin is stated at one.
 #
 # `ReleaseLedger` grants a release only against a backing whose `Origin`
-# somebody stated, and `drop_insertion::release::file_release` is the door that
+# somebody stated, and `drop_insertion::ledger::release::file_release` is the door that
 # states it: it joins the backing the initialiser reaches, originates when that
 # backing has none, claims, and registers the cleanup the claim earns. A
 # producer that calls `claim` or `originate` on its own does none of that — it
@@ -11,7 +11,7 @@
 # caller).
 #
 # So:
-#   * `originate(` — `drop_insertion/release.rs`, plus `own_params.rs`.
+#   * `originate(` — `drop_insertion/ledger/release.rs`, plus `own_params.rs`.
 #   * `claim(` — the same door, plus `field_store.rs`.
 #
 # Two allowed sites, each with its reason, and a third must justify itself the
@@ -48,9 +48,9 @@ ROOT="${1:-$(pwd)}"
 # Scoped to `drop_insertion`, which owns the ledger this door guards.
 TARGET_DIR="${ROOT}/crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion"
 
-DOOR="drop_insertion/release.rs"  # the one door
-ORIGIN_ALSO="drop_insertion/own_params.rs"
-CLAIM_ALSO="drop_insertion/field_store.rs"
+DOOR="drop_insertion/ledger/release.rs"  # the one door
+ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"
+CLAIM_ALSO="drop_insertion/fields/field_store.rs"
 
 if [[ ! -d "$TARGET_DIR" ]]; then
     echo "OK: nothing to scan."
@@ -78,7 +78,7 @@ fi
 
 if [[ $fail -eq 1 ]]; then
     echo
-    echo "File the release through drop_insertion::release::file_release, which"
+    echo "File the release through drop_insertion::ledger::release::file_release, which"
     echo "states the origin, claims, and registers the cleanup the claim earns."
     echo "A site that genuinely cannot (a release owed at another block's exit)"
     echo "belongs in this script's allowlist, with its reason."

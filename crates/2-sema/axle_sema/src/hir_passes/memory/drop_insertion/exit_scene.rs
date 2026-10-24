@@ -6,7 +6,7 @@
 //! handing out this expression keep?* — so each assertion reads as a sentence:
 //! `scene.keeps(&call, ARGUMENT)`. The expressions a scene's calls are built
 //! from need no scene: [`CallSketch`] stages a call, and
-//! [`super::test_support::local_operand`] a local.
+//! [`test_support::local_operand`] a local.
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
@@ -18,9 +18,9 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use super::exit_retention::ExitRetention;
-use super::fresh_arrays::FreshArrayProducers;
+use super::elements::fresh_arrays::FreshArrayProducers;
 use super::test_support::owned_buffer;
+use super::walk::exit_retention::ExitRetention;
 
 /// The span every staged node carries: a scene is built from no source.
 fn scene_span() -> Span {
