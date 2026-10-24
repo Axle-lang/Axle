@@ -72,7 +72,9 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
 /// Lowers `HirStmtKind::ArrayCopy` to a memcpy. Sema guarantees both receivers
 /// are indexable buffers of the same element type. The same-SSA-pointer test in
 /// `emit_memcpy_for_range` stays because sema can only filter on textual
-/// identity, not LLVM SSA identity. A [`BulkBounds::Checked`] copy traps before
+/// identity, not LLVM SSA identity; it runs **after** the bounds trap, so a copy
+/// onto its own buffer still stops the program on an out-of-range span even
+/// though it moves no bytes. A [`BulkBounds::Checked`] copy traps before
 /// copying when its range passes either buffer ([`bulk_bounds::trap_outside`]).
 pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

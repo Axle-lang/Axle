@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
 // A range pattern over an unsigned scrutinee orders the bits as unsigned. A
-// `u8` holding 200 lies inside `100..=255` and a `u32` above 2^31 inside a
-// range whose bounds are both above it; read as signed, each would fall below
-// its lower bound and drop to the wildcard arm.
+// `u8` holding 200 lies inside `100..=255`; on a `u32`, a range whose bounds
+// straddle 2^31 keeps its unsigned order, so 3500000000 lies inside
+// `0..=4000000000` though it reads negative as `i32`.
 //
 // exit codes name the case that disagreed.
 
@@ -22,6 +22,13 @@ fn word_class(w : u32) : i32 {
     };
 }
 
+fn wide_class(w : u32) : i32 {
+    return match w {
+        0..=4000000000 => 1,
+        _ => 2,
+    };
+}
+
 fn main() : i32 {
     if (byte_class(50 as u8) != 1) { return 1; }
     if (byte_class(100 as u8) != 2) { return 2; }
@@ -31,5 +38,8 @@ fn main() : i32 {
     if (word_class(7) != 1) { return 5; }
     if (word_class(3500000000) != 2) { return 6; }
     if (word_class(2500000000) != 3) { return 7; }
+
+    if (wide_class(3500000000) != 1) { return 8; }
+    if (wide_class(4000000001) != 2) { return 9; }
     return 0;
 }
