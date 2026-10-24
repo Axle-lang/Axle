@@ -33,7 +33,7 @@
 //! ([`super::legality`]'s `select_lanes`) — from the host's widest down to
 //! `SIMD_BASELINE_LANE_BITS`, halving when a constant trip count cannot fill the
 //! widest shape. A constant trip count below `AUTOVEC_MIN_TRIP_COUNT`, or one no
-//! width ≥ 2 fills (`is_profitable_trip`), stays scalar; a runtime trip count is
+//! width ≥ 2 fills (`LaneSpan::is_profitable`), stays scalar; a runtime trip count is
 //! always profitable, the tail absorbing the remainder.
 //!
 //! ## Bounds
@@ -432,5 +432,14 @@ mod tests {
         assert!(is_local(&local_expr(2), LocalId::new(2)));
         assert!(!is_local(&local_expr(2), LocalId::new(3)));
         assert!(!is_local(&lit(2), LocalId::new(2)));
+    }
+
+    /// A program with no vectorisable loop must report `No`: the verdict drives
+    /// the schedule's invalidation, so claiming `Yes` on an untouched program
+    /// would make a dependent pass observe a change that never happened.
+    #[test]
+    fn test_run_reports_no_change_without_a_vectorisable_loop() {
+        let mut program = HirProgram::new();
+        assert_eq!(run(&mut program, SimdCapabilities::baseline()), Changed::No);
     }
 }
