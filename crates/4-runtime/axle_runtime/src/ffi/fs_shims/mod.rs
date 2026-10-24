@@ -7,7 +7,8 @@
 //! program, pulling in the panic hook and the backtrace printer.
 //!
 //! [`path`] is the conversion seam, [`abi`] the entry points and their
-//! return contracts, `sys` the platform calls — **and nowhere else**, the
+//! return contracts, [`tree`] the create-ancestors and no-follow-removal policy
+//! they delegate to, `sys` the platform calls — **and nowhere else**, the
 //! shape [`crate::os_time`] and [`crate::os_env`] already follow so
 //! `check_platform_cross.sh` can hold the line.
 //!
@@ -15,6 +16,8 @@
 //! capacity. Exit: every entry point is **total** and none allocates; a
 //! failure is a sentinel in the return value, never a panic, which at a C-ABI
 //! boundary would be undefined behaviour (CONV-023).
+
+use axle_common::abi::runtime_ffi_symbol::code;
 
 /// Deepest directory nesting the recursive remove descends. The walk
 /// recurses, so an unbounded tree would be an unbounded stack; past the bound
@@ -63,10 +66,10 @@ impl PathRefusal {
     /// The negative code the ABI returns in place of a byte length.
     pub(crate) fn code(self) -> i64 {
         match self {
-            PathRefusal::Unavailable => -1,
-            PathRefusal::NotUtf8 => -2,
-            PathRefusal::TooLong => -3,
-            PathRefusal::DoesNotFit => -4,
+            PathRefusal::Unavailable => code::PATH_UNAVAILABLE,
+            PathRefusal::NotUtf8 => code::PATH_NOT_UTF8,
+            PathRefusal::TooLong => code::PATH_TOO_LONG,
+            PathRefusal::DoesNotFit => code::PATH_DOES_NOT_FIT,
         }
     }
 }
@@ -96,9 +99,9 @@ impl OpenMode {
     /// refused open rather than picking a mode the caller did not ask for.
     pub(crate) fn from_code(code: i32) -> Option<OpenMode> {
         match code {
-            0 => Some(OpenMode::Read),
-            1 => Some(OpenMode::Write),
-            2 => Some(OpenMode::Append),
+            code::OPEN_READ => Some(OpenMode::Read),
+            code::OPEN_WRITE => Some(OpenMode::Write),
+            code::OPEN_APPEND => Some(OpenMode::Append),
             _ => None,
         }
     }
@@ -124,9 +127,9 @@ impl Kind {
     /// The `0 / 1 / 2` code `axle_rt_path_kind` returns.
     pub(crate) fn code(self) -> i32 {
         match self {
-            Kind::Missing | Kind::Other => 0,
-            Kind::File => 1,
-            Kind::Directory => 2,
+            Kind::Missing | Kind::Other => code::PATH_IS_ABSENT,
+            Kind::File => code::PATH_IS_FILE,
+            Kind::Directory => code::PATH_IS_DIRECTORY,
         }
     }
 }
@@ -137,6 +140,7 @@ impl Kind {
 /// entry points are built on stays private to this module.
 pub mod abi;
 mod path;
+mod tree;
 
 #[cfg(unix)]
 #[path = "sys_unix/mod.rs"]

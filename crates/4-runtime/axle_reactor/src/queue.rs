@@ -43,10 +43,11 @@ use std::time::Duration;
 
 use polling::{Event, Events};
 
+use crate::ids::{ReadyKey, SocketHandle};
+use crate::platform;
 use crate::poller::{self, with_poller};
 use crate::slot::Slot;
 use crate::waiters::{AfterRemove, ArmedWaiters, Direction, Interest, Join};
-use crate::{platform, RawSocket};
 
 thread_local! {
     /// Reusable event buffer, cleared and refilled each wait so nothing ever
@@ -63,7 +64,7 @@ thread_local! {
     /// Keys a wait could not hand back because its room ran out. The event that
     /// named them is already consumed, so no later wait would name them again;
     /// the next [`wait`] serves them first — see [`serve_stranded`].
-    static STRANDED: Slot<Vec<i64>> = const { Slot::new() };
+    static STRANDED: Slot<Vec<ReadyKey>> = const { Slot::new() };
 }
 
 /// Whether a handle came out of [`arm`] / [`rearm`] actually being watched.
@@ -91,8 +92,8 @@ fn with_waiters<R>(f: impl FnOnce(&mut ArmedWaiters) -> R) -> Option<R> {
 
 /// The `polling` interest for `interest`'s directions, tagged with the key
 /// [`wait`] hands back so the caller knows which futures fired.
-fn event_of(key: i64, interest: Interest) -> Event {
-    let key = key as usize;
+fn event_of(key: ReadyKey, interest: Interest) -> Event {
+    let key = key.0 as usize;
     match interest {
         Interest::Read => Event::readable(key),
         Interest::Write => Event::writable(key),
@@ -106,7 +107,7 @@ fn event_of(key: i64, interest: Interest) -> Event {
 /// waiters. The kernel's word stays the descriptor's identity, but the interest
 /// widens to the set's union, or a waiter whose direction no other key shares
 /// is never named.
-pub(crate) fn arm(key: i64, socket: RawSocket, direction: Direction) -> Watch {
+pub(crate) fn arm(key: ReadyKey, socket: SocketHandle, direction: Direction) -> Watch {
     match with_waiters(|w| w.add(socket, key, direction)).unwrap_or(Join::Refused) {
         Join::Widened { word, interest } => confirm_join(key, socket, word, interest),
         // The interest is unchanged, but the kernel is still asked: it alone
@@ -126,7 +127,7 @@ pub(crate) fn arm(key: i64, socket: RawSocket, direction: Direction) -> Watch {
 
 /// Re-point `socket`'s registration and answer whether the kernel took it; a
 /// refusal backs `key` out and leaves the siblings for [`forget_dropped`].
-fn confirm_join(key: i64, socket: RawSocket, word: i64, interest: Interest) -> Watch {
+fn confirm_join(key: ReadyKey, socket: SocketHandle, word: ReadyKey, interest: Interest) -> Watch {
     match with_poller(|p| platform::modify(p, socket, event_of(word, interest))) {
         Some(Ok(())) => Watch::Watching,
         _ => {
@@ -138,7 +139,7 @@ fn confirm_join(key: i64, socket: RawSocket, word: i64, interest: Interest) -> W
 
 /// Register a descriptor the queue does not yet hold, and record `key` as the
 /// waiter that opened it with the direction it asked for.
-fn register_first(key: i64, socket: RawSocket, direction: Direction) -> Watch {
+fn register_first(key: ReadyKey, socket: SocketHandle, direction: Direction) -> Watch {
     let interest = match direction {
         Direction::Write => Interest::Write,
         Direction::Read => Interest::Read,
@@ -170,7 +171,7 @@ fn register_first(key: i64, socket: RawSocket, direction: Direction) -> Watch {
 /// The interest is the union of the set's directions, each key keeping the one
 /// it armed with: a call that took the caller's word for the whole registration
 /// would drop every sibling whose direction differs.
-pub(crate) fn rearm(key: i64, socket: RawSocket) -> Watch {
+pub(crate) fn rearm(key: ReadyKey, socket: SocketHandle) -> Watch {
     // The word the kernel keeps must resolve to this descriptor — see
     // [`ArmedWaiters::rekey`].
     let Some((user_data, interest)) = with_waiters(|w| w.rekey(socket, key)).unwrap_or(None) else {
@@ -189,7 +190,7 @@ pub(crate) fn rearm(key: i64, socket: RawSocket) -> Watch {
 /// descriptor's count with it. Idempotent: a descriptor the queue does not
 /// hold is left alone. [`disarm_key`] is the per-waiter release an operation
 /// that settles reaches.
-pub(crate) fn disarm(socket: RawSocket) {
+pub(crate) fn disarm(socket: SocketHandle) {
     if with_waiters(|w| w.close(socket))
         .unwrap_or_default()
         .is_empty()
@@ -212,7 +213,7 @@ pub(crate) fn disarm(socket: RawSocket) {
 /// A descriptor left with siblings narrows its interest to theirs: left as
 /// wide, it would keep naming a permanently ready direction nobody waits on,
 /// re-arming the oneshot without end.
-pub(crate) fn disarm_key(key: i64, socket: RawSocket) {
+pub(crate) fn disarm_key(key: ReadyKey, socket: SocketHandle) {
     match with_waiters(|w| w.close_key(socket, key)) {
         Some(Some(AfterRemove::Siblings { word, interest })) => {
             let _ = with_poller(|p| platform::modify(p, socket, event_of(word, interest)));
@@ -236,7 +237,7 @@ pub(crate) fn disarm_key(key: i64, socket: RawSocket) {
 /// for the same reason the re-point did. The count still comes down, **once**
 /// per descriptor, or [`has_armed`] reports a handle nothing watches and the
 /// loop waits out its full park every round.
-pub(crate) fn forget_dropped(socket: RawSocket) -> Vec<i64> {
+pub(crate) fn forget_dropped(socket: SocketHandle) -> Vec<ReadyKey> {
     let dropped = with_waiters(|w| w.close(socket)).unwrap_or_default();
     if dropped.is_empty() {
         return dropped;
@@ -252,7 +253,7 @@ pub(crate) fn forget_dropped(socket: RawSocket) -> Vec<i64> {
 /// A buffer too small answers the full count and drops nothing, so the caller
 /// sizes a second try from it: a key dropped without being handed back is one
 /// no round can ever settle.
-pub(crate) fn forget_dropped_into(socket: RawSocket, out: &mut [i64]) -> usize {
+pub(crate) fn forget_dropped_into(socket: SocketHandle, out: &mut [ReadyKey]) -> usize {
     let held = keys_armed_on(socket);
     if held == 0 || held > out.len() {
         return held;
@@ -267,7 +268,7 @@ pub(crate) fn forget_dropped_into(socket: RawSocket, out: &mut [i64]) -> usize {
 
 /// How many keys are armed on `socket` — the count the caller sizes its buffer
 /// from before [`forget_dropped`] hands them over.
-pub(crate) fn keys_armed_on(socket: RawSocket) -> usize {
+pub(crate) fn keys_armed_on(socket: SocketHandle) -> usize {
     with_waiters(|w| w.armed_on(socket)).unwrap_or(0)
 }
 
@@ -276,7 +277,7 @@ pub(crate) fn keys_armed_on(socket: RawSocket) -> usize {
 ///
 /// Asked before filing a pending IO future back: a key the queue no longer
 /// holds is one no event will name, so its future is settled instead.
-pub(crate) fn is_armed(key: i64) -> bool {
+pub(crate) fn is_armed(key: ReadyKey) -> bool {
     with_waiters(|w| w.is_armed(key)).unwrap_or(false)
 }
 
@@ -292,7 +293,7 @@ pub(crate) fn has_armed() -> bool {
 /// its descriptor, so the room can run out inside one set; a key that does not
 /// fit is set aside rather than dropped, since its oneshot event is spent, and
 /// the next wait serves it first — see [`serve_stranded`].
-pub(crate) fn wait(timeout: Duration, out: &mut [i64]) -> usize {
+pub(crate) fn wait(timeout: Duration, out: &mut [ReadyKey]) -> usize {
     if out.is_empty() {
         // Oneshot: a notification with nowhere to go never comes again.
         return 0;
@@ -322,7 +323,7 @@ pub(crate) fn wait(timeout: Duration, out: &mut [i64]) -> usize {
                     }
                     for ev in events.iter() {
                         let _ = with_waiters(|w| {
-                            for key in w.waiters_of(ev.key as i64) {
+                            for key in w.waiters_of(ReadyKey(ev.key as i64)) {
                                 // Already served from the set-aside list: a
                                 // sibling's release re-armed the oneshot.
                                 if out.get(..served).is_some_and(|s| s.contains(&key)) {
@@ -353,7 +354,7 @@ pub(crate) fn wait(timeout: Duration, out: &mut [i64]) -> usize {
 /// A key that is no longer armed settled while it was set aside — its future
 /// released it — and is dropped rather than handed to a caller that no longer
 /// holds it. A key past the end of `out` stays set aside for the next wait.
-fn serve_stranded(out: &mut [i64]) -> usize {
+fn serve_stranded(out: &mut [ReadyKey]) -> usize {
     STRANDED
         .try_with(|slot| {
             slot.with(Vec::new, |stranded| {
@@ -376,7 +377,7 @@ fn serve_stranded(out: &mut [i64]) -> usize {
 }
 
 /// Set `key` aside for a later [`wait`] — see [`serve_stranded`].
-fn strand(key: i64) {
+fn strand(key: ReadyKey) {
     let _ = STRANDED.try_with(|slot| slot.with(Vec::new, |keys| keys.push(key)));
 }
 
@@ -403,7 +404,7 @@ mod tests {
         arm, disarm, disarm_key, forget_dropped, forget_dropped_into, has_armed, is_armed, rearm,
         teardown, wait, Direction, Watch, ARMED,
     };
-    use crate::RawSocket;
+    use crate::ids::{ReadyKey, SocketHandle};
 
     /// A handle no event queue will accept. It stands in for the reasons a
     /// *live* handle is refused — the queue does not take this kind, the
@@ -418,7 +419,7 @@ mod tests {
     /// the largest non-negative fd on unix, which no descriptor table holds —
     /// a negative one would trip the same precondition — and a large socket
     /// value on Windows.
-    const UNACCEPTABLE: RawSocket = (i32::MAX - 0xF) as RawSocket;
+    const UNACCEPTABLE: SocketHandle = SocketHandle((i32::MAX - 0xF) as i64);
 
     /// Open a connected TCP pair on the loopback: two live descriptors, one
     /// write end and one read end, with nothing else in the process holding
@@ -440,24 +441,27 @@ mod tests {
 
     /// The raw handle the queue registers for `stream`.
     #[cfg(unix)]
-    fn handle_of(stream: &TcpStream) -> RawSocket {
+    fn handle_of(stream: &TcpStream) -> SocketHandle {
         use std::os::fd::AsRawFd;
-        stream.as_raw_fd() as RawSocket
+        SocketHandle(stream.as_raw_fd() as i64)
     }
 
     /// See the unix arm above.
     #[cfg(not(unix))]
-    fn handle_of(stream: &TcpStream) -> RawSocket {
+    fn handle_of(stream: &TcpStream) -> SocketHandle {
         use std::os::windows::io::AsRawSocket;
-        stream.as_raw_socket() as RawSocket
+        SocketHandle(stream.as_raw_socket() as i64)
     }
 
     /// A refused registration must say so: a caller told `Watching` for a
     /// handle nothing watches would file its future and wait forever.
     #[test]
     fn test_arm_reports_unwatched_when_the_queue_refuses_the_handle() {
-        assert_eq!(arm(1, UNACCEPTABLE, Direction::Read), Watch::Unwatched);
-        assert_eq!(rearm(1, UNACCEPTABLE), Watch::Unwatched);
+        assert_eq!(
+            arm(ReadyKey(1), UNACCEPTABLE, Direction::Read),
+            Watch::Unwatched
+        );
+        assert_eq!(rearm(ReadyKey(1), UNACCEPTABLE), Watch::Unwatched);
         assert!(
             !has_armed(),
             "a registration the queue refused must not be counted as armed"
@@ -496,8 +500,8 @@ mod tests {
     /// hand-back and the count vacuous.
     #[test]
     fn test_forget_dropped_never_leaves_a_phantom_registration() {
-        const FIRST: i64 = 0xB_1001;
-        const SECOND: i64 = 0xB_1002;
+        const FIRST: ReadyKey = ReadyKey(0xB_1001);
+        const SECOND: ReadyKey = ReadyKey(0xB_1002);
 
         teardown();
         let (client, _peer) = socket_pair();
@@ -537,8 +541,8 @@ mod tests {
     /// byte from the peer; the reader's turn is the second half.
     #[test]
     fn test_two_arms_on_one_descriptor_watch_both_directions() {
-        const READER: i64 = 0xD_0001;
-        const WRITER: i64 = 0xD_0002;
+        const READER: ReadyKey = ReadyKey(0xD_0001);
+        const WRITER: ReadyKey = ReadyKey(0xD_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -546,7 +550,7 @@ mod tests {
         assert_eq!(arm(READER, socket, Direction::Read), Watch::Watching);
         assert_eq!(arm(WRITER, socket, Direction::Write), Watch::Watching);
 
-        let mut out = [0i64; 8];
+        let mut out = [ReadyKey(0); 8];
         let ready = wait(Duration::from_secs(5), &mut out);
         assert!(
             out[..ready].contains(&WRITER),
@@ -559,7 +563,7 @@ mod tests {
         // would-block path does, then make the socket readable.
         assert_eq!(rearm(READER, socket), Watch::Watching);
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
-        let mut named = [0i64; 8];
+        let mut named = [ReadyKey(0); 8];
         let ready = wait(Duration::from_secs(5), &mut named);
         assert!(
             named[..ready].contains(&READER),
@@ -588,8 +592,8 @@ mod tests {
     /// `false` would settle live ones.
     #[test]
     fn test_is_armed_follows_the_keys_the_queue_resolves() {
-        const WORD: i64 = 0xE_0001;
-        const SIBLING: i64 = 0xE_0002;
+        const WORD: ReadyKey = ReadyKey(0xE_0001);
+        const SIBLING: ReadyKey = ReadyKey(0xE_0002);
 
         teardown();
         assert!(
@@ -647,7 +651,7 @@ mod tests {
     /// keys — the driver simply re-parks.
     #[test]
     fn test_wait_on_an_empty_queue_reports_no_ready_keys() {
-        let mut out = [0i64; 4];
+        let mut out = [ReadyKey(0); 4];
         assert_eq!(wait(Duration::from_millis(1), &mut out), 0);
         teardown();
     }
@@ -661,8 +665,8 @@ mod tests {
     /// stranding satisfies an assertion on either one alone.
     #[test]
     fn test_a_ready_descriptor_wakes_every_key_armed_on_it() {
-        const FIRST: i64 = 0x6_0001;
-        const SECOND: i64 = 0x6_0002;
+        const FIRST: ReadyKey = ReadyKey(0x6_0001);
+        const SECOND: ReadyKey = ReadyKey(0x6_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -683,7 +687,7 @@ mod tests {
         );
 
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
-        let mut out = [0i64; 8];
+        let mut out = [ReadyKey(0); 8];
         let ready = wait(Duration::from_secs(5), &mut out);
         let named = &out[..ready];
         assert!(
@@ -708,8 +712,8 @@ mod tests {
     /// nothing every round instead of sleeping or blocking on an offload.
     #[test]
     fn test_disarm_of_a_handle_with_two_armed_keys_counts_once() {
-        const FIRST: i64 = 0x7_0001;
-        const SECOND: i64 = 0x7_0002;
+        const FIRST: ReadyKey = ReadyKey(0x7_0001);
+        const SECOND: ReadyKey = ReadyKey(0x7_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -734,7 +738,7 @@ mod tests {
         );
 
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
-        let mut out = [0i64; 8];
+        let mut out = [ReadyKey(0); 8];
         assert_eq!(
             wait(Duration::from_millis(50), &mut out),
             0,
@@ -755,8 +759,8 @@ mod tests {
     /// so that word has to keep resolving while any waiter is still armed.
     #[test]
     fn test_disarm_key_of_one_waiter_leaves_its_sibling_armed() {
-        const SETTLED: i64 = 0x8_0001;
-        const SIBLING: i64 = 0x8_0002;
+        const SETTLED: ReadyKey = ReadyKey(0x8_0001);
+        const SIBLING: ReadyKey = ReadyKey(0x8_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -782,7 +786,7 @@ mod tests {
             "one waiter settling unregistered the whole descriptor"
         );
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
-        let mut out = [0i64; 8];
+        let mut out = [ReadyKey(0); 8];
         let ready = wait(Duration::from_secs(5), &mut out);
         let named = &out[..ready];
         assert!(
@@ -820,8 +824,8 @@ mod tests {
     /// by the first wait is left to answer the second.
     #[test]
     fn test_a_truncated_wait_leaves_no_waiter_stranded() {
-        const FIRST: i64 = 0x9_0001;
-        const SECOND: i64 = 0x9_0002;
+        const FIRST: ReadyKey = ReadyKey(0x9_0001);
+        const SECOND: ReadyKey = ReadyKey(0x9_0002);
 
         teardown();
         let (mut client, mut peer) = socket_pair();
@@ -831,7 +835,7 @@ mod tests {
 
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
 
-        let mut room = [0i64; 1];
+        let mut room = [ReadyKey(0); 1];
         assert_eq!(
             wait(Duration::from_secs(5), &mut room),
             1,
@@ -840,7 +844,8 @@ mod tests {
         let settled = room[0];
         assert!(
             settled == FIRST || settled == SECOND,
-            "the wait named a key nobody armed: {settled:#x}"
+            "the wait named a key nobody armed: {:#x}",
+            settled.0
         );
 
         // The attempt completes: it takes the byte, and its key leaves the
@@ -851,7 +856,7 @@ mod tests {
             .expect("the byte the peer wrote");
         disarm_key(settled, socket);
 
-        let mut second = [0i64; 1];
+        let mut second = [ReadyKey(0); 1];
         assert_eq!(
             wait(Duration::from_secs(5), &mut second),
             1,
@@ -872,8 +877,8 @@ mod tests {
     /// hands it back once, or the caller attempts one future twice.
     #[test]
     fn test_a_wait_that_served_stranded_keys_does_not_park() {
-        const FIRST: i64 = 0xC_0001;
-        const SECOND: i64 = 0xC_0002;
+        const FIRST: ReadyKey = ReadyKey(0xC_0001);
+        const SECOND: ReadyKey = ReadyKey(0xC_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -882,11 +887,11 @@ mod tests {
         assert_eq!(arm(SECOND, socket, Direction::Read), Watch::Watching);
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
 
-        let mut room = [0i64; 1];
+        let mut room = [ReadyKey(0); 1];
         assert_eq!(wait(Duration::from_secs(5), &mut room), 1);
         disarm_key(room[0], socket);
 
-        let mut wide = [0i64; 4];
+        let mut wide = [ReadyKey(0); 4];
         let started = std::time::Instant::now();
         assert_eq!(
             wait(Duration::from_secs(5), &mut wide),
@@ -906,8 +911,8 @@ mod tests {
     /// drops nothing; the retry with room gets every key.
     #[test]
     fn test_forget_dropped_into_a_short_buffer_drops_nothing() {
-        const FIRST: i64 = 0xB_2001;
-        const SECOND: i64 = 0xB_2002;
+        const FIRST: ReadyKey = ReadyKey(0xB_2001);
+        const SECOND: ReadyKey = ReadyKey(0xB_2002);
 
         teardown();
         let (client, _peer) = socket_pair();
@@ -915,12 +920,12 @@ mod tests {
         assert_eq!(arm(FIRST, socket, Direction::Read), Watch::Watching);
         assert_eq!(arm(SECOND, socket, Direction::Read), Watch::Watching);
 
-        let mut short = [0i64; 1];
+        let mut short = [ReadyKey(0); 1];
         assert_eq!(forget_dropped_into(socket, &mut short), 2);
         assert!(has_armed(), "a short buffer dropped the registration");
         assert!(is_armed(FIRST) && is_armed(SECOND));
 
-        let mut full = [0i64; 2];
+        let mut full = [ReadyKey(0); 2];
         assert_eq!(forget_dropped_into(socket, &mut full), 2);
         assert!(full.contains(&FIRST) && full.contains(&SECOND));
         assert!(!has_armed());
@@ -935,8 +940,8 @@ mod tests {
     /// [`test_disarm_key_of_one_waiter_leaves_its_sibling_armed`].
     #[test]
     fn test_disarm_key_of_a_non_word_waiter_leaves_the_word_resolving() {
-        const WORD: i64 = 0xA_0001;
-        const OTHER: i64 = 0xA_0002;
+        const WORD: ReadyKey = ReadyKey(0xA_0001);
+        const OTHER: ReadyKey = ReadyKey(0xA_0002);
 
         teardown();
         let (client, mut peer) = socket_pair();
@@ -951,7 +956,7 @@ mod tests {
         );
 
         peer.write_all(&[0x5A]).expect("a byte on the peer end");
-        let mut out = [0i64; 8];
+        let mut out = [ReadyKey(0); 8];
         let ready = wait(Duration::from_secs(5), &mut out);
         let named = &out[..ready];
         assert!(
@@ -975,8 +980,8 @@ mod tests {
     /// descriptor unresolvable.
     #[test]
     fn test_disarm_key_of_a_non_word_waiter_leaves_the_siblings_armed() {
-        const WORD: i64 = 0xA_1001;
-        const OTHER: i64 = 0xA_1002;
+        const WORD: ReadyKey = ReadyKey(0xA_1001);
+        const OTHER: ReadyKey = ReadyKey(0xA_1002);
 
         teardown();
         let (client, _peer) = socket_pair();
@@ -1006,8 +1011,8 @@ mod tests {
     /// it pending forever.
     #[test]
     fn test_forget_dropped_hands_back_every_key_the_descriptor_held() {
-        const FIRST: i64 = 0xB_0001;
-        const SECOND: i64 = 0xB_0002;
+        const FIRST: ReadyKey = ReadyKey(0xB_0001);
+        const SECOND: ReadyKey = ReadyKey(0xB_0002);
 
         teardown();
         let (client, _peer) = socket_pair();

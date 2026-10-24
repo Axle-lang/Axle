@@ -10,9 +10,6 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 libc.workspace = true
-# `#[axle_native]` proc-macro for the runtime's lang shims
-# (Object methods).
-axle_stdlib_macros.workspace = true
 # `marshal::AxleException::io_exception` / `file_not_found` plus the
 # shared ABI constants consumed by both codegen and the runtime —
 # `axle_common::abi::{NO_CLASS_ID, EXCEPTION_MESSAGE_FIELD_INDEX}` tie the

@@ -1,23 +1,18 @@
 //! The process environment, as the *language* exposes it — arbitrary names,
 //! arbitrary values, a reader and a writer.
 //!
-//! This is the second environment seam in the crate and the split is
-//! deliberate. [`crate::os_env`] answers the runtime's **own** tuning knobs: a
-//! handful of ASCII names it declares itself, read before this process has a
-//! second thread and never again, into a bounded stack buffer. Its contract is
-//! what makes it sound with no lock at all, and
+//! The second environment seam, deliberately apart from [`crate::os_env`]: that
+//! one answers the runtime's **own** tuning knobs, a few ASCII names read into a
+//! bounded stack buffer before a second thread exists, which is what makes it
+//! sound with no lock (held by the
 //! [`axle_internal_lint` `env-read-is-not-primed`](../../../../../../crates/7-dev/axle_internal_lint/src/passes/env_read_is_primed.rs)
-//! holds that contract by naming its three call sites. `std/sys/process`'s
-//! `getEnv` / `setEnv` fit none of it — the name is the user's, the value is
-//! unbounded, the call happens whenever the program says so — and routing them
-//! through `os_env` would not widen that seam, it would void the precondition
-//! the gate exists to keep.
+//! rule). `std/sys/process`'s `getEnv` / `setEnv` take the user's name, an
+//! unbounded value and a call at any time; routing them through `os_env` would
+//! void the precondition that rule keeps.
 //!
-//! Both exist for the same reason: `std::env::var` / `set_var` are `std` entry
-//! points, and an undefined `std` symbol in the object carrying a compiled
-//! program's stdlib is a **link edge** the linker follows into `std`'s panic
-//! hook, backtrace reader and symbol demangler — in every binary, reached or
-//! not.
+//! Both exist because `std::env::var` / `set_var` are `std` entry points, and an
+//! undefined `std` symbol here is a link edge the linker follows into `std`'s
+//! panic hook, backtrace reader and demangler in every binary.
 //!
 //! Entry: any `&str` name, and for a write any `&str` value; a name containing
 //! a NUL byte is refused rather than truncated at it. Exit: reads are
@@ -66,7 +61,7 @@
 
 pub mod abi;
 
-use crate::spawn_latch::threads_spawned;
+use crate::spawn_latch;
 
 /// Why a write to the environment was refused. No variant is a failure of the
 /// platform: each is this module declining before it reaches one.
@@ -122,6 +117,12 @@ pub fn unset(name: &str) -> Result<(), WriteRefused> {
     Ok(())
 }
 
+/// Whether a thread exists, so a write could race a reader. The one place this
+/// seam reads the concurrency area's spawn latch.
+fn writes_race_readers() -> bool {
+    spawn_latch::threads_spawned()
+}
+
 /// The two refusals every write shares, checked before the platform is
 /// reached so a rejected call has changed nothing.
 ///
@@ -129,7 +130,7 @@ pub fn unset(name: &str) -> Result<(), WriteRefused> {
 /// threading contract is told about *that* rather than about a name it could
 /// have fixed and still been refused for.
 fn guard_write(name: &str) -> Result<(), WriteRefused> {
-    if threads_spawned() {
+    if writes_race_readers() {
         return Err(WriteRefused::ThreadsExist);
     }
     if name.as_bytes().contains(&0) {

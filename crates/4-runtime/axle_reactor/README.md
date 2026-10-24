@@ -84,6 +84,8 @@ future rather than parking it on a notification that cannot come.
 src/lib.rs        the C surface, and why the crate exists
 src/queue.rs      the reactor: one event queue per event-loop thread, and the
                   index of which keys are armed on which descriptor
+src/ids.rs        `ReadyKey` and `SocketHandle`: the two `i64`s the C boundary
+                  carries, kept apart inside the crate
 src/poller.rs     this thread's event queue: opened on first use, shared with
                   the one other thread that may wake a wait on it
 src/waiters.rs    which keys are armed on which descriptor, the direction each

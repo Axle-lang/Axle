@@ -15,7 +15,7 @@ use core::time::Duration;
 
 use crate::os_time::{self, Monotonic};
 use crate::task::tcb::current_task_handle;
-use crate::{alloc_stats, carrier, halt, os_sleep, wait};
+use crate::{alloc_stats, carrier, coro, halt, os_sleep};
 
 // ============ System Functions (available to lli) ============
 
@@ -70,7 +70,7 @@ pub extern "C" fn __axle_sleep(millis: i64) {
     }
     let pause = Duration::from_millis(positive);
     if current_task_handle().is_some() {
-        wait::sleep_in_task(pause);
+        coro::sleep_in_task(pause);
     } else if carrier::frame_has_work() {
         carrier::drive_until(Monotonic::now().saturating_add(pause));
     } else {
@@ -94,6 +94,10 @@ pub use crate::refcount::{
 
 // ============ Exception Handling ============
 // `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
+
+#[cfg(test)]
+#[path = "contract.rs"]
+mod contract;
 
 #[cfg(test)]
 mod tests {

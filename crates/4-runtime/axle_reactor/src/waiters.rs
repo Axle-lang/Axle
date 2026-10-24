@@ -27,13 +27,13 @@
 
 use std::collections::HashMap;
 
-use crate::RawSocket;
+use crate::ids::{ReadyKey, SocketHandle};
 
 /// One key armed on a descriptor, with the direction it asked to be woken for.
 /// The two travel together: the descriptor's interest is their union.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Waiter {
-    pub(crate) key: i64,
+    pub(crate) key: ReadyKey,
     pub(crate) direction: Direction,
 }
 
@@ -95,7 +95,7 @@ impl Interest {
 pub(crate) enum AfterRemove {
     /// Other keys remain armed, so the descriptor stays registered — asking
     /// for `interest` now, and named to the kernel by `word`.
-    Siblings { word: i64, interest: Interest },
+    Siblings { word: ReadyKey, interest: Interest },
     /// That was the last key: the descriptor is no longer registered.
     Last,
 }
@@ -110,7 +110,7 @@ pub(crate) enum Join {
     Added,
     /// The set holds `key` and asks for more than it did: the registration's
     /// interest must become `(word, interest)`.
-    Widened { word: i64, interest: Interest },
+    Widened { word: ReadyKey, interest: Interest },
     /// `key` names a future armed on another descriptor. One key names one
     /// pending future, so this one is refused rather than re-pointed.
     Refused,
@@ -121,14 +121,14 @@ pub(crate) enum Join {
 /// to a descriptor here, and the descriptor to every key armed on it.
 pub(crate) struct ArmedWaiters {
     /// Descriptor → the keys armed on it and the direction each asked for.
-    by_socket: HashMap<RawSocket, Vec<Waiter>>,
+    by_socket: HashMap<SocketHandle, Vec<Waiter>>,
     /// Key → descriptor, kept in step with `by_socket` by every writer below;
     /// the pair is what makes the user-data word resolvable back to waiters.
-    by_key: HashMap<i64, RawSocket>,
+    by_key: HashMap<ReadyKey, SocketHandle>,
     /// Descriptor → the key its registration's user-data word spells. Not the
     /// set's first: the opener may settle while a sibling keeps the
     /// registration alive. Only the last key takes it away.
-    word: HashMap<RawSocket, i64>,
+    word: HashMap<SocketHandle, ReadyKey>,
 }
 
 impl ArmedWaiters {
@@ -146,7 +146,12 @@ impl ArmedWaiters {
     /// index already knows is refused rather than re-pointed: one key names one
     /// pending future, and a second descriptor claiming it would have an event
     /// name a future that parks elsewhere.
-    pub(crate) fn open(&mut self, socket: RawSocket, key: i64, direction: Direction) -> bool {
+    pub(crate) fn open(
+        &mut self,
+        socket: SocketHandle,
+        key: ReadyKey,
+        direction: Direction,
+    ) -> bool {
         if self.by_key.contains_key(&key) {
             return false;
         }
@@ -163,7 +168,12 @@ impl ArmedWaiters {
     /// [`Join::Refused`]: the same key armed twice on one descriptor is one
     /// waiter, and a second entry would have one ready event hand it to the
     /// caller twice.
-    pub(crate) fn add(&mut self, socket: RawSocket, key: i64, direction: Direction) -> Join {
+    pub(crate) fn add(
+        &mut self,
+        socket: SocketHandle,
+        key: ReadyKey,
+        direction: Direction,
+    ) -> Join {
         if !self.by_socket.contains_key(&socket) {
             return Join::Unregistered;
         }
@@ -200,7 +210,11 @@ impl ArmedWaiters {
     ///
     /// A key the set does not hold is refused with `None`, like an unregistered
     /// descriptor: fitting a stranger would evict a live waiter's wake.
-    pub(crate) fn rekey(&self, socket: RawSocket, key: i64) -> Option<(i64, Interest)> {
+    pub(crate) fn rekey(
+        &self,
+        socket: SocketHandle,
+        key: ReadyKey,
+    ) -> Option<(ReadyKey, Interest)> {
         let word = *self.word.get(&socket)?;
         let waiters = self.by_socket.get(&socket)?;
         if !waiters.iter().any(|waiter| waiter.key == key) {
@@ -212,7 +226,7 @@ impl ArmedWaiters {
     /// Drop `socket`'s whole registration — every key armed on it — and answer
     /// those keys in arm order, for the caller to settle. Empty means no
     /// registration was held.
-    pub(crate) fn close(&mut self, socket: RawSocket) -> Vec<i64> {
+    pub(crate) fn close(&mut self, socket: SocketHandle) -> Vec<ReadyKey> {
         let Some(waiters) = self.by_socket.remove(&socket) else {
             return Vec::new();
         };
@@ -229,21 +243,21 @@ impl ArmedWaiters {
     /// hand-back buffer from before [`close`] empties the set.
     ///
     /// [`close`]: ArmedWaiters::close
-    pub(crate) fn armed_on(&self, socket: RawSocket) -> usize {
+    pub(crate) fn armed_on(&self, socket: SocketHandle) -> usize {
         self.by_socket.get(&socket).map_or(0, Vec::len)
     }
 
     /// Whether this index still resolves `key` — its own waiter, or the word
     /// the descriptor's registration is named by, which stays behind while a
     /// sibling keeps that descriptor alive.
-    pub(crate) fn is_armed(&self, key: i64) -> bool {
+    pub(crate) fn is_armed(&self, key: ReadyKey) -> bool {
         self.by_key.contains_key(&key)
     }
 
     /// The word `socket`'s registration is named by, and the directions its
     /// keys ask for. `None` means the descriptor is not registered. One query,
     /// so an interest is never paired with another registration's word.
-    pub(crate) fn interest_of(&self, socket: RawSocket) -> Option<(i64, Interest)> {
+    pub(crate) fn interest_of(&self, socket: SocketHandle) -> Option<(ReadyKey, Interest)> {
         let word = *self.word.get(&socket)?;
         let waiters = self.by_socket.get(&socket)?;
         Some((word, Interest::of(waiters)))
@@ -259,7 +273,7 @@ impl ArmedWaiters {
     /// key leaves no trace. The interest answered is what is **left**.
     ///
     /// [`close`]: ArmedWaiters::close
-    pub(crate) fn close_key(&mut self, socket: RawSocket, key: i64) -> Option<AfterRemove> {
+    pub(crate) fn close_key(&mut self, socket: SocketHandle, key: ReadyKey) -> Option<AfterRemove> {
         let word = *self.word.get(&socket)?;
         let at = self
             .by_socket
@@ -283,7 +297,7 @@ impl ArmedWaiters {
     }
 
     /// Every key armed on the descriptor a ready event names, walked in place.
-    pub(crate) fn waiters_of(&self, key: i64) -> impl Iterator<Item = i64> + '_ {
+    pub(crate) fn waiters_of(&self, key: ReadyKey) -> impl Iterator<Item = ReadyKey> + '_ {
         self.by_key
             .get(&key)
             .and_then(|socket| self.by_socket.get(socket))
@@ -297,23 +311,26 @@ impl ArmedWaiters {
 mod tests {
     use super::*;
 
-    const SOCKET: RawSocket = 40;
+    const SOCKET: SocketHandle = SocketHandle(40);
+    const FIRST: ReadyKey = ReadyKey(1);
+    const SECOND: ReadyKey = ReadyKey(2);
+    const STRANGER: ReadyKey = ReadyKey(3);
 
     /// A key the set does not hold is refused, and the refusal evicts nobody:
     /// the word's waiter and its sibling keep their place in the registration.
     #[test]
     fn test_rekey_a_stranger_key_is_refused_and_evicts_nobody() {
         let mut w = ArmedWaiters::new();
-        assert!(w.open(SOCKET, 1, Direction::Read));
+        assert!(w.open(SOCKET, FIRST, Direction::Read));
         assert!(matches!(
-            w.add(SOCKET, 2, Direction::Write),
+            w.add(SOCKET, SECOND, Direction::Write),
             Join::Widened { .. }
         ));
-        assert!(w.rekey(SOCKET, 3).is_none());
-        assert!(w.is_armed(1), "the word's waiter was evicted");
-        assert!(w.is_armed(2), "the sibling lost its wake");
-        assert!(!w.is_armed(3), "the stranger key was indexed");
-        assert_eq!(w.waiters_of(1).collect::<Vec<_>>(), vec![1, 2]);
+        assert!(w.rekey(SOCKET, STRANGER).is_none());
+        assert!(w.is_armed(FIRST), "the word's waiter was evicted");
+        assert!(w.is_armed(SECOND), "the sibling lost its wake");
+        assert!(!w.is_armed(STRANGER), "the stranger key was indexed");
+        assert_eq!(w.waiters_of(FIRST).collect::<Vec<_>>(), vec![FIRST, SECOND]);
     }
 
     /// A key the set holds keeps the word as the descriptor's identity and
@@ -321,12 +338,15 @@ mod tests {
     #[test]
     fn test_rekey_a_held_key_keeps_the_word() {
         let mut w = ArmedWaiters::new();
-        assert!(w.open(SOCKET, 1, Direction::Read));
-        assert!(matches!(w.add(SOCKET, 2, Direction::Read), Join::Added));
+        assert!(w.open(SOCKET, FIRST, Direction::Read));
+        assert!(matches!(
+            w.add(SOCKET, SECOND, Direction::Read),
+            Join::Added
+        ));
         let (word, interest) = w
-            .rekey(SOCKET, 2)
+            .rekey(SOCKET, SECOND)
             .expect("the descriptor is registered and holds the key");
-        assert_eq!(word, 1);
+        assert_eq!(word, FIRST);
         assert_eq!(interest, Interest::Read);
     }
 
@@ -334,6 +354,6 @@ mod tests {
     #[test]
     fn test_rekey_an_unregistered_descriptor_is_refused() {
         let w = ArmedWaiters::new();
-        assert!(w.rekey(SOCKET, 1).is_none());
+        assert!(w.rekey(SOCKET, FIRST).is_none());
     }
 }

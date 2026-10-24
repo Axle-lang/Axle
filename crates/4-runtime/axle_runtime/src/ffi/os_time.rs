@@ -1,48 +1,33 @@
 //! Wall clock and monotonic clock, from the operating system; thread sleep is
 //! [`crate::os_sleep`]'s.
 //!
-//! `std::time::SystemTime`, `std::time::Instant` and `std::thread::sleep`
-//! answer three questions, and all are `std` entry points that reach
-//! `panic!` inside their own bodies. What that costs is not the panic — it is
-//! the **link edge**: the object holding the runtime's `extern "C"` entry
-//! points names them as undefined symbols, so the linker pulls `std`'s codegen
-//! unit into every program, and with it the panic hook, the backtrace printer
-//! and the symbol demangler. A program whose `main` is `return 0` pays for a
-//! clock it never reads.
+//! `std::time::SystemTime`, `Instant` and `thread::sleep` are `std` entry points
+//! that reach `panic!` in their own bodies. The cost is the **link edge**: the
+//! object holding the runtime's `extern "C"` entries names them as undefined
+//! symbols, so the linker pulls `std`'s codegen unit — panic hook, backtrace
+//! printer, demangler — into every program, reached or not. That is why this is
+//! a module and not a `#[cold]` wrapper. [`Duration`] stays: it is `core`'s pure
+//! arithmetic and names no symbol.
 //!
-//! [`Duration`] stays: it is `core`'s, pure arithmetic over two integers, and
-//! names no symbol the linker has to go and find.
+//! The platform lives in the `sys` blocks at the bottom and nowhere else (the
+//! shape `check_platform_cross.sh` holds); a target that is neither Windows nor
+//! unix fails to compile rather than losing its clock.
 //!
-//! The mechanism is why this module exists rather than a `#[cold]` wrapper: an
-//! edge is followed at link time whether or not the call is ever reached at run
-//! time.
-//!
-//! **The platform lives in the `sys` blocks at the bottom** and nowhere else —
-//! the shape [`crate::os_thread`] and `io_poller`'s raw-handle trio already
-//! follow, so `check_platform_cross.sh` can hold the line. A target that is
-//! neither Windows nor unix says so at compile time rather than losing its
-//! clock silently.
-//!
-//! Entry: nothing — every query is callable at any point, from any thread.
-//! Exit: both clocks are **total**, and each names the direction its failure
-//! runs. The wall clock the OS refuses answers `0`, the epoch, because its
-//! caller reports a timestamp nobody can act on. The monotonic clock the OS
-//! refuses answers [`Monotonic::UNREADABLE`], the *far future*, because its
-//! callers compare it against deadlines: an unreadable clock that answered
-//! zero would put every deadline forever ahead and hang the event loop, while
-//! one that answers the maximum puts every deadline already behind — the loop
-//! spins where it would have slept, which is wasteful and still answers.
+//! Entry: nothing; every query is callable from any thread. Exit: both clocks
+//! are **total**, each failing in a stated direction. A refused wall clock
+//! answers `0`, the epoch, since its caller reports a timestamp nobody can act
+//! on. A refused monotonic clock answers [`Monotonic::UNREADABLE`], the far
+//! future, because callers compare it with deadlines: zero would put every
+//! deadline forever ahead and hang the event loop, while the maximum puts every
+//! deadline behind it, so the loop spins where it would have slept.
 
 use core::time::Duration;
 
 pub(crate) const NANOS_PER_SEC: u64 = 1_000_000_000;
 pub(crate) const NANOS_PER_MILLI: u64 = 1_000_000;
 
-/// A `Duration` as a nanosecond count, clamped rather than widened.
-///
-/// `Duration` counts seconds in a `u64` and so spans further than a `u64` of
-/// nanoseconds can; the clamp is what keeps that gap from wrapping into a
-/// small number, which every caller here would read as "already elapsed".
+/// A `Duration` as a nanosecond count, clamped: a wrap into a small number
+/// would read as "already elapsed" to every caller.
 pub(crate) fn duration_nanos(d: Duration) -> u64 {
     d.as_secs()
         .saturating_mul(NANOS_PER_SEC)
@@ -50,26 +35,19 @@ pub(crate) fn duration_nanos(d: Duration) -> u64 {
 }
 
 /// One reading of the platform's **monotonic** clock, in nanoseconds from an
-/// origin the platform picks and never restates (boot, on both of them).
+/// origin the platform picks.
 ///
-/// Only differences between two readings mean anything, which is exactly what
-/// the event loop asks of it: order two deadlines, park until the nearest,
-/// decide whether one has passed. The origin being unspecified is also what
-/// makes it the right clock for that job — the wall clock jumps when the
-/// machine is re-synchronised, and a deadline that moved backwards with it
-/// would fire late by however far the correction went.
-///
-/// `Copy` and eight bytes wide: it is a `BTreeMap` key in
-/// [`crate::task_table`] and travels by value through every scheduling path.
+/// Only differences mean anything: the event loop orders deadlines, parks until
+/// the nearest and tests whether one has passed. It is the right clock for that
+/// because the wall clock jumps on re-synchronisation, and a deadline moved
+/// backwards with it would fire late. A `BTreeMap` key in
+/// [`crate::task_table`], so `Copy` and eight bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Monotonic(u64);
 
 impl Monotonic {
-    /// What [`Monotonic::now`] answers when the platform refuses its clock.
-    ///
-    /// The maximum rather than zero, and the module header says why: this
-    /// value is compared against deadlines, and the two directions are a
-    /// spinning loop versus a hung one.
+    /// What [`Monotonic::now`] answers when the platform refuses its clock:
+    /// the maximum rather than zero, for the reason the module header gives.
     pub(crate) const UNREADABLE: Monotonic = Monotonic(u64::MAX);
 
     /// Read the clock now, or [`Monotonic::UNREADABLE`] when the platform
