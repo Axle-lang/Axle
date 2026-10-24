@@ -57,13 +57,14 @@ fn yields_nothing(tail: &HirExpr) -> bool {
 /// Stamp `tail_expr_returns` on every function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
-        f.tail_expr_returns = f
+        let returns = f
             .body
             .result
             .as_ref()
             .is_some_and(|tail| !yields_nothing(tail))
             && !matches!(f.return_type, HirType::Unit)
             && !matches!(f.effective_return_type, HirType::Unit);
+        f.set_tail_expr_returns(returns);
     }
 }
 

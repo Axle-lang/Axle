@@ -101,18 +101,18 @@ impl Disqualifier<'_> {
         let HirExprKind::Index(i) = &e.kind else {
             return None;
         };
-        match i.receiver.kind {
-            HirExprKind::Local(id) if self.is_candidate(id) => Some(&i.idx),
-            _ => None,
-        }
+        let HirExprKind::Local(id) = i.receiver.kind else {
+            return None;
+        };
+        self.is_candidate(id).then_some(&i.idx)
     }
 
     /// The candidate a bare `Local` names, if any.
     fn bare_candidate(&self, e: &HirExpr) -> Option<u32> {
-        match e.kind {
-            HirExprKind::Local(id) if self.is_candidate(id) => Some(id.0),
-            _ => None,
-        }
+        let HirExprKind::Local(id) = e.kind else {
+            return None;
+        };
+        self.is_candidate(id).then_some(id.0)
     }
 
     /// The candidate whose element `e` reads, if any — the receiver of an
@@ -121,19 +121,16 @@ impl Disqualifier<'_> {
         let HirExprKind::Index(i) = &e.kind else {
             return None;
         };
-        match i.receiver.kind {
-            HirExprKind::Local(id) if self.is_candidate(id) => Some(id.0),
-            _ => None,
-        }
+        self.bare_candidate(&i.receiver)
     }
 
     /// The candidate a bare `Local` names a *payload* of, through a laundering
     /// binding registered by [`HirVisit::visit_stmt`].
     fn alias_array(&self, e: &HirExpr) -> Option<u32> {
-        match e.kind {
-            HirExprKind::Local(id) => self.elem_alias.get(&id.0).copied(),
-            _ => None,
-        }
+        let HirExprKind::Local(id) = e.kind else {
+            return None;
+        };
+        self.elem_alias.get(&id.0).copied()
     }
 
     /// Walk an element-read argument the callee only borrows: the payload
@@ -201,7 +198,37 @@ impl HirVisit for Disqualifier<'_> {
                 },
                 None => walk_hir_stmt(self, stmt),
             },
-            _ => walk_hir_stmt(self, stmt),
+            HirStmtKind::DropArray { .. }
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => walk_hir_stmt(self, stmt),
         }
     }
 
@@ -300,7 +327,73 @@ impl HirVisit for Disqualifier<'_> {
                 }
                 walk_hir_expr(self, expr);
             }
-            _ => walk_hir_expr(self, expr),
+            HirExprKind::ArrayLen(_)
+            | HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => walk_hir_expr(self, expr),
         }
     }
 }

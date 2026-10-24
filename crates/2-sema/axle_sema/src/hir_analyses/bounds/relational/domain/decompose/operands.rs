@@ -2,6 +2,9 @@
 //! term, as an affine `term + offset`, or as a quotient / product / selection
 //! it can bound. Each answers `None` (or nothing) for a shape it cannot soundly
 //! name, so an unrecognised operand drops a fact rather than inventing one.
+//!
+//! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
+//! dispatches over all expression kinds, so none can hide a new one.
 
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, ParamId};
 

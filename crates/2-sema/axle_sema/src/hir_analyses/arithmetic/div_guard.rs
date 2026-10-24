@@ -55,29 +55,50 @@ pub(crate) fn compute(program: &mut HirProgram) {
     div_facts::stamp_proven_positive(program, &safe);
 }
 
-/// File this pass's verdict for one division.
-///
-/// A local helper rather than a `Decision` literal inside the walk: the record
-/// is the same shape every time, and the interesting part — which of the two
-/// premises was missing — reads better as one line beside the stamp it mirrors.
-fn note(node: HirNodeId, safe: bool, literal: Option<i128>) {
-    record(move || Decision {
-        pass: "div_guard",
-        function: None,
-        node: Some(node),
-        subject: Subject::DivGuard,
-        outcome: if safe {
-            Outcome::Applied(Reason::ProvenPositiveDivisorRange)
-        } else if literal.is_none() {
-            Outcome::Declined(Blocker::DivisorNotLiteral)
-        } else {
-            Outcome::Declined(Blocker::DivisorNotProvenPositive)
-        },
-        detail: match literal {
-            Some(n) => format!("divisor literal {n}"),
-            None => "divisor is not a literal".to_string(),
-        },
-    });
+/// What the divisor of one division is, as far as this pass can read it.
+#[derive(Clone, Copy)]
+enum Divisor {
+    Positive(i128),
+    NonPositive(i128),
+    Computed,
+}
+
+impl Divisor {
+    fn of(rhs: &HirExpr) -> Self {
+        match rhs.as_int_literal() {
+            Some(n) if n >= 1 => Self::Positive(n),
+            Some(n) => Self::NonPositive(n),
+            None => Self::Computed,
+        }
+    }
+
+    /// File this pass's verdict for the division at `node`, on both paths: a
+    /// declined division would otherwise leave nothing behind but the absence of
+    /// its id from the proven set.
+    fn record_for(self, node: HirNodeId) {
+        let (outcome, detail) = match self {
+            Self::Positive(n) => (
+                Outcome::Applied(Reason::ProvenPositiveDivisorRange),
+                format!("divisor literal {n}"),
+            ),
+            Self::NonPositive(n) => (
+                Outcome::Declined(Blocker::DivisorNotProvenPositive),
+                format!("divisor literal {n}"),
+            ),
+            Self::Computed => (
+                Outcome::Declined(Blocker::DivisorNotLiteral),
+                "divisor is not a literal".to_string(),
+            ),
+        };
+        record(move || Decision {
+            pass: "div_guard",
+            function: None,
+            node: Some(node),
+            subject: Subject::DivGuard,
+            outcome,
+            detail,
+        });
+    }
 }
 
 /// Stamp every signed `Div` / `Mod` node whose divisor is a positive
@@ -89,20 +110,14 @@ struct DivGuardStamper<'a> {
 impl HirVisit for DivGuardStamper<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::ArithBinary(a) = &expr.kind {
-            // The signed UB guard only fires on integer `Div` / `Mod`, so
-            // gate the stamp on the same shape; `expr.ty` is the result
-            // type (every Axle scalar integer is signed).
+            // The signed UB guard only fires on integer `Div` / `Mod`; `expr.ty`
+            // is the result type.
             if matches!(a.op, ArithOp::Div | ArithOp::Mod) && expr.ty.is_integer() {
-                let literal = a.rhs.as_int_literal();
-                let safe = literal.is_some_and(|n| n >= 1);
-                if safe {
+                let divisor = Divisor::of(&a.rhs);
+                if matches!(divisor, Divisor::Positive(_)) {
                     self.safe.insert(expr.id);
                 }
-                // Recorded on both paths: a declined division would otherwise
-                // leave nothing behind but the absence of its id from the set,
-                // and "why is this division still guarded" could only be
-                // answered by re-deriving this predicate by hand.
-                note(expr.id, safe, literal);
+                divisor.record_for(expr.id);
             }
         }
         walk_hir_expr(self, expr);

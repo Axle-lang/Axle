@@ -401,8 +401,11 @@ records the writer:
 - a *width* premise holds for values the interval domain sends to `⊤` because
   they came out of memory.
 
-`range::carry::narrowing_fit` therefore rebuilds only its own verdict. The
-exclusion protects a case visible in `strmap_intensive`, whose truncations are
+The two passes write through two doors on `HirCastExpr`, which hold the
+who-wins rule in one place: `settle_value_fit` (range) rebuilds its own verdict
+and declines when the relational pass owns the stamp, and `refine_width_fit`
+(relational) only ever raises the fit. The private `set_narrowing_fit` beneath
+them is the only assignment of the field. The exclusion protects a case visible in `strmap_intensive`, whose truncations are
 SipHash digests cut down on purpose. A rise there would be a miscompile, not a
 gain.
 

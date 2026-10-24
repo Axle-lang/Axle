@@ -25,9 +25,9 @@ use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
 
 use super::call_edges::owning_object_class;
+use super::compute::LocalTermination;
 use super::counted_for::Root;
 use super::loop_class::{loop_class, LoopClass};
-use super::LocalTermination;
 
 pub(super) struct TerminationWalker<'a> {
     /// The whole program: an expression's allocation type and a teardown's

@@ -54,8 +54,8 @@ use axle_sema_kernel::dataflow;
 
 use super::callee_stores::stored_slots;
 use super::keys::FieldSlot;
+use super::run::ProgramFacts;
 use super::scan::scan_region;
-use super::ProgramFacts;
 
 /// The functions a call may reach without invalidating a hoisted precheck, each
 /// with the field slots its execution stores.

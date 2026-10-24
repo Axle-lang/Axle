@@ -57,26 +57,27 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     for f in program.functions.iter_mut() {
         let HirFunctionKind::Constructor { class, .. } = f.kind else {
-            f.ctor_inits_all = false;
+            f.set_ctor_inits_all(false);
             continue;
         };
         let layout = type_layouts.get(class.0 as usize).copied().flatten();
         let Some((field_count, has_base)) = layout else {
-            f.ctor_inits_all = false;
+            f.set_ctor_inits_all(false);
             continue;
         };
         if field_count == 0 || has_base {
             // Conservative: no fields means nothing to init; a base class would
             // require the base ctor to be total too, which this pass does not track.
             // Kept `false` so the answer is read uniformly from the analysis.
-            f.ctor_inits_all = false;
+            f.set_ctor_inits_all(false);
             continue;
         }
         // `may_throw` is stamped when a `self.field = <throwing expr>` can unwind
         // before its store lands, leaving that field (and every field the throw
         // skips) unwritten. Coverage proves the normal path only, so a throwing ctor
         // keeps its memset; the short-circuit also skips the body walk.
-        f.ctor_inits_all = !f.may_throw && body_writes_every_field(&f.body, class, field_count);
+        let covers = !f.may_throw && body_writes_every_field(&f.body, class, field_count);
+        f.set_ctor_inits_all(covers);
     }
 }
 

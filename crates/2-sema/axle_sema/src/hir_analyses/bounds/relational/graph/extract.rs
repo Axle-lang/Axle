@@ -5,6 +5,9 @@
 //! binding a store target names, and the set of bindings an expression writes
 //! (which invalidate every relation naming them). No CFG state — just structural
 //! recognition, so it stays testable in isolation.
+//!
+//! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
+//! dispatches over all expression kinds, so none can hide a new one.
 
 use std::collections::{HashMap, HashSet};
 

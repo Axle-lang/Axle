@@ -150,7 +150,7 @@ impl HirVisitMut for FrameLengths<'_> {
         if let HirExprKind::ArrayLen(len) = &mut expr.kind {
             if let HirExprKind::Local(id) = &len.receiver.kind {
                 if let Some(count) = self.counts.get(id) {
-                    len.len_source = HirLenSource::Const(*count);
+                    len.set_len_source(HirLenSource::Const(*count));
                 }
             }
         }
@@ -192,7 +192,7 @@ impl Complete {
     ///
     /// The `detail` a reader sees and the `Reason` / `Blocker` a query matches
     /// are read off one match, so the two cannot name different answers.
-    fn complete(&self, receiver: &HirExpr, len_source: &mut HirLenSource) {
+    fn complete(&self, receiver: &HirExpr) -> Option<HirLenSource> {
         // Every bounds proof downstream rests on this answer, so a reader
         // chasing a surviving check needs to know whether the length was the
         // premise that went missing — a runtime header proves nothing about a
@@ -225,31 +225,31 @@ impl Complete {
             outcome,
             detail,
         });
-        if let Some(found) = found {
-            *len_source = found;
-        }
+        found
     }
 }
 
 impl HirVisitMut for Complete {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
-            self.complete(&i.receiver, &mut i.len_source);
+            if let Some(found) = self.complete(&i.receiver) {
+                i.set_len_source(found);
+            }
         }
         walk_hir_expr_mut(self, expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Index {
-            receiver,
-            idx: _,
-            check: _,
-            idx_signedness: _,
-            len_source,
-            ..
-        } = lvalue
-        {
-            self.complete(receiver, len_source);
+        let found = match lvalue {
+            HirLValue::Index { receiver, .. } => self.complete(receiver),
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        };
+        if let Some(found) = found {
+            lvalue.set_index_len_source(found);
         }
         walk_hir_lvalue_mut(self, lvalue);
     }
@@ -258,9 +258,13 @@ impl HirVisitMut for Complete {
     /// its two lengths are completed by the rule those guards' were.
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         if let HirStmtKind::ArrayCopy(copy) = &mut stmt.kind {
-            if let BulkBounds::Checked { dst_len, src_len } = &mut copy.bounds {
-                self.complete(&copy.dst, dst_len);
-                self.complete(&copy.src, src_len);
+            if let BulkBounds::Checked { .. } = copy.bounds {
+                if let Some(found) = self.complete(&copy.dst) {
+                    copy.bounds.set_dst_len(found);
+                }
+                if let Some(found) = self.complete(&copy.src) {
+                    copy.bounds.set_src_len(found);
+                }
             }
         }
         walk_hir_stmt_mut(self, stmt);

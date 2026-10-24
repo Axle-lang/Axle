@@ -42,9 +42,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     let enum_backing: HashMap<TypeId, ScalarSignedness> = program
         .types
         .iter()
-        .filter_map(|(id, def)| match def {
-            HirTypeDef::Enum { backing, .. } => Some((*id, backing.scalar_signedness())),
-            _ => None,
+        .filter_map(|(id, def)| {
+            let HirTypeDef::Enum { backing, .. } = def else {
+                return None;
+            };
+            Some((*id, backing.scalar_signedness()))
         })
         .collect();
     let mut stamper = ScalarSignednessStamper { enum_backing };
@@ -65,14 +67,12 @@ impl ScalarSignednessStamper {
     /// The signedness a cast off `ty` widens by: an enum's declared backing
     /// type, else the operand type's own answer.
     fn source_signedness(&self, ty: &axle_hir::HirType) -> ScalarSignedness {
-        match ty {
-            HirType::User(id) => self
-                .enum_backing
-                .get(id)
-                .copied()
-                .unwrap_or_else(|| ty.scalar_signedness()),
-            _ => ty.scalar_signedness(),
-        }
+        let backing = if let HirType::User(id) = ty {
+            self.enum_backing.get(id).copied()
+        } else {
+            None
+        };
+        backing.unwrap_or_else(|| ty.scalar_signedness())
     }
 }
 
@@ -103,6 +103,8 @@ impl HirVisitMut for ScalarSignednessStamper {
                     self.source_signedness(&c.expr.ty)
                 };
             }
+            // Only these four kinds carry the witness; the exhaustive walk below
+            // reaches every child of the rest.
             _ => {}
         }
         walk_hir_expr_mut(self, expr);

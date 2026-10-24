@@ -25,6 +25,9 @@
 //! The same selection is written on each node as the magic-multiply half of its
 //! [`axle_hir::DivGuard`], folded into whatever the divisor-positivity passes
 //! proved (`hir_analyses::div_facts`).
+//!
+//! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
+//! dispatches over all expression kinds, so none can hide a new one.
 
 use std::collections::HashSet;
 

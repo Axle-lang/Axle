@@ -19,8 +19,8 @@ use axle_hir::{
 };
 
 use super::keys::{array_key, ArrayKey, FieldSlot};
+use super::run::ProgramFacts;
 use super::writes::Mutated;
-use super::ProgramFacts;
 
 /// What a scan of a loop region found: the places it writes, the locals it
 /// declares, and whether anything in it can relocate or release an array

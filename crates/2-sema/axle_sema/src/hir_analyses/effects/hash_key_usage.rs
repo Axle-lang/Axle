@@ -51,7 +51,8 @@ use axle_hir::{builtins, HirCallTarget, HirExpr, HirExprKind, HirProgram};
 /// Set [`HirProgram::uses_hash_key`] — `true` iff a `hash_key` builtin
 /// call survives anywhere in the program.
 pub(crate) fn run(program: &mut HirProgram) {
-    program.uses_hash_key = hashes_a_key(program);
+    let hashes = hashes_a_key(program);
+    program.set_uses_hash_key(hashes);
 }
 
 /// `true` if any function body holds a `hash_key` builtin call.

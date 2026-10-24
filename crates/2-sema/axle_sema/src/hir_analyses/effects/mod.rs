@@ -10,6 +10,7 @@ pub(crate) mod arena_usage;
 pub(crate) mod call_effects;
 pub(crate) mod cold_fn;
 pub(crate) mod error_numbering;
+pub(crate) mod hash_key_usage;
 pub(crate) mod may_throw;
 pub(crate) mod nofree;
 pub(crate) mod purity;

@@ -198,6 +198,9 @@ allocation or a `super(...)` runs, and `await` / `spawn` (unnamed). When the
 are walked after the frame is popped, so what they raise goes to the `try`
 outside, as it does at run time.
 
+The classification names every `HirStmtKind` and `HirExprKind` variant (no
+wildcard), so a new construct has to state what it can raise.
+
 The mistake is asymmetric. A `try` wrongly stamped `Never` sends a class no
 clause names into the last handler, which then reads an object of another class
 as its own; one wrongly stamped `Possible` keeps a tail that never runs. So the
@@ -445,7 +448,7 @@ and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
 ## `hir_analyses/effects/termination/`
 
 A **whole-program** analysis — a caller returns only if its callees do —
-split into the driver + call-graph fixpoint (`mod.rs`) and the
+split into the driver + call-graph fixpoint (`compute.rs`) and the
 counted-`for` proof (`counted_for.rs`). Stamps two facts on each
 `TerminationInfo`:
 

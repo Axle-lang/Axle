@@ -8,7 +8,7 @@
 //! reads — or handed out whole by a `return`. A literal is tagged static, so a
 //! release of it is a no-op, which is what lets a literal count as owning.
 //!
-//! Two readers ask the one predicate. `drop_insertion::string_reclaim` releases
+//! Two readers ask the one predicate. `drop_insertion::reclaim::string_reclaim` releases
 //! the value each store supersedes and the final one at scope exit;
 //! `returns_owned_string` counts a returned accumulator as an owning producer,
 //! so the caller releases the value the function hands back. The two must

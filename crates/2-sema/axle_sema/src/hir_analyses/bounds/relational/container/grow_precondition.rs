@@ -108,9 +108,16 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         d.reassigned = reassigned_terms(&f.body);
         d.aliases = self_alias_locals(&f.body, d.receiver);
         d.count_seen(&f.body);
-        d.block(&f.body, &[], false);
+        d.block(&f.body, &[], Rebind::Untouched);
     }
     d.seen > 0 && d.seen == d.ok
+}
+
+/// Whether `X` or the field may have been rebound on the path to a statement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rebind {
+    Untouched,
+    MayHaveRebound,
 }
 
 struct Discharge<'a> {
@@ -170,7 +177,7 @@ impl Discharge<'_> {
         self.seen += calls.count;
     }
 
-    fn block(&mut self, b: &HirBlock, guards: &[Term], tainted: bool) {
+    fn block(&mut self, b: &HirBlock, guards: &[Term], tainted: Rebind) {
         let mut tainted = tainted;
         for s in &b.stmts {
             self.stmt(s, guards, &mut tainted);
@@ -180,7 +187,7 @@ impl Discharge<'_> {
         }
     }
 
-    fn stmt(&mut self, s: &HirStmt, guards: &[Term], tainted: &mut bool) {
+    fn stmt(&mut self, s: &HirStmt, guards: &[Term], tainted: &mut Rebind) {
         match &s.kind {
             HirStmtKind::If(f) => {
                 let mut then_guards = guards.to_vec();
@@ -201,13 +208,13 @@ impl Discharge<'_> {
                 // A rebind of `X`/`field` in either arm may have run: taint the
                 // rest of the enclosing block.
                 if self.rebinds_xf_block(&f.then_block) || self.else_rebinds(&f.else_arm) {
-                    *tainted = true;
+                    *tainted = Rebind::MayHaveRebound;
                 }
             }
             HirStmtKind::Expression(e) => {
                 self.stmt_expr(e, guards, *tainted);
                 if self.rebinds_xf_expr(e) {
-                    *tainted = true;
+                    *tainted = Rebind::MayHaveRebound;
                 }
             }
             HirStmtKind::VariableDecl(d) => {
@@ -219,7 +226,7 @@ impl Discharge<'_> {
             // `ok` (so `seen > ok` fails the discharge). Still track rebinds.
             other => {
                 if self.rebinds_xf_stmt_kind(other) {
-                    *tainted = true;
+                    *tainted = Rebind::MayHaveRebound;
                 }
             }
         }
@@ -227,10 +234,10 @@ impl Discharge<'_> {
 
     /// A statement-position expression: the only place a call is credited as a
     /// discharged (`ok`) precondition establishment.
-    fn stmt_expr(&mut self, e: &HirExpr, guards: &[Term], tainted: bool) {
+    fn stmt_expr(&mut self, e: &HirExpr, guards: &[Term], tainted: Rebind) {
         if let HirExprKind::Call(c) = &e.kind {
             if is_target(c, self.helper_fid, self.class, self.table)
-                && !tainted
+                && tainted == Rebind::Untouched
                 && self.discharge_arg(c.args.get(self.param), guards)
             {
                 self.ok += 1;
@@ -239,7 +246,7 @@ impl Discharge<'_> {
     }
 
     /// `X <= arg` at the call, given the entry invariant `X <= field` holds
-    /// (`tainted == false`) and the dominating `guards`.
+    /// (`Rebind::Untouched`) and the dominating `guards`.
     fn discharge_arg(&self, arg: Option<&HirExpr>, guards: &[Term]) -> bool {
         let Some(arg) = arg else {
             return false;

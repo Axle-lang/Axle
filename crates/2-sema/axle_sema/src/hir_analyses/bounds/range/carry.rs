@@ -20,9 +20,7 @@
 //! re-deciding whether it is one.
 
 use axle_common::IntKind;
-use axle_hir::{
-    HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
-};
+use axle_hir::{HirArithBinary, HirCallExpr, HirCastExpr, PassId, ProvenRange, Reason, Stamped};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -161,25 +159,16 @@ fn arg_slot(iv: Interval, proven_kind: Option<IntKind>) -> ProvenRange {
 /// re-runs the interpreter over a *subset* of bodies — so the answer would
 /// differ per function for no reason a reader could reconstruct.
 pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Option<Interval>) {
-    if !matches!(c.narrowing_fit.by, PassId::Lowering | PassId::Range) {
-        return;
-    }
     let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
-    c.set_narrowing_fit(if fits {
-        Stamped::new(
-            NarrowingFit::SignedValue,
-            PassId::Range,
-            Reason::OperandIntervalFitsTarget,
-        )
-    } else {
-        Stamped::default()
-    });
+    c.settle_value_fit(fits);
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{
+        ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, NarrowingFit, ScalarSignedness,
+    };
 
     use super::*;
 
@@ -364,11 +353,7 @@ mod tests {
     #[test]
     fn test_narrowing_fit_keeps_a_verdict_another_pass_proved() {
         let mut cast = truncation_to_i32();
-        cast.set_narrowing_fit(Stamped::new(
-            NarrowingFit::SignedValue,
-            PassId::Relational,
-            Reason::ContainerWidthBound,
-        ));
+        cast.refine_width_fit();
         narrowing_fit(&mut cast, Interval::top(), i32_window());
         assert_eq!(cast.narrowing_fit.value, NarrowingFit::SignedValue);
         assert_eq!(cast.narrowing_fit.by, PassId::Relational);

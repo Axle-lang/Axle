@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use axle_hir::{HirBlock, HirElse, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, LocalId};
 
-use super::body_qualifies;
+use super::run::body_qualifies;
 
 pub(super) fn annotate_block(block: &mut HirBlock, outer_locals: &HashSet<LocalId>) {
     let mut visible = outer_locals.clone();
@@ -132,7 +132,7 @@ fn collect_for_pattern_locals(pattern: &HirForPattern, out: &mut HashSet<LocalId
 /// answer half, is what keeps a rewind from recycling storage whose destructor
 /// has not run.
 fn stamp_scope(meta: &mut HirLoopMeta, body: &HirBlock, outer: &HashSet<LocalId>) {
-    meta.arena_per_iteration = body_qualifies(body, outer);
+    meta.set_arena_per_iteration(body_qualifies(body, outer));
     meta.arena_finalizers_per_iteration =
         meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body);
 }

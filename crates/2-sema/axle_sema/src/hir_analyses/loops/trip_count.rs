@@ -75,7 +75,8 @@ impl HirVisitMut for TripCountAnnotator {
             let HirStmtKind::While(w) = &mut stmt.kind else {
                 continue;
             };
-            w.meta.trip_count = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+            let trip_count = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+            w.meta.set_trip_count(trip_count);
             record_trip(w.condition.id, w.meta.trip_count, "multiplicative while");
         }
         // Canonical descent, so a loop nested in a body, a branch arm, or
@@ -92,7 +93,8 @@ impl HirVisitMut for TripCountAnnotator {
         // whose exit test is neither a literal range nor a multiplicative growth test.
         // Writing the default back would obscure that they are unclassified.
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
-            fo.meta.trip_count = literal_range_trip_count(&fo.iterable);
+            fo.meta
+                .set_trip_count(literal_range_trip_count(&fo.iterable));
             record_trip(fo.iterable.id, fo.meta.trip_count, "literal range");
         }
     }

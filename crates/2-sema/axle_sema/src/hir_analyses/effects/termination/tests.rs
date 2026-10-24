@@ -5,8 +5,11 @@
 //! forfeits an attribute, a `true` is a claim the optimiser acts on — so the
 //! cases that matter are the ones asserting a `false`.
 
+use std::collections::HashSet;
+
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::analysis::TerminationInfo;
 use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
     ArithOp, CmpOp, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBlock,
@@ -14,7 +17,9 @@ use axle_hir::{
     HirLValue, HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
     HirWhileStmt, IncDecOp, LocalId, ScalarSignedness,
 };
+use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
+use super::compute::{will_return_fixpoint, LocalTermination};
 use super::*;
 
 fn sp() -> Span {

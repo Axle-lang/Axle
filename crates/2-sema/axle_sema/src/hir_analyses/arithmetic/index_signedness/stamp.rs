@@ -28,7 +28,7 @@ impl HirVisitMut for IndexStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         match &mut expr.kind {
             HirExprKind::Index(i) => {
-                i.idx_signedness = classify_idx(&i.idx, self.nonneg);
+                i.set_idx_signedness(classify_idx(&i.idx, self.nonneg));
             }
             HirExprKind::RangeBinary(r) => {
                 let both_nonneg = is_nonneg(&r.lo, self.nonneg) && is_nonneg(&r.hi, self.nonneg);

@@ -287,7 +287,7 @@ mod router {
         HirNodeId, HirType, TypeId,
     };
 
-    use super::super::AllocRouter;
+    use super::super::router::AllocRouter;
 
     fn alloc_payload() -> HirAllocation {
         HirAllocation {

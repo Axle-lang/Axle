@@ -64,7 +64,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .collect();
 
     for f in program.functions.iter_mut() {
-        f.is_template_body = f
+        let is_template = f
             .kind
             .class()
             .is_some_and(|class| {
@@ -74,6 +74,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // `type_params`; only its per-call instantiations (empty
             // `type_params`) emit.
             || !f.type_params.is_empty();
+        f.set_is_template_body(is_template);
     }
 }
 

@@ -195,7 +195,7 @@ run corpus of the anti-OOB integration tests, not as a silent pass.
 
 ## 5. Pass order — why this is local after inline, not interprocedural
 
-`orchestrate.rs` runs `run_post_check` (`inline_trivial`) before `run_analyses`,
+`clean_program.rs` runs `run_post_check` (`inline_trivial`) before `run_analyses`,
 where the relational pass lives. The relational pass therefore already sees
 inlined bodies. But `inline_trivial` substitutes only *trivial* literal-argument
 functions, so a branchy `get` or `set` stays an opaque `Method` call.

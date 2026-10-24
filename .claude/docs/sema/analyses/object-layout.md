@@ -12,7 +12,7 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 | Pass | Writes | Read by |
 |---|---|---|
 | `hir_analyses/layout/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
-| `hir_analyses/layout/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
+| `hir_analyses/layout/field_layout/` (`slots` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
 | `hir_builder/type_def/layout_decl.rs` | `HirProgram::layout_repr: HashMap<TypeId, LayoutRepr>` | both passes above, and `read::class::layout_repr` (codegen) |
 
 The order is fixed by the schedule. `rtti_layout` runs first and stamps

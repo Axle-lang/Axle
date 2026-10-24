@@ -47,7 +47,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     unfoldable.extend(recursive);
     let sizes = inline_expansion::expanded_sizes(program, &unfoldable);
     for f in program.functions.iter_mut() {
-        f.inline_hint = decide(f, &unfoldable, &sizes);
+        let hint = decide(f, &unfoldable, &sizes);
+        f.set_inline_hint(hint);
         // The same table, kept rather than dropped: codegen weighs a function's share
         // of backend work by it when splitting across codegen units, and no other pass
         // computes an expanded count. Saturating — a partition weight only needs an

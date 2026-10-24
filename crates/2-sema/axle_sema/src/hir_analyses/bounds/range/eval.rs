@@ -1,16 +1,12 @@
-//! The abstract interpreter's expression evaluator — the heart of the
-//! value-range analysis.
+//! The abstract interpreter's expression evaluator.
 //!
-//! [`eval`] walks an `&mut HirExpr` computing its abstract [`Interval`]
-//! while **threading the environment through every embedded write** (Axle
-//! assignments / `++` / compound ops are expressions), and, in `RangeMode::Stamp`
-//! round, elides the bounds check on any array index it proves within
-//! `[0, N)` of a static-length receiver. Every rule over-approximates: an
-//! operation it cannot model returns ⊤, so an unproven index keeps its
-//! conservative `Checked` policy. `eval` only ever writes
-//! `BoundsCheckPolicy::Elided`, never `Checked` — it can tighten a check
-//! away but never re-introduce one, so an index already proven at lowering
-//! is left untouched.
+//! [`eval`] computes an expression's abstract [`Interval`] while **threading
+//! the environment through every embedded write** (assignments, `++` and
+//! compound ops are expressions) and, in a `RangeMode::Stamp` round, elides the
+//! bounds check on any index it proves within `[0, N)` of a static-length
+//! receiver. Every rule over-approximates: what it cannot model is ⊤, so an
+//! unproven index stays `Checked`. It only ever writes `Elided`, never
+//! `Checked`, so an index already proven at lowering is left untouched.
 //!
 //! Walking an assignment *target*, and the shared rule that decides an index's
 //! bounds check, are [`super::place`]: this file answers what an expression's

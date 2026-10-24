@@ -341,7 +341,12 @@ pub(crate) fn run_dataflow(
         transfer,
         max_iters,
     });
-    trace::solve_shape(n, all_keys.len(), fp.iterations, fp.converged);
+    trace::solve_shape(
+        n,
+        all_keys.len(),
+        fp.iterations,
+        trace::SolveOutcome::of(fp.converged),
+    );
     fp.trusted()
 }
 

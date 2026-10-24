@@ -35,7 +35,7 @@
 //!
 //! ## Two entry points
 //!
-//! [`compute`] is the read-only stamping walk, safe on a rejected HIR (the bit
+//! [`compute`] is the stamping walk (it rewrites no statement), safe on a rejected HIR (the bit
 //! it flips is set in the pass that does the work, so attestation and work
 //! cannot drift). The array half lives behind [`compute_array_elems`], a
 //! **separate** entry point because it **rewrites** release statements rather
@@ -47,135 +47,14 @@
 //! verdicts).
 
 mod array_elems;
+mod candidates;
 mod disqualify;
 mod facts;
-use std::collections::HashSet;
+mod run;
 
-use disqualify::disqualified_locals;
+pub(crate) use candidates::produces_owned_string;
 pub(crate) use facts::OwnedStringFacts;
-
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
-
-use super::launch_result::AwaitedValues;
-
-pub(crate) fn compute(program: &mut HirProgram) {
-    // Attestation is coupled to the work: the bit is flipped here, in the
-    // pass that does it, so the two cannot drift.
-    program.analyses_run.ffi_string_ownership = true;
-
-    let facts = OwnedStringFacts::build(program);
-
-    for f in program.iter_user_functions_mut() {
-        annotate(f, &facts);
-    }
-}
-
-/// The array half — upgrade the element cleanup of every local `string[]`
-/// proven to own its payloads. See [`array_elems`].
-///
-/// A separate entry point from [`compute`] because it **rewrites** release
-/// statements rather than stamping a flag: the caller runs it only once the
-/// blocking checks have passed, where [`compute`]'s read-only walk is safe
-/// on a rejected HIR.
-pub(crate) fn compute_array_elems(program: &mut HirProgram) {
-    array_elems::compute(program);
-}
-
-fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
-    let mut candidates: HashSet<u32> = HashSet::new();
-    collect_candidates(f, facts, &mut candidates);
-    if candidates.is_empty() {
-        return;
-    }
-    let disqualified = disqualified_locals(f, &candidates, facts);
-    for local in f.locals.iter_mut() {
-        if candidates.contains(&local.id.0) && !disqualified.contains(&local.id.0) {
-            local.owns_ffi_string = true;
-        }
-    }
-}
-
-/// Walk the body once to find every `let x : String = <owning producer>`
-/// declaration ([`produces_owned_string`]: a native `String` call, an
-/// owned-returning user fn/method, a `+` concat, or an awaited
-/// `Future<String>` whose launch is proven) and record the LocalId. Catches
-/// the candidate set without committing — disqualification (reassignment /
-/// return) happens in a second pass.
-fn collect_candidates(f: &HirFunction, facts: &OwnedStringFacts, out: &mut HashSet<u32>) {
-    struct Collector<'a> {
-        facts: &'a OwnedStringFacts,
-        awaited: &'a AwaitedValues<'a>,
-        out: &'a mut HashSet<u32>,
-    }
-    impl<'a> HirVisit for Collector<'a> {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-                if matches!(decl.ty, HirType::String) {
-                    if let Some(init) = decl.init.as_ref() {
-                        if produces_owned_string_in(init, self.facts, self.awaited) {
-                            self.out.insert(decl.local.0);
-                        }
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let awaited = AwaitedValues::of(f, facts.result_proofs());
-    let mut c = Collector {
-        facts,
-        awaited: &awaited,
-        out,
-    };
-    axle_hir::visitor::walk_hir_block(&mut c, &f.body);
-}
-
-/// `true` when `expr` allocates a fresh `String` buffer this scope owns:
-/// a `+` concatenation (the concat runtime always mallocs fresh), a call
-/// to a native `String` shim, a call to a user function proven to transfer
-/// ownership of its result (`returns_owned_string`), or an `await` /
-/// `.timeout(ms)` of a launch proven to hand its `String` over. The
-/// disqualifier pass still excludes any such local that is reassigned or
-/// returned, so the buffer is freed exactly once.
-///
-/// The callee is resolved through [`OwnershipFacts::resolve`], so a
-/// static-method native (`I64::toString`, dispatched as a `Method`
-/// target) is recognised exactly like a free-function shim — both own the
-/// buffer they return. An unresolvable target (trait method / builtin /
-/// lambda) conservatively does not qualify: a missed owned temp leaks
-/// (memory-safe), never a double-free.
-///
-/// Awaiting a `Future<String>` hands the awaiter the buffer its launch
-/// returned — the async analogue of `let s = f()`, and owned under the same
-/// proof: an `async fn : string` or a task whose target is proven to mint
-/// its string, or a native `readAsync : Future<string>`. A launch whose
-/// target may hand back a string someone else holds (`return self.name;`)
-/// leaves the awaited value unflagged: freeing it would release the
-/// holder's buffer. Here only a launch written at the `await` is followed;
-/// [`collect_candidates`] follows a handle through the function's locals.
-pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
-    produces_owned_string_in(expr, facts, &AwaitedValues::untraced(facts.result_proofs()))
-}
-
-/// [`produces_owned_string`], following an awaited handle through what
-/// `awaited` knows of the function's locals.
-fn produces_owned_string_in(
-    expr: &HirExpr,
-    facts: &OwnedStringFacts,
-    awaited: &AwaitedValues<'_>,
-) -> bool {
-    match &expr.kind {
-        HirExprKind::StringConcat { .. } => true,
-        HirExprKind::Call(call) => facts
-            .producers
-            .call_returns_owned(&call.target, &facts.ownership),
-        HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-            matches!(expr.ty, HirType::String) && awaited.awaited_owned(expr)
-        }
-        _ => false,
-    }
-}
+pub(crate) use run::{compute, compute_array_elems};
 
 #[cfg(test)]
 mod tests {
@@ -188,6 +67,8 @@ mod tests {
         HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId,
         MethodId, ParamId, StringId, TypeId,
     };
+
+    use axle_hir::{HirProgram, HirType};
 
     use super::*;
 

@@ -41,11 +41,27 @@ pub(super) enum Root {
     Param(ParamId),
 }
 
+impl Root {
+    /// The binding a bare `Local` / `Param` read names.
+    fn of_value(expr: &HirExpr) -> Option<Self> {
+        if let HirExprKind::Local(l) = &expr.kind {
+            return Some(Self::Local(*l));
+        }
+        if let HirExprKind::Param(p) = &expr.kind {
+            return Some(Self::Param(*p));
+        }
+        None
+    }
+}
+
 fn lvalue_root(lv: &HirLValue) -> Option<Root> {
     match lv {
         HirLValue::Local(id) => Some(Root::Local(*id)),
         HirLValue::Param(id) => Some(Root::Param(*id)),
-        _ => None,
+        HirLValue::Field { .. }
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_)
+        | HirLValue::Error => None,
     }
 }
 
@@ -85,10 +101,10 @@ pub(super) fn is_bounded_counted_for(fl: &HirForLoopStmt, addr_taken: &HashSet<R
 /// refused — its induction is not provably confined to the loop.
 fn induction_local(fl: &HirForLoopStmt) -> Option<LocalId> {
     let init = fl.init.as_ref()?;
-    match &init.kind {
-        HirStmtKind::VariableDecl(vd) => Some(vd.local),
-        _ => None,
-    }
+    let HirStmtKind::VariableDecl(vd) = &init.kind else {
+        return None;
+    };
+    Some(vd.local)
 }
 
 /// The loop direction and bound expression when the condition is a strict
@@ -106,7 +122,7 @@ fn condition_dir_and_bound(fl: &HirForLoopStmt, iv: LocalId) -> Option<(Dir, &Hi
     match cb.op {
         CmpOp::Less => Some((Dir::Up, &cb.rhs)),
         CmpOp::Greater => Some((Dir::Down, &cb.rhs)),
-        _ => None,
+        CmpOp::Eq | CmpOp::NotEq | CmpOp::LessEq | CmpOp::GreaterEq => None,
     }
 }
 
@@ -133,18 +149,11 @@ fn bound_is_invariant(
     addr_taken: &HashSet<Root>,
     written: &HashSet<Root>,
 ) -> bool {
-    match &bound.kind {
-        HirExprKind::IntLiteral(_) => true,
-        HirExprKind::Local(_) | HirExprKind::Param(_) => {
-            let root = match &bound.kind {
-                HirExprKind::Local(l) => Root::Local(*l),
-                HirExprKind::Param(p) => Root::Param(*p),
-                _ => return false,
-            };
-            !addr_taken.contains(&root) && !written.contains(&root)
-        }
-        _ => false,
+    if matches!(bound.kind, HirExprKind::IntLiteral(_)) {
+        return true;
     }
+    Root::of_value(bound)
+        .is_some_and(|root| !addr_taken.contains(&root) && !written.contains(&root))
 }
 
 /// Every scalar binding whose address is taken anywhere in `body`, in this

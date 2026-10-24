@@ -1,14 +1,18 @@
 //! The pass's tests: the qualification rule on hand-built bodies, and the
 //! escape gates the checker must fire.
 
+use std::collections::HashSet;
+
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::HirProgram;
 use axle_hir::{
     AccessBytes, ArenaId, FunctionId, HirAllocStrategy, HirArenaAllocation, HirBlock, HirExpr,
     HirExprKind, HirForPattern, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
     HirVariableDecl, HirWhileStmt, LocalId, TypeId,
 };
 
+use super::origin::expr_is_arena;
 use super::*;
 
 fn sp() -> Span {

@@ -163,7 +163,7 @@ Guards, each proven case paired with a keep-the-guard neighbour:
 
 The IR test holds that the compare stays where it must, and the sample's
 `EXPECTED_EXIT: 1` holds that the program traps. The pass entry is `run` in
-`float_divisor/mod.rs`.
+`float_divisor/run.rs`.
 
 ---
 
@@ -179,6 +179,6 @@ The IR test holds that the compare stays where it must, and the sample's
 | Item | State | Where it would plug in |
 |---|---|---|
 | Divisor that is a parameter of a method, or of a function not fully visible | Not seeded by `range` (intraprocedural); the interprocedural seed covers only fully-visible free functions | `hir_analyses::arithmetic::nonneg_params` (`arithmetic/nonneg_params.rs`), which calls `range::interpret_with_param_seeds` |
-| Bodies carried from the stdlib build (generic) and async frame bodies | Not re-interpreted by `range`; their decisions were frozen earlier | The skip in `bounds/range/mod.rs` (`run`) |
+| Bodies carried from the stdlib build (generic) and async frame bodies | Not re-interpreted by `range`; their decisions were frozen earlier | The skip in `bounds/range/driver.rs` (`run`) |
 | Product of non-zero floats, float narrowing (`FloatTruncation`) | Refused by design: the cast can underflow or flush to zero | Would need a float interval domain; the kernel carries integers only |
 | Integer variable divisor proven by surface arithmetic (`let d = 1; d += C`) | Refused by design: `+` wraps, so only `range`'s clamped intervals count | Not wired, and must stay so; the proof has to come from `range` |

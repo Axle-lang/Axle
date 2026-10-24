@@ -269,7 +269,63 @@ pub(super) fn disqualified_locals(
                         }
                     }
                 }
-                _ => {}
+                HirExprKind::Compound(_)
+                | HirExprKind::Local(_)
+                | HirExprKind::IntLiteral(_)
+                | HirExprKind::FloatLiteral(_)
+                | HirExprKind::BoolLiteral(_)
+                | HirExprKind::CharLiteral(_)
+                | HirExprKind::StringLiteral(_)
+                | HirExprKind::NullLiteral
+                | HirExprKind::Param(_)
+                | HirExprKind::Global(_)
+                | HirExprKind::Field(_)
+                | HirExprKind::SafeField(_)
+                | HirExprKind::Index(_)
+                | HirExprKind::ArrayLen(_)
+                | HirExprKind::ScopedPath { .. }
+                | HirExprKind::SelfExpr
+                | HirExprKind::ArithBinary(_)
+                | HirExprKind::CmpBinary(_)
+                | HirExprKind::LogicBinary(_)
+                | HirExprKind::BitBinary(_)
+                | HirExprKind::RangeBinary(_)
+                | HirExprKind::StringConcat { .. }
+                | HirExprKind::Unary(_)
+                | HirExprKind::MallocArray(_)
+                | HirExprKind::ArrayConcat { .. }
+                | HirExprKind::TupleAccess { .. }
+                | HirExprKind::Block(_)
+                | HirExprKind::Ternary(_)
+                | HirExprKind::Match(_)
+                | HirExprKind::MatchType(_)
+                | HirExprKind::NullCoalesce(_)
+                | HirExprKind::IncDec(_)
+                | HirExprKind::Deref(_)
+                | HirExprKind::AddrOf(_)
+                | HirExprKind::RefcountInc { .. }
+                | HirExprKind::RefcountDec { .. }
+                | HirExprKind::ShareOwned(_)
+                | HirExprKind::TryUnwrapShared(_)
+                | HirExprKind::Downgrade(_)
+                | HirExprKind::UpgradeWeak(_)
+                | HirExprKind::WeakDec(_)
+                | HirExprKind::LayoutQuery(_)
+                | HirExprKind::Cast(_)
+                | HirExprKind::TypeCheck(_)
+                | HirExprKind::AsyncBlock(_)
+                | HirExprKind::Await(_)
+                | HirExprKind::HandleIsDone(_)
+                | HirExprKind::HandleIsAlive(_)
+                | HirExprKind::AwaitTimeout(_)
+                | HirExprKind::CoroCreate(_)
+                | HirExprKind::JoinCreate(_)
+                | HirExprKind::Lambda(_)
+                | HirExprKind::FnValue(_)
+                | HirExprKind::Closure(_)
+                | HirExprKind::EnvCapture(_)
+                | HirExprKind::Prefetch(_)
+                | HirExprKind::Error => {}
             }
             walk_hir_expr(self, expr);
         }

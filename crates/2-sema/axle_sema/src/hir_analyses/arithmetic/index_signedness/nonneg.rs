@@ -15,7 +15,7 @@ use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, Local
 
 use axle_sema_kernel::interval::{Interval, POS_INF};
 
-use super::literal_nonneg;
+use super::run::literal_nonneg;
 use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
 
 /// Collect every local id that is provably ≥ 0 in `body`.

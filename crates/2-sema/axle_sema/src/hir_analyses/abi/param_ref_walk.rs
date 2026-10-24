@@ -36,45 +36,37 @@ pub(super) struct ParamAccessWalk {
 }
 
 impl ParamAccessWalk {
-    /// `e` is used in a load-through / comparison position: dereferencing
-    /// or comparing the pointer reads / writes through no pointee here. A
-    /// bare (or cast) parameter receiver is absorbed; any other shape
-    /// descends so a nested read / write is still seen.
+    /// `e` sits in a load-through or comparison position. A bare (or cast)
+    /// parameter receiver is absorbed; any other shape descends so a nested
+    /// read or write is still seen.
     fn read_use(&mut self, e: &HirExpr) {
-        match &e.kind {
-            HirExprKind::Param(_) | HirExprKind::SelfExpr => {}
-            HirExprKind::Cast(c) => self.read_use(&c.expr),
-            _ => self.visit_expr(e),
+        if let HirExprKind::Cast(c) = &e.kind {
+            return self.read_use(&c.expr);
+        }
+        if !matches!(e.kind, HirExprKind::Param(_) | HirExprKind::SelfExpr) {
+            self.visit_expr(e);
         }
     }
 
-    /// A cast reached in a value position. A cast preserves the pointer's
-    /// identity, so when it roots to a parameter the pointee is neither read
-    /// nor written here; otherwise descend to find a nested read / write.
+    /// A cast in a value position keeps the pointer's identity: rooted to a
+    /// parameter it touches no pointee, otherwise descend.
     fn cast_use(&mut self, inner: &HirExpr) {
         if self.value_root(inner).is_none() {
             self.visit_expr(inner);
         }
     }
 
-    /// `e` is the base an lvalue writes through. Root it to a parameter
-    /// (marking `written`), then treat it as a read receiver so a bare
-    /// base is absorbed and a computed base's nested reads / writes descend.
+    /// `e` is the base an lvalue writes through: root it to a parameter
+    /// (`written`), then read it as a receiver.
     ///
-    /// When the base does **not** root to a single parameter (a computed
-    /// pointer — pointer arithmetic `(p + off)[i] = …`, an indirect
-    /// receiver `foo(p).f = …`), routing it through the plain read path
-    /// would leave every parameter feeding it clean → a false `readonly`.
-    /// The residual is handed to the conservative backstop instead
-    /// ([`Self::mark_computed_write_base`]).
+    /// A base that roots to no single parameter (`foo(p).f = …`) would leave
+    /// every parameter feeding it clean and yield a false `readonly`, so it
+    /// goes to [`Self::mark_computed_write_base`].
     fn write_base(&mut self, e: &HirExpr) {
         if let Some(p) = self.write_base_root(e) {
             self.written.insert(p);
-            // A direct store (`p.f = …`, `p[i] = …`, `*p = …`) computes
-            // the target address by GEP with no load of `p`'s pointee, so
-            // it is read-free. A deeper base (`p.a.b = …`, base `p.a` is
-            // not the bare parameter) may load an intermediate pointer
-            // field/element — a read of `p`'s pointee — so mark it read.
+            // A direct store is a GEP with no load; a deeper base (`p.a.b = …`)
+            // may load an intermediate pointer, a read of `p`'s pointee.
             if self.value_root(e).is_none() {
                 self.read.insert(p);
             }
@@ -84,20 +76,13 @@ impl ParamAccessWalk {
         }
     }
 
-    /// The write lands through a **computed** pointer base — one that does
-    /// not root to a single parameter (pointer arithmetic, a conditional /
-    /// indirect receiver, a call result). The store may therefore write
-    /// through *any* parameter feeding the base, and the address
-    /// computation may load through it, so every such parameter is
-    /// conservatively marked both `written` (kills `readonly`) and `read`
-    /// (kills `writeonly`).
+    /// The write lands through a **computed** base (a conditional or indirect
+    /// receiver, a call result). It may write through, and load through, any
+    /// parameter feeding the base, so each is marked both `written` and `read`.
     ///
-    /// This is the write-side mirror of the capture backstop
-    /// (`captured_params`): a base that does not root cleanly can only
-    /// lose bits, never leave a parameter falsely clean — a wrong
-    /// `readonly` would let `-O2` delete the store (a miscompile). The
-    /// pointer-arithmetic case is latent (the type system rejects
-    /// `ptr + off`), but the backstop keeps the attribute sound if it lands.
+    /// The write-side mirror of `captured_params`: a base that does not root
+    /// cleanly can only lose bits, because a wrong `readonly` lets `-O2`
+    /// delete the store.
     fn mark_computed_write_base(&mut self, e: &HirExpr) {
         let mut collector = ParamCollector {
             params: HashSet::new(),
@@ -114,19 +99,16 @@ impl ParamAccessWalk {
         }
     }
 
-    /// `e` is read *through* (its pointee is loaded): a read `Field` /
-    /// `Index` / `Deref` / `TupleAccess` receiver. Root it to a parameter
-    /// and mark that parameter `read` (disqualifying `writeonly`).
-    /// Rooting peels the whole projection chain, so `p.a.b` roots to `p`.
+    /// `e` is read *through*: root it (peeling the projection chain, so
+    /// `p.a.b` roots to `p`) and mark that parameter `read`.
     fn mark_read(&mut self, e: &HirExpr) {
         if let Some(p) = self.write_base_root(e) {
             self.read.insert(p);
         }
     }
 
-    /// A read-modify-write lvalue (`p.f += …`, `p.f++`) reads the pointee
-    /// before writing it. Root the lvalue's base to a parameter and mark
-    /// it `read` — even a direct `p.f` RMW reads, unlike a plain store.
+    /// A read-modify-write lvalue reads the pointee before writing it, even
+    /// for a direct `p.f`, unlike a plain store.
     fn mark_read_lvalue(&mut self, lvalue: &HirLValue) {
         let root = match lvalue {
             HirLValue::Field { receiver, .. } => self.write_base_root(receiver),
@@ -139,9 +121,7 @@ impl ParamAccessWalk {
         }
     }
 
-    /// The parameter a bare value expression *is* — peeling only casts,
-    /// which preserve the pointer's identity. `None` for any expression
-    /// that produces a fresh / projected value.
+    /// The parameter a bare value expression *is*, peeling only casts.
     fn value_root(&self, e: &HirExpr) -> Option<u32> {
         match &e.kind {
             HirExprKind::Param(id) => Some(id.0),
@@ -151,15 +131,12 @@ impl ParamAccessWalk {
         }
     }
 
-    /// The parameter an lvalue base writes *through* — peeling the read
-    /// projection chain (`p.a.b[i]` roots to `p`). `None` when the write
-    /// goes through a computed pointer (a call result, a local), which is
-    /// not a write through any parameter.
+    /// The parameter an lvalue base writes *through* (`p.a.b[i]` roots to
+    /// `p`); `None` through a computed pointer.
     ///
-    /// The peel itself lives in
-    /// [`place_root`](axle_hir_facts::ownership::param::capture::place_root), shared
-    /// with the capture walk so the two cannot disagree about which parameter
-    /// a projection addresses.
+    /// Shares [`place_root`](axle_hir_facts::ownership::param::capture::place_root)
+    /// with the capture walk so the two agree on which parameter a projection
+    /// addresses.
     fn write_base_root(&self, e: &HirExpr) -> Option<u32> {
         place_root(e, self.self_id)
     }
@@ -181,12 +158,11 @@ struct ParamCollector {
 
 impl HirVisit for ParamCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Param(id) => {
-                self.params.insert(id.0);
-            }
-            HirExprKind::SelfExpr => self.saw_self = true,
-            _ => {}
+        if let HirExprKind::Param(id) = &expr.kind {
+            self.params.insert(id.0);
+        }
+        if matches!(expr.kind, HirExprKind::SelfExpr) {
+            self.saw_self = true;
         }
         walk_hir_expr(self, expr);
     }
