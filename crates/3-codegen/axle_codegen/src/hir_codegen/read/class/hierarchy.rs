@@ -118,6 +118,55 @@ pub(in crate::hir_codegen) fn trait_dispatch_rows(
 /// flattened into each subclass, so it shares physical field offsets with them
 /// under distinct struct nodes, which disqualifies it from a path-aware TBAA
 /// node.
+///
+/// Scanned over both circuits: only a `HirTypeDef::Class` carries `ClassFacts`,
+/// so reading `descendants` would answer "no subclass" for an exception base
+/// and leave it a path-aware node its subclasses' flat accesses still share.
 pub(in crate::hir_codegen) fn has_subclass(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
-    !descendants(cg, id).is_empty()
+    any_derives_from(&cg.hir.types, id)
+}
+
+/// The scan over both circuits: a class and an exception each carry a `base`,
+/// and only the class carries the descendant stamp.
+fn any_derives_from(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
+    types.iter().any(|(_, d)| {
+        matches!(
+            d,
+            HirTypeDef::Class { base: Some(b), .. } | HirTypeDef::Exception { base: Some(b), .. }
+                if *b == id
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+
+    fn exception(name: &str, base: Option<TypeId>) -> HirTypeDef {
+        HirTypeDef::Exception {
+            name: name.to_string(),
+            base,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        }
+    }
+
+    /// An exception base has subclasses exactly like a class base does: the
+    /// root `Exception` is the case whose flat access a path-aware TBAA node
+    /// would contradict.
+    #[test]
+    fn test_any_derives_from_counts_exception_bases() {
+        let base = TypeId::new(1);
+        let derived = TypeId::new(2);
+        let types = vec![
+            (base, exception("Base", None)),
+            (derived, exception("Derived", Some(base))),
+        ];
+        assert!(any_derives_from(&types, base));
+        assert!(!any_derives_from(&types, derived));
+    }
 }
