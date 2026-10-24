@@ -68,17 +68,16 @@ left out however long it is: a file under a `tests/` directory, a `tests.rs`, a
 
 | Lines | File |
 |---:|---|
-| 718 | `crates/2-sema/axle_sema/src/error/code.rs` |
+| 422 | `crates/2-sema/axle_sema/src/error/code.rs` |
 | 590 | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` |
 | 574 | `crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs` |
-| 561 | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs` |
 | 450 | `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs` |
 | 447 | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs` |
 | 437 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/emit.rs` |
 | 401 | `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` |
 
-Four of these are allowlisted organic (`error/code.rs`, `hir_dump/expr.rs`,
-`escape/arena/escape.rs`, `collections.rs`); the rest sit
+Two of these are allowlisted organic (`hir_dump/expr.rs`,
+`collections.rs`); the rest sit
 under the cap, and the list exists to keep them there.
 
 ## The pipeline as executed

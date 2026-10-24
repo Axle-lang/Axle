@@ -230,7 +230,7 @@ pub struct HirFunction {
     /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Two writers, in order:
     /// the AST→HIR builder, from `@link(symbol = "…")` (how stdlib code binds
     /// libc / libm without a Rust wrapper), then
-    /// `pipeline::front::stamp_crate_symbols`, which gives a dependency crate's
+    /// `SemaPipeline::stamp_crate_symbols`, which gives a dependency crate's
     /// function that carries none its crate-mangled symbol. Read through
     /// [`HirFunction::linked_symbol`].
     pub link_symbol: Option<String>,

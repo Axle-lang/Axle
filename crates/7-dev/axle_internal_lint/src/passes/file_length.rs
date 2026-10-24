@@ -94,10 +94,6 @@ const ORGANIC: &[Oversized] = &[
         path: "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs",
         why: "one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs",
     },
-    Oversized {
-        path: "crates/2-sema/axle_sema/src/error/code.rs",
-        why: "the E0xxx catalogue — one documented variant per diagnostic plus the wire list that must name every one; a Rust enum cannot be split across files, and splitting the docs off the codes is what the file exists to prevent",
-    },
 ];
 
 impl Pass for FileLength {
