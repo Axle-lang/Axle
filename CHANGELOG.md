@@ -18,11 +18,10 @@ under **Breaking**.
 - **A message view that outlives its `catch` block is copied.** A view bound to a
   `string | null` local or read through `e?.message` survived the handler and read
   the freed message; both are now detached where they leave it.
-- **A task cancelled mid-activation releases the loader's activation frames
-  (Windows).** Cancellation reached no `DeactivateActCtx`, so the frames and the
-  blocks the loader cached on the task's stack stayed allocated; the stack now
-  hands them to `RtlFreeActivationContextStack`. A task that returns normally
-  still leaves them.
+- **A task cancelled or finished mid-activation releases the loader's activation
+  frames (Windows).** Neither path reached a `DeactivateActCtx`, so the frames and
+  the blocks the loader cached on the task's stack stayed allocated; the stack
+  now hands them to `RtlFreeActivationContextStack` on both paths.
 - **A `class`, `struct`, `enum`, `trait` or `type` declared inside a function body
   is refused with E0705.** It used to pass `axle check` and vanish. A `let` or `use`
   in a position that takes one statement is refused the same way.

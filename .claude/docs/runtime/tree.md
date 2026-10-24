@@ -156,7 +156,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17786  (126 fichiers)
+  concurrency/                             17793  (126 fichiers)
     frame_pool.rs                            188
     refusal.rs                               162
     result_drop.rs                           129
@@ -243,12 +243,12 @@ src/
         teb.rs                                27
         x86_64_unix.rs                       182
         x86_64_win64.rs                      365
-        tests/                              2216  (5 fichiers)  [test]
+        tests/                              2272  (5 fichiers)  [test]
           arm_aarch64_unix.rs                263
           arm_aarch64_windows.rs             342
           arm_x86_64_unix.rs                 185
           arm_x86_64_windows.rs              436
-          mod.rs                             990
+          mod.rs                            1046
     sync/                                   1318  (10 fichiers)
       mod.rs                                  72
       platform/                              742  (4 fichiers)
@@ -266,7 +266,7 @@ src/
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1804  (10 fichiers)
+    task/                                   1811  (10 fichiers)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         125
@@ -276,7 +276,7 @@ src/
       table_abandon.rs                        90
       table_wake.rs                          147
       table_write.rs                         372
-      tcb.rs                                 389
+      tcb.rs                                 396
     thread/                                 1343  (12 fichiers)
       finish.rs                              126
       mod.rs                                  65

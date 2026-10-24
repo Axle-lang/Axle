@@ -279,7 +279,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | [`tooling.md`](tooling.md) |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | [`bugs.md`](bugs.md) |
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | [`bugs.md`](bugs.md) |
-| `§343` | Une tâche qui se termine normalement laisse les blocs de liste que le chargeur a mis en cache sur sa pile d'activation | [`bugs.md`](bugs.md) |
 | `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
 | `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |
 | `§346` | Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free que le compilateur ne refuse pas | [`bugs.md`](bugs.md) |

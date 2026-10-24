@@ -21,7 +21,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
-| `§343` | Tâche qui se termine normalement : les blocs de liste que le chargeur a mis en cache sur sa pile d'activation ne sont pas libérés | 🟢 | runtime · task |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§346` | Liaison de `for … of` lue après `set.remove(k)` : use-after-free non refusé | 🟡 | sema · stdlib |
@@ -493,45 +492,6 @@ sur tous les chemins vers la queue de rethrow y sont listés.
 
 **Dépendances** : aucune.
 
-### §343 — Une tâche qui se termine laisse les blocs que le chargeur a mis en cache sur sa pile d'activation 🟢
-
-La pile d'activation d'une tâche est construite à la main ; les frames que le
-chargeur y empile sont les siennes, et seule sa routine de désallocation les
-libère.
-
-**Où** : `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs`
-(`TaskControlBlock::into_stack`).
-
-**Docs** : `.claude/docs/runtime/modules/concurrency.md` (« Not the TEB's fiber-local
-words »).
-
-**Repro** : une tâche Windows qui appelle `ActivateActCtx` puis `DeactivateActCtx` :
-la frame revient dans `FrameListCache`, et le bloc reste alloué quand la tâche se
-termine.
-
-**Ce qui est fait** : `ActivationContextStack::release`
-(`stack/switch/activation_stack.rs`) remet les frames à
-`ntdll!RtlFreeActivationContextStack`, résolu à l'exécution
-(`stack/switch/activation_release.rs`) ; `Drop` l'appelle. Une tâche annulée en
-pleine activation, ou un thread qui se termine avec une tâche garée, ne fuit donc
-plus. La structure remise au chargeur est une copie sur le tas du processus,
-jamais le bloc de la tâche.
-
-**Ce qui bloque** : `TaskControlBlock::into_stack` défait le bloc à la main
-(`ptr::read` de la `Stack`, libération d'un `MaybeUninit`) et ne lance donc aucun
-destructeur de champ : la release n'y passe pas. Il manque
-`block.activation.release();` à côté de `block.release_arena()`.
-
-**Garde** : `test_release_hands_a_cancelled_stacks_frames_to_the_loader`,
-`test_dropping_a_cancelled_block_hands_its_frames_to_the_loader` et
-`test_dropping_an_untouched_stack_hands_nothing_over`
-(`crates/4-runtime/axle_runtime/src/concurrency/stack/switch/tests/`, Windows).
-Il reste à écrire une garde qui mesure le tas entre deux tâches terminées.
-
-**Sévérité** : 🟢 (fuite bornée à la tâche, jamais de pointeur périmé).
-
-**Dépendances** : aucune.
-
 ### §344 — Le récepteur fuit quand le résultat est une projection de lui 🟢
 
 Un appel dont le résultat est un champ du récepteur transfère le champ sans libérer le
@@ -727,7 +687,6 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
 | `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
-| `§343` | ouvert | `ActivationContextStack::release` remet les frames à `RtlFreeActivationContextStack` (résolu dans `ntdll`) et `Drop` l'appelle ; `TaskControlBlock::into_stack` défait le bloc à la main et ne lance aucun destructeur de champ, donc le chemin d'une tâche terminée n'y passe pas. Windows seulement : non rejoué. |
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
 | `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |

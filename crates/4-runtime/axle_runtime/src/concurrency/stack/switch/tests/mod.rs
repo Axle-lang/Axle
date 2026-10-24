@@ -956,6 +956,62 @@ fn test_dropping_a_cancelled_block_hands_its_frames_to_the_loader() {
     );
 }
 
+/// A task that finishes normally takes `into_stack`, which reads the stack out
+/// of the block and runs no field destructor: the activation stack has to be
+/// released there too.
+#[cfg(target_family = "windows")]
+#[test]
+fn test_finishing_a_task_hands_its_frames_to_the_loader() {
+    use activation_api::{ActivateActCtx, ReleaseActCtx};
+
+    use crate::stack::block::{Stack, StackLayout};
+    use crate::task::tcb::{TaskBody, TaskControlBlock, TaskIdentity};
+
+    /// A body the finished block never runs.
+    extern "C" fn never_runs(_arg: *mut u8) -> i64 {
+        0
+    }
+
+    let handle = activation_api::create_probe_context();
+    let thread_word = arm::live_activation_stack();
+    let before = handovers();
+
+    let block = TaskControlBlock::prepare(
+        TaskIdentity::new("finished", 2),
+        Stack::reserve(StackLayout::DEFAULT).expect("the platform maps a stack"),
+        TaskBody {
+            entry: never_runs,
+            arg: core::ptr::null_mut(),
+        },
+        crate::task_side::resume_into_task,
+    )
+    .expect("the platform prepares a task");
+    let word = block.context.activation_stack;
+    // SAFETY: the activation below pushes on the stack this block owns, and the
+    // thread's own word is back before the block is taken apart.
+    unsafe { arm::set_live_activation_stack(word) };
+    let mut cookie = 0usize;
+    // SAFETY: `handle` is live and `cookie` is writable.
+    let activated = unsafe { ActivateActCtx(handle, &mut cookie) };
+    // SAFETY: restores the word read before the activation.
+    unsafe { arm::set_live_activation_stack(thread_word) };
+
+    // The task returns: `into_stack` takes the block apart to recycle the
+    // stack, and no destructor runs over the activation field.
+    let stack = block.into_stack();
+    // SAFETY: the teardown handed the frame's reference to the loader, and this
+    // releases the one `create_probe_context` took.
+    unsafe { ReleaseActCtx(handle) };
+    drop(stack);
+
+    assert_ne!(activated, 0, "the activation failed");
+    assert_eq!(
+        handovers() - before,
+        1,
+        "a finished task kept a live frame off the loader's deallocation routine"
+    );
+}
+
 /// The same drop on a stack nothing was pushed on — every task that never
 /// touches an activation context — must reach neither the loader nor the heap.
 #[cfg(target_family = "windows")]

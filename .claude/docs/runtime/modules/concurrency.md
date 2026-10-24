@@ -425,9 +425,10 @@ rather than a silent fallback.
 
   **The frames the loader pushes on it are the loader's to release.** An
   activation pushes a frame the loader allocated, and a deactivation only caches
-  it again; a task cancelled between the two never calls `DeactivateActCtx`, so
-  the block's teardown is the last place its `ACTIVATION_CONTEXT` reference is
-  dropped and the cached blocks are freed. `ActivationContextStack::release`
+  it again; a task that leaves without one — cancelled, or finished and taken
+  apart by `into_stack` — never calls `DeactivateActCtx`, so its block's
+  teardown is the last place its `ACTIVATION_CONTEXT` reference is dropped and
+  the cached blocks are freed. `ActivationContextStack::release`
   (`stack/switch/activation_stack.rs`) hands the stack to
   `ntdll!RtlFreeActivationContextStack`, looked up at run time
   (`stack/switch/activation_release.rs`) so that no `ntdll` import joins the link
@@ -2101,7 +2102,7 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. A cancelled task hands the frames and the loader's cached blocks to `RtlFreeActivationContextStack`, resolved from `ntdll` at the first stack that holds frames; a task that returns normally still leaves them, because `into_stack` runs no field destructor. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
+| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. Both a cancelled block's teardown and a finished task's `into_stack` hand the frames and the loader's cached blocks to `RtlFreeActivationContextStack`, resolved from `ntdll` at the first stack that holds frames. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
 | Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 | Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |
