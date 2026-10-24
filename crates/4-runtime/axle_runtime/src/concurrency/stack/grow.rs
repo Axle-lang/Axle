@@ -7,25 +7,22 @@
 //! down to the page the fault landed in. Both are pure decisions over a
 //! [`Stack`]'s own bookkeeping, so both are unit-testable without a signal.
 //!
-//! The handler is the thin part: it hands the platform's [`FaultReport`] to the
-//! registered [`FaultResolver`] and does what it answers. That resolver lives
-//! with the layer that knows the live tasks — it alone can name whose stack a
-//! fault belongs to — and it must take no lock, allocate nothing and touch no
-//! state shared with another thread: on unix it runs on an alternate signal
-//! stack, on the very thread whose stack has just overflowed. On Windows the
-//! memory manager grows a task's stack itself (see [`crate::stack::block`]),
-//! so the handler there only ever answers the end of growth.
-//! [`abort_exhausted`] and [`abort_refused`] are the diagnostics for the two
-//! outcomes that are not a resume: one per way a growth fails, so neither claims
-//! what the other means.
+//! The handler hands the platform's [`FaultReport`] to the registered
+//! [`FaultResolver`] and does what it answers. The resolver lives with the layer
+//! that knows the live tasks, which alone can name whose stack a fault belongs
+//! to, and it must take no lock, allocate nothing and touch no state shared with
+//! another thread: on unix it runs on an alternate signal stack, on the very
+//! thread whose stack has just overflowed. On Windows the memory manager grows
+//! the stack (see [`crate::stack::block`]), so the handler only answers the end
+//! of growth. [`abort_exhausted`] and [`abort_refused`] are the diagnostics for
+//! the two failures, one each so neither claims what the other means.
 //!
 //! Entry: [`set_fault_resolver`] arms one process-wide handler and
-//! [`arm_fault_stack`] gives the calling thread room for it to run in. Exit:
-//! a fault the resolver declines goes on to whatever handled it before this
-//! runtime — on unix the action the signal held when the handler was installed,
-//! on Windows the next handler in the chain — and from there to the debugger or
-//! the process's end, rather than looping on a handler that wants to fix
-//! nothing; [`disarm_fault_stack`] gives a thread's room back at its teardown.
+//! [`arm_fault_stack`] gives the calling thread room for it to run in. Exit: a
+//! fault the resolver declines goes on to whatever handled it before this
+//! runtime (the signal's earlier action on unix, the next handler in the chain
+//! on Windows) rather than looping on a handler that fixes nothing;
+//! [`disarm_fault_stack`] gives a thread's room back at its teardown.
 
 use core::fmt;
 

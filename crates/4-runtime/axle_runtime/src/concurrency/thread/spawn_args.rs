@@ -20,10 +20,9 @@ use axle_common::abi;
 use crate::coro::types::SlotDrop;
 use crate::{diag, frame_pool};
 
-/// 8-byte-aligned raw heap allocation used by the codegen to ferry
-/// an args struct from a spawn site into the thunk that unpacks it on the
-/// task's own stack. Mirror
-/// of `std::alloc::alloc` with a C-stable signature.
+/// Raw heap allocation, aligned to [`frame_pool::FRAME_ALIGN`], that codegen
+/// uses to ferry an args struct from a spawn site into the thunk that unpacks
+/// it on the task's own stack. A C-stable `std::alloc::alloc`.
 ///
 /// # Safety
 ///
@@ -69,6 +68,16 @@ pub unsafe extern "C" fn axle_spawn_args_free(ptr: *mut u8, size: i64) {
 /// The width of one descriptor-named frame slot: a pointer, or the `i64` a
 /// scalar result is widened to.
 const SLOT: i64 = mem::size_of::<i64>() as i64;
+
+// The teardown stores through word-sized slots of a frame the pool allocated, and
+// the descriptor it reads is three words per entry in the order `abi` names.
+const _: () = {
+    assert!(frame_pool::FRAME_ALIGN.is_multiple_of(mem::align_of::<i64>()));
+    assert!(abi::ASYNC_FRAME_DROP_STRIDE == 3 * SLOT as u64);
+    assert!(abi::ASYNC_FRAME_DROP_OFFSET == 0);
+    assert!(abi::ASYNC_FRAME_DROP_KIND == SLOT as u64);
+    assert!(abi::ASYNC_FRAME_DROP_DTOR == 2 * SLOT as u64);
+};
 
 /// Tear down a finished or cancelled coroutine frame: release every owned
 /// field it still holds, then release the shell. The single teardown path —
@@ -206,12 +215,19 @@ mod tests {
     }
 
     /// One descriptor entry, laid out as codegen writes it.
-    fn entry(offset: i64, kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> [u8; 24] {
-        let mut e = [0u8; 24];
-        e[0..8].copy_from_slice(&offset.to_ne_bytes());
-        e[8..16].copy_from_slice(&kind.to_ne_bytes());
+    fn entry(
+        offset: i64,
+        kind: i64,
+        dtor: Option<extern "C" fn(*mut u8)>,
+    ) -> [u8; abi::ASYNC_FRAME_DROP_STRIDE as usize] {
+        let mut e = [0u8; abi::ASYNC_FRAME_DROP_STRIDE as usize];
+        let mut put = |at: u64, word: [u8; mem::size_of::<i64>()]| {
+            e[at as usize..at as usize + word.len()].copy_from_slice(&word);
+        };
+        put(abi::ASYNC_FRAME_DROP_OFFSET, offset.to_ne_bytes());
+        put(abi::ASYNC_FRAME_DROP_KIND, kind.to_ne_bytes());
         let d = dtor.map_or(0usize, |f| f as usize);
-        e[16..24].copy_from_slice(&d.to_ne_bytes());
+        put(abi::ASYNC_FRAME_DROP_DTOR, (d as i64).to_ne_bytes());
         e
     }
 

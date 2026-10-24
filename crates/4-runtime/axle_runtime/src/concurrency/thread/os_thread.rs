@@ -1,36 +1,32 @@
 //! OS threads — the single seam between this runtime and the platform's
 //! thread API.
 //!
-//! `std::thread::spawn` is not used in production code, and that is the
-//! whole reason this module exists. It registers a thread-local **with a
-//! destructor** (`std::thread::spawnhook::ChildSpawnHooks`), and a
-//! thread-local that must be dropped makes the compiler emit a TLS
-//! teardown callback the PE's TLS directory references — a linker root
-//! `/OPT:REF` cannot discard, reaching std's panic hook, the backtrace
-//! printer and the symbol demangler. A `staticlib` fuses its codegen
-//! units into one object, so naming `std::thread::spawn` anywhere in this
-//! crate puts all of that in *every* binary the compiler produces,
-//! including one whose `main` is `return 0`. Test code may still name it:
-//! `#[cfg(test)]` items are not in the shipped archive.
+//! `std::thread::spawn` is not used in production code; that is why this module
+//! exists. It registers a thread-local **with a destructor**
+//! (`std::thread::spawnhook::ChildSpawnHooks`), and a thread-local that must be
+//! dropped makes the compiler emit a TLS teardown callback the PE's TLS
+//! directory references: a linker root `/OPT:REF` cannot discard, reaching std's
+//! panic hook, the backtrace printer and the symbol demangler. A `staticlib`
+//! fuses its codegen units, so naming `std::thread::spawn` anywhere in this
+//! crate puts all of that in *every* binary the compiler produces. Test code may
+//! still name it: `#[cfg(test)]` items are not in the shipped archive.
 //!
-//! What is reproduced here is what the runtime uses of `JoinHandle`: run a
-//! closure on a new thread, publish its value, let one joiner take it, tell a
-//! caller whether it has finished, report a body that panicked as a failure
-//! rather than a value, and run a caller's hook once the end is published.
+//! What is reproduced is what the runtime uses of `JoinHandle`: run a closure on
+//! a new thread, publish its value, let one joiner take it, tell a caller
+//! whether it has finished, report a panicked body as a failure rather than a
+//! value, and run a caller's hook once the end is published.
 //!
-//! **A leaf of the crate.** This module imports the raw locks and the readers
-//! that prime the process's environment, and nothing from `wait`, `blocker`, the
-//! carrier modules, `task` or `handle_bind`: the runtime's own waiting rests on
-//! the threads made here, so an edge back into it would be a cycle. What a caller
-//! owes a body's end — a wake for a waiter, a nudge for the thread that filed
-//! it — is the hook of [`spawn_then`], and `thread_finish` is the caller that uses
-//! it.
+//! **A leaf of the crate.** It imports the raw locks and the readers that prime
+//! the process's environment, and nothing from `wait`, `blocker`, the carrier
+//! modules, `task` or `handle_bind`: the runtime's own waiting rests on the
+//! threads made here, so an edge back would be a cycle. What a caller owes a
+//! body's end (a wake for a waiter, a nudge for the thread that filed it) is the
+//! hook of [`spawn_then`], used by `thread_finish`.
 //!
-//! The platform itself lives in `os_sys_windows.rs` and `os_sys_unix.rs`, reached
-//! through the `sys` module below — the shape `net/sys/` and the poller's
-//! raw-handle trio already follow, so the cross-compile gates can hold the line.
-//! A target that is neither Windows nor unix has no thread API here and says so
-//! at compile time rather than losing its threads silently.
+//! The platform lives in `os_sys_windows.rs` and `os_sys_unix.rs`, reached
+//! through the `sys` module below, the shape `net/sys/` already follows so the
+//! cross-compile gates can hold the line. A target that is neither has no thread
+//! API here and says so at compile time.
 
 use std::ffi;
 use std::panic::{catch_unwind, AssertUnwindSafe};

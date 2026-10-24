@@ -1,15 +1,13 @@
 //! A task's stack: address space reserved, its top committed, the rest grown
 //! on demand.
 //!
-//! **Reserve / commit / let the fault grow it** is the mechanism, and the reason
-//! it is not a copied stack: growing a copy needs every interior pointer in the
-//! live frames relocated, which needs stack maps — and this compiler has no
-//! unwinder to say where they are, because its exceptions are *polled*
-//! (`axle_codegen::hir_codegen::exceptions`). A reserved region needs neither:
-//! the fault that reaches the guard commits the next page and the faulting
-//! instruction resumes, at one `mprotect` per boundary crossed rather than a
-//! `memcpy`, and the resident set stays at the initial commit until the task
-//! actually descends.
+//! **Reserve / commit / let the fault grow it** rather than a copied stack:
+//! growing a copy relocates every interior pointer in the live frames, which
+//! needs stack maps, and this compiler has no unwinder to supply them because
+//! its exceptions are *polled* (`axle_codegen::hir_codegen::exceptions`). A
+//! reserved region needs neither: the fault at the guard commits the next page
+//! and the instruction resumes, at one `mprotect` per boundary crossed, and the
+//! resident set stays at the initial commit until the task descends.
 //!
 //! ```text
 //!   limit   ─ highest address (base + reserved)
@@ -20,9 +18,9 @@
 //!   base    ─ lowest address of the reservation
 //! ```
 //!
-//! The bottom page stays uncommitted for the life of the stack: a fault at or
-//! below it means the reservation is spent — a diagnosable abort naming the
-//! task, never a write into the neighbouring mapping.
+//! The bottom page stays uncommitted: a fault at or below it means the
+//! reservation is spent, a diagnosable abort naming the task rather than a write
+//! into the neighbouring mapping.
 //!
 //! # Who grows it
 //!
@@ -30,25 +28,23 @@
 //! reaches [`crate::stack::grow`]'s handler on the thread's alternate signal
 //! stack, and the handler commits down to the faulting page.
 //!
-//! Windows grows it itself, and must: it dispatches an exception on the stack
-//! that faulted — the record and the context are pushed just below the
-//! faulting stack pointer — so a handler asked to grow a stack whose next page
-//! is not committed has nowhere to run. The stack is therefore laid out the way
-//! the kernel lays out a thread's own: a `PAGE_GUARD` page directly below the
-//! committed top, and a [`PlatformExtent`] that the switch writes into
-//! `TEB.StackBase` / `StackLimit` / `DeallocationStack`. The memory manager then
-//! commits the guard, re-arms the page below it and moves `StackLimit` down on
-//! every descent with no user-mode handler involved, as it does for a fiber.
-//! The runtime learns how far the task went only when the task switches out and
-//! the switch saves the live `StackLimit` back — which is what
-//! [`Stack::observe_platform_limit`] reads before a spent stack is reset.
+//! On Windows the memory manager does, and must: it dispatches an exception on
+//! the stack that faulted, so a handler for a stack whose next page is
+//! uncommitted has nowhere to run. The stack is laid out as the kernel lays out
+//! a thread's own: a `PAGE_GUARD` page directly below the committed top, and a
+//! [`PlatformExtent`] the switch writes into `TEB.StackBase` / `StackLimit` /
+//! `DeallocationStack`. The kernel then commits the guard, re-arms the page
+//! below and moves `StackLimit` with no user-mode handler, as for a fiber. The
+//! runtime learns how far the task went when the switch saves the live
+//! `StackLimit` back, which [`Stack::observe_platform_limit`] reads before a
+//! spent stack is reset.
 //!
 //! Entry: [`Stack::reserve`] maps `reserved` bytes unreadable and commits the
 //! top `initial_commit`. Exit: `Drop` releases the whole reservation.
 //!
-//! [`Stack::prepare_resume`] is the bridge to the other half: it writes the frame
-//! a plain context switch consumes, so a task that has never run is reached by
-//! the same restore as one suspended a thousand times.
+//! [`Stack::prepare_resume`] writes the frame a plain context switch consumes,
+//! so a task that has never run is reached by the same restore as a suspended
+//! one.
 
 use core::ptr::NonNull;
 
@@ -104,13 +100,12 @@ impl StackLayout {
     /// Round both sizes up to whole pages, refusing a pair that leaves no room
     /// to grow into.
     ///
-    /// Refused rather than clamped: a clamp would answer a request for a larger
-    /// reservation with a smaller one, and the caller would never learn that the
-    /// deep recursion it sized for is the one that aborts.
+    /// Refused rather than clamped: a clamp would answer a larger reservation
+    /// with a smaller one, and the deep recursion it was sized for would be the
+    /// one that aborts.
     ///
-    /// Two pages must stay uncommitted — the terminal guard, and one guard page
-    /// for the first fault to land in. A layout that cannot spare them is one
-    /// whose first descent would fault somewhere that is not a guard.
+    /// Two pages must stay uncommitted: the terminal guard, and one guard page
+    /// for the first fault to land in.
     pub(crate) fn normalized(self, page: usize) -> Option<StackLayout> {
         let page_mask = page.checked_sub(1)?;
         let reserved = self.reserved.checked_add(page_mask)? & !page_mask;
@@ -246,11 +241,10 @@ impl Stack {
     /// `stack_limit` word a switch saved when the task last left it — as the
     /// committed boundary.
     ///
-    /// Only Windows moves that word behind the runtime's back, so only there
-    /// does it carry news; on unix the runtime's own growth path is the one
-    /// writer of `committed` and the word is ignored. A value that is not a page
-    /// boundary between the terminal guard and the current top is ignored too:
-    /// no switch that left this stack could have written it.
+    /// Only Windows moves that word behind the runtime's back; on unix the
+    /// runtime's own growth path is the one writer of `committed`. A value that
+    /// is not a page boundary between the terminal guard and the current top is
+    /// ignored: no switch that left this stack could have written it.
     pub(crate) fn observe_platform_limit(&mut self, limit: usize) {
         if !sys::PLATFORM_GROWS_STACKS {
             return;
@@ -270,15 +264,15 @@ impl Stack {
     /// Write the frame a task that has never run begins from, and answer the
     /// stack pointer a context must carry to resume it.
     ///
-    /// The task is reached by the ordinary switch: the frame is the shape the
-    /// restore half already consumes — [`CONTEXT_WORDS`](crate::stack::switch::CONTEXT_WORDS)
-    /// words it pops, then the trampoline in the slot its `ret` takes — with the
-    /// entry and its argument parked above, where the trampoline reads them.
+    /// The frame is the shape the restore half already consumes —
+    /// [`CONTEXT_WORDS`](crate::stack::switch::CONTEXT_WORDS) words it pops, then
+    /// the trampoline in the slot its `ret` takes — with the entry and its
+    /// argument parked above, where the trampoline reads them.
     ///
-    /// The frame is anchored at [`Stack::limit`], not at the growth boundary: a stack
-    /// grows down, so the reservation's highest address is where a task's first frame
-    /// belongs, and [`Stack::top`] is the lowest it may reach. `None` when the frame
-    /// would not fit above that floor, rather than written past what is mapped.
+    /// Anchored at [`Stack::limit`], not the growth boundary: a stack grows down,
+    /// so the reservation's highest address is where the first frame belongs and
+    /// [`Stack::top`] is the lowest it may reach. `None` when the frame would not
+    /// fit above that floor, rather than written past what is mapped.
     pub(crate) fn prepare_resume(
         &self,
         entry: extern "C" fn(*mut u8),
@@ -303,15 +297,13 @@ impl Stack {
 
     /// Commit `bytes` immediately below the current boundary.
     ///
-    /// Refuses rather than committing into the terminal guard, so the guard the
-    /// exhaustion check needs is never spent. `bytes` is page-aligned by the caller:
+    /// Refuses rather than committing into the terminal guard, which the
+    /// exhaustion check needs. `bytes` is page-aligned by the caller:
     /// [`Stack::grow_toward`] derives it from a page-aligned boundary and fault.
     ///
-    /// The headroom is read as an `Option` rather than by subtraction: the
-    /// reservation's own invariant already keeps `top` above the floor, but this
-    /// is the one commit path a fault handler reaches, and a wrapped headroom
-    /// there would pass the size test and map a wild range instead of reporting
-    /// a spent reservation.
+    /// The headroom is an `Option`, not a subtraction: this is the one commit path
+    /// a fault handler reaches, and a wrapped headroom would pass the size test
+    /// and map a wild range instead of reporting a spent reservation.
     pub(crate) fn extend_commit_down(&mut self, bytes: usize) -> Result<(), CommitRefusal> {
         let floor = self.base() + self.page();
         let headroom = self.top().checked_sub(floor);

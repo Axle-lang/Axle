@@ -93,11 +93,12 @@ fn spawn(body: TaskBody, release: ResultRelease) -> i64 {
             Lender::Carrier(id) => HandleOwner::Carrier(id),
             Lender::OutsideThePool => HandleOwner::Unbound,
         });
-    let handle = handle_bind::mint_handle(lent_as.unwrap_or_else(HandleOwner::current));
     let Some(stack) = pool::take_idle(StackLayout::DEFAULT) else {
         refusal::raise(Door::Spawn, Refusal::StackRefused);
         return 0;
     };
+    // Minted past the stack, so a refused spawn leaves the sequence untouched.
+    let handle = handle_bind::mint_handle(lent_as.unwrap_or_else(HandleOwner::current));
     let Some(mut block) = TaskControlBlock::prepare(
         TaskIdentity::new(TASK_NAME, handle),
         stack,

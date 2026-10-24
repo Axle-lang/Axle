@@ -2,11 +2,10 @@
 //! installed once for the process, and a guarded alternate stack per thread for
 //! it to run on.
 //!
-//! The action installed is not the only one the process has: whatever held the
-//! two signals before — the Rust standard library's own overflow reporter, a
-//! sanitizer, a host program's crash handler — is recorded first and handed
-//! every fault the resolver declines, so linking this runtime takes nothing
-//! away from them.
+//! Whatever held the two signals before (the standard library's overflow
+//! reporter, a sanitizer, a host crash handler) is recorded first and handed
+//! every fault the resolver declines, so linking this runtime takes nothing away
+//! from them.
 
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::c_void;

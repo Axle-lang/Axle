@@ -46,8 +46,9 @@ use std::ptr;
 
 use crate::lazy_slot::LazySlot;
 
-/// Frame blocks are allocated with 8-byte alignment (the widest scalar
-/// Axle stores inline). Must match `axle_spawn_args_alloc`.
+/// Alignment of every frame block: the widest scalar Axle stores inline. The
+/// one definition; `axle_spawn_args_alloc` allocates through this pool and its
+/// teardown asserts the slot width divides it.
 pub(crate) const FRAME_ALIGN: usize = 8;
 
 /// Upper bound on parked blocks per size class. Caps idle memory at

@@ -94,10 +94,9 @@ const FRAME_BYTES: usize = XMM_AREA_BYTES + 8;
 /// Lay the resume frame of a task that has never run, so that a context whose
 /// `sp` is `base` resumes by calling `entry(arg)`.
 ///
-/// Every word is written: the control words get the architectural defaults —
-/// exceptions masked, round-to-nearest — and the registers zero, because a
-/// fresh task has no previous values and reading uninitialised stack would make
-/// the first scheduled task's behaviour depend on what ran before it.
+/// Every word is written: the control words get the architectural defaults
+/// (exceptions masked, round-to-nearest) and the registers zero, so the first
+/// scheduled task never depends on what ran on that memory before.
 ///
 /// # Safety
 ///
@@ -152,11 +151,10 @@ pub(crate) unsafe fn init_resume_context(
 /// Where a resume frame's `ret` lands — the entry point a task that has never
 /// run begins at.
 ///
-/// It exists because the two halves of a resume disagree about who supplies the
-/// arguments: the restore half pops registers, so the entry cannot be reached
-/// with `rcx` set. The frame parks the entry and its argument above the context
-/// instead, the restore's `ret` leaves `rsp` pointing at them, and this reads
-/// them into the registers a C entry expects.
+/// The restore half only pops registers, so it cannot reach the entry with
+/// `rcx` set. The frame parks the entry and its argument above the context, the
+/// restore's `ret` leaves `rsp` at them, and this loads the registers a C entry
+/// expects.
 ///
 /// # Safety
 ///
@@ -183,13 +181,13 @@ pub(crate) unsafe extern "C" fn resume_trampoline() {
 
 /// Save the calling context into `from`, load `to`, and resume it.
 ///
-/// Parameters arrive in `rcx` (`from`) and `rdx` (`to`); the body below reads
-/// them as registers because a naked function cannot name its arguments.
+/// Parameters arrive in `rcx` (`from`) and `rdx` (`to`); a naked function
+/// cannot name its arguments.
 ///
-/// On return the caller is running on `to`'s stack, this thread's TEB describes
-/// it, and `from`'s four bound words (the three stack-extent words and the
-/// activation-context stack pointer) hold the ones the outgoing stack had, so
-/// that resuming `from` restores them.
+/// On return the caller runs on `to`'s stack, this thread's TEB describes it,
+/// and `from`'s four bound words (the three stack-extent words and the
+/// activation-context stack pointer) hold the outgoing stack's, so resuming
+/// `from` restores them.
 ///
 /// # Safety
 ///

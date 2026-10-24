@@ -4,17 +4,15 @@
 //! caller can hold one in a `static` with no first-use gate. Exit: a lock is
 //! taken and released by the same thread, and none of them is re-entrant.
 //!
-//! The whole seam rests on one primitive — park a thread on a word until
-//! someone changes it — and the kernel entry point for that is `futex(2)`.
-//! Building the three locks on it keeps each four bytes wide and
-//! constant-initialised (see [`crate::sync`] for why that matters).
+//! The seam rests on one primitive, parking a thread on a word until someone
+//! changes it: `futex(2)`. It keeps each lock four bytes wide and
+//! constant-initialised (see [`crate::sync`]).
 //!
-//! `futex` is a Linux call. A unix that is not Linux gets the same primitive
-//! with a bounded nap in place of the park: correct, because every waiter here
-//! re-checks its own condition in a loop and treats a wake as a hint, but it
-//! trades a syscall-free sleep for periodic polling. That fallback is the only
-//! `cfg` inside this seam, and it is confined to the [`futex`] submodule, so
-//! the three locks below are written once for every unix.
+//! `futex` is a Linux call. Another unix gets the same primitive with a bounded
+//! nap in place of the park: correct because every waiter re-checks its
+//! condition in a loop and treats a wake as a hint, at the price of periodic
+//! polling. That fallback is the only `cfg` in this seam and stays inside the
+//! [`futex`] submodule, so the three locks are written once for every unix.
 
 use core::time::Duration;
 use std::hint;
@@ -101,10 +99,13 @@ impl RawMutex {
                         return;
                     }
                 }
-                // Someone is already parked: spinning past this only delays
-                // joining them.
-                CONTENDED => break,
-                _ => hint::spin_loop(),
+                // Someone parked on `CONTENDED` already: spinning past it only
+                // delays joining them.
+                // The holder has not released and nobody is parked.
+                LOCKED => hint::spin_loop(),
+                // `CONTENDED`, and any word the mutex never stores: parking
+                // is the direction that cannot spin forever.
+                _ => break,
             }
         }
         // Claim the lock and mark it contended in one step, so whoever unlocks

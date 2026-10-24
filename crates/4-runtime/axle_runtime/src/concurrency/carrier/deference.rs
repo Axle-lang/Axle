@@ -83,25 +83,40 @@ impl CarrierPhase {
         }
     }
 
+    /// The stored word of [`Self::Starting`].
+    const STARTING_BITS: u8 = 0;
+    /// The stored word of [`Self::Waiting`].
+    const WAITING_BITS: u8 = 1;
+    /// The stored word of [`Self::Claimed`].
+    const CLAIMED_BITS: u8 = 2;
+    /// The stored word of [`Self::Busy`].
+    const BUSY_BITS: u8 = 3;
+    /// The stored word of [`Self::Retired`].
+    const RETIRED_BITS: u8 = 4;
+
+    /// What a word no phase encodes reads as: the phase that attracts no
+    /// deference and takes no publish, the direction that cannot strand a task.
+    const UNKNOWN_BITS_READ_AS: CarrierPhase = CarrierPhase::Retired;
+
     const fn to_bits(self) -> u8 {
         match self {
-            CarrierPhase::Starting => 0,
-            CarrierPhase::Waiting => 1,
-            CarrierPhase::Claimed => 2,
-            CarrierPhase::Busy => 3,
-            CarrierPhase::Retired => 4,
+            CarrierPhase::Starting => Self::STARTING_BITS,
+            CarrierPhase::Waiting => Self::WAITING_BITS,
+            CarrierPhase::Claimed => Self::CLAIMED_BITS,
+            CarrierPhase::Busy => Self::BUSY_BITS,
+            CarrierPhase::Retired => Self::RETIRED_BITS,
         }
     }
 
-    /// Total: a value no phase encodes reads as `Retired`, the phase that
-    /// attracts no deference — the direction that cannot strand a task.
+    /// Total: a word outside the five tags reads as [`Self::UNKNOWN_BITS_READ_AS`].
     const fn from_bits(bits: u8) -> Self {
         match bits {
-            0 => CarrierPhase::Starting,
-            1 => CarrierPhase::Waiting,
-            2 => CarrierPhase::Claimed,
-            3 => CarrierPhase::Busy,
-            _ => CarrierPhase::Retired,
+            Self::STARTING_BITS => CarrierPhase::Starting,
+            Self::WAITING_BITS => CarrierPhase::Waiting,
+            Self::CLAIMED_BITS => CarrierPhase::Claimed,
+            Self::BUSY_BITS => CarrierPhase::Busy,
+            Self::RETIRED_BITS => CarrierPhase::Retired,
+            _unknown => Self::UNKNOWN_BITS_READ_AS,
         }
     }
 }
@@ -253,6 +268,25 @@ mod tests {
             id: CarrierId::new(id),
             phase,
             held,
+        }
+    }
+
+    #[test]
+    fn test_phase_bits_round_trip_and_unknown_words_read_as_retired() {
+        let phases = [
+            CarrierPhase::Starting,
+            CarrierPhase::Waiting,
+            CarrierPhase::Claimed,
+            CarrierPhase::Busy,
+            CarrierPhase::Retired,
+        ];
+        for phase in phases {
+            assert_eq!(CarrierPhase::from_bits(phase.to_bits()), phase);
+        }
+        for unknown in [CarrierPhase::RETIRED_BITS + 1, u8::MAX] {
+            let read = CarrierPhase::from_bits(unknown);
+            assert_eq!(read, CarrierPhase::UNKNOWN_BITS_READ_AS);
+            assert!(!read.takes_a_published_task() && !read.attracts_deference());
         }
     }
 
