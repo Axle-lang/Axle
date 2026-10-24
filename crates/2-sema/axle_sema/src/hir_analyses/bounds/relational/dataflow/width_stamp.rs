@@ -107,16 +107,15 @@ impl HirVisitMut for WidthStamper<'_> {
             if let HirExprKind::Cast(cast) = &mut arg.kind {
                 cast.refine_width_fit();
             }
-            record(move || {
-                Decision {
+            record(move || Decision {
                 pass: relational::PASS_NAME,
                 function: None,
                 node: Some(id),
                 subject: Subject::NarrowingWidth,
                 outcome: Outcome::Applied(Reason::ContainerWidthBound),
-                detail: "index of a discharged bounded call, peeled under the                          receiver's size width"
+                detail: "index of a discharged bounded call, peeled under the \
+                         receiver's size width"
                     .to_string(),
-            }
             });
         }
         walk_hir_expr_mut(self, expr);

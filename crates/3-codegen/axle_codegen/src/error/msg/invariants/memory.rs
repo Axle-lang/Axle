@@ -219,4 +219,5 @@ pub fn direct_local_no_initialiser(name: &str) -> String {
 /// An enum payload classified `DynArray` carries a type that is not an array:
 /// the classifier and the teardown disagree about what a dynamic array is.
 pub const DYN_ARRAY_PAYLOAD_NOT_ARRAY: &str =
-    "an enum payload classified as a dynamic array has a non-array type — the      payload classifier drifted from the teardown";
+    "an enum payload classified as a dynamic array has a non-array type — the \
+     payload classifier drifted from the teardown";
