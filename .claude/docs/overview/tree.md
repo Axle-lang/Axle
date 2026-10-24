@@ -196,7 +196,7 @@ src/
   profiling.rs                               149
   redact.rs                                   60
   span_width.rs                               34
-  strength_reduce.rs                          54
+  strength_reduce.rs                          68
   target.rs                                  437
   target_features.rs                         253
   vectorize.rs                                51
@@ -497,13 +497,13 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     1827  (12 fichiers)
+  stmt/                                     1826  (12 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
     element_cleanup.rs                       238
     loop_unroll.rs                            48
     loops.rs                                 121
-    mod.rs                                   389
+    mod.rs                                   388
     select_diamond.rs                        186
     trip_count.rs                             39
     payloads/                                572  (4 fichiers)

@@ -345,11 +345,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4219  (25 fichiers)
+  error/                                    4222  (25 fichiers)
     code.rs                                  421
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3606  (22 fichiers)
+    msg/                                    3609  (22 fichiers)
       access.rs                              253
       annotation.rs                          229
       arith.rs                               132
@@ -369,10 +369,10 @@ src/
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
-      tuple.rs                                52
+      tuple.rs                                55
       types.rs                               429
       unsupported.rs                         153
-  hir_analyses/                            42078  (286 fichiers)
+  hir_analyses/                            42077  (286 fichiers)
     mod.rs                                   141
     schedule.rs                              392
     schedule_bounds.rs                       108
@@ -414,7 +414,7 @@ src/
         nonneg.rs                            104
         run.rs                                32
         stamp.rs                              89
-    bounds/                                18030  (115 fichiers)
+    bounds/                                18029  (115 fichiers)
       bounds_dom.rs                          383
       mod.rs                                  19
       narrowing_roundtrip.rs                  60
@@ -458,7 +458,7 @@ src/
           tests.rs                           787  [test]
           unbound.rs                          23
           uses.rs                            354
-      relational/                          12659  (78 fichiers)
+      relational/                          12658  (78 fichiers)
         methods.rs                            69
         mod.rs                                96
         run.rs                               260
@@ -473,14 +473,14 @@ src/
           positivity.rs                      269
           positivity_discharge.rs            256
           positivity_local.rs                195
-        dataflow/                           1355  (7 fichiers)
+        dataflow/                           1354  (7 fichiers)
           flow.rs                            417
           merge.rs                            65
           mod.rs                              16
           nonneg.rs                          236
           read_solved.rs                     286
           units.rs                           210
-          width_stamp.rs                     125
+          width_stamp.rs                     124
         domain/                              816  (6 fichiers)
           decompose.rs                        25
           mod.rs                              12
@@ -712,7 +712,7 @@ src/
         walk.rs                              442
         walk/                                158  (1 fichiers)
           control.rs                         158
-  hir_builder/                             43954  (270 fichiers)
+  hir_builder/                             43956  (270 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -986,8 +986,8 @@ src/
       owned_string_fields.rs                 321
       plan.rs                                222
       stamp.rs                               152
-    synthesis/                               527  (2 fichiers)
-      mod.rs                                 271
+    synthesis/                               529  (2 fichiers)
+      mod.rs                                 273
       referenced_types.rs                    256
     tables/                                  805  (4 fichiers)
       exports.rs                             167

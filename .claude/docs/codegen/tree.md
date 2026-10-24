@@ -65,7 +65,7 @@ them — a change that moves the block's figures moves these with it.
 | `error/` | 1 789 | 15 | `CodegenError`, and the `msg::*` factories (CONV-008) |
 | `compiler/` | 1 447 | 7 | the `Compiler` builder, the fold of foreign code, the pass-pipeline drive |
 | `binary/` | 1 373 | 10 | object emit, the linker, the staticlib lookup |
-| `labels.rs` | 1 298 | 1 | every LLVM label, intrinsic name and ELF section (CONV-006) |
+| `labels/` | 1 534 | 20 | every LLVM label, intrinsic name and ELF section, split by family (CONV-006) |
 | `tests.rs` | 775 | 1 | the crate-level compile-and-verify tests |
 | `units.rs` | 269 | 1 | splitting one program across several modules |
 | `config.rs` | 207 | 1 | `OptLevel` and the per-level pass-pipeline spec |
@@ -102,10 +102,10 @@ The bulk is under `hir_codegen/`, whose folders are the crate's second axis:
 | `exit/` | 260 | 3 | the function-exit chain |
 | `state/` | 178 | 4 | slots, spills, shared state |
 
-Two files are past CONV-017's line cap by their nature rather than by neglect:
-`labels.rs` and `optimization/attrs/runtime_attrs/catalogue.rs` are data tables —
-a name beside its string, a symbol beside its attribute bundle — with no
-cohesion seam to split along, and each carries the allowlist row that says so.
+One file is past CONV-017's line cap by its nature rather than by neglect:
+`optimization/attrs/runtime_attrs/catalogue.rs` is a data table — a symbol
+beside its attribute bundle — with no cohesion seam to split along, and it
+carries the allowlist row that says so. `labels/` was split by family.
 
 ## The pipeline as executed
 
@@ -190,7 +190,7 @@ the tree puts them here:
 
 ## Naming shapes in the tree
 
-- **`labels.rs` is a table, not code.** Every value / block label, every
+- **`labels/` is a table, not code.** Every value / block label, every
   `llvm.*` intrinsic name and every ELF section the back end hands LLVM lives
   here, grouped by the language construct that emits it; a literal in argument
   position that should come from here is `inline-symbol-literal`. Runtime ABI
@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              365
-  error/                                    2124  (16 fichiers)
+  error/                                    2128  (16 fichiers)
     mod.rs                                   152
-    msg/                                    1972  (15 fichiers)
+    msg/                                    1976  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1019  (7 fichiers)
+      invariants/                           1023  (7 fichiers)
         concurrency.rs                       126
-        control_flow.rs                      166
+        control_flow.rs                      169
         hir_contract.rs                      175
         lowering_sites.rs                    207
-        memory.rs                            222
+        memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37149  (288 fichiers)
+  hir_codegen/                             37161  (288 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -346,12 +346,12 @@ src/
       mod.rs                                 221
       store_shape.rs                          52
       tests.rs                              1111  [test]
-    builtins/                               2213  (13 fichiers)
+    builtins/                               2216  (13 fichiers)
       bits.rs                                242
       cmp3.rs                                237
       hash.rs                                300
       mod.rs                                 207
-      sortkey.rs                             228
+      sortkey.rs                             231
       string_clone.rs                        271
       strings.rs                             145
       widen.rs                                56
@@ -433,7 +433,7 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3571  (27 fichiers)
+    expr/                                   3567  (27 fichiers)
       args.rs                                220
       calls.rs                               297
       casts.rs                               302
@@ -445,7 +445,7 @@ src/
       logic.rs                                51
       match_enum.rs                          116
       match_expr.rs                          194
-      match_pattern.rs                       398
+      match_pattern.rs                       394
       mod.rs                                  52
       narrow_guard.rs                        162
       numeric.rs                             141
@@ -471,10 +471,10 @@ src/
       mod.rs                                  16
       prof_hooks.rs                           91
       return_policy.rs                        71
-    loops/                                  2019  (13 fichiers)
+    loops/                                  2021  (13 fichiers)
       bulk_bounds.rs                         135
       emit.rs                                232
-      idiom.rs                               376
+      idiom.rs                               378
       metadata.rs                            110
       mod.rs                                 347
       precheck.rs                            266
@@ -507,7 +507,7 @@ src/
         plan.rs                               64
         read.rs                               40
         receiver.rs                          196
-    ops/                                    2546  (14 fichiers)
+    ops/                                    2540  (14 fichiers)
       arith.rs                               336
       atomic.rs                              294
       bit_vector.rs                           85
@@ -516,7 +516,7 @@ src/
       div_guard.rs                           303
       float_intrinsic.rs                      74
       guard_msg.rs                            29
-      magic_div.rs                           220
+      magic_div.rs                           214
       mod.rs                                 261
       tests.rs                              1113  [test]
       vector_div_guard.rs                    100
@@ -566,7 +566,7 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1144  (14 fichiers)
+    read/                                   1161  (14 fichiers)
       function.rs                            327
       layout.rs                               40
       local.rs                                38
@@ -575,8 +575,8 @@ src/
       parameter.rs                            17
       place.rs                                76
       program.rs                             150
-      class/                                 438  (6 fichiers)
-        hierarchy.rs                         123
+      class/                                 455  (6 fichiers)
+        hierarchy.rs                         140
         layout.rs                            124
         mod.rs                                27
         naming.rs                             83

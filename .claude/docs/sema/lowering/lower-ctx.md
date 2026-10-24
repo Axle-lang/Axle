@@ -44,7 +44,7 @@ missed on one of them and silently take its default there. A field added to
 | `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
 | `trivial_inlining: TrivialInlining` | gate for the post-check `inline_trivial` transform |
 | `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
-| `optional_passes: OptionalPasses` | whether the optional passes run at all — `false` is the `-O0` floor |
+| `optional_passes: OptionalPasses` | whether the optional passes run at all — `Floor` is the `-O0` floor |
 | `entry_point: EntryPoint` | gate for `E0001` (main-present check) — `Required` for the CLI, `Optional` for the LSP |
 | `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
 | `target_facts: TargetFacts` | what this build compiles for; the same value `@target(…)` filtered declarations with |

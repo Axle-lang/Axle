@@ -223,7 +223,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 7. Late trait checks (every build; need trait_dispatch_rows)│
 │    value_trait_use::check — E0605, and                     │
 │    trait_field_gate::check — E0709; both gated on          │
-│    entry_point required && !is_stdlib_module                       │
+│    entry_point required && !is_stdlib_module                 │
 │    trait_handle_dispatch::check — E0610, ungated           │
 └────────────────────────────────────────────────────────────┘
 ```

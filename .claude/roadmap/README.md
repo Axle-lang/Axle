@@ -231,6 +231,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
+| `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
+| `§363` | Une valeur `dyn Trait` qui possède une classe n'est jamais libérée (local, retour, `own`, élément) ; seul le champ est refusé (E0709) | [`bugs.md`](bugs.md) |
+| `§364` | Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur, et un littéral `[new T(), …]` ne libère jamais ses éléments | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
@@ -238,6 +241,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
 | `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
+| `§365` | Dix faits de sema s'écrivent encore sans porte `set_*` | [`refactor.md`](refactor.md) |
 | `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
 | `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
 | `§294` | Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier | [`features.md`](features.md) |
@@ -278,7 +282,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | [`tooling.md`](tooling.md) |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | [`bugs.md`](bugs.md) |
 | `§341` | Dette que les règles CONV-041 et 043 exposent | [`bugs.md`](bugs.md) |
-| `§342` | Un `throw`, une allocation, un `await`, une `async fn` ou un local déclaré dans le `try` extérieur fuient encore au-delà d'un `finally` | [`bugs.md`](bugs.md) |
+| `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | [`bugs.md`](bugs.md) |
 | `§343` | Une tâche annulée en pleine activation fuit ses frames et les blocs de liste en cache du chargeur | [`bugs.md`](bugs.md) |
 | `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
 | `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |

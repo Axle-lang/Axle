@@ -477,7 +477,7 @@ où cette passe touche la structure des `Index`.
 
 **Où** : `crates/2-sema/axle_hir_facts/src/cfg/descent.rs` (`plan()` l.251-260,
 `Part::Synthetic` pour `guard_true` / `guard_false` / `exit_join`) ;
-drivers `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/local_cfg.rs`
+drivers `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_cfg.rs`
 et `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/unconditional.rs` ;
 mains propres `crates/2-sema/axle_sema/src/hir_analyses/bounds/bounds_redundancy/scan.rs`
 (`new_build` l.111), `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/graph/cfg.rs`
@@ -844,7 +844,7 @@ un seul `drop()` reste ce que la mesure doit montrer.
 (`insert_element_incs`, `insert_return_incs`, `internal_helper_fids`),
 `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_reclaim.rs`,
 `crates/0-base/axle_hir/src/stmt/element_cleanup.rs` (`ArrayElementCleanup::classify`),
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/field_plan.rs`
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`
 (`string_elem_ownership`), `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`.
 
 **Docs** : `.claude/docs/stdlib/collections.md`, `.claude/docs/memory/ownership/`.
@@ -1379,7 +1379,7 @@ l'énumération.
 
 **Où** : `crates/0-base/axle_hir/src/ty/render.rs` (`renders_in_print`, l. 28),
 `crates/2-sema/axle_sema/src/hir_checks/types/print_args.rs` (consommateur côté sema),
-`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print.rs` (`coerce_print_arg`, l. 211).
+`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/` (`coerce_print_arg`, l. 211).
 
 **Docs** : `.claude/docs/errors/codes/types-and-members.md` (E0775).
 
@@ -1464,6 +1464,35 @@ faudrait reproduire.
 
 **Preuve** : un workspace de deux crates qui lient le même symbole non catalogué doit
 produire E0778 (un `compile_fail` multi-crate) ; sans le correctif, il passe.
+
+**Taille** : S.
+
+**Dépendances** : aucune.
+
+### §365. Dix faits de sema s'écrivent encore sans porte `set_*` 🟢
+
+Le commit « every stamp an analysis writes goes through a named door » couvre les
+faits les plus lus, mais dix écritures de production assignent encore le champ nu.
+Le canal de dérive que CONV-040 ferme reste donc ouvert pour eux : deux passes
+peuvent se contredire sans diagnostic.
+
+**Où** : `hir_analyses/abi/param_abi_attrs.rs:60,78` (`abi_attrs`),
+`hir_analyses/abi/load_abi_attrs.rs:78` (`load_nonnull`),
+`hir_analyses/memory/returns_owned_string.rs:105` (`returns_owned_string`),
+`hir_analyses/memory/zero_init.rs:44` (`requires_zero_init`),
+`hir_analyses/memory/thread_locality/run.rs:37` (`thread_local_shared_classes`),
+`hir_analyses/memory/shared_weak_usage.rs:35` (`program_weak_free`),
+`hir_analyses/memory/address_taken.rs:46` (`address_taken`),
+`hir_analyses/memory/loop_arena_scope/annotate.rs:136`
+(`arena_finalizers_per_iteration`), `hir_analyses/length/field_len/stamp.rs:70`
+(`len_source`, via `&mut`), `hir_passes/idioms/realloc_idiom/mod.rs:109`
+(`analyses_run.realloc_idiom`, alors que `mark_analysis_ran` existe).
+
+**Repro** : `git grep -nE '\.(abi_attrs|load_nonnull|returns_owned_string|requires_zero_init|thread_local_shared_classes|program_weak_free|address_taken|arena_finalizers_per_iteration) *=' crates/2-sema`.
+
+**Garde** : écrire les setters manquants fait entrer ces champs dans
+`axle_internal_lint` `fact-write-outside-setter`, dont les sujets sont dérivés des
+`set_*` existants ; le `rg` ci-dessus ne rend alors plus rien hors tests.
 
 **Taille** : S.
 

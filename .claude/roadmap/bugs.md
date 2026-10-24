@@ -13,13 +13,15 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Abandon d'un handle de tâche : une copie `let h = g;` et un `Future<T>[]` drainé en partie fuient | 🟡 | sema · handle_flow |
+| `§363` | Une valeur `dyn Trait` qui possède une classe n'est jamais libérée (local, retour, `own`, élément) ; seul le champ est refusé (E0709) | 🟡 | sema · drop_insertion / traits |
+| `§364` | Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur, et un littéral `[new T(), …]` ne libère jamais ses éléments | 🟡 | sema · drop_insertion · elem_ownership |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§341` | Dette que les règles CONV-041 et 043 exposent | 🟢 | conventions |
-| `§342` | Un `throw`, une allocation, un `await`, une `async fn` ou un local du `try` extérieur fuient encore au-delà d'un `finally` | 🟢 | sema · drop_insertion |
+| `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§343` | Tâche annulée en pleine activation : frames et blocs de liste en cache non libérés | 🟢 | runtime · switch |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
@@ -48,7 +50,7 @@ survivant :
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/flow.rs`
 (`Flow::settle`, `Flow::unread`), `…/handle_flow/mod.rs` (enum `Unread`,
-`handles_unread_at_exit`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/future_handle.rs`
+`handles_unread_at_exit`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
 (`abandoned_future_handles`).
 
 **Docs** : `.claude/docs/concurrency/handle-space.md` (« An abandoned task reads as
@@ -79,8 +81,8 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 ```
 
 **Où** : `crates/0-base/axle_hir/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/collectors.rs`
-(`collect_handle_index_escapes`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/release.rs`
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`
+(`collect_handle_index_escapes`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
 
 **Docs** : `.claude/docs/memory/runtime/destructors.md` ; `.claude/docs/memory/tiers/overview.md`
@@ -154,6 +156,144 @@ fuite se mesure en RSS sur un gradient de résultats écartés, hors processus.
 
 **Dépendances** : aucune entrée ouverte ; le changement d'ABI est à arbitrer, et touche
 `CURRENT_SCHEMA_VERSION` (voir `reference.md`, tripwires §14).
+
+### §363 — Une valeur `dyn Trait` qui possède une classe n'est jamais libérée ; seul le champ est refusé 🟡
+
+Une classe rangée derrière un type de trait (`dyn Widget`, `dyn Cell`) perd son
+propriétaire à l'abaissement : le cleanup de portée ne voit qu'un pointeur opaque, pas
+un `HeapOwned<T>`. Le compilateur le sait pour un **champ** (E0709, « a class stored in
+a trait-typed field is not fully lowered yet »), mais les autres positions du même
+défaut compilent en silence et fuient.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/owned_object.rs`
+(`is_drop_owned_object` / `drop_owned_object_nullable` ne reconnaissent que
+`HirType::HeapOwned(_)`, jamais un `User(trait)`), `…/drop_insertion/bindings/own_params.rs`
+(un paramètre `own` de type trait n'est pas enregistré), `…/drop_insertion/walk/decl.rs`,
+`crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` (le seul garde, limité
+aux champs), `type_def::lower_field` (le qualificatif `own` / `shared` est abandonné).
+
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« ByType »),
+`.claude/docs/errors/codes/` (E0709).
+
+**Repro** : mesuré avec `axle build -O n --alloc-stats`, 100 000 itérations. Le `HIR`
+(`--emit hir`) montre la différence à l'œil : la classe concrète reçoit
+`drop_owned[dtor=class#N](local)`, le `dyn Cell` n'en reçoit aucun.
+
+```axle
+trait Cell { fn size(self) : i32; }
+class Big : Cell {
+    pad : i64[];
+    constructor() { self.pad = malloc<i64>(512 as i64); }
+    pub fn size(self) : i32 { return 512; }
+}
+class Maker {
+    pub fn make(self, k : i32) : dyn Cell ! IllegalStateException {
+        if (k > 1000000) { throw IllegalStateException("never"); }
+        return new Big();
+    }
+    pub fn makeC(self, k : i32) : Big ! IllegalStateException {
+        if (k > 1000000) { throw IllegalStateException("never"); }
+        return new Big();
+    }
+}
+
+fn runM2(m : Maker, n : i32) : i32 ! IllegalStateException { let mut t : i32 = 0; for (f of 0..n) { let c : dyn Cell = m.make(f); t = t + c.size(); } return t; }
+fn runN2(m : Maker, n : i32) : i32 ! IllegalStateException { let mut t : i32 = 0; for (f of 0..n) { let c : Big = m.makeC(f); t = t + c.size(); } return t; }
+```
+
+| Forme (allocs / frees) | `-O0` | `-O1` | `-O2` | `-O3` |
+|---|---|---|---|---|
+| `runN2` — la classe concrète lâchée par l'appelant | 200 001 / 200 001 | idem | idem | idem |
+| `runM2` — le `dyn Cell` lâché par l'appelant | 200 001 / 1 | 200 001 / 1 | 1 / 1 | 1 / 1 |
+| `runM1` — `let c : dyn Cell = new Big();` en place | 200 001 / 1 | 200 001 / 1 | 1 / 1 | 1 / 1 |
+| `fn dispose(own c : dyn Cell) {}` appelé sur chaque valeur | rien n'est libéré | | | |
+| un champ `one : dyn Cell` ou `Shared<Cell>` | refusé, E0709 | | | |
+
+Lecture : à `-O2` et au-delà c'est **LLVM** qui supprime la paire `malloc` / ctor d'un objet
+dont le pointeur ne s'échappe pas, ce qui masque la fuite des formes purement locales ; ce n'est
+pas une libération du compilateur (`--emit llvm-raw` n'en contient aucune). Dès que l'objet
+s'échappe (rangé dans un champ, un tableau, rendu), la fuite reste à tous les niveaux : voir
+§364, et le cas réel ci-dessous. Piège pour qui mesure : un bench `-O3` d'une forme locale
+conclut à tort que tout va bien.
+
+Le HIR de `runM1` / `runM2` laisse `let c : Cell = new Big();` sans `stack` ni `drop_owned`, là où
+celui de la classe concrète reçoit `drop_owned[dtor=class#N]` : un local de type trait n'est pas
+classé comme objet possédé (`is_drop_owned_object`), donc rien n'est émis en fin de portée.
+Reste à établir si `escape_promote` le refuse aussi (le journal `--emit decisions` n'attribue pas
+ses refus à un binding nommé).
+
+Cas réel : le toolkit `zaffre` demande ses cellules à `DataSource::cell(row, col) : dyn Widget`
+à chaque layout (un layout suit chaque survol, clic ou cran de molette) : la page Audit de la
+galerie perdait ~140 Ko par layout, soit 464 Mo sur 3 000 layouts. Tout l'arbre de widgets est
+construit en `dyn Widget`, donc rien de ce qui est reconstruit n'est jamais rendu.
+
+**Ce qui bloque** : un `dyn Trait` est « un pointeur d'objet dispatché sur `__type_id` », sans
+type concret statique pour décider du destructeur. Il faut une libération par dispatch :
+un slot de destruction (`__dtor` puis `free`) dans la table de dispatch du trait, que
+`DropOwnedObject` appelle quand le binding est de type trait. Le piège à écarter est la
+double libération : un `dyn` lu dans un tableau ou un champ est un second nom, jamais un
+second propriétaire (voir `elem_ownership.rs`). Le garde-fou E0709 doit s'étendre en
+attendant : refuser (ou avertir) un `dyn` possédé qui sort d'une fonction, un paramètre `own`
+de type trait et un `malloc<dyn T>`, au lieu de ne refuser que le champ.
+
+**Garde** : à écrire — `runM` / `runN` ci-dessus sous `ALLOC_BALANCED` ; `runM` doit passer
+après correction. Aucun sample existant ne l'épingle
+(`compile_pass/oop/primitive_to_trait_value_escaping.axle` ne couvre que la boîte d'une
+valeur primitive).
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive ; mais sans diagnostic, sur la forme
+la plus naturelle d'une interface graphique).
+
+**Dépendances** : §364 ; le cas du champ est la même cause (E0709).
+
+### §364 — Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur ; un littéral n'en libère jamais les éléments 🟡
+
+La libération des éléments d'un tableau d'objets est un parcours au **démontage** du tableau
+(`ArrayElementCleanup::DtorThenFree`), accordé seulement aux locaux dont chaque apparition est
+dans l'allow-list de `elem_ownership.rs`. Ce qu'une affectation d'élément remplace n'est jamais
+rendu, et un tableau stocké dans un champ n'a pas de parcours du tout.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs`
+(« Conservative towards leaking »), `…/drop_insertion/fields/field_store.rs`, `…/fields/field_plan.rs`
+(le destructeur synthétisé d'une classe libère le tampon d'un champ tableau, pas ses éléments),
+`…/drop_insertion/elements/fresh_arrays.rs` (le littéral `[new T(), …]`).
+
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Buffer », « DropArray »).
+
+**Repro** : 100 000 itérations, `--alloc-stats`, `-O0`/`-O2` ; `Big` est la classe de §363
+(2 allocations par instance : l'objet et son tampon `pad`) :
+
+| Forme | allocs / frees |
+|---|---|
+| champ `one : Big`, `self.one = new Big()` répété | 200 003 / 200 003 (correct) |
+| champ `cells : Big[]` (`malloc<Big>(8)`), `cells[i] = new Big()` répété | 1 600 018 / 18 |
+| champ `cells : dyn Cell[]`, même chose | 3 200 001 / 1 |
+| champ `cells : Shared<Big>[]`, `cells[i] = new shared Big()` répété | 800 010 / 10 |
+| champ `cells : dyn Cell[]` remplacé en bloc par un littéral | 900 001 / 2 |
+| local `let k : Big[] = [new Big(), …4]` | 900 001 / 100 001 (le tampon seul) |
+| local `let mut k = malloc<Big>(2)` ; `k[0] = new Big(); k[0] = new Big(); k[1] = new Big()` | 700 001 / 500 001 (la première valeur de `k[0]` fuit) |
+| `let old : dyn Cell = self.cells[i]` avant d'écraser | rien n'est libéré (un second nom, pas un propriétaire) |
+
+La mémoire d'un `malloc` n'est pas initialisée : le compilateur ne peut pas libérer
+l'ancienne valeur d'un `store` sans savoir que la case est remplie. Le cas `Shared<T>` fuit
+pour la même raison, alors qu'un compte de références rendrait le geste sûr.
+
+**Ce qui bloque** : (1) `malloc<T>` d'un `T` possédé ne remplit pas ses cases (une case nulle
+rendrait `release` sûr : test de nul, puis `__dtor` et `free`, ou décrément pour `Shared`) ;
+(2) l'affectation `arr[i] = v` n'émet aucune libération de l'ancienne valeur ; (3) le
+destructeur de la classe qui détient le tableau ne parcourt pas les éléments ;
+(4) aucune collection générique ne peut remplacer le tableau brut :
+`ArrayList<Big>` est refusé (« generic collection element `Big*` must be a value or primitive
+type… not yet supported »), donc un programme n'a **aucun conteneur sûr** pour des objets.
+
+**Garde** : à écrire — les lignes « local `malloc<Big>(2)` » et « champ `cells : Big[]` »
+ci-dessus sous `ALLOC_BALANCED`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+**Dépendances** : §363 pour le cas `dyn` ; l'ordre sûr est (1), (2), puis (3). Une libération à
+l'écrasement doit rester refusée tant que `elem_ownership.rs` ne prouve pas que la case n'a
+qu'un propriétaire, sinon deux noms sur un objet donnent deux `free`.
 
 ## Concurrence et runtime
 
@@ -257,10 +397,10 @@ fn main() : i32 {
 fois les deux classes abaissées, alors que sema la coupe à partir de membres qui ne le
 sont pas encore.
 
-**Garde** : à écrire — `tests/samples/compile_fail/generics/mutual_generic_cycle.axle`
-avec le repro ci-dessus et l'attente E0001 (le diagnostic que `generics.md` donne
-pour ce refus) ; après correction il devient un `compile_pass` de sortie 0, suivi de
-`ArrayList.iterator()` dans le stdlib.
+**Garde** : `tests/samples/compile_fail/generics/mutual_generic_cycle.axle` (le repro
+ci-dessus, attente E0001, le diagnostic que `generics.md` donne pour ce refus) ; après
+correction il devient un `compile_pass` de sortie 0, suivi de `ArrayList.iterator()`
+dans le stdlib.
 
 **Sévérité** : 🟢 (surface refusée avec un diagnostic, aucune corruption).
 
@@ -280,8 +420,9 @@ les mots).
 **Repro** : `of`, `malloc`, `free`, `type`, `drop` sont refusés comme identifiants dès le
 lexer (`KEYWORDS`, chaque mot est un jeton propre, jamais `Identifier`), alors que la
 grammaire ne réclame pas chacun à toutes ces places.
-> **À reconfirmer :** l'appartenance exacte de chacun de ces cinq mots à `KEYWORDS` n'a
-> pas été relue ligne à ligne.
+Les cinq mots sont des entrées de `KEYWORDS` (`keywords.rs` : `type`, `drop`, `malloc`,
+`free`, `of`), et `let of : i32 = 1;` est refusé au parse (« expected an identifier,
+found `of` »).
 
 **Ce qui bloque** : chaque retrait de `KEYWORDS` doit être justifié production par
 production dans la grammaire : aucun retrait n'est sûr sans cette relecture. C'est un
@@ -304,13 +445,15 @@ reste à convertir ; l'inventaire de CONV-044 (nombre magique) n'est pas fait.
 - **CONV-041, fonction libre sur une valeur** : `names_of(program: &Program)` dans
   `crates/6-tools/axle_project/src/ports/surface.rs` (ligne 192), à porter par
   `Program`.
-- **CONV-043, tuple lu par `.0`** : `ContextFrames`
-  (`axle_runtime/src/profile/mod.rs:95`), `TupleLabels` (`axle_hir/src/ty/tuple.rs:38`)
-  et `Reads` / `Writes` (`axle_hir/src/query/local_collect.rs:186`, `:212`).
+- **CONV-043, tuple lu par `.0` ou par un champ positionnel** : `Scope`
+  (`axle_internal_lint/src/passes/scope.rs:14`), `Confined`
+  (`axle_internal_lint/src/passes/confine/mod.rs:30`), `Counts`
+  (`axle_mcp/src/introspect/matrix.rs:108`) et `Ids` (`axle_mcp/src/introspect/why.rs:368`).
+  `ContextFrames`, `TupleLabels` et `Reads` / `Writes` portent déjà un champ nommé.
 
 **Repro** : `rg 'fn names_of' crates` pour CONV-041, et
 `rg "struct \w+\((pub )?(bool|Vec<|HashSet<|HashMap<|usize|&)" crates` pour CONV-043
-(les structures locales à un test y figurent aussi).
+(les structures locales à un module de test y figurent aussi, et ne comptent pas).
 
 **Ce qui bloque** : rien de technique ; c'est du renommage, sans changement de
 comportement.
@@ -323,45 +466,61 @@ la structure à un champ positionnel non-id est à écrire.
 
 **Dépendances** : aucune.
 
-### §342 — Un local déclaré dans le `try` extérieur, ou un nœud autre qu'un appel, fuit au-delà d'un `finally` 🟢
+### §342 — Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` 🟢
 
 La liste que le rejeu de sortie de frame (`exit release`) exécute après les `finally`
 ne vient que d'un site d'appel (`UnwindCleanups::withheld`) et ne couvre que les
-locaux déclarés *avant* le `try` extérieur.
+locaux déclarés *avant* le `try` extérieur. Deux formes restent donc sans libération
+quand l'exception quitte la frame :
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (`unwind_withheld`) ;
+- un local déclaré **avant** un `try … finally` dont le site qui lève est un `throw`
+  (un `throw` n'est pas un appel : il ne porte aucune liste) ;
+- un local déclaré dans le corps du `try` **extérieur** quand le site qui lève est dans
+  un `try` **intérieur**.
+
+Une allocation, un `await` et une `async fn` sont, eux aussi, des sites qui lèvent sans
+porter la liste.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (`unwind/`) ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/exit_release.rs`.
 
 **Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« What a `finally` withholds »,
 « When the release is owed »).
 
-**Repro** :
+**Repro** : 1 000 itérations sous `axle build -O 0 --alloc-stats`, avec
+`malloc<i32>(20000)` pour sortir de la pile ; la ligne « fuit » ne libère que les
+exceptions.
 
 ```axle
-fn leave() : i32 ! IOException {
-    try {
-        let buf : i32[] = malloc<i32>(8);   // déclaré dans le try extérieur
-        throw new IOException("boom");      // un throw n'enregistre aucune libération
-    } finally {
-        print("done");
-    }
-    return 0;
+fn leaveA() : i32 ! IOException {
+    let mut buf : i32[] = malloc<i32>(20000);   // avant le try
+    buf[0] = 1;
+    try { throw IOException("boom"); } finally { print(""); }
+    return buf[0];
 }
 
-fn main() : i32 {
-    try { leave(); } catch e : IOException { }
+fn leaveB() : i32 ! IOException {
+    try {
+        let mut buf : i32[] = malloc<i32>(20000);   // dans le try extérieur
+        buf[0] = 1;
+        try { throw IOException("boom"); } finally { print(""); }
+    } finally { print(""); }
     return 0;
 }
 ```
 
-Même fuite pour une allocation, un `await`, une `async fn` et un local déclaré dans le
-corps du `try` extérieur : aucun n'est un appel qui porte la liste.
+| Forme | allocs / frees |
+|---|---|
+| `leaveA` : local avant le `try`, site = `throw` | 2 000 / 1 000 (fuit) |
+| `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / 1 000 (fuit) |
+| `leaveA` dont le site est un **appel** (`boom();`) | 2 000 / 2 000 |
+| local dans l'unique `try`, site = `throw` ou appel | 2 000 / 2 000 |
 
 **Ce qui bloque** : seul un site d'appel porte `withheld`, et seuls les locaux définis
 sur tous les chemins vers la queue de rethrow y sont listés.
 
-**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED` qui lance dans un
-`try`/`finally` extérieur après une allocation.
+**Garde** : à écrire — deux échantillons `compile_pass` à `ALLOC_BALANCED`, `leaveA` et
+`leaveB` ci-dessus, lancés dans une boucle sous un `try`/`catch`.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
@@ -426,8 +585,22 @@ une classe générique sur le paramètre du trait n'est pas lié.
 
 **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (« Limits »).
 
-**Repro** : `trait Source<T> { fn items(self) : ArrayList<T>; }` implémenté par une
-classe qui rend `ArrayList<i32>` : le slot n'est pas lié au `T` du trait.
+**Repro** : l'arête `extends` n'enregistre aucun argument, donc une implémentation
+fausse passe `axle check` :
+
+```axle
+trait Source<T> { fn pull(self) : T; }
+trait Named<T> : Source<T> { fn name(self) : i32; }
+class S : Named<i32> {
+    pub fn pull(self) : string { return "x"; }   // devrait être i32
+    pub fn name(self) : i32 { return 2; }
+}
+fn main() : i32 { return 0; }
+```
+
+Le second défaut — un slot qui nomme une classe générique sur le paramètre du trait,
+`trait Source<T> { fn items(self) : ArrayList<T>; }` — est refusé aujourd'hui par
+E0014 (`Undefined type: T`) à la déclaration du trait.
 
 **Ce qui bloque** : `edge_args_of` n'existe que pour les listes de traits d'une classe,
 pas pour `extends`.
@@ -556,12 +729,13 @@ mémoïsé pour le programme entier dont la projection par crate n'est inscrite 
 chemin de création rouvre le défaut, et il apparaît comme un E0014 sur un type bien écrit.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/types/mod.rs` (`instantiate_nested_generics`,
-`named_instance`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/build.rs`,
+`named_instance`), `crates/2-sema/axle_sema/src/hir_builder/ctx/generics.rs` (`cached_instance`,
+`remember_instance`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/build.rs`,
 `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`bind_instance_name`).
 
 **Docs** : `.claude/docs/sema/lowering/stdlib-class-synthesis.md` (« Generic instantiation »).
 
-**Repro** : la matrice de `tests/workspace.rs` (forme × forme d'imbrication × dépendance directe,
+**Repro** : la matrice de `crates/2-sema/axle_sema/src/tests/workspace.rs` (forme × forme d'imbrication × dépendance directe,
 transitive ou stdlib).
 
 **Ce qui bloque** : la bonne conception porte le `HirType` résolu à travers
@@ -627,7 +801,74 @@ porte pour la mettre de côté puis la rétablir le temps d'un corps ; sans elle
 corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abaissement.
 
 **Garde** : `test_dependency_default_naming_a_free_function_is_refused_not_dropped` et
-`test_generic_dependency_trait_default_is_refused_with_its_reason` (`tests/workspace_traits.rs`).
+`test_generic_dependency_trait_default_is_refused_with_its_reason` (`crates/2-sema/axle_sema/src/tests/workspace_traits.rs`).
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
+---
+
+## Preuves et contexte
+
+*Relevé du 2026-10-24, sur `target/debug/axle.exe` reconstruit après la refonte de
+sema et de codegen. Une entrée ci-dessus n'est ouverte que si une ligne de ce tableau
+la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
+
+### Verdict par entrée
+
+| id | Verdict | Preuve |
+|---|---|---|
+| `§280` | ouvert | `let g = spawn work(); let h = g;` : le HIR n'émet aucun `cancel_future_handle` (`--emit hir`) ; sans la copie, `cancel_future_handle(local#0)` est émis. `Flow::mint` n'est appelé que pour un lancement ; une copie est laissée à son propriétaire (`handles/abandoned.rs`, doc de `abandoned_future_handles`). |
+| `§108` | ouvert | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `collect_handle_index_escapes` (`program/collectors.rs:86`) ; garde `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` présente. |
+| `§0.0` | ouvert | `ResultDrop` ne porte que `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), et sa doc dit qu'un tableau ne libère rien ; `SlotDrop::from_abi` décode `ASYNC_DROP_ARRAY` pour un champ de frame seulement. |
+| `§363` | ouvert | `drop_owned_object_nullable` ne reconnaît que `HeapOwned` et `Nullable<HeapOwned>` (`program/owned_object.rs:37-41`) ; E0709 ne garde que le champ (`trait_field_gate.rs`). Mesure ci-dessous. |
+| `§364` | ouvert | Mesure ci-dessous : 7 000 allocations / 5 000 libérations (`malloc<Big>(2)` réécrit), 9 000 / 1 000 (littéral de quatre objets), par 1 000 itérations. |
+| `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
+| `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
+| `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
+| `§341` | ouvert, rétréci | `TupleLabels` (`ty/tuple.rs:42`) et `Reads` / `Writes` (`query/local_collect.rs:186,216`) portent un champ nommé : retirés de l'inventaire. Restent `names_of` (`ports/surface.rs:192`), `ContextFrames` (`profile/mod.rs:95`), `Scope`, `Confined`, `Counts` et `Ids`. |
+| `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
+| `§343` | ouvert | `activation_stack.rs` porte toujours `FrameListCache` et aucun appel à `RtlFreeActivationContextStack`. Windows seulement : non rejoué. |
+| `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
+| `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
+| `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
+| `§347` | ouvert | `ArrayList.elementAt` : `return self.data[slot]` (`arraylist.axle:112`), borné par la capacité ; `HashSet.elementAt` : `return self.keys[slot]` (`hashset.axle:98`), sans lecture de l'octet de contrôle. |
+| `§348` | ouvert | `fn msg(e : IOException) : string { return e.message; }` appelée une fois par exception : 2 000 allocations / 0 libération, contre 1 000 / 1 000 sans l'appel. L'ordre est celui de la fiche : `returns-owned-string`, puis `string-acquire` (`pipeline/clean_program.rs`, `AFTER_PRE_CHECK`). |
+| `§349` | ouvert, non rejoué | `string_acquire/exception.rs` copie une lecture de `message` qui sort du handler (`test_acquire_copies_a_message_read_that_outlives_the_exception` : retour copié, mesure non copiée) ; les cinq formes de la fiche n'ont pas de test. |
+| `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
+| `§353` | ouvert | `synthesize_struct` s'arrête sur `lookup_type` puis balaie `program.types` ; `synthesize` et `synthesize_trait` s'arrêtent à la table de noms. |
+| `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |
+
+### Repros rejoués
+
+Programmes dans `/tmp/ledger/`, `axle build -O 0 --alloc-stats`, 1 000 itérations sauf
+mention.
+
+| Entrée | Programme | allocs / frees |
+|---|---|---|
+| `§363` | `runM2` : `let c : dyn Cell = m.make(f)` sur 100 000 itérations | 200 000 / **0** |
+| `§363` | `runN2` : la classe concrète, même boucle | 200 000 / 200 000 |
+| `§364` | `let mut k = malloc<Big>(2); k[0] = new Big(); k[0] = new Big(); k[1] = new Big();` | 7 000 / 5 000 |
+| `§364` | `let k : Big[] = [new Big(), new Big(), new Big(), new Big()];` | 9 000 / 1 000 |
+| `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
+| `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |
+| `§342` | témoins : site = appel ; local dans l'unique `try` | 2 000 / 2 000 |
+| `§348` | `msg(e)` appelée dans le `catch` | 2 000 / **0** (base : 1 000 / 1 000) |
+
+### Contexte des déplacements
+
+La passe `drop_insertion` est rangée par responsabilité (`program/`, `ledger/`,
+`bindings/`, `walk/`, `reclaim/`, `fields/`, `handles/`, `elements/`, `unwind/`). Les
+chemins que cette page a cités avant le 2026-10-24 se lisent ainsi :
+
+| Ancien chemin (`drop_insertion/…`) | Chemin actuel |
+|---|---|
+| `future_handle.rs` | `handles/abandoned.rs` |
+| `collectors.rs`, `owned_object.rs` | `program/collectors.rs`, `program/owned_object.rs` |
+| `release.rs` | `ledger/release.rs` |
+| `own_params.rs` | `bindings/own_params.rs` |
+| `handle_decl.rs` | `walk/decl.rs` |
+| `elem_ownership.rs`, `fresh_arrays.rs` | `elements/elem_ownership.rs`, `elements/fresh_arrays.rs` |
+| `field_store.rs`, `field_plan.rs` | `fields/field_store.rs`, `fields/field_plan.rs` |
+
+Les tests de workspace de sema vivent sous `crates/2-sema/axle_sema/src/tests/`
+(`workspace.rs`, `workspace_traits.rs`), pas sous un `tests/` à la racine.

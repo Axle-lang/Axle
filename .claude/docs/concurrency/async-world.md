@@ -193,7 +193,8 @@ Split into six sub-modules:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask`, `ResultDrop` (how a discarded value is released — a resolved handle's result, a join's element) and `SlotDrop` (how a frame slot is released at teardown: a value, or a join's collector), `THREAD_POLL_TICK`; re-exports `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `coro/types.rs` | `CoroTask` and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |

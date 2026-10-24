@@ -28,6 +28,7 @@
 | `§X9` | Profils de test : environnement, redirection réseau, serveurs à démarrer | 🟡 | Tests, fuzzing et CI |
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
+| `§362` | Deux échantillons « parked then returned » fuient à `-O1` | 🟡 | Tests, fuzzing et CI |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
 | `§16.3` | Snapshot tests (insta) for LSP / diag / IR | — | Tests, fuzzing et CI |
 | `§16.5` | Watchdog fixture coverage | — | Tests, fuzzing et CI |
@@ -563,6 +564,28 @@ redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
 échantillons libèrent plus qu'ils n'allouent et sont à regarder séparément : un excès de
 libérations n'a pas la même cause qu'un tampon que le runtime libère.
 **Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
+
+
+### §362 — Deux échantillons « parked then returned » fuient à `-O1` 🟡
+
+Le balayage `ALLOC_BALANCED` construit à `-O2`, où l'optimiseur peut retirer ou
+fusionner des allocations ; à `-O1`, deux échantillons marqués rendent moins de
+blocs qu'ils n'en prennent :
+`ownership/scalar_buffer_own_param_parked_then_returned_is_released_once` (4
+allocations, 2 libérations) et
+`ownership/scalar_buffer_parked_in_a_field_then_returned_is_released_once` (2
+allocations, 1 libération). Un tampon rangé dans un champ puis rendu à l'appelant est
+bien libéré une fois (le marqueur le prouve à `-O2`) ; à `-O1`, l'une des deux
+libérations manque.
+
+**Repro.** Temporairement, construire le balayage à `OptLevel::O1` (une ligne dans
+`alloc_balanced::tally_of`) et lancer
+`cargo test -p axle_cli --test integration alloc_balanced`.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
+`returns_fresh.rs`.
+
+**Garde.** Le balayage construit à `-O1` et vert.
 
 ---
 

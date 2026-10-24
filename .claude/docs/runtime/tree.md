@@ -153,10 +153,10 @@ src/
   lazy_slot.rs                               109
   lib.rs                                     433
   stackfmt.rs                                115
-  strength_reduce.rs                         137
+  strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17579  (125 fichiers)
+  concurrency/                             17550  (125 fichiers)
     frame_pool.rs                            188
     refusal.rs                               162
     result_drop.rs                           129
@@ -211,8 +211,8 @@ src/
         messages.rs                           24
         reactor_advance.rs                   171
         registration.rs                       21
-    distribute/                              882  (4 fichiers)
-      loan.rs                                250
+    distribute/                              853  (4 fichiers)
+      loan.rs                                221
       settle.rs                              113
       injector/                              519  (2 fichiers)
         mod.rs                               230
