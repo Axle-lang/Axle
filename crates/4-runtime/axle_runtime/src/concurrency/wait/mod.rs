@@ -37,6 +37,7 @@ mod list;
 mod lock;
 mod rwlock;
 mod semaphore;
+mod sleep;
 
 #[cfg(test)]
 mod tests;
@@ -51,3 +52,4 @@ pub use semaphore::TaskSemaphore;
 pub(crate) use drive::{wait_until, wait_until_deadline, wait_until_spinning, Poll};
 pub(crate) use holder::Holder;
 pub(crate) use list::{wake, wake_all, WaitList, Waiter};
+pub(crate) use sleep::sleep_in_task;

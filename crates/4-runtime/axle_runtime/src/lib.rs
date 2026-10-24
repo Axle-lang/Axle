@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_stdlib_macros (L3), axle_common (L1).
+//! Depends on: axle_common (L1).
 //!
 //! Runtime library for Axle.
 //!
@@ -188,6 +188,11 @@ pub mod coro;
 pub(crate) mod coro_round;
 #[path = "concurrency/coro/scheduler.rs"]
 pub(crate) mod coro_scheduler;
+/// The runtime's `extern "C"` families pinned against `axle_common::abi` and
+/// the Axle sources that bind them.
+#[cfg(test)]
+#[path = "ffi/contract_tests.rs"]
+mod ffi_contract;
 /// The thread-local pool for spawn arguments and coroutine frames — exact-size
 /// buckets, distinct from `mem::block_cache`'s size-classed ones.
 #[allow(unsafe_code)]
@@ -244,6 +249,8 @@ pub mod os_thread;
 /// construct the program wrote.
 #[path = "concurrency/refusal.rs"]
 pub(crate) mod refusal;
+#[path = "concurrency/result_drop.rs"]
+pub(crate) mod result_drop;
 /// The two per-thread cells a coroutine resume reads and a task switch trades —
 /// a leaf below both, so neither the coroutine engine nor the task layer names
 /// the other for them.

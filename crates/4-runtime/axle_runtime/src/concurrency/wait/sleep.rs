@@ -5,8 +5,8 @@
 
 use core::time::Duration;
 
-use super::create::axle_timer_create;
 use crate::carrier::axle_await;
+use crate::coro::axle_timer_create;
 
 /// Park the running task for `slice`, on a timer whose deadline this thread's
 /// loop wakes it at, so the other tasks sharing the thread run through the

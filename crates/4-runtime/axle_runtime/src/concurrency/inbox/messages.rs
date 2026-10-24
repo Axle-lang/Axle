@@ -5,8 +5,8 @@
 //! one names the inbox and the inbox names none of them back: a loan's
 //! settlement ([`crate::loan`]) reads this type, it does not define it.
 
-use crate::coro::types::ResultDrop;
 use crate::exception::StashedException;
+use crate::result_drop::ResultDrop;
 use crate::task::tcb::ResultRelease;
 
 use super::mailbox::CarrierInbox;

@@ -77,7 +77,7 @@ they are the same seam at the same ABI.
 
 **A sleep from a task parks the task, not the carrier.** `__axle_sleep` with a
 positive delay, called on a task's stack, awaits a timer
-(`coro::sleep_in_task`, the one task-side sleep) so the carrier keeps running
+(`wait::sleep_in_task`, the one task-side sleep) so the carrier keeps running
 the tasks it shares; only a plain frame, or a non-positive delay, blocks the
 thread on `os_sleep::sleep_millis`. A sleep therefore parks the calling frame,
 which is why the stdlib's `sleep` is declared `@wait(parks)` and refused in an

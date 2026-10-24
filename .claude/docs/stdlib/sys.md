@@ -54,7 +54,7 @@ process start: only differences between two readings are meaningful, which is
 what its contract says.
 
 `sleep` is the runtime's `__axle_sleep`, and it is declared `@wait(parks)`: a
-task parks on a timer its carrier settles (`coro::sleep_in_task`), so the other
+task parks on a timer its carrier settles (`wait::sleep_in_task`), so the other
 tasks sharing the thread keep running through the pause; a plain frame has
 nothing else to run and sleeps its thread (`ffi/os_sleep.rs`). A non-positive
 duration is a no-op. Being a parking native, it is refused in an `async fn`

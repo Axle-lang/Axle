@@ -1337,7 +1337,7 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 | `coro/offload/mod.rs` | `register_offload`, `submit_handoff` (the second submit door), `has_pending`, `wait_for_completion` |
 | `coro/consume.rs` | what a wait asks of a handle — `consume_or_raise`, `try_consume` / `try_consume_raw` — and `axle_coro_cancel` (runs the handle's `ResultDrop`, or abandons a live task). The waits themselves are the carrier's: `wait_consumed` (a task parks, a frame with no task drives this thread's carrier step until `handle` resolves), behind `axle_coro_await`, and `axle_coro_wait_for` (behind `.timeout`: a task parks on the handle and the deadline, a frame drives the same step deadline-bounded; only an OS-thread handle raises) live in `carrier/drive.rs` |
 | `coro/join.rs` | the `await all` collector over a set of child tasks (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`; wait-for-ALL, raise-first-by-array-order) |
-| `coro/sleep.rs` | `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
+| `wait/sleep.rs` | `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
 | `coro/create.rs` | `axle_coro_create(resume, frame, size, frame_drops, frame_drop_count, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_coro_is_done` (non-driving peek; an absent handle — unknown, consumed, abandoned, the running task's own, or no table — answers ready so the consume raises; records a `PARK_DEP` when seen not ready during a resume) |
 
 ### A cancel that lands on a coroutine the round holds
