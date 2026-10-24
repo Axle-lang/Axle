@@ -1105,7 +1105,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              34582  (206 fichiers)
+  hir_passes/                              34573  (206 fichiers)
     mod.rs                                    52
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1193,7 +1193,7 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         230
-    memory/                                16868  (110 fichiers)
+    memory/                                16859  (110 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  21
@@ -1310,14 +1310,14 @@ src/
       slot_class/                            177  (2 fichiers)
         mod.rs                                90
         mutation_visitor.rs                   87
-      string_acquire/                        530  (7 fichiers)
+      string_acquire/                        521  (7 fichiers)
         container.rs                          37
         driver.rs                             45
         exception.rs                         155
         mod.rs                                41
-        rewriter.rs                          252
+        rewriter.rs                          243
         tests.rs                             305  [test]
-        views.rs                             114  [test]
+        views.rs                             112  [test]
       uninit_alloc/                          583  (3 fichiers)
         detect.rs                            255
         local_uses.rs                        198

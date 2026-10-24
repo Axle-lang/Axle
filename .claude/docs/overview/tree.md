@@ -521,7 +521,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3456  (21 fichiers)
+  ty/                                       3463  (21 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     indexable.rs                              98
@@ -531,7 +531,7 @@ src/
     nullable.rs                               40
     ownership.rs                              71
     param_abi.rs                              38
-    peel.rs                                  390
+    peel.rs                                  397
     reach.rs                                  85
     render.rs                                 63
     tier.rs                                  311
