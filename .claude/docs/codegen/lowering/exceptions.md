@@ -552,7 +552,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
 **What is withheld.**
 
 - A raising site releases the owned locals `drop_insertion` stamped on its
-  unwind edge, bounded at the floor `drop_insertion::unwind_reach` gives it.
+  unwind edge, bounded at the floor `drop_insertion::unwind::unwind_reach` gives it.
 - A `try` carrying a `finally` receives **every** class: the `finally` runs on
   the way out and may read a binding declared before the `try`. The site's
   floor is that `try` body's first scope, so the owned locals declared

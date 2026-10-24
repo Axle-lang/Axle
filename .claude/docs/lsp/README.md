@@ -109,7 +109,7 @@ node recovery dropped returns empty.
 Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
 (`analysis.rs`, `options_for`), the single source of truth for the preset.
 It is defined in `hir_builder/api.rs` as
-`with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
+`with_stdlib(meta).with_trivial_inlining(TrivialInlining::Disabled).with_entry_point(EntryPoint::Optional)`.
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
 `AnalyzeOptions::for_lsp_stdlib(stdlib())` instead — the same preset with
@@ -124,10 +124,10 @@ The stdlib metadata is deserialised once (via
 `schema_version` against `CURRENT_SCHEMA_VERSION`) and borrowed per
 analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
-instead of panicking the server. `with_inline_trivial(false)` selects `PipelineConfig::for_lsp()`
+instead of panicking the server. `TrivialInlining::Disabled` selects `PipelineConfig::for_lsp()`
 inside `hir_passes/pipeline.rs`, which disables every transform that
 rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
-`strength_reduce`, …). `with_require_main(false)` lets an in-progress
+`strength_reduce`, …). `EntryPoint::Optional` lets an in-progress
 buffer with no entry point still analyse. The LSP must see expressions as
 the user wrote them so hover, signature help, and goto-def land on real
 source spans rather than a folded constant or an inlined body.

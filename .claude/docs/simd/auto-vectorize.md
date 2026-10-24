@@ -17,11 +17,11 @@ Axle vectorises along two complementary paths:
 1. **Sema rewrite (`hir_passes::loops::auto_vectorize`).** Two loop shapes are
    rewritten **in sema** into a vectorised main loop plus a scalar tail
    for the `count % width` remainder — or the main loop alone when there
-   provably is no remainder (`legality::tail_is_statically_empty`: both
+   provably is no remainder (`LaneSpan::tail_is_statically_empty` in `legality.rs`: both
    bounds literal and the trip count an exact multiple of the width). The
    residual is built with `bounds_prechecks: Vec::new()`, so an
    unreachable one would keep a live bounds guard and a live `axle_panic_oob`
-   block that no later pass revisits. `tail_is_statically_empty` keeps such a
+   block that no later pass revisits. `LaneSpan::tail_is_statically_empty` keeps such a
    residual out of the output. Both forms share the one test:
    - the **element-wise store** form
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
@@ -210,7 +210,7 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 | Any access is shifted or uses another index (`s[i-1]`, `s[j]`) | index-shape check | A shifted access is a loop-carried dependence; lanes stop being independent. |
 | A load whose buffer is not one place (`c.next()[i]`, `t[k][i]`) | `emit::build_vec` via `HirExpr::names_one_buffer` | The vector loop evaluates the receiver once per `lanes` elements where the scalar loop evaluated it per element: a call would run fewer times, and an indexed buffer could change under the loop. Only a binding, `self` or a global reached through fields, tuple elements and casts is read once. |
 | The induction `i` appears as a *value*, not only as an index | index-shape check | A lane's value of `i` differs from the scalar loop's, so any use as data changes the result. |
-| Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `is_profitable_trip` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
+| Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `LaneSpan::is_profitable` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
 | No lane count ≥ 2 fills the trip count, down to `SIMD_BASELINE_LANE_BITS` (128) | `select_lanes` | Halving from the host's widest register stops at the baseline. Taking the widest unconditionally would *lose* loops: 12 iterations fill eight `i32` lanes but not sixteen, so an AVX-512 host would refuse what a baseline host vectorises. |
 | A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. A read of a top-level `const` global reaches this gate already resolved to the literal it names — `hir_passes::const_fold` substitutes every integer global read on the codegen path, from the value sema stamped on the `HirGlobal`. |
 | A reduction whose operator is not `+` (`max`, `min`, `*`, `-`) | `reduce` | The pass recognises one accumulator shape, `acc = acc + <elementwise>`, and splits it into per-lane partials plus a horizontal add. Every other operator needs its own identity seed and its own horizontal-reduce lowering. |
