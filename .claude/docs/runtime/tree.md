@@ -156,7 +156,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17550  (125 fichiers)
+  concurrency/                             17786  (126 fichiers)
     frame_pool.rs                            188
     refusal.rs                               162
     result_drop.rs                           129
@@ -185,7 +185,7 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4138  (23 fichiers)
+    coro/                                   4144  (23 fichiers)
       consume.rs                             259
       create.rs                              138
       idle_park.rs                           176
@@ -195,7 +195,7 @@ src/
       io_poller_contract_tests.rs            792
       join.rs                                340
       mod.rs                                  71
-      round.rs                               322
+      round.rs                               328
       scheduler.rs                            40
       task_wait_tests.rs                     245  [test]
       tests.rs                               919  [test]
@@ -224,7 +224,7 @@ src/
       notifier_wait.rs                        70
       park.rs                                113
       slot.rs                                 57
-    stack/                                  3173  (21 fichiers)
+    stack/                                  3405  (22 fichiers)
       block.rs                               400
       block_sys_unix.rs                       82
       block_sys_windows.rs                    90
@@ -233,21 +233,22 @@ src/
       grow_sys_windows.rs                    150
       mod.rs                                  35
       pool.rs                                189
-      switch/                               1513  (13 fichiers)
+      switch/                               1745  (14 fichiers)
         aarch64_aapcs64.rs                   190
         aarch64_win64.rs                     284
-        activation_stack.rs                  164
+        activation_release.rs                 83
+        activation_stack.rs                  308
         context.rs                           106
-        mod.rs                               195
+        mod.rs                               200
         teb.rs                                27
         x86_64_unix.rs                       182
         x86_64_win64.rs                      365
-        tests/                              2091  (5 fichiers)  [test]
+        tests/                              2216  (5 fichiers)  [test]
           arm_aarch64_unix.rs                263
           arm_aarch64_windows.rs             342
           arm_x86_64_unix.rs                 185
           arm_x86_64_windows.rs              436
-          mod.rs                             865
+          mod.rs                             990
     sync/                                   1318  (10 fichiers)
       mod.rs                                  72
       platform/                              742  (4 fichiers)
@@ -265,7 +266,7 @@ src/
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1806  (10 fichiers)
+    task/                                   1804  (10 fichiers)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         125
@@ -274,7 +275,7 @@ src/
       table.rs                               222
       table_abandon.rs                        90
       table_wake.rs                          147
-      table_write.rs                         374
+      table_write.rs                         372
       tcb.rs                                 389
     thread/                                 1343  (12 fichiers)
       finish.rs                              126

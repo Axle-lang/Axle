@@ -214,7 +214,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
 | `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
-| `§240` | La boucle de round réalloue son `Vec` de coroutines à chaque passe interne | [`perf.md`](perf.md) |
 | `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
 | `§251` | Aucun label de boucle | [`features.md`](features.md) |
 | `§252` | Un mot réservé est réservé partout, et le diagnostic ne le dit pas | [`features.md`](features.md) |
@@ -280,12 +279,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | [`tooling.md`](tooling.md) |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | [`bugs.md`](bugs.md) |
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | [`bugs.md`](bugs.md) |
-| `§343` | Une tâche annulée en pleine activation fuit ses frames et les blocs de liste en cache du chargeur | [`bugs.md`](bugs.md) |
+| `§343` | Une tâche qui se termine normalement laisse les blocs de liste que le chargeur a mis en cache sur sa pile d'activation | [`bugs.md`](bugs.md) |
 | `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
 | `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |
 | `§346` | Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free que le compilateur ne refuse pas | [`bugs.md`](bugs.md) |
 | `§347` | `elementAt(slot)` est public et non validé sur `ArrayList`, `HashSet` et `HashMap` | [`bugs.md`](bugs.md) |
-| `§349` | Une vue du message d'une exception gardée dans un `string?`, un élément, une capture, un `super(e.message)` ou lue par `e?.message` n'est pas copiée au handler | [`bugs.md`](bugs.md) |
 | `§351` | Une occurrence imbriquée d'une instance générique est réécrite en nom puis relue dans la table de noms de la crate : l'aller-retour par une chaîne est la fragilité | [`bugs.md`](bugs.md) |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |
 | `§356` | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | [`perf.md`](perf.md) |

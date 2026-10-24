@@ -76,7 +76,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 199 | Flux bloquant réveille son ouvrier à chaque tranche au repos | 🟡 | réseau |
 | 187 | Taille du pool de porteurs ignore le quota `cpu.max` d'un cgroup | 🟡 | host |
 | 208 | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant | 🟡 | concurrence |
-| 240 | La boucle de round réalloue son `Vec` de coroutines à chaque passe | 🟢 | concurrence |
 | 95 | Aucune mesure de dérive du tas dans la durée | 🟢 | mesure |
 | 6.9 | Plancher d'un binaire : ce qui reste après le sevrage de `std` | 🟡 | runtime + link |
 
@@ -2017,33 +2016,6 @@ asserte que `own_reclaim_in` ne touche qu'un nombre borné d'entrées (sur le mo
 
 ---
 
-### 240. La boucle de round réalloue son `Vec` de coroutines à chaque passe interne 🟢
-
-La boucle de round alloue un `Vec` de coroutines neuf à chaque passe interne, puis le détruit.
-
-**Le fait.** `run_one_round` (`concurrency/coro/round.rs`) boucle tant qu'une passe
-avance, et appelle `take_runnable_tasks` à chaque passe interne, qui rend un
-`Vec<RunnableCoro>` neuf puis le droppe. La table a été réécrite : la file se draine
-directement dans le lookup (`concurrency/task/table_write.rs`), il ne reste qu'une
-allocation par passe.
-
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/coro/round.rs` ;
-`concurrency/task/table_write.rs` (`take_runnable_tasks`).
-
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (section « A cancel that lands on
-a coroutine the round holds »).
-
-**Ce qui bloque.** Le remède : un scratch `RefCell<Vec<RunnableCoro>>` thread-local
-remis à zéro par passe. Sémantique identique. (Le poller `coro/io_poller.rs` n'utilise
-pas ce motif : ne pas le citer comme modèle.)
-
-**Garde.** Mesure à refaire sur un fan-out dense de coroutines avant de trancher. Le S4
-d'origine (les cellules TLS par resume) est marginal : ne pas toucher sans profil.
-
-**Coût** 🟢 (un `Vec` par passe interne, pas de chemin chaud avéré).
-
----
-
 ### 125. `Console::print*` paie un aller-retour natif par appel, et la moitié numérique ne flushe pas comme la moitié chaîne 🔴
 
 Chaque `Console::print` franchit la frontière native, et les deux moitiés (chaîne et numérique) ne flushent pas de la même façon.
@@ -2568,7 +2540,6 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§183`, `§184` | ouverts | `net/stream.rs`, `net/timeout.rs` présents. |
 | `§187` | ouvert | `host/cpu_count.rs:158` : « A cgroup's CPU bandwidth quota is not read ». |
 | `§208` | ouvert | `route.rs::own_reclaim_in` (l. 243), `reclaimable_in` (l. 278). |
-| `§240` | ouvert | `round.rs:62` : `with_tasks(\|t\| t.take_runnable_tasks())`. |
 | `§95` | ouvert | `#[global_allocator]` (`lib.rs:86`) ; `tests/allocator_stability.rs` n'existe pas, comme dit. |
 | `§6.9` | ouvert | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` présents. |
 | `§356` | ouvert | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), qui enchaîne `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, préchargement manuel. |
