@@ -331,51 +331,125 @@ impl TaskTable {
         }
     }
 
-    /// Drain the runnable coroutines under the caller's single borrow,
-    /// marking each `running = true` in place and returning one
-    /// [`RunnableCoro`] each. One pass: a stale id (already consumed, or a
-    /// non-`Coro` / already-running entry the over-complete queue may carry)
-    /// is skipped.
-    pub(crate) fn take_runnable_tasks(&mut self) -> Vec<RunnableCoro> {
-        // Two disjoint fields: the queue drains straight into the lookup, with
-        // no intermediate list of ids.
+    /// Drain the runnable coroutines under the caller's single borrow into
+    /// `batch`, marking each `running = true` in place. `batch` is emptied
+    /// first: it is this pass's batch, not a tail to append to. One pass: a
+    /// stale id (already consumed, or a non-`Coro` / already-running entry the
+    /// over-complete queue may carry) is skipped.
+    pub(crate) fn take_runnable_tasks(&mut self, batch: &mut Vec<RunnableCoro>) {
+        batch.clear();
+        // Two disjoint fields: the queue drains straight into the caller's
+        // batch, with no intermediate list of ids.
         let Self { runnable, map, .. } = self;
-        runnable
-            .drain(..)
-            .filter_map(|id| match map.get_mut(&id) {
-                Some(TaskEntry::Coro(c)) if !c.running => {
-                    c.running = true;
-                    Some(RunnableCoro {
-                        id,
-                        resume: c.resume,
-                        frame: c.frame,
-                        frame_size: c.frame_size,
-                        frame_drops: c.frame_drops,
-                        frame_drop_count: c.frame_drop_count,
-                        result_drop: c.result_drop,
-                    })
-                }
-                Some(
-                    TaskEntry::Coro(_)
-                    | TaskEntry::Thread(_)
-                    | TaskEntry::Done { .. }
-                    | TaskEntry::Timer { .. }
-                    | TaskEntry::Io(_)
-                    | TaskEntry::Offload(_)
-                    | TaskEntry::Handoff { .. }
-                    | TaskEntry::Stackful(_)
-                    | TaskEntry::OnLoan,
-                )
-                | None => None,
-            })
-            .collect()
+        batch.extend(runnable.drain(..).filter_map(|id| match map.get_mut(&id) {
+            Some(TaskEntry::Coro(c)) if !c.running => {
+                c.running = true;
+                Some(RunnableCoro {
+                    id,
+                    resume: c.resume,
+                    frame: c.frame,
+                    frame_size: c.frame_size,
+                    frame_drops: c.frame_drops,
+                    frame_drop_count: c.frame_drop_count,
+                    result_drop: c.result_drop,
+                })
+            }
+            Some(
+                TaskEntry::Coro(_)
+                | TaskEntry::Thread(_)
+                | TaskEntry::Done { .. }
+                | TaskEntry::Timer { .. }
+                | TaskEntry::Io(_)
+                | TaskEntry::Offload(_)
+                | TaskEntry::Handoff { .. }
+                | TaskEntry::Stackful(_)
+                | TaskEntry::OnLoan,
+            )
+            | None => None,
+        }));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
+    use crate::coro::types::ResultDrop;
+    use crate::coro::CoroTask;
     use crate::os_time::Monotonic;
-    use crate::task_table::TaskTable;
+    use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
+
+    /// A resume function the tests never call: they drain frames, not run them.
+    extern "C" fn never_resumed(_frame: *mut u8) -> i64 {
+        0
+    }
+
+    /// The batch the table drains into belongs to the pass, not to a tail: it
+    /// is emptied first, so a caller reusing one `Vec` never sees a previous
+    /// pass's coroutines. A stale queued id is skipped, and a drained
+    /// coroutine is marked running so the next pass does not resume it again.
+    #[test]
+    fn test_take_runnable_tasks_empties_the_batch_and_skips_stale_ids() {
+        const LIVE: i64 = 0xD_0001;
+        const SETTLED: i64 = 0xD_0002;
+        const UNKNOWN: i64 = 0xD_0003;
+
+        let mut table = TaskTable::default();
+        table.insert_coro(
+            LIVE,
+            CoroTask {
+                resume: never_resumed,
+                frame: ptr::null_mut(),
+                frame_size: 0,
+                frame_drops: ptr::null(),
+                frame_drop_count: 0,
+                result_drop: ResultDrop::None,
+                running: false,
+                cancel_requested: false,
+                blocked_on: None,
+            },
+        );
+        // A settled row queued anyway, and a handle this table never held: the
+        // over-complete queue offers both, and the drain must skip them.
+        table.insert_plain(
+            SETTLED,
+            TaskEntry::Done {
+                result: 0,
+                exception: None,
+                result_drop: ResultDrop::None,
+            },
+        );
+        table.mark_runnable(SETTLED);
+        table.mark_runnable(UNKNOWN);
+
+        let mut batch = vec![RunnableCoro {
+            id: 0xDEAD,
+            resume: never_resumed,
+            frame: ptr::null_mut(),
+            frame_size: 0,
+            frame_drops: ptr::null(),
+            frame_drop_count: 0,
+            result_drop: ResultDrop::None,
+        }];
+        table.take_runnable_tasks(&mut batch);
+
+        assert_eq!(
+            batch.len(),
+            1,
+            "a previous pass's batch survived the drain, or a stale id did not"
+        );
+        assert_eq!(batch[0].id, LIVE);
+        assert!(
+            matches!(table.get(&LIVE), Some(TaskEntry::Coro(c)) if c.running),
+            "a drained coroutine was not marked running, so the next pass resumes it twice"
+        );
+
+        table.take_runnable_tasks(&mut batch);
+        assert!(
+            batch.is_empty(),
+            "a pass with nothing runnable left the previous batch in place"
+        );
+    }
 
     /// A timer consumed with no idle park in between leaves the index with its
     /// row: a loop of expired timers awaited one after another would otherwise

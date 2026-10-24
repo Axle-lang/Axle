@@ -73,19 +73,25 @@ impl ResumeOutcome {
 /// parks; the completion's progress runs one more pass, where it proceeds.
 pub(crate) fn run_one_round() -> bool {
     let mut progressed = advance_io_round() | wake_parked_tasks();
+    // One batch per round, refilled by every pass: the table drains into it
+    // instead of handing back a fresh `Vec`. A local rather than a
+    // thread-local, so a resume that re-enters the round — an inline await
+    // driving the carrier — works on a stack frame of its own with an empty
+    // batch and can never alias the one this pass is iterating.
+    let mut batch: Vec<RunnableCoro> = Vec::new();
     loop {
         // Nothing runnable is what a thread with no table has, so the round
         // ends here rather than spinning.
-        let runnable = with_tasks(|t| t.take_runnable_tasks()).unwrap_or_default();
-        if runnable.is_empty() {
+        with_tasks(|table| table.take_runnable_tasks(&mut batch));
+        if batch.is_empty() {
             break;
         }
         // A cancel that lands on a coroutine of this batch changes the counter;
         // from then on every member is asked whether it carries a request.
         let cancels_at_start = CANCEL_REQUESTS.with(|n| n.get());
         let mut cancel_pass = false;
-        let mut outcomes: Vec<(i64, ResumeOutcome)> = Vec::with_capacity(runnable.len());
-        for coro in runnable {
+        let mut outcomes: Vec<(i64, ResumeOutcome)> = Vec::with_capacity(batch.len());
+        for coro in batch.drain(..) {
             cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
             let id = coro.id;
             let outcome = if cancel_pass && carries_cancel_request(id) {
