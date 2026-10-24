@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A view of an exception's `message` bound to a `string | null` is the view
+// under another name: the nullable slot carries the same pointer, so the copy
+// is owed where that binding leaves the handler. Without it the outer binding
+// holds the buffer the exception freed with itself, and the allocations that
+// follow hand the bytes back out under it.
+//
+// The release happens inside the runtime and is invisible to `--alloc-stats`,
+// so this sample is a correctness guard, not a tally. The copy itself is
+// asserted by `exception_message_view_escape_ir`.
+//
+// exit codes:
+//  1 — the message kept in the nullable changed after the handler ended
+//  2 — a string built after the handler overwrote it
+
+exception Mine {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine("bad " + i.toString());
+}
+
+fn main() : i32 {
+    let mut i : i64 = 0;
+    while (i < 5000) {
+        let expected : string = "bad " + i.toString();
+        let mut kept : string | null = null;
+        try {
+            throwBuilt(i);
+        } catch e : Mine {
+            let view : string | null = e.message;
+            kept = view;
+        }
+        let got : string = kept ?? "";
+        let noise : string = "noise-" + i.toString();
+        if (got != expected) { return 1; }
+        if (noise != "noise-" + i.toString()) { return 2; }
+        i = i + 1;
+    }
+    return 0;
+}

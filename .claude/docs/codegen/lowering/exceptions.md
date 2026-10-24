@@ -492,9 +492,25 @@ field and the constructor parameters that reach it):
 - a **view** of the field dies with the object, so a view that outlives the
   handler is copied: returned (`getMessage()` is `return self.message`, so its
   caller owns a copy), assigned, or passed to a parameter or constructor that
-  keeps it. A local initialised from a read is a view too, and is copied where
-  it leaves. The copy is made at each leaf of the leaving value, so a view in a
-  ternary branch, a block tail or an array element is found as well.
+  keeps it. A local initialised from a read is a view too — a `string | null`
+  binding as much as a `string` one, the nullable lift changing the slot's
+  shape rather than where the buffer came from — and is copied where it leaves.
+  The copy is made at each leaf of the leaving value, so a view in a ternary
+  branch, a block tail or an array element is found as well.
+- the field is named by two read shapes, and both are views: `e.message`, and
+  `e?.message`, the same read behind the null guard. The guarded read is copied
+  only where the receiver cannot be null, because the clone maps a null source
+  to the empty string rather than to `null`; on a nullable receiver the guard's
+  `null` has to survive, so that read is left alone.
+
+Two positions a reader asks about have no copy to make. A **closure capture**
+cannot hold a view: capturing a `string`, a nullable one or an exception is
+E0731, so the capture set never reaches this decision. An **array element** is
+not a separate position either — a `string[]` literal lowers to one
+header-bearing heap buffer plus one `arr[i] = e` store per element
+(`crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_buf_binding.rs`), and
+those stores are assignments, which the rule above covers. A `super(e.message)`
+is a message position of the base constructor, so it takes the `new E(..)` rule.
 
 A native (placeholder) exception is the other owner of its message: the
 thread's `MsgBuf` recycles it, and the free skips the placeholder as a whole.

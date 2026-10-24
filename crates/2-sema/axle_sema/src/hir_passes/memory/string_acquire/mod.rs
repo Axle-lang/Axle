@@ -15,7 +15,8 @@
 //! The two halves:
 //! - `container` — the arguments of a consuming container mutator;
 //! - `exception` — the stores into an exception's `message`, and the views of
-//!   one that leave the handler (`views` decides which values are views).
+//!   one that leave the handler (`views` decides which values are views, a
+//!   `string | null` binding and a `?.` read included).
 //!
 //! # Which way it errs
 //!

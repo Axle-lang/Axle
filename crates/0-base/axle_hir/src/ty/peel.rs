@@ -88,6 +88,13 @@ impl HirType {
         }
     }
 
+    /// `true` when the type is the `string` buffer or its `string | null` lift —
+    /// the two shapes a message view can take. The lift changes the slot's shape,
+    /// not where the buffer came from.
+    pub fn carries_string(&self) -> bool {
+        self.peel_nullable().is_string()
+    }
+
     /// The type arguments a **trait application** wrote for `trait_id` —
     /// `Source<i32>` yields `[i32]` for `Source` — or `None` for a bare trait
     /// reference (which wrote none), for another trait, and for every non-trait

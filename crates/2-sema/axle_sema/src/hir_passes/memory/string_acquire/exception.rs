@@ -82,15 +82,18 @@ impl Rewriter<'_> {
 
     /// A store: into an exception's `message`, a buffer it must own; anywhere
     /// else, a view is copied.
+    ///
+    /// The message slot itself is a `string`, so only a `string` can be stored
+    /// there. Any other slot is judged by whether it can hold a view at all — a
+    /// `string | null` binding is the same buffer under another name, and the
+    /// copy is owed here because the binding, not the exception, outlives the
+    /// handler.
     pub(super) fn acquire_assigned(&mut self, assign: &mut HirAssignExpr) {
-        if !assign.value.ty.is_string() {
-            return;
-        }
         if self.facts.messages.is_message_target(&assign.target) {
-            if !self.is_message_owned(&assign.value) {
+            if assign.value.ty.is_string() && !self.is_message_owned(&assign.value) {
                 self.copier.wrap(&mut assign.value);
             }
-        } else {
+        } else if assign.value.ty.carries_string() {
             self.acquire_leaving(&mut assign.value);
         }
     }
@@ -104,11 +107,14 @@ impl Rewriter<'_> {
         };
         let exception = self.facts.messages.is_exception(site.class);
         for (index, arg) in site.args.iter_mut().enumerate() {
-            if !arg.ty.is_string() {
+            if !arg.ty.carries_string() {
                 continue;
             }
             let position = CtorPosition::of_argument(index);
-            if exception && self.facts.messages.takes_message(site.ctor, position) {
+            if exception
+                && arg.ty.is_string()
+                && self.facts.messages.takes_message(site.ctor, position)
+            {
                 if !self.is_message_owned(arg) {
                     self.copier.wrap(arg);
                 }

@@ -242,6 +242,59 @@ fn test_acquire_copies_a_view_in_a_branch_of_the_returned_value() {
     assert_eq!(Copies::in_user_fn(&program, "chosen_literal"), NO_COPY);
 }
 
+const ESCAPING_VIEWS: &str = "exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+fn in_nullable(e : Boom) : string | null {
+    let view : string | null = e.message;
+    return view;
+}
+fn nullable_control(e : Boom) : string | null {
+    let view : string | null = e.message.length > 0 ? \"yes\" : \"no\";
+    return view;
+}
+fn through_guard(e : Boom) : string | null {
+    return e?.message;
+}
+fn guard_control(e : Boom) : string {
+    return e.message.length > 0 ? \"yes\" : \"no\";
+}
+fn main() : i32 { return 0; }
+";
+
+/// A view bound to a `string | null` is the view under another name: the
+/// nullable local leaves with a copy, where a `string` local does.
+///
+/// The control reads the same field and builds its nullable from literals, so
+/// it must leave with none.
+#[test]
+fn test_acquire_copies_a_view_bound_to_a_nullable() {
+    let program = analysed(ESCAPING_VIEWS);
+    assert_eq!(Copies::in_user_fn(&program, "in_nullable"), ONE_COPY);
+    assert_eq!(
+        Copies::in_user_fn(&program, "nullable_control"),
+        NO_COPY,
+        "a nullable built from literals names no buffer"
+    );
+}
+
+/// `e?.message` is the same view as `e.message`, and leaves with a copy. The
+/// control reads the field only to measure it.
+#[test]
+fn test_acquire_copies_a_view_read_through_safe_navigation() {
+    let program = analysed(ESCAPING_VIEWS);
+    assert_eq!(Copies::in_user_fn(&program, "through_guard"), ONE_COPY);
+    assert_eq!(
+        Copies::in_user_fn(&program, "guard_control"),
+        NO_COPY,
+        "a measured read leaves nothing"
+    );
+}
+
 /// Running the pass over a program it already rewrote copies nothing again.
 #[test]
 fn test_acquire_does_not_copy_a_copy() {

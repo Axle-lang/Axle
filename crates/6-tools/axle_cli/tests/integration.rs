@@ -475,6 +475,9 @@ mod hash_seed_invariance_ir;
 #[path = "integration/exception_message_view_return_ir.rs"]
 mod exception_message_view_return_ir;
 
+#[path = "integration/exception_message_view_escape_ir.rs"]
+mod exception_message_view_escape_ir;
+
 #[path = "integration/prologue_init_ir.rs"]
 mod prologue_init_ir;
 

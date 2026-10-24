@@ -6,7 +6,9 @@
 //! container's teardown frees only its own.
 //!
 //! The same call also carries the exception half: an argument the callee keeps
-//! must not be a view of a message.
+//! must not be a view of a message, and an argument that *can* hold one — a
+//! `string | null` as much as a `string` — is judged by that question rather
+//! than by its declared type.
 
 use axle_hir::HirCallExpr;
 
@@ -20,14 +22,12 @@ impl Rewriter<'_> {
         // while the arguments are rewritten, and both live in the same `Call`.
         let HirCallExpr { target, args, .. } = call;
         for (position, arg) in args.iter_mut().enumerate() {
-            if !arg.ty.is_string() {
-                continue;
-            }
-            if self.facts.ownership.moves_into_container(target, position) {
+            if arg.ty.is_string() && self.facts.ownership.moves_into_container(target, position) {
                 if !self.hands_over_cleanly(arg) {
                     self.copier.wrap(arg);
                 }
-            } else if self.views.holds_view(arg)
+            } else if arg.ty.carries_string()
+                && self.views.holds_view(arg)
                 && self.facts.ownership.retains_arg(target, position)
             {
                 self.acquire_leaving(arg);
