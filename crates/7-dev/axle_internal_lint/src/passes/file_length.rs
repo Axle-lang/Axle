@@ -76,13 +76,6 @@ const ORGANIC: &[Oversized] = &[
               the stdlib is functional by construction"
     },
     Oversized {
-        path: "crates/4-runtime/axle_runtime/build.rs",
-        why: "the runtime build script — the native-IR leaves and their registry, then \
-              `axle/*.axle` through sema and codegen into `runtime.bc` and \
-              `runtime_meta.bin`. One sequence over a shared `$OUT_DIR` layout, whose \
-              value is that the whole artefact set is produced in one place",
-    },
-    Oversized {
         path: "crates/5-stdlib/axle_stdlib/build_modules/metadata.rs",
         why: "stdlib metadata table — dense, no natural split",
     },

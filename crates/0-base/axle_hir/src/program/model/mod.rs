@@ -10,6 +10,7 @@ mod analysis_doors;
 pub mod annotation_value;
 pub mod async_drop;
 pub mod binding;
+mod binding_doors;
 pub mod destructors;
 pub mod dispatch_tables;
 pub mod function;

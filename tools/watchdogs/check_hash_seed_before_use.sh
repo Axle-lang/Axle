@@ -45,7 +45,7 @@ fail=0
 if [[ -d "${SEMA}/hir_analyses" ]]; then
     # rustfmt never breaks between an assignment's LHS and its `=`, so this
     # one-line pattern matches the formatted shape of every write.
-    writers=$(grep -rnE 'uses_hash_key[[:space:]]*=[^=]' "$SEMA" --include='*.rs' || true)
+    writers=$(grep -rnE '(uses_hash_key[[:space:]]*=[^=]|\.set_uses_hash_key\()' "$SEMA" --include='*.rs' || true)
     if [[ -z "$writers" ]]; then
         echo "[FORBIDDEN — HirProgram::uses_hash_key has no writer in sema]"
         echo "  The flag keeps its unset default, so codegen never emits the seed"

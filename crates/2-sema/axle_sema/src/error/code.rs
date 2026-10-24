@@ -1,7 +1,7 @@
 //! Numeric error codes — one variant per live or wire-stable `Exxxx` slot.
 //!
-//! Each variant's doc is the first line of its catalogue row
-//! (`.claude/docs/errors/catalogue.md`), which carries the full condition.
+//! Each variant's doc is the first line of its catalogue row, which carries
+//! the full condition.
 //!
 //! ## Slots with no variant (never reused)
 //!

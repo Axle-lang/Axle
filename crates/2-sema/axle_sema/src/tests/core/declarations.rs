@@ -174,13 +174,14 @@ fn test_nested_function_declaration() {
 }
 
 #[test]
-fn test_nested_struct_declaration() {
-    assert!(analyze_code(
+fn test_nested_struct_declaration_is_refused_with_a_diagnostic() {
+    let errors = analyze_code(
         "fn main() : void { \
                struct Point { x : i32, y : i32 } \
-             }"
+             }",
     )
-    .is_ok());
+    .expect_err("a type declared inside a body is not part of the language surface");
+    assert!(errors.iter().any(|e| e.code == ErrorCode::E0705));
 }
 
 #[test]
