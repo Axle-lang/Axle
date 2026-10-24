@@ -100,6 +100,23 @@ pub fn in_state_from<S: Lattice>(
     }
 }
 
+/// Everything [`forward_dataflow`] solves over, named so no call site has to
+/// remember an argument order.
+pub struct ForwardSolve<'a, S, M, T> {
+    /// Predecessor lists; `preds[n]` feeds node `n`.
+    pub preds: &'a [Vec<usize>],
+    /// The state of a node with no predecessors.
+    pub entry: S,
+    /// The round-zero state of every node: the lattice bottom.
+    pub init: S,
+    /// Merge of the incoming predecessor out-states at a node.
+    pub meet: M,
+    /// Out-state of a node from its in-state.
+    pub transfer: T,
+    /// Round cap.
+    pub max_iters: u32,
+}
+
 /// A forward dataflow fixpoint over an explicit control-flow graph given by its
 /// predecessor adjacency. `preds[n]` lists the node indices whose **out**-state
 /// flows into node `n`; `preds.len()` is the node count and nodes are
@@ -132,20 +149,13 @@ pub fn in_state_from<S: Lattice>(
 /// must-analysis needs, where `entry` would assert the function's entry facts at
 /// an arbitrary node. [`crate::graph::cfg::CfgGraph`] rejects such an id before it
 /// enters a predecessor list, so this is the second line, not the first.
-pub fn forward_dataflow<S, M, T>(
-    preds: &[Vec<usize>],
-    entry: S,
-    init: S,
-    meet: M,
-    transfer: T,
-    max_iters: u32,
-) -> Vec<S>
+pub fn forward_dataflow<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Vec<S>
 where
     S: Clone + PartialEq,
     M: Fn(&[S]) -> S,
     T: Fn(usize, &S) -> S,
 {
-    forward_dataflow_converged(preds, entry, init, meet, transfer, max_iters).widened()
+    forward_dataflow_converged(solve).widened()
 }
 
 /// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node out-states
@@ -154,19 +164,20 @@ where
 /// [`Fixpoint::trusted`] to trust the result only when it converged: a solve
 /// capped out mid-widening must be discarded, not consumed.
 /// `forward_dataflow` is this with `widened`.
-pub fn forward_dataflow_converged<S, M, T>(
-    preds: &[Vec<usize>],
-    entry: S,
-    init: S,
-    meet: M,
-    transfer: T,
-    max_iters: u32,
-) -> Fixpoint<Vec<S>>
+pub fn forward_dataflow_converged<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Fixpoint<Vec<S>>
 where
     S: Clone + PartialEq,
     M: Fn(&[S]) -> S,
     T: Fn(usize, &S) -> S,
 {
+    let ForwardSolve {
+        preds,
+        entry,
+        init,
+        meet,
+        transfer,
+        max_iters,
+    } = solve;
     let n = preds.len();
     let seed_state = init.clone();
     let seed = vec![init; n];
@@ -534,14 +545,14 @@ mod solver_tests {
         // in the same file must not index it raw. The same malformed CFG must not
         // be a value through one door and a process abort through the other.
         let preds = preds_with_a_fabricated_id();
-        let out = forward_dataflow(
-            &preds,
-            facts(7),
-            Lifted::Unreached,
-            meet_all,
-            |_, s: &S| s.clone(),
-            8,
-        );
+        let out = forward_dataflow(ForwardSolve {
+            preds: &preds,
+            entry: facts(7),
+            init: Lifted::Unreached,
+            meet: meet_all,
+            transfer: |_, s: &S| s.clone(),
+            max_iters: 8,
+        });
         assert_eq!(out[0], facts(7), "the real entry takes the entry seed");
         assert_eq!(out[1], facts(7), "and it flows to its successor");
         assert_eq!(
@@ -557,14 +568,14 @@ mod solver_tests {
         // The dropped edge must not cost convergence: the remaining graph is a
         // fixpoint like any other.
         let preds = preds_with_a_fabricated_id();
-        let fx = forward_dataflow_converged(
-            &preds,
-            facts(7),
-            Lifted::Unreached,
-            meet_all,
-            |_, s: &S| s.clone(),
-            8,
-        );
+        let fx = forward_dataflow_converged(ForwardSolve {
+            preds: &preds,
+            entry: facts(7),
+            init: Lifted::Unreached,
+            meet: meet_all,
+            transfer: |_, s: &S| s.clone(),
+            max_iters: 8,
+        });
         assert!(fx.converged);
     }
 
@@ -707,18 +718,18 @@ mod solver_tests {
         // contract: 0 → {1, 2} → 3, and the merge keeps only what both arms
         // carry.
         let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
-        let out = forward_dataflow(
-            &preds,
-            facts(0),
-            Lifted::Unreached,
-            meet_all,
-            |node, s: &S| match node {
+        let out = forward_dataflow(ForwardSolve {
+            preds: &preds,
+            entry: facts(0),
+            init: Lifted::Unreached,
+            meet: meet_all,
+            transfer: |node, s: &S| match node {
                 1 => facts(1),
                 2 => facts(5),
                 _ => s.clone(),
             },
-            8,
-        );
+            max_iters: 8,
+        });
         assert_eq!(out[3], meet_all(&[facts(1), facts(5)]));
     }
 }

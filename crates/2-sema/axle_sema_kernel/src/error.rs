@@ -4,21 +4,18 @@
 //!
 //! # Role
 //!
-//! Every engine in this crate answers a question about a caller's graph,
-//! lattice or schedule. When the question is malformed the answer is a
-//! **value**, never a process abort: `axle_sema` turns it into a diagnostic, or
-//! bails the function it was analysing — which keeps every check that analysis
-//! was hoping to drop. [`KernelError`] is that value, and it is the whole of
-//! it: an engine that cannot answer returns one of these variants.
+//! A malformed question to an engine is answered with a **value**, never a
+//! process abort: `axle_sema` turns it into a diagnostic, or bails the function
+//! it was analysing, keeping every check that analysis hoped to drop.
+//! [`KernelError`] is that value.
 //!
 //! # Entry / exit invariants
 //!
-//! A `KernelError` borrows nothing and allocates nothing, so it outlives the
-//! engine that produced it and can cross a phase boundary unchanged. Every
-//! rendering goes through [`msg`], so a rewording happens once. Every
-//! numeric default an engine recommends lives in [`defaults`], each with the
-//! direction its conservativity runs written beside it — a threshold whose
-//! failure mode is unnamed is a threshold nobody can safely change.
+//! A `KernelError` borrows and allocates nothing, so it can cross a phase
+//! boundary unchanged. Every rendering goes through [`msg`], so a rewording
+//! happens once. Every recommended numeric default lives in [`defaults`] with the
+//! direction its conservativity runs, since a threshold with an unnamed failure
+//! mode cannot be safely changed.
 //!
 //! Language-agnostic (L0, R-09): the payloads are node indices, opaque `u32`
 //! keys and `&'static str` tags. Nothing here names an Axle type.
@@ -31,10 +28,9 @@ use crate::pass::OrderError;
 
 /// Every way an operation in this crate can refuse.
 ///
-/// One type rather than one per module, because a caller that builds a graph,
-/// solves a fixpoint over it and queries its dominance does all three inside a
-/// single fallible function, and `?` is the only composition that does not
-/// invite a swallowed failure at each hand-off.
+/// One type, since a caller that builds a graph, solves a fixpoint and queries
+/// dominance does all three in one fallible function, and `?` is the composition
+/// that does not invite a swallowed failure at each hand-off.
 ///
 /// The `Schedule*` family is a **table-authoring** bug: an authored pass table
 /// violating its own columns. A table that clears `check_order` cannot reach
@@ -261,10 +257,8 @@ impl From<OrderError> for KernelError {
 
 /// The wording of every kernel refusal, in one table.
 ///
-/// A message duplicated at its site drifts from its twin the first time either
-/// is reworded; here there is one copy and one place to change it.
-/// The strings are fragments, not sentences: [`KernelError`]'s `Display`
-/// assembles them with the payload the variant carries.
+/// One copy of each message, so no twin drifts. The strings are fragments:
+/// [`KernelError`]'s `Display` assembles them with the variant's payload.
 pub mod msg {
     /// A node index names no node.
     pub const NODE_OUT_OF_RANGE: &str = "no node numbered";
@@ -313,26 +307,23 @@ pub mod msg {
 /// The numeric defaults the kernel recommends, so a caller does not invent one
 /// per site.
 ///
-/// Each carries **which way its conservativity runs** — the failure it protects
-/// against and the one it opens — because a bound whose failure mode is unnamed
-/// is a bound nobody can safely raise or lower.
+/// Each names **which way its conservativity runs** (the failure it protects
+/// against and the one it opens), so it can be safely raised or lowered.
 pub mod defaults {
     /// Hops a transitive difference query follows before giving up.
     ///
-    /// **Direction.** Lowering it can only make the query answer "unbounded"
-    /// where a longer chain would have proven a bound: fewer facts proven,
-    /// fewer checks elided, no unguarded access. Raising it costs time linear
-    /// in the extra hops and proves strictly more. The unsafe direction does
-    /// not exist for this knob; it trades latency against precision only.
+    /// **Direction.** Lowering it only makes the query answer "unbounded" where a
+    /// longer chain would have proven a bound: fewer checks elided, no unguarded
+    /// access. Raising it costs time linear in the extra hops and proves more. No
+    /// unsafe direction exists; it trades latency for precision.
     pub const DIFF_MAX_HOPS: u32 = 8;
 
     /// Re-evaluations of a node before widening starts loosening its state.
     ///
-    /// **Direction.** Widening only ever moves a state *up* the lattice, so a
-    /// larger delay proves more and terminates later, a smaller one proves less
-    /// and terminates sooner. Neither direction can invent a fact. What a
-    /// too-large delay does risk is exhausting the solve budget, which surfaces
-    /// as [`super::KernelError::NotConverged`] rather than as a wrong answer.
+    /// **Direction.** Widening only moves a state *up* the lattice: a larger delay
+    /// proves more and terminates later, a smaller one the reverse; neither invents
+    /// a fact. A too-large delay can exhaust the budget, surfacing as
+    /// [`super::KernelError::NotConverged`], not a wrong answer.
     pub const WIDEN_DELAY: u32 = 16;
 
     /// The "no immediate dominator computed" sentinel of a dominance fixpoint —

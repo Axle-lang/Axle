@@ -295,7 +295,14 @@ fn max_meet_edges(_node: usize, preds: &[(usize, &u32)]) -> u32 {
 fn forward_dataflow_propagates_along_a_linear_chain() {
     // 0→1→2→3, each node adds 1 to its in-state. Entry into node 0 is 0.
     let preds = vec![vec![], vec![0], vec![1], vec![2]];
-    let out = forward_dataflow(&preds, 0u32, 0u32, max_meet, |_n, &i| i + 1, 16);
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |_n: usize, &i: &u32| i + 1,
+        max_iters: 16,
+    });
     assert_eq!(out, vec![1, 2, 3, 4]);
 }
 
@@ -305,19 +312,19 @@ fn forward_dataflow_meets_branches_at_a_merge() {
     // meets max(out[1], out[2]) = 20 then adds 1. Confirms `meet`
     // combines several predecessor out-states.
     let preds = vec![vec![], vec![0], vec![0], vec![1, 2]];
-    let out = forward_dataflow(
-        &preds,
-        0u32,
-        0u32,
-        max_meet,
-        |n, &i| match n {
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |n: usize, &i: &u32| match n {
             1 => i + 10,
             2 => i + 20,
             3 => i + 1,
             _ => i,
         },
-        16,
-    );
+        max_iters: 16,
+    });
     assert_eq!(out, vec![0, 10, 20, 21]);
 }
 
@@ -327,18 +334,18 @@ fn forward_dataflow_converges_over_a_back_edge() {
     // lattice to finite height; node 2 forwards node 1. The back edge
     // forces the fixpoint iteration — it converges to the clamp.
     let preds = vec![vec![], vec![0, 2], vec![1]];
-    let out = forward_dataflow(
-        &preds,
-        0u32,
-        0u32,
-        max_meet,
-        |n, &i| match n {
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |n: usize, &i: &u32| match n {
             1 => (i + 1).min(5),
             2 => i,
             _ => i,
         },
-        64,
-    );
+        max_iters: 64,
+    });
     assert_eq!(out, vec![0, 5, 5]);
 }
 
@@ -348,18 +355,18 @@ fn forward_dataflow_hitting_the_cap_returns_the_last_full_round() {
     // round cap must return a deterministic last-round widening (every
     // node consistent with the prior round), never a half-updated state.
     let preds = vec![vec![], vec![0, 2], vec![1]];
-    let out = forward_dataflow(
-        &preds,
-        0u32,
-        0u32,
-        max_meet,
-        |n, &i| match n {
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |n: usize, &i: &u32| match n {
             1 => i + 1,
             2 => i,
             _ => i,
         },
-        4,
-    );
+        max_iters: 4,
+    });
     assert_eq!(out, vec![0, 2, 2]);
 }
 
@@ -373,14 +380,35 @@ fn forward_dataflow_converged_reports_convergence_and_the_cap() {
         2 => i,
         _ => i,
     };
-    let fp = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 32);
+    let fp = forward_dataflow_converged(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: clamp,
+        max_iters: 32,
+    });
     assert!(fp.converged, "a clamped chain reaches a fixpoint");
     assert_eq!(
         fp.state,
-        forward_dataflow(&preds, 0u32, 0u32, max_meet, clamp, 32)
+        forward_dataflow(ForwardSolve {
+            preds: &preds,
+            entry: 0u32,
+            init: 0u32,
+            meet: max_meet,
+            transfer: clamp,
+            max_iters: 32
+        })
     );
     // The same solve capped below the chain height must NOT be trusted.
-    let capped = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 2);
+    let capped = forward_dataflow_converged(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: clamp,
+        max_iters: 2,
+    });
     assert!(
         !capped.converged,
         "a must-analysis reads this flag to discard a capped-out solve"
@@ -424,7 +452,14 @@ fn forward_dataflow_widened_terminates_on_a_loosening_counter() {
         _ => i,
     };
     // No widening (delay past the cap) behaves like the plain solve — capped.
-    let plain = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, transfer, 4);
+    let plain = forward_dataflow_converged(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer,
+        max_iters: 4,
+    });
     assert!(
         !plain.converged,
         "the unclamped counter caps out without widening"
@@ -464,7 +499,14 @@ fn forward_dataflow_widened_matches_the_plain_solve_when_nothing_loosens() {
         2 => i,
         _ => i,
     };
-    let plain = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 64);
+    let plain = forward_dataflow_converged(ForwardSolve {
+        preds: &preds,
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: clamp,
+        max_iters: 64,
+    });
     // A delay below a loop's precise convergence widens prematurely and loses
     // precision, so the caller sets it past the plain cap.
     let widened = forward_dataflow_widened(WidenedSolve {
@@ -487,13 +529,27 @@ fn forward_dataflow_seeds_every_no_predecessor_node_with_entry() {
     // Two disconnected entry nodes (0 and 1, both no preds) each take the
     // entry state; node 2 (pred 1) flows from node 1. Entry = 7.
     let preds = vec![vec![], vec![], vec![1]];
-    let out = forward_dataflow(&preds, 7u32, 0u32, max_meet, |_n, &i| i, 8);
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: 7u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |_n: usize, &i: &u32| i,
+        max_iters: 8,
+    });
     assert_eq!(out, vec![7, 7, 7]);
 }
 
 #[test]
 fn forward_dataflow_empty_graph_yields_empty_vec() {
-    let out = forward_dataflow(&[], 0u32, 0u32, max_meet, |_n, &i| i, 8);
+    let out = forward_dataflow(ForwardSolve {
+        preds: &[],
+        entry: 0u32,
+        init: 0u32,
+        meet: max_meet,
+        transfer: |_n: usize, &i: &u32| i,
+        max_iters: 8,
+    });
     assert!(out.is_empty());
 }
 
@@ -615,14 +671,14 @@ fn prop_forward_dataflow_over_a_structured_lattice_converges() {
         s.insert(n as u32); // each node generates its own id
         s
     };
-    let out = forward_dataflow(
-        &preds,
-        HashSet::from([0u32]), // entry fact for no-pred nodes
-        HashSet::new(),        // per-node init = ⊥
+    let out = forward_dataflow(ForwardSolve {
+        preds: &preds,
+        entry: HashSet::from([0u32]), // entry fact for no-pred nodes
+        init: HashSet::new(),         // per-node init = ⊥
         meet,
         transfer,
-        32,
-    );
+        max_iters: 32,
+    });
     // Node 2 sees {0,1,2}; the loop header 1 also sees all three at fixpoint.
     assert_eq!(out[1], HashSet::from([0, 1, 2]));
     assert_eq!(out[2], HashSet::from([0, 1, 2]));

@@ -6,10 +6,9 @@
 //! a source position to point at, so the internal code and the program-level span
 //! are decided here once instead of at each site.
 
-use axle_diagnostics::Span;
-
 use axle_sema_kernel::error::KernelError;
 
+use crate::error::program_start_span;
 use crate::hir_passes::transform::MandatoryTransform;
 use crate::SemanticError;
 
@@ -17,7 +16,7 @@ use crate::SemanticError;
 pub(crate) fn report_schedule_error(errors: &mut Vec<SemanticError>, e: &KernelError) {
     errors.push(SemanticError::pass_schedule_invalid(
         &e.to_string(),
-        Span::new(0, 0),
+        program_start_span(),
     ));
 }
 
@@ -29,7 +28,7 @@ pub(crate) fn report_mandatory_transform(
 ) {
     errors.push(SemanticError::pass_schedule_invalid(
         &refused.to_string(),
-        Span::new(0, 0),
+        program_start_span(),
     ));
 }
 

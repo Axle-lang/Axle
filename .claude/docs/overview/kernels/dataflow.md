@@ -111,7 +111,7 @@ budget into a bound. Seeding above ⊥ makes the first transfer *descend*, and t
 solver reports `NonMonotone` — correctly, and about the seed rather than about
 the domain.
 
-`drop_insertion::local_flow` is the worked example. Its three slot states order
+`drop_insertion::reclaim::local_flow` is the worked example. Its three slot states order
 as `Unique ⊑ Bottom ⊑ Aliased` — by **how much each forbids**, not by their
 names — so ⊥ is `Unique`, the only state that admits a reclaim, and climbing
 means losing the right to reclaim. Its merge is the `max` of that order, and its
@@ -158,7 +158,7 @@ short of an optimisation, never short of a correct result":
 A forward dataflow fixpoint over an explicit CFG given by predecessor adjacency:
 
 ```
-forward_dataflow(preds, entry, init, meet, transfer, max_iters)
+forward_dataflow(ForwardSolve { preds, entry, init, meet, transfer, max_iters })
   │
   ├─ preds: predecessor lists (CFG shape)
   ├─ entry: in-state at the entry block
@@ -223,5 +223,6 @@ result. The kernel states this contract explicitly in every interface.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `forward_dataflow`, `forward_dataflow_converged`, `forward_dataflow_widened` | Only `hir_analyses::bounds::relational::dataflow::flow` calls the family in sema. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
+| `forward_dataflow`, `forward_dataflow_converged`, `forward_dataflow_widened` | Only `forward_dataflow_widened` has a reader, `hir_analyses::bounds::relational::dataflow::flow` in sema; the other two are built and tested with no reader outside the kernel. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
+| `worklist::grow_worklist` | Built and tested; no reader in `axle_sema` or `axle_codegen`. `propagate_bounded` and `propagate_joined` are its two siblings. | An analysis that grows a set whose dependency edges are handed to the engine. |
 | A linear SCC decomposition for `nodes_on_cycle` on very large, dense graphs | Not built. The current search is one DFS per node. | A second strategy beside `nodes_on_cycle` in `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs`, chosen by the caller. |

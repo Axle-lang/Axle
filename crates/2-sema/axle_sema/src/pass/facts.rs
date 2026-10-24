@@ -2,74 +2,50 @@
 //!
 //! # Role
 //!
-//! A pass that rewrites the HIR can invalidate a fact an earlier pass derived
-//! from the shape it just changed. The kernel has the machinery for that: a row
-//! declares what it destroys ([`axle_sema_kernel::pass::ScheduledPass::invalidates`])
-//! and the driver applies it, so there is no call a pass author can omit. This
-//! module is the half the kernel cannot supply — *which facts exist*, since they
-//! are Axle's and not the scheduler's.
-//!
-//! Every fact here is one a real bug went through. This is not a taxonomy of
-//! everything sema derives; it is the set of things that have been observed to go
-//! stale, and it grows one incident at a time.
+//! A rewrite can invalidate a fact an earlier pass derived from the shape it
+//! changed. A row declares what it destroys
+//! ([`axle_sema_kernel::pass::ScheduledPass::invalidates`]) and the driver
+//! applies it, so no pass author can omit the call. This module is the half the
+//! kernel cannot supply: *which facts exist*, which are Axle's. The set is what
+//! has been seen to go stale, not everything sema derives.
 //!
 //! # Applying an invalidation clears, it does not recompute
 //!
-//! [`apply`] clears the fact's bit in [`AnalysesRun`]. Nothing re-runs the pass
-//! that produced it. That makes the effect of an invalidation depend on where it
-//! lands:
+//! [`apply`] clears the fact's bit in [`AnalysesRun`]; nothing re-runs the
+//! producer. Before the producer it is harmless (the producer sets the bit when it
+//! runs); after its last producer the bit stays false to the end of sema, and
+//! `HirProgram::assert_analyses_ran` names it in a debug build.
 //!
-//! - **Before the fact's producer** — harmless. The producer sets the bit when
-//!   it runs, so clearing it earlier is a statement with no consequence, which is
-//!   exactly right: rewriting an allocation before the drop plan is drawn cannot
-//!   invalidate a plan that does not exist yet.
-//! - **After its last producer** — the bit stays false to the end of sema, and
-//!   `HirProgram::assert_analyses_ran` names it in a debug build.
+//! # Conservativity runs the opposite way to the kernel's
 //!
-//! # Direction of conservativity — the opposite of the kernel's
-//!
-//! [`Changed`](axle_sema_kernel::pass::Changed) tells a pass to answer `Yes`
-//! under doubt, because an extra invalidation costs a recomputation and nothing
-//! else. **That reasoning does not carry here.** Nothing recomputes, so a fact
-//! declared by a pass that did not really break it is not a wasted recomputation
-//! — it is a false report, and a false report on a correct pipeline is how a
-//! guard gets switched off.
-//!
-//! So a row declares a fact only when it genuinely breaks it, and the guard
-//! against under-declaring is not this doc: it is
-//! `axle_cli`'s `opt_floor_equivalence`, which runs the programs. The day a fact
-//! can be recomputed on demand, the kernel's direction returns and this note goes
-//! with it.
+//! [`Changed`](axle_sema_kernel::pass::Changed) answers `Yes` under doubt because
+//! an extra invalidation only costs a recomputation. Here nothing recomputes, so
+//! over-declaring is a false report, and a false report on a correct pipeline is
+//! how a guard gets switched off. A row declares a fact only when it genuinely
+//! breaks it; `axle_cli`'s `opt_floor_equivalence`, which runs the programs,
+//! guards under-declaring.
 
 use axle_hir::HirProgram;
 
 /// A fact derived by one pass and read by another, which a rewrite can spoil.
 ///
-/// One variant so far. It is here because it has already cost a crash, and
-/// naming the domain for one fact is what lets the second arrive as a row's
-/// declaration instead of another incident.
+/// A domain with one fact so far, so the next arrives as a row's declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SemaFact {
     /// The scope-exit cleanups match the allocations they were chosen for.
     ///
-    /// `hir_passes::memory::drop_insertion` picks each cleanup's shape — `Free`,
-    /// `FreeArray`, `DropOwnedObject`, `StackDtor`, a `RefcountDec` — from the
-    /// binding's type **and its originating allocation**. A pass that afterwards
-    /// moves a binding's storage (heap to frame, one array init shape to
-    /// another) leaves a cleanup aimed at storage that is no longer there.
-    ///
-    /// Observed: with `array_idioms` moved past the checks, `drop_insertion`
-    /// emits `free(%arr)` for a heap local and `alloc_routing` then routes the
-    /// same local to an `alloca [10 x i32]`. The program frees a frame address
-    /// and dies.
+    /// `hir_passes::memory::drop_insertion` picks each cleanup's shape (`Free`,
+    /// `FreeArray`, `DropOwnedObject`, `StackDtor`, a `RefcountDec`) from the
+    /// binding's type **and its originating allocation**. A pass that later moves
+    /// the storage (heap to frame, one array init shape to another) leaves a
+    /// cleanup aimed at storage that is gone: a `free` of a frame address.
     DropPlan,
 }
 
 /// What one row destroys.
 ///
-/// A set rather than a single fact because a rewrite can spoil several, and an
-/// explicit struct rather than a bitflag so a new fact cannot be added without
-/// every constructor here being looked at.
+/// A set because a rewrite can spoil several facts; a struct, not a bitflag, so a
+/// new fact forces a look at every constructor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FactSet {
     drop_plan: bool,
@@ -78,10 +54,8 @@ pub(crate) struct FactSet {
 impl FactSet {
     /// Destroys nothing.
     ///
-    /// The answer for a row that reads the program, or rewrites it in ways no
-    /// later pass draws a conclusion from. It is a claim like any other — the
-    /// row is asserting that nothing downstream derived anything from what it
-    /// changed.
+    /// For a row that reads the program, or rewrites what no later pass concludes
+    /// from; the row asserts nothing downstream derived anything from it.
     pub(crate) const NONE: Self = Self { drop_plan: false };
 
     /// Destroys the named facts.
@@ -107,18 +81,17 @@ impl FactSet {
 
 /// Clear every fact in `facts` on `program` — the driver's hook.
 ///
-/// Handed to each `Pipeline` at construction, so it runs after any row that
-/// reported [`Changed::Yes`](axle_sema_kernel::pass::Changed) and never from a
-/// pass body. A pass therefore has no way to declare a fact and then forget to
-/// act on it, which is the whole reason the declaration lives on the row.
+/// Handed to each `Pipeline`, so it runs after any row that reported
+/// [`Changed::Yes`](axle_sema_kernel::pass::Changed) and never from a pass body:
+/// a pass cannot declare a fact and forget to act on it.
 pub(crate) fn apply(program: &mut HirProgram, facts: FactSet) {
     if facts.holds(SemaFact::DropPlan) {
         program.analyses_run.drop_plan = false;
     }
 }
 
-/// Record that `fact` holds on `program` — the producer row's hook, the
-/// counterpart of [`apply`] so one module writes the bit in both directions.
+/// Record that `fact` holds on `program`: the producer row's hook, so one module
+/// writes the bit in both directions.
 pub(crate) fn publish(program: &mut HirProgram, fact: SemaFact) {
     match fact {
         SemaFact::DropPlan => program.analyses_run.drop_plan = true,

@@ -9,7 +9,7 @@ Both checks reject at sema, with the span of the offending expression, a program
 
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
-The check is `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
+The check is `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 

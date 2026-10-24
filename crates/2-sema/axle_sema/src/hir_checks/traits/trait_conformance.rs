@@ -1,26 +1,21 @@
 //! Trait-conformance enforcement — `E0026` and `E0029`.
 //!
-//! A `class C implements I` promises a concrete body for every method
-//! `I` (and every trait `I` transitively `extends`) declares. Axle
-//! has no virtual dispatch, so the promise is a compile-time
-//! obligation: a call through an `I`-typed receiver
-//! ([`HirCallTarget::TraitMethod`]) selects the class body by RTTI,
-//! and a missing or mis-typed body would dispatch to nothing.
+//! A `class C implements I` promises a body for every method `I` (and every
+//! trait `I` transitively `extends`) declares. A call through an `I`-typed
+//! receiver ([`HirCallTarget::TraitMethod`]) selects the class body by RTTI, so
+//! a missing or mis-typed body would dispatch to nothing.
 //!
-//! This pass walks each class and, for every trait method in its
-//! `implements` closure:
+//! For every trait method in a class's `implements` closure:
 //!
 //! - **E0026** — the class (or a base) provides no method of that name.
-//! - **E0029** — a same-named method exists but its parameter types or
-//!   return type do not match the contract. Not asked of an edge whose clause
-//!   gives the trait the wrong number of type arguments
-//!   ([`super::edge_arity`] reports that one): the contract slots are bound to
-//!   arguments that are not there, and a signature read against them says
-//!   nothing about the class.
+//! - **E0029** — a same-named method exists but its parameter or return types
+//!   do not match the contract. Skipped for an edge whose clause gives the trait
+//!   the wrong number of type arguments ([`super::edge_arity`] reports that
+//!   one): the contract slots would be bound to arguments that are not there.
 //!
-//! A contract slot naming a trait parameter the class's clause gives no argument
-//! for is not compared (`trait_binding`): a trait reached only through
-//! another's closure carries no arguments, so no type is decided for it.
+//! A contract slot naming a trait parameter the clause gives no argument for is
+//! not compared (`trait_binding`): a trait reached only through another's
+//! closure carries none.
 
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
@@ -34,9 +29,7 @@ use crate::error::SemanticError;
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mismatched = MismatchedEdges::of(program);
     for (id, def) in &program.types {
-        // Exceptions ride the same loop as classes so the throwable-with-trait
-        // rejection (E0609) below still fires on an `exception Foo : SomeTrait`;
-        // a trait-less exception falls straight through (empty closure, no-op).
+        // Exceptions ride this loop so E0609 below fires on `exception Foo : SomeTrait`.
         let (HirTypeDef::Class {
             name: class_name,
             traits,
@@ -52,19 +45,14 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         else {
             continue;
         };
-        // A synthesised stdlib class (`FileInputStream` from `stdlib_meta.bin`)
-        // exposes body-less `extern "C"` methods named by their FFI symbols, not
-        // the dotted `Class.method` form the lookup matches — so its contract
-        // would read as missing. Its conformance was verified when the stdlib
-        // compiled; a user class implementing a stdlib trait keeps real bodies
-        // and is still checked.
+        // A synthesised stdlib class exposes body-less methods named by their
+        // FFI symbols, which the lookup would read as missing; the stdlib build
+        // already verified it. A user class implementing a stdlib trait is checked.
         if program.is_stdlib_synthesized_class(*id) {
             continue;
         }
-        // A throwable class stores its `__type_id` in a trailing slot (the fixed
-        // `ExceptionPayload` ABI) while trait dispatch reads the leading header
-        // slot. A trait on an exception would make a trait call misread its first
-        // user field as the tag — reject the combination.
+        // A throwable keeps `__type_id` in a trailing slot, trait dispatch reads
+        // the leading one: a trait call would misread the first user field as the tag.
         if !traits.is_empty() && program.class_is_throwable(*id) {
             for &i in traits {
                 errors.push(SemanticError::throwable_implements_trait(
@@ -75,12 +63,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             }
             continue;
         }
-        // The full implements closure over the whole base chain: a subclass
-        // inherits its bases' contracts, and `trait_dispatch_rows` keys a row on
-        // the subclass's own `__type_id`, so an inherited contract the subclass
-        // overrides with an incompatible signature must be re-verified here (an
-        // ABI miscompile otherwise). Shares `implemented_trait_closure` with the
-        // vtable build, so both take the contract over one identical set.
+        // The closure spans the base chain: `trait_dispatch_rows` keys a row on the
+        // subclass's own `__type_id`, so an override with an incompatible signature
+        // must be re-verified here. Shared with the vtable build.
         let implementer = TraitImplementer {
             program,
             mismatched: &mismatched,
@@ -92,11 +77,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             implementer.check_against(iface, errors);
         }
     }
-    // A struct / enum is a value type: no base chain, reaching a trait-typed slot
-    // by being boxed (`trait_box`), whose shims tail-call the inherent methods.
-    // Conformance is the same obligation as for a class — every contract method
-    // resolves to an inherent body or a grafted default — so each value-type
-    // implementer is checked over its own implements closure.
+    // A struct or enum reaches a trait-typed slot boxed (`trait_box`), whose shims
+    // tail-call its inherent methods: the same obligation, over its own closure.
     for (id, def) in &program.types {
         let (name, span) = match def {
             HirTypeDef::Struct { name, span, .. } | HirTypeDef::Enum { name, span, .. } => {
@@ -168,13 +150,9 @@ impl TraitImplementer<'_> {
         };
         for contract in methods {
             match resolve_type_method(program, type_id, &contract.name) {
-                // A method the type omits but the trait supplies a default for
-                // is satisfied only by the graft lowering recorded for it, which
-                // `resolve_type_method` already consults. Without one the
-                // dispatch row for this type is short and the pair is dropped,
-                // so a call through the trait would reach no implementation.
-                // A generic instance is judged by its template, whose graft is
-                // typed in the template's parameters and is not reused.
+                // An omitted method with a trait default is satisfied only by the
+                // recorded graft (`resolve_type_method` consults it); without one the
+                // dispatch row is short. A generic instance is judged by its template.
                 None if contract.has_default && self.is_generic_instance() => {}
                 None if contract.has_default => {
                     errors.push(SemanticError::trait_default_unavailable(
@@ -220,27 +198,19 @@ impl TraitImplementer<'_> {
 /// promised.
 ///
 /// Comparison is **by name** (plus the name-based subclass chain), never by
-/// `TypeId`: a stdlib trait synthesised from `stdlib_meta.bin` /
-/// `runtime_meta.bin` resolves its `throws` names to fresh `TypeId`s
-/// distinct from the ones the implementing class resolves, so a `TypeId`
-/// comparison would spuriously reject every conforming stdlib impl. Reuses
-/// `exception_check`'s name-chain primitives so the rule stays identical to the
-/// call-site throws check.
+/// `TypeId`: a synthesised stdlib trait resolves its `throws` names to `TypeId`s
+/// distinct from the implementing class's, so a `TypeId` comparison would reject
+/// every conforming stdlib impl. It shares `exception_check`'s name-chain
+/// primitives, so the rule matches the call-site throws check.
 ///
-/// **Every** declared throw is constrained. A call through a trait-typed
-/// receiver sees the contract's `!` set and nothing else, so an implementation
-/// that can raise outside it hands the caller an exception no `catch` was
-/// written for.
+/// Every declared throw is constrained: a call through a trait-typed receiver
+/// sees the contract's `!` set alone.
 ///
-/// **Both sides fail towards accepting**, and the two need saying separately.
-/// An implementation throw whose class name does not resolve yields an empty
-/// chain and is skipped. A *contract* is judged only when **every** term in it
-/// resolves: a term this compilation cannot read is not a term that permits
-/// nothing, and the set is the whole permission — one unreadable name out of
-/// three still narrows the contract to the two that were read, and rejects a
-/// conforming implementer of the third. `filter_map` is what hides that: the
-/// drop is silent and only the length says it happened, which is why the guard
-/// compares lengths rather than testing emptiness.
+/// **Both sides fail towards accepting.** An implementation throw whose class
+/// name does not resolve is skipped. A *contract* is judged only when every term
+/// in it resolves: the set is the whole permission, so one unreadable name would
+/// narrow it and reject a conforming implementer. `filter_map` drops silently,
+/// which is why the guard compares lengths rather than testing emptiness.
 fn impl_throws_within_contract(
     program: &HirProgram,
     func: &HirFunction,
@@ -315,15 +285,12 @@ pub(crate) fn class_satisfies_trait(
     class_conforms(program, class_id, iface_id, Conformance::Structural)
 }
 
-/// `true` when concrete class `class_id` provides a **real body** for every
-/// method in `iface_id`'s closure — strictly stronger than
-/// [`class_satisfies_trait`], which also accepts a method the class omits
-/// when the trait supplies a default. Used by the generic-bound path to
-/// decide whether a structurally-conforming class can be grafted an implicit
-/// `implements`: only a class that resolves every contract slot to its own
-/// body yields a complete `(trait, class)` vtable row, since the default-graft
-/// (`trait_default_impls`) is keyed on *declared* implementers and would not
-/// fill an omitted slot for a structural one.
+/// `true` when `class_id` provides a **real body** for every method in
+/// `iface_id`'s closure — stronger than [`class_satisfies_trait`], which also
+/// accepts an omitted method the trait defaults. The generic-bound path uses it
+/// to decide whether a structurally conforming class can be grafted an implicit
+/// `implements`: `trait_default_impls` is keyed on *declared* implementers, so
+/// only a class with every slot bodied yields a complete vtable row.
 pub(crate) fn class_provides_all_trait_methods(
     program: &HirProgram,
     class_id: TypeId,
@@ -332,13 +299,10 @@ pub(crate) fn class_provides_all_trait_methods(
     class_conforms(program, class_id, iface_id, Conformance::Complete)
 }
 
-/// Find the most-derived `HirFunction` named `method` reachable on
-/// `class_id` through its `base` chain, or `None` if no class in the
-/// chain declares it. Thin wrapper over the shared
-/// [`HirProgram::resolve_class_method_fid`] query so conformance and the
-/// vtable build resolve a contract slot identically — a name-form
-/// divergence here would raise a false E0026 against a class the vtable
-/// still gives a complete dispatch row.
+/// The most-derived `HirFunction` named `method` on `class_id`'s `base` chain.
+/// A wrapper over [`HirProgram::resolve_class_method_fid`] so conformance and the
+/// vtable build resolve a slot identically; a divergence would raise a false
+/// E0026 against a class the vtable fully dispatches.
 pub(crate) fn resolve_class_method<'p>(
     program: &'p HirProgram,
     class_id: TypeId,

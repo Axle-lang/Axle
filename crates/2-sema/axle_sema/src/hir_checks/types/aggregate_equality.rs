@@ -2,38 +2,27 @@
 //!
 //! # Pipeline role
 //!
-//! A read-only check over the lowered HIR. Equality lowers to a comparison of
-//! two *words*: a numeric compare on a scalar, a pointer identity on a class /
-//! exception / trait object, `__stringEquals` on a `string`, an enum's tag on
-//! an `enum`. An **aggregate** — a `struct`, a tuple, a fixed-size `T[N]`, a
-//! SIMD vector — is none of those, and there is no structural comparison to
-//! fall back on: what "equal" means for a field the author never said was part
-//! of the identity is a decision, not a derivation.
+//! A read-only check over the lowered HIR. Equality lowers to a comparison of two
+//! *words*: a numeric compare, a pointer identity on a class / exception / trait
+//! object, `__stringEquals` on a `string`, an enum's tag. An **aggregate** (a
+//! `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector) is none of those, and
+//! what "equal" means for a field the author never put in the identity is a
+//! decision, not a derivation.
 //!
-//! Sema's `binary::cmp` accepts the pair, and correctly: the two types *are*
-//! compatible, which is the question it asks. What it cannot ask is whether a
-//! *lowering* exists, because that reads the operand's type definition, and a
-//! `User(id)` declared later in the file is still a placeholder while a body
-//! above it is being lowered (a `struct` placeholder stands in for every kind).
-//! Asking there would refuse `b == Button::Right` for an `enum` declared below
-//! its use. So the question is asked here, once the type table is complete —
-//! the same reason `extern_layout` and `type_circuit` are late checks.
+//! `binary::cmp` accepts the pair (the types are compatible) but cannot ask
+//! whether a *lowering* exists: a `User(id)` declared later in the file is still
+//! a placeholder while an earlier body lowers, and asking there would refuse
+//! `b == Button::Right` for an `enum` declared below its use. So it is asked
+//! here, once the type table is complete, as for `extern_layout` and
+//! `type_circuit`.
 //!
-//! # Entry / exit invariants
+//! Entry: the type table is final and every `CmpBinary` carries resolved operand
+//! types. Exit: unchanged program; one E0761 per refused comparison. An
+//! aggregate reaching codegen's scalar core is then an internal breach.
 //!
-//! Entry: the type table is final and every `CmpBinary` carries its operands'
-//! resolved types. Exit: the program is unchanged; one E0761 per refused
-//! comparison. Codegen's `ops::cmp` may then treat an aggregate reaching its
-//! scalar core as the internal invariant breach it is.
-//!
-//! # What is deliberately still accepted
-//!
-//! `x == null` where `x` is a `T | null` over an aggregate. That is a
-//! present-flag test — `cmp::nullable` answers it without ever looking at the
-//! payload — so it lowers, and it is the one shape a nullable aggregate is
-//! written for. Ordering (`<`, `>=`, …) needs no arm here: `binary::cmp`
-//! already refuses every non-numeric operand at lowering, where the answer
-//! does not depend on another type's definition.
+//! Still accepted: `x == null` over a `T | null` aggregate, a present-flag test
+//! `cmp::nullable` answers without the payload. Ordering needs no arm:
+//! `binary::cmp` refuses every non-numeric operand at lowering.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
@@ -73,9 +62,7 @@ impl AggregateEquality<'_> {
         if is_bare_null(lhs) || is_bare_null(rhs) {
             return;
         }
-        // The left operand names the type in the message when both are
-        // aggregates, which they are in every realistic case: the pair only
-        // typechecks because the two are compatible.
+        // The left operand names the type; both are aggregates in practice.
         let offender = [lhs, rhs]
             .into_iter()
             .find(|ty| self.is_aggregate(ty))
@@ -90,28 +77,21 @@ impl AggregateEquality<'_> {
     /// `true` when a value of `ty` is an aggregate the comparison core cannot
     /// take.
     ///
-    /// Exhaustive over [`HirType`], with no wildcard: the question is "does a
-    /// comparison lowering exist for this shape", and a variant added to the
-    /// type system has to be answered here before it can be compared. The
-    /// arms that answer `false` are grouped by *why* — a word, an address, or
-    /// a shape lowering already refuses — so the grouping is the reasoning
-    /// rather than a list.
+    /// Exhaustive over [`HirType`]: a new variant must be answered here before it
+    /// can be compared. The `false` arms are grouped by *why* (a word, an address,
+    /// a shape lowering already refuses).
     fn is_aggregate(&self, ty: &HirType) -> bool {
         match ty {
-            // A `struct` is the one `User` kind whose value is an aggregate;
-            // a class, an exception and a trait object are addresses, and an
-            // `enum` is its tag.
+            // Only a `struct` is an aggregate `User`; the rest are addresses or a tag.
             HirType::User(id) => self.program.is_struct_type(*id),
-            // A fixed-size array sits inline in its storage; a dynamic one is
-            // the pointer to its buffer.
+            // Inline storage versus a pointer to a buffer.
             HirType::Array {
                 size: ArraySize::Static(_),
                 ..
             } => true,
             HirType::Tuple(_) | HirType::Vec { .. } => true,
-            // A nullable is comparable exactly when its payload is: the present
-            // flag is what `cmp::nullable` folds in. (`Nullable<Unit>`, the bare
-            // `null` literal, is handled by the caller and never reaches here.)
+            // Comparable exactly when its payload is (`cmp::nullable` folds in the
+            // present flag); the bare `null` literal never reaches here.
             HirType::Nullable(inner) => self.is_aggregate(inner),
 
             // Words: compared numerically.
@@ -142,10 +122,8 @@ impl AggregateEquality<'_> {
             | HirType::Function(_)
             // An applied trait object is an address like the bare one.
             | HirType::TraitObject { .. }
-            // Shapes lowering already refuses to compare, or that never reach
-            // a comparison at all: `Unit` is an already-errored operand, a
-            // `Range` / `Future` is not `==`-able, a `TypeParam` is
-            // gone by the time this runs, and `Error` is a reported node.
+            // Already refused or never compared: `Unit` is an errored operand,
+            // `Range` / `Future` are not `==`-able, `TypeParam` is gone, `Error` reported.
             | HirType::Unit
             | HirType::Range(_)
             | HirType::Future(_)
@@ -155,9 +133,8 @@ impl AggregateEquality<'_> {
     }
 }
 
-/// `true` for the bare `null` literal — `Nullable<Unit>`, which carries no
-/// payload. Comparing one against a nullable aggregate is a present-flag test
-/// and lowers; it is the shape a nullable aggregate exists to be asked.
+/// The bare `null` literal, `Nullable<Unit>`; against a nullable aggregate it is
+/// a present-flag test and lowers.
 fn is_bare_null(ty: &HirType) -> bool {
     matches!(ty, HirType::Nullable(inner) if matches!(**inner, HirType::Unit))
 }

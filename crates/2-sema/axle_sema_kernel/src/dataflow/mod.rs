@@ -55,7 +55,7 @@ use std::collections::{HashSet, VecDeque};
 
 pub use forward::{
     back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
-    in_state, in_state_from, meet_all, EdgeKind, WidenedSolve,
+    in_state, in_state_from, meet_all, EdgeKind, ForwardSolve, WidenedSolve,
 };
 pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
 pub use loop_invariant::assume_verify_loop_invariants;

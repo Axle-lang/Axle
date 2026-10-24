@@ -21,7 +21,7 @@ pub(super) fn is_assignable_dyn(
         return true;
     }
 
-    // A sema diagnostic already fired upstream; cascading would only restate it.
+    // Already diagnosed upstream.
     if matches!(from, HirType::Error) || matches!(to, HirType::Error) {
         return true;
     }
@@ -38,20 +38,16 @@ pub(super) fn is_assignable_dyn(
         return true;
     }
 
-    // User↔User is the caller's hierarchy walker: production sites plug in
-    // `ctx.is_assignable_in`, the bare `is_assignable` test helper (no plumbing)
-    // degrades to "accept any User↔User pair".
+    // User↔User is the caller's hierarchy walker; the bare test helper accepts any pair.
     if let (HirType::User(a), HirType::User(b)) = (from, to) {
         return class_base(*a, *b);
     }
 
-    // A trait **application** names the contract's arguments, and a call
-    // through the value types its result from them: two applications are one
-    // type only when they agree on both, or when the hierarchy relates the
-    // traits. A *bare* reference is a view of the trait that states no
-    // arguments, so it reaches an applied slot only from a class value (below)
-    // — never as another trait reference, which would let the callee read a
-    // contract nothing bound.
+    // A trait **application** names the contract's arguments, and a call types its
+    // result from them: two applications are one type only when they agree or the
+    // hierarchy relates the traits. A *bare* reference states no arguments, so it
+    // reaches an applied slot only from a class value (below), never as another
+    // trait reference, which would let the callee read a contract nothing bound.
     match (from, to) {
         (
             HirType::TraitObject {
@@ -69,16 +65,14 @@ pub(super) fn is_assignable_dyn(
                 class_base(*sub, *sup)
             };
         }
-        // Into a bare or super-trait slot: the contract's own slots are the
-        // trait's, and a caller that cannot state its arguments reads none.
+        // A bare or super-trait slot reads the trait's own slots; a caller stating no arguments reads none.
         (HirType::TraitObject { trait_id, .. }, HirType::User(sup)) => {
             return class_base(*trait_id, *sup);
         }
         _ => {}
     }
 
-    // The rest peels pointer wrappers; Ternary / MatchArm / ArrayElement /
-    // Comparison stop here.
+    // Ternary, match-arm, element and comparison contexts stop here.
     if !peels_pointers(ctx) {
         return false;
     }
@@ -96,9 +90,9 @@ pub(super) fn is_assignable_dyn(
     false
 }
 
-/// The wrapper flexibility a pointer-peeling context allows: `HeapOwned<T>` and
-/// `HeapShared<T>` interchange with a bare `T` either way, and a pair of the same
-/// wrapper flows when their inners do. `None` falls through to the later rules.
+/// The wrapper flexibility of a pointer-peeling context: `HeapOwned<T>` and
+/// `HeapShared<T>` interchange with a bare `T`, and a same-wrapper pair flows when
+/// its inners do. `None` falls through.
 fn pointer_wrapper_compatible(
     from: &HirType,
     to: &HirType,
@@ -106,21 +100,16 @@ fn pointer_wrapper_compatible(
     class_base: &dyn Fn(TypeId, TypeId) -> bool,
 ) -> Option<bool> {
     match (from, to) {
-        // `HeapOwned<Cls>` / `HeapShared<Cls>` into a **bare** class- or
-        // trait-typed slot: the hierarchy walker decides on the inner ids. The
-        // target is restricted to a bare `User`, so a same-wrapper target falls
-        // through to the arms below — matching the whole wrapper here would
-        // wrongly reject a `Cls*` into a `HeapShared<Base>`.
+        // Into a **bare** class or trait slot the walker decides on the inner ids;
+        // a same-wrapper target falls through, or `Cls*` into `HeapShared<Base>`
+        // would be wrongly rejected.
         (HirType::HeapOwned(a), to @ HirType::User(_))
         | (HirType::HeapShared(a), to @ HirType::User(_))
             if a.peel_class_id().is_some() =>
         {
             Some(is_assignable_dyn(a, to, ctx, class_base))
         }
-        // A class value into a trait application: the walker decides on ids
-        // only. Whether the class bound *those* arguments is asked by
-        // `is_assignable_in_program`, which reads the clause these rules
-        // cannot reach.
+        // Ids only; whether the class bound *those* arguments is `is_assignable_in_program`'s question.
         (HirType::HeapOwned(a), HirType::TraitObject { trait_id, .. })
         | (HirType::HeapShared(a), HirType::TraitObject { trait_id, .. }) => Some(
             a.peel_class_id()
@@ -137,21 +126,16 @@ fn pointer_wrapper_compatible(
             Some(is_assignable_dyn(a, b, ctx, class_base))
         }
         (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable_dyn(a, b, ctx, class_base)),
-        // No `HeapOwned<T>` → `T[]` bridge, for any `T`. What it would carry is
-        // the population it is not meant for — a headerless `i8[N](v)`
-        // constructor result, or the `&x` address of one byte — into a slot
-        // whose `Checked` index and `.length` read a `[ capacity | length ]`
-        // header those do not have.
+        // No `HeapOwned<T>` → `T[]` bridge: it would carry a headerless buffer into
+        // a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header.
         _ => None,
     }
 }
 
-/// `ty` with the owning layer a class name resolves to taken off — `Cls*` reads
-/// as `Cls` — and any other type as itself. What a `Future<T>` payload is
-/// compared under: a class written as a type argument resolves to its owning
-/// pointer in a stdlib signature and to the bare class in a program's
-/// annotation, and the two name one value. Nothing else is peeled, the payload
-/// being what `await` hands back.
+/// `ty` with a class's owning layer taken off (`Cls*` reads as `Cls`); what a
+/// `Future<T>` payload is compared under, since a class type argument is the
+/// owning pointer in a stdlib signature and the bare class in an annotation. Nothing
+/// else is peeled.
 fn class_owning_layer_peeled(ty: &HirType) -> &HirType {
     match ty {
         HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => inner.as_ref(),
@@ -160,14 +144,12 @@ fn class_owning_layer_peeled(ty: &HirType) -> &HirType {
 }
 
 /// Array compatibility, `VariableInit` only: an `Array` initialises an `Array`
-/// when the element is identical and the extents are compatible, and a
-/// `HeapOwned<T>` initialises one as the heap-backed `T[count]` constructor's
-/// result.
+/// with an identical element and compatible extents, and a `HeapOwned<T>`
+/// initialises one as the `T[count]` constructor's result.
 ///
-/// Deliberately **init-only**. A `T[]` value is a heap buffer whose
-/// `[ capacity | length ]` header (`ptr - 8`) a `Checked` index reads to
-/// bounds-guard the access; a static array carries no such header, so
-/// reinterpreting one as `T[]` would read a bogus length.
+/// **Init-only**: a `T[]` is a heap buffer whose `[ capacity | length ]` header a
+/// `Checked` index reads; a static array has none, so reinterpreting one would
+/// read a bogus length.
 fn array_compatible_for_init(
     from: &HirType,
     to: &HirType,
@@ -188,10 +170,7 @@ fn array_compatible_for_init(
                 size: to_size,
             },
         ) => {
-            // The element must be identical: an array is shared by pointer, so a
-            // wider element has a different GEP stride and indexing the slot
-            // would read out of bounds. The extent is held to the same standard
-            // one level up.
+            // Identical element: a wider one has another GEP stride and would index out of bounds.
             Some(a == b && init_extents_compatible(*from_size, *to_size))
         }
         (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => Some(
@@ -201,10 +180,9 @@ fn array_compatible_for_init(
     }
 }
 
-/// Whether a heap-backed buffer of `from` elements can sit under a slot of `to`
-/// elements. A numeric buffer keeps the stride it was built with, so an `i32`
-/// buffer under an `i64[N]` slot would be indexed at the wrong width: numeric
-/// elements must be identical, the rest follow value assignability.
+/// Whether a heap buffer of `from` elements can sit under a slot of `to`. A
+/// numeric buffer keeps its build stride, so numeric elements must be identical;
+/// the rest follow value assignability.
 fn heap_buffer_fits_element(
     from: &HirType,
     to: &HirType,
@@ -220,15 +198,13 @@ fn heap_buffer_fits_element(
 
 /// Whether a value of extent `from` may initialise a slot declared `to`.
 ///
-/// Two `Static` extents must agree — the value keeps its `[N x T]` while the
-/// slot is sized by the annotation, and a store whose type differs from its
-/// address's is not expressible in LLVM.
+/// Two `Static` extents must agree: the value keeps its `[N x T]` while the slot
+/// is sized by the annotation, and LLVM cannot store through a differing type.
 ///
-/// `Static → Dynamic` is the interchange this context exists for: the buffer
-/// gains the `[capacity | length]` header a `T[]` value is. The reverse is a
-/// pointer meeting inline storage, and it reached here only from a **place** —
-/// `promote_array_size` widens a declared `T[N]` binding first, so a binding
-/// never presents the pair.
+/// `Static → Dynamic` is the interchange this context exists for (the buffer gains
+/// the `[capacity | length]` header). The reverse is a pointer meeting inline
+/// storage and arrives only from a **place**, since `promote_array_size` widens a
+/// declared `T[N]` binding first.
 fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
     match (from, to) {
         (ArraySize::Static(from), ArraySize::Static(to)) => from == to,
@@ -270,21 +246,15 @@ fn nullable_absorbs(
             true
         }
         (HirType::Nullable(a), HirType::Nullable(b)) if a == b => true,
-        // The recursion tests the payload rather than asking `T == U`, so an
-        // `Io` reaches an `Exception | null` slot through the class hierarchy —
-        // the shape a `cause` field and a base-typed handler parameter are.
+        // Testing the payload, not `T == U`, lets an `Io` reach an `Exception | null` slot.
         (other, HirType::Nullable(inner_to)) if !matches!(other, HirType::Nullable(_)) => {
-            // A numeric payload is stored as it is: the nullable wrap retypes the
-            // value without widening it, so `i32` into `i64 | null` would insert a
-            // narrow value into a wide field. Only the identical type flows.
+            // The nullable wrap retypes without widening: only the identical numeric type flows.
             if other.is_numeric() && inner_to.is_numeric() {
                 return other == inner_to.as_ref();
             }
-            // Two rules, both required. The **binding** one: a tagged nullable
-            // holds its value at the payload's width, so an `i64` argument does
-            // not reach an `i32 | null` parameter. The outer context's own: a
-            // match arm compares rather than stores, and `peels_pointers` stops
-            // there on purpose.
+            // Both required: the **binding** rule (a tagged nullable holds the payload's
+            // width) and the outer context's own (a match arm compares, so
+            // `peels_pointers` stops there on purpose).
             is_assignable_dyn(other, inner_to, AssignContext::VariableInit, class_base)
                 && is_assignable_dyn(other, inner_to, ctx, class_base)
         }
@@ -297,12 +267,9 @@ fn nullable_absorbs(
 fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
     use HirType::Unit;
     match (ctx, from, to) {
-        // A `void` source is refused, mirroring the `Return` arm below: without
-        // it a `Unit` source was absorbed by any slot at all, and
-        // `let s : string = println();` reached codegen as a printf whose
-        // declaration disagreed with the call. Error recovery does not need it —
-        // `HirType::Error` absorbs unconditionally above, `Unit → Unit` is the
-        // `from == to` fast path.
+        // A `void` source is refused, or `let s : string = println();` reaches codegen
+        // as a printf whose declaration disagrees with the call. Error recovery does
+        // not need the absorb: `HirType::Error` absorbs above.
         (AssignContext::VariableInit, Unit, _) => Some(false),
 
         (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),
@@ -319,19 +286,14 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
 }
 
 fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    // Implicit numeric widening never crosses signedness, in any context — not
-    // even `u32 → i64`, which loses no value. One rule worth more than the
-    // largest sound set: it can be relaxed later without breaking a program,
-    // where tightening it later would. `u32 → i32` keeps every bit and changes
-    // what four billion means.
+    // Implicit widening never crosses signedness, even `u32 → i64`: a rule that can
+    // be relaxed later without breaking programs, where tightening could not.
     if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
         if f.is_signed() != t.is_signed() {
             return false;
         }
     }
-    // A float into an integer slot is lossy in every context: the rounding has
-    // to be named, and `as` (truncating, saturating) or the `round` /
-    // `floorToInt` / … family is where it is.
+    // A float into an integer slot is lossy everywhere: the rounding must be named (`as`, `round`, …).
     if from.is_float() && to.is_integer() {
         return false;
     }
@@ -343,20 +305,21 @@ fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool 
             if from.is_integer() {
                 return int_fits_float_exactly(from, to);
             }
-            // Only the widening `f32 → f64` remains: the `from == to`
-            // short-circuit above settles the identity pairs before here.
+            // Only `f32 → f64` remains; identity pairs were settled above.
             matches!((from, to), (HirType::F32, HirType::F64))
         }
-        _ => from.is_numeric() && to.is_numeric(),
+        AssignContext::CallArgument
+        | AssignContext::Return
+        | AssignContext::TernaryBranch
+        | AssignContext::MatchArm => from.is_numeric() && to.is_numeric(),
     }
 }
 
 /// Whether every value of the integer type `from` is representable **exactly**
 /// in the float type `to`, so the widening may be implicit.
 ///
-/// The criterion is the significand: 24 bits for an `f32`, 53 for an `f64`. An
-/// exact conversion leaves no rounding for the site to have meant, which is why
-/// it needs no diagnostic; a wider integer is lossy and waits for an `as`.
+/// The criterion is the significand (24 bits for `f32`, 53 for `f64`): an exact
+/// conversion leaves no rounding to have meant; a wider integer waits for an `as`.
 fn int_fits_float_exactly(from: &HirType, to: &HirType) -> bool {
     let Some(kind) = from.int_kind() else {
         return false;

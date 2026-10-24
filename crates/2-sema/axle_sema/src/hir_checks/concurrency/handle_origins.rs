@@ -54,9 +54,9 @@ pub(in crate::hir_checks) trait LaunchOrigins {
 
 /// The callees whose `!` sets a handle carries: a task's launched callee, and
 /// a `Future`-returning call's own callee.
-pub(super) struct CalleeResolver<'a, 'p> {
-    pub(super) program: &'a HirProgram,
-    pub(super) indices: &'a TypeIndices<'p>,
+pub(in crate::hir_checks) struct CalleeResolver<'a, 'p> {
+    pub(in crate::hir_checks) program: &'a HirProgram,
+    pub(in crate::hir_checks) indices: &'a TypeIndices<'p>,
 }
 
 impl LaunchOrigins for CalleeResolver<'_, '_> {
@@ -93,7 +93,7 @@ impl CalleeResolver<'_, '_> {
     /// the shared resolver indexes), everything else through the program's
     /// resolver. `None` for a builtin, a function value, an import, a trait call
     /// — whose throws-clause is the contract's, read where the call is checked.
-    pub(super) fn call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
+    pub(in crate::hir_checks) fn call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         if let HirCallTarget::Constructor(class) = target {
             return self.indices.constructor(*class);
         }
@@ -105,7 +105,7 @@ impl CalleeResolver<'_, '_> {
     /// nominates it in `ClassFacts::handle_ctor` instead. Its facts are read with
     /// a `.get`: the check also runs over a program reached through recovering
     /// analysis, where an id on a poisoned node need not have been minted here.
-    pub(super) fn ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
+    pub(in crate::hir_checks) fn ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
         self.indices.constructor(class).or_else(|| {
             self.program
                 .types
@@ -192,13 +192,17 @@ impl<O: Copy + Eq + Hash> HandleOrigins<O> {
 
 impl HandleOrigins<FunctionId> {
     /// Every local's minting callees, for one function.
-    pub(super) fn of(program: &HirProgram, indices: &TypeIndices<'_>, f: &HirFunction) -> Self {
+    pub(in crate::hir_checks) fn of(
+        program: &HirProgram,
+        indices: &TypeIndices<'_>,
+        f: &HirFunction,
+    ) -> Self {
         Self::traced(&CalleeResolver { program, indices }, f)
     }
 
     /// The callees whose `!` sets the handle `expr` evaluates to may raise,
     /// in id order so the diagnostics come out in a stable order.
-    pub(super) fn minters(
+    pub(in crate::hir_checks) fn minters(
         &self,
         callees: &CalleeResolver<'_, '_>,
         expr: &HirExpr,

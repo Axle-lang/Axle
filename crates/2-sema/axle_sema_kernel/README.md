@@ -84,7 +84,7 @@ do not depend on each other.
 | [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
 | [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once, and the same judgment on a concrete index window | `Obligation`, `Stores`, `discharge`, `verdict`, `window_standing`, `Intervals`, `FactStore`, `is_nonneg` |
-| [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `covered_range`, `wrap_exact_limit`, `admit` |
+| [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `wrap_exact_limit`, `admit` |
 | [`ownership`](src/ownership/mod.rs) | exactly-once release | `Backings`, `BackingId`, `ReleaseLedger`, `Claim`, `ResourceState` |
 | [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
 | [`scope`](src/scope.rs) | the lexically-scoped shadowing key → value stack | `ScopeStack` |
@@ -153,7 +153,7 @@ panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass
 | `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |
 | `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
-| `forward_dataflow` / `forward_dataflow_converged` / `forward_dataflow_widened` | upward | per-node state over predecessor lists; the widened form applies delayed widening at loop headers, so an infinite-height lattice terminates by construction |
+| `forward_dataflow` / `forward_dataflow_converged` (one `ForwardSolve`) / `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists; the widened form applies delayed widening at loop headers, so an infinite-height lattice terminates by construction |
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
 | `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |
 
@@ -277,7 +277,6 @@ Design: [`domains.md`](../../../.claude/docs/overview/kernels/domains.md).
 |---|---|
 | `Poly` / `Monomial` | sparse integer polynomials over opaque keys — the canonical value of a loop-invariant expression, so two spellings of one value compare equal; capped by `COEFF_BOUND`, `MAX_TERMS`, `MAX_DEGREE` |
 | `Recurrence` / `LevelId` | `invariant + Σ stride_l · j_l` with literal strides — an induction, a cursor, or any index built from them by `+`, `−`, a literal factor or shift |
-| `covered_range` | the `(min, max)` a group of indices reaches over the nest |
 | `wrap_exact_limit` / `admit` / `SpanLevel` / `SpanRefusal` | when one precheck before the nest is exact in wrapping machine arithmetic, and the door a group is admitted through |
 | `span_width` | the narrowest width (`SpanWidth`) the span arithmetic stays exact in |
 

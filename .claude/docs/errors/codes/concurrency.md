@@ -122,8 +122,8 @@ The check reads the launch's handover stamp, not a release statement:
 name it escapes the function, so an abandoned handle leaks rather than frees
 under a live task. Keying on a release statement would silence the check exactly
 where it is needed. The handles are traced through locals, elements, branches and
-joins by the walk `exceptions::handle_origins` uses
-(`hir_checks/exceptions/exception_check.rs`), flow-insensitively: a local that once
+joins by the walk `concurrency::handle_origins` runs
+(`hir_checks/concurrency/handle_origins.rs`), flow-insensitively: a local that once
 held such a handle and is returned holding another is refused too. One diagnostic
 per leaving site and lent local, at the leaving value.
 

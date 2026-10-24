@@ -102,13 +102,11 @@ pub(super) enum BindingState {
 /// The per-binding algebra: what two branches meeting on one binding
 /// answer.
 ///
-/// Two branches meeting is a join, and stating it as one makes the operation
-/// **total by construction**: every pair has an answer, so there is no
-/// unreachable pair to assert about and no release-mode fallback to pick. Each
-/// arm destructures the span it keeps out of its own pattern, which is what
-/// leaves nothing to default — an arm reading the span through an `Option`
-/// would need a state to invent for a `None` its pattern already rules out,
-/// and the tempting one (`LiveBorrow`) resurrects a consumed binding.
+/// Stated as a join, the operation is **total by construction**: every pair
+/// has an answer, so there is no unreachable pair to assert about. Each arm
+/// destructures the span it keeps from its own pattern, so no arm invents a
+/// state for an impossible `None` — and the tempting one (`LiveBorrow`)
+/// resurrects a consumed binding.
 ///
 /// **Commutative and associative**, both checked exhaustively: the walker folds
 /// a branch's arms in no stated order and the fixpoint compares rounds with
@@ -125,28 +123,21 @@ pub(super) enum BindingState {
 impl BindingState {
     fn join(&self, other: &Self) -> Self {
         use BindingState::*;
-        // The span kept is the **earliest** of those present, in every arm, so a
-        // fold over three branches does not depend on its association — otherwise
-        // the double-move diagnostic would name whichever arm came last.
+        // Every arm keeps the earliest span present, so a fold over three
+        // branches is association-independent and the double-move diagnostic
+        // does not name whichever arm came last.
         match (*self, *other) {
-            // A drop on either side wins: a use-after-free is already an error on
-            // that path, and a live branch must not pull the join back down and
-            // hide it. The span kept is the earliest **drop**, not the earliest of
-            // any kind — a `Consumed` span names a move, and mixing the two would
-            // report a move as the release. Both facts keep the arm associative.
+            // A drop wins: a live branch must not hide a use-after-free on the
+            // other. The span is the earliest **drop**, never a `Consumed` one,
+            // which would report a move as the release.
             (Dropped { at: a }, Dropped { at: b }) => Dropped {
                 at: earliest(Some(a), Some(b)).unwrap_or(a),
             },
             (Dropped { at }, _) | (_, Dropped { at }) => Dropped { at },
-            // Consumed on one path, still readable on the other — the case
-            // this lattice exists for. The readable states are enumerated
-            // rather than tested by a guard, so adding a third one breaks this
-            // match instead of silently falling through to a weaker arm.
-            //
-            // Each arm names the span it keeps in the *pattern*, so there is no
-            // `None` case to invent a state for. A fallback to `LiveBorrow` — the
-            // one answer that resurrects a consumed binding — is exactly what the
-            // arm's own pattern rules out.
+            // Consumed on one path, readable on the other — the case this
+            // lattice exists for. The readable states are enumerated, not
+            // guarded, so a third one breaks this match instead of falling
+            // through to a weaker arm.
             (Consumed { at }, LiveOwned | LiveBorrow)
             | (LiveOwned | LiveBorrow, Consumed { at }) => MaybeConsumed { at },
             (MaybeConsumed { at }, other) | (other, MaybeConsumed { at }) => MaybeConsumed {
@@ -281,7 +272,11 @@ impl State {
         self.binds.iter().filter_map(|(&key, s)| match (key, s) {
             (BindingKey::Field { .. }, BindingState::Consumed { at })
             | (BindingKey::Field { .. }, BindingState::MaybeConsumed { at }) => Some((key, *at)),
-            _ => None,
+            (
+                BindingKey::Field { .. },
+                BindingState::LiveOwned | BindingState::LiveBorrow | BindingState::Dropped { .. },
+            )
+            | (BindingKey::Local(_) | BindingKey::Param(_), _) => None,
         })
     }
 

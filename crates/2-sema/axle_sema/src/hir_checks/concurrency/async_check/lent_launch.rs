@@ -2,40 +2,32 @@
 //! frame (**E0769**).
 //!
 //! A launch that cannot take an argument over — the frame still names it, or
-//! the target may hand back a value naming it (`fn child(h : Holder) : Node {
-//! return h.n; }`) — leaves it [`ArgHandover::Lent`]: the frame keeps it and
-//! owns it. That is sound only while the frame is still there to await the
-//! handle first. A handle that leaves — returned, stored outside the frame's
-//! locals, put in a struct, handed to a callee that keeps it — is awaited after
+//! the target may hand back a value naming it — leaves it [`ArgHandover::Lent`]:
+//! the frame keeps and owns it. That is sound only while the frame is there to
+//! await the handle first. A handle that leaves (returned, stored outside the
+//! locals, put in a struct, handed to a callee that keeps it) is awaited after
 //! the frame is gone, while the task may still read what the frame owns.
 //!
-//! The fact read here is the launch's handover stamp, not a release statement.
+//! The check reads the launch's handover stamp, not a release statement:
 //! `drop_insertion` withholds a lent argument's release while a handle that may
-//! name it escapes the frame — so an abandoned handle leaks rather than frees
-//! under a live task — which is precisely the shape this check exists for. A
-//! release statement is therefore absent exactly where the refusal is owed, so
-//! the check reads [`ArgHandover::Lent`] itself.
+//! name it escapes, so the release is absent exactly where the refusal is owed.
 //!
 //! A handle that **never leaves** is refused too when some path out of the
-//! function — an early `return`, a `throw`, the end of the body — reaches it
-//! without the binding being read: it dies with the frame, nobody joins the
-//! task, and the frame releases what the task still reads.
+//! function reaches it without the binding being read: nobody joins the task,
+//! and the frame releases what it still reads.
 //!
-//! A direct call to an `async fn` is a launch as well. The coroutine frame it
-//! builds keeps a pointer to a caller-owned argument for as long as the handle
-//! lives, and when the result may name that argument the frame cannot be given
-//! it — the predicate `drop_insertion` uses to leave the argument with the
-//! caller.
+//! A direct call to an `async fn` is a launch as well: its coroutine frame keeps
+//! a pointer to a caller-owned argument for the handle's lifetime, and when the
+//! result may name that argument the frame cannot take it over (the predicate
+//! `drop_insertion` uses to leave it with the caller).
 //!
-//! Entry: one user function after the escape pass (its launches carry their
-//! handover) and `drop_insertion` (the freshness stamps the call proofs read).
-//! Exit: one E0769 per leaving site and lent local, and one per lent local an
+//! Entry: one user function after the escape pass and `drop_insertion`. Exit:
+//! one E0769 per leaving site and lent local, and one per lent local an
 //! abandoned handle borrows. Read-only.
 //!
-//! Which way it errs: a lent local whose handle leaves is refused even when the
-//! frame may not own it — the handles are traced flow-insensitively — so the
-//! failure is a rejected program, never a dangling read. A handle reached
-//! through a field is not refused, nor one read anywhere before the exit.
+//! It errs toward rejecting: handles are traced flow-insensitively, so a lent
+//! local whose handle leaves is refused even when the frame may not own it. A
+//! handle reached through a field, or read anywhere before the exit, is not.
 
 use std::collections::HashSet;
 
@@ -57,7 +49,9 @@ use crate::hir_analyses::memory::launch_result::{
     result_may_borrow_arguments, CalleeVerdicts, ResultProofs,
 };
 use crate::hir_analyses::shared::handle_flow;
-use crate::hir_checks::exceptions::handle_origins::{carries_handle, HandleOrigins, LaunchOrigins};
+use crate::hir_checks::concurrency::handle_origins::{
+    carries_handle, HandleOrigins, LaunchOrigins,
+};
 
 /// What a launch is read under, derived once for the whole program.
 pub(super) struct LaunchFacts<'a> {
@@ -86,14 +80,11 @@ impl<'a> LaunchFacts<'a> {
         }
     }
 
-    /// Whether argument `index` of `target`, of type `ty`, stays with the
-    /// caller while the coroutine frame of the call keeps reading it.
-    ///
-    /// The callee captures it only because it is `async`: a parameter it takes
-    /// with `own` or parks somewhere is the callee's to release, a `Shared<T>`
-    /// is co-owned and a handle class is an index — each answered by
-    /// [`OwnershipFacts::retains_arg`], which is what the caller's release
-    /// reads as well.
+    /// Whether argument `index` of `target`, of type `ty`, stays with the caller
+    /// while the call's coroutine frame keeps reading it. An `own` or parked
+    /// parameter is the callee's, a `Shared<T>` co-owned and a handle class an
+    /// index — all answered by [`OwnershipFacts::retains_arg`], as in the caller's
+    /// release.
     fn async_frame_borrows(&self, target: &HirCallTarget, index: usize, ty: &HirType) -> bool {
         let names_handle = ty
             .sole_owned_class_id()
@@ -154,10 +145,9 @@ impl LaunchOrigins for LentLaunches<'_> {
         }
     }
 
-    /// A direct call to an `async fn` carries no handover stamp, so the
-    /// arguments the caller keeps are derived from the same two facts the
-    /// caller's release is: the callee captures the argument only for being
-    /// `async`, and its result may name storage the argument owns.
+    /// A direct `async fn` call carries no handover stamp, so the kept arguments
+    /// come from the facts the caller's release reads: the callee captures only
+    /// for being `async`, and its result may name storage the argument owns.
     fn of_future_call(&self, expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<LocalId>) {
         let hands_over = self.facts.proofs().launched_hands_over(expr);
         if !result_may_borrow_arguments(&expr.ty, hands_over) {
@@ -182,8 +172,7 @@ struct LeavingHandles<'a> {
     facts: &'a LaunchFacts<'a>,
     f: &'a HirFunction,
     errors: &'a mut Vec<SemanticError>,
-    /// The borrowed locals already refused, so a local is named once however
-    /// many ways its task is lost.
+    /// The borrowed locals already refused: each is named once.
     refused: HashSet<LocalId>,
 }
 
@@ -257,8 +246,7 @@ impl LeavingHandles<'_> {
             .unwrap_or_else(|| naming::fallback_local_label(local.0))
     }
 
-    /// The arguments a callee keeps past its return — an `async` callee keeps
-    /// every one in its frame.
+    /// The arguments a callee keeps past its return; an `async` callee keeps all.
     fn kept_call_args(&mut self, call: &HirCallExpr) {
         for (index, arg) in call.args.iter().enumerate() {
             if self.facts.ownership.retains_arg_async(&call.target, index) {
@@ -267,8 +255,7 @@ impl LeavingHandles<'_> {
         }
     }
 
-    /// The arguments a constructor keeps; a class with no constructor to read
-    /// keeps them all.
+    /// The arguments a constructor keeps; with no constructor to read, all.
     fn kept_ctor_args(&mut self, alloc: &HirExpr) {
         for arg in self.facts.ownership.allocation_ctor_args(alloc) {
             if arg.retains() {

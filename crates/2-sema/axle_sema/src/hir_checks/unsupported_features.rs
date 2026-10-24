@@ -74,24 +74,17 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.check_spawn_target(&spawn.call, expr.span);
                 walk_hir_expr(self, &spawn.call);
             }
-            // `Global` is intentionally not rejected: sema accepts top-level
-            // `let x = …` and function-body reads, and several passes run before
-            // codegen; if codegen ever sees one it surfaces `GLOBAL_LEAKED_PAST_SEMA`.
-            //
-            // `HirCallTarget::Import` needs no arm: lowering never builds one (a
-            // path with nothing callable is E0002 at the call site), and codegen's
-            // arm is a backstop nothing in this pipeline reaches.
+            // `Global` is accepted (top-level `let x = …` reads); codegen's
+            // `GLOBAL_LEAKED_PAST_SEMA` is its backstop. Lowering never builds a
+            // call to an `Import` outside a spawn target, where it is refused below.
             _ => walk_hir_expr(self, expr),
         }
     }
 }
 
 impl<'a> UnsupportedCheck<'a> {
-    /// Classify the `spawn`'s direct target shape and emit the
-    /// matching E0710..E0713 when codegen would have rejected it.
-    /// Sema fires the diagnostic with the spawn-site span so the
-    /// error surfaces at the user's call site rather than at link
-    /// time.
+    /// Emit the E0710..E0713 matching a `spawn` target codegen would reject, at
+    /// the spawn-site span.
     fn check_spawn_target(&mut self, inner: &HirExpr, span: axle_diagnostics::Span) {
         match &inner.kind {
             HirExprKind::Call(call) => match call.target {
@@ -125,10 +118,8 @@ impl<'a> UnsupportedCheck<'a> {
                         .push(SemanticError::spawn_handle_class_ctor(span));
                 }
             }
-            // Sema treats any other inner shape as "not a direct
-            // call / ctor" — codegen has a fallback diagnostic for
-            // it (SPAWN_NOT_DIRECT_CALL) that we mirror here with a
-            // span.
+            // Any other shape is refused (codegen's `SPAWN_NOT_DIRECT_CALL`, with a span);
+            // an unlisted shape errs toward rejecting.
             _ => {
                 self.errors
                     .push(SemanticError::spawn_target_not_direct(span));

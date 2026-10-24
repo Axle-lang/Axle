@@ -67,7 +67,34 @@ fn reaches_from(
         HirType::Function(_) => false,
         // `contained_types` is exhaustive over `HirType`, so a new variant
         // that carries a type is added there and reached here.
-        _ => ty
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => ty
             .contained_types()
             .into_iter()
             .any(|inner| reaches_from(program, inner, leaf, seen)),

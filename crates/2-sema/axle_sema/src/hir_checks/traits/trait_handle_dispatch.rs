@@ -1,62 +1,41 @@
 //! E0610 — a trait that is dispatched has a **handle-class** implementor.
 //!
-//! A stdlib handle class's instances are `i64` registry indices: the native
-//! side owns the object and the Axle value *is* the index. Trait dispatch is a
-//! `switch` over the `__type_id` a receiver **pointer** carries in its leading
-//! header slot, and a body reached that way is called with that pointer — while
-//! a handle class's methods declare their receiver `User(class)`, which codegen
-//! lowers to `i64`. The two conventions cannot meet on one method, and nothing
-//! reconciles them short of giving the handle an object to live in.
+//! A stdlib handle class's instances are `i64` registry indices: the Axle value
+//! *is* the index. Trait dispatch is a `switch` over the `__type_id` a receiver
+//! **pointer** carries in its header, and the body reached is called with that
+//! pointer, while a handle class's methods declare their receiver `User(class)`,
+//! lowered to `i64`. The two conventions cannot meet on one method.
 //!
-//! # Why the refusal is on the dispatch and not on the declaration
+//! # Why the refusal is on the dispatch, not the declaration
 //!
-//! `implements` on a handle class is legitimate and load-bearing: `Socket`,
-//! `SocketInputStream` and `SocketOutputStream` all declare `: Closeable`, and
-//! that is what
-//! [`closeable_check`](crate::hir_checks::closeable_check) reads to know an unreleased
-//! local is a leak. No call in the repository dispatches *through* `Closeable`,
-//! so no receiver is ever passed the wrong way. Rejecting the declaration would
-//! take that resource check away to prevent a call nobody makes.
+//! `implements` on a handle class is load-bearing: `Socket` and its streams
+//! declare `: Closeable`, which [`closeable_check`](crate::hir_checks::closeable_check)
+//! reads to know an unreleased local is a leak. No call dispatches *through*
+//! `Closeable`, so rejecting the declaration would remove that check to prevent
+//! a call nobody makes. The gate is the pair: a trait some call site dispatches
+//! through, and an implementor whose receiver is a handle. Without it the pair
+//! fails in `module.verify()` as `Call parameter type does not match function
+//! signature!`, on a mangled symbol, in the unit holding the call.
 //!
-//! So the gate is the pair — a trait some call site dispatches through, and an
-//! implementor whose receiver is a handle. That is exactly the shape that
-//! produces IR, and exactly the shape that cannot.
+//! # Reach
 //!
-//! Without the gate the combination still fails, as
-//! `Call parameter type does not match function signature!` out of
-//! `module.verify()` — a mangled symbol, naming neither the class nor the
-//! trait, in whichever unit holds the call site rather than in the one that
-//! wrote `implements`.
+//! The verdict needs both halves in **one** `HirProgram`: the dispatch (this
+//! unit's call targets) and the handle class (its synthesised types). The stdlib
+//! compiles one module per blob, so a trait dispatched from another module is
+//! caught only when the dispatching module also names the handle class. A user
+//! compilation has no such seam.
 //!
-//! # What it reaches, and what it does not
-//!
-//! The verdict needs both halves in **one** `HirProgram`: the dispatch, read
-//! off the call targets in this unit's bodies, and the handle class, read off
-//! this unit's synthesised types. The standard library compiles one `.axle`
-//! module per bitcode blob, so a trait declared in one module and dispatched
-//! from another is caught only when the dispatching module also names the
-//! handle class — enough to synthesise it. A user compilation is one program
-//! and carries no such seam.
-//!
-//! # Why it is ungated where its two neighbours are not
+//! # Why it is ungated
 //!
 //! [`value_trait_use`](crate::hir_checks::value_trait_use) (E0605) and
-//! [`trait_field_gate`](crate::hir_checks::trait_field_gate) (E0709) run only on a full user
-//! compilation, because both conclude from an **absence** — a trait with no
-//! implementor, a field whose trait has no box — and an absence is not a fact
-//! about a partial view: the standard library's implementors live in other
-//! units, and a mid-edit buffer has not finished declaring its own.
+//! [`trait_field_gate`](crate::hir_checks::trait_field_gate) (E0709) run only on a
+//! full user compilation: they conclude from an **absence**, which a partial
+//! view cannot establish. This one concludes from a **presence** (a dispatch and
+//! a handle receiver in the unit being compiled), so the stdlib build runs it too.
 //!
-//! This one concludes from a **presence**: a dispatch and a handle receiver,
-//! both in the unit being compiled. A partial view cannot invent that pair, and
-//! the unit that has it is the unit that cannot be compiled — the standard
-//! library's own build included. So it runs there too.
-//!
-//! Entry: a lowered [`HirProgram`] whose `trait_dispatch_rows` are final —
-//! which is why it is a driver statement rather than a row of
-//! `checks_schedule`, alongside its two neighbours and for the same reason
-//! (`check_pass_is_scheduled.sh`'s allowlist).
-//! Exit: diagnostics only; the program is not touched.
+//! Entry: a lowered [`HirProgram`] whose `trait_dispatch_rows` are final — hence a
+//! driver statement, not a `checks_schedule` row, as for its neighbours
+//! (`check_pass_is_scheduled.sh`'s allowlist). Exit: diagnostics only.
 
 use std::collections::HashMap;
 
@@ -70,8 +49,7 @@ use crate::pretty::type_name;
 /// Reject every `(trait, handle class)` pair whose trait some call site
 /// dispatches through. One E0610 per pair, at the dispatch.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    // Nothing to reject if the program has no handle class at all — the common
-    // case for a user program that never touches a socket or a file handle.
+    // The common case: no handle class at all.
     if program.stdlib_handle_classes.is_empty() {
         return;
     }
@@ -80,9 +58,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         return;
     }
 
-    // Deterministic order: `trait_dispatch_rows` is a `HashMap`, so its
-    // iteration order is not a fact about the program and would shuffle the
-    // diagnostics between runs.
+    // `trait_dispatch_rows` is a `HashMap`; sort so diagnostics are stable.
     let mut offending: Vec<(TypeId, TypeId)> = program
         .trait_dispatch_rows
         .keys()
@@ -94,10 +70,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     offending.sort_by_key(|(t, c)| (t.0, c.0));
 
     for (trait_id, class_id) in offending {
-        // A name that does not resolve is an inconsistency between the type
-        // table and the dispatch rows that table's own ids built — not a user
-        // error, and not a reason to say nothing about a program that cannot be
-        // compiled. Name what is known and still report.
+        // An unresolved name is a table inconsistency, not a user error; report what is known.
         let class_name = type_name(&program.types, class_id).unwrap_or("<class>");
         let trait_name = type_name(&program.types, trait_id).unwrap_or("<trait>");
         let Some(span) = dispatched.get(&trait_id).copied() else {
@@ -112,15 +85,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// Every trait id some call in the program dispatches through, paired with the
 /// first call site that does.
 ///
-/// Read off the call targets rather than off `trait_dispatch_rows`: a row
-/// exists for every implementor whether or not anything calls through the
-/// trait, and it is the call that forces the two receiver conventions to meet.
-///
-/// The call site is what the diagnostic points at. A synthesised handle class
-/// has no declaration in this source — its span is the reference that triggered
-/// the synthesis — so pointing at its "declaration" lands the caret on a type
-/// annotation the reader cannot act on, under a message that says *dispatched
-/// here*.
+/// Read off the call targets, not `trait_dispatch_rows`: a row exists for every
+/// implementor, but only a call forces the two conventions to meet. The call site
+/// is the span, since a synthesised handle class has no declaration here.
 struct DispatchCollector {
     traits: HashMap<TypeId, Span>,
 }

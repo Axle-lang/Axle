@@ -20,7 +20,7 @@ use axle_lexer::tokenize;
 use axle_parser::parse;
 
 use crate::error::SemanticError;
-use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult, Transform};
+use crate::{analyze_with_opts, AnalyzeOptions, EntryPoint, HirProgram, SemanticResult, Transform};
 
 /// The one function the fixture declares under `name`, or a panic naming every
 /// candidate.
@@ -111,7 +111,7 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     // tests cover that path explicitly.
     analyze_with_opts(
         &program,
-        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
+        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_entry_point(EntryPoint::Optional),
     )
 }
 
@@ -127,7 +127,7 @@ pub(super) fn analyze_code_without_transforms(
     analyze_with_opts(
         &program,
         AnalyzeOptions::with_stdlib(stdlib_metadata())
-            .with_require_main(false)
+            .with_entry_point(EntryPoint::Optional)
             .with_disabled_transforms(disabled),
     )
 }
@@ -152,7 +152,7 @@ pub(super) fn analyze_code_recovering(source: &str) -> (HirProgram, Vec<Semantic
     let program = parse(tokens).expect("the fixture parses");
     crate::analyze_recovering(
         &program,
-        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
+        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_entry_point(EntryPoint::Optional),
     )
 }
 

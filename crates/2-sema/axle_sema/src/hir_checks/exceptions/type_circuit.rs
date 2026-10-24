@@ -1,36 +1,27 @@
 //! Circuit separation between classes and exceptions — `E0001`.
 //!
-//! Axle models a throwable as its own kind of type
-//! ([`HirTypeDef::Exception`]), not as a class that happens to descend
-//! from one. The two circuits differ in the only place it cannot be
-//! negotiated: an exception keeps its `__type_id` tag in the *trailing*
-//! slot so `message` stays physical field 0 — the layout the native
-//! `ExceptionPayload` writes and the throw path reads with a bare load —
-//! while a class carries a *leading* tag that shifts every user field by
-//! one.
+//! A throwable is its own kind of type ([`HirTypeDef::Exception`]), not a class
+//! descending from one. An exception keeps its `__type_id` tag in the *trailing*
+//! slot so `message` stays physical field 0 (the layout the native
+//! `ExceptionPayload` writes and the throw path loads bare), while a class carries
+//! a *leading* tag shifting every user field by one.
 //!
-//! A `base` edge that crosses between them therefore produces an object
-//! whose fields are addressed one way by its own methods and the other
-//! way by its base's, with no diagnostic anywhere. This pass rejects the
-//! crossing in both directions:
+//! A `base` edge crossing the two yields an object whose fields its own methods
+//! and its base's address differently, silently. Rejected both ways:
 //!
-//! - a `class` whose base chain reaches a throwable — declare it
-//!   `exception X { … }` instead;
-//! - an `exception` whose base is a plain class — the throwable circuit
-//!   is rooted at `Exception`, which derives nothing.
+//! - a `class` whose base chain reaches a throwable (declare an `exception`);
+//! - an `exception` whose base is a plain class (the circuit is rooted at
+//!   `Exception`).
 //!
-//! The same layout contract has a third face: whatever a throwable declares,
-//! its physical field 0 is read as the `message` string by the throw path and
-//! released as one when the object is freed. An `exception` whose first field
-//! is anything else (`code : i32` declared before `message`) is rejected.
+//! The same contract has a third face: a throwable's field 0 is read and released
+//! as the `message` string, so an `exception` whose first field is anything else is
+//! rejected.
 //!
-//! It reads the stamped variant
-//! ([`HirProgram::class_is_throwable`]), never a name, so it sees a base
-//! synthesised from `stdlib_meta.bin` exactly as it sees one declared in
-//! the unit being compiled. The AST-level pass
-//! (`hir_builder::passes::inheritance_check`) rejects a base *cycle*
-//! before lowering; this one owns the circuit question, because only the
-//! lowered program knows which circuit a cross-crate base belongs to.
+//! It reads the stamped variant ([`HirProgram::class_is_throwable`]), never a name,
+//! so a stdlib-synthesised base is seen like a declared one.
+//! `hir_builder::passes::inheritance_check` rejects a base *cycle* earlier; this
+//! owns the circuit question, since only the lowered program knows which circuit
+//! a cross-crate base belongs to.
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir::{HirProgram, HirTypeDef};
@@ -45,9 +36,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         check_message_slot(program, def, errors);
         match def {
             HirTypeDef::Class { name, span, .. } => {
-                // The whole chain, not just the immediate base: `class A : B`
-                // with `class B : Exception` smuggles A into the hierarchy
-                // just as directly.
+                // The whole chain: `class A : B` with `class B : Exception` crosses too.
                 if program.base_chain_reaches_throwable(*id) {
                     errors.push(SemanticError::class_extends_exception_forbidden(
                         name, *span,
@@ -68,7 +57,11 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
                     ));
                 }
             }
-            _ => {}
+            HirTypeDef::Exception { base: None, .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => {}
         }
     }
 }

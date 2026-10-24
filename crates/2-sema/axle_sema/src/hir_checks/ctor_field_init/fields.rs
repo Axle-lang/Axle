@@ -34,7 +34,9 @@ pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<Requir
             (fields, base.is_some())
         }
         HirTypeDef::Struct { fields, .. } => (fields, false),
-        _ => return Vec::new(),
+        HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+            return Vec::new()
+        }
     };
     if base {
         return Vec::new();
@@ -68,6 +70,12 @@ pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Ve
         Some(HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. }) => {
             (0..fields.len() as u32).collect()
         }
-        _ => Vec::new(),
+        Some(
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. },
+        )
+        | None => Vec::new(),
     }
 }

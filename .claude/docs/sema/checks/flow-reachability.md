@@ -31,10 +31,9 @@ and `definite_assignment` (E0010, every function). Unreachable-code
 (E0021) is **not** part of this check — it is emitted earlier, during
 AST → HIR lowering (see "E0021 — unreachable" below).
 
-The same folder also holds `return_type` and `range_check`. They are not part of
-this rule set: the blocking-check table invokes them as their own rows, and their
-codes are documented on their own pages. See [`exception-and-return.md`](exception-and-return.md)
-for `return_type`.
+`return_type` and `range_check` live in `hir_checks/types/` and are their own rows
+of the blocking-check table; their codes are documented on their own pages. See
+[`exception-and-return.md`](exception-and-return.md) for `return_type`.
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
@@ -151,7 +150,7 @@ fn process() {
 
 `hir_checks/main_present.rs` rejects programs that declare no top-level `fn main(): i32` or `fn main(): void`, anchored at the file-start span so the diagnostic renderer always has something to point at. Without it the CLI would compile the source to an object file and fail late with an undefined-`main` linker error.
 
-The check is gated by `AnalyzeOptions::require_main` (default `true`): off for stdlib modules (libraries by construction — the user binary brings its own entry point) and off for the LSP path (mid-edit sources naturally lack `main` and shouldn't drown the diagnostics view).
+The check is gated by `AnalyzeOptions::entry_point` (default `EntryPoint::Required`): off for stdlib modules (libraries by construction — the user binary brings its own entry point) and off for the LSP path (mid-edit sources naturally lack `main` and shouldn't drown the diagnostics view).
 
 ```axle
 // no fn main, no fn at all

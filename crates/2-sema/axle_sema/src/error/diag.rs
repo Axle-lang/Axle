@@ -65,6 +65,12 @@ pub struct SemanticError {
     pub data: SemanticErrorData,
 }
 
+/// Anchor for a diagnostic about the program as a whole — no missing `main`, an
+/// invalid pass table — which has no source node to point at.
+pub(crate) fn program_start_span() -> Span {
+    Span::new(0, 0)
+}
+
 impl SemanticError {
     /// Build an error with code, message, and source location.
     pub fn new(code: ErrorCode, message: impl Into<String>, span: Span) -> Self {

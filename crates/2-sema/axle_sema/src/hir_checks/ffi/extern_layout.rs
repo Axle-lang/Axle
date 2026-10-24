@@ -1,22 +1,17 @@
 //! `extern "C"` records — the two ways a promised layout could be made
 //! and then quietly broken.
 //!
-//! Pipeline role: a blocking check over the final type table. Entry: a
-//! `HirProgram` whose types are registered and whose `layout_repr` names
-//! the records that declared a layout. Exit: E0749 for a field the other
-//! side has no declaration for, E0750 for a class whose promise a
-//! *different* declaration breaks. Rewrites nothing.
+//! A blocking check over the final type table. Entry: a `HirProgram` whose types
+//! are registered and whose `layout_repr` names the records that declared a
+//! layout. Exit: E0749 for a field the other side has no declaration for, E0750
+//! for a class whose promise a *different* declaration breaks. Rewrites nothing.
 //!
-//! Why a whole-program check and not a rule at the declaration: both
-//! questions need the finished type table. A field's type may name a
-//! record declared further down the file, and "is this class inherited
-//! from" is answered by every *other* class in the program — neither is
-//! visible while the declaration itself is being lowered.
+//! Whole-program because both questions need the finished type table: a field may
+//! name a record declared further down, and "is this class inherited from" is
+//! answered by every *other* class.
 //!
-//! What is deliberately **not** checked here: that the record is
-//! non-empty, or that its fields are ones C would find useful. An empty
-//! `extern "C" struct` is a legal C struct and a legal Axle one; the
-//! marker promises an arrangement, not a purpose.
+//! Not checked: that the record is non-empty or useful. The marker promises an
+//! arrangement, not a purpose.
 
 use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 
@@ -42,23 +37,18 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// An exported symbol's parameters and return must be shapes the other
 /// side can build and read.
 ///
-/// The same set a record's fields must satisfy, plus `void` for a return,
-/// and for the same reason: what crosses is bytes, and an Axle-managed
-/// value is bytes only the Axle runtime can interpret. An `extern "C" fn`
-/// *importing* a symbol is not checked here — its signature describes
-/// something already written on the other side, and a mismatch there is
-/// the author's claim about foreign code rather than a shape this compiler
-/// is producing.
+/// The set a record's fields must satisfy, plus `void` for a return: an
+/// Axle-managed value is bytes only the Axle runtime can interpret. An imported
+/// `extern "C" fn` is not checked: its signature is the author's claim about
+/// foreign code.
 fn check_export_signature(
     program: &HirProgram,
     f: &axle_hir::HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
-    // A record *by value* is representable (it has a C declaration and an
-    // `extern "C"` layout) but not passable: Axle hands it through a pointer to
-    // the caller's storage while the C ABI classifies its fields into registers,
-    // so the callee reads the wrong bytes and reports nothing. Hence its own
-    // message — the fix is a `ptr<T>` parameter, not a different type.
+    // A record by value is representable but not passable: Axle passes a pointer
+    // while the C ABI classifies its fields into registers, so the callee reads
+    // wrong bytes silently. Its own message: the fix is a `ptr<T>`.
     let render = |ty: &HirType| pretty::pretty_type(&program.types, ty);
     for p in &f.params {
         if matches!(p.ty, HirType::User(_)) {
@@ -77,8 +67,7 @@ fn check_export_signature(
             ));
         }
     }
-    // `void` is a return C has, and the one shape the field rule has no
-    // reason to admit.
+    // `void` is a return C has, and no field.
     if matches!(f.return_type, HirType::User(_)) {
         errors.push(SemanticError::export_passes_record_by_value(
             &f.name,
@@ -100,12 +89,9 @@ fn check_export_signature(
 
 /// Every field of the record must be a shape C has a declaration for.
 ///
-/// The marker promises offsets the other side computes and reads at. An
-/// offset can be honoured for any field — the arithmetic does not care —
-/// so the refusal is not about *where* the field sits but about what is
-/// found there: a `string` is the runtime's `{ ptr, len }` pair, a class
-/// field is a pointer into a refcounted allocation, and handing either to
-/// C produces a program that reads the right address and the wrong thing.
+/// The refusal is about what is found at an offset, not where: a `string` is the
+/// runtime's `{ ptr, len }` pair and a class field a pointer into a refcounted
+/// allocation, so C would read the right address and the wrong thing.
 fn check_fields_are_c_representable(
     program: &HirProgram,
     def: &HirTypeDef,
@@ -115,7 +101,10 @@ fn check_fields_are_c_representable(
         HirTypeDef::Struct { fields, span, .. } | HirTypeDef::Class { fields, span, .. } => {
             (fields, *span)
         }
-        _ => return,
+        HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => return,
     };
     for f in fields {
         if !is_c_representable(program, &f.ty, 0) {
@@ -129,11 +118,9 @@ fn check_fields_are_c_representable(
 
 /// An `extern "C" class` that something extends breaks its own promise.
 ///
-/// A class with a subclass earns the leading `__type_id` word so a
-/// polymorphic receiver can read its tag, and that word shifts every field
-/// after it. The declaration that breaks the promise is the *subclass's*,
-/// written somewhere else entirely — which is exactly why this cannot be
-/// a rule at the marked declaration, and why the diagnostic names both.
+/// A class with a subclass earns the leading `__type_id` word, shifting every
+/// field. The breaking declaration is the *subclass's*, elsewhere, so this cannot
+/// be a rule at the marked declaration and the diagnostic names both.
 fn check_class_is_not_inherited(
     program: &HirProgram,
     id: TypeId,
@@ -142,7 +129,11 @@ fn check_class_is_not_inherited(
 ) {
     let (name, span) = match def {
         HirTypeDef::Class { name, span, .. } => (name, *span),
-        _ => return,
+        HirTypeDef::Struct { .. }
+        | HirTypeDef::Exception { .. }
+        | HirTypeDef::Trait { .. }
+        | HirTypeDef::Enum { .. }
+        | HirTypeDef::Alias { .. } => return,
     };
     let Some((_, sub_name)) = program
         .types
@@ -166,16 +157,12 @@ fn check_class_is_not_inherited(
 /// Whether `ty` is a shape the other side of the boundary has a
 /// declaration for.
 ///
-/// The accepted set is closed and small on purpose: the scalars, a raw
-/// pointer, a fixed-size array of an accepted element, and another record
-/// that made the same promise. Everything else is refused — including
-/// anything the compiler might later teach C to read, because widening
-/// this set is a decision and inheriting it by a wildcard is not.
+/// The accepted set is closed on purpose: the scalars, a raw pointer, a
+/// fixed-size array of an accepted element, and another record that made the same
+/// promise. Widening it is a decision, not something to inherit by a wildcard.
 ///
-/// `depth` bounds the recursion through nested records. A record cannot
-/// contain itself by value, so a well-formed program terminates long
-/// before the bound; the bound is what stops a malformed one from
-/// recursing instead of diagnosing.
+/// `depth` stops a malformed self-containing record from recursing instead of
+/// diagnosing.
 fn is_c_representable(program: &HirProgram, ty: &HirType, depth: u8) -> bool {
     const MAX_NESTING: u8 = 16;
     if depth >= MAX_NESTING {
@@ -194,22 +181,16 @@ fn is_c_representable(program: &HirProgram, ty: &HirType, depth: u8) -> bool {
         | HirType::F64
         | HirType::Bool
         | HirType::Char => true,
-        // A raw pointer is an address, which is the one Axle type whose
-        // meaning is identical on both sides.
+        // An address means the same on both sides.
         HirType::Ptr(_) => true,
-        // A thin C function pointer is an address the other side both
-        // produces and consumes — a callback field in a struct, a callback
-        // parameter — and is exactly one machine word. The *fat* Axle
-        // function value is not, and falls through to the refusal.
+        // A thin C function pointer is one machine word both sides produce and consume;
+        // the *fat* Axle function value falls through to the refusal.
         HirType::Function(sig) if sig.abi.is_thin() => true,
-        // A statically-sized array is `T[N]` laid out inline, exactly what
-        // C's `T[N]` is. A dynamic one is a runtime-managed allocation.
+        // Inline `T[N]` is C's `T[N]`; a dynamic array is a runtime allocation.
         HirType::Array { elem, size } => {
             !matches!(size, ArraySize::Dynamic) && is_c_representable(program, elem, depth + 1)
         }
-        // Another record, and only if it made the same promise: a nested
-        // ordinary struct would be packed by a heuristic, so the outer
-        // record's offsets would be right and the inner ones would not.
+        // Only if it made the same promise: an ordinary struct is packed by a heuristic.
         HirType::User(id) => {
             program.layout_repr.contains_key(id)
                 && matches!(
@@ -217,8 +198,7 @@ fn is_c_representable(program: &HirProgram, ty: &HirType, depth: u8) -> bool {
                     Some(HirTypeDef::Struct { .. }) | Some(HirTypeDef::Class { .. })
                 )
         }
-        // Every other shape is refused by name, so a new type is a decision
-        // here rather than an inherited refusal.
+        // Refused by name, so a new type is a decision here.
         HirType::Function(_)
         | HirType::String
         | HirType::Unit

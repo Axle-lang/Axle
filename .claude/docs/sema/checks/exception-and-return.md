@@ -229,7 +229,7 @@ See
 
 ## `return_type.rs` — E0001 return compat
 
-The check is `crates/2-sema/axle_sema/src/hir_checks/flow/return_type.rs`. It
+The check is `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`. It
 checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).
 
 ```axle
@@ -252,6 +252,6 @@ fn returnsString() : string {
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/exceptions/handle_origins.rs` |
+| A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/concurrency/handle_origins.rs` |
 | `Builtin`, `Lambda` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
 | Sema-side ordering of the `finally` walk | not confirmed by an excerpt | `hir_checks/exceptions/exception_check.rs`, `finally` arm |

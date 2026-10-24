@@ -302,13 +302,13 @@ six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.
 
 The same walk files the value a **field store** displaces
-(`drop_insertion::field_store`) — one resource per store, since a field is a
+(`drop_insertion::fields::field_store`) — one resource per store, since a field is a
 place that outlives every value it holds. A field is modelled the way the place
 behaves: a **sequence of generations**, where a store ends the one it displaces
 and `rebind`s to the one it places, and the generation a place ends on is the
 container's teardown's. The generation a store ends gets exactly one of three
 filings on the function's one registry: a claim by a local still reading it, a
-`DisplacedFieldValue` claim when the release is spliced before the store, or a
+`BeforeFieldStore` claim when the release is spliced before the store, or a
 `withhold` carrying the `Decline` that says why it is left alone. Because the
 reader's release and the reclaim are claims on one backing in one registry, the
 ceiling runs between them: both cannot be granted.

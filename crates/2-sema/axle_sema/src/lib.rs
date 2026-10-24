@@ -27,7 +27,10 @@ mod tests;
 
 pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::annotation::DeclaredBinding;
-pub use hir_builder::{declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings};
+pub use hir_builder::{
+    declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings, EntryPoint, OptionalPasses,
+    TrivialInlining,
+};
 pub use hir_passes::transform::Transform;
 
 use axle_ast::Program;

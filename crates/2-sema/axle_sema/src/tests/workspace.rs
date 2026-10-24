@@ -8,7 +8,7 @@ use axle_lexer::tokenize;
 use axle_parser::parse;
 
 use crate::hir_builder::stdlib_class::TemplateKind;
-use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode};
+use crate::{analyze_workspace, AnalyzeOptions, CrateInput, EntryPoint, ErrorCode};
 
 fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInput {
     // The crate that declares dependencies is the entry bin in these
@@ -43,7 +43,8 @@ fn crate_input_in(
 fn analyze(crates: Vec<CrateInput>) -> Result<crate::HirProgram, Vec<crate::SemanticError>> {
     analyze_workspace(
         &crates,
-        AnalyzeOptions::with_stdlib(super::stdlib_metadata()).with_require_main(false),
+        AnalyzeOptions::with_stdlib(super::stdlib_metadata())
+            .with_entry_point(EntryPoint::Optional),
     )
 }
 

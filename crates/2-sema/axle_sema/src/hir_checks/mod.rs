@@ -36,10 +36,11 @@ mod zero_init_owner;
 pub use concurrency::{async_check, closure_capture, double_await};
 pub use exceptions::{exception_check, type_circuit};
 pub use ffi::{catalogued_import, extern_layout};
-pub use flow::{range_check, return_type};
 pub use ownership::closeable_check;
 pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
-pub use types::{aggregate_equality, enum_payload, nullable_repr, print_args};
+pub use types::{
+    aggregate_equality, enum_payload, nullable_repr, print_args, range_check, return_type,
+};
 
 pub(crate) use traits::{edge_arity, trait_handle_dispatch};
 

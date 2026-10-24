@@ -9,38 +9,28 @@
 //!
 //! Reports [`ErrorCode::E0005`] otherwise.
 //!
-//! This holds for *every* throwable — `RuntimeException` and `Error`
-//! families included — and on both sides of the standard-library seam. A
-//! function's `!` set is therefore its complete contract, whoever wrote it.
+//! It holds for every throwable, `RuntimeException` and `Error` families
+//! included, on both sides of the stdlib seam: a function's `!` set is its
+//! complete contract.
 //!
-//! Covers `HirCallTarget::Function`, `Method`, and `Constructor`
-//! (a throwing constructor declares its set with `constructor(...) ! X`),
-//! the constructor an allocation runs, and the base constructor a
-//! `super(args)` statement runs. `Builtin`, `Lambda`, and `Import` targets
-//! carry no static error set.
+//! Covers `Function`, `Method` and `Constructor` targets, the constructor an
+//! allocation runs and the base constructor a `super(args)` runs. `Builtin`,
+//! `Lambda` and `Import` targets carry no static error set.
 //!
 //! A `spawn f()` or a call to an `async fn` charges nothing at the launch: the
 //! callee's set travels with the `Future` handle (`handle_origins`).
 //!
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
-//! Catch / `throws` coverage is decided here by **`TypeId`** membership
-//! (`ThrownChain::is_covered` over the thrown class's `base` id-chain), the same
-//! identity model codegen uses for its `catch` dispatch
-//! (`HirProgram::catch_closure`, seeded by `hir_analyses::subclass_closure`).
-//! Keying on the id rather than the simple class name keeps two distinct
-//! exception classes that share a simple name in two crates from covering one
-//! another, so sema's verdict
-//! cannot diverge from codegen's id-based dispatch. A user
-//! exception subtyping a stdlib exception and caught by a parent exercises
-//! the id alignment — see
+//! Coverage is decided by **`TypeId`** membership (`ThrownChain::is_covered`
+//! over the thrown class's `base` id-chain), the identity model codegen's
+//! `catch` dispatch uses (`HirProgram::catch_closure`). Keying on the id keeps
+//! two exception classes sharing a simple name across crates from covering one
+//! another, so sema cannot diverge from codegen; see
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
 //!
-//! Implemented as a `HirVisit`: recursion into sub-expressions /
-//! sub-blocks is delegated to `walk_hir_*`; only the arms that need
-//! custom logic (`HirStmtKind::TryCatch` for stack push/pop,
-//! `HirStmtKind::SuperCall`, `HirExprKind::Call` and the allocation
-//! variants for coverage checking) are overridden.
+//! A `HirVisit` that overrides only the arms needing custom logic: `TryCatch`
+//! (catch-frame push/pop), `SuperCall`, `Call` and the allocation variants.
 
 use std::collections::HashSet;
 
@@ -53,22 +43,21 @@ use axle_hir::{
 
 mod throwable_operands;
 
-use super::handle_origins::{carries_handle, CalleeResolver, HandleOrigins};
 use crate::error::SemanticError;
+use crate::hir_checks::concurrency::handle_origins::{
+    carries_handle, CalleeResolver, HandleOrigins,
+};
 use crate::hir_checks::harness;
 
-// The identity questions this walk asks live in `axle_hir`, where the
-// call-fact builder asks the same two about a call site; re-exported so a
-// consumer names one module rather than two halves of one subject.
+// The identity questions live in `axle_hir`, where the call-fact builder asks
+// the same two about a call site.
 pub(in crate::hir_checks) use axle_hir::query::exception_coverage::user_facing_callee;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
     harness::for_each_user_function(program, errors, |f, errors| {
-        // The function's own `!` set, as the `TypeId` of each declared
-        // exception class — coverage is decided by id, not simple name,
-        // so a same-named class from another crate cannot alias it.
+        // The own `!` set as `TypeIds`, so a same-named class from another crate cannot alias it.
         let own: HashSet<TypeId> = f.throws.iter().filter_map(|t| t.peel_class_id()).collect();
         let origins = HandleOrigins::of(program, &indices, f);
 
@@ -125,16 +114,11 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 self.check_throw(&t.value);
                 walk_hir_stmt(self, stmt);
             }
-            // `super(args)` runs the base constructor from a statement, so neither
-            // the `Call` arm nor the allocation arms see it; its `!` set needs the
-            // same coverage, or a derived constructor relays a checked exception
-            // unattested.
-            //
-            // The callee is the one codegen will call, not always the one lowering
-            // named: `resolve_super_target` climbs `method_tables` while
-            // `hir_codegen::expr::super_call` falls back to the constructor index.
-            // Two tables, so a `None` here is not "no body runs" — reading it that
-            // way leaves exactly the call sema could not name unattested.
+            // `super(args)` is a statement, so neither the `Call` nor the allocation
+            // arms see it; without this a derived constructor relays a checked
+            // exception unattested. Codegen's callee comes from two tables
+            // (`method_tables`, then the constructor index), so a `None` here is
+            // not "no body runs".
             HirStmtKind::SuperCall(sc) => {
                 if let Some(fid) = sc.base_ctor.or_else(|| self.enclosing_base_ctor()) {
                     self.check_callee_throws(fid, stmt.span, ChargeSite::Call);
@@ -173,20 +157,16 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 }
                 self.charge_each_leaving(&c.args);
             }
-            // `new Foo(args)` lowers to an allocation, not a
-            // `HirCallTarget::Constructor`, so the `Call` arm never sees it.
-            // Resolve the ctor and run the same coverage check, or a
-            // constructor's checked `!` set is bypassed at every `new` site.
+            // `new Foo(args)` is an allocation, not a `Constructor` call; without
+            // this its checked `!` set is bypassed at every `new` site.
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::ArenaAlloc(_) => {
-                // The constructor this site runs, when the lowering resolved
-                // one. The class-level edge reaches the class's *first*
-                // constructor, so a throwing overload behind it would go
-                // unattested and its checked exception would cross a caller
-                // that never declared it. A class with no constructor of its
-                // own carries no stamp, and only then is the ancestor's read.
+                // The constructor the lowering resolved for this site. The class-level
+                // edge reaches only the *first* constructor, so a throwing overload
+                // behind it would go unattested. A class with no constructor of its
+                // own carries no stamp; only then is the ancestor's read.
                 if let Some(fid) = expr.allocation_ctor_fid() {
                     self.check_callee_throws(fid, expr.span, ChargeSite::Call);
                 } else if let Some(class) = expr.allocation_ctor_type() {
@@ -218,12 +198,10 @@ impl<'a> ExceptionVisitor<'a> {
     /// Verify a `try`/`catch`, then walk the protected and unprotected
     /// regions with the right catch frame active.
     ///
-    /// The try body is walked with the catch set pushed so a throw / call
-    /// inside it sees the handler; the catch bodies and the finally block
-    /// are walked **after** popping that frame, because they are NOT
-    /// protected by their own try's clauses — a re-throw inside
-    /// `catch e : IOException` propagates to an outer catch or the
-    /// enclosing function's `!` set, not back into the same handler.
+    /// The try body sees the catch set; the catch bodies and `finally` are walked
+    /// **after** popping it, since their own clauses do not protect them: a
+    /// re-throw inside `catch e : IOException` goes to an outer catch or the
+    /// function's `!` set.
     fn visit_try_catch(&mut self, tc: &axle_hir::HirTryCatchStmt) {
         self.check_catch_targets(tc);
 
@@ -245,9 +223,8 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// Resolve `fid`'s declared `!` set and run the coverage check. The set
-    /// and name are cloned so the loop can borrow `self` mutably without
-    /// holding the `self.program` borrow `callee` carries (the sets are tiny).
+    /// Resolve `fid`'s declared `!` set and run the coverage check. The set and
+    /// name are cloned so the loop can borrow `self` mutably.
     fn check_callee_throws(&mut self, fid: FunctionId, span: Span, site: ChargeSite) {
         let Some(callee) = self.program.try_function(fid) else {
             return;
@@ -295,11 +272,9 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// A call through a trait-typed receiver has no single static callee, but
-    /// the trait *contract* declares the method's `!` set — the union every
-    /// implementer must honour. Checking it keeps a checked exception from
-    /// crossing a trait-typed call unhandled (total non-silence), though the
-    /// concrete body is selected only at runtime by `__type_id`.
+    /// A trait-typed call has no single static callee, but the contract's `!` set
+    /// is the union every implementer must honour; checking it keeps a checked
+    /// exception from crossing the call unhandled.
     fn check_trait_method_throws(&mut self, trait_id: TypeId, method_index: u32, span: Span) {
         let (throws, callee_name) = {
             let HirTypeDef::Trait { methods, name, .. } = self.program.type_def(trait_id) else {
@@ -316,11 +291,9 @@ impl<'a> ExceptionVisitor<'a> {
         self.check_throws_set(&throws, &callee_name, span, ChargeSite::Call);
     }
 
-    /// Coverage check for every exception in a declared `!` throws set: each
-    /// must be caught by an active frame or declared in the enclosing
-    /// function's own `!` set — the own set alone where a handle leaves the
-    /// function. Shared by the direct-call / `new` paths, the trait-dispatch
-    /// path and the handle paths, so one rule governs every callee.
+    /// Every exception in a declared `!` set must be caught by an active frame
+    /// or declared in the function's own `!` set (the own set alone where a
+    /// handle leaves the function). One rule for every callee path.
     fn check_throws_set(
         &mut self,
         throws: &[HirType],
@@ -332,12 +305,9 @@ impl<'a> ExceptionVisitor<'a> {
             let Some(name) = self.program.exception_name(thrown) else {
                 continue;
             };
-            // Match the thrown class against the catch / throws set
-            // polymorphically: `catch (Exception e)` covers any subclass, so walk
-            // `thrown`'s base chain and match at any level. The one id-chain
-            // drives both coverage and the checked-family verdict, so the two
-            // cannot disagree about which class they mean. The name the
-            // diagnostic reports comes from the callee's declared throws.
+            // Polymorphic match: `catch (Exception e)` covers any subclass, so match
+            // at every level of `thrown`'s base chain. One id-chain drives coverage
+            // and the checked-family verdict. The reported name is the callee's.
             let chain = self.program.thrown_chain(thrown);
             let frames: &[HashSet<TypeId>] = match site {
                 ChargeSite::Call | ChargeSite::Consumed => &self.catch_stack,
@@ -359,29 +329,20 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// Resolve the constructor of the class allocated by `new Foo()` and
-    /// run the same coverage check as a direct call to it. A stdlib handle
-    /// class registers its `_new` under its mangled symbol, never under
-    /// `ctor_of`, so the ctor index misses it by construction; the class
-    /// nominates that ctor in `ClassFacts::handle_ctor`, and it is read here
-    /// for the same reason `may_throw` reads it — its declared `!` set is a
-    /// fact, and a consumer that assumed it empty would let the exception
-    /// cross `new Foo()` unattested. A class with neither (no throwing
-    /// constructor) is a no-op.
+    /// The coverage check for the constructor `new Foo()` runs. A stdlib handle
+    /// class registers its `_new` under its mangled symbol, which the ctor index
+    /// misses; `ClassFacts::handle_ctor` names it, and reading it keeps its
+    /// declared `!` set from crossing `new Foo()` unattested.
     fn check_ctor_throws(&mut self, class: TypeId, span: Span) {
         if let Some(fid) = self.callees().ctor_fid(class) {
             self.check_callee_throws(fid, span, ChargeSite::Call);
         }
     }
 
-    /// The immediate base's constructor, for a `super(…)` site the lowering
-    /// did not resolve. The immediate base and not the base *chain*: a climb
-    /// would attest a callee no call site names.
-    ///
-    /// The lowering resolves the target for every `super(…)` it accepts, so a
-    /// node reaching here with none is on a path whose refusal has already
-    /// been reported — this read keeps the coverage verdict from depending on
-    /// which of the two errors a caller reads first.
+    /// The immediate base's constructor for an unresolved `super(…)` site: the
+    /// base alone, since a climb would attest a callee no call names. A node
+    /// reaching here already has its refusal reported; this keeps the verdict
+    /// independent of which error a caller reads first.
     fn enclosing_base_ctor(&self) -> Option<FunctionId> {
         let base = (*self.indices.class_bases.get(&self.enclosing_class?)?)?;
         self.indices.constructor(base)
@@ -394,11 +355,9 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// Map a [`HirCallTarget`] to the [`FunctionId`] backing it
-    /// when the callee carries a checked-throws clause we can
-    /// inspect. Returns `None` for `Builtin` / `Lambda` / `Import`
-    /// (no static signature) or when the requested method index
-    /// is out of range — those targets behave as throws-free.
+    /// The [`FunctionId`] backing a [`HirCallTarget`], or `None` for `Builtin` /
+    /// `Lambda` / `Import` or an out-of-range method index, which behave as
+    /// throws-free.
     fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         self.callees().call_fid(target)
     }

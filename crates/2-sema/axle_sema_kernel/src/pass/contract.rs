@@ -4,44 +4,35 @@
 //! # Role
 //!
 //! A pass that rewrites a unit invalidates the facts derived from the shape it
-//! rewrote. Leaving that to a call the pass body makes for itself puts the
-//! guarantee at the level of "the author remembered": the omission compiles,
-//! passes every test, and surfaces as a stale fact honoured by a later
-//! consumer — a wrong answer with no diagnostic.
+//! rewrote. Leaving that to a call the pass body makes puts the guarantee at "the
+//! author remembered": the omission compiles, passes every test, and surfaces as
+//! a stale fact a later consumer honours.
 //!
-//! [`ScheduledPass`] moves it to the level of "the type demands it". Both
-//! methods are **required**: there is no provided body, no `Default` bound on
-//! the invalidation domain, and deliberately no blanket implementation over
-//! `Fn` — a new pass cannot be wired into a [`super::pipeline::Pipeline`]
-//! without naming what it destroys. The driver, not the pass, performs the
-//! invalidation ([`super::pipeline::Pipeline::run`]), so a pass has no hand to
-//! forget with.
+//! [`ScheduledPass`] moves it to "the type demands it". Both methods are
+//! **required**: no provided body, no `Default` bound on the invalidation domain,
+//! no blanket implementation over `Fn`, so a pass cannot be wired into a
+//! [`super::pipeline::Pipeline`] without naming what it destroys. The driver, not
+//! the pass, performs the invalidation ([`super::pipeline::Pipeline::run`]).
 //!
 //! # Entry / exit invariants
 //!
-//! `invalidates()` is answered without running anything: it describes the
-//! pass, not the run. It is consulted only when [`Changed::Yes`] comes back,
-//! so a pass that declares a wide invalidation set costs nothing on the runs
-//! where it rewrites nothing.
+//! `invalidates()` describes the pass, not the run, and is consulted only on
+//! [`Changed::Yes`], so a wide set costs nothing where nothing is rewritten.
 //!
-//! # The four adapters, and which of them may skip the declaration
+//! # The four adapters, and which may skip the declaration
 //!
-//! A table's rows are not all the same kind of work, and forcing one shape on
-//! them would mean writing a meaningless declaration for much of it.
+//! - [`FnPass`] — rewrites and reports a verdict; **declares**, and only real
+//!   rewrites invalidate. The general case.
+//! - [`RewritePass`] — rewrites without a verdict; **declares** and invalidates on
+//!   every run.
+//! - [`VerifyPass`] — reads. Its body takes `&U`, so [`Changed::No`] follows from
+//!   the signature and the invalidation is unreachable.
+//! - [`StampPass`] — derives facts onto the unit. It only adds, so its set is empty
+//!   **by construction**.
 //!
-//! - [`FnPass`] — rewrites and reports a verdict, so it **declares**, and only
-//!   its real rewrites invalidate. The general case.
-//! - [`RewritePass`] — rewrites without a verdict (the shape most passes already
-//!   have), so it **declares** and invalidates on every run.
-//! - [`VerifyPass`] — reads. Its body takes `&U`, so [`Changed::No`] is a
-//!   consequence of the signature rather than an author's claim, and the
-//!   invalidation it would arm is unreachable.
-//! - [`StampPass`] — derives facts onto the unit. It only ever adds, so its
-//!   invalidation set is empty **by construction** — the adapter accepts none.
-//!
-//! The two that skip the declaration are not a weakening: in both, the type has
-//! already answered the question the declaration exists to force. Anything that
-//! both derives and rewrites is an [`FnPass`] or a [`RewritePass`], and declares.
+//! The two that skip the declaration are no weakening: the type has already
+//! answered. Anything that both derives and rewrites is an [`FnPass`] or a
+//! [`RewritePass`], and declares.
 //!
 //! Language-agnostic (L0, R-09): the unit, the sink and the invalidation
 //! domain are the caller's own types.
@@ -52,22 +43,15 @@ use std::marker::PhantomData;
 ///
 /// # Direction of conservativity
 ///
-/// The two mistakes are not symmetric, and the safe one is worth stating
-/// plainly because it is the one to make under doubt:
+/// The mistakes are asymmetric, and the safe one is the one to make under doubt:
 ///
-/// - [`Changed::Yes`] from a pass that changed nothing costs **one
-///   invalidation too many** — facts are recomputed that were still valid.
-///   Slower, never wrong.
-/// - [`Changed::No`] from a pass that changed something leaves the facts
-///   derived from the old shape stamped on the new one. A consumer then reads
-///   a fact about a program that no longer exists: a **miscompile**, with no
-///   diagnostic, surfacing wherever that fact was trusted.
+/// - [`Changed::Yes`] from a pass that changed nothing costs one invalidation too
+///   many: slower, never wrong.
+/// - [`Changed::No`] from a pass that changed something leaves facts derived from
+///   the old shape stamped on the new one: a **miscompile** with no diagnostic.
 ///
-/// A pass that cannot cheaply tell whether it rewrote anything answers
-/// `Yes`.
-///
-/// This is an enum and not a `bool` on purpose: at a call site
-/// `Changed::No` reads, `false` does not.
+/// A pass that cannot cheaply tell answers `Yes`. An enum, not a `bool`, so a call
+/// site reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "a discarded Changed is an invalidation that never happens"]
 pub enum Changed {
@@ -81,13 +65,11 @@ impl Changed {
     /// The verdict of a step that aggregates several sub-steps: changed if any
     /// of them changed.
     ///
-    /// This is the only combinator, and it leans the safe way — the aggregate
-    /// of anything and [`Changed::Yes`] is `Yes`. There is deliberately no
-    /// `and`: a rule that could turn a `Yes` back into a `No` is the
-    /// miscompile direction described on this type.
+    /// The only combinator, and it leans the safe way: anything with
+    /// [`Changed::Yes`] is `Yes`. There is no `and`, since turning a `Yes` back
+    /// into a `No` is the miscompile direction.
     pub fn or(self, other: Changed) -> Changed {
-        // Enumerated rather than wildcarded: the safe direction is a property
-        // of every pair, so every pair is written down.
+        // Enumerated: the safe direction is a property of every pair.
         match (self, other) {
             (Changed::No, Changed::No) => Changed::No,
             (Changed::No, Changed::Yes)
@@ -100,23 +82,18 @@ impl Changed {
 /// One pass that a [`super::pipeline::Pipeline`] can drive: it declares what
 /// it destroys, and it reports whether it destroyed anything.
 ///
-/// Generic over the caller's unit `U`, its error/result sink `S`, and its
-/// invalidation domain `Inv` — this crate knows nothing about any of the
-/// three.
+/// Generic over the caller's unit `U`, sink `S` and invalidation domain `Inv`.
 ///
 /// # Why both methods are required
 ///
-/// A provided `invalidates()` (or an `Inv: Default` the driver could fall back
-/// on) would rebuild exactly the defect this trait exists to close: the
-/// declaration would be *encouraged* rather than *demanded*, and the pass that
-/// forgets is the one that most needed to answer.
+/// A provided `invalidates()` (or a driver fallback on `Inv: Default`) would
+/// *encourage* the declaration rather than demand it, and the pass that forgets
+/// is the one that most needed to answer.
 pub trait ScheduledPass<U, S, Inv> {
     /// What this pass destroys **when it reports [`Changed::Yes`]**.
     ///
-    /// Answered from the pass's description of itself, never from the run: it
-    /// is the set of facts that could not survive this rewrite, not the set
-    /// this particular execution happened to touch. Over-declaring is the safe
-    /// direction (see [`Changed`]).
+    /// The facts that could not survive this rewrite, not the set this execution
+    /// touched. Over-declaring is the safe direction (see [`Changed`]).
     fn invalidates(&self) -> Inv;
 
     /// Run the pass over `unit`, reporting results into `sink`.
@@ -129,11 +106,8 @@ pub trait ScheduledPass<U, S, Inv> {
 /// A [`ScheduledPass`] built from a plain function plus the invalidation it
 /// declares.
 ///
-/// The adapter for a pass whose body is already a free function and which
-/// carries no state of its own. It does **not** weaken the contract: the
-/// invalidation is a required constructor argument, so wiring a function in
-/// without naming what it destroys does not compile either. What it removes is
-/// the boilerplate of a unit struct per pass, not the declaration.
+/// For a stateless free-function body. The contract holds: the invalidation is a
+/// required constructor argument. It removes only the unit struct per pass.
 pub struct FnPass<U, S, Inv> {
     run: fn(&mut U, &mut S) -> Changed,
     invalidates: Inv,
@@ -149,8 +123,7 @@ impl<U, S, Inv> FnPass<U, S, Inv> {
 
 impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for FnPass<U, S, Inv> {
     fn invalidates(&self) -> Inv {
-        // Cloned rather than moved: the declaration is answered once per
-        // changed run, and the pass keeps it for the next round.
+        // Cloned: answered once per changed run, kept for the next round.
         self.invalidates.clone()
     }
 
@@ -161,16 +134,12 @@ impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for FnPass<U, S, Inv> {
 
 /// A [`ScheduledPass`] that **rewrites** the unit and reports nothing.
 ///
-/// The shape most rewriting passes already have: a body that takes `&mut U` and
-/// returns nothing, so it cannot tell the driver whether it changed anything. It
-/// therefore answers [`Changed::Yes`] — the conservative direction named on
-/// [`Changed`]: one invalidation too many costs a recomputation, while a `No`
-/// from a pass that did rewrite leaves stale facts stamped on the new shape.
+/// A body taking `&mut U` and returning nothing cannot say whether it changed
+/// anything, so it answers [`Changed::Yes`], the conservative direction.
 ///
-/// It declares, like [`FnPass`] and unlike the other two adapters: it holds a
-/// `&mut U` and reports no verdict, so nothing but the declaration bounds what
-/// it may have destroyed. A pass that *can* cheaply tell is an [`FnPass`], and
-/// then only its real rewrites invalidate.
+/// It declares, like [`FnPass`]: with `&mut U` and no verdict, only the
+/// declaration bounds what it may have destroyed. A pass that *can* cheaply tell
+/// is an [`FnPass`].
 pub struct RewritePass<U, S, Inv> {
     run: fn(&mut U),
     invalidates: Inv,
@@ -202,17 +171,10 @@ impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for RewritePass<U, S, Inv> {
 
 /// A [`ScheduledPass`] that only **reads** the unit, reporting into the sink.
 ///
-/// The one adapter that does not take an invalidation, and the reason is the
-/// signature: `run` receives `&U`. A pass that cannot reach a `&mut U` cannot
-/// have rewritten anything, so [`Changed::No`] here is not a claim the author
-/// made and could get wrong — it is a consequence of the type, and the
-/// invalidation it would arm is unreachable. Compare [`FnPass`], which takes
-/// `&mut U` and must therefore declare.
-///
-/// `Inv: Default` supplies the value the trait's signature demands and the
-/// driver never consults (it is read only on a [`Changed::Yes`]). That is the
-/// whole of the exception to "a pass must name what it destroys": it applies
-/// exactly where the type has already answered.
+/// Takes no invalidation because `run` receives `&U`: a pass that cannot reach a
+/// `&mut U` cannot have rewritten anything, so [`Changed::No`] is a consequence of
+/// the type. `Inv: Default` supplies the value the trait demands and the driver
+/// never reads (only on [`Changed::Yes`]).
 pub struct VerifyPass<U, S, Inv> {
     run: fn(&U, &mut S),
     /// `PhantomData` over the invalidation domain: this adapter names no
@@ -236,9 +198,7 @@ impl<U, S, Inv: Default> ScheduledPass<U, S, Inv> for VerifyPass<U, S, Inv> {
     }
 
     fn run(&mut self, unit: &mut U, sink: &mut S) -> Changed {
-        // The reborrow is where the guarantee is cashed: the body is handed a
-        // shared reference, so the `&mut U` the trait requires goes no further
-        // than this line.
+        // The body gets a shared reference; the trait's `&mut U` goes no further.
         (self.run)(unit, sink);
         Changed::No
     }
@@ -247,13 +207,9 @@ impl<U, S, Inv: Default> ScheduledPass<U, S, Inv> for VerifyPass<U, S, Inv> {
 /// A [`ScheduledPass`] that **derives** facts onto the unit: it writes, but only
 /// ever adds, so there is nothing it could invalidate.
 ///
-/// Takes no invalidation for that reason, and answers [`Changed::No`] as a
-/// consequence rather than a claim: with an empty invalidation set by
-/// construction, `No` invalidates exactly as much as `Yes` would — nothing.
-/// Where a pass both derives and rewrites, it is a [`FnPass`] and it declares.
-///
-/// The sink is untouched: a derivation that has something to *report* is a
-/// [`FnPass`] over the same sink as everything else.
+/// Takes no invalidation and answers [`Changed::No`]: with an empty set by
+/// construction, `No` invalidates as much as `Yes` would, nothing. A pass that
+/// both derives and rewrites, or has something to *report*, is a [`FnPass`].
 pub struct StampPass<U, S, Inv> {
     run: fn(&mut U),
     /// `PhantomData` over the sink and the invalidation domain, neither of which
