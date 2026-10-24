@@ -20,17 +20,14 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
-| `§341` | Dette que les règles CONV-041 et 043 exposent | 🟢 | conventions |
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§343` | Tâche annulée en pleine activation : frames et blocs de liste en cache non libérés | 🟢 | runtime · switch |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§346` | Liaison de `for … of` lue après `set.remove(k)` : use-after-free non refusé | 🟡 | sema · stdlib |
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
-| `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | 🟢 | sema · string_acquire |
 | `§349` | Vue du message d'une exception non copiée au handler (cinq formes) | 🟡 | sema · string_acquire |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
-| `§353` | Les quatre synthétiseurs de types de la stdlib n'ont pas la même déduplication par programme | 🟢 | sema · stdlib_class |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
 
 ## Fuites et libérations de mémoire
@@ -437,35 +434,6 @@ refuse, à écrire.
 
 ## Conventions
 
-### §341 — Dette que les règles CONV-041 et 043 exposent 🟢
-
-Les règles de réception et de champ nommé sont plus récentes que ces sites. Chacun
-reste à convertir ; l'inventaire de CONV-044 (nombre magique) n'est pas fait.
-
-- **CONV-041, fonction libre sur une valeur** : `names_of(program: &Program)` dans
-  `crates/6-tools/axle_project/src/ports/surface.rs` (ligne 192), à porter par
-  `Program`.
-- **CONV-043, tuple lu par `.0` ou par un champ positionnel** : `Scope`
-  (`axle_internal_lint/src/passes/scope.rs:14`), `Confined`
-  (`axle_internal_lint/src/passes/confine/mod.rs:30`), `Counts`
-  (`axle_mcp/src/introspect/matrix.rs:108`) et `Ids` (`axle_mcp/src/introspect/why.rs:368`).
-  `ContextFrames`, `TupleLabels` et `Reads` / `Writes` portent déjà un champ nommé.
-
-**Repro** : `rg 'fn names_of' crates` pour CONV-041, et
-`rg "struct \w+\((pub )?(bool|Vec<|HashSet<|HashMap<|usize|&)" crates` pour CONV-043
-(les structures locales à un module de test y figurent aussi, et ne comptent pas).
-
-**Ce qui bloque** : rien de technique ; c'est du renommage, sans changement de
-comportement.
-
-**Garde** : les deux `rg` ne rendent plus rien hors tests ; `cargo test -p axle_sema`
-et `cargo test -p axle_project` restent verts. Une règle `axle_internal_lint` sur
-la structure à un champ positionnel non-id est à écrire.
-
-**Sévérité** : 🟢 (lisibilité, aucun effet sur le binaire).
-
-**Dépendances** : aucune.
-
 ### §342 — Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` 🟢
 
 La liste que le rejeu de sortie de frame (`exit release`) exécute après les `finally`
@@ -666,37 +634,6 @@ rendre privé retire la surface au code utilisateur.
 
 **Dépendances** : `§346`.
 
-### §348 — La copie d'une vue de message rendue par une fonction n'a pas de propriétaire 🟢
-
-`returns_owned_string` s'exécute **avant** `string_acquire` : la copie que la
-seconde insère au `return` de `fn msg(e : IOException) : string { return e.message; }`
-n'existe pas encore quand la première classe les producteurs, donc l'appelant
-n'est pas marqué propriétaire et le tampon fuit à chaque appel.
-
-L'autre forme — une exception jamais lancée — est close : le destructeur
-synthétisé libère le slot `message` (possédé par contrat, la copie étant décidée
-au site `new`).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/` (`string_acquire`) ;
-`crates/2-sema/axle_sema/src/hir_analyses/memory/` (`returns_owned_string`).
-
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« Who owns the message »).
-
-**Repro** : `fn msg(e : IOException) : string { return e.message; }` appelé en boucle.
-
-**Ce qui bloque** : l'ordre des deux passes. `string_acquire` lit
-`OwnedStringProducers` pour décider à l'aller ce qu'elle peut céder sans copie,
-donc elle doit rester après `returns_owned_string` ; faire reconnaître la copie
-qu'elle insère (`__string_clone`, un tampon neuf par construction) comme
-producteur demande soit une seconde analyse après elle, soit un stamp posé par
-la transformation — une décision de conception, pas un déplacement de ligne.
-
-**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED`.
-
-**Sévérité** : 🟢 (fuite, jamais une libération fautive).
-
-**Dépendances** : `§349`.
-
 ### §349 — Une vue du message d'une exception reste non copiée au handler 🟡
 
 Le handler copie le message avant de libérer l'exception, sauf dans cinq formes où la
@@ -718,7 +655,7 @@ du message après la sortie du handler.
 
 **Sévérité** : 🟡 (use-after-free du message).
 
-**Dépendances** : `§348`.
+**Dépendances** : aucune.
 
 ### §351 — Un nom d'instance est une chaîne que le résolveur doit relire 🟢
 
@@ -746,33 +683,6 @@ et un échec bruyant (E0001), pas supprimés.
 **Garde** : `test_named_instance_unregistered_name_reports_internal_error` et la matrice.
 
 **Sévérité** : 🟢 (aucun programme valide n'est refusé aujourd'hui).
-
-### §353 — Quatre synthétiseurs, deux déduplications par programme 🟢
-
-`synthesize_struct` et `synthesize_enum` cherchent le nom dans `program.types` quand la
-table de noms de la crate ne le connaît pas, chacun avec sa copie du balayage ;
-`synthesize` (classes) et `synthesize_trait` s'arrêtent à la table de noms. Une classe
-ou un trait synthétisé hors de la vue partagée vit dans la vue de la crate, que le
-passage à la crate suivante vide : la suivante pourrait en synthétiser un second, avec un
-second `TypeId`.
-
-**Ce qui est établi** : aucune panne. Sur un projet à deux crates, une exception de la
-stdlib (`IOException`) lancée par la dépendance et rattrapée par l'application, et une
-classe (`StringBuilder`) nommée en position de signature par la dépendance, restent une
-seule identité (sortie 0, build vert).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs`,
-`.../synthesize_trait.rs`, `.../synthesize_struct.rs`.
-
-**Ce qui bloque** : rien, la porte unique n'existe pas encore. Elle appartient à
-`LowerCtx` : « le type déjà synthétisé pour ce nom de la stdlib, quelle que soit la
-portée qui le demande », et les quatre synthétiseurs l'appellent avant de réserver un id.
-
-**Garde** : à écrire — un test de workspace où la dépendance et l'application nomment la
-même classe puis le même trait de la stdlib en position de signature seule, et qui
-vérifie qu'un seul `TypeId` existe par nom dans `HirProgram::types`.
-
-**Sévérité** : 🟢 (dette de structure ; aucun programme valide n'est refusé aujourd'hui).
 
 ### §354 — Un défaut de trait d'une dépendance est refusé tant que son corps nomme autre chose que `self`, ses paramètres et leurs membres 🟡
 
@@ -825,17 +735,14 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
-| `§341` | ouvert, rétréci | `TupleLabels` (`ty/tuple.rs:42`) et `Reads` / `Writes` (`query/local_collect.rs:186,216`) portent un champ nommé : retirés de l'inventaire. Restent `names_of` (`ports/surface.rs:192`), `ContextFrames` (`profile/mod.rs:95`), `Scope`, `Confined`, `Counts` et `Ids`. |
 | `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
 | `§343` | ouvert | `activation_stack.rs` porte toujours `FrameListCache` et aucun appel à `RtlFreeActivationContextStack`. Windows seulement : non rejoué. |
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
 | `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
 | `§347` | ouvert | `ArrayList.elementAt` : `return self.data[slot]` (`arraylist.axle:112`), borné par la capacité ; `HashSet.elementAt` : `return self.keys[slot]` (`hashset.axle:98`), sans lecture de l'octet de contrôle. |
-| `§348` | ouvert | `fn msg(e : IOException) : string { return e.message; }` appelée une fois par exception : 2 000 allocations / 0 libération, contre 1 000 / 1 000 sans l'appel. L'ordre est celui de la fiche : `returns-owned-string`, puis `string-acquire` (`pipeline/clean_program.rs`, `AFTER_PRE_CHECK`). |
 | `§349` | ouvert, non rejoué | `string_acquire/exception.rs` copie une lecture de `message` qui sort du handler (`test_acquire_copies_a_message_read_that_outlives_the_exception` : retour copié, mesure non copiée) ; les cinq formes de la fiche n'ont pas de test. |
 | `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
-| `§353` | ouvert | `synthesize_struct` s'arrête sur `lookup_type` puis balaie `program.types` ; `synthesize` et `synthesize_trait` s'arrêtent à la table de noms. |
 | `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |
 
 ### Repros rejoués
@@ -852,7 +759,6 @@ mention.
 | `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
 | `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |
 | `§342` | témoins : site = appel ; local dans l'unique `try` | 2 000 / 2 000 |
-| `§348` | `msg(e)` appelée dans le `catch` | 2 000 / **0** (base : 1 000 / 1 000) |
 
 ### Contexte des déplacements
 

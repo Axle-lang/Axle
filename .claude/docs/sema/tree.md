@@ -100,14 +100,15 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 6 | `returns_owned_string::compute` | 1 | hand | ✅ |
 | 7 | `upsert_idiom::run` | 1 | hand | ✅ |
 | 8 | `string_acquire::run` | 1 | hand | ✅ |
-| 9 | `materialize_temps::run` | 1 | hand | ✅ |
-| 10 | blocking checks + interleaved transforms | 28 | `Pipeline` (`checks_schedule`) | ✅ per row |
-| 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
-| 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
-| 13 | `async_lowering::run` (only when trivial inlining is enabled; off on the LSP path) | 1 | hand | ❌ |
-| 14 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
-| 15 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
-| 16 | `assert_invariants` (debug builds only), then `value_trait_use` + `trait_field_gate` (only when the entry point is required and not a stdlib module), then `trait_handle_dispatch` (always) | 4 | hand | ❌ |
+| 9 | `returns_owned_string::compute` (after `string-acquire`) | 1 | hand | ✅ |
+| 10 | `materialize_temps::run` | 1 | hand | ✅ |
+| 11 | blocking checks + interleaved transforms | 28 | `Pipeline` (`checks_schedule`) | ✅ per row |
+| 12 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
+| 13 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
+| 14 | `async_lowering::run` (only when trivial inlining is enabled; off on the LSP path) | 1 | hand | ❌ |
+| 15 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
+| 16 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
+| 17 | `assert_invariants` (debug builds only), then `value_trait_use` + `trait_field_gate` (only when the entry point is required and not a stdlib module), then `trait_handle_dispatch` (always) | 4 | hand | ❌ |
 
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
@@ -712,7 +713,7 @@ src/
         walk.rs                              442
         walk/                                158  (1 fichiers)
           control.rs                         158
-  hir_builder/                             43956  (270 fichiers)
+  hir_builder/                             43965  (270 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -732,13 +733,13 @@ src/
       mod.rs                                 206
       propagate.rs                           170
       scope.rs                               264
-    ctx/                                    1796  (12 fichiers)
+    ctx/                                    1813  (12 fichiers)
       callable.rs                            111
       crate_ctx.rs                            91
       diagnostics.rs                         111
       function_ctx.rs                        148
       generics.rs                            192
-      lower_ctx.rs                           353
+      lower_ctx.rs                           370
       mod.rs                                  29
       options.rs                             206
       scope_doors.rs                         128
@@ -911,16 +912,16 @@ src/
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1193  (8 fichiers)
+    pipeline/                               1201  (8 fichiers)
       checks_schedule.rs                     264
-      clean_program.rs                       238
+      clean_program.rs                       246
       exports.rs                             245
       front.rs                               115
       mod.rs                                  16
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7638  (37 fichiers)
+    stdlib_class/                           7622  (37 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -932,10 +933,10 @@ src/
       native_fn.rs                           185
       register.rs                            363
       register_methods.rs                    112
-      synthesize.rs                          380
+      synthesize.rs                          383
       synthesize_const.rs                     72
-      synthesize_struct.rs                   141
-      synthesize_trait.rs                    211
+      synthesize_struct.rs                   130
+      synthesize_trait.rs                    203
       type_ref.rs                            198
       instantiate/                          4613  (21 fichiers)
         args.rs                              156
@@ -1370,7 +1371,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                376
-  tests/                                   12186  (47 fichiers)  [test]
+  tests/                                   12218  (47 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1407,7 +1408,7 @@ src/
     strict_errors.rs                         167
     super_call_self_attrs.rs                  87
     tail_release_order.rs                     73
-    workspace.rs                             672
+    workspace.rs                             704
     workspace_traits.rs                      351
     core/                                   2363  (9 fichiers)
       control_flow.rs                        225
@@ -1456,14 +1457,14 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                2571  (14 fichiers)
+  ownership/                                2575  (14 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
     rc.rs                                    321
     reclaim.rs                               353
     retention.rs                             371
-    strings.rs                               110
+    strings.rs                               114
     param/                                  1091  (6 fichiers)
       keep.rs                                187
       mod.rs                                  22

@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37161  (288 fichiers)
+  hir_codegen/                             37223  (288 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -346,10 +346,10 @@ src/
       mod.rs                                 221
       store_shape.rs                          52
       tests.rs                              1111  [test]
-    builtins/                               2216  (13 fichiers)
+    builtins/                               2227  (13 fichiers)
       bits.rs                                242
       cmp3.rs                                237
-      hash.rs                                300
+      hash.rs                                311
       mod.rs                                 207
       sortkey.rs                             231
       string_clone.rs                        271
@@ -523,7 +523,7 @@ src/
       cmp/                                   300  (2 fichiers)
         nullable.rs                          128
         strings.rs                           172
-    optimization/                           3392  (36 fichiers)
+    optimization/                           3443  (36 fichiers)
       mod.rs                                  31
       attrs/                                1778  (16 fichiers)
         call_conv.rs                          82
@@ -551,11 +551,11 @@ src/
         memcpy_inline.rs                      96
         memset_inline.rs                      91
         mod.rs                                20
-      metadata/                             1173  (13 fichiers)
+      metadata/                             1224  (13 fichiers)
         align_md.rs                           51
         branch_weights.rs                    139
         dereferenceable_md.rs                 53
-        invariant_md.rs                       56
+        invariant_md.rs                      107
         mod.rs                                21
         nonnull_md.rs                         44
         noundef_md.rs                         29

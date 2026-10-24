@@ -31,7 +31,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 323 | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | 🟡 | pipeline LLVM |
 | 324 | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | 🟡 | simd + runtime |
 | 325 | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | 🟢 | stdlib + sema |
-| 327 | Graines de hachage rechargées à chaque opération | 🟢 | stdlib |
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
@@ -55,7 +54,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 6.1 | Tier arène : promotion du graphe possédé à élargir | 🔴 | sema escape |
 | 6.1b | Tier arène : code ABI mort et deux curseurs sur les mêmes octets | 🟢 | runtime |
 | 6.11 | LTO inter-langage pour inliner le cache d'allocation | 🟡 | runtime + link |
-| 285 | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | 🟢 | runtime |
 | 6.4 | Opt. d'IR longue traîne : LSR, tableau sur pile, DSE, CSE, LICM, réduction | 🔴 | sema transforms |
 | 5.8 | Suites des optimiseurs scalaires : TRE, LICM, CSE, peephole | 🟡 | sema transforms |
 | 15.9 | Catalogue d'opportunités (audit sprint-02) | 🟡 | référence |
@@ -1021,35 +1019,6 @@ par tampon (ou porté par les métadonnées de la stdlib), posé par sema.
 
 ---
 
-### 327. Les graines de hachage sont rechargées depuis des globales à chaque opération d'un `HashMap` 🟢
-
-**Coût** 🟢 (deux charges de L1 par `get` / `put` / `remove`).
-
-**Le fait.** `axle_hash_seed_lo` et `axle_hash_seed_hi` sont écrits une seule fois, au
-démarrage (`__axle_stdlib_random_nextI64`), puis relus à chaque appel dans les boucles de
-`lru_cache`, `lzw_compress`, `hashmap_*` : LLVM ne peut pas les hisser, la boucle contient
-un appel (`__rehashInto`) qui peut les écrire. Rien ne dit au module qu'elles sont
-constantes après l'initialisation.
-
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs`
-(`load_hash_key` : deux `load_at` sans métadonnée ; `emit_hash_seed_init` : l'unique
-écriture, dans le prologue de `main`) ; `crates/3-codegen/axle_codegen/src/labels/aggregates.rs`
-(`LL_HASH_SEED_LO` / `_HI`). Les globales sont remplies par `__axle_stdlib_random_nextI64`.
-
-**Fait manquant.** Une marque « écrit une fois avant toute lecture » sur ces globales
-(`!invariant.load` sur chaque lecture après l'initialisation, ou une globale `constant`
-remplie par un constructeur de module).
-
-**Ce qui bloque.** Prouver que toute lecture suit l'écriture ; le seul writer est
-l'initialisation du programme.
-
-**Garde.** Un test d'IR : `lru_cache` à `-O3` ne contient plus qu'un chargement de
-`axle_hash_seed_lo` hors de la boucle.
-
-**Dépendances.** Aucune.
-
----
-
 ### 328. Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` 🟢
 
 **Coût** 🟢 (`exception_chain` : 44 ms contre 33 ms pour Rust, 625 000 lancers sur dix
@@ -1419,35 +1388,6 @@ champs et appels, avec émission `!alias.scope` par les portes du noyau
 l'autre, et un test d'IR sur l'absence d'`alias` ou de rechargement entre les deux.
 
 **Dépendances.** §6.3.
-
----
-
-### 285. Chaque `FreeArray` prend un verrou global et parcourt un `Vec` 🟢
-
-Chaque `FreeArray` prend un verrou global et parcourt un `Vec`, même pour un bloc qui n'est pas un mapping.
-
-**Le fait.** Sous Linux, `__axle_runtime_huge_free` demande au `mmap_registry` si le
-bloc est un mapping : un `Mutex` process-global et un parcours linéaire, à chaque
-libération de tampon, mapping ou non. Le paramètre `size` est ignoré. Le teardown
-des `T[]` passe par cette entrée (`FreeArray`).
-
-**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs`
-(`__axle_runtime_huge_free`), `crates/4-runtime/axle_runtime/src/mem/heap/mmap_registry.rs`
-(`LIVE`, `take`).
-
-**Docs.** `.claude/docs/memory/tiers/huge-alloc.md` (section « mapping registry »),
-`.claude/docs/runtime/modules/memory.md`.
-
-**Fait manquant.** La taille recalculée à la libération est celle de l'allocation.
-Le teardown d'un `T[]` de taille dynamique ne le garantit pas, d'où le besoin de
-preuve avant de court-circuiter sous `HUGE_THRESHOLD`.
-
-**Ce qui bloque.** Cette preuve, ou une table de hachage sans pré-filtre.
-
-**Garde.** Un bench de libérations de petits tampons en fils concurrents, avant et
-après.
-
-**Coût** 🟢 (chaque libération d'un tampon de tableau).
 
 ---
 
@@ -2571,7 +2511,6 @@ rejoué ici, sauf ligne contraire du tableau « Rejoué ».*
 | `§310` | `OptLevel::pass_pipeline_tail` (`config.rs:237`) | `-O3` seul porte `REVECTORISE_TAIL` |
 | `§324` | `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm` | `llvm.fma.v8f64` présent (2 occurrences) : la forme large reste un `fma` générique |
 | `§325` | `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` | 0 occurrence de `buffer_realloc` |
-| `§327` | `axle build tests/bench/algorithms/lru_cache/lru_cache.axle -O 3 --emit=llvm` | 3 chargements de `axle_hash_seed_lo` |
 | `§328` | `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3 --emit=llvm` | `tail call … @calloc(i64 1, i64 16)` dans `leaf` |
 
 ### Verdict par entrée
@@ -2598,7 +2537,6 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§322` | ouvert | `field_tag` : « le milieu est la feuille scalaire du champ, donc l'accès peut encore aliaser un accès scalaire du même type » (`tbaa/tree.rs:161-187`). |
 | `§324` | ouvert | `RuntimeKernel::of` (`vector_builtins/runtime_kernel.rs:28`) couvre quatre formes ; `lower_fma` appelle `RuntimeKernel::for_fma` (`fma.rs:72`). Mesure ci-dessus. |
 | `§325` | ouvert | Mesure ci-dessus ; `realloc_idiom/mod.rs:120` : `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
-| `§327` | ouvert | Mesure ci-dessus. |
 | `§328` | ouvert | `ctor_init.rs:68` refuse `has_base` ; `read::class::needs_zero_init` (`policy.rs:37`) ; mesure ci-dessus. |
 | `§329` | ouvert | `array_header_is_write_once` (`read/program.rs:64`) ; `has_buffer_realloc` lu dans `mem/index/length.rs`. |
 | `§330` | ouvert | `simd_dispatch/cpu_features.rs` ne choisit que les noyaux explicites (`CpuLevel { Baseline, V2, V3, V4 }`) ; aucune multiversion de fonction. |
@@ -2609,7 +2547,6 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§271` | ouvert | Preuve par classe (`thread_locality/`). |
 | `§217` | ouvert | `shared_alloc_fold_keeps_noalias_ir.rs` existe ; `axle_shared_alloc` reste hors du fold. |
 | `§272` | ouvert | `hir_passes/memory/ptr_offset.rs` et `axle_codegen/tests/ptr_offset_ir.rs` présents. |
-| `§285` | ouvert | `__axle_runtime_huge_free(ptr, size)` (`mem/heap/memory.rs:254`) ; `mmap_registry.rs` ; la doc de `memory.rs` dit que le registre est consulté. |
 | `§6.11` | ouvert, gate corrigé | Le fold natif est gardé par `-O ≥ 2` (`runs_optimiser`), cible hôte et comptage d'allocations éteint (`compiler/fold.rs:71-75`) ; `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs:114`). |
 | `§6.4` | ouvert | `limits.rs:205,210` : `STACK_ARRAY_MAX_COUNT = 64`, `STACK_ARRAY_BYTES_THRESHOLD = 512` ; `reduce.rs` ne reconnaît que `Add` ; `structural.md:35` : aucune passe DSE. |
 | `§5.8` | ouvert | `self_tail_call/`, `licm/`, `redundancy/cse/`, `numeric/peephole.rs` présents. |

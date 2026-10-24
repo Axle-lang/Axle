@@ -236,7 +236,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§364` | Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur, et un littéral `[new T(), …]` ne libère jamais ses éléments | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
-| `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
@@ -269,7 +268,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§323` | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | [`perf.md`](perf.md) |
 | `§324` | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | [`perf.md`](perf.md) |
 | `§325` | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | [`perf.md`](perf.md) |
-| `§327` | Graines de hachage rechargées à chaque opération | [`perf.md`](perf.md) |
 | `§328` | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | [`perf.md`](perf.md) |
 | `§329` | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | [`perf.md`](perf.md) |
 | `§330` | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | [`perf.md`](perf.md) |
@@ -281,17 +279,14 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§337` | Les changelogs ne sont pas publiés sur le site | [`tooling.md`](tooling.md) |
 | `§338` | Surface de langage annoncée (macros, annotations, IR inline, JSON, intervalles) sans entrée de ledger | [`tooling.md`](tooling.md) |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | [`bugs.md`](bugs.md) |
-| `§341` | Dette que les règles CONV-041 et 043 exposent | [`bugs.md`](bugs.md) |
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | [`bugs.md`](bugs.md) |
 | `§343` | Une tâche annulée en pleine activation fuit ses frames et les blocs de liste en cache du chargeur | [`bugs.md`](bugs.md) |
 | `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
 | `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |
 | `§346` | Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free que le compilateur ne refuse pas | [`bugs.md`](bugs.md) |
 | `§347` | `elementAt(slot)` est public et non validé sur `ArrayList`, `HashSet` et `HashMap` | [`bugs.md`](bugs.md) |
-| `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | [`bugs.md`](bugs.md) |
 | `§349` | Une vue du message d'une exception gardée dans un `string?`, un élément, une capture, un `super(e.message)` ou lue par `e?.message` n'est pas copiée au handler | [`bugs.md`](bugs.md) |
 | `§351` | Une occurrence imbriquée d'une instance générique est réécrite en nom puis relue dans la table de noms de la crate : l'aller-retour par une chaîne est la fragilité | [`bugs.md`](bugs.md) |
-| `§353` | `synthesize` et `synthesize_trait` ne dédupliquent pas par nom à l'échelle du programme, quand `synthesize_struct` et `synthesize_enum` le font chacun avec une copie du même balayage | [`bugs.md`](bugs.md) |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |
 | `§356` | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | [`perf.md`](perf.md) |
 | `§358` | Un tampon de cadre pèse sur la pile d'une fonction récursive | [`perf.md`](perf.md) |
