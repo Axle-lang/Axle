@@ -63,8 +63,10 @@ stays flat via a `#[path]` alias in `lib.rs`) — `mod.rs` holds the C surface
 above, `state.rs` the running context's arena and the one borrow that reaches
 it, `slot.rs` the arena a context parks while it is not the one running,
 `chunk.rs` the fixed-size block, `bump.rs` the cursor and the two ways an
-oversized request is served, and `finalizers.rs` the destructors a rewind runs
-before recycling the bytes under them.
+oversized request is served, `legacy.rs` the whole-pool entry points no
+compiled program calls (`axle_arena_allocate`, `axle_arena_reset`), and
+`finalizers.rs` the destructors a rewind runs before recycling the bytes under
+them.
 
 **The mark and the common reset are inlined — no FFI call on the hot
 path** (the win lands at `-O0`). Codegen packs the mark from three

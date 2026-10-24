@@ -69,7 +69,7 @@ see the last row of the limits table.
 
 `Console` covers stdout and stderr. Stdin input is provided by `std::io::Scanner`.
 The `FILE*` handles come from the `axle_libc_stdout` and `axle_libc_stderr`
-accessors in `ffi/printf.rs`. `stderr` is unbuffered, so `Console` has no flush for it.
+accessors in `ffi/stdio_streams.rs`. `stderr` is unbuffered, so `Console` has no flush for it.
 
 Full signatures live next to the implementation in `crates/4-runtime/axle_runtime/axle/console.axle` (the static class + libc bindings).
 

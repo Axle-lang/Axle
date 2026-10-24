@@ -230,13 +230,34 @@ reductions.
 
 ### Floating-point determinism
 
-The `sum` baseline iterates lanes in order (`acc += xs[0]; acc += xs[1]; …`).
-The V3 variants use horizontal-add sequences that internally pair
-adjacent lanes (`(xs[0]+xs[1]) + (xs[2]+xs[3])` for `f32x4`); the
-final scalar may differ in the last few ULPs of floating-point
-output relative to the baseline. This is the standard
-associativity trade-off for vector reductions. The inline path has the
-same freedom: `llvm.vector.reduce.fadd` is seeded with `0.0` there.
+FMA is deterministic across hosts: every kernel fuses each lane with a single
+rounding, so `baseline` and `_v3` produce the same bits.
+
+`sum` is **not** deterministic across CPU levels. The baseline adds the lanes
+in order, starting from `0`:
+
+```
+f32x4:  (((0 + x0) + x1) + x2) + x3
+```
+
+The `_v3` variants add adjacent lanes first, and the 256-bit shapes fold their
+halves together before that:
+
+```
+f32x4:  (x0 + x1) + (x2 + x3)
+f32x8:  ((x0 + x4) + (x1 + x5)) + ((x2 + x6) + (x3 + x7))
+f64x4:  (x0 + x2) + (x1 + x3)
+```
+
+A floating-point sum of the same input can therefore differ in its last bits
+between a host that selects `_v3` (`V3` and `V4`) and one that selects the
+baseline (`Baseline`, `V2`, and every non-x86_64 host). Integer reductions and
+`max` / `min` are exact, so they are unaffected. The inline path has the same
+freedom: `llvm.vector.reduce.fadd` is seeded with `0.0` there and LLVM picks
+the association.
+
+A program that needs one answer on every machine must not rely on the bits of
+a vector `sum`.
 
 ## Symbol naming — `axle_common::abi::symbol`
 
@@ -342,7 +363,8 @@ same job, but:
 - Verify each baseline kernel against a naive scalar reference
   (independent of `install`).
 - Verify each runtime-installed trampoline (after
-  `__axle_simd_init()`) returns the same result as the baseline.
+  `__axle_simd_init()`) returns the baseline's result: exactly for FMA, `max`
+  and `min`, within a tolerance for `sum`.
 - Verify `__axle_simd_init` is idempotent
   (`cpu_features::tests::detect_is_idempotent`).
 - Verify the `CpuLevel` ordering matches the published hierarchy

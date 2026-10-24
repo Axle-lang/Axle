@@ -131,8 +131,10 @@ the slot with an `Acquire` load and then make one indirect call. The branch
 predictor learns the target after the first call.
 
 Installation is idempotent. Running it again probes the same host, picks the
-same level and rewrites the same pointers, and every variant gives the same
-lane-by-lane result.
+same level and rewrites the same pointers. Every variant gives the same
+result except a floating-point `sum`: its v3 variant adds adjacent lanes first,
+so the last bits of the total can differ from the baseline's in-order sum on a
+host of another CPU level.
 
 ## The kernel ABI: pointers, not vectors
 

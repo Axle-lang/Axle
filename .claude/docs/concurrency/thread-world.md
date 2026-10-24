@@ -252,7 +252,7 @@ the task and hands its carrier to the next one; a plain frame drives its loop.
 |---|---|
 | `axle_mutex_lock(lock_ptr)` | acquire, keyed by treating `lock_ptr` as an opaque `usize` |
 | `axle_mutex_unlock(lock_ptr)` | release |
-| `axle_mutex_destroy(lock_ptr)` | the idempotent registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock) |
+| `axle_mutex_destroy(lock_ptr)` | the registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock). It removes an entry only when no acquisition is outstanding, so it can never strip a held lock |
 
 **No single-thread elision.** Every `axle_mutex_lock` registers (and every
 `axle_mutex_unlock` resolves) a real per-key entry, so the mutex always
@@ -282,7 +282,7 @@ are those of a single map.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+- `crates/4-runtime/axle_runtime/src/concurrency/synchronized/` — `entries.rs` (`axle_mutex_lock`/`_unlock`/`_destroy`) and `registry.rs` (the sharded registry)
 
 ## Limits / Uncabled
 

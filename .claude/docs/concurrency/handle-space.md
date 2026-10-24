@@ -203,7 +203,7 @@ tasks:
 |---|---|---|
 | `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, and every `wake_handle` of a row that is not a task; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
 | `runnable_stackful: VecDeque<i64>` | which stackful tasks to resume this round | push on `insert_stackful`, on a `park_stackful` whose dependency already has an answer, and on every `wake_handle` of a `Stackful` row; over-complete, drained by the carrier's own loop (`take_stackful`) |
-| `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
+| `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer_row` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |
 | `task_deadlines: BTreeMap<Monotonic, Vec<i64>>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | pushed by `wake_at`; spent by `wake_due`; entries whose task left the table pruned by `nearest_task_deadline` |
 | `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency has settled |
@@ -218,7 +218,7 @@ step that ran a task reports progress, so the carrier would never park.
 entry: most rounds owe none, and the clock is not read for them. It prunes
 `settle_watch` in place, keeping the watches still pending.
 
-`nearest_timer` answers the earlier of the timer rows and the task deadlines,
+`nearest_timer` (`task/table_wake.rs`) answers the earlier of the timer rows and the task deadlines,
 which is how long an idle park may last.
 
 `wake_waiters` returns each waiter to **the queue of its own kind**, read

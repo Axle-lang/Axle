@@ -36,18 +36,19 @@ binary by `axle_codegen::binary`. Sources live under
 `concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `profile/` and `host/` —
 the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
 `#[path]` attributes in `lib.rs` — plus a handful of top-level files: `lib.rs`,
-`diag.rs`, `halt.rs`, `hash.rs`, `lazy_slot.rs`, `stackfmt.rs`,
+`embedded.rs`, `diag.rs`, `halt.rs`, `hash.rs`, `lazy_slot.rs`, `stackfmt.rs`,
 `strength_reduce.rs` and `thread_teardown.rs`.
 
 ```text
 crates/4-runtime/axle_runtime/src/
 ├── lib.rs           wiring; #[path] maps mem/, concurrency/ and ffi/ to flat names
+├── embedded.rs      the runtime bitcode, its metadata and the native-IR leaf registry
 ├── mem/             arena, refcount + shared_obj, heap (huge tier), recycle, stats
 ├── concurrency/     carrier, stack, task, thread, coro, sync, wait, channel, ...
 ├── ffi/             printf, marshal, the os_* seams, process_*, fs_shims
 ├── exception/       payload, registry, native_throw, panic
 ├── host/            cpu_count, llc, cache_query
-├── profile/         the call-tree dump
+├── profile/         the call tree (tree), its per-thread registry, the hooks, the dump
 ├── simd_dispatch/   CPU multi-version kernels
 └── diag, halt, hash, lazy_slot, stackfmt, strength_reduce, thread_teardown
 ```
@@ -56,7 +57,7 @@ crates/4-runtime/axle_runtime/src/
 |---|---|
 | [`modules/memory.md`](modules/memory.md) | `arena`, `refcount` + `shared_obj`, `memory` (huge tier), `block_cache`, `shared_cache`, `string_cache`, `frame_pool`, `alloc_stats` |
 | [`modules/concurrency.md`](modules/concurrency.md) | `carrier` + `carrier_registry` / `carrier_deference` / `injector` / `loan` / `settle` (the carrier pool), `stack/` (blocks, pool, growth, the four switch arms) + `task/` (TCB) + `task_side`, `thread`, `task_table`, `inbox/`, `blocker/`, `wait/`, `channel/`, `coro/` (incl. `scheduler` + `round`) + `io_poller`, `mutex` (`synchronized`), `sync/` |
-| [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims/`, `exception/`, `axle_native_lang`, `diag` |
+| [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims/`, `exception/`, `diag` |
 | [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) | which hot leaves are folded into user code, and why the fold stops where it does |
 
 `simd_dispatch/` is documented with the rest of the SIMD subsystem rather than

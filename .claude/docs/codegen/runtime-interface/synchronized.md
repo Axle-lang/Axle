@@ -79,7 +79,7 @@ store i32 %c.inc, ptr %counter
 call void @axle_mutex_unlock(ptr %m_ptr)
 ```
 
-`axle_mutex_lock` / `_unlock` are `#[no_mangle]` in `concurrency/synchronized.rs`,
+`axle_mutex_lock` / `_unlock` are `#[no_mangle]` in `concurrency/synchronized/entries.rs`,
 which the runtime mounts as its `mutex` module (`pub(crate)`). Each live key holds
 one `Arc<wait::TaskLock>` in the registry.
 

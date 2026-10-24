@@ -25,7 +25,7 @@ placement.**
 |---|---|---|
 | `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `_reset_to_mark`, `_push_finalizer`, `_ops_register`, `_free_all` |
 | `mem/shared/refcount.rs` | strong-count traffic and the weak decrement | `axle_refcount_increment` / `_decrement`, `axle_weak_decrement` |
-| `mem/shared/shared_obj.rs` | the `Shared<T>` block — alloc, free, weak ops | `axle_shared_alloc`, `axle_shared_free`, `axle_shared_downgrade`, `axle_weak_upgrade` |
+| `mem/shared/shared_obj.rs` | the `Shared<T>` block — alloc, free, weak ops | `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade`, `axle_weak_upgrade` |
 | `mem/heap/memory.rs` | the huge tier (Linux THP) | `__axle_runtime_huge_alloc` / `_calloc` / `_free` |
 | `mem/recycle/block_cache.rs` | the recycler mechanism itself | `BlockCache<ALIGN, STEP, N>` |
 | `mem/recycle/shared_cache.rs` | the `Shared<T>` instance of the recycler | `axle_shared_cache_alloc` / `_free` |

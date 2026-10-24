@@ -221,8 +221,8 @@ consuming verb shares:
    `RESUMING` / `PARK_DEP` with the task's block, so the task runs under its own
    scheduler state — zero until it drives a resume of its own — and cannot
    record a park dependency for the machine that drove it.
-2. `coro/scheduler.rs` owns the IO reactor step, and its child
-   `coro/idle_park.rs` the park: `advance_io_round` settles the handles the OS
+2. `coro/scheduler/reactor_advance.rs` owns the IO reactor step, and its
+   sibling `coro/idle_park.rs` the park: `advance_io_round` settles the handles the OS
    event queue already reported ready, and when a whole round makes no
    progress `park_idle` / `park_idle_until` block — on `io_poller::wait_ready`
    when any fd is armed; otherwise on the thread's inbox when something owed
