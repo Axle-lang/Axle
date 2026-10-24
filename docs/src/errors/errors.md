@@ -97,7 +97,7 @@ The catalogue is organised by concern, not by phase:
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
 | `E0039`         | `Shared::wrap` / `Shared::try_unwrap` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |
-| `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is reserved — its variant exists, but no diagnostic emits it.) |
+| `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is retired — its variant was removed, and no diagnostic emits it.) |
 | `E0283`         | A read-only `self` receiver is mutated — a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` |
 | `E0292`         | `@vectorize(width: N)` requests a lane width the compiling machine cannot execute (`N` exceeds the host CPU's maximum lane count, whichever `--target` is given) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
@@ -106,7 +106,7 @@ The catalogue is organised by concern, not by phase:
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0514`         | `free(p)` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
-| `E0517`         | `for … of` iterable that is not a `Range<T>`, an array, or an iteration protocol  |
+| `E0517`         | `for … of` iterable that is not a `Range<T>`, an array, or an iteration protocol. A range must be written in the `for` header (`for (i of 0..n)`); one held in a variable, a field or a call is refused the same way |
 | `E0520`–`E0522` | *(not minted)* the `Shared::wrap` / `Shared::try_unwrap` transitions have no code of their own; a shared array is refused under `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — an origin the cleanup pass cannot resolve is absorbed conservatively; no diagnostic is raised |
 | `E0601`–`E0610` | Generics and traits — an unsatisfied bound (`E0601`), a selected `match type` `unsupported` arm (`E0602`), a generic free-function type argument that cannot be inferred (`E0603`), an owned / heap element in a generic collection (`E0604`), a trait with no implementor used as a value type (`E0605`), a class leaning on a trait default without an explicit `implements` (`E0606`), type arguments on a non-generic function (`E0608`), a throwable implementing a trait (`E0609`), a stdlib handle class implementing a trait (`E0610`). (`E0607` is a reserved slot, never emitted.) |
@@ -122,13 +122,13 @@ The catalogue is organised by concern, not by phase:
 | `E0752`         | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised. Declare it `extern "C"` to make its size a contract rather than a decision |
 | `E0753`         | An exported `extern "C" fn` naming a type the other side cannot build or read — a `string`, a class, a `Shared<T>`, or a record passed **by value** |
 | `E0764`         | A binding to a symbol the Axle runtime already declares (`malloc`, `free`, …) whose parameter count, a parameter or its return contradicts that declaration |
-| `E0754`–`E0755` | `let (a, b) = …` on a non-tuple, or a name list that does not cover the tuple |
+| `E0754`–`E0755` | `let (a, b) = …` on a non-tuple, `for ([a, b] of range\|array)` (a name list needs an iterator returning tuples), or a name list that does not cover the tuple |
 | `E0756`         | A `use` path whose leaf is not exported by the module the path names — the message gives the symbol's real home, or a spelling hint when nothing declares it anywhere |
 | `E0757`         | A `@target(...)` predicate that cannot be read — an unknown axis, a value that axis does not have, a positional argument, or a `feature` gate |
 | `E0758`         | A class declaring a `static fn` and an instance method under one name at the same arity — `C::m(args)` builds a receiver and calls the instance one, so the static body is unreachable |
 | `E0759`         | `Template::method(...)` on a generic class given no type arguments — only an instantiation carries bodies |
 | `E0760`         | A `struct` field default the expression alone does not settle (a name, a call) — the default is lowered at each literal's site, so it would mean different things in different functions |
-| `E0700`–`E0705` | Unimplemented language features (an `async` lambda, a lambda referencing `self`, or a nested capturing lambda; an `async { }` expression; nested type declarations). Non-async lambdas lower fully — see [Lambdas](../language/tour.md#lambdas). `E0702` and `E0703` are unused slots in this range, never emitted |
+| `E0700`–`E0705` | Unimplemented language features (an `async` lambda, a lambda referencing `self`, or a nested capturing lambda; an `async { }` expression; a nested type declaration — and a `let` or `use` in a position that takes one statement is refused the same way, E0705). Non-async lambdas lower fully — see [Lambdas](../language/tour.md#lambdas). `E0702` and `E0703` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0708`         | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
 | `E0709`         | A trait-typed field whose trait has a genuine class implementer — the field's ownership qualifier is dropped in lowering, so a class stored in it would leak |

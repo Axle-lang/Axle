@@ -1444,6 +1444,9 @@ states is enforced at compile time unless marked otherwise.
 |---|---|---|
 | `for … of` over a string | Refused (**E0517**) | Index over a range: `for (i of 0..s.length) { … }` |
 | `for … of` over a `T \| null` | Refused (**E0517**) | Narrow the value first |
+| `for … of` over a range held in a variable, field or call | Refused (**E0517**) | Write the range in the `for` header: `for (i of 0..n)` |
+| `for ([a, b] of range\|array)` | Refused (**E0754**) | Bind one name per pass, then `let (a, b) = pair;`, or iterate a class declaring `hasNext()` / `next() : (A, B)` |
+| A nested `class` / `struct` / `enum` / `trait` / `type`, or a `let` / `use` in statement position | Refused (**E0705**) | Declare type-level items at file or class scope; give the statement its own block |
 | Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |
 | `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
 | `@derive` on a generic class | Unsupported | Write the members by hand |

@@ -367,17 +367,16 @@ pub enum HirStmtKind {
     /// direction invariant that makes this rewrite sound.
     ArrayMove(HirArrayMoveStmt),
 
-    /// A nested declaration (`fn`, `class`, `struct`, …) appearing
-    /// inside a function body. Stored by its HirProgram index so the
-    /// statement list stays shallow.
+    /// A nested `fn` appearing inside a function body. Stored by its
+    /// HirProgram index so the statement list stays shallow.
     ///
     /// **Closure-capture is unsupported**: a nested `fn` lowered to
     /// a top-level [`crate::HirFunction`] cannot reach the enclosing
     /// function's locals. Sema emits E0002 (`undefined_variable`)
-    /// when the body refers to an outer binding. The
-    /// [`NestedItemRef::Type`] variant is rejected by codegen with
-    /// `Unsupported(UNSUPPORTED_NESTED_TYPE)` — only nested
-    /// functions reach a real lowering.
+    /// when the body refers to an outer binding. A nested type is refused
+    /// at lowering with E0705, and the [`NestedItemRef::Type`] variant is a
+    /// hand-built-HIR backstop codegen rejects as an internal error
+    /// (`NESTED_TYPE_LEAKED_PAST_SEMA`).
     NestedItem(NestedItemRef),
 
     /// Sema emitted a diagnostic on this statement but kept the block
