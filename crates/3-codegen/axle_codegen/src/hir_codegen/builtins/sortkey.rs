@@ -63,6 +63,9 @@ use crate::error::{msg, CodegenError};
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 
+/// Position of the sign bit in an `i64` key.
+const I64_SIGN_POSITION: u64 = 63;
+
 /// Position of the sign bit in an `f64`'s bit pattern.
 const F64_SIGN_POSITION: u64 = 63;
 
@@ -154,7 +157,7 @@ fn int_key<'ctx, 'hir>(
     if !signedness.is_signed() {
         return Ok(wide.into());
     }
-    let sign_bit = cg.ir().const_u64(1u64 << F64_SIGN_POSITION);
+    let sign_bit = cg.ir().const_u64(1u64 << I64_SIGN_POSITION);
     Ok(cg
         .ir()
         .xor(wide, sign_bit, labels::LL_SORT_KEY_SIGN_FLIPPED)?
