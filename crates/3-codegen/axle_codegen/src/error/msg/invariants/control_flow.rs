@@ -99,6 +99,9 @@ pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";
 pub const STRUCT_PATTERN_SCRUTINEE_NOT_PTR: &str =
     "struct pattern scrutinee is not a pointer (sema must \
      have rejected the mismatch)";
+pub const STRUCT_PATTERN_FIELD_TYPE_UNRESOLVED: &str =
+    "struct pattern field has no resolved type (sema must \
+     have rejected the shape)";
 pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
     "null pattern scrutinee is not a pointer (sema must have \
      rejected the non-pointer scrutinee)";

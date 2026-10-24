@@ -216,13 +216,9 @@ fn match_struct<'ctx, 'hir>(
         )?;
         // The load width is the address's, from the GEP that computed the offset.
         let field_val = cg.ir().load_at(gep, labels::LL_FIELD_LOAD)?;
-        let field_subject = match read::class::field_type(cg, class_id, *field_idx) {
-            Some(ty) => PatternSubject::of_type(field_val, ty),
-            None => PatternSubject {
-                value: field_val,
-                signedness: Signedness::Signed,
-            },
-        };
+        let ty = read::class::field_type(cg, class_id, *field_idx)
+            .ok_or_else(|| internal_err(msg::STRUCT_PATTERN_FIELD_TYPE_UNRESOLVED))?;
+        let field_subject = PatternSubject::of_type(field_val, ty);
         let sub_match = pattern_matches(cg, sub_pat, field_subject, bindings)?;
         acc = Some(match acc {
             None => sub_match,
