@@ -89,19 +89,23 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
 }
 
 /// `true` when the call's resolved callee returns a fresh owned `String`
-/// buffer — a native `String` shim (`native_string_fns`) or a function /
-/// method proven to transfer ownership of its result (`owned_returning`).
+/// buffer — a native `String` shim (`native_string_fns`), a function / method
+/// proven to transfer ownership of its result (`owned_returning`), or
+/// `__string_clone`, which allocates a fresh buffer by construction.
 ///
-/// Resolution is the shared [`OwnershipFacts::resolve`], so a free
-/// function and a static method are treated identically; a target with no
-/// static signature (builtin / lambda / import / constructor) is not an
-/// owned-string producer here.
+/// Resolution is the shared [`OwnershipFacts::resolve`], so a free function and
+/// a static method are treated identically. A target with no static signature
+/// is otherwise not an owned-string producer here; the clone is the one builtin
+/// that is, because its result shares nothing with its argument.
 pub fn call_returns_owned_string(
     target: &HirCallTarget,
     native_string_fns: &HashSet<u32>,
     owned_returning: &HashSet<u32>,
     facts: &OwnershipFacts,
 ) -> bool {
+    if target.is_string_clone() {
+        return true;
+    }
     match facts.resolve(target) {
         Some(fid) => native_string_fns.contains(&fid) || owned_returning.contains(&fid),
         None => false,

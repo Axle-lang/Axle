@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A function returning a view of an exception's message has that view cloned
+// at its return (`string_acquire`), so the caller owns a fresh buffer and must
+// release it. The clone is a `__string_clone`, recognized as an owning
+// producer; a second `returns_owned_string` run after `string_acquire` is what
+// lets the caller's release decision see it.
+//
+// Not `ALLOC_BALANCED`: the clone's allocation is folded into the user module
+// while its release is the runtime's `axle_string_free`, so the two counters
+// see different populations. The release is asserted by
+// `exception_message_view_return_ir.rs`.
+exception Note {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn view(n : Note) : string {
+    return n.message;
+}
+
+fn main() : i32 {
+    let n : Note = new Note("hello");
+    let s : string = view(n);
+    println(s);
+    return 0;
+}

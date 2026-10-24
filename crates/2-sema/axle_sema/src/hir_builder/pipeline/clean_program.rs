@@ -54,9 +54,13 @@ const BEFORE_PRE_CHECK: [ProgramStep; 2] = [
 /// * `string-acquire` precedes `materialize-temps`: afterwards a fresh producer
 ///   and a surviving name are both a `Local`, and the hand-over-or-copy decision
 ///   rests on telling them apart.
+/// * `returns-owned-string-after-acquire` re-reads the return paths once
+///   `string-acquire` has wrapped a returning view in `__string_clone`: the
+///   first run is what the transform consults, the second is what tells a
+///   caller the clone is its to free.
 /// * `materialize-temps` names nested owned-string temporaries so the cleanup
 ///   passes free them; it precedes drop insertion and `ffi_string_ownership`.
-const AFTER_PRE_CHECK: [ProgramStep; 4] = [
+const AFTER_PRE_CHECK: [ProgramStep; 5] = [
     ProgramStep {
         label: "returns-owned-string",
         run: analysis::returns_owned_string::compute,
@@ -68,6 +72,10 @@ const AFTER_PRE_CHECK: [ProgramStep; 4] = [
     ProgramStep {
         label: "string-acquire",
         run: transforms::string_acquire::run,
+    },
+    ProgramStep {
+        label: "returns-owned-string-after-acquire",
+        run: analysis::returns_owned_string::compute,
     },
     ProgramStep {
         label: "materialize-temps",

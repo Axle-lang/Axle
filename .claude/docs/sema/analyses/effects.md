@@ -599,13 +599,19 @@ Classifies which user functions transfer ownership of a freshly-built
 (before `materialize_temps` hoists such calls) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
-native `String` shim or an already-classified function, resolved
-through the shared `axle_hir_facts::ownership::strings` /
+native `String` shim, an already-classified function, or a `__string_clone` —
+resolved through the shared `axle_hir_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
 method are treated identically) — or a never-written `own : string`
 parameter, whose buffer the caller transferred in and gets back.
 `ffi_string_ownership` reads the same shared predicate, keeping "who
 owns this string" in lock-step between the two passes.
+
+The pass runs a **second time just after `string_acquire`**. That transform wraps
+a returning view of a message in `__string_clone`, a fresh buffer no other name
+owns; the clone is an owning producer, so the re-run marks the function
+`returns_owned_string` and the caller's release decision sees a buffer it owns.
+The first run is still what `string_acquire` itself consults.
 
 ## `hir_analyses/memory/ffi_string_ownership/`
 
