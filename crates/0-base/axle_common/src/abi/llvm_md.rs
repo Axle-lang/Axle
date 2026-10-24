@@ -26,6 +26,11 @@ pub const KIND_NOUNDEF: &str = "noundef";
 /// program's lifetime, so LLVM may hoist / CSE the load.
 pub const KIND_INVARIANT_LOAD: &str = "invariant.load";
 
+/// `!invariant.group` — loads and stores naming one group read and write the
+/// same location, so a load may be answered from the group's last store. The
+/// claim is scoped to the group, not to the program's lifetime.
+pub const KIND_INVARIANT_GROUP: &str = "invariant.group";
+
 /// `!dereferenceable` — the loaded pointer addresses at least `N`
 /// bytes that are always safe to read (`!{ i64 N }`), so LLVM may
 /// hoist / speculate loads through it (LICM).

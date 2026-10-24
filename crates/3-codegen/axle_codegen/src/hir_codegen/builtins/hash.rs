@@ -58,6 +58,7 @@ use axle_codegen_kernel::{downcast, module};
 use super::widen::Widening;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::invariant_md;
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
@@ -181,6 +182,13 @@ pub(in crate::hir_codegen) fn define_shared_seed(
 }
 
 /// Load the 128-bit hash key `(k0, k1)` from the seed globals.
+///
+/// The prologue stores the seed once, before any hash site can run — the
+/// ordering `check_hash_seed_before_use.sh` freezes — and nothing re-stores
+/// either global. The prologue store and both loads carry the same
+/// `!invariant.group`, so LLVM may answer a load from the store and hoist it
+/// across calls that may write other memory, without claiming the location was
+/// never written.
 fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(Value<'ctx>, Value<'ctx>), CodegenError> {
@@ -188,10 +196,12 @@ fn load_hash_key<'ctx>(
         hash_seed_global(cg, LL_HASH_SEED_LO)?,
         labels::LL_HASH_SEED_LO_LOAD,
     )?;
+    cg.attach_invariant_group(lo, invariant_md::HASH_SEED_GROUP)?;
     let hi = cg.ir().load_at(
         hash_seed_global(cg, LL_HASH_SEED_HI)?,
         labels::LL_HASH_SEED_HI_LOAD,
     )?;
+    cg.attach_invariant_group(hi, invariant_md::HASH_SEED_GROUP)?;
     Ok((lo, hi))
 }
 
@@ -205,7 +215,8 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
         let word =
             call_stdlib_returning_i64(cg, mod_path::RANDOM, fn_name::NEXT_I64, CallArgs::new())?;
         let g = hash_seed_global(cg, name)?;
-        cg.ir().store_at(g, word)?;
+        let store = cg.ir().store_at(g, word)?;
+        cg.attach_invariant_store_group(store, invariant_md::HASH_SEED_GROUP)?;
     }
     Ok(())
 }

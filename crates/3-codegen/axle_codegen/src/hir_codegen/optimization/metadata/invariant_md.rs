@@ -13,6 +13,11 @@
 //!   * **Array length load** (`mem/index/gep.rs`) — the length header is
 //!     fixed once at allocation.
 //!
+//! The hash-seed globals use `!invariant.group` instead: they are stored once
+//! in `main`'s prologue, which is a write *after* the program starts. Denying
+//! that write would overclaim; the group tells LLVM that the prologue store and
+//! every seed load name one location, which is the fact the optimiser needs.
+//!
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
@@ -22,6 +27,11 @@ use axle_codegen_kernel::annotate::MdBuilder;
 use axle_codegen_kernel::ir::{Instruction, Value};
 
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
+
+/// The group shared by the hash-seed store in `main`'s prologue and every load
+/// of either seed global.
+pub(in crate::hir_codegen) const HASH_SEED_GROUP: &str = "axle.hash_seed";
 
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
@@ -52,6 +62,47 @@ pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
         return Ok(());
     };
     attach(md, inst)
+}
+
+/// Stamp `!invariant.group !{!"<group>"}` onto `inst`.
+///
+/// Caller must ensure every store to the same location carries the same group
+/// and that no store omits it: a load in a group whose location is written
+/// outside it reads an undefined value.
+pub(in crate::hir_codegen) fn attach_group<'ctx>(
+    md: MdBuilder<'ctx>,
+    inst: Instruction<'ctx>,
+    group: &str,
+) -> Result<(), CodegenError> {
+    let operand = md.string(group);
+    md.stamp(inst, llvm_md::KIND_INVARIANT_GROUP, &[operand])?;
+    Ok(())
+}
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Stamp the group on the load `value` came out of. No-op for a value that
+    /// is not a load.
+    pub(in crate::hir_codegen) fn attach_invariant_group(
+        &self,
+        value: Value<'ctx>,
+        group: &str,
+    ) -> Result<(), CodegenError> {
+        let Some(inst) = value.defining_load() else {
+            return Ok(());
+        };
+        attach_group(self.md(), inst, group)
+    }
+
+    /// Stamp the group on the store that writes the location. Every store to a
+    /// grouped location carries the group; one that omits it makes the loads'
+    /// result undefined.
+    pub(in crate::hir_codegen) fn attach_invariant_store_group(
+        &self,
+        inst: Instruction<'ctx>,
+        group: &str,
+    ) -> Result<(), CodegenError> {
+        attach_group(self.md(), inst, group)
+    }
 }
 
 #[cfg(test)]

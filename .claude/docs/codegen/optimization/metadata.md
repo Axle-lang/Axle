@@ -403,6 +403,18 @@ attribute (`LLVMCreateConstantRangeAttribute`), and
 
 Vtable entries and immutable user fields are not emitted; see Limits / Uncabled.
 
+## `!invariant.group`
+
+`optimization/metadata/invariant_md.rs` — the two hash-seed globals
+(`builtins/hash.rs`). The store in `main`'s prologue and every seed load carry
+the same group (`axle.hash_seed`), so LLVM may answer a load from that store and
+hoist it across calls that may write other memory. The group is the right claim
+here and `!invariant.load` is not: the seed *is* written at run time, once; the
+group scopes the fact to the load/store pair instead of denying the write.
+
+The ordering half — every read follows the store — is frozen by
+`tools/watchdogs/check_hash_seed_before_use.sh`.
+
 String constants carry no `!invariant.load`. Their backing globals are already
 emitted `constant` (`expr/leaves/string_literal.rs`), a stronger immutability
 guarantee that LLVM already exploits without per-load metadata.
