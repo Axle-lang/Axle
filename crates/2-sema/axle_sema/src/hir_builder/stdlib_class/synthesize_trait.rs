@@ -39,6 +39,9 @@ pub(in crate::hir_builder) fn synthesize_trait(
         .stdlib_meta
         .find_trait_any_module(iface_name)
         .map(|(_, i)| i.clone())?;
+    if let Some(id) = ctx.synthesized_type(iface_name) {
+        return Some(id);
+    }
 
     // Reserve the TypeId and register the name early so recursive
     // method-signature lowering can resolve self-references (an
@@ -167,20 +170,6 @@ pub(in crate::hir_builder) fn synthesize_enum(
     if let Some(id) = ctx.naming.ids.lookup_type(enum_name) {
         return Some(id);
     }
-    // Global dedup by name: a stdlib enum can be reached from two scopes that
-    // share no name table — a param typed `Enum` and a user `Enum::Variant` path
-    // — and two `TypeId`s for one enum would then fail to match. Stdlib enum
-    // names are unique, so this never conflates two distinct enums.
-    if let Some((id, _)) = ctx
-        .program
-        .types
-        .iter()
-        .find(|(_, def)| matches!(def, HirTypeDef::Enum { name, .. } if name == enum_name))
-    {
-        let id = *id;
-        ctx.naming.ids.insert_type(enum_name.to_string(), id);
-        return Some(id);
-    }
     let (backing_ref, raw_variants) = match ctx.stdlib_meta.find_enum_any_module(enum_name) {
         Some((_, t)) => match &t.kind {
             HirTypeExportKind::Enum { backing, variants } => (backing.clone(), variants.clone()),
@@ -188,6 +177,9 @@ pub(in crate::hir_builder) fn synthesize_enum(
         },
         None => return None,
     };
+    if let Some(id) = ctx.synthesized_type(enum_name) {
+        return Some(id);
+    }
     let backing = lower_type_ref(ctx, &backing_ref, span);
     let variants: Vec<HirEnumVariant> = raw_variants
         .iter()

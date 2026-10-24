@@ -58,6 +58,9 @@ pub(in crate::hir_builder) fn synthesize(
         .stdlib_meta
         .find_class_any_module(class_name)
         .map(|(m, c)| (m.to_string(), c.clone()))?;
+    if let Some(id) = ctx.synthesized_type(class_name) {
+        return Some(id);
+    }
 
     // Reserve the id and register the name first: the definition pushed here is a
     // placeholder, replaced in `ClassSite::materialise`, but its id is final, so every

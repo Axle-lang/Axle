@@ -124,6 +124,7 @@ and one with no receiver to invent is a free function of its module.
    - Example: `exception HttpException : IOException { code: i32, … }` builds `[message, code]`, not dropping inherited `message`.
    - Inherited entries are attributed to the call-site span (the user reference triggering synthesis), not the parent's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Traits yield a `HirTypeDef::Trait` with method signatures only ; bodies live in the implementing class.
+6. **One name, one id, across crates.** The name table is per-crate and is cleared between crates; `program.types` is not. `LowerCtx::synthesized_type` is the four synthesisers' shared step, taken **after** the metadata lookup confirms the name is a stdlib export: it finds a type already synthesised for the name in `program.types` and re-registers its id in the current crate's table, so a later crate finds it instead of minting a second id for one name. Gating on the metadata keeps a user type from being bound by bare name across a crate boundary.
 
 ### What triggers synthesis
 

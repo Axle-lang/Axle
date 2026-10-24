@@ -150,6 +150,23 @@ impl LowerCtx {
         }
     }
 
+    /// The id of a type already synthesised for `name` anywhere in this program,
+    /// re-registered in the current crate's name table.
+    ///
+    /// A synthesised type lives in `program.types`, which survives the per-crate
+    /// name-table reset. Without this door a later crate mints a second id for
+    /// one name, and the two layouts then fail to agree. The name table is the
+    /// fast path; this is the one that answers across crates.
+    pub(in crate::hir_builder) fn synthesized_type(&mut self, name: &str) -> Option<TypeId> {
+        let id = self
+            .program
+            .types
+            .iter()
+            .find_map(|(id, def)| (def.name() == name).then_some(*id))?;
+        self.naming.ids.insert_type(name.to_string(), id);
+        Some(id)
+    }
+
     /// Whether a name this compilation cannot resolve may be dropped in
     /// silence rather than reported.
     ///

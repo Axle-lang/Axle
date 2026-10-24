@@ -33,20 +33,6 @@ pub(in crate::hir_builder) fn synthesize_struct(
     if let Some(id) = ctx.naming.ids.lookup_type(struct_name) {
         return Some(id);
     }
-    // Global dedup by name, for the same reason `synthesize_enum` does it: one
-    // struct can be reached from two scopes that share no name table (a param
-    // typed `Opts` on a synthesised method, a user literal), and two `TypeId`s
-    // would be two layouts the field paths fail to match on.
-    if let Some((id, _)) = ctx
-        .program
-        .types
-        .iter()
-        .find(|(_, def)| matches!(def, HirTypeDef::Struct { name, .. } if name == struct_name))
-    {
-        let id = *id;
-        ctx.naming.ids.insert_type(struct_name.to_string(), id);
-        return Some(id);
-    }
     let (module_path, exported) = match ctx.stdlib_meta.find_struct_any_module(struct_name) {
         Some((module, t)) => match &t.kind {
             HirTypeExportKind::Struct { fields } => (module.to_string(), fields.clone()),
@@ -54,6 +40,9 @@ pub(in crate::hir_builder) fn synthesize_struct(
         },
         None => return None,
     };
+    if let Some(id) = ctx.synthesized_type(struct_name) {
+        return Some(id);
+    }
 
     let mut fields: Vec<HirField> = Vec::with_capacity(exported.len());
     let mut layout: Vec<FieldLayoutEntry> = Vec::with_capacity(exported.len());

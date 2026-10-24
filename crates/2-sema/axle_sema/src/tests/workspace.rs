@@ -2,7 +2,7 @@
 //! calls, `pub` visibility enforcement, and collision-freedom between
 //! crates that declare the same bare name.
 
-use axle_hir::CrateId;
+use axle_hir::{CrateId, TypeId};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
@@ -551,6 +551,38 @@ fn test_workspace_nested_instantiation_unseen_by_dependency_resolves() {
             }
         }
     }
+}
+
+/// One stdlib name, one `TypeId`, whichever crate names it first. The
+/// synthesised definition lives in `program.types`, which outlives the
+/// per-crate name table; a second crate naming the same class must find it
+/// rather than mint a second id.
+#[test]
+fn test_workspace_one_synthesized_stdlib_type_per_name() {
+    let lib = crate_input(
+        0,
+        "dep",
+        &[],
+        "use std::text::StringBuilder;\n\npub fn make() : StringBuilder { return new StringBuilder(); }\n",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("dep", 0)],
+        "use std::text::StringBuilder;\n\nfn run() : StringBuilder { return new StringBuilder(); }\nfn main() : i32 { return 0; }\n",
+    );
+    let hir = analyze(vec![lib, app]).expect("workspace should analyze");
+    let ids: Vec<TypeId> = hir
+        .types
+        .iter()
+        .filter(|(_, def)| def.name() == "StringBuilder")
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(
+        ids.len(),
+        1,
+        "one stdlib class must have one TypeId, got {ids:?}"
+    );
 }
 
 /// A stdlib generic the dependency instantiated is reused by the dependent.
