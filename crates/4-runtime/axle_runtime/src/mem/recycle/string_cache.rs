@@ -2,16 +2,11 @@
 //!
 //! # Why strings, and why this is the one that pays
 //!
-//! Measured on the bench corpus (`tests/bench/alloc-baseline.md`), the
-//! allocation volume of this language is not objects: it is string buffers.
-//! `word_freq_topk` takes **three million** of them at a mean of 17 bytes,
-//! `hashmap_string` half a million, all in the 8..32-byte band — one block per
-//! element, taken and released. Thirteen of the seventeen benches allocate
-//! fewer than a hundred times in total and have no allocation problem at all.
+//! The allocation volume of this language is not objects: it is string buffers,
+//! one block per element of a text-heavy collection, taken and released.
 //!
-//! Every one of those blocks is the same handful of sizes and dies almost
-//! immediately, which is exactly the stream a size-classed LIFO collapses into
-//! a pointer pop.
+//! Those blocks are a handful of small sizes and die almost immediately, which
+//! is exactly the stream a size-classed LIFO collapses into a pointer pop.
 //!
 //! # The invariant, and why it holds here
 //!
@@ -58,9 +53,9 @@ const ALIGN: usize = 8;
 /// aligned `Layout` and the rounding waste is at most 7 bytes.
 const CLASS_STEP: usize = ALIGN;
 
-/// Number of pooled classes: totals in `[8, 1024]`. Chosen to cover the corpus's
-/// whole measured band with room over it — beyond 1 KiB a string allocation is
-/// rare enough that the allocator's own path is not worth displacing.
+/// Number of pooled classes: totals in `[8, 1024]`. Covers the small-string band
+/// with room over it — beyond 1 KiB a string allocation is rare enough that the
+/// allocator's own path is not worth displacing.
 const NUM_CLASSES: usize = 128;
 
 /// This tier's instance. The mechanism is [`BlockCache`]; what belongs here is

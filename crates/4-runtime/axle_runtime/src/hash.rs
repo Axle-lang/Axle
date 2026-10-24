@@ -22,7 +22,9 @@ use std::hash::{BuildHasherDefault, Hasher};
 /// The byte fallback folds one byte per round. Only the class-name registry
 /// takes it — written once per class at startup, read on a throw.
 #[derive(Default)]
-pub(crate) struct FxI64Hasher(u64);
+pub(crate) struct FxI64Hasher {
+    accumulator: u64,
+}
 
 /// Odd 64-bit multiplier spreading a word's low bits across the whole word —
 /// `rustc`'s own `FxHasher` constant.
@@ -43,11 +45,11 @@ const FINISH_FOLD: u32 = 32;
 
 impl Hasher for FxI64Hasher {
     fn finish(&self) -> u64 {
-        self.0 ^ (self.0 >> FINISH_FOLD)
+        self.accumulator ^ (self.accumulator >> FINISH_FOLD)
     }
 
     fn write_u64(&mut self, i: u64) {
-        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(K);
+        self.accumulator = (self.accumulator.rotate_left(5) ^ i).wrapping_mul(K);
     }
 
     fn write_i64(&mut self, i: i64) {

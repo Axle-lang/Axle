@@ -72,8 +72,7 @@ pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     /// Whether this thread is already inside a shim.
     ///
-    /// The load-bearing guard, and the one a first attempt at this leaves
-    /// out. The shims sit on the allocator's path, and [`TRACKED`] allocates
+    /// The load-bearing guard. The shims sit on the allocator's path, and [`TRACKED`] allocates
     /// when it grows — through Rust's global allocator, which calls
     /// `libc::malloc`, which the redirect covers because it redirects the
     /// *linked module* and not merely user code. An `insert` that grows would
@@ -143,9 +142,9 @@ pub(crate) fn track_free(ptr: *mut c_void) {
             bytes,
         }) = previous
         {
-            profile::note_free(charged, bytes);
+            charged.release(bytes);
         }
-        match verdict(previous) {
+        match Release::of(previous) {
             Release::Balanced => {}
             Release::Double => {
                 // Through `diag`, not `eprintln!`: the macro reaches
@@ -174,17 +173,19 @@ enum Release {
     Foreign,
 }
 
-/// Classify a release from what the tracker last recorded at its address.
-///
-/// Split out from the shim it serves so the three answers can be exercised:
-/// the shim cannot be called from a test — its double-free arm aborts the
-/// process, which is the whole point of it — and a refusal never shown to
-/// fire is not a refusal.
-fn verdict(previous: Option<Slot>) -> Release {
-    match previous {
-        Some(Slot::Live { .. }) => Release::Balanced,
-        Some(Slot::Freed) => Release::Double,
-        None => Release::Foreign,
+impl Release {
+    /// Classify a release from what the tracker last recorded at its address.
+    ///
+    /// Split out from the shim it serves so the three answers can be exercised:
+    /// the shim cannot be called from a test — its double-free arm aborts the
+    /// process, which is the whole point of it — and a refusal never shown to
+    /// fire is not a refusal.
+    fn of(previous: Option<Slot>) -> Release {
+        match previous {
+            Some(Slot::Live { .. }) => Release::Balanced,
+            Some(Slot::Freed) => Release::Double,
+            None => Release::Foreign,
+        }
     }
 }
 
@@ -192,7 +193,7 @@ fn verdict(previous: Option<Slot>) -> Release {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{outside_shim, verdict, Release, Slot};
+    use super::{outside_shim, Release, Slot};
 
     /// A live block, with the fields the classification does not read.
     ///
@@ -212,10 +213,10 @@ mod tests {
     /// covers the linked module, so a block allocated outside it comes back
     /// through a counted `free` having never been counted out.
     #[test]
-    fn test_verdict_tells_the_three_releases_apart() {
-        assert_eq!(verdict(Some(live())), Release::Balanced);
-        assert_eq!(verdict(Some(Slot::Freed)), Release::Double);
-        assert_eq!(verdict(None), Release::Foreign);
+    fn test_release_of_tells_the_three_releases_apart() {
+        assert_eq!(Release::of(Some(live())), Release::Balanced);
+        assert_eq!(Release::of(Some(Slot::Freed)), Release::Double);
+        assert_eq!(Release::of(None), Release::Foreign);
     }
 
     /// An allocator reuses addresses, so a tombstone must be lifted when the
@@ -227,14 +228,17 @@ mod tests {
         let mut map: HashMap<usize, Slot> = HashMap::new();
         let addr = 0x1000usize;
 
-        assert_eq!(verdict(map.insert(addr, live())), Release::Foreign);
-        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Balanced);
-        assert_eq!(verdict(map.insert(addr, Slot::Freed)), Release::Double);
+        assert_eq!(Release::of(map.insert(addr, live())), Release::Foreign);
+        assert_eq!(
+            Release::of(map.insert(addr, Slot::Freed)),
+            Release::Balanced
+        );
+        assert_eq!(Release::of(map.insert(addr, Slot::Freed)), Release::Double);
 
         // The allocator hands the same address back out.
         map.insert(addr, live());
         assert_eq!(
-            verdict(map.insert(addr, Slot::Freed)),
+            Release::of(map.insert(addr, Slot::Freed)),
             Release::Balanced,
             "a recycled block's first release is not its predecessor's second"
         );

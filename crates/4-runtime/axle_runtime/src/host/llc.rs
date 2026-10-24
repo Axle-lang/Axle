@@ -23,9 +23,9 @@
 //! 4. [`UNKNOWN`].
 //!
 //! [`UNKNOWN`] is `i64::MAX`, so `table_bytes >= llc` is false for every table
-//! and no hint is ever emitted. **It is conservative against the measured
+//! and no hint is ever emitted. **It is conservative against the
 //! regression below the cache, and forfeits the gain above it**: a host whose
-//! cache cannot be read behaves exactly as it did before this feature existed.
+//! cache cannot be read gets no hint at all.
 //! The opposite sentinel — `0`, meaning hint everything — would be
 //! conservative in name and a regression in fact: a prefetch issued below the
 //! last-level cache spends bandwidth it cannot recover.
@@ -35,6 +35,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use axle_common::abi::runtime_env;
 
 use super::cache_query;
+#[cfg(target_arch = "x86_64")]
+use super::largest_cache::LargestCache;
 use crate::os_env;
 
 /// "The size of this host's last-level cache could not be established."
@@ -140,23 +142,34 @@ fn parse_override(raw: Option<&str>) -> Option<i64> {
 /// Largest data-or-unified cache the deterministic cache-parameter leaves
 /// report, in bytes.
 ///
-/// Leaf `4` and leaf `0x8000_001D` publish the **same** register layout — Intel
+/// The Intel and AMD cache leaves publish the **same** register layout — Intel
 /// and AMD spell the leaf differently and describe it identically — so one
 /// decoder serves both, and the only per-vendor part is which leaf exists.
 #[cfg(target_arch = "x86_64")]
 fn from_cpuid() -> Option<i64> {
     use std::arch::x86_64::__cpuid;
 
-    /// Leaf `0x8000_001D` is defined only on a CPU advertising topology
+    /// Highest basic leaf the CPU supports is reported by this leaf.
+    const LEAF_BASIC_RANGE: u32 = 0;
+    /// Intel's deterministic cache-parameter leaf.
+    const LEAF_INTEL_CACHE: u32 = 4;
+    /// Highest extended leaf the CPU supports is reported by this leaf.
+    const LEAF_EXTENDED_RANGE: u32 = 0x8000_0000;
+    /// Extended feature bits, among them [`ECX_TOPOEXT`].
+    const LEAF_EXTENDED_FEATURES: u32 = 0x8000_0001;
+    /// AMD's deterministic cache-parameter leaf, same register layout as
+    /// [`LEAF_INTEL_CACHE`].
+    const LEAF_AMD_CACHE: u32 = 0x8000_001D;
+    /// [`LEAF_AMD_CACHE`] is defined only on a CPU advertising topology
     /// extensions; read without the bit it returns whatever the leaf below it
     /// happens to hold.
     const ECX_TOPOEXT: u32 = 1 << 22;
 
-    // Leaf 0 is architecturally present on every x86_64 — it is the leaf
-    // whose whole purpose is reporting which others are.
-    let max_basic = __cpuid(0).eax;
-    if max_basic >= 4 {
-        if let Some(bytes) = cache_leaf_largest(4) {
+    // The basic-range query is architecturally present on every x86_64 — its
+    // whole purpose is reporting which other leaves are.
+    let max_basic = __cpuid(LEAF_BASIC_RANGE).eax;
+    if max_basic >= LEAF_INTEL_CACHE {
+        if let Some(bytes) = cache_leaf_largest(LEAF_INTEL_CACHE) {
             return Some(bytes);
         }
     }
@@ -164,24 +177,21 @@ fn from_cpuid() -> Option<i64> {
     // The extended-range query is likewise architecturally present. A CPU
     // with no extended leaves answers with a value below 0x80000000, which
     // the comparison below rejects before any extended leaf is read.
-    let max_ext = __cpuid(0x8000_0000).eax;
-    if max_ext < 0x8000_001D {
+    let max_ext = __cpuid(LEAF_EXTENDED_RANGE).eax;
+    if max_ext < LEAF_AMD_CACHE {
         return None;
     }
-    // Leaf 0x80000001 is inside the range just established.
-    let topo_ext = __cpuid(0x8000_0001).ecx & ECX_TOPOEXT != 0;
+    // The feature leaf is inside the range just established.
+    let topo_ext = __cpuid(LEAF_EXTENDED_FEATURES).ecx & ECX_TOPOEXT != 0;
     if !topo_ext {
         return None;
     }
-    cache_leaf_largest(0x8000_001D)
+    cache_leaf_largest(LEAF_AMD_CACHE)
 }
 
 /// Enumerate one deterministic cache-parameter leaf and return the size of its
 /// deepest data-carrying cache.
 ///
-/// The comparison is on `(level, size)` rather than size alone: the last level
-/// is the one the guard is about, and a part whose L3 is smaller than the sum
-/// of its L2 slices would otherwise report the wrong one.
 #[cfg(target_arch = "x86_64")]
 fn cache_leaf_largest(leaf: u32) -> Option<i64> {
     use std::arch::x86_64::__cpuid_count;
@@ -194,7 +204,7 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
     const TYPE_NULL: u32 = 0;
     const TYPE_INSTRUCTION: u32 = 2;
 
-    let mut best: Option<(u32, i64)> = None;
+    let mut largest = LargestCache::default();
     for subleaf in 0..MAX_SUBLEAVES {
         // The caller established that `leaf` is within the range this CPU
         // reports supporting, and an out-of-range sub-leaf of an in-range
@@ -223,15 +233,9 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
         else {
             continue;
         };
-        let deeper = match best {
-            None => true,
-            Some((best_level, best_bytes)) => (level, bytes) > (best_level, best_bytes),
-        };
-        if deeper {
-            best = Some((level, bytes));
-        }
+        largest.consider(level, bytes);
     }
-    best.map(|(_, bytes)| bytes)
+    largest.bytes()
 }
 
 /// `cpuid` is an x86 instruction, so everywhere else the chain moves straight

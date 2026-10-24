@@ -3,62 +3,51 @@
 //! # What it is
 //!
 //! A churn-heavy program hands the global allocator a stream of same-size
-//! `alloc` / `dealloc` pairs — a locked, general-purpose path. This intercepts
-//! the pair: a freed block is pushed onto a per-thread, per-size-class LIFO
-//! instead of returned to the allocator, and the next allocation of the same
-//! class pops it back. A handful of unlocked instructions in place of a
-//! `malloc`/`free`.
+//! `alloc` / `dealloc` pairs. This intercepts the pair: a freed block is pushed
+//! onto a per-thread, per-size-class LIFO instead of returned to the allocator,
+//! and the next allocation of the same class pops it back — a few unlocked
+//! instructions in place of a `malloc`/`free`.
 //!
 //! # The reuse invariant
 //!
 //! A request's total is rounded **up** to the next `STEP` multiple; the rounded
 //! value is both the class key and the size actually allocated, so every block
-//! in a class is physically the same size and freely interchangeable. Because
-//! the allocation always uses the rounded size — never the un-rounded total — a
-//! block that once served a 24-byte total can serve a later 32-byte total in
-//! the same class.
+//! in a class is physically the same size and interchangeable.
 //!
 //! That invariant is also the one way to get this wrong: a block allocated with
 //! the *exact* total and then freed into a class that rounds up hands the next
 //! caller fewer bytes than its class promises, and the write past the end is a
-//! heap overflow, not a failed allocation. **Both ends must go through this
-//! cache**, or neither.
+//! heap overflow. **Both ends must go through this cache**, or neither.
 //!
 //! # Bounded by construction
 //!
 //! Each class is depth-capped, so a free-heavy phase cannot grow a thread's
-//! cache without bound; past the cap a freed block is returned to the allocator.
-//! The recycler therefore reduces the *number* of allocator round-trips without
-//! raising the program's resident set — which is the whole point of preferring
-//! it to a growing pool.
+//! cache without bound; past the cap a freed block returns to the allocator.
+//! The recycler reduces the *number* of allocator round-trips without raising
+//! the resident set.
 //!
-//! The cap bounds one thread. It says nothing about a thread that **ends**, and
-//! that is the other half: whatever a dying thread still holds is reachable
-//! from nothing afterwards. A loop that ends threads is then a loop that
-//! retains — bounded per thread, unbounded over a program's life.
-//! [`BlockCache::drain`] is what closes it.
+//! The cap bounds one thread, not a thread that **ends**: whatever a dying
+//! thread still holds is reachable from nothing afterwards, so a loop that ends
+//! threads is a loop that retains. [`BlockCache::drain`] closes it.
 //!
-//! **Called explicitly, never from a destructor.** This type has no `Drop`:
-//! a `thread_local!` whose value must be dropped emits a TLS teardown
-//! callback the linker keeps as a root, and that root reaches std's panic
-//! printer in every binary (see [`crate::lazy_slot`]). It would also have
-//! nowhere to run from — the string pool is reached *during* teardown, since
-//! the message buffer releases into it, and a thread-local being dropped
+//! **Called explicitly, never from a destructor.** This type has no `Drop`: a
+//! `thread_local!` that must be dropped emits a TLS teardown callback the linker
+//! keeps as a root, and that root reaches std's panic printer in every binary
+//! (see [`crate::lazy_slot`]). It would also have nowhere to run from — the
+//! string pool is reached *during* teardown, and a thread-local being dropped
 //! cannot be reached with `with`.
 //!
-//! So the drain is a participant of [`crate::thread_teardown::run`], which
-//! every runtime-spawned thread calls at the end of its body. A thread this
-//! runtime did not spawn keeps what it last held until process exit — the
-//! same bargain `thread_teardown` makes for every other per-thread cache.
+//! So the drain is a participant of [`crate::thread_teardown::run`], which every
+//! runtime-spawned thread calls at the end of its body. A thread this runtime
+//! did not spawn keeps what it last held until process exit.
 //!
 //! # Parameters, and why they are per-instance
 //!
-//! `ALIGN` and `STEP` are properties of what a given user stores, not policy:
-//! a `Shared<T>` block is 16-byte aligned because its header is, and a string
-//! buffer is 8-byte aligned because its length word is. Forcing one instance's
-//! granularity on the other would round every 8-byte string to 16 — doubling
-//! the waste on the single most common allocation size in the bench set.
-//! `DEPTH_CAP` is the opposite: a retention policy, the same for everyone.
+//! `ALIGN` and `STEP` are properties of what a given user stores: a `Shared<T>`
+//! block is 16-byte aligned because its header is, a string buffer 8-byte
+//! aligned because its length word is. One instance's granularity forced on the
+//! other would round every 8-byte string to 16. `DEPTH_CAP` is the opposite: a
+//! retention policy, the same for everyone.
 
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::{mem, ptr};
@@ -91,23 +80,15 @@ pub(crate) struct BlockCache<const ALIGN: usize, const STEP: usize, const N: usi
 
 impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, STEP, N> {
     /// The three things this mechanism assumes of its parameters, checked when
-    /// an instance is monomorphised rather than stated in prose.
-    ///
-    /// Prose is what they were, and prose is read by whoever is already
-    /// looking. This module presents itself as a mechanism without a user, so
-    /// the reader who breaks one of these is the one writing the *third*
-    /// instance, who has no reason to come here first. Each failure is silent
-    /// in the way this whole module must not be:
+    /// an instance is monomorphised: the reader who breaks one is the one writing
+    /// the next instance, with no reason to come here first.
     ///
     /// * `STEP` a power of two - [`Self::class_bytes`] rounds with
-    ///   `& !(STEP - 1)`, which is a round-up only for a power of two. Anything
-    ///   else does not round, it corrupts the class key.
+    ///   `& !(STEP - 1)`, which corrupts the class key for anything else.
     /// * `STEP >= 8` - a cached block stores the next block's base in its own
-    ///   first word, so the smallest class must hold a pointer. A smaller step
-    ///   writes eight bytes into a block that has fewer.
+    ///   first word, so the smallest class must hold a pointer.
     /// * `ALIGN >= 8` - that same word must be aligned for the load and store
-    ///   in [`Self::try_alloc`] / [`Self::free`], and its alignment is the
-    ///   block's.
+    ///   in [`Self::try_alloc`] / [`Self::free`].
     const _PARAMS_ARE_SOUND: () = {
         assert!(
             STEP.is_power_of_two(),
@@ -125,9 +106,8 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
 
     /// A cache holding nothing - the `const` initialiser a `thread_local!` needs.
     ///
-    /// Every instance goes through here, which is why the parameter checks are
-    /// forced from here: an associated `const` is only evaluated where it is
-    /// used, so one nobody names is a check nobody runs.
+    /// The parameter checks are forced from here because an associated `const`
+    /// is only evaluated where it is named.
     pub(crate) const EMPTY: Self = {
         let () = Self::_PARAMS_ARE_SOUND;
         Self {
@@ -138,13 +118,11 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
 
     /// Return every retained block to the global allocator and reset to empty.
     ///
-    /// Run from each tier's `teardown`, itself a participant of
-    /// [`crate::thread_teardown::run`]. Without it the depth cap bounds what
-    /// one *live* thread holds and nothing bounds what a program's dead
+    /// Run from each tier's `teardown` (see [`crate::thread_teardown::run`]):
+    /// the depth cap bounds a *live* thread, nothing else bounds what dead
     /// threads hold between them.
     ///
-    /// Idempotent: heads are nulled and depths zeroed as the walk goes, so a
-    /// teardown may run twice and a thread may keep allocating after one.
+    /// Idempotent: heads are nulled and depths zeroed as the walk goes.
     pub(crate) fn drain(&mut self) {
         for idx in 0..N {
             let Some(layout) = Self::class_layout((idx + 1) * STEP) else {
@@ -172,13 +150,11 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// Round `total` up to the next `STEP` multiple — the physical size a class
     /// allocates, and the invariant that makes its blocks interchangeable.
     ///
-    /// Saturating, so the two build profiles answer the same thing. A plain
+    /// Saturating, so both build profiles answer alike. A plain
     /// `total + (STEP - 1)` panics in debug and wraps to a *small* number in
-    /// release, and the release half is the dangerous one: a wrapped class of
-    /// zero is a valid `Layout` that `std::alloc::alloc` may not be given.
-    /// Saturating leaves the size absurd instead of small, so
-    /// [`Self::class_layout`] refuses it for the reason it actually is, a
-    /// request past `isize::MAX`, on both profiles and without a panic.
+    /// release, where a wrapped class of zero is a `Layout` `alloc` may not be
+    /// given. Saturating leaves the size absurd, so [`Self::class_layout`]
+    /// refuses it as a request past `isize::MAX`, without a panic.
     #[inline]
     pub(crate) const fn class_bytes(total: usize) -> usize {
         total.saturating_add(STEP - 1) & !(STEP - 1)
@@ -196,10 +172,8 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
 
     /// How many blocks this thread currently retains in class `idx`.
     ///
-    /// The one observation the cap is testable through: that a free-heavy phase
-    /// stops retaining at [`DEPTH_CAP`] is a claim about the resident set, and
-    /// a claim about the resident set that nothing can read is not a guard.
-    /// Test-only — production code has no business reading a cache's fill.
+    /// The observation the cap is testable through; production code has no
+    /// business reading a cache's fill.
     #[cfg(test)]
     #[inline]
     pub(crate) fn depth(&self, idx: usize) -> u32 {
@@ -215,21 +189,11 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// The backing layout for a `class_bytes`-sized block, or `None` when no
     /// block of that size may be allocated.
     ///
-    /// `None` covers two cases, and the second is the one worth naming.
-    /// A size past `isize::MAX` cannot form a `Layout` at all - that includes a
-    /// total whose rounding pushed it over, which is why the check is here and
-    /// not at the caller. A size of **zero** forms a perfectly valid `Layout`
-    /// and is nonetheless refused, because passing one to `std::alloc::alloc`
-    /// is undefined behaviour. Zero reaches here two ways:
-    /// [`Self::class_bytes`] wraps to it for a total within `STEP` of
-    /// `usize::MAX`, and a caller may simply pass `0`.
-    ///
-    /// Both are ruled out upstream — the string tier bounds its payload
-    /// by `STRING_MAX_PAYLOAD_BYTES`, the `Shared<T>` tier rejects a zero size
-    /// and fails its own `layout_for` on overflow. The point is that this file
-    /// should not have to know that: the `SAFETY` notes below claim the layout
-    /// is non-zero, and this is what makes the claim true here rather than
-    /// borrowed from whoever happens to call.
+    /// `None` for a size past `isize::MAX` (including a total whose rounding
+    /// pushed it over) and for **zero**, which forms a valid `Layout` that
+    /// `std::alloc::alloc` must not be given. Callers already rule both out, but
+    /// the non-zero claim in the `SAFETY` notes below is made true here rather
+    /// than borrowed from whoever calls.
     #[inline]
     fn class_layout(class_bytes: usize) -> Option<Layout> {
         if class_bytes == 0 {
@@ -263,21 +227,18 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// [`Self::alloc`], but a failed allocation is a **null return** instead of
     /// an abort.
     ///
-    /// Two callers want opposite things from an out-of-memory, and neither is
-    /// wrong: a `Shared<T>` allocation aborts like `Rc::new`, while a string
-    /// buffer's null return is what lets the runtime raise
-    /// `IllegalStateException` instead of killing the process. Splitting the
-    /// policy from the mechanism is what lets one cache serve both — the
-    /// alternative was a second cache that differed in one branch.
+    /// Two callers want opposite things from an out-of-memory: a `Shared<T>`
+    /// allocation aborts like `Rc::new`, while a string buffer's null return lets
+    /// the runtime raise `IllegalStateException`. Splitting policy from mechanism
+    /// lets one cache serve both.
     ///
     /// # Safety
     ///
     /// As [`Self::alloc`].
     pub(crate) unsafe fn try_alloc(&mut self, total: usize) -> *mut u8 {
         let class = Self::class_bytes(total);
-        // The hit comes first: a pooled class is small and non-zero by
-        // construction (`class_index` bounds it), so its layout is only needed
-        // on the miss below.
+        // A pooled class is small and non-zero by construction, so its layout is
+        // only needed on the miss below.
         if let Some(idx) = Self::class_index(class) {
             let head = self.heads[idx];
             if !head.is_null() {
@@ -315,9 +276,8 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         let class = Self::class_bytes(total);
         if let Some(idx) = Self::class_index(class) {
             if self.depth[idx] < DEPTH_CAP {
-                // Poison the block so a use-after-free read lands on a
-                // non-length, non-index, non-printable pattern, not another live
-                // string of the class. Debug only — a write per free.
+                // Poison, so a use-after-free reads a pattern no length, index or
+                // text takes, not another live block of the class.
                 // SAFETY: `base` owns `class` bytes, which is what is written.
                 #[cfg(debug_assertions)]
                 unsafe {
@@ -367,9 +327,9 @@ mod tests {
         assert_eq!(Fine::class_bytes(9), 16);
     }
 
-    /// The finer grain is the reason the parameters exist. On the size the
-    /// bench set allocates three million times — an 8-byte total — the coarse
-    /// step costs twice the memory for the same block.
+    /// The finer grain is the reason the parameters exist. On the smallest
+    /// string total, an 8-byte one, the coarse step costs twice the memory for
+    /// the same block.
     #[test]
     fn test_finer_step_halves_the_rounding_waste() {
         assert_eq!(Fine::class_bytes(8), 8);

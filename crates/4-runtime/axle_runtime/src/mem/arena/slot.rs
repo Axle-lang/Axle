@@ -4,40 +4,36 @@
 //!
 //! The inlined arena fast path accumulates into five LLVM globals, and a rewind
 //! reclaims chunks those globals name. A thread has one set of both, so a
-//! context that yields without giving them up leaves its objects in the very
-//! state the next context accumulates into: the next one's rewind pops the
-//! chunk the parked context lives in and runs its registered destructors above
-//! the parked context's mark, tearing down objects its owner still holds.
+//! context that yields without giving them up leaves its objects in the state
+//! the next context accumulates into: the next one's rewind pops the parked
+//! context's chunk and runs its destructors, tearing down objects its owner
+//! still holds.
 //!
 //! A [`TaskContext`](crate::task::tcb::TaskContext) carries one word the switch
-//! leaves untouched — `ctx_extra` — and this module puts an `ArenaSlot` there.
-//! The slot holds both halves of that context's arena:
+//! leaves untouched — `ctx_extra` — and this module puts an `ArenaSlot` there,
+//! holding both halves of that context's arena:
 //!
 //! * the **blob** — the five globals as the program spells them. Opaque here:
-//!   its layout belongs to the program that emits it, and the four operations
-//!   that mint, save, load and release one are the program's own `internal`
-//!   functions, registered once at start-up through
+//!   its layout belongs to the program, whose four `internal` functions that
+//!   mint, save, load and release one are registered at start-up through
 //!   [`axle_arena_ops_register`]. An unregistered runtime keeps [`NOOPS`], so
 //!   the state half still moves and nothing dereferences a null blob.
 //! * the **state** — the chunks, freelist, big allocations and finalizers of
 //!   [`super::state`].
 //!
-//! Both move on every switch, because either alone is corrupt: a globals-only
-//! swap hands the incoming context a bump cursor into the outgoing one's chunk
-//! table, and a state-only swap hands it a cursor into chunks the outgoing one
-//! has since handed to the freelist.
+//! Both move on every switch, because either alone is corrupt: globals alone
+//! hand the incoming context a cursor into the outgoing one's chunk table, state
+//! alone a cursor into chunks the outgoing one has since freed.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: a switch is between exactly two contexts of one thread — the one
-//! leaving and the one entering, each owning its own slot, never the same one
-//! twice. Exit: the live arena belongs to the context now running, and the
-//! other's sits parked on its own slot. Nothing else writes either half.
+//! Entry: a switch is between exactly two contexts of one thread, each owning
+//! its own slot. Exit: the live arena belongs to the context now running, the
+//! other's sits parked on its slot, and nothing else writes either half.
 //!
 //! A thread's own frame is a context like any other: its slot is minted at the
 //! first switch-in, so the frame that hosts tasks has somewhere to keep its
-//! arena while a task runs on its stack, and a task that hosts another restores
-//! the enclosing one by the same mechanism.
+//! arena while a task runs on its stack.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -56,9 +52,8 @@ use super::state::{install_active, take_active, ArenaState};
 /// The operations a program offers over one arena blob, as the four function
 /// pointers it registers.
 ///
-/// A table rather than four independent symbols: the runtime holds one pointer
-/// into a layout it cannot read, so the four operations over that layout travel
-/// together and a program cannot register half of them.
+/// A table, so a program cannot register half of the four operations over a
+/// layout the runtime cannot read.
 #[derive(Clone, Copy)]
 struct ArenaOps {
     /// Reserve one zeroed blob, or abort — never null for a registered table.
@@ -74,14 +69,13 @@ struct ArenaOps {
 /// The table a runtime with no program behind it reads: no blob, and nothing to
 /// do with one.
 ///
-/// This crate's tests and an embedder calling in before registration have no
-/// blob to offer, and neither may be refused the switch — the state half moves
-/// regardless. So the default is no-ops, not an error or a test stand-in.
+/// Tests and an embedder calling in before registration have no blob to offer
+/// and may not be refused the switch; the state half moves regardless.
 ///
-/// **No-op is the unsafe direction** for a program that has arena globals: the
-/// chunk table would move while the globals stayed. The compiler closes it — a
-/// program whose HIR allocates in the arena (`HirProgram::uses_arena`)
-/// registers its operations before any user statement runs.
+/// **No-op is the unsafe direction** for a program with arena globals: the chunk
+/// table would move while the globals stayed. The compiler closes it — a program
+/// that allocates in the arena (`HirProgram::uses_arena`) registers its
+/// operations before any user statement runs.
 const NOOPS: ArenaOps = ArenaOps {
     blob_new: no_blob,
     save: ignore_blob,
@@ -101,13 +95,12 @@ static OPS: AtomicPtr<ArenaOps> = AtomicPtr::new(ptr::null_mut());
 /// Hand the runtime the four operations that move the inlined arena globals in
 /// and out of the execution context they belong to.
 ///
-/// Called once from the generated program's prologue, before any user statement
-/// runs. The addresses are the program's own `internal` functions over a layout
-/// only the program spells.
+/// Called once from the generated program's prologue, with the addresses of the
+/// program's own `internal` functions.
 ///
-/// The table is leaked: it must outlive any reader, and a table freed on a
-/// second registration could be one another thread is copying. A repeat leaks
-/// one table, bounded by the calls of a symbol user source cannot name.
+/// The table is leaked: it must outlive any reader, and one freed on a repeat
+/// registration could be mid-copy on another thread. A repeat leaks one table,
+/// bounded by the calls of a symbol user source cannot name.
 #[no_mangle]
 pub extern "C" fn axle_arena_ops_register(
     blob_new: extern "C" fn() -> *mut u8,

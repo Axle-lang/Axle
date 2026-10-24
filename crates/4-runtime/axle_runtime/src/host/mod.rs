@@ -23,3 +23,5 @@ pub mod llc;
 
 mod cache_query;
 pub(crate) mod cpu_count;
+#[cfg(any(target_arch = "x86_64", target_os = "linux", windows))]
+mod largest_cache;

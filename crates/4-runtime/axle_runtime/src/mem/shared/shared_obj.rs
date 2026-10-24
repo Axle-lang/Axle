@@ -1,14 +1,14 @@
 //! Shared-object memory foundation: the 16-byte header preceding every
-//! `Shared<T>` payload, its allocation-layout computation, the strong-side
-//! free leaf, and two of the three `Weak<T>` lifecycle leaves (downgrade /
-//! upgrade).
+//! `Shared<T>` payload, its allocation-layout computation, the allocation and
+//! strong-side free leaves, and two of the three `Weak<T>` lifecycle leaves
+//! (downgrade / upgrade).
 //!
 //! Single-sourced here so one body serves both the staticlib symbol lld
 //! resolves against AND the standalone LLVM-IR blob `build.rs` emits
 //! (`rustc --emit=llvm-ir`). `axle_codegen` folds that blob into the user
-//! module as `available_externally`, so `axle_shared_free`,
-//! `axle_shared_downgrade`, and `axle_weak_upgrade` **inline** at their call
-//! sites instead of crossing the opaque `libaxle_runtime.a` boundary.
+//! module as `available_externally`, so `axle_shared_alloc`,
+//! `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade` and
+//! `axle_weak_upgrade` **inline** at their call sites instead of crossing the opaque `libaxle_runtime.a` boundary.
 //! Because both artefacts come from this one body there is no drift: the
 //! inlined fast path and the linked fallback are the same code.
 //!
@@ -100,6 +100,17 @@ pub(crate) struct Header {
     pub(crate) size: u64,
 }
 
+impl Header {
+    /// The header that precedes the payload at `user_ptr`.
+    ///
+    /// # Safety
+    /// `user_ptr` must be a payload pointer returned by `axle_shared_alloc`.
+    #[inline(always)]
+    pub(crate) unsafe fn of(user_ptr: *const u8) -> *const Header {
+        user_ptr.sub(HEADER_SIZE).cast()
+    }
+}
+
 /// Compute the backing-allocation layout for a `user_size`-byte payload,
 /// returning `None` when `HEADER_SIZE + user_size` overflows `usize`. A
 /// silent wrap would build a tiny `Layout` and corrupt the heap on the
@@ -114,14 +125,13 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 ///
 /// **Out-of-memory aborts the process** (the cache's `handle_alloc_error`, or
 /// libc's `abort` for a size no allocator could satisfy — the same OOM policy as
-/// `Box::new` / `Rc::new`), rather than raising a catchable Axle exception. That is what keeps this a self-contained native-IR leaf (no
-/// `marshal::raise` dependency): the whole body reduces to `alloc` + three
-/// stores on the hot path, so `axle_codegen` folds it in as
-/// `available_externally` and **inlines** every `new shared T()` allocation,
-/// and the call site emits no post-alloc `axle_has_exception` poll (the alloc
-/// cannot throw). A `new shared` OOM is unrecoverable by construction —
-/// aborting matches the arena's big-alloc failure and the libc-malloc heap
-/// tier, and is the price of the inlined fast path.
+/// `Box::new` / `Rc::new`), rather than raising a catchable Axle exception.
+/// That keeps this a self-contained native-IR leaf (no `marshal::raise`
+/// dependency): the hot path is `alloc` plus three stores, so `axle_codegen`
+/// folds it in and **inlines** every `new shared T()`, and the call site emits
+/// no post-alloc `axle_has_exception` poll (the alloc cannot throw). The abort
+/// matches the arena's big-alloc failure and the libc-malloc heap tier, and is
+/// the price of the inlined fast path.
 #[no_mangle]
 pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     if size == 0 {
@@ -177,7 +187,7 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
 /// # Safety
 /// `user_ptr` must originate from `axle_shared_alloc` and be non-null.
 pub(crate) unsafe fn release_weak(user_ptr: *mut u8) {
-    let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+    let header = Header::of(user_ptr);
     if (*header).weak.load(Ordering::Acquire) == 1 {
         let size = (*header).size as usize;
         axle_shared_cache_free(user_ptr.sub(HEADER_SIZE), HEADER_SIZE + size);
@@ -264,7 +274,7 @@ pub extern "C" fn axle_shared_dealloc(user_ptr: *mut u8) {
     // `HEADER_SIZE` header (carrying `size`) precedes it and the block is a
     // single `layout_for(size)` allocation.
     unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let header = Header::of(user_ptr);
         let size = (*header).size as usize;
         // Same class reconstruction as `release_weak`: hand the block to the
         // thread-local cache (free-list push, or `dealloc` when full).
@@ -292,7 +302,7 @@ pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
     // SAFETY: `user_ptr` originated from `axle_shared_alloc` (caller
     // guarantees a live `Shared<T>` handle), and `libc_abort` does not return.
     unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let header = Header::of(user_ptr);
         let prev = (*header).weak.fetch_add(1, Ordering::Relaxed);
         if prev == u32::MAX {
             libc_abort();
@@ -318,7 +328,7 @@ pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
     // SAFETY: `user_ptr` originated from `axle_shared_alloc`, and `libc_abort`
     // does not return.
     unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let header = Header::of(user_ptr);
         let strong = &(*header).strong;
         let mut cur = strong.load(Ordering::Relaxed);
         loop {
@@ -360,7 +370,7 @@ mod tests {
         let payload = axle_shared_alloc(40);
         // SAFETY: `payload` is live, and a header precedes it.
         let (strong, weak, size) = unsafe {
-            let header = payload.sub(HEADER_SIZE) as *const Header;
+            let header = Header::of(payload);
             (
                 (*header).strong.load(Ordering::Relaxed),
                 (*header).weak.load(Ordering::Relaxed),
@@ -412,7 +422,7 @@ mod tests {
             // SAFETY: `p` is live; overwrite the header's weak counter to
             // simulate the saturated state without 2^32 real downgrades.
             unsafe {
-                let header = p.sub(HEADER_SIZE) as *const Header;
+                let header = Header::of(p);
                 (*header).weak.store(u32::MAX, Ordering::Release);
             }
             axle_shared_downgrade(p); // weak u32::MAX → overflow → abort

@@ -1,6 +1,6 @@
 //! The process allocator — libc's, for Rust's heap as well as Axle's.
 //!
-//! Two reasons, and the second is the one that is measured.
+//! Two reasons, and the second is the one that shows in no profile.
 //!
 //! **One allocator for the whole process.** Axle's own heap already goes
 //! through libc (`memory.rs`, the recyclers, `axle_string_pool_free`).

@@ -12,18 +12,16 @@
 //! bytes 16..    — user data
 //! ```
 //!
-//! The counts are `u32` (4 billion references to one object would exhaust
-//! memory before wrapping), and 16 bytes keeps the returned `user_ptr`
-//! 16-byte aligned — the payload's required alignment — at zero ABI cost.
-//! `axle_shared_alloc(size)` returns the **user data**; the header pointer is
-//! `user_ptr - HEADER_SIZE`.
+//! The counts are `u32` (4 billion references would exhaust memory before
+//! wrapping), and 16 bytes keeps `user_ptr` 16-byte aligned, the payload's
+//! alignment. `axle_shared_alloc(size)` returns the **user data**; the header is
+//! at `user_ptr - HEADER_SIZE`.
 //!
 //! # The weak model (mirrors `std::sync::Arc` / `Weak`)
 //!
-//! The strong refs collectively hold **one** implicit weak reference, so
-//! `weak` starts at `1`. The payload is dropped (by the compiler-emitted
-//! destructor) when the strong count hits zero, and the backing **block** is
-//! freed only when the weak count hits zero:
+//! The strong refs collectively hold **one** implicit weak reference, so `weak`
+//! starts at `1`. The payload is dropped (by the compiler-emitted destructor)
+//! when the strong count hits zero, the **block** only when the weak count does:
 //!
 //! - `axle_refcount_decrement` returns `1` on the last strong drop — the
 //!   compiler then runs the destructor and calls `axle_shared_free`, which
@@ -34,15 +32,14 @@
 //!   `axle_weak_decrement` is the `Weak` drop, and `axle_weak_upgrade`
 //!   CAS-bumps the strong count iff it is still non-zero, else returns null.
 //!
-//! A reference cycle is broken by making one edge a `Weak<T>`: its block is
-//! reclaimed once the strong owners drop, even though the weak edge still
-//! names it (a later upgrade then returns null).
+//! A cycle is broken by making one edge a `Weak<T>`: the block is reclaimed once
+//! the strong owners drop, and a later upgrade returns null.
 //!
 //! # Safety
 //!
-//! All `unsafe` blocks operate on memory returned by `std::alloc::alloc` whose
-//! layout is computed deterministically from `size`; `user_ptr - HEADER_SIZE`
-//! is sound as long as the pointer originated from `axle_shared_alloc`.
+//! Every `unsafe` block works on memory whose layout is computed from `size`;
+//! `user_ptr - HEADER_SIZE` is sound while the pointer came from
+//! `axle_shared_alloc`.
 
 use std::mem;
 use std::sync::atomic::{fence, Ordering};
@@ -52,15 +49,13 @@ use axle_common::limits::{self, REFCOUNT_LAST_DROP};
 use crate::halt;
 use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITIAL_STRONG};
 
-// The last strong drop happens exactly when the single remaining owner (the
-// `REFCOUNT_INITIAL_STRONG` state) decrements — so the shared last-drop sentinel
-// *is* that initial single-owner count. Tie them so a change to either flags the
-// other, across the crate boundary.
+// The last strong drop is the single remaining owner (the
+// `REFCOUNT_INITIAL_STRONG` state) decrementing, so the shared sentinel *is*
+// that count; tying them flags a change to either across the crate boundary.
 const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 
-// `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two `Weak<T>`
-// fns live in `shared_obj`, re-stating `HEADER_SIZE` / `ALIGN` as literals (it
-// builds standalone); the asserts below tie them back to the canonical limits.
+// `shared_obj` restates `HEADER_SIZE` / `ALIGN` as literals (it builds
+// standalone); the asserts below tie them back to the canonical limits.
 const _: () = assert!(HEADER_SIZE == limits::SHARED_HEADER_SIZE);
 const _: () = assert!(ALIGN == limits::SHARED_ALLOC_ALIGN);
 
@@ -69,9 +64,7 @@ const _: () = assert!(ALIGN == limits::SHARED_ALLOC_ALIGN);
 // tying the struct's field offsets to them makes a reorder fail the build here.
 const _: () = {
     use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
-    // `strong` is the first field, so its header-relative offset is 0 — the
-    // `SHARED_STRONG_OFFSET` datum is exactly `-HEADER_SIZE` (user-pointer
-    // relative), the anchor the other two are measured against.
+    // `strong` is first: the anchor the other two offsets are measured against.
     assert!(mem::offset_of!(Header, strong) == 0);
     assert!(mem::offset_of!(Header, weak) as i64 == SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET);
     assert!(mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
@@ -111,11 +104,9 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     // SAFETY: `user_ptr` originates from `axle_shared_alloc`; subtracting
     // HEADER_SIZE yields the header that was initialised there.
     unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        // `Relaxed`, like `Arc::clone`: the caller already holds a live strong
-        // reference, and the cross-thread happens-before is carried by the last
-        // drop's `fetch_sub(Release)` + `fence(Acquire)`. `AcqRel` would only
-        // add a barrier for no added guarantee.
+        let header = Header::of(user_ptr);
+        // `Relaxed`, like `Arc::clone`: the caller holds a live reference, and
+        // the happens-before is carried by the last drop's `Release` + fence.
         let prev = (*header).strong.fetch_add(1, Ordering::Relaxed);
         // Abort-on-overflow, matching `std::sync::Arc::clone`'s policy:
         // a wrap to zero would cause the next decrement to free still-live
@@ -145,12 +136,9 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     );
     // SAFETY: same invariant as `axle_refcount_increment`.
     unsafe {
-        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        // `Release` on the decrement publishes any writes prior to drop;
-        // the matching `Acquire` fence on the last decrement synchronises
-        // with every prior `Release` decrement from sibling threads, so
-        // the destructor sees the latest payload bytes (the `Arc::drop`
-        // pattern).
+        let header = Header::of(user_ptr);
+        // `Release` publishes prior writes; the `Acquire` fence on the last drop
+        // synchronises with every sibling's decrement (the `Arc::drop` pattern).
         let prev = (*header).strong.fetch_sub(1, Ordering::Release);
         debug_assert!(
             prev != 0,
@@ -158,10 +146,8 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
              on {:p}",
             user_ptr,
         );
-        // Release builds drop the `debug_assert!`; a decrement past zero
-        // would wrap the strong count to `u32::MAX`, reviving freed data
-        // and reporting "not last" so the destructor never runs. Abort
-        // deterministically, the mirror of the increment overflow guard.
+        // A decrement past zero would wrap to `u32::MAX` and revive freed data;
+        // abort, as the increment overflow guard does.
         if prev == 0 {
             halt::abort();
         }
@@ -211,7 +197,7 @@ mod tests {
     use super::*;
 
     unsafe fn counts(p: *mut u8) -> (u32, u32) {
-        let header = p.sub(HEADER_SIZE) as *const Header;
+        let header = Header::of(p);
         (
             (*header).strong.load(Ordering::Acquire),
             (*header).weak.load(Ordering::Acquire),
@@ -301,7 +287,7 @@ mod tests {
             // to simulate the post-double-free state without actually
             // freeing the block.
             unsafe {
-                let header = p.sub(HEADER_SIZE) as *const Header;
+                let header = Header::of(p);
                 (*header).strong.store(0, Ordering::Release);
             }
             axle_refcount_decrement(p); // strong 0 → underflow → abort
@@ -337,7 +323,7 @@ mod tests {
             // SAFETY: `p` is live; overwrite the header's strong counter to
             // simulate the saturated state without 2^32 real increments.
             unsafe {
-                let header = p.sub(HEADER_SIZE) as *const Header;
+                let header = Header::of(p);
                 (*header).strong.store(u32::MAX, Ordering::Release);
             }
             axle_refcount_increment(p); // strong u32::MAX → overflow → abort
@@ -527,7 +513,7 @@ mod tests {
             // SAFETY: `p` is live; we overwrite the header's weak counter to
             // simulate the post-double-free state without freeing the block.
             unsafe {
-                let header = p.sub(HEADER_SIZE) as *const Header;
+                let header = Header::of(p);
                 (*header).weak.store(0, Ordering::Release);
             }
             axle_weak_decrement(p); // weak 0 → underflow → abort
@@ -567,7 +553,7 @@ mod tests {
             // SAFETY: `p` is live; overwrite the header's strong counter to
             // simulate the saturated state without extra references.
             unsafe {
-                let header = p.sub(HEADER_SIZE) as *const Header;
+                let header = Header::of(p);
                 (*header).strong.store(u32::MAX, Ordering::Release);
             }
             axle_weak_upgrade(p); // strong u32::MAX → checked_add None → abort

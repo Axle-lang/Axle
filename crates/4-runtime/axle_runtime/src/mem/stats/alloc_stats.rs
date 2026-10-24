@@ -69,28 +69,42 @@ static REALLOC_CALLS: AtomicU64 = AtomicU64::new(0);
 /// [`ALLOC_BYTES`].
 static FREED_BYTES: AtomicU64 = AtomicU64::new(0);
 
-/// Requested-size histogram. A flat array of atomics rather than a lock: the
-/// shim sits in front of `malloc`, so it must not be able to block.
-#[allow(clippy::declare_interior_mutable_const)]
-const ZERO: AtomicU64 = AtomicU64::new(0);
-static HISTOGRAM: [AtomicU64; BUCKETS] = [ZERO; BUCKETS];
-
-/// The bucket a request of `size` bytes belongs to.
-fn bucket(size: u64) -> usize {
-    if size == 0 {
-        return 0;
-    }
-    // `64 - leading_zeros` is the index of the highest set bit + 1, i.e. the
-    // power-of-two band the size sits in.
-    let band = (u64::BITS - size.leading_zeros()) as usize;
-    band.min(BUCKETS - 1)
+/// Requested sizes by power-of-two band. A flat array of atomics rather than a
+/// lock: the shim sits in front of `malloc`, so it must not be able to block.
+struct SizeHistogram {
+    bands: [AtomicU64; BUCKETS],
 }
+
+impl SizeHistogram {
+    const fn new() -> Self {
+        Self {
+            bands: [const { AtomicU64::new(0) }; BUCKETS],
+        }
+    }
+
+    /// The band a request of `size` bytes belongs to.
+    fn band_of(size: u64) -> usize {
+        if size == 0 {
+            return 0;
+        }
+        // `64 - leading_zeros` is the index of the highest set bit + 1, i.e. the
+        // power-of-two band the size sits in.
+        let band = (u64::BITS - size.leading_zeros()) as usize;
+        band.min(BUCKETS - 1)
+    }
+
+    fn record(&self, size: u64) {
+        self.bands[Self::band_of(size)].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+static HISTOGRAM: SizeHistogram = SizeHistogram::new();
 
 /// Record one allocation of `size` bytes.
 fn note_alloc(size: u64) {
     ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
     ALLOC_BYTES.fetch_add(size, Ordering::Relaxed);
-    HISTOGRAM[bucket(size)].fetch_add(1, Ordering::Relaxed);
+    HISTOGRAM.record(size);
 }
 
 /// Record one release, whatever shim performed it — `free`, one of the sized
@@ -137,8 +151,7 @@ pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut 
 /// `size` bytes (the byte counter carries the whole new block) *and* as a
 /// release of the old one — without the second half, a
 /// program whose buffers only ever grow reports a shortfall that is not a
-/// leak, and the `allocs == frees` reading the marked corpus asserts cannot
-/// hold for it. A growth the allocator extends in place still moves the block
+/// leak, and the `allocs == frees` balance reading cannot hold for it. A growth the allocator extends in place still moves the block
 /// on the ledger, which is what the allocation side already assumed.
 ///
 /// # Safety
@@ -244,7 +257,7 @@ pub unsafe extern "C" fn __axle_stats_buffer_realloc(ptr: *mut c_void, size: usi
 /// Counting stand-in for the string-buffer recycler's allocation.
 ///
 /// The recycler is where a string buffer is actually taken from, so leaving it
-/// uncounted made a program that allocates three million of them report thirty.
+/// uncounted would report a string-heavy program as nearly allocation-free.
 /// Routing an allocation somewhere new does not make it stop happening, and a
 /// counter that says otherwise is worse than no counter.
 ///
@@ -401,7 +414,7 @@ struct Histogram;
 
 impl Display for Histogram {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        for (i, slot) in HISTOGRAM.iter().enumerate() {
+        for (i, slot) in HISTOGRAM.bands.iter().enumerate() {
             let n = slot.load(Ordering::Relaxed);
             if n == 0 {
                 continue;
@@ -424,21 +437,21 @@ mod tests {
     /// counted under the power of two it reaches, not the one it fits in.
     #[test]
     fn test_bucket_bands_by_highest_set_bit() {
-        assert_eq!(bucket(0), 0);
-        assert_eq!(bucket(1), 1);
-        assert_eq!(bucket(2), 2);
-        assert_eq!(bucket(3), 2);
-        assert_eq!(bucket(4), 3);
-        assert_eq!(bucket(255), 8);
-        assert_eq!(bucket(256), 9);
+        assert_eq!(SizeHistogram::band_of(0), 0);
+        assert_eq!(SizeHistogram::band_of(1), 1);
+        assert_eq!(SizeHistogram::band_of(2), 2);
+        assert_eq!(SizeHistogram::band_of(3), 2);
+        assert_eq!(SizeHistogram::band_of(4), 3);
+        assert_eq!(SizeHistogram::band_of(255), 8);
+        assert_eq!(SizeHistogram::band_of(256), 9);
     }
 
     /// A size past the last band saturates instead of indexing out of the
     /// array — the shim runs in front of `malloc` and must not panic there.
     #[test]
     fn test_bucket_saturates_at_the_last_band() {
-        assert_eq!(bucket(u64::MAX), BUCKETS - 1);
-        assert_eq!(bucket(1 << 40), BUCKETS - 1);
+        assert_eq!(SizeHistogram::band_of(u64::MAX), BUCKETS - 1);
+        assert_eq!(SizeHistogram::band_of(1 << 40), BUCKETS - 1);
     }
 
     /// A measured run that counted nothing still answers, every field present

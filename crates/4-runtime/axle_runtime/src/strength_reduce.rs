@@ -25,11 +25,18 @@
 
 use core::hint;
 
+/// Width in bits of each field packed into [`SdivMagic::aux`]; the shift sits
+/// in the lowest field and the `add + 1` selector in the next. Codegen
+/// (`ops/magic_div.rs`) unpacks with the same widths.
+const AUX_FIELD_BITS: u32 = 8;
+/// Mask selecting one `aux` field.
+const AUX_FIELD_MASK: i64 = (1 << AUX_FIELD_BITS) - 1;
+
 /// Packed magic parameters for a signed 64-bit division, returned in the
 /// SysV `rax:rdx` register pair (`{ i64, i64 }`).
 ///
 /// - `magic` — the multiplier `M`.
-/// - `aux` — bits `0..8` the shift amount `s` (`< 64`); bits `8..16` the
+/// - `aux` — the lowest field the shift amount `s` (`< 64`); the next the
 ///   numerator-correction selector `add + 1 ∈ {0, 1, 2}` (i.e. `add ∈
 ///   {−1, 0, 1}`), the copy of the numerator the sequence adds when the signs
 ///   of the divisor and `M` disagree. Codegen unpacks both.
@@ -70,7 +77,8 @@ pub extern "C" fn axle_sdiv_magic(d: i64) -> SdivMagic {
     } else {
         0
     };
-    let aux = (i64::from(shift) & 0xff) | (((add + 1) & 0xff) << 8);
+    let aux =
+        (i64::from(shift) & AUX_FIELD_MASK) | (((add + 1) & AUX_FIELD_MASK) << AUX_FIELD_BITS);
     SdivMagic { magic, aux }
 }
 

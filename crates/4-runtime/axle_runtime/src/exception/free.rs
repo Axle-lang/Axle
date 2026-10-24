@@ -28,6 +28,12 @@ use std::ptr;
 use super::payload::{placeholder_addr, ExceptionPayload};
 use crate::marshal;
 
+/// Whether `ptr` is a heap exception object, as opposed to null or this
+/// thread's native-throw placeholder: the two [`free_exception`] leaves alone.
+pub(crate) fn is_heap_exception(ptr: *mut u8) -> bool {
+    !ptr.is_null() && !ptr::eq(ptr as *const u8, placeholder_addr())
+}
+
 /// Free a consumed exception object's heap allocation, and the `message` buffer
 /// it owns.
 ///
@@ -48,12 +54,6 @@ use crate::marshal;
 /// edges pass ownership on (re-stash) rather than calling this, so no other
 /// path also frees `ptr`. Its `message` is null or an owned string buffer, a
 /// literal included.
-/// Whether `ptr` is a heap exception object, as opposed to null or this
-/// thread's native-throw placeholder: the two [`free_exception`] leaves alone.
-pub(crate) fn is_heap_exception(ptr: *mut u8) -> bool {
-    !ptr.is_null() && !ptr::eq(ptr as *const u8, placeholder_addr())
-}
-
 pub(crate) unsafe fn free_exception(ptr: *mut u8) {
     if !is_heap_exception(ptr) {
         return;
@@ -108,7 +108,7 @@ mod tests {
 
     /// A heap exception object (a real `libc::calloc` allocation, distinct
     /// from the placeholder) is freed. Run under a leak detector this is the
-    /// witness that a caught object no longer leaks; here we assert the
+    /// witness that a caught object does not leak; here we assert the
     /// non-placeholder pointer path is taken (no crash / no early return).
     #[test]
     fn free_releases_a_heap_exception_object() {
