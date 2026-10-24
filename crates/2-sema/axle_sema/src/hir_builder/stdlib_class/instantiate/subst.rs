@@ -238,6 +238,48 @@ mod tests {
     }
 
     #[test]
+    fn test_map_user_ids_retargets_ids_nested_in_array_tuple_and_function() {
+        let from = tid(1);
+        let to = tid(2);
+        let retarget = |id: TypeId| if id == from { to } else { id };
+        let cases = [
+            (
+                HirType::Array {
+                    elem: Box::new(HirType::User(from)),
+                    size: ArraySize::Dynamic,
+                },
+                HirType::Array {
+                    elem: Box::new(HirType::User(to)),
+                    size: ArraySize::Dynamic,
+                },
+            ),
+            (
+                HirType::Tuple(axle_hir::TupleShape::unlabelled(vec![HirType::User(from)])),
+                HirType::Tuple(axle_hir::TupleShape::unlabelled(vec![HirType::User(to)])),
+            ),
+            (
+                HirType::Function(axle_hir::FunctionSig {
+                    params: vec![HirType::User(from)],
+                    return_type: Box::new(HirType::User(from)),
+                    is_async: false,
+                    is_variadic: false,
+                    abi: axle_hir::FnAbi::default(),
+                }),
+                HirType::Function(axle_hir::FunctionSig {
+                    params: vec![HirType::User(to)],
+                    return_type: Box::new(HirType::User(to)),
+                    is_async: false,
+                    is_variadic: false,
+                    abi: axle_hir::FnAbi::default(),
+                }),
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(map_user_ids(&input, &retarget), expected);
+        }
+    }
+
+    #[test]
     fn test_substitute_type_param_in_range_picks_arg() {
         assert_eq!(
             substitute(&HirType::TypeParam(0), &[HirType::String]),
