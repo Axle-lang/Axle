@@ -17,6 +17,7 @@ mod registry;
 fn main() {
     println!("cargo:rerun-if-changed=axle/");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/");
     for leaf in native_ir::NATIVE_IR_LEAVES {
         println!("cargo:rerun-if-changed={}", leaf.source);
     }
