@@ -889,7 +889,7 @@ The exception travels because it must: it was captured on the borrower's thread,
 whose slot dies before the owner can read it. The release travels because the
 block it was stamped on stays with the borrower, and the owner may have
 abandoned the handle meanwhile. A loan whose owner cannot be found is discarded
-rather than guessed at: `loan::discard_releasing` releases the result through that release
+rather than guessed at: the loan's own `discard` releases the result through that release
 pair, where a misdelivered one could be a use-after-free.
 
 **The owner's inbox** is found two ways. A carrier's comes from the registry,
@@ -1329,7 +1329,8 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 
 | Module | Holds |
 |---|---|
-| `coro/types.rs` | `CoroTask` (resume fn + owned frame), `ResultDrop` (how a discarded value is released — a resolved handle's result, a join's element) and `SlotDrop` (how a frame slot is released at teardown: a value, or a join's collector), `THREAD_POLL_TICK`; it re-exports `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/types.rs` | `CoroTask` (resume fn + owned frame) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
 | `coro/io.rs` | `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops) |
 | `coro/offload/outcome.rs` | `OffloadOutcome` and the write-once `OffloadSlot` a worker publishes into |
 | `coro/offload/pool.rs` | the **elastic** pool draining one job queue, libuv-style: `OFFLOAD_POOL_SIZE` workers kept for good, one more started when a job finds none idle, up to `OFFLOAD_POOL_MAX`, and a grown worker idle for `IDLE_RETIRE` leaving. A worker is reused across jobs and drains its exception slot around each one — and it names no process-wide state, so a test drives its own instance |
