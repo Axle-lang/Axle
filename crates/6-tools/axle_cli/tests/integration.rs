@@ -469,6 +469,12 @@ mod arena_slow_refusal_ir;
 #[path = "integration/array_length_invariance_ir.rs"]
 mod array_length_invariance_ir;
 
+#[path = "integration/hash_seed_invariance_ir.rs"]
+mod hash_seed_invariance_ir;
+
+#[path = "integration/exception_message_view_return_ir.rs"]
+mod exception_message_view_return_ir;
+
 #[path = "integration/prologue_init_ir.rs"]
 mod prologue_init_ir;
 
