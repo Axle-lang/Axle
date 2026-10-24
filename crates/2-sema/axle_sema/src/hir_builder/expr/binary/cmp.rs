@@ -21,7 +21,7 @@ pub(crate) fn equality(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    build(ctx, op, lhs, rhs, span, /* require_ordered */ false)
+    build(ctx, op, lhs, rhs, span, Comparison::Equality)
 }
 
 /// `===` — equality of two operands of the **same** type, with nothing
@@ -67,14 +67,7 @@ pub(crate) fn strict_equality(
             &l, &r, span,
         ));
     }
-    build(
-        ctx,
-        CmpOp::Eq,
-        lhs,
-        rhs,
-        span,
-        /* require_ordered */ false,
-    )
+    build(ctx, CmpOp::Eq, lhs, rhs, span, Comparison::Equality)
 }
 
 pub(crate) fn ordering(
@@ -84,7 +77,16 @@ pub(crate) fn ordering(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    build(ctx, op, lhs, rhs, span, /* require_ordered */ true)
+    build(ctx, op, lhs, rhs, span, Comparison::Ordering)
+}
+
+/// What the operator asks of its operands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comparison {
+    /// `==` / `!=`: the two types must meet in either flow direction.
+    Equality,
+    /// `<` `<=` `>` `>=`: both operands must be ordered.
+    Ordering,
 }
 
 fn build(
@@ -93,7 +95,7 @@ fn build(
     mut lhs: HirExpr,
     mut rhs: HirExpr,
     span: Span,
-    require_ordered: bool,
+    comparison: Comparison,
 ) -> HirExpr {
     super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
     // `<thin fn> == null` / `!= null`: the null literal takes the function
@@ -106,7 +108,7 @@ fn build(
     // Equality works on any two compatible types; ordering requires
     // both sides to be numeric. User↔User is accepted as "trust
     // sema", Unit is already-errored.
-    if require_ordered {
+    if comparison == Comparison::Ordering {
         if !is_ordered(&lhs.ty) || !is_ordered(&rhs.ty) {
             let l = ctx.pretty_type(&lhs.ty);
             let r = ctx.pretty_type(&rhs.ty);
@@ -116,12 +118,9 @@ fn build(
         && !ctx.is_assignable_in(&rhs.ty, &lhs.ty, AssignContext::MatchArm)
         && !nullable_inner_compatible(ctx, &lhs.ty, &rhs.ty)
     {
-        // Equality is symmetric — accept the pair if either flow direction
-        // would. Lets `q == null` (`q : Box | null`, `null : Nullable<Unit>`)
-        // typecheck via the null-literal-into-nullable rule, whichever order the
-        // user wrote. `nullable_inner_compatible` additionally lets
-        // `map.get(k) != 10` through — comparing a `T | null` to a concrete
-        // value of (or widening to) `T`.
+        // Equality is symmetric: the pair is accepted if either flow direction
+        // is, so `q == null` types whichever order it is written.
+        // `nullable_inner_compatible` also lets `map.get(k) != 10` through.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));

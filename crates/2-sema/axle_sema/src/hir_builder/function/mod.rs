@@ -25,7 +25,7 @@ use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 pub(crate) use trait_methods::{
     convert_default_method, convert_dependency_default_method, convert_impl_self_method,
-    DefaultReceiver, DependencyDefault,
+    DefaultReceiver, DependencyDefault, LocalDefault,
 };
 
 use axle_ast::declaration::{

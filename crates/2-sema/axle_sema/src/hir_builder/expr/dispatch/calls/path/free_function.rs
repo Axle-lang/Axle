@@ -53,15 +53,15 @@ pub(crate) fn function_call(
             name,
             generic_args,
         } => {
-            return scoped_call::scoped_path_call(
-                ctx,
+            return scoped_call::ScopedCall {
                 namespace,
                 name,
                 generic_args,
                 callee,
                 args,
                 span,
-            );
+            }
+            .lower(ctx);
         }
         // Any other callee shape is lowered as a value; if it types as a
         // function it is called indirectly (`arr[i](x)`, `makeFn()(x)`, a
@@ -120,12 +120,10 @@ pub(crate) fn function_call(
     // template is skipped by codegen, so the call must reach the instance.
     let target =
         match target {
-            // Bounds-safe: a `fid` with no pushed `HirFunction` (a minimal /
-            // malformed program) degrades to "not generic" instead of panicking.
-            // Also require the arg count to match the param count: on an arity
-            // mismatch, fall through to `check_call_signature` so the call surfaces
-            // the truer `E0006 wrong number of arguments` rather than a spurious
-            // "cannot infer type argument" from zipping too-few args.
+            // A `fid` with no pushed `HirFunction` degrades to "not generic".
+            // The arg count must match the param count: on a mismatch,
+            // `check_call_signature` reports the truer E0006 rather than a
+            // spurious "cannot infer type argument".
             HirCallTarget::Function(fid)
                 if ctx.program.functions.get(fid.0 as usize).is_some_and(|f| {
                     !f.type_params.is_empty() && f.params.len() == hir_args.len()
@@ -254,11 +252,9 @@ fn resolve_identifier_target(
         CallableResolution::Builtin(id) => IdentTarget::Target(HirCallTarget::Builtin(id)),
         CallableResolution::Function(id) => IdentTarget::Target(HirCallTarget::Function(id)),
         // A name that resolves nowhere is reported at the call the author
-        // wrote — including one a `use` bound from a path holding nothing.
-        // Lowering it to a sentinel `HirCallTarget::Import` instead would defer
-        // a resolution nothing later performs: `check` would pass and codegen
-        // would refuse the target it cannot lower. A codegen `Unsupported` is a
-        // feature sema should have refused (CONV-001), and this is the refusal.
+        // wrote, including one a `use` bound from a path holding nothing. A
+        // sentinel `Import` target would defer a resolution nothing later
+        // performs: `check` would pass and codegen would refuse.
         CallableResolution::Unknown => {
             ctx.err(SemanticError::undefined_function(name, callee_span));
             ctx.walk_args_for_errors(args);

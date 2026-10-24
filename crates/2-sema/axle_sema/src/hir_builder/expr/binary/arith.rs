@@ -96,12 +96,9 @@ pub(crate) fn check(
                 }
             }
         }
-        // The message names a **constant expression**, not a literal: the value
-        // is one this fold computed, and `2147483647 + 1` is not a literal the
-        // source writes. Only the innermost fold speaks — an operand whose value
-        // already escapes `ty` was reported where it is, and a second message
-        // about what it then produced names a consequence, not the mistake:
-        // `let x : i8 = 100 * 2 - 1;` is one error about the 200.
+        // The message names a **constant expression**, not a literal: this fold
+        // computed the value. Only the innermost fold speaks, so
+        // `let x : i8 = 100 * 2 - 1;` is one error about the 200, not two.
         if let Some(range) = limits::signed_range_of(&ty) {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);
             let folded = overflow_of(eval_const_arith(op, *l, *r), range);

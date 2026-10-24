@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0705
+// Only a nested `fn` is lifted out of a function body; a type declared there is
+// refused at its own span instead of reaching codegen as an unlowered statement.
+fn main() : i32 {
+    class Counter {
+        value : i32;
+    }
+    return 0;
+}

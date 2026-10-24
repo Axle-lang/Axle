@@ -68,8 +68,8 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
 /// Resolve the exact types a trait's `impl Self` table covers, for the
 /// primitive-conformance check. Only fully-resolved exact-type patterns
 /// (`i32`, `string`, `User`) are kept; `_` / `_ where …` / constructor
-/// patterns with fresh variables are skipped (handled by structural
-/// conformance / future work, not by this exact-membership table).
+/// patterns with fresh variables are skipped (structural conformance covers
+/// them, not this exact-membership table).
 pub(in crate::hir_builder) fn resolve_impl_self_types(
     ctx: &mut LowerCtx,
     branches: &[ImplSelfBranch],

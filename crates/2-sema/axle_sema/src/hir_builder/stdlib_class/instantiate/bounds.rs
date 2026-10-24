@@ -10,7 +10,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::program::{self, collect_trait_closure};
-use axle_hir::{ArraySize, HirFunctionKind, HirType, HirTypeDef, TypeId};
+use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -252,7 +252,7 @@ fn class_declares_dtor(ctx: &LowerCtx, class_id: TypeId) -> bool {
     ctx.program
         .functions
         .iter()
-        .any(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == class_id))
+        .any(|f| f.kind.destructor_class() == Some(class_id))
 }
 
 /// `true` when `class_id` carries a field that owns a heap allocation (a

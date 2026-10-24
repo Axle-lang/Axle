@@ -89,6 +89,15 @@ pub(super) fn make_native_params(
     params
 }
 
+/// The stdlib method a native function is synthesised for.
+#[derive(Clone, Copy)]
+pub(super) struct NativeMethod<'a> {
+    pub(super) class_id: TypeId,
+    pub(super) module_path: &'a str,
+    pub(super) class_name: &'a str,
+    pub(super) method_name: &'a str,
+}
+
 /// Synthesise a native HIR function mirroring a stdlib method.
 ///
 /// `name` is the qualified HIR key (`"ProcessBuilder.start"`), the spelling
@@ -100,13 +109,16 @@ pub(super) fn make_native_params(
 /// decl pairing with the Rust `#[axle_native]` impl.
 pub(super) fn synthesise_native_fn(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    module_path: &str,
-    class_name: &str,
-    method_name: &str,
+    method: &NativeMethod<'_>,
     export: &HirFunctionExport,
     span: Span,
 ) -> FunctionId {
+    let NativeMethod {
+        class_id,
+        module_path,
+        class_name,
+        method_name,
+    } = *method;
     // The export's name / `ffi_symbol` still carry the unmangled `"Class.method"`
     // form; the mangled LLVM symbol is computed by the stdlib build script right
     // before emitting bitcode, so recompute it here to match.

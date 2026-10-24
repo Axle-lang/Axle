@@ -112,7 +112,7 @@ pub(super) fn owned_string_array_fields(
 /// because none of those param-stores an element, so their membership has no
 /// inc to strip — the **per-store** filter is what absorbs it.
 ///
-/// CONSTRAINT for future collection methods: the two filters only compose while
+/// CONSTRAINT on collection methods: the two filters only compose while
 /// no method is both in this set *and* a param-storer of a *fresh* element. A
 /// method that calls a public element-storing mutator internally (`addAll`
 /// calling `self.add(x)`, a copy constructor, …) puts that mutator in this set

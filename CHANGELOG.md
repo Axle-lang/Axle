@@ -15,6 +15,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `class`, `struct`, `enum`, `trait` or `type` declared inside a function body
+  is refused with E0705.** It used to pass `axle check` and vanish. A `let` or `use`
+  in a position that takes one statement is refused the same way.
+- **`for ([a, b] of range|array)` is refused with E0754, and `for … of` over a range
+  held in a variable with E0517.** Both passed `axle check` and failed in the build
+  with an internal error that carried no position.
+- **Boxing distinct unsigned integers behind one trait no longer risks colliding
+  class and shim names.**
+- **A reassigned local that was also stored into a tuple, an array literal or a
+  concatenation slot is no longer reclaimed under the aggregate that holds it.**
 - **`/=` and `%=` on an unsigned variable divide as unsigned.** `let mut x : u32 =
   4000000000; x /= 2;` read the value as negative and produced a wrong quotient;
   the plain `x / 2` was already right. Compound division and remainder now follow

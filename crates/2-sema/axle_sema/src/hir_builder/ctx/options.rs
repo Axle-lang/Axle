@@ -22,6 +22,65 @@ use crate::hir_builder::annotation::Vocabulary;
 use crate::hir_builder::AnalyzeOptions;
 use crate::Transform;
 
+/// Whether the trivial-function inliner, and every other rewrite that reshapes
+/// HIR for codegen's benefit, runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrivialInlining {
+    /// Compilation: calls are replaced by their substituted bodies.
+    Enabled,
+    /// Editor analysis: `Call` shapes survive for hover and signature help.
+    Disabled,
+}
+
+impl TrivialInlining {
+    /// Whether the inliner runs.
+    pub fn is_enabled(self) -> bool {
+        self == Self::Enabled
+    }
+}
+
+/// Whether the optional passes, transforms and analyses alike, run at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionalPasses {
+    /// Every optional pass the pipeline config selects.
+    Enabled,
+    /// The `-O0` floor: only the work the program's correctness depends on.
+    Floor,
+}
+
+impl OptionalPasses {
+    /// The level a caller holding a yes/no answer from the optimisation level
+    /// asks for.
+    pub fn from_transforms_enabled(enabled: bool) -> Self {
+        if enabled {
+            Self::Enabled
+        } else {
+            Self::Floor
+        }
+    }
+
+    /// Whether the optional passes run.
+    pub fn are_enabled(self) -> bool {
+        self == Self::Enabled
+    }
+}
+
+/// Whether a program without a top-level `main` is an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryPoint {
+    /// A binary: a missing `main` surfaces as a diagnostic, not a link failure.
+    Required,
+    /// A fragment or an in-progress edit, which naturally lacks `main`.
+    Optional,
+}
+
+impl EntryPoint {
+    /// Whether a missing `main` is reported.
+    pub fn is_required(self) -> bool {
+        self == Self::Required
+    }
+}
+
 /// The configuration half of [`LowerCtx`](super::LowerCtx): what the caller
 /// asked this run to do, as opposed to what the run has built so far.
 #[derive(Clone)]
@@ -42,10 +101,10 @@ pub(crate) struct LoweringOptions {
     /// program is one compilation, where a bare name cannot collide.
     pub module_path: Option<String>,
 
-    /// `true` when the trivial-function HIR-level inliner should run after
-    /// lowering. LSP / IDE callers set this to `false` so `Call` shapes survive
-    /// for hover / signature-help.
-    pub inline_trivial: bool,
+    /// Whether the trivial-function HIR-level inliner runs after lowering; the
+    /// editor path disables it so `Call` shapes survive for hover and
+    /// signature help.
+    pub trivial_inlining: TrivialInlining,
 
     /// Transforms to run without — see
     /// [`AnalyzeOptions::disabled_transforms`]. Owned, because the context
@@ -53,14 +112,13 @@ pub(crate) struct LoweringOptions {
     pub disabled_transforms: Vec<Transform>,
 
     /// `true` when the optional HIR transforms run at all — see
-    /// [`AnalyzeOptions::run_optional_passes`]. `false` is the `-O0` floor.
-    pub run_optional_passes: bool,
+    /// [`AnalyzeOptions::optional_passes`].
+    pub optional_passes: OptionalPasses,
 
-    /// `true` when the post-pipeline `main_present` checker should emit `E0001`
-    /// for programs lacking an entry point. CLI / codegen turn this on; LSP /
-    /// partial-edit analysis flips it off so mid-edit sources don't spam
-    /// diagnostics.
-    pub require_main: bool,
+    /// Whether the post-pipeline `main_present` checker reports a program
+    /// lacking an entry point; the editor path makes it optional so mid-edit
+    /// sources do not flood diagnostics.
+    pub entry_point: EntryPoint,
 
     /// SIMD capabilities of the code being emitted — the target's, resolved by
     /// the driver from the same CPU and feature pair the functions are stamped
@@ -92,10 +150,10 @@ impl LoweringOptions {
         Self {
             is_stdlib_module: opts.is_stdlib_module,
             module_path: opts.module_path.map(str::to_string),
-            inline_trivial: opts.inline_trivial,
+            trivial_inlining: opts.trivial_inlining,
             disabled_transforms: opts.disabled_transforms.to_vec(),
-            run_optional_passes: opts.run_optional_passes,
-            require_main: opts.require_main,
+            optional_passes: opts.optional_passes,
+            entry_point: opts.entry_point,
             simd_capabilities: opts.simd_capabilities,
             target_facts: opts.target_facts(),
         }
@@ -116,6 +174,19 @@ impl LoweringOptions {
     }
 }
 
+impl LoweringOptions {
+    /// `true` when the HIR is bound for codegen, `false` on the editor path.
+    ///
+    /// The editor preset is the one caller that disables trivial inlining and
+    /// never emits code, and it wants source-shaped HIR: `Call` nodes for
+    /// signature help, no coroutine frames. The passes that reshape a program
+    /// only for codegen's benefit — inlining, async lowering — key on this
+    /// answer rather than on the optimisation knob that happens to carry it.
+    pub(crate) fn emits_code(&self) -> bool {
+        self.trivial_inlining.is_enabled()
+    }
+}
+
 impl Default for LoweringOptions {
     /// The answer for a caller that asked nothing: a user program, compiled
     /// for the host, with every optional pass on and an entry point required.
@@ -123,10 +194,10 @@ impl Default for LoweringOptions {
         Self {
             is_stdlib_module: false,
             module_path: None,
-            inline_trivial: true,
+            trivial_inlining: TrivialInlining::Enabled,
             disabled_transforms: Vec::new(),
-            run_optional_passes: true,
-            require_main: true,
+            optional_passes: OptionalPasses::Enabled,
+            entry_point: EntryPoint::Required,
             simd_capabilities: None,
             target_facts: TargetFacts::host(),
         }

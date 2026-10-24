@@ -76,10 +76,10 @@ pub(crate) struct IndexAccessFacts {
 /// dynamic one — or from an owned object. That is the whole reason the answer is
 /// stamped rather than asked again later.
 ///
-/// Enumerated (no `_`): a future receiver type that carries a length would
-/// otherwise inherit `Unknown` silently, and `Unknown` is not a neutral answer —
-/// it is the value `loop_bounds_hoist` refuses a candidate on and the one
-/// codegen has no length to read for. A new `HirType` must be classified here.
+/// Enumerated (no `_`): a receiver type that carries a length would otherwise
+/// inherit `Unknown` silently, and `Unknown` is not a neutral answer — it is
+/// the value `loop_bounds_hoist` refuses a candidate on and the one codegen has
+/// no length to read for. A new `HirType` must be classified here.
 pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     match ty {
         HirType::Array {

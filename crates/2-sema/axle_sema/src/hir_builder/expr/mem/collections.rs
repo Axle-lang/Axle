@@ -30,7 +30,16 @@ use crate::hir_builder::expr::dispatch::calls::{try_box_coercion, vector_builtin
 use crate::hir_builder::expr::{coerce, convert_expression};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
-    array_init_with_target(ctx, elements, None, false, span)
+    array_init_with_target(ctx, elements, None, LiteralStorage::Inline, span)
+}
+
+/// Where the slot a `[a, b, c]` literal flows into keeps its elements.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LiteralStorage {
+    /// A fixed `T[N]` or an undeclared slot: the elements live inline.
+    Inline,
+    /// A dynamic `T[]` slot, whose teardown frees a headered heap buffer.
+    Dynamic,
 }
 
 /// Lower an `[a, b, c]` array literal, optionally coercing each element
@@ -53,7 +62,7 @@ pub(crate) fn array_init_with_target(
     ctx: &mut LowerCtx,
     elements: &[AstExpression],
     target_elem: Option<&HirType>,
-    dynamic: bool,
+    storage: LiteralStorage,
     span: Span,
 ) -> HirExpr {
     // A literal containing ≥1 `...spread` element is not a fixed-arity
@@ -86,7 +95,7 @@ pub(crate) fn array_init_with_target(
             .map(|e| convert_expression(ctx, e))
             .collect();
         coerce_trait_elements(ctx, &mut hir_elems, trait_ty);
-        return finish_array(ctx, hir_elems, trait_ty.clone(), dynamic, span);
+        return finish_array(ctx, hir_elems, trait_ty.clone(), storage, span);
     }
 
     // Each element is lowered *into* the declared element type, through the
@@ -122,7 +131,7 @@ pub(crate) fn array_init_with_target(
             ));
         }
     }
-    finish_array(ctx, hir_elems, elem_ty, dynamic, span)
+    finish_array(ctx, hir_elems, elem_ty, storage, span)
 }
 
 /// Build the array-literal HIR node. The headerless inline `ArrayInit` typed
@@ -152,9 +161,10 @@ fn finish_array(
     ctx: &mut LowerCtx,
     hir_elems: Vec<HirExpr>,
     elem_ty: HirType,
-    dynamic: bool,
+    storage: LiteralStorage,
     span: Span,
 ) -> HirExpr {
+    let dynamic = storage == LiteralStorage::Dynamic;
     let anonymous_ok =
         is_heapable_elem(ctx, &elem_ty) && !hir_elems.iter().any(unwind::subtree_unwinds);
     if dynamic && anonymous_ok {

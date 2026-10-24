@@ -35,7 +35,9 @@ use axle_hir::{
     HirType,
 };
 
-use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures};
+use super::lambda_capture::{
+    reject_capture, rewrite_body_captures, scan_captures, LambdaNesting, OuterBindings,
+};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
@@ -60,20 +62,19 @@ pub(crate) fn check(
     // Whether this lambda is being lowered *inside* another lambda's body — a
     // nested capturing closure, rejected in Stage 1 (E0700). Read before the
     // depth is bumped for this lambda's own body walk.
-    let is_nested = ctx.fn_ctx.lambda_depth > 0;
-    // Snapshot the param / local id high-water marks before lowering the
-    // lambda. Every id the lambda mints for its own params and body-locals is
-    // ≥ these marks; a referenced `Param` / `Local` *below* a mark therefore
-    // belongs to an enclosing scope — a capture.
-    let param_lo = ctx.fn_ctx.next_param_id.high_water();
-    let local_lo = ctx.fn_ctx.next_local_id.high_water();
+    let nesting = if ctx.fn_ctx.lambda_depth > 0 {
+        LambdaNesting::Nested
+    } else {
+        LambdaNesting::Outermost
+    };
+    let outer = OuterBindings::before_lambda(&ctx.fn_ctx);
     // The expected return type (from the context's function-type slot) pins the
     // lambda's own return type: it types a block body that yields via `return`
     // rather than a trailing expression, and lets the body's `return e` be
     // checked against it.
     let expected_return = expected.as_ref().map(|s| (*s.return_type).clone());
     // Bump the nesting depth while this body walks so any lambda lowered
-    // inside it sees `is_nested == true`.
+    // inside it sees `Nested`.
     ctx.fn_ctx.lambda_depth += 1;
     let (hir_params, mut hir_body, body_return) = ctx.with_scope(|ctx| {
         let hir_params = lower_params(ctx, params, expected.as_ref(), span);
@@ -96,7 +97,7 @@ pub(crate) fn check(
     // The ordered, de-duplicated set of enclosing bindings the body reads
     // (first-seen order = environment field order), plus whether it reads
     // `self` or writes a captured binding.
-    let scan = scan_captures(&hir_body, param_lo, local_lo);
+    let scan = scan_captures(&hir_body, outer);
 
     let sig = FunctionSig {
         params: hir_params.iter().map(|p| p.ty.clone()).collect(),
@@ -113,21 +114,21 @@ pub(crate) fn check(
     // outer binding, reads `self`, or writes an outer one.
     let is_capturing = !scan.captures.is_empty() || scan.captures_self || scan.writes_capture;
     if !is_capturing {
-        let fid = hoist_to_function(
-            ctx,
-            hir_params,
+        let fid = LambdaFunction {
+            params: hir_params,
             return_type,
-            hir_body,
-            local_lo,
-            ClosureEnvLayout::default(),
+            body: hir_body,
+            outer,
+            env_layout: ClosureEnvLayout::default(),
             span,
-        );
+        }
+        .hoist(ctx);
         return ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid));
     }
 
     // Capturing lambda: enforce the Stage-1 restrictions (by-value scalars
     // only, no `self`, no nested capture, no writes to captures).
-    if let Some(err) = reject_capture(ctx, &scan, is_nested, span) {
+    if let Some(err) = reject_capture(ctx, &scan, nesting, span) {
         return err;
     }
 
@@ -156,16 +157,16 @@ pub(crate) fn check(
         .enumerate()
         .map(|(i, c)| (c.source, i as u32))
         .collect();
-    rewrite_body_captures(&mut hir_body, &index_of, param_lo, local_lo);
-    let fid = hoist_to_function(
-        ctx,
-        hir_params,
+    rewrite_body_captures(&mut hir_body, &index_of, outer);
+    let fid = LambdaFunction {
+        params: hir_params,
         return_type,
-        hir_body,
-        local_lo,
-        layout,
+        body: hir_body,
+        outer,
+        env_layout: layout,
         span,
-    );
+    }
+    .hoist(ctx);
     ctx.make_expr(
         span,
         HirType::Function(sig),
@@ -199,57 +200,52 @@ fn resolve_lambda_return_type(
     }
 }
 
-/// Move a lambda's params, return type, body, and the locals it declared
-/// into a fresh top-level `HirFunction`, returning its `FunctionId`. The
-/// lambda's body-locals (id ≥ `local_lo`) are drained off the enclosing
-/// function's `current_locals` so they land on the hoisted function, not
-/// its parent. `env_layout` is the closure environment layout stamped on
-/// `closure_env` — empty for a non-capturing lambda, the captured field
-/// types for a capturing one.
-fn hoist_to_function(
-    ctx: &mut LowerCtx,
+/// What a lambda becomes once its body is lowered: the pieces of the top-level
+/// function it is hoisted into.
+struct LambdaFunction {
     params: Vec<HirParameter>,
     return_type: HirType,
     body: HirBlock,
-    local_lo: u32,
+    outer: OuterBindings,
+    /// The closure environment layout stamped on `closure_env`: empty for a
+    /// non-capturing lambda, the captured field types for a capturing one.
     env_layout: ClosureEnvLayout,
     span: Span,
-) -> FunctionId {
-    let mut owned_locals = Vec::new();
-    let mut kept = Vec::with_capacity(ctx.fn_ctx.current_locals.len());
-    for l in mem::take(&mut ctx.fn_ctx.current_locals) {
-        if l.id.0 >= local_lo {
-            owned_locals.push(l);
-        } else {
-            kept.push(l);
-        }
-    }
-    ctx.fn_ctx.current_locals = kept;
+}
 
-    let name = format!(
-        "{}lambda_{}",
-        naming::INTERNAL_PREFIX,
-        ctx.program.functions.len()
-    );
-    let hf = axle_hir::HirFunction {
-        kind: HirFunctionKind::Free,
-        name,
-        params,
-        return_type,
-        body,
-        locals: owned_locals,
-        next_local_id: ctx.fn_ctx.next_local_id.high_water(),
-        span,
-        // A hoisted lambda is a function *value* target, so it takes the closure
-        // calling convention (the opaque `ptr env` is the trailing LLVM
-        // parameter) — which lets a bare fn, a hoisted non-capturing lambda and
-        // a capturing closure share one `(params) => ret` representation.
-        // `env_layout` is empty for a non-capturing lambda and carries the
-        // captured field types otherwise.
-        closure_env: Some(env_layout),
-        ..Default::default()
-    };
-    ctx.program.push_function(hf)
+impl LambdaFunction {
+    /// Push the function and return its id. The locals the lambda declared are
+    /// drained off the enclosing function's `current_locals` so they land on
+    /// the hoisted function, not its parent.
+    fn hoist(self, ctx: &mut LowerCtx) -> FunctionId {
+        let (owned_locals, kept): (Vec<_>, Vec<_>) = mem::take(&mut ctx.fn_ctx.current_locals)
+            .into_iter()
+            .partition(|local| self.outer.owns_local(local.id));
+        ctx.fn_ctx.current_locals = kept;
+
+        let name = format!(
+            "{}lambda_{}",
+            naming::INTERNAL_PREFIX,
+            ctx.program.functions.len()
+        );
+        let function = axle_hir::HirFunction {
+            kind: HirFunctionKind::Free,
+            name,
+            params: self.params,
+            return_type: self.return_type,
+            body: self.body,
+            locals: owned_locals,
+            next_local_id: ctx.fn_ctx.next_local_id.high_water(),
+            span: self.span,
+            // A function *value* target takes the closure calling convention
+            // (the opaque `ptr env` is the trailing LLVM parameter), so a bare
+            // fn, a hoisted non-capturing lambda and a capturing closure share
+            // one `(params) => ret` representation.
+            closure_env: Some(self.env_layout),
+            ..Default::default()
+        };
+        ctx.program.push_function(function)
+    }
 }
 
 /// Lower a lambda's parameter list and bind each name through the same

@@ -116,7 +116,15 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             DeclarationKind::Trait(t) => {
                 local_names.insert(t.name.as_str());
             }
-            _ => {}
+            DeclarationKind::Enum(e) => {
+                local_names.insert(e.name.as_str());
+            }
+            DeclarationKind::TypeAlias(a) => {
+                local_names.insert(a.name.as_str());
+            }
+            DeclarationKind::Function(_)
+            | DeclarationKind::Variable(_)
+            | DeclarationKind::Use(_) => {}
         }
     }
 

@@ -27,13 +27,14 @@ use axle_sema_kernel::pass::{
     ScheduledPass, VerifyPass,
 };
 
+use crate::hir_builder::EntryPoint;
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 
 /// Run-time flags that gate conditional steps.
 pub(super) struct CheckFlags {
-    pub(super) require_main: bool,
+    pub(super) entry_point: EntryPoint,
     pub(super) is_stdlib_module: bool,
 }
 
@@ -94,9 +95,9 @@ fn row(
 
 /// `main_present` runs only for a user binary: off for stdlib modules
 /// (they bring no `main`) and for LSP / partial-edit analysis
-/// (`require_main` is false).
-fn gate_main_present(flags: &CheckFlags, _errors: &Vec<SemanticError>) -> bool {
-    flags.require_main && !flags.is_stdlib_module
+/// (the entry point is optional).
+fn gate_main_present(flags: &CheckFlags) -> bool {
+    flags.entry_point.is_required() && !flags.is_stdlib_module
 }
 
 /// The blocking sequence, in execution order. The rows built by `transform`
@@ -105,12 +106,10 @@ fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
         check("ownership", &[], checks::ownership::check),
-        // Mutating transform: give an owned rvalue argument a name, so the
-        // release machinery — which recognises sole ownership in *initialiser*
-        // position, against a local — can reach a value that would otherwise
-        // never become one. After `ownership`, whose move discipline the
-        // hoisted binding is then read under, and before `drop_insertion`,
-        // whose vocabulary it widens.
+        // Names an owned rvalue argument, so release machinery that recognises
+        // sole ownership only in initialiser position can reach it. After
+        // `ownership`, whose move discipline the binding is read under; before
+        // `drop_insertion`, whose vocabulary it widens.
         transform(
             "own_arg_temps",
             &["ownership"],
@@ -229,7 +228,7 @@ fn blocking_checks(
         check("print_args", &[], checks::print_args::check),
         check("allocation_count", &[], checks::allocation_count::check),
         CheckEntry {
-            gate: gate_main_present,
+            gate: |flags, _| gate_main_present(flags),
             ..check("main_present", &[], checks::main_present::check)
         },
     ];
@@ -312,26 +311,26 @@ mod tests {
         assert!(blocking_checks().is_ok());
     }
 
-    /// `gate_main_present` is the `require_main && !is_stdlib_module`
-    /// AND — verify all four cells so a future inversion of either flag
-    /// is caught (CONV-015).
+    /// `gate_main_present` is the `entry_point required && !is_stdlib_module`
+    /// AND — verify all four cells so an inversion of either flag is caught
+    /// (CONV-015).
     #[test]
     fn test_main_present_gate_matrix() {
         let cases = [
-            (true, false, true),   // user binary: run
-            (true, true, false),   // stdlib module: skip
-            (false, false, false), // LSP / partial edit: skip
-            (false, true, false),  // stdlib + no-main: skip
+            (EntryPoint::Required, false, true),  // user binary: run
+            (EntryPoint::Required, true, false),  // stdlib module: skip
+            (EntryPoint::Optional, false, false), // LSP / partial edit: skip
+            (EntryPoint::Optional, true, false),  // stdlib + no-main: skip
         ];
-        for (require_main, is_stdlib_module, expected) in cases {
+        for (entry_point, is_stdlib_module, expected) in cases {
             let flags = CheckFlags {
-                require_main,
+                entry_point,
                 is_stdlib_module,
             };
             assert_eq!(
-                gate_main_present(&flags, &Vec::new()),
+                gate_main_present(&flags),
                 expected,
-                "gate_main_present({require_main}, {is_stdlib_module}) must be {expected}"
+                "gate_main_present({entry_point:?}, {is_stdlib_module}) must be {expected}"
             );
         }
     }

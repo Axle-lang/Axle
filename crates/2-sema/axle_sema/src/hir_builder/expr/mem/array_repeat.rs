@@ -150,12 +150,10 @@ fn array_repeat_impl(
                     && total <= STACK_ARRAY_BYTES_THRESHOLD
                     && is_side_effect_free(&hir_value)
                 {
-                    // Each fill element is a fresh clone of the value with its
-                    // own node-id range. A bare `hir_value.clone()` repeated `c`
-                    // times aliases one `HirNodeId` across every element, and
-                    // program-wide node-id uniqueness underpins codegen's
-                    // per-node caches and the identity-keyed sema analyses —
-                    // `refresh_subtree_ids` re-stamps every node of each clone.
+                    // Each element is a clone re-stamped by `refresh_subtree_ids`:
+                    // a bare clone repeated `c` times would alias one `HirNodeId`,
+                    // and node-id uniqueness underpins codegen's per-node caches
+                    // and the identity-keyed analyses.
                     let elements = (0..c)
                         .map(|_| {
                             let mut e = hir_value.clone();

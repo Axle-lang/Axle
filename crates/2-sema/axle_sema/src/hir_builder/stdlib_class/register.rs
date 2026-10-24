@@ -22,6 +22,16 @@ use super::free_function::{build_native_hir_function, with_saved_fn_counters, Na
 use super::type_ref::resolve_throws_names;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 
+/// The class a constructor is registered for, and where in its method table.
+#[derive(Clone, Copy)]
+pub(super) struct CtorSite<'a> {
+    pub(super) class_id: TypeId,
+    pub(super) class_name: &'a str,
+    /// Position of the constructor in the class's method list.
+    pub(super) method_idx: u32,
+    pub(super) span: Span,
+}
+
 /// Synthesise a constructor for a stdlib handle class that maps
 /// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
 /// Signature is inferred from the `<lowerFirst(name)>New` factory
@@ -32,13 +42,16 @@ use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 /// `find_method(class, "new")`.
 pub(super) fn register_synthetic_ctor(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    class_name: &str,
+    site: &CtorSite<'_>,
     module_path: &str,
-    method_idx: u32,
     class_export: &HirClassExport,
-    span: Span,
 ) -> Option<FunctionId> {
+    let CtorSite {
+        class_id,
+        class_name,
+        method_idx,
+        span,
+    } = *site;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_METHOD_KEY);
     let ctor_params_meta = &class_export.ctor_params;
     // The declaration's own error set, carried rather than defaulted to empty: `may_throw`
@@ -52,10 +65,9 @@ pub(super) fn register_synthetic_ctor(
     // caller's `next_local_id` / `next_param_id` so the next `let`
     // can't collide on `LocalId(0)` with an earlier local.
     let fid = with_saved_fn_counters(ctx, |ctx| {
-        // Mirrors the user ctor shape: implicit `self` at index 0 (required —
-        // `check_ctor_signature` skips it), then user args. Prefer the class's
-        // explicit `constructor(args)`; fall back to the `<lowerFirst>New`
-        // factory signature. The self ABI is keyed on handle-class-ness.
+        // The user ctor shape: implicit `self` at index 0 (which
+        // `check_ctor_signature` skips), then user args — the class's explicit
+        // `constructor(args)`, else the `<lowerFirst>New` factory signature.
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         let factory_params: Vec<HirTypeRef>;
@@ -106,12 +118,15 @@ pub(super) fn register_synthetic_ctor(
 /// channel) is a field the throwing exception declares for itself.
 pub(super) fn register_exception_ctor(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    class_name: &str,
-    method_idx: u32,
+    site: &CtorSite<'_>,
     message_field_index: u32,
-    span: Span,
 ) -> FunctionId {
+    let CtorSite {
+        class_id,
+        class_name,
+        method_idx,
+        span,
+    } = *site;
     use axle_hir::{
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
         HirStmt, HirStmtKind,
@@ -120,10 +135,9 @@ pub(super) fn register_exception_ctor(
         let self_id = ctx.alloc_param_id();
         let msg_id = ctx.alloc_param_id();
         let self_param = ctor_self_param(ctx, class_id, self_id, span);
-        // The `self.message = …` field write and the `e.message` GEPs both
-        // address the receiver as a struct pointer — so an exception ctor
-        // is only ever synthesised for a heap-lowered (non-handle) class
-        // and the helper hands back the `HeapOwned` pointer shape.
+        // The `self.message = …` write and the `e.message` GEPs address the
+        // receiver as a struct pointer, so an exception ctor exists only for a
+        // heap-lowered (non-handle) class.
         let self_ty = self_param.ty.clone();
         let params = vec![
             self_param,
@@ -237,13 +251,16 @@ pub(super) fn register_ctor_table_entry(
 /// struct-pointer `self` prepended (the standard heap-class path).
 pub(super) fn register_external_ctor(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    class_name: &str,
+    site: &CtorSite<'_>,
     module_path: &str,
-    method_idx: u32,
     class_export: &HirClassExport,
-    span: Span,
 ) -> FunctionId {
+    let CtorSite {
+        class_id,
+        class_name,
+        method_idx,
+        span,
+    } = *site;
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
     // The declaration's own error set, resolved from names: a stdlib module is
@@ -254,18 +271,15 @@ pub(super) fn register_external_ctor(
     let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
-        // `HeapOwned(User(_))` self lowers to a struct pointer (the
-        // class is not a handle), matching the `self` ABI of the
-        // ctor compiled into `stdlib.bc`. The helper enforces the
-        // pointer shape for this non-handle class.
+        // A non-handle class's `HeapOwned(User(_))` self lowers to a struct
+        // pointer, matching the ctor compiled into `stdlib.bc`.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         push_ctor_arg_params(ctx, &mut params, &class_export.ctor_params, span);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
-            // Keep the canonical `Class::__ctor` name so `may_throw::compute`'s by-name ctor
-            // lookup resolves this ctor and reads the `throws` above — the declaration's own,
-            // so a constructor that cannot fail does not taint every `new C()` caller, and one
-            // that can is called through a landing pad.
+            // The canonical `Class::__ctor` name lets `may_throw::compute` find
+            // this ctor and read the declaration's own `throws` above, so an
+            // infallible constructor taints no `new C()` caller.
             name: ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
@@ -311,12 +325,15 @@ pub(super) fn register_external_ctor(
 /// receiver decodes correctly.
 pub(super) fn register_empty_ctor(
     ctx: &mut LowerCtx,
-    class_id: TypeId,
-    class_name: &str,
-    method_idx: u32,
+    site: &CtorSite<'_>,
     ctor_params_meta: &[HirTypeRef],
-    span: Span,
 ) -> FunctionId {
+    let CtorSite {
+        class_id,
+        class_name,
+        method_idx,
+        span,
+    } = *site;
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
@@ -350,6 +367,15 @@ mod tests {
     use axle_hir::{HirFunctionKind, ParamId, SelfAbiKind};
 
     use super::*;
+
+    fn object_site(class_id: TypeId) -> CtorSite<'static> {
+        CtorSite {
+            class_id,
+            class_name: "Object",
+            method_idx: 0,
+            span: Span::dummy(),
+        }
+    }
 
     /// A handle class keeps the by-value `User(class)` self — the shape
     /// `read::function::abi_params` strips before the native `_new` LLVM
@@ -391,7 +417,7 @@ mod tests {
     fn test_register_empty_ctor_is_defined_constructor_with_pointer_self() {
         let mut ctx = LowerCtx::new();
         let cid = TypeId::new(7);
-        let fid = register_empty_ctor(&mut ctx, cid, "Object", 0, &[], Span::dummy());
+        let fid = register_empty_ctor(&mut ctx, &object_site(cid), &[]);
         let f = ctx
             .program
             .functions
@@ -441,7 +467,7 @@ mod tests {
     fn test_register_empty_ctor_stamps_the_pointer_receiver() {
         let mut ctx = LowerCtx::new();
         let cid = TypeId::new(7);
-        let fid = register_empty_ctor(&mut ctx, cid, "Object", 0, &[], Span::dummy());
+        let fid = register_empty_ctor(&mut ctx, &object_site(cid), &[]);
         let f = ctx
             .program
             .functions

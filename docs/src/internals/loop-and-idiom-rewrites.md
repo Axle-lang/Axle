@@ -417,7 +417,7 @@ the user's original indirection, then later passes
 (strength-reduction, dead-code elimination, slot classification)
 get to work on the post-inline shape.
 
-The LSP path disables trivial inlining (`with_inline_trivial(false)`)
+The LSP path disables trivial inlining (`TrivialInlining::Disabled`)
 so hover / goto-definition still resolve to the original call
 shape — substituted bodies would erase the call site the user is
 asking about.

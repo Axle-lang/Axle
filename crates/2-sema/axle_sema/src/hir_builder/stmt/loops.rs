@@ -28,14 +28,14 @@ use axle_ast::{Expression as AstExpression, Mutability, Statement as AstStatemen
 use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta,
-    HirStmt, HirStmtKind, HirType, HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt,
+    HirStmtKind, HirType, HirWhileStmt,
 };
 
 use super::{block, convert_statement, convert_statement_seq};
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
@@ -75,7 +75,7 @@ pub(crate) fn while_stmt(
     // `Nullable<T>` binding the guard proved non-null. Without it a while / for
     // loop silently drops the propagation, missing the narrowings an `if` on the
     // same shape would give the body.
-    let body_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, body));
+    let body_hir = ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| block::convert(ctx, body));
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
@@ -112,34 +112,40 @@ pub(crate) fn do_while(
     )
 }
 
-pub(crate) fn for_loop(
-    ctx: &mut LowerCtx,
-    init: Option<&AstStatement>,
-    condition: Option<&AstExpression>,
-    update: Option<&AstExpression>,
-    body: &AstBlock,
-    vectorize_hint: Option<VectorizeHint>,
-    span: Span,
-) -> HirStmt {
+/// The parts of a C-style `for (init; condition; update) body` as written.
+pub(crate) struct ForLoopParts<'a> {
+    pub(crate) init: Option<&'a AstStatement>,
+    pub(crate) condition: Option<&'a AstExpression>,
+    pub(crate) update: Option<&'a AstExpression>,
+    pub(crate) body: &'a AstBlock,
+    pub(crate) vectorize_hint: Option<VectorizeHint>,
+}
+
+pub(crate) fn for_loop(ctx: &mut LowerCtx, parts: ForLoopParts<'_>, span: Span) -> HirStmt {
+    let ForLoopParts {
+        init,
+        condition,
+        update,
+        body,
+        vectorize_hint,
+    } = parts;
     validate_vectorize_hint(ctx, &vectorize_hint, span);
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
     let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
         let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
         let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
-        // The init and update run outside the guarded region: the update mutates
-        // the induction variable *after* the body and is then re-tested against
-        // the guard, so it must be checked against its true range, not the range
-        // the guard narrows. Lower it before propagation so a legitimate bounds
-        // diagnostic on the update sub-expression is not suppressed.
+        // Init and update run outside the guarded region: the update mutates the
+        // induction variable after the body and is re-tested against the guard,
+        // so it is checked against its true range, lowered before propagation.
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
-        // Same as `while_stmt`: propagate the guard so the body's index accesses
-        // prove against the tightened range. Only the body is lowered under this
-        // narrowing — the guard's fresh frames sit on top of the shared
-        // init/body `with_scope` frame, so the narrowing never leaks onto the
-        // init / update lowered above.
+        // As in `while_stmt`, the body's index accesses prove against the
+        // guard-tightened range. The guard's frames sit above the shared
+        // init/body frame, so the narrowing never reaches init or update.
         let body_hir = match &cond_hir {
-            Some(c) => ctx.with_narrowed_guard(c, false, |ctx| lower_body_same_scope(ctx, body)),
+            Some(c) => {
+                ctx.with_narrowed_guard(c, Guard::Holds, |ctx| lower_body_same_scope(ctx, body))
+            }
             None => lower_body_same_scope(ctx, body),
         };
         (init_hir, cond_hir, update_hir, body_hir)
@@ -190,27 +196,39 @@ pub(crate) fn for_of(
         };
         return site.desugar(ctx, protocol, iter_hir);
     }
-    for_iterator(
-        ctx,
-        pattern,
-        iter_hir,
-        body,
+    if matches!(iter_hir.ty, HirType::Range(_))
+        && !matches!(iter_hir.kind, HirExprKind::RangeBinary(_))
+    {
+        ctx.err(SemanticError::for_of_range_not_written_in_place(span));
+    }
+    // A non-iterable has no element and is refused by the loop's own check.
+    let walks_elements = !matches!(iter_hir.ty.iteration_element(), HirType::Error);
+    if matches!(pattern, ForPattern::Destructure(_)) && walks_elements {
+        let found = ctx.pretty_type(&iter_hir.ty);
+        ctx.err(SemanticError::for_of_destructure_needs_protocol(
+            &found, span,
+        ));
+    }
+    let elem_ty = iter_hir.ty.iteration_element();
+    let (hir_pattern, body_hir) = ctx.with_scope(|ctx| {
+        let hir_pattern = bind_pattern(ctx, pattern, &elem_ty);
+        bind_induction_range(ctx, &hir_pattern, &iter_hir);
+        let body_hir = lower_body_same_scope(ctx, body);
+        (hir_pattern, body_hir)
+    });
+    HirStmt::new(
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            pattern: hir_pattern,
+            iterable: iter_hir,
+            body: body_hir,
+            // Filled by `hir_analyses::loop_bounds_hoist` once the loop bound is
+            // proven against each array the induction variable indexes.
+            bounds_prechecks: Vec::new(),
+            // Filled by `hir_analyses::loop_shape` once the body is final.
+            has_outer_continue: false,
+            meta: HirLoopMeta::from_source_hint(vectorize_hint),
+        }),
         span,
-        bind_induction_range,
-        |pat, iter, body| {
-            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-                pattern: pat,
-                iterable: iter,
-                body,
-                // Empty until `hir_analyses::loop_bounds_hoist` proves the
-                // loop bound against each array indexed by the induction var.
-                bounds_prechecks: Vec::new(),
-                // Default false; populated by
-                // `hir_analyses::loop_shape::run` after the body is final.
-                has_outer_continue: false,
-                meta: HirLoopMeta::from_source_hint(vectorize_hint),
-            })
-        },
     )
 }
 
@@ -273,50 +291,6 @@ fn bind_induction_range(
         .bind_place(PlaceKey::local(*id), IntRange::from_range(*lo, hi_excl));
 }
 
-/// Shared lowering for `for-of`: build the iterable, peel its
-/// element type, push scope + bounds_scope, bind the iteration
-/// pattern, run the induction range-pinning hook, lower the body,
-/// pop the frames, wrap the kind.
-fn for_iterator(
-    ctx: &mut LowerCtx,
-    pattern: &ForPattern,
-    iter_hir: HirExpr,
-    body: &AstBlock,
-    span: Span,
-    extra_bind: impl FnOnce(&mut LowerCtx, &axle_hir::HirForPattern, &axle_hir::HirExpr),
-    mk_kind: impl FnOnce(axle_hir::HirForPattern, axle_hir::HirExpr, HirBlock) -> HirStmtKind,
-) -> HirStmt {
-    let elem_ty = element_type_of(&iter_hir.ty);
-    let (hir_pat, body_hir) = ctx.with_scope(|ctx| {
-        let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
-        extra_bind(ctx, &hir_pat, &iter_hir);
-        let body_hir = lower_body_same_scope(ctx, body);
-        (hir_pat, body_hir)
-    });
-    HirStmt::new(mk_kind(hir_pat, iter_hir, body_hir), span)
-}
-
-/// Peel an iterable type to the type its iteration variable binds at.
-///
-/// A `Range<T>` yields its bound type; everything else answers through
-/// [`HirType::peel_indexable`], the same projection that types `arr[i]`.
-/// Delegating rather than re-deriving is what keeps the two in step:
-/// `for (v of arr)` binds `v` to exactly what `arr[i]` reads, and a
-/// second peel written here would have to re-decide, for every pointer
-/// shape, how far to descend — a `malloc`-backed buffer types as `T*`,
-/// so one level too far bottoms out on the element's own element.
-///
-/// An iterable with no element binds `Error`: the loop's own check refuses it
-/// (`range_check`), and an element typed `void` would first raise a second,
-/// unrelated diagnostic at every use of the variable in the body — one that
-/// stops the pipeline before the check that names the real fault runs.
-fn element_type_of(ty: &HirType) -> HirType {
-    match ty {
-        HirType::Range(inner) => (**inner).clone(),
-        other => other.peel_indexable().cloned().unwrap_or(HirType::Error),
-    }
-}
-
 /// Walk `body.statements` without pushing a new scope frame: the
 /// caller already did that to cover the iteration binding.
 fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
@@ -330,7 +304,7 @@ fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
 
 /// Register the iteration variable(s) in the current scope,
 /// binding each to the iterable's peeled element type. `elem_ty`
-/// comes from `element_type_of` on the iterable's `HirType`.
+/// comes from `HirType::iteration_element` on the iterable's type.
 fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> HirForPattern {
     match pattern {
         ForPattern::Identifier(name) => {
@@ -425,13 +399,16 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
+        let body = AstBlock::empty(sp());
         let stmt = for_loop(
             &mut ctx,
-            None,
-            Some(&cond),
-            Some(&update),
-            &AstBlock::empty(sp()),
-            None,
+            ForLoopParts {
+                init: None,
+                condition: Some(&cond),
+                update: Some(&update),
+                body: &body,
+                vectorize_hint: None,
+            },
             sp(),
         );
         let HirStmtKind::ForLoop(f) = stmt.kind else {

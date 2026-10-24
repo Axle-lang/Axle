@@ -88,13 +88,16 @@ pub(crate) fn convert_impl_self_method(
 /// by-value slot and tail-calls it with the loaded boxed value.
 pub(crate) fn convert_default_method(
     ctx: &mut LowerCtx,
-    key: &str,
-    owner: TypeId,
-    receiver: DefaultReceiver,
-    method: &TraitMethod,
-    default_body: &AstBlock,
+    graft: LocalDefault<'_>,
     span: Span,
 ) -> HirFunction {
+    let LocalDefault {
+        key,
+        owner,
+        receiver,
+        method,
+        body: default_body,
+    } = graft;
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
     let builder = HirFunctionBuilder::new(ctx, key.to_string(), span)
@@ -119,6 +122,19 @@ pub(crate) enum DefaultReceiver {
     Pointer,
     /// `self : User(owner)`, read as a `Param`.
     Value,
+}
+
+/// A default body whose trait this crate declares, with what lowering it onto
+/// `owner` needs.
+pub(crate) struct LocalDefault<'a> {
+    /// The grafted function's name.
+    pub key: &'a str,
+    /// The implementing class, struct or enum.
+    pub owner: TypeId,
+    pub receiver: DefaultReceiver,
+    /// The method as declared, for its signature and receiver ownership.
+    pub method: &'a TraitMethod,
+    pub body: &'a AstBlock,
 }
 
 /// A default body whose trait another crate declares, with what lowering it onto

@@ -200,11 +200,13 @@ fn fill_default_bodies(
                 let key = naming::qualify(decl.name, &m.name);
                 Some(function::convert_default_method(
                     ctx,
-                    &key,
-                    type_id,
-                    receiver,
-                    m,
-                    default_body,
+                    function::LocalDefault {
+                        key: &key,
+                        owner: type_id,
+                        receiver,
+                        method: m,
+                        body: default_body,
+                    },
                     span,
                 ))
             }

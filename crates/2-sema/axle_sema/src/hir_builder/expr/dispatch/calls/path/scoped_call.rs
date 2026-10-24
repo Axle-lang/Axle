@@ -21,22 +21,38 @@ use super::free_function::build_function_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::static_call;
+use crate::hir_builder::expr::dispatch::calls::{static_call, CalledMethod};
 use crate::hir_builder::stdlib_class;
 
-/// Lower `path::name(args)`. A module-qualified or cross-crate function
-/// call is resolved first; otherwise the path is an enum-variant
-/// constructor (`Enum::Variant(args)`). Anything else is not callable.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn scoped_path_call(
-    ctx: &mut LowerCtx,
-    namespace: &AstExpression,
-    name: &str,
-    generic_args: &[axle_ast::AxleType],
-    callee: &AstExpression,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
+/// A `namespace::name<generic_args>(args)` call as written.
+#[derive(Clone, Copy)]
+pub(crate) struct ScopedCall<'a> {
+    pub(crate) namespace: &'a AstExpression,
+    pub(crate) name: &'a str,
+    pub(crate) generic_args: &'a [axle_ast::AxleType],
+    pub(crate) callee: &'a AstExpression,
+    pub(crate) args: &'a [AstExpression],
+    pub(crate) span: Span,
+}
+
+impl ScopedCall<'_> {
+    /// Lower `path::name(args)`. A module-qualified or cross-crate function
+    /// call is resolved first; otherwise the path is an enum-variant
+    /// constructor (`Enum::Variant(args)`). Anything else is not callable.
+    pub(crate) fn lower(self, ctx: &mut LowerCtx) -> HirExpr {
+        scoped_path_call(ctx, self)
+    }
+}
+
+fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
+    let ScopedCall {
+        namespace,
+        name,
+        generic_args,
+        callee,
+        args,
+        span,
+    } = call;
     // `Box<i32>::kindName(…)` — the namespace names an **instantiation**, and
     // an instantiation is the only thing with bodies to call: a template's
     // methods are never emitted, which is what E0759 refuses the argument-less
@@ -53,10 +69,12 @@ pub(crate) fn scoped_path_call(
                 return static_call::static_method_call(
                     ctx,
                     instance,
-                    name,
-                    callee.span,
-                    args,
-                    span,
+                    CalledMethod {
+                        method: name,
+                        method_span: callee.span,
+                        args,
+                        span,
+                    },
                 );
             }
         }
@@ -76,7 +94,7 @@ pub(crate) fn scoped_path_call(
             return module_alias_call(ctx, &segments, callee, args, span);
         }
         if let Some(&dep_id) = ctx.crate_ctx.dep_aliases.get(root) {
-            return cross_crate_call(ctx, dep_id, root, &segments, callee, args, span);
+            return cross_crate_call(ctx, call, dep_id, root, &segments);
         }
     }
     if let Some(call) = enum_ctor::try_path(ctx, namespace, name, args, span) {
@@ -89,9 +107,16 @@ pub(crate) fn scoped_path_call(
     // Sits after the enum-variant check so `Enum::Variant` is
     // not mistaken for a (missing) static method.
     if let ExpressionKind::Identifier(class_name) = &namespace.kind {
-        if let Some(call) =
-            static_call::static_identifier_call(ctx, class_name, name, callee.span, args, span)
-        {
+        if let Some(call) = static_call::static_identifier_call(
+            ctx,
+            class_name,
+            CalledMethod {
+                method: name,
+                method_span: callee.span,
+                args,
+                span,
+            },
+        ) {
             return call;
         }
     }
@@ -125,13 +150,14 @@ fn module_alias_call(
 /// rejecting a private or missing item.
 fn cross_crate_call(
     ctx: &mut LowerCtx,
+    call: ScopedCall<'_>,
     dep_id: axle_hir::CrateId,
     root: &str,
     segments: &[String],
-    callee: &AstExpression,
-    args: &[AstExpression],
-    span: Span,
 ) -> HirExpr {
+    let ScopedCall {
+        callee, args, span, ..
+    } = call;
     use crate::hir_builder::exports::CrateItem;
     let item = segments.last().cloned().unwrap_or_default();
     match ctx.crate_ctx.exports.resolve(dep_id, &item) {

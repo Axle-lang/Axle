@@ -2,7 +2,7 @@
 
 `SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator. Its public entry is `build_with_ctx` (in `hir_builder/api.rs`), which delegates to `SemaPipeline::new(ast, ctx, profiler).run()`.
 
-**Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling); `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants).
+**Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, body lowering) and `pipeline/exports.rs` the export recording and crate-symbol mangling; `pipeline/orchestrate.rs` holds the driver (lower, freeze, gate) and `pipeline/clean_program.rs` the late phases (schedules, async lowering, invariants).
 
 **Pre-lowering.** `vet_and_select` (in `hir_builder/api.rs`) runs over the unfiltered AST:
 `passes::annotation_check::check` holds every `@<name>` to its spec through the
@@ -58,7 +58,7 @@ so clearing before the producer costs nothing and clearing after it leaves the
 bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
 instead of the program freeing a frame address.
 
-**The `-O0` floor.** `AnalyzeOptions::run_optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
+**The `-O0` floor.** `AnalyzeOptions::optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -107,7 +107,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → escape_analyse (stamps AllocEscape on every alloc)    │
 │    → escape_promote = escape::promote_stack_allocations    │
 │      (which chains escape::promote_arena_allocations)      │
-│    Plus, run directly by orchestrate::run before checks:   │
+│    Plus, run directly by clean_program before checks:      │
 │    returns_owned_string::compute  (string-return ownership)│
 │    upsert_idiom::run        (fuse a container's lookup +   │
 │                              insert on one key into one    │
@@ -223,7 +223,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 7. Late trait checks (every build; need trait_dispatch_rows)│
 │    value_trait_use::check — E0605, and                     │
 │    trait_field_gate::check — E0709; both gated on          │
-│    require_main && !is_stdlib_module                       │
+│    entry_point required && !is_stdlib_module                       │
 │    trait_handle_dispatch::check — E0610, ungated           │
 └────────────────────────────────────────────────────────────┘
 ```
@@ -231,7 +231,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 Several diagnostics are raised during AST→HIR lowering rather than by a blocking-check pass, so they do not appear in the stage-3 list above: bounds analysis stamps E0293 / E0294 while lowering an index; a trait call to a method outside the contract raises E0030; the wrong consumption verb raises E0719 / E0728 during call dispatch (`await` on a `Thread`, `.join()` on a `Future<T>`, `await` on a plain value); and a raw-pointer op outside `unsafe` raises E0707 in the lowering of `Deref` / `Cast`.
 
 Two read-only analyses run **outside** `hir_analyses::run_all`, earlier in
-`orchestrate::run`, because their matcher needs a pre-rewrite HIR shape:
+`clean_program`, because their matcher needs a pre-rewrite HIR shape:
 `returns_owned_string::compute` (before `materialize_temps` hoists owned-string
 calls) and `ffi_string_ownership::compute` (before async lowering rewrites
 `let x = <native call>` into a frame-field store). Both still flip their
@@ -368,7 +368,7 @@ text:
 The full rule is
 [`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md#e0767--the-async-reach).
 
-`main_present` is the one gated row (`gate_main_present`): it executes only when `require_main && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
+`main_present` is the one gated row (`gate_main_present`): it executes only when `entry_point required && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
 
 `escape::promote_arena_allocations` is chained off `promote_stack_allocations` rather than exposed as a separate transform row / toggle — the two passes share one `OwnershipFacts` build and the collector results (via the shared `OriginMap`) and would re-walk the program redundantly if split.
 

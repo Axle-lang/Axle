@@ -56,13 +56,11 @@ pub(super) fn classify(
         // A weak has no `WeakInc`, so the store moves it; the displaced slot is
         // `WeakDec`'d, never torn down as a strong owner.
         HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
-        // A heap-owned **class** moves in. Its slot owes whatever the class
-        // owes: a class that owns nothing owes no release (a `free` here would
-        // be unmatched by any construction), and one that declares a destructor
-        // or carries a heap field owes `DtorThenFree` — the displaced element
-        // would otherwise be abandoned by the overwriting store. Any other
-        // `HeapOwned` payload is not an element shape a container instantiates,
-        // and falls to the group below.
+        // A heap-owned **class** moves in; its slot owes what the class owes.
+        // One that owns nothing owes no release (a `free` would be unmatched),
+        // and one with a destructor or heap field owes `DtorThenFree`, else the
+        // overwriting store abandons the displaced element. Any other
+        // `HeapOwned` payload is no container element shape and falls below.
         HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
             let class = inner.peel_class_id();
             match class.filter(|c| needs_teardown.contains(c)) {

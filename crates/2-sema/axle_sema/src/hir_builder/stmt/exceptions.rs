@@ -69,15 +69,10 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
         } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
                 if is_constructible_type(ctx, name) {
-                    // A stdlib class named nowhere else in the unit is not
-                    // materialised yet: `!` clauses resolve before any body, so a
-                    // throwable on the signature is already in, while one caught
-                    // locally reaches this as the first mention of its name, and
-                    // `new_expr` needs the type registered first. The name
+                    // A throwable caught locally is the first mention of its name,
+                    // and `new_expr` needs the type registered first. The name
                     // resolved through the metadata above, so this completes that
-                    // lookup rather than guessing — a name the metadata does not
-                    // know never reaches here, and it is idempotent for one
-                    // already synthesised.
+                    // lookup; it is idempotent for one already synthesised.
                     if ctx.naming.ids.lookup_type(name).is_none() {
                         let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
@@ -225,8 +220,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         .collect();
     // The bound variable's type: the single caught type, or — for a
     // multi-catch `X | Y` — the common `Exception` base (the only
-    // fields/methods guaranteed across every union member). Precise
-    // least-upper-bound is a future refinement.
+    // fields/methods guaranteed across every union member).
     let exc_ty = if exception_types.len() == 1 {
         exception_types[0].clone()
     } else {

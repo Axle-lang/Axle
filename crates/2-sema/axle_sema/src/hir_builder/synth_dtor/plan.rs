@@ -42,26 +42,42 @@ pub(super) struct DtorPlan {
     pub(super) crate_id: CrateId,
 }
 
+/// What the driver knows about every class, snapshotted before any dtor is
+/// pushed: which classes already declare a destructor, which will have one,
+/// and which fields own strings.
+pub(super) struct DtorFacts<'a> {
+    /// Classes that declare their own destructor.
+    pub(super) explicit: &'a HashSet<TypeId>,
+    /// Classes that declare or will receive one; drives per-element cleanup
+    /// classification, so a `T[]` of a class getting a synthesised dtor this run
+    /// routes through `DtorThenFree`.
+    pub(super) all_dtors: &'a HashSet<TypeId>,
+    /// `(class, field)` of every collection backing array whose elements it owns.
+    pub(super) owned_string: &'a HashSet<(TypeId, u32)>,
+    /// `(class, field)` of every `string` field whose allocation it owns.
+    pub(super) owned_strings: &'a HashSet<(TypeId, u32)>,
+}
+
 /// The destructor plan for one type definition, or `None` when it
 /// needs no synthesised destructor: not a class, already declares one,
 /// or has neither own heap fields to release nor an ancestor
 /// destructor to chain to.
 ///
-/// `explicit` gates the skip (never synthesise a second dtor for a
-/// class that already has one); `all_dtors` drives per-element cleanup
-/// classification (so a `T[]` whose element is a class getting a
-/// synthesised dtor this run routes through `DtorThenFree`).
-#[allow(clippy::too_many_arguments)]
+/// `facts.explicit` gates the skip: never synthesise a second dtor for a class
+/// that already has one.
 pub(super) fn plan_for_class(
+    facts: &DtorFacts<'_>,
     tid: TypeId,
     def: &HirTypeDef,
-    explicit: &HashSet<TypeId>,
-    all_dtors: &HashSet<TypeId>,
-    owned_string: &HashSet<(TypeId, u32)>,
-    owned_strings: &HashSet<(TypeId, u32)>,
     own_from: usize,
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
+    let DtorFacts {
+        explicit,
+        all_dtors,
+        owned_string,
+        owned_strings,
+    } = *facts;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
     // field-cleanup + base-chain teardown. Non-generic, so it never hits the

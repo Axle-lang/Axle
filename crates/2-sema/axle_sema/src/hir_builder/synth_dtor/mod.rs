@@ -44,7 +44,7 @@ mod plan;
 mod stamp;
 
 use field_cleanup::is_owned_heap_field;
-use plan::{base_dtor_chain_stmt, build_body, plan_for_class, DtorPlan};
+use plan::{base_dtor_chain_stmt, build_body, plan_for_class, DtorFacts, DtorPlan};
 use stamp::stamp_dtor_origins;
 
 /// Map every class to the crate it belongs to, inferred from any
@@ -73,10 +73,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let explicit: HashSet<TypeId> = program
         .functions
         .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some(class),
-            _ => None,
-        })
+        .filter_map(|f| f.kind.destructor_class())
         .collect();
 
     // Which `string` fields hold an allocation this object owes a release for —
@@ -209,6 +206,12 @@ pub(crate) fn run(program: &mut HirProgram) {
     // instead of a full `program.functions` scan per class.
     let class_to_crate = class_crate_map(program);
 
+    let facts = DtorFacts {
+        explicit: &explicit,
+        all_dtors: &all_dtors,
+        owned_string: &owned_string,
+        owned_strings: &owned_strings,
+    };
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.
     let plans: Vec<DtorPlan> = program
@@ -223,16 +226,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             let base = bases.get(tid).copied().flatten();
             let own_from = base.and_then(|b| fields_len.get(&b).copied()).unwrap_or(0);
             let chain_base = nearest_dtor_base(*tid);
-            let mut plan = plan_for_class(
-                *tid,
-                def,
-                &explicit,
-                &all_dtors,
-                &owned_string,
-                &owned_strings,
-                own_from,
-                chain_base,
-            )?;
+            let mut plan = plan_for_class(&facts, *tid, def, own_from, chain_base)?;
             plan.crate_id = class_to_crate.get(tid).copied().unwrap_or(CrateId::ROOT);
             Some(plan)
         })
@@ -246,9 +240,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .enumerate()
         .filter_map(|(i, f)| {
-            let HirFunctionKind::Destructor { class, .. } = f.kind else {
-                return None;
-            };
+            let class = f.kind.destructor_class()?;
             let base = nearest_dtor_base(class)?;
             let tail_already_chains = f.body.stmts.last().is_some_and(
                 |s| matches!(&s.kind, HirStmtKind::StackDtor { class: c, .. } if *c == base),

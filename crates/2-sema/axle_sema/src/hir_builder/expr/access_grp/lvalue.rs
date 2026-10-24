@@ -93,7 +93,11 @@ fn field_access_lvalue(
         return HirLValue::Error;
     }
     check_const_root(ctx, &receiver, span);
-    let receiver_is_self = matches!(receiver.kind, HirExprKind::SelfExpr);
+    let written_through = if matches!(receiver.kind, HirExprKind::SelfExpr) {
+        WrittenThrough::SelfValue
+    } else {
+        WrittenThrough::Other
+    };
     let Some(id) = receiver.ty.peel_class_id() else {
         ctx.err(SemanticError::field_not_found(
             access::NON_OBJECT_TYPE_LABEL,
@@ -117,7 +121,7 @@ fn field_access_lvalue(
     // same-module sibling write is enforced structurally in the
     // relational engine, which drops any invariant whose fields are
     // written from outside the class.
-    enforce_field_writable(ctx, id, index, receiver_is_self, field, span);
+    enforce_field_writable(ctx, id, index, written_through, field, span);
     HirLValue::Field {
         receiver: Box::new(receiver),
         index,
@@ -271,20 +275,29 @@ fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
     ctx.fn_ctx.scope.find_param_name(id)
 }
 
-/// Reject a write to a `readonly` field outside its class's
-/// constructor. A `readonly` field is assignable only on `self` inside
-/// the owning class's ctor (`receiver_is_self && current_ctor_class ==
-/// Some(origin)`); any other write is E0004.
+/// The receiver a field write goes through.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WrittenThrough {
+    /// `self.field = …`.
+    SelfValue,
+    /// Any other receiver.
+    Other,
+}
+
+/// Reject a write to a `readonly` field outside its class's constructor. A
+/// `readonly` field is assignable only through `self` inside the owning class's
+/// ctor; any other write is E0004.
 fn enforce_field_writable(
     ctx: &mut LowerCtx,
     origin: TypeId,
     index: u32,
-    receiver_is_self: bool,
+    written_through: WrittenThrough,
     field: &str,
     span: Span,
 ) {
     if access::field_is_readonly(ctx, origin, index)
-        && !(receiver_is_self && ctx.fn_ctx.current_ctor_class == Some(origin))
+        && !(written_through == WrittenThrough::SelfValue
+            && ctx.fn_ctx.current_ctor_class == Some(origin))
     {
         let class = ctx.pretty_type_id(origin);
         ctx.err(SemanticError::readonly_field_write(field, &class, span));
@@ -293,7 +306,14 @@ fn enforce_field_writable(
 
 fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
     let r = self_field_ref(ctx, name, span)?;
-    enforce_field_writable(ctx, r.class_id, r.index, true, name, span);
+    enforce_field_writable(
+        ctx,
+        r.class_id,
+        r.index,
+        WrittenThrough::SelfValue,
+        name,
+        span,
+    );
     Some(HirLValue::Field {
         receiver: Box::new(r.receiver),
         index: r.index,

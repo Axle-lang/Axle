@@ -15,7 +15,7 @@ use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
 
-use super::ctx::{LowerCtx, LoweringOptions};
+use super::ctx::{EntryPoint, LowerCtx, LoweringOptions, OptionalPasses, TrivialInlining};
 use super::passes::{annotation_check, link_libs, target_filter};
 use super::pipeline::{CrateFront, SemaPipeline};
 use crate::{SemanticError, Transform};
@@ -64,14 +64,11 @@ pub struct AnalyzeOptions<'a> {
     /// stdlib build is the only caller that has an answer; `None` leaves types
     /// on their bare names, which is what a single-module compilation wants.
     pub module_path: Option<&'a str>,
-    /// `true` to run the trivial-function inliner. Default `true`
-    /// for compilation paths (matches the "compile fast at -O0"
-    /// goal). Disabled by LSP / hover / signature-help paths where
-    /// preserving the user's `Call` shape matters more than raw
-    /// performance — the inliner replaces Calls with substituted
-    /// bodies, which would otherwise hide the callee from those
-    /// queries.
-    pub inline_trivial: bool,
+    /// Whether the trivial-function inliner runs. Disabled by the editor
+    /// paths, where the user's `Call` shape matters more than performance:
+    /// the inliner substitutes bodies, which would hide the callee from hover
+    /// and signature help.
+    pub trivial_inlining: TrivialInlining,
 
     /// SIMD capabilities of the CPU the compiler itself runs on, parsed
     /// from `inkwell::TargetMachine::get_host_cpu_features()`. Sema reads
@@ -104,15 +101,13 @@ pub struct AnalyzeOptions<'a> {
     /// Distinct from [`Self::disabled_transforms`], which names *individual*
     /// passes to drop for attribution. This is the level; that is the bisection
     /// tool. Defaults to `true`, so a caller that never asked keeps the full set.
-    pub run_optional_passes: bool,
+    pub optional_passes: OptionalPasses,
 
-    /// `true` to require a top-level `fn main(): i32 | void`. The
-    /// CLI/codegen path keeps this on so missing-entry-point errors
-    /// surface as E0001 instead of late linker failures. LSP /
-    /// hover / partial-edit analysis paths flip this off — an
-    /// in-progress source mid-edit naturally lacks `main` and
-    /// shouldn't flood diagnostics.
-    pub require_main: bool,
+    /// Whether a top-level `fn main(): i32 | void` is required. Compilation
+    /// keeps it required so a missing entry point is a diagnostic rather than
+    /// a late linker failure; the editor paths make it optional because a
+    /// source mid-edit naturally lacks `main`.
+    pub entry_point: EntryPoint,
 
     /// What this build is compiling for, or `None` for the host.
     ///
@@ -135,12 +130,12 @@ impl<'a> Default for AnalyzeOptions<'a> {
             stdlib_meta: None,
             is_stdlib_module: false,
             module_path: None,
-            inline_trivial: true,
+            trivial_inlining: TrivialInlining::Enabled,
             simd_capabilities: None,
-            require_main: true,
+            entry_point: EntryPoint::Required,
             profiler: None,
             disabled_transforms: &[],
-            run_optional_passes: true,
+            optional_passes: OptionalPasses::Enabled,
             target: None,
         }
     }
@@ -184,8 +179,8 @@ impl<'a> AnalyzeOptions<'a> {
     /// [`OptLevel`](axle_codegen::OptLevel) pass its
     /// `enables_hir_transforms()`; the default is `true`, so every caller that
     /// never asked keeps the full set.
-    pub fn with_optional_passes(mut self, enabled: bool) -> Self {
-        self.run_optional_passes = enabled;
+    pub fn with_optional_passes(mut self, passes: OptionalPasses) -> Self {
+        self.optional_passes = passes;
         self
     }
 
@@ -195,7 +190,7 @@ impl<'a> AnalyzeOptions<'a> {
     pub fn for_stdlib() -> Self {
         Self {
             is_stdlib_module: true,
-            require_main: false,
+            entry_point: EntryPoint::Optional,
             ..Self::default()
         }
     }
@@ -240,8 +235,8 @@ impl<'a> AnalyzeOptions<'a> {
     /// preset — handlers call this instead of chaining the toggles.
     pub fn for_lsp(meta: &'a StdlibMetadata) -> Self {
         Self::with_stdlib(meta)
-            .with_inline_trivial(false)
-            .with_require_main(false)
+            .with_trivial_inlining(TrivialInlining::Disabled)
+            .with_entry_point(EntryPoint::Optional)
     }
 
     /// Like [`Self::for_lsp`], for a document the editor opened inside the
@@ -261,19 +256,18 @@ impl<'a> AnalyzeOptions<'a> {
         self
     }
 
-    /// Builder-style toggle for the trivial-function inliner. LSP
-    /// callers set this to `false` so `Call` shapes survive into
-    /// the analysis result for hover / signature-help queries.
-    pub fn with_inline_trivial(mut self, enabled: bool) -> Self {
-        self.inline_trivial = enabled;
+    /// Builder-style choice for the trivial-function inliner; the editor
+    /// disables it so `Call` shapes survive into the analysis result.
+    pub fn with_trivial_inlining(mut self, inlining: TrivialInlining) -> Self {
+        self.trivial_inlining = inlining;
         self
     }
 
-    /// Builder-style toggle for the no-main check. LSP / partial-edit
-    /// analysis paths set this to `false` so an in-progress source
-    /// without a top-level `main` doesn't drown the diagnostics view.
-    pub fn with_require_main(mut self, enabled: bool) -> Self {
-        self.require_main = enabled;
+    /// Builder-style choice for the no-main check; partial-edit analysis
+    /// makes it optional so an in-progress source does not drown the
+    /// diagnostics view.
+    pub fn with_entry_point(mut self, entry_point: EntryPoint) -> Self {
+        self.entry_point = entry_point;
         self
     }
 }
@@ -425,7 +419,7 @@ mod tests {
         // Disable the no-main check — this exercises HIR shape on an
         // empty AST, not the entry-point rule.
         let ast = Program::empty(Span::dummy());
-        let opts = AnalyzeOptions::default().with_require_main(false);
+        let opts = AnalyzeOptions::default().with_entry_point(EntryPoint::Optional);
         let hir = build_hir_with_opts(&ast, opts).expect("empty program should not error");
         assert!(hir.functions.is_empty());
         assert!(hir.types.is_empty());
@@ -433,10 +427,10 @@ mod tests {
     }
 
     #[test]
-    fn build_hir_rejects_empty_program_when_require_main() {
+    fn build_hir_rejects_empty_program_when_entry_point_required() {
         let ast = Program::empty(Span::dummy());
         let err = build_hir_with_opts(&ast, AnalyzeOptions::default())
-            .expect_err("empty program should error when require_main is on");
+            .expect_err("empty program should error when the entry point is required");
         assert!(
             err.iter()
                 .any(|e| e.message.contains("no `main` function defined")),

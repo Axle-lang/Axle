@@ -25,16 +25,17 @@ impl SemanticError {
         hint = "A lambda may capture an enclosing local or parameter by value \
                 (a scalar), but it cannot capture `self`, and a capturing \
                 lambda cannot be nested inside another lambda. Pass the value \
-                you need as a parameter instead; these cases are queued."
+                you need as a parameter instead."
     );
 
     def_error!(
         closure_capture_owning_value() = E0731,
         "a lambda cannot yet capture an owning or non-scalar value by value",
-        hint = "Today a lambda captures only by-value scalars (`i32`, `f64`, \
-                `bool`, …). Capturing a `string`, an array, a class instance, \
-                or another owning value is queued. Pass it as a parameter, or \
-                capture a scalar derived from it."
+        hint = "A lambda captures only by-value scalars (`i32`, `f64`, \
+                `bool`, …) and `Shared<T>` handles. Capturing a `string`, an \
+                array, a class instance, or another owning value is not \
+                supported. Pass it as a parameter, or capture a scalar derived \
+                from it."
     );
 
     def_error!(
@@ -52,7 +53,7 @@ impl SemanticError {
         hint = "A closure's captured environment is owned by the creating \
                 frame, so passing it to `spawn` or holding it live across \
                 `await` could outlive that frame. Pass the captured values as \
-                explicit arguments instead; this case is queued."
+                explicit arguments instead."
     );
 
     def_error!(
@@ -78,15 +79,22 @@ impl SemanticError {
         hint = "Use `spawn fn(args)` to schedule work on a worker thread \
                 and `await` the resulting `Future<T>` to retrieve the result. \
                 Inline `async` blocks require coroutine state-machine \
-                lowering, which is queued."
+                lowering, which does not exist yet."
     );
 
     def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
-        "nested {kind} declaration inside a function body is not yet implemented",
-        hint = "Move the type to module scope. Only nested `fn` is \
-                lifted to a top-level item today; nested `class` / \
-                `struct` / `trait` / `enum` are queued."
+        "a {kind} cannot be declared inside a function body",
+        hint = "Move the type to module scope. Only a nested `fn` is \
+                lifted to a top-level item."
+    );
+
+    def_error!(
+        declaration_not_allowed_here(kind: &str) = E0705,
+        "a {kind} is not allowed here",
+        hint = "A function body binds names with `let` and `let (a, b) = …`; \
+                `use` and type declarations belong at module scope, and a \
+                destructuring binding needs a statement list to expand into."
     );
 
     def_error!(
@@ -99,7 +107,7 @@ impl SemanticError {
                 the field a concrete class type (`{field} : FileInputStream`), \
                 or a shared handle (`{field} : Shared<SomeClass>`). Boxing a \
                 primitive / value type into a trait field is supported; a class \
-                implementer is queued."
+                implementer is not."
     );
 
     def_error!(

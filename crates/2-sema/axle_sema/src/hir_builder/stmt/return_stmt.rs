@@ -25,12 +25,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
     // `HirFunctionBuilder::build`; the late return-type check is box-aware.
     if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ret_ty) {
         // A named function returned into a thin `extern "C"` slot takes that
-        // shape, as at the other three boundaries — a declaration, a call
-        // argument, a store. The two types differ by exactly the ABI, so without
-        // this the late return check reports a mismatch rather than the reason a
-        // degradation was refused. A refusal has already pushed the reason and
-        // the node keeps its fat type: marking it `Error` stops the late check
-        // from stacking a second, vaguer diagnostic on the same span.
+        // shape, as at a declaration, a call argument and a store. A refusal
+        // has pushed its reason already; marking the node `Error` stops the
+        // late return check stacking a vaguer second diagnostic.
         match thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
             Adoption::Adopted => {}
             Adoption::Refused => {

@@ -135,7 +135,7 @@ impl FunctionCtx {
         mem::take(self)
     }
 
-    /// Restore a previously-captured snapshot.
+    /// Restore a captured snapshot.
     pub(crate) fn restore(&mut self, snap: FunctionCtx) {
         *self = snap;
     }

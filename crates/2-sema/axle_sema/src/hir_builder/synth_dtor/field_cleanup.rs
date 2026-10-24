@@ -49,12 +49,10 @@ pub(crate) fn owned_field_cleanup(
             },
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
-        // A single-object `HeapOwned<T>` field owns one heap allocation: release
-        // it at the parent's destruction, running the class dtor first when there
-        // is one. Sound by single-ownership — the field is filled only by
-        // `own`/`new`. The payload is the pointee's class, `None` only when the
-        // pointee is not a class — never a way of saying "no destructor", a
-        // different question asked of the member registry.
+        // A single-object `HeapOwned<T>` field owns one allocation (filled only
+        // by `own`/`new`): released at the parent's destruction, the class dtor
+        // first. The payload is the pointee's class, `None` only when it is not
+        // a class — never "no destructor", which the member registry answers.
         HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(inner.peel_class_id())),
         // A `Weak<T>` field releases one weak reference at the parent's
         // destruction (`axle_weak_decrement`) — NOT a strong dec. Without

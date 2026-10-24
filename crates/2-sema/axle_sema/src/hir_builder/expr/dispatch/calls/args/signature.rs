@@ -131,11 +131,9 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             continue;
         }
         // A named function reaching a thin `extern "C"` parameter takes that
-        // shape: the address was always there, and the fat `{ code, env }`
-        // is what codegen would otherwise have built around it. Tried before
-        // assignability because the two types differ by exactly the ABI, so
-        // the ordinary rule would report a mismatch instead of the reason the
-        // degradation was refused.
+        // shape. Tried before assignability: the types differ by exactly the
+        // ABI, so the ordinary rule would report a mismatch instead of the
+        // reason the degradation was refused.
         use crate::hir_builder::expr::thin_fn::Adoption;
         match thin_fn::adopt_thin_fn_type(ctx, arg, pty) {
             // Refused as well as adopted: the refusal already named the
@@ -145,13 +143,10 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             Adoption::NotApplicable => {}
         }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            // A bare literal takes the parameter's type: `xs.add(1)` on an
-            // `ArrayList<u32>` passes a `u32`, and the slot's type is right here.
-            //
-            // Only once the flow has already failed — and that ordering is the
-            // whole rule. Adopting first would retype literals that flow fine,
-            // changing the HIR later passes are built against; rescuing only what
-            // would otherwise error adds programs without moving working ones.
+            // A bare literal takes the parameter's type (`xs.add(1)` on an
+            // `ArrayList<u32>` passes a `u32`), but only once the flow has
+            // failed: adopting first would retype literals that flow fine and
+            // change the HIR later passes are built against.
             if literals::adopt_literal_type(arg, pty)
                 && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument)
             {

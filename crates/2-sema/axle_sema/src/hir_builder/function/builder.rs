@@ -285,10 +285,9 @@ impl<'a> HirFunctionBuilder<'a> {
         }
         let locals = ctx.take_current_locals();
 
-        // Translate the template into a concrete `HirFunctionKind`
-        // now that we know the `self_param`'s id (or that there's
-        // none for free functions). The kind carries `current_class`
-        // so codegen reads it instead of name-parsing.
+        // The template becomes a concrete `HirFunctionKind` once the
+        // `self_param` id is known, so codegen reads the class off the kind
+        // instead of parsing a name.
         let kind = match (kind_template, injected_self_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,
             (KindTemplate::StaticMethod(class), _) => HirFunctionKind::StaticMethod { class },
@@ -301,10 +300,10 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Destructor(class), Some(self_param)) => {
                 HirFunctionKind::Destructor { class, self_param }
             }
-            // A Method/Ctor/Dtor template with no injected receiver means the caller forgot
-            // `with_self`/`with_value_self`. Every `convert_*` entry injects the receiver, so
-            // this is unreachable — pinned in debug, falling back to Free in release so the HIR
-            // stays consistent rather than binding `self` to a stray user param.
+            // A Method/Ctor/Dtor template with no receiver means the caller
+            // skipped `with_self`/`with_value_self`; every `convert_*` entry
+            // injects one. Pinned in debug; release falls back to Free rather than
+            // binding `self` to a stray user param.
             (
                 KindTemplate::Method(_)
                 | KindTemplate::Constructor(_)

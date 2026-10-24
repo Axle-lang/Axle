@@ -21,6 +21,8 @@ pub(crate) use callable::CallableResolution;
 pub(crate) use generics::InstantiationKey;
 pub(crate) use lower_ctx::LowerCtx;
 pub(crate) use options::LoweringOptions;
+pub use options::{EntryPoint, OptionalPasses, TrivialInlining};
+pub(crate) use scope_doors::Guard;
 pub(crate) use snapshot::LowerFnCtx;
 pub(crate) use synthesis_guards::ParentBlock;
 

@@ -15,6 +15,16 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::return_ty;
 
+/// A value-receiver vector call whose arguments are already lowered.
+pub(super) struct VectorCall {
+    pub(super) shape: VectorShape,
+    pub(super) op: VectorOp,
+    pub(super) recv: HirExpr,
+    /// The trailing (non-receiver) arguments.
+    pub(super) extra: Vec<HirExpr>,
+    pub(super) span: Span,
+}
+
 /// Arity guard for an instance op's trailing (non-receiver) args.
 pub(super) fn expect_arity(
     ctx: &mut LowerCtx,

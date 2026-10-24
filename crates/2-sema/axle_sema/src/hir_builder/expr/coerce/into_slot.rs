@@ -33,7 +33,7 @@ use axle_hir::{ArraySize, HirExpr, HirType};
 
 use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::collections::ArrayRepeatSlot;
+use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use crate::hir_builder::expr::{self, convert_expression};
 
@@ -153,8 +153,12 @@ fn lower_by_shape(
             // literal a heap `T[]` (`HeapArrayInit`) for a scalar / trait
             // element, so it can flow into a `T[]` parameter and be freed
             // once off its header — instead of a headerless inline array.
-            let dynamic = slot_is_dynamic_array(declared_ty);
-            expr::collections::array_init_with_target(ctx, elems, target_elem, dynamic, e.span)
+            let storage = if slot_is_dynamic_array(declared_ty) {
+                LiteralStorage::Dynamic
+            } else {
+                LiteralStorage::Inline
+            };
+            expr::collections::array_init_with_target(ctx, elems, target_elem, storage, e.span)
         }
         // `let f : (T) => R = (x) => …` — thread the declared function type
         // so an untyped lambda parameter infers and a block-body lambda

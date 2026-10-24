@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0001
+// Two generic classes that name each other on their parameter: the one declared
+// first reads the other as a reservation, which is not generic yet, and is
+// refused with a pointed diagnostic rather than a malformed module.
+class List<T> {
+    items : T[];
+
+    constructor(items : T[]) {
+        self.items = items;
+    }
+
+    pub fn iterator(self) : ListIterator<T> {
+        return new ListIterator<T>(self);
+    }
+}
+
+class ListIterator<T> {
+    list : List<T>;
+
+    constructor(list : List<T>) {
+        self.list = list;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -356,8 +356,8 @@ mod tests {
 
     /// `map_user_ids` reaches a `User` id nested inside a `Tuple` — the
     /// general many-id remap `remap_user_id` specialises, exercised
-    /// directly so a future `HirType` variant added to one but not the
-    /// other is caught by the exhaustiveness match, not just by the
+    /// directly so a `HirType` variant added to one but not the other is
+    /// caught by the exhaustiveness match, not just by the
     /// single-pair wrapper's tests above.
     #[test]
     fn test_map_user_ids_rewrites_nested_tuple_member() {

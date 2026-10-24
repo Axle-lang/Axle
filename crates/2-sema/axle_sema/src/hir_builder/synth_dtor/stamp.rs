@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::{DtorOrigin, Finalization, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{DtorOrigin, Finalization, HirProgram, HirTypeDef, TypeId};
 
 /// Record on each class definition where its destructor comes from.
 ///
@@ -38,16 +38,14 @@ pub(super) fn stamp_dtor_origins(program: &mut HirProgram, synthesised: &HashSet
     let origins: Vec<(TypeId, DtorOrigin)> = program
         .functions
         .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some((
-                class,
-                if synthesised.contains(&class) {
-                    DtorOrigin::Synthesised(f.id)
-                } else {
-                    DtorOrigin::UserWritten(f.id)
-                },
-            )),
-            _ => None,
+        .filter_map(|f| {
+            let class = f.kind.destructor_class()?;
+            let origin = if synthesised.contains(&class) {
+                DtorOrigin::Synthesised(f.id)
+            } else {
+                DtorOrigin::UserWritten(f.id)
+            };
+            Some((class, origin))
         })
         .collect();
     for (class, origin) in origins {

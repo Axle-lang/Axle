@@ -16,7 +16,7 @@
 
 use axle_diagnostics::SourceMap;
 
-use axle_sema::AnalyzeOptions;
+use axle_sema::{AnalyzeOptions, OptionalPasses};
 
 use super::front::{parse_unit, source_index, FileFrame};
 use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
@@ -187,7 +187,9 @@ fn analyze(
 ) -> Result<axle_hir::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
-        .with_optional_passes(opts.opt_level.enables_hir_transforms());
+        .with_optional_passes(OptionalPasses::from_transforms_enabled(
+            opts.opt_level.enables_hir_transforms(),
+        ));
     analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.

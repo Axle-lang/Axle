@@ -24,6 +24,7 @@ use axle_hir::HirProgram;
 
 use axle_lexer::{tokenize_with_source, SpannedToken};
 use axle_project::UnitFile;
+use axle_sema::{EntryPoint, OptionalPasses};
 
 use super::{stdlib_metadata, AnalyzeOptions, OptLevel};
 use crate::{errors, project};
@@ -191,7 +192,9 @@ pub(crate) fn analyse_unit(
     // `-O0` one fewer HIR rewrite, not only a smaller LLVM pipeline.
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
-        .with_optional_passes(opt.enables_hir_transforms());
+        .with_optional_passes(OptionalPasses::from_transforms_enabled(
+            opt.enables_hir_transforms(),
+        ));
     // The cap `@vectorize(width: N)` is validated against, and the lane width
     // `auto_vectorize` plans, are the emitted target's (E0292).
     analyze_opts.simd_capabilities = Some(simd);
@@ -199,7 +202,12 @@ pub(crate) fn analyse_unit(
     // `@target`: one target, one program, whichever granularity the
     // author wrote the condition at.
     analyze_opts.target = Some(facts.clone());
-    analyze_opts = analyze_opts.with_require_main(require_entry);
+    let entry_point = if require_entry {
+        EntryPoint::Required
+    } else {
+        EntryPoint::Optional
+    };
+    analyze_opts = analyze_opts.with_entry_point(entry_point);
 
     let sema_result = prof.time("sema", 0, || {
         axle_sema::analyze_with_opts(&program, analyze_opts)

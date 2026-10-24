@@ -1,4 +1,4 @@
-//! Ownership / refcount diagnostics — E0281-E0282 + the
+//! Ownership / refcount diagnostics — E0281 and the
 //! flow-sensitive E0501-E0506 family.
 //!
 //! E0280 (`own` parameter consumed multiple times) is not emitted: its

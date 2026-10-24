@@ -8,7 +8,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use super::{block, convert_statement};
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 
 pub(crate) fn check(
@@ -23,13 +23,14 @@ pub(crate) fn check(
     // Propagate the condition into fresh bounds + null-narrowing frames so the
     // then-block proves `arr[i]` (tightened range) and dereferences `x` proven
     // non-null; the else side gets the *negated* condition.
-    let then_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, then_block));
+    let then_hir =
+        ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| block::convert(ctx, then_block));
     // Else / else-if branch — opens sibling frames with the
     // negation in scope, then lowers the block / chained statement
     // inside it. Closing the frames after both leaves the parent
     // scope untouched.
     let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
-        ctx.with_narrowed_guard(&cond, true, |ctx| {
+        ctx.with_narrowed_guard(&cond, Guard::Fails, |ctx| {
             let eb = else_block.map(|b| block::convert(ctx, b));
             let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
             (eb, ei)

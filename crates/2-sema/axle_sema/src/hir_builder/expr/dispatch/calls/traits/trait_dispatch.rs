@@ -16,7 +16,6 @@
 
 use std::iter;
 
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
@@ -27,7 +26,9 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
+use crate::hir_builder::expr::dispatch::calls::{
+    wrap_implicit_widening, wrap_nullable_param, CalledMethod,
+};
 use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` against the trait contract of
@@ -42,11 +43,14 @@ pub(crate) fn trait_method_call(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
     iface_id: TypeId,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    site: CalledMethod<'_>,
 ) -> HirExpr {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = site;
     // Resolve the contract slot by name, walking the `extends` closure: a method
     // declared on a super-trait (`InputStream extends Closeable` → `close`) is
     // dispatched against the trait that *declares* it, so `method_index` indexes

@@ -93,14 +93,10 @@ impl AstVisitor for ReboundNames {
     }
 
     fn visit_expression(&mut self, expr: &Expression) {
-        // Only a bare name is a re-binding. `a[i] = v` and `a.f = v` write
-        // *through* the binding and leave its slot exactly as declared, which
-        // is what makes the promotion sound in the first place.
-        //
-        // The five write spellings are asked together rather than one arm per
-        // form: `a = v` and `a += v` and `a++` differ in what they compute and
-        // not in what they do to the binding, and a rule that knew only the
-        // first would answer `Never` for a counter.
+        // Only a bare name is a re-binding: `a[i] = v` and `a.f = v` write
+        // *through* the binding and leave its slot as declared. The five write
+        // spellings are asked together, since `a = v`, `a += v` and `a++` differ
+        // in what they compute and not in what they do to the binding.
         let written = match &expr.kind {
             ExpressionKind::Assignment { target, .. }
             | ExpressionKind::CompoundAssignment { target, .. } => target,

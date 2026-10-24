@@ -119,12 +119,9 @@ fn lower_enum_ctor(
             ));
             continue;
         }
-        // A payload field is an assignment slot like any other, so the operand
-        // is materialised into it here rather than left at its own type. An
-        // `i32` accepted into an `i64` field and handed to codegen unwrapped
-        // is a four-byte store into an eight-byte slot: the remaining bytes
-        // keep whatever was there, and only the union's zeroing and a
-        // little-endian layout make the value read back.
+        // A payload field is an assignment slot: the operand is widened into it
+        // here, else an `i32` accepted into an `i64` field is a four-byte store
+        // into an eight-byte slot.
         wrap_implicit_widening(ctx.node_ids(), arg, fty);
         wrap_nullable_param(ctx.node_ids(), arg, fty);
     }

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0754
+// An array binds one element per pass, tuple or not: the name list is refused
+// rather than reaching codegen as an unlowered loop shape.
+fn main() : i32 {
+    let pairs : (i32, i32)[2] = [(1, 2), (3, 4)];
+    for ([x, y] of pairs) {
+        println(x + y);
+    }
+    return 0;
+}

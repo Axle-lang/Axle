@@ -16,21 +16,18 @@
 //! (`R | null`), pointer-shaped and value-primitive `R` alike.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
-use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{method_call, safe_nav};
+use crate::hir_builder::expr::dispatch::calls::{method_call, safe_nav, CalledMethod};
 
 pub(crate) fn safe_method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    call: CalledMethod<'_>,
 ) -> HirExpr {
+    let CalledMethod { args, span, .. } = call;
     let recv = convert_expression(ctx, object);
     if matches!(recv.ty, HirType::Error) {
         ctx.walk_args_for_errors(args);
@@ -45,6 +42,6 @@ pub(crate) fn safe_method_call(
             object_span,
             NodeId::new(0),
         );
-        method_call(ctx, &recv_ast, method, method_span, args, span)
+        method_call(ctx, &recv_ast, call)
     })
 }

@@ -102,7 +102,7 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
     match op {
         CmpOp::Eq => CmpOp::NotEq,
         CmpOp::NotEq => CmpOp::Eq,
-        other => other,
+        CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => op,
     }
 }
 

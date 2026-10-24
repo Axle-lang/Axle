@@ -1,16 +1,11 @@
 //! AST statement → HIR statement conversion dispatcher.
 //!
-//! Every `StatementKind` variant routes to a dedicated thematic
-//! module. Statement shapes the language forbids inside a block —
-//! a nested type / `let` / `use` / `impl` declaration — route to
-//! [`error_placeholder`], which produces
-//! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
-//! block can still be walked after the diagnostic.
-
-use axle_ast::DeclarationKind;
-use axle_hir::NestedItemRef;
-
-use super::{ctx, function};
+//! Every `StatementKind` variant routes to a dedicated thematic module.
+//! A shape the language forbids inside a block — a nested type, a `let` or
+//! `use` declaration, a destructuring binding where one statement is expected —
+//! is reported by [`nested::refuse`], which leaves a
+//! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding block can still
+//! be walked.
 
 pub mod block;
 pub mod defer;
@@ -19,6 +14,7 @@ pub mod exceptions;
 pub mod free;
 pub mod if_stmt;
 pub mod loops;
+pub mod nested;
 pub mod release_slot;
 pub mod return_stmt;
 pub mod super_call;
@@ -26,11 +22,11 @@ pub mod synchronized;
 pub mod var_decl;
 
 use axle_ast::{Statement as AstStatement, StatementKind};
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirStmt, HirStmtKind};
 
 use super::ctx::LowerCtx;
 use super::expr;
-use super::passes::reject_reserved_fn_name;
+use crate::error::SemanticError;
 
 /// Convert one AST statement into the HIR statements it becomes.
 ///
@@ -40,10 +36,10 @@ use super::passes::reject_reserved_fn_name;
 /// temporary plus one binding per name, which only a position that lowers a
 /// *list* can receive. Every such position goes through here.
 pub(crate) fn convert_statement_seq(ctx: &mut LowerCtx, stmt: &AstStatement) -> Vec<HirStmt> {
-    match &stmt.kind {
-        StatementKind::Destructure(d) => destructure::lower(ctx, d),
-        _ => vec![convert_statement(ctx, stmt)],
+    if let StatementKind::Destructure(d) = &stmt.kind {
+        return destructure::lower(ctx, d);
     }
+    vec![convert_statement(ctx, stmt)]
 }
 
 /// Convert an AST statement to its HIR counterpart.
@@ -51,12 +47,14 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
     match &stmt.kind {
         StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
 
-        // A destructuring binding becomes several HIR statements, so it is
-        // intercepted by [`convert_statement_seq`] wherever a *list* of
-        // statements is lowered. The one single-statement position a statement
-        // can reach — the body of a `defer` — is refused by the parser, so this
-        // arm is the shape-is-forbidden-here route rather than a lowering.
-        StatementKind::Destructure(_) => error_placeholder(ctx, stmt),
+        // A destructuring binding becomes several HIR statements, so
+        // [`convert_statement_seq`] intercepts it wherever a *list* is lowered;
+        // reaching here means a single-statement position (a `for` initialiser).
+        StatementKind::Destructure(_) => nested::refuse(
+            ctx,
+            SemanticError::declaration_not_allowed_here("destructuring binding", stmt.span),
+            stmt.span,
+        ),
 
         StatementKind::Expression(e) => {
             // `releaseSlot(arr, i)` lowers to a `ReclaimSlot`, which has no
@@ -120,11 +118,13 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             vectorize_hint,
         } => loops::for_loop(
             ctx,
-            init.as_deref(),
-            condition.as_ref(),
-            update.as_ref(),
-            body,
-            *vectorize_hint,
+            loops::ForLoopParts {
+                init: init.as_deref(),
+                condition: condition.as_ref(),
+                update: update.as_ref(),
+                body,
+                vectorize_hint: *vectorize_hint,
+            },
             stmt.span,
         ),
         StatementKind::ForOf {
@@ -161,68 +161,8 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         StatementKind::Free(e) => free::free(ctx, e, stmt.span),
         StatementKind::SuperCall { args } => super_call::super_call(ctx, args, stmt.span),
 
-        // Nested `fn` lowers to a fresh top-level `HirFunction` registered in
-        // `functions_by_name`, with a `NestedItem(Function)` marker at the nest
-        // point. Nested types and nested `let` / `use` are not in the language
-        // surface, so reaching them means the parser let through what it forbids.
-        StatementKind::Declaration(decl) => match &decl.kind {
-            DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
-            DeclarationKind::Class(_)
-            | DeclarationKind::Exception(_)
-            | DeclarationKind::Struct(_)
-            | DeclarationKind::Enum(_)
-            | DeclarationKind::Trait(_)
-            | DeclarationKind::TypeAlias(_)
-            | DeclarationKind::Variable(_)
-            | DeclarationKind::Use(_) => error_placeholder(ctx, stmt),
-        },
+        StatementKind::Declaration(decl) => nested::lower(ctx, decl, stmt.span),
     }
-}
-
-/// Lower a nested `fn` declaration. The parent's scope + locals +
-/// per-function id counters are snapshotted via the
-/// [`super::ctx::LowerFnCtx`] RAII guard, the nested function is
-/// built in a fresh context (via [`super::function::convert`] which
-/// calls [`LowerCtx::begin_function`] internally), pushed onto
-/// `program.functions`, then the parent's state is auto-restored
-/// when the guard goes out of scope.
-///
-/// Limitation: the nested body has no access to the parent's
-/// locals / parameters (no closure captures). A bare identifier
-/// referring to an outer local therefore surfaces as `E0002`, which
-/// is correct — true closures are a separate feature.
-fn lower_nested_function(
-    ctx: &mut LowerCtx,
-    fdecl: &axle_ast::FunctionDecl,
-    span: axle_diagnostics::Span,
-) -> HirStmt {
-    // A nested `fn` is registered by name like a top-level one, and a name a
-    // call never resolves to it is refused the same way.
-    reject_reserved_fn_name(ctx, &fdecl.name, span);
-    let mut nested = ctx::LowerFnCtx::new(ctx);
-    let hf = function::convert(&mut nested, fdecl, &[], span);
-    let fid = nested.program.push_function(hf);
-    // `insert_function` is last-wins: a nested `fn` sharing a name with a
-    // top-level `fn` overwrites the top-level entry in `functions_by_name`, so
-    // bare-name resolution of that name becomes declaration-order dependent
-    // within the crate. The collision is rare and the nested body is the
-    // more-local intent, so it is accepted rather than routed through
-    // `try_insert_function` plus a diagnostic — function symbols are not
-    // lexically scoped.
-    nested.naming.ids.insert_function(fdecl.name.clone(), fid);
-    // Drop runs here → `restore_function_state` is invoked even if
-    // a panic in `convert` unwinds past this point.
-    drop(nested);
-
-    HirStmt::new(HirStmtKind::NestedItem(NestedItemRef::Function(fid)), span)
-}
-
-/// Emit a statement whose payload is `HirExpr::Error`. Used for
-/// statement shapes the language surface forbids inside a block
-/// (nested type / `let` / `use` / `impl` declarations).
-pub(super) fn error_placeholder(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
-    let err = HirExpr::error(ctx.alloc_hir_node_id(), stmt.span, HirType::Unit);
-    HirStmt::new(HirStmtKind::Expression(err), stmt.span)
 }
 
 #[cfg(test)]
@@ -233,6 +173,7 @@ mod tests {
     use axle_hir::HirExprKind;
 
     use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -276,11 +217,9 @@ mod tests {
     }
 
     #[test]
-    fn nested_let_declaration_lowers_to_error_placeholder() {
+    fn nested_let_declaration_is_refused_with_a_diagnostic() {
         use axle_ast::declaration::{Declaration, DeclarationKind, VariableDecl};
         let mut ctx = LowerCtx::new();
-        // A nested `let` is one of the decl shapes the language
-        // forbids inside a block; it lands on the error placeholder.
         let var = VariableDecl {
             name: "x".into(),
             var_type: None,
@@ -295,5 +234,8 @@ mod tests {
             panic!("expected placeholder Expression");
         };
         assert!(matches!(e.kind, HirExprKind::Error));
+        let errors = ctx.take_errors();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, ErrorCode::E0705);
     }
 }

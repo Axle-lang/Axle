@@ -73,7 +73,7 @@ pub(super) fn desugar(
 ) -> HirStmt {
     let stmts = ctx.with_scope(|ctx| {
         let iter = IterSource::of(ctx, array, span);
-        let elem_ty = super::element_type_of(&iter.ty);
+        let elem_ty = iter.ty.iteration_element();
 
         // The exclusive range is what makes the index proof sound — an
         // inclusive one would admit `length`, one past the end.

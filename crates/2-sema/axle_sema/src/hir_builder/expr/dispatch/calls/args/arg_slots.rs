@@ -161,7 +161,7 @@ mod tests {
 
     /// A hoisted (non-capturing) lambda's `HirFunction` — every lowered
     /// lambda argument lands on `HirProgram.functions` with a name
-    /// starting `__lambda_` (`ctrl::lambda::hoist_to_function`).
+    /// starting `__lambda_` (`ctrl::lambda::LambdaFunction::hoist`).
     fn hoisted_lambda(hir: &axle_hir::HirProgram) -> &axle_hir::HirFunction {
         hir.functions
             .iter()

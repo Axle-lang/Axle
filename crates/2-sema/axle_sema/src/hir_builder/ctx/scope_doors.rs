@@ -19,6 +19,15 @@ use axle_hir::HirExpr;
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::null_scope::NullKey;
 
+/// Which side of a condition a lowered region runs on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Guard {
+    /// The condition is true: the `then` side, a loop body.
+    Holds,
+    /// The condition is false: the `else` side.
+    Fails,
+}
+
 impl LowerCtx {
     /// Run `f` inside a fresh lexical scope: all four frames pushed on the way
     /// in, popped in reverse on the way out.
@@ -40,7 +49,7 @@ impl LowerCtx {
     }
 
     /// Run `f` with `cond` narrowed into fresh bounds / null / type
-    /// frames, then restore them. `negated = true` propagates the
+    /// frames, then restore them. [`Guard::Fails`] propagates the
     /// negation of the condition (the `else` side / a `!cond` guard).
     ///
     /// Unlike [`Self::with_scope`], this pushes only the three *narrowing*
@@ -51,7 +60,7 @@ impl LowerCtx {
     pub(crate) fn with_narrowed_guard<R>(
         &mut self,
         cond: &HirExpr,
-        negated: bool,
+        guard: Guard,
         f: impl FnOnce(&mut LowerCtx) -> R,
     ) -> R {
         use crate::hir_builder::bounds::propagate;
@@ -60,7 +69,7 @@ impl LowerCtx {
         self.fn_ctx.bounds_scope.push();
         self.fn_ctx.null_scope.push();
         self.fn_ctx.type_scope.push();
-        if negated {
+        if guard == Guard::Fails {
             propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.bounds_scope);
             null_propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.null_scope);
             type_propagate::propagate_from_negated_condition(cond, &mut self.fn_ctx.type_scope);
@@ -179,7 +188,7 @@ mod tests {
             .bounds_scope
             .range_of(PlaceKey::local(id))
             .is_none());
-        ctx.with_narrowed_guard(&cond, false, |ctx| {
+        ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
@@ -204,7 +213,7 @@ mod tests {
         let id = LocalId::new(0);
         let cond = cmp(&mut ctx, id, CmpOp::Less, 10);
 
-        ctx.with_narrowed_guard(&cond, true, |ctx| {
+        ctx.with_narrowed_guard(&cond, Guard::Fails, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
@@ -228,7 +237,7 @@ mod tests {
         let null_before = ctx.fn_ctx.null_scope.frame_count();
         let type_before = ctx.fn_ctx.type_scope.frame_count();
 
-        ctx.with_narrowed_guard(&cond, false, |ctx| {
+        ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| {
             assert_eq!(
                 ctx.fn_ctx.bounds_scope.frame_count(),
                 bounds_before + 1,

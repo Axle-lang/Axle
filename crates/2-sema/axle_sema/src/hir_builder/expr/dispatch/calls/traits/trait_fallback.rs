@@ -13,13 +13,13 @@
 //! case (CONV-001). They are read off the program-side tables sema stamped
 //! (`impl_self_methods` / `trait_default_impls`).
 
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirType, HirTypeDef, ImplSelfMethod, TypeId};
 
 use super::trait_dispatch;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::CalledMethod;
 
 /// The `impl Self` value-self function id for a `(trait, receiver)` pair, or
 /// `None` when no `impl Self` row declares a body for that exact receiver
@@ -81,11 +81,9 @@ pub(crate) fn try_bound_param_method(
     ctx: &mut LowerCtx,
     idx: usize,
     receiver: &HirExpr,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    site: CalledMethod<'_>,
 ) -> Option<HirExpr> {
+    let method = site.method;
     let class = ctx.fn_ctx.current_class?;
     let bounds = ctx.generics.param_bounds.get(&class)?.get(idx)?.clone();
     let trait_id = bounds.into_iter().find(|&tid| {
@@ -100,10 +98,7 @@ pub(crate) fn try_bound_param_method(
         ctx,
         receiver.clone(),
         trait_id,
-        method,
-        method_span,
-        args,
-        span,
+        site,
     ))
 }
 
