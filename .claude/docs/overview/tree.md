@@ -365,15 +365,15 @@ src/
   naming.rs                                   55
   ops.rs                                     196
   pattern.rs                                 140
-  suspension.rs                              166
-  build/                                     681  (6 fichiers)
+  suspension.rs                              167
+  build/                                     682  (6 fichiers)
     id_refresh.rs                            115
     mod.rs                                    19
     node_builder.rs                           67
     splice.rs                                147
-    type_id_rewrite.rs                       333
+    type_id_rewrite.rs                       334
     type_id_rewrite/                           0  (1 fichiers)
-      tests.rs                              1114  [test]
+      tests.rs                              1158  [test]
   decision/                                 1032  (5 fichiers)
     blocker.rs                               293
     fields.rs                                295
@@ -466,10 +466,10 @@ src/
       queries.rs                             395
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    1675  (14 fichiers)
+  query/                                    1678  (14 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        66
-    control_flow.rs                          227
+    control_flow.rs                          228
     exception_coverage.rs                    114
     indices.rs                               160
     local_collect.rs                         314
@@ -479,8 +479,8 @@ src/
     span_index.rs                            137
     trip_count.rs                             51
     type_relations.rs                         66
-    control_flow/                            219  (2 fichiers)
-      jumps.rs                               219
+    control_flow/                            221  (2 fichiers)
+      jumps.rs                               221
       tests.rs                               394  [test]
   stamp/                                     354  (3 fichiers)
     mod.rs                                   107
@@ -497,13 +497,13 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     1826  (12 fichiers)
+  stmt/                                     1876  (12 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
-    element_cleanup.rs                       238
+    element_cleanup.rs                       266
     loop_unroll.rs                            48
-    loops.rs                                 121
-    mod.rs                                   388
+    loops.rs                                 122
+    mod.rs                                   409
     select_diamond.rs                        186
     trip_count.rs                             39
     payloads/                                572  (4 fichiers)
@@ -557,11 +557,11 @@ src/
     monitor.rs                                33
     range.rs                                 100
     rethrow.rs                                28
-  visitor/                                  1270  (6 fichiers)
+  visitor/                                  1274  (6 fichiers)
     mod.rs                                    24
-    rewrite.rs                               279
-    visit.rs                                 293
-    visit_mut.rs                             283
+    rewrite.rs                               281
+    visit.rs                                 294
+    visit_mut.rs                             284
     walk_expr.rs                             195
     walk_expr_mut.rs                         196
 ```

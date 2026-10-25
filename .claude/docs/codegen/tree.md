@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              365
-  error/                                    2128  (16 fichiers)
+  error/                                    2140  (16 fichiers)
     mod.rs                                   152
-    msg/                                    1976  (15 fichiers)
+    msg/                                    1988  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1023  (7 fichiers)
+      invariants/                           1035  (7 fichiers)
         concurrency.rs                       126
-        control_flow.rs                      169
+        control_flow.rs                      181
         hir_contract.rs                      175
         lowering_sites.rs                    207
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37223  (288 fichiers)
+  hir_codegen/                             37361  (289 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -318,20 +318,21 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  3034  (18 fichiers)
+    alloc/                                  3158  (19 fichiers)
       arena_alloc.rs                         273
       arena_finalizer.rs                      90
       arena_inline.rs                        395
       arena_ops.rs                           327
-      array_free.rs                          307
+      array_free.rs                          313
       dtor.rs                                 98
-      free.rs                                132
+      free.rs                                165
       heap.rs                                320
-      mod.rs                                  20
+      mod.rs                                  21
       site.rs                                 69
       stack.rs                               105
       tests.rs                               290  [test]
       tier_resolver.rs                       108
+      trait_drop.rs                           84
       transitions.rs                         195
       refcount/                              595  (4 fichiers)
         count.rs                             141
@@ -486,7 +487,7 @@ src/
         lower.rs                             164
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2669  (19 fichiers)
+    mem/                                    2675  (19 fichiers)
       array_alloc_guards.rs                  173
       array_size.rs                          238
       field.rs                               197
@@ -496,7 +497,7 @@ src/
       object_header.rs                       182
       prefetch.rs                            185
       realloc_guard.rs                        92
-      reclaim_slot.rs                         95
+      reclaim_slot.rs                        101
       struct_init.rs                          67
       tests.rs                              1750  [test]
       index/                                 950  (7 fichiers)
@@ -592,11 +593,11 @@ src/
       shared_state.rs                         41
       slot.rs                                 79
       spill.rs                                23
-    stmt/                                   1273  (9 fichiers)
+    stmt/                                   1281  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                             118
-      dispatcher.rs                          146
-      drop_enum.rs                           256
+      dispatcher.rs                          151
+      drop_enum.rs                           259
       if_stmt.rs                             166
       mod.rs                                  39
       return_stmt.rs                          30
@@ -624,7 +625,7 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1534  (20 fichiers)
+  labels/                                   1546  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            146
     allocation.rs                            176
@@ -636,7 +637,7 @@ src/
     functions.rs                              38
     guards.rs                                 39
     intrinsics.rs                            178
-    matching.rs                               39
+    matching.rs                               51
     mod.rs                                    66
     object_format.rs                          24
     operators.rs                              91
