@@ -289,8 +289,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§358` | Un tampon de cadre pèse sur la pile d'une fonction récursive | [`perf.md`](perf.md) |
 | `§359` | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | [`perf.md`](perf.md) |
 | `§360` | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | [`perf.md`](perf.md) |
-| `§361` | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | [`perf.md`](perf.md) |
-| `§367` | Le teardown d'un `dyn Trait` duplique un switch par site | [`perf.md`](perf.md) |
+| `§368` | Un trait appliqué ou générique garde son `switch` par site | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

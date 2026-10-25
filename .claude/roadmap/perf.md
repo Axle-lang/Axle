@@ -38,8 +38,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
 | 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
-| 361 | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | 🟡 | sema + codegen |
-| 367 | Le teardown d'un `dyn Trait` duplique un switch par site | 🟡 | codegen |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -2420,85 +2418,35 @@ que `N` soit propagé comme constante dans la taille.
 
 **Dépendances.** §315, §273.
 
-### 361. Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant 🟡
+### 368. Un trait appliqué ou générique garde son `switch` par site 🟡
 
-**Coût** 🟡 (taille de code et pression sur le cache d'instructions ; aucun effet sur la
-correction).
+Le dispatcher partagé couvre un trait **non appliqué** : `shared_trait_call`
+synthétise une fonction par `(trait, méthode)` et les sites l'appellent, donc le
+`switch` n'est émis qu'une fois. Restent deux formes, et un coût de forme :
 
-**Le fait.** Un appel `child.measure(...)` sur un `dyn Widget` n'a pas de vtable : le
-tag de classe est lu à l'offset 0 de l'objet et un `switch` à un cas par implémenteur
-appelle chaque corps en direct (`trait_dispatch::lower`). Avec deux ou trois
-implémenteurs c'est excellent ; avec la centaine de `Widget` de zaffre, chaque site
-d'appel devient un `switch` d'environ cent cas, et à partir de `-O2` LLVM inline les
-petits corps dans ces cas. Mesuré sur la galerie zaffre (`examples/gallery`, release
-`81948c6`) : `Flex_measure` pèse 5 865 lignes d'IR à `-O1` et 9 911 à `-O3`, avec 1 204
-labels `trait.case` pour ses six sites ; `Flex_arrange`, `Split_arrange`, `Table_arrange`
-dépassent 4 800 lignes chacune ; le module entier fait 240 877 lignes à `-O1` et 265 671
-à `-O3`. Un `switch` de cent cas coûte aussi plus qu'un appel indirect sur le chemin
-chaud du layout.
+- **Trait appliqué** (`Source<i32>`) et **trait générique employé nu** : le
+  dispatcher devrait être clé par les arguments, car la signature de chaque bras
+  dépend de l'instanciation ; ces sites gardent le `switch` inline, à l'appel
+  comme à la libération.
+- **Le `switch` lui-même** : une fois par couple, il compare le tag à un
+  implémenteur à la fois. Sur un trait à une centaine de classes (`Widget`), un
+  appel indirect par une table dense remplacerait ces comparaisons et leur code,
+  au-delà d'un seuil (`axle_common::limits`).
 
-**Pistes, non tranchées.** Rien n'est décidé ; ce sont des directions à comparer sur une
-mesure :
-- un dispatcher partagé par `(trait, méthode)`, appelé par tous les sites, que LLVM
-  inline ou non selon la chaleur ;
-- un appel indirect par une table d'index dense de classe au-delà d'un seuil
-  d'implémenteurs, le `switch` restant pour les petits ensembles ;
-- ne rien changer et plafonner l'inlining des corps déjà dans les cas.
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
 
-La première question est de savoir si le coût mesurable est la taille de code, le
-temps de compilation (265 000 lignes d'IR pour une galerie de 1 574 lignes) ou le
-débit du layout ; les trois pistes n'y répondent pas de la même façon.
+**Docs** : `.claude/docs/codegen/pipeline/dispatch/routing.md` (« One switch per
+`(trait, method)`, not per site »).
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`,
-`HirProgram::trait_dispatch_rows` (sema), `axle_common::limits` pour un éventuel seuil.
+**Garde** : à écrire — un test d'IR qui compte les labels `trait.case` d'une
+méthode appelée sur un trait appliqué (le `switch` doit rester unique par
+couple) et la taille du module sur netaudit ; un trait appliqué qui repasserait
+toutes ses méthodes en `switch` inline doit se lire dans `--emit=llvm`.
 
-**Docs.** `.claude/docs/codegen/pipeline/dispatch/routing.md` (section « expr::dispatcher », le `switch` par tag).
+**Coût** 🟡 (taille du module et temps de backend).
 
-**Repro.** `axle build -O 3 --emit=llvm` dans `zaffre/examples/gallery`, puis compter les
-lignes de `__axle_crate_zaffre_Flex_measure` et les labels `trait.case`.
-
-**Ce qui bloque.** Une mesure de débit et de temps de compilation sur la galerie, avant
-de choisir entre les pistes ; le fait « nombre d'implémenteurs du trait » est déjà connu
-de sema.
-
-**Garde.** À écrire — un test d'IR qui plafonne la taille de `Flex_measure` sur la
-galerie, ou un sample à 20 implémenteurs dont le site d'appel reste sous une taille
-fixée.
-
-**Dépendances.** Aucune.
-
----
-
-### 367. Le teardown d'un `dyn Trait` duplique un switch par site 🟡
-
-Chaque `DropTraitObject` — et chaque destructeur synthétisé d'un champ
-`dyn Trait[]` — émet son propre `switch` sur `__type_id`, un bras par
-implémenteur. Sur une hiérarchie large c'est le coût de §361 appliqué à la
-libération : dans netaudit (zaffre, ~8 400 lignes + 89 500 lignes de
-bibliothèques), l'IR brut passe de 18,7 à 20,3 Mo et l'IR `-O3` de 25,0 à
-30,5 Mo après que la libération des champs `dyn Widget[]` est émise, avec
-4 765 labels `trait.drop.case` bruts (3 805 après `-O3`).
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/trait_drop.rs`
-(`emit_trait_teardown`).
-
-**Docs** : `.claude/docs/codegen/lowering/memory/lifecycle.md` (« Trait-object drop »).
-
-**Fait manquant.** Un dispatcher partagé par trait — une fonction
-`__trait_destroy_<Trait>(ptr)` définie une fois, appelée par chaque site — que
-LLVM inline ou non selon la chaleur. Il doit survivre au découpage en unités de
-codegen (une définition par module, ou une déclaration liée à une définition
-unique), donc sa porte d'émission est celle de `prepare_user_module`.
-
-**Ce qui bloque.** Le découpage parallèle par unités : une fonction émise au
-site d'un drop vivrait dans plusieurs modules à la fois.
-
-**Garde.** Un relevé du nombre de labels `trait.drop.case` et de la taille de
-l'IR sur netaudit, rouge si le switch par site revient.
-
-**Coût** 🟡 (taille du module et temps de backend, pas le temps d'exécution).
-
-**Dépendances** : §361, §6.8.
+**Dépendances** : §6.8.
 
 ## Preuves et contexte
 
