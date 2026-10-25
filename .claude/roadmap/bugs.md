@@ -13,7 +13,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
-| `§363` | Une valeur `dyn Trait` qui possède une classe n'est jamais libérée (local, retour, `own`, élément) ; seul le champ est refusé (E0709) | 🟡 | sema · drop_insertion / traits |
 | `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | 🟡 | sema · drop_insertion · elem_ownership |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
@@ -168,144 +167,36 @@ fuite se mesure en RSS sur un gradient de résultats écartés, hors processus.
 **Dépendances** : aucune entrée ouverte ; le changement d'ABI est à arbitrer, et touche
 `CURRENT_SCHEMA_VERSION` (voir `reference.md`, tripwires §14).
 
-### §363 — Une valeur `dyn Trait` qui possède une classe n'est jamais libérée ; seul le champ est refusé 🟡
+### §366 — La valeur qu'un local `dyn Trait` réaffecté remplace n'est pas libérée 🟢
 
-Une classe rangée derrière un type de trait (`dyn Widget`, `dyn Cell`) perd son
-propriétaire à l'abaissement : le cleanup de portée ne voit qu'un pointeur opaque, pas
-un `HeapOwned<T>`. Le compilateur le sait pour un **champ** (E0709, « a class stored in
-a trait-typed field is not fully lowered yet »), mais les autres positions du même
-défaut compilent en silence et fuient.
+Le teardown d'une valeur `dyn Trait` existe : `DropTraitObject` couvre une
+liaison locale, un retour, un paramètre `own`, et l'élément d'un `dyn Trait[]`
+local prouvé ; un champ `dyn Trait[]` est parcouru par le destructeur synthétisé
+de sa classe (44 destructeurs dans netaudit). Reste la **réaffectation** :
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/owned_object.rs`
-(`is_drop_owned_object` / `drop_owned_object_nullable` ne reconnaissent que
-`HirType::HeapOwned(_)`, jamais un `User(trait)`), `…/drop_insertion/bindings/own_params.rs`
-(un paramètre `own` de type trait n'est pas enregistré), `…/drop_insertion/walk/decl.rs`,
-`crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` (le seul garde, limité
-aux champs), `type_def::lower_field` (le qualificatif `own` / `shared` est abandonné).
+`let mut c : Cell = new Big(1); c = new Big(2);` libère la dernière valeur à la
+sortie de portée mais pas celle que le store remplace.
+`is_reclaimable_local_ty` ne reconnaît que `HeapOwned`, et n'a pas la table des
+traits pour distinguer `User(trait)` d'une classe.
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« ByType »),
-`.claude/docs/errors/codes/` (E0709).
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/reclaimable_ty.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs`.
 
-**Repro** : mesuré avec `axle build -O n --alloc-stats`, 100 000 itérations. Le `HIR`
-(`--emit hir`) montre la différence à l'œil : la classe concrète reçoit
-`drop_owned[dtor=class#N](local)`, le `dyn Cell` n'en reçoit aucun.
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« `dyn Trait`
+values »).
 
-```axle
-trait Cell { fn size(self) : i32; }
-class Big : Cell {
-    pad : i64[];
-    constructor() { self.pad = malloc<i64>(512 as i64); }
-    pub fn size(self) : i32 { return 512; }
-}
-class Maker {
-    pub fn make(self, k : i32) : dyn Cell ! IllegalStateException {
-        if (k > 1000000) { throw IllegalStateException("never"); }
-        return new Big();
-    }
-    pub fn makeC(self, k : i32) : Big ! IllegalStateException {
-        if (k > 1000000) { throw IllegalStateException("never"); }
-        return new Big();
-    }
-}
+**Repro** : la réaffectation ci-dessus, sous `--alloc-stats` en boucle.
 
-fn runM2(m : Maker, n : i32) : i32 ! IllegalStateException { let mut t : i32 = 0; for (f of 0..n) { let c : dyn Cell = m.make(f); t = t + c.size(); } return t; }
-fn runN2(m : Maker, n : i32) : i32 ! IllegalStateException { let mut t : i32 = 0; for (f of 0..n) { let c : Big = m.makeC(f); t = t + c.size(); } return t; }
-```
+**Ce qui bloque** : `is_reclaimable_local_ty` prend un `HirType` nu ; il lui faut
+le prédicat « ce type est un trait », donc la table des traits dans
+`ReclaimInputs` (le reclaim émet déjà `mk_dec_stmt`, qui sait produire
+`DropTraitObject`).
 
-| Forme (allocs / frees) | `-O0` | `-O1` | `-O2` | `-O3` |
-|---|---|---|---|---|
-| `runN2` — la classe concrète lâchée par l'appelant | 200 001 / 200 001 | idem | idem | idem |
-| `runM2` — le `dyn Cell` lâché par l'appelant | 200 001 / 1 | 200 001 / 1 | 1 / 1 | 1 / 1 |
-| `runM1` — `let c : dyn Cell = new Big();` en place | 200 001 / 1 | 200 001 / 1 | 1 / 1 | 1 / 1 |
-| `fn dispose(own c : dyn Cell) {}` appelé sur chaque valeur | rien n'est libéré | | | |
-| un champ `one : dyn Cell` ou `Shared<Cell>` | refusé, E0709 | | | |
+**Garde** : à écrire — un échantillon `ALLOC_BALANCED` de la réaffectation.
 
-Lecture : à `-O2` et au-delà c'est **LLVM** qui supprime la paire `malloc` / ctor d'un objet
-dont le pointeur ne s'échappe pas, ce qui masque la fuite des formes purement locales ; ce n'est
-pas une libération du compilateur (`--emit llvm-raw` n'en contient aucune). Dès que l'objet
-s'échappe (rangé dans un champ, un tableau, rendu), la fuite reste à tous les niveaux : voir
-§364, et le cas réel ci-dessous. Piège pour qui mesure : un bench `-O3` d'une forme locale
-conclut à tort que tout va bien.
+**Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
-Le HIR de `runM1` / `runM2` laisse `let c : Cell = new Big();` sans `stack` ni `drop_owned`, là où
-celui de la classe concrète reçoit `drop_owned[dtor=class#N]` : un local de type trait n'est pas
-classé comme objet possédé (`is_drop_owned_object`), donc rien n'est émis en fin de portée.
-Reste à établir si `escape_promote` le refuse aussi (le journal `--emit decisions` n'attribue pas
-ses refus à un binding nommé).
-
-Cas réel : le toolkit `zaffre` demande ses cellules à `DataSource::cell(row, col) : dyn Widget`
-à chaque layout (un layout suit chaque survol, clic ou cran de molette) : la page Audit de la
-galerie perdait ~140 Ko par layout, soit 464 Mo sur 3 000 layouts. Tout l'arbre de widgets est
-construit en `dyn Widget`, donc rien de ce qui est reconstruit n'est jamais rendu.
-
-**Ce qui bloque** : un `dyn Trait` est « un pointeur d'objet dispatché sur `__type_id` », sans
-type concret statique pour décider du destructeur. Il faut une libération par dispatch :
-un slot de destruction (`__dtor` puis `free`) dans la table de dispatch du trait, que
-`DropOwnedObject` appelle quand le binding est de type trait. Le piège à écarter est la
-double libération : un `dyn` lu dans un tableau ou un champ est un second nom, jamais un
-second propriétaire (voir `elem_ownership.rs`). Le garde-fou E0709 doit s'étendre en
-attendant : refuser (ou avertir) un `dyn` possédé qui sort d'une fonction, un paramètre `own`
-de type trait et un `malloc<dyn T>`, au lieu de ne refuser que le champ.
-
-**Garde** : à écrire — `runM` / `runN` ci-dessus sous `ALLOC_BALANCED` ; `runM` doit passer
-après correction. Aucun sample existant ne l'épingle
-(`compile_pass/oop/primitive_to_trait_value_escaping.axle` ne couvre que la boîte d'une
-valeur primitive).
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive ; mais sans diagnostic, sur la forme
-la plus naturelle d'une interface graphique).
-
-**Dépendances** : §364 ; le cas du champ est la même cause (E0709).
-
-### §364 — Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments 🟡
-
-Les cases d'un tableau dont les éléments sont des objets **possédés** (`DtorThenFree`) sont
-désormais rendues à l'écrasement — `elements::element_reclaim` en porte la preuve,
-`walk::element_store` émet le `ReclaimSlot` — pour un local `malloc<T>(n)` comme pour un champ
-`T[]`, et le destructeur synthétisé d'un champ `T[]` parcourt ses éléments. Restent ouverts les
-deux cas qui demandent une autre libération :
-
-- un tableau **`Shared<U>[]`** : écraser une case ne décrémente pas le référent qu'elle portait.
-  Le geste est sûr — c'est de l'arithmétique de compteur, pas une libération — mais il n'est pas
-  fait : `element_reclaim` ne nomme que `DtorThenFree`, et `elem_ownership` exclut `HeapShared`
-  de ses candidats.
-- l'élément **`dyn Trait[]`** : il demande le slot de destruction de §363, hors de cette entrée.
-
-Le **littéral `[new T(), …]`** local n'est pas rejoué ici : le parcours de démontage le classait
-déjà `DtorThenFree` (`elem_ownership::candidates` accepte `ArrayInit`/`HeapArrayInit`), mais la
-mesure ci-dessous n'a pas été refaite. À reconfirmer sous `ALLOC_BALANCED` avant de fermer cette
-moitié.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs`
-(« Conservative towards leaking », et l'exclusion de `HeapShared`), `…/elements/element_reclaim.rs`
-(la preuve d'écrasement), `…/walk/element_store.rs` (l'émission).
-
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (§« Element reclaim ») ;
-`.claude/docs/memory/tiers/dynamic-arrays.md` (§« Element store reclaim (user code) »).
-
-**Repro** : 100 000 itérations, `--alloc-stats`, `-O0`/`-O2` ; `Big` est la classe de §363
-(2 allocations par instance : l'objet et son tampon `pad`) :
-
-| Forme | allocs / frees |
-|---|---|
-| champ `cells : Shared<Big>[]`, `cells[i] = new shared Big()` répété | 800 010 / 10 |
-| local `let k : Big[] = [new Big(), …4]` (à reconfirmer) | 900 001 / 100 001 (mesure d'avant le parcours de champ) |
-
-**Ce qui bloque** : le décrément d'une case `Shared<U>` écrasée (le candidat `Shared` manque à
-`elem_ownership`, et la disposition à `element_reclaim`), et l'élément `dyn` qui dépend de §363.
-`ArrayList<Big>` reste refusé (aucun conteneur générique sûr pour des objets).
-
-**Garde** : à écrire — un échantillon `ALLOC_BALANCED` d'un `Shared<Big>[]` réécrit. Les deux
-formes possédées déjà corrigées sont gardées par
-`compile_pass/memory/element_store_reclaims_the_superseded_local_object.axle` et
-`…/element_store_reclaims_the_superseded_field_object.axle` ; le refus d'un second nom par
-`…/element_aliased_by_a_local_is_not_released_at_the_overwrite.axle`.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
-**Dépendances** : §363 pour le cas `dyn` ; l'ordre sûr est (1), (2), puis (3). Une libération à
-l'écrasement doit rester refusée tant que `elem_ownership.rs` ne prouve pas que la case n'a
-qu'un propriétaire, sinon deux noms sur un objet donnent deux `free`.
+**Dépendances** : aucune.
 
 ## Concurrence et runtime
 
@@ -698,7 +589,6 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§280` | ouvert, copie déclarée corrigée | `let g = spawn work(); let h = g;` émet désormais un `cancel_future_handle` sur le propriétaire (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; gardes `test_abandoned_handle_copy_*` dans `handles/abandoned.rs`). Restent ouverts : l'affectation `h = g;` (durées de vie non ordonnées) et `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, qui n'émet aucun cancel pour `fs[1]` — la libération est indexée par `LocalId`, donc pas d'élément. |
 | `§108` | ouvert | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `collect_handle_index_escapes` (`program/collectors.rs:86`) ; garde `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` présente. |
 | `§0.0` | ouvert | `ResultDrop` ne porte que `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), et sa doc dit qu'un tableau ne libère rien ; `SlotDrop::from_abi` décode `ASYNC_DROP_ARRAY` pour un champ de frame seulement. |
-| `§363` | ouvert | `drop_owned_object_nullable` ne reconnaît que `HeapOwned` et `Nullable<HeapOwned>` (`program/owned_object.rs:37-41`) ; E0709 ne garde que le champ (`trait_field_gate.rs`). Mesure ci-dessous. |
 | `§364` | ouvert, réduit aux cases `Shared<U>[]` | Mesure ci-dessous : 800 010 allocations / 10 libérations (`Shared<Big>[]` réécrit). Le local `malloc<Big>(2)` réécrit et le champ `Big[]` sont corrigés (gardes `ALLOC_BALANCED`) ; le littéral n'a pas été remesuré. |
 | `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
@@ -718,8 +608,6 @@ mention.
 
 | Entrée | Programme | allocs / frees |
 |---|---|---|
-| `§363` | `runM2` : `let c : dyn Cell = m.make(f)` sur 100 000 itérations | 200 000 / **0** |
-| `§363` | `runN2` : la classe concrète, même boucle | 200 000 / 200 000 |
 | `§364` | `let k : Big[] = [new Big(), new Big(), new Big(), new Big()];` (non remesuré) | 9 000 / 1 000 |
 | `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
 | `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |

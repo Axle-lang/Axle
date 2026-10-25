@@ -39,6 +39,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
 | 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
 | 361 | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | 🟡 | sema + codegen |
+| 367 | Le teardown d'un `dyn Trait` duplique un switch par site | 🟡 | codegen |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -2467,6 +2468,37 @@ fixée.
 **Dépendances.** Aucune.
 
 ---
+
+### 367. Le teardown d'un `dyn Trait` duplique un switch par site 🟡
+
+Chaque `DropTraitObject` — et chaque destructeur synthétisé d'un champ
+`dyn Trait[]` — émet son propre `switch` sur `__type_id`, un bras par
+implémenteur. Sur une hiérarchie large c'est le coût de §361 appliqué à la
+libération : dans netaudit (zaffre, ~8 400 lignes + 89 500 lignes de
+bibliothèques), l'IR brut passe de 18,7 à 20,3 Mo et l'IR `-O3` de 25,0 à
+30,5 Mo après que la libération des champs `dyn Widget[]` est émise, avec
+4 765 labels `trait.drop.case` bruts (3 805 après `-O3`).
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/trait_drop.rs`
+(`emit_trait_teardown`).
+
+**Docs** : `.claude/docs/codegen/lowering/memory/lifecycle.md` (« Trait-object drop »).
+
+**Fait manquant.** Un dispatcher partagé par trait — une fonction
+`__trait_destroy_<Trait>(ptr)` définie une fois, appelée par chaque site — que
+LLVM inline ou non selon la chaleur. Il doit survivre au découpage en unités de
+codegen (une définition par module, ou une déclaration liée à une définition
+unique), donc sa porte d'émission est celle de `prepare_user_module`.
+
+**Ce qui bloque.** Le découpage parallèle par unités : une fonction émise au
+site d'un drop vivrait dans plusieurs modules à la fois.
+
+**Garde.** Un relevé du nombre de labels `trait.drop.case` et de la taille de
+l'IR sur netaudit, rouge si le switch par site revient.
+
+**Coût** 🟡 (taille du module et temps de backend, pas le temps d'exécution).
+
+**Dépendances** : §361, §6.8.
 
 ## Preuves et contexte
 
