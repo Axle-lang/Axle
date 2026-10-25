@@ -42,8 +42,20 @@ pub(super) fn classify(
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
+        // A `dyn Trait` element is one owned object whose class is a run-time
+        // fact: the store moves it in, and a retired slot is released by the
+        // trait's tag dispatch. Without this arm the container would keep the
+        // element but never acquire or release it, while the class's synthesized
+        // destructor walks the field.
+        HirType::User(id) if trait_ids.contains(id) => {
+            SlotOwnership::Moved(Some(ArrayElementCleanup::TraitObject(*id)))
+        }
+        HirType::TraitObject { trait_id, .. } if trait_ids.contains(trait_id) => {
+            SlotOwnership::Moved(Some(ArrayElementCleanup::TraitObject(*trait_id)))
+        }
         HirType::HeapShared(_) => SlotOwnership::CoOwned(ArrayElementCleanup::RefcountDec(
             elem.peel_class_id(),
             Default::default(),
@@ -107,8 +119,15 @@ pub(super) fn cleanup(
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) -> Option<ArrayElementCleanup> {
-    match classify(elem, receiver, owned_string_fields, needs_teardown) {
+    match classify(
+        elem,
+        receiver,
+        owned_string_fields,
+        needs_teardown,
+        trait_ids,
+    ) {
         SlotOwnership::Unowned => None,
         SlotOwnership::CoOwned(cleanup) => Some(cleanup),
         SlotOwnership::Moved(cleanup) => cleanup,

@@ -56,6 +56,10 @@ pub(super) struct DtorFacts<'a> {
     pub(super) owned_string: &'a HashSet<(TypeId, u32)>,
     /// `(class, field)` of every `string` field whose allocation it owns.
     pub(super) owned_strings: &'a HashSet<(TypeId, u32)>,
+    /// Every type that names a trait: a `dyn Trait[]` field releases its slots
+    /// through the trait's run-time dispatch, so its element type must be read
+    /// as a trait and not as an opaque `User`.
+    pub(super) trait_ids: &'a HashSet<TypeId>,
 }
 
 /// The destructor plan for one type definition, or `None` when it
@@ -77,6 +81,7 @@ pub(super) fn plan_for_class(
         all_dtors,
         owned_string,
         owned_strings,
+        trait_ids,
     } = *facts;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
@@ -139,13 +144,13 @@ pub(super) fn plan_for_class(
                 SlotOwnership::Borrowed
             };
             let owns_string = owned_strings.contains(&(tid, i as u32));
-            owned_field_cleanup(&f.ty, all_dtors, string_elems, owns_string).map(|cleanup| {
-                OwnedField {
+            owned_field_cleanup(&f.ty, all_dtors, trait_ids, string_elems, owns_string).map(
+                |cleanup| OwnedField {
                     index: i as u32,
                     ty: f.ty.clone(),
                     cleanup,
-                }
-            })
+                },
+            )
         })
         .collect();
     if owned.is_empty() && chain_base.is_none() {

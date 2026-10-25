@@ -112,6 +112,8 @@ freeing a stack address corrupts the allocator.
 | `Shared<MyClass>` (`HeapShared<T>`) | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }`; no leak at teardown |
 | `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
 | `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | The buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
+| `dyn Trait` (`User<trait>`), in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`) | walk dispatches on each non-null slot's `__type_id`: the implementer's destructor (when it has one) then `libc::free(slot)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::TraitObject(trait) }`; a `dyn Trait[]` **field** is walked by the class's synthesized destructor, and a generic container's move-in store is stamped `Consumes` |
+| `dyn Trait` in any other buffer | safe | safe **against a double free**, and it leaks the objects | No proof the slots are the objects' only route |
 | Pointer / `ptr<T>` / opaque handles | safe | safe | The array owns the handle bytes, not what they point at |
 
 ### How a `string[]` owns its payloads
@@ -223,7 +225,8 @@ For element types that carry ownership, cleanup is
 | `HeapShared<U>` | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
 | `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
 | User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
-| User class with `drop()` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| `dyn Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the implementer's `__dtor()` (if registered), then `libc::free` |
+| User class with `drop()`, or `dyn Trait` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
 | `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | Everything else | — | `None` | No per-slot work |
@@ -232,8 +235,8 @@ For element types that carry ownership, cleanup is
 
 The first two rows are **arithmetic**, not releases: a decrement balances a
 count the store itself incremented, so running one on a slot two arrays share
-costs nothing. The `DtorThenFree` and `FreeString` rows **release storage**, and
-running either on a slot another owner still holds is a double free.
+costs nothing. The `DtorThenFree`, `TraitObject` and `FreeString` rows **release
+storage**, and running one on a slot another owner still holds is a double free.
 
 That release passes through no ledger:
 

@@ -74,6 +74,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) {
     let mut marks: Vec<u32> = Vec::new();
     {
@@ -81,6 +82,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
             ids,
             owned_string_fields,
             needs_teardown,
+            trait_ids,
             marks: &mut marks,
         };
         walker.rewrite_block(&mut new_fn.body);
@@ -112,11 +114,13 @@ pub(super) fn resolve_slot_releases(
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) {
     let mut walker = ResolveWalker {
         ids,
         owned_string_fields,
         needs_teardown,
+        trait_ids,
     };
     walker.rewrite_block(&mut new_fn.body);
 }
@@ -125,6 +129,7 @@ struct ResolveWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
     needs_teardown: &'a HashSet<TypeId>,
+    trait_ids: &'a HashSet<TypeId>,
 }
 
 impl NodeBuilder for ResolveWalker<'_> {
@@ -156,6 +161,7 @@ impl HirStmtRewrite for ResolveWalker<'_> {
             receiver,
             self.owned_string_fields,
             self.needs_teardown,
+            self.trait_ids,
         ) else {
             return;
         };
@@ -263,6 +269,7 @@ struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
     needs_teardown: &'a HashSet<TypeId>,
+    trait_ids: &'a HashSet<TypeId>,
     marks: &'a mut Vec<u32>,
 }
 
@@ -299,6 +306,7 @@ impl ReclaimWalker<'_> {
             receiver,
             self.owned_string_fields,
             self.needs_teardown,
+            self.trait_ids,
         );
         let (cleanup, acquire) = match ownership {
             SlotOwnership::Unowned => return None,

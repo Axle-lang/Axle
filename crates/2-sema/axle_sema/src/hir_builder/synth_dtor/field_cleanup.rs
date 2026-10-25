@@ -15,8 +15,9 @@ use axle_hir::{
 
 /// `true` for a field whose value owns a heap allocation this pass
 /// knows how to release. The element cleanup of an owned `T[]` reuses
-/// the shared [`ArrayElementCleanup::classify`] so a synthesised dtor
-/// and a local's scope-exit cleanup release the same element shape.
+/// the shared [`ArrayElementCleanup::classify_with`] so a synthesised dtor
+/// and a local's scope-exit cleanup release the same element shape — including
+/// a `dyn Trait[]` field, whose slots are released by the trait's tag dispatch.
 ///
 /// `string_elems` gates the `string[]` field: a collection backing array
 /// stamped element-owning at instantiation passes [`SlotOwnership::Owned`]
@@ -33,6 +34,7 @@ use axle_hir::{
 pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
     string_elems: SlotOwnership,
     owns_string: bool,
 ) -> Option<FieldCleanup> {
@@ -40,9 +42,10 @@ pub(crate) fn owned_field_cleanup(
         HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } => Some(FieldCleanup::FreeArray(ArrayElementCleanup::classify(
+        } => Some(FieldCleanup::FreeArray(ArrayElementCleanup::classify_with(
             elem,
             |c| has_dtor.contains(&c),
+            |id| trait_ids.contains(&id),
             ElementOwnership {
                 strings: string_elems,
                 objects: SlotOwnership::Owned,
@@ -127,7 +130,14 @@ pub(crate) fn owned_field_cleanup(
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
 pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
-    owned_field_cleanup(ty, &HashSet::new(), SlotOwnership::Borrowed, false).is_some()
+    owned_field_cleanup(
+        ty,
+        &HashSet::new(),
+        &HashSet::new(),
+        SlotOwnership::Borrowed,
+        false,
+    )
+    .is_some()
 }
 
 /// The cleanup statement shape for one owned field.
@@ -295,7 +305,13 @@ mod tests {
 
     /// The classification, with no class carrying a destructor.
     fn cleanup(ty: &HirType) -> Option<FieldCleanup> {
-        owned_field_cleanup(ty, &no_dtors(), SlotOwnership::Borrowed, false)
+        owned_field_cleanup(
+            ty,
+            &no_dtors(),
+            &HashSet::new(),
+            SlotOwnership::Borrowed,
+            false,
+        )
     }
 
     #[test]
@@ -440,7 +456,13 @@ mod tests {
         let mut with_dtor = HashSet::new();
         with_dtor.insert(TypeId::new(4));
         let ty = HirType::User(TypeId::new(4));
-        match owned_field_cleanup(&ty, &with_dtor, SlotOwnership::Borrowed, false) {
+        match owned_field_cleanup(
+            &ty,
+            &with_dtor,
+            &HashSet::new(),
+            SlotOwnership::Borrowed,
+            false,
+        ) {
             Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
             other => panic!("expected NestedValue, got {other:?}"),
         }
@@ -467,7 +489,13 @@ mod tests {
             HirType::String,
             HirType::I32,
         ] {
-            let owned = owned_field_cleanup(&ty, &with_dtor, SlotOwnership::Owned, false);
+            let owned = owned_field_cleanup(
+                &ty,
+                &with_dtor,
+                &HashSet::new(),
+                SlotOwnership::Owned,
+                false,
+            );
             assert_eq!(
                 owned.is_some(),
                 is_owned_heap_field(&ty),

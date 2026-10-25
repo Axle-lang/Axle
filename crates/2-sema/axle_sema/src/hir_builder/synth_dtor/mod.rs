@@ -206,11 +206,22 @@ pub(crate) fn run(program: &mut HirProgram) {
     // instead of a full `program.functions` scan per class.
     let class_to_crate = class_crate_map(program);
 
+    // A `dyn Trait[]` field releases its slots through the trait's run-time
+    // dispatch; the element type alone (`User(id)`) cannot tell a trait from a
+    // class, so the trait set travels with the facts.
+    let trait_ids: HashSet<TypeId> = program
+        .types
+        .iter()
+        .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+
     let facts = DtorFacts {
         explicit: &explicit,
         all_dtors: &all_dtors,
         owned_string: &owned_string,
         owned_strings: &owned_strings,
+        trait_ids: &trait_ids,
     };
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.

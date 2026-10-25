@@ -34,7 +34,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    SlotOwnership, TypeId,
+    HirTypeDef, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
@@ -75,6 +75,15 @@ impl FieldPlan {
         returns_owned_fresh: &[ReturnedStorage],
     ) -> Self {
         let dtor_classes = program.destructor_classes();
+        // A `dyn Trait[]` field's slots are released by the same run-time
+        // dispatch the synthesised destructor emits, so the element type must
+        // be read with the program's trait set in hand.
+        let trait_ids: HashSet<TypeId> = program
+            .types
+            .iter()
+            .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
+            .map(|(id, _)| *id)
+            .collect();
         // A `string` field's type does not say whether the slot holds an
         // allocation or a literal, so the same whole-program fact the
         // destructor reads answers it here — nothing else can.
@@ -124,7 +133,8 @@ impl FieldPlan {
             };
             let string_elems = string_elem_ownership(program, origin, index);
             let owns_string = owned_strings.contains(&key);
-            let Some(cleanup) = owned_field_cleanup(&ty, &dtor_classes, string_elems, owns_string)
+            let Some(cleanup) =
+                owned_field_cleanup(&ty, &dtor_classes, &trait_ids, string_elems, owns_string)
             else {
                 continue;
             };
