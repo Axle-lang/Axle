@@ -18,6 +18,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;
+use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::closure_env::ClosureEnvDrop;
 use super::program::program_tables::ProgramTables;
@@ -56,6 +57,7 @@ pub(super) struct Fixture {
     types: Vec<(TypeId, HirTypeDef)>,
     strings: OwnedStringProducers,
     fresh_arrays: FreshArrayProducers,
+    owned_arrays: OwnedArrayProducers,
     callees: CalleeVerdicts,
 }
 
@@ -83,6 +85,7 @@ impl Fixture {
             types: Vec::new(),
             strings: OwnedStringProducers::build(&HirProgram::new()),
             fresh_arrays: FreshArrayProducers::default(),
+            owned_arrays: OwnedArrayProducers::default(),
             callees: CalleeVerdicts::new(&HirProgram::new(), HashSet::new()),
         }
     }
@@ -110,7 +113,9 @@ impl Fixture {
                 facts: &self.facts,
                 strings: &self.strings,
                 fresh_arrays: &self.fresh_arrays,
+                owned_arrays: &self.owned_arrays,
             },
+            owned_arrays: &self.owned_arrays,
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,

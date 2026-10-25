@@ -18,6 +18,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
@@ -39,6 +40,9 @@ pub(in super::super) struct ExitRetention<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) strings: &'a OwnedStringProducers,
     pub(in super::super) fresh_arrays: &'a FreshArrayProducers,
+    /// The callees whose returned array's live slots they proved the caller
+    /// owns: a result that is one names no operand's storage.
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
 }
 
 impl ExitRetention<'_> {
@@ -123,9 +127,10 @@ impl ExitEscapeCollector<'_> {
     /// : string { return l.get(0) ?? ""; }` hands back an element `l` still
     /// owns. Both readings freed what the caller had just been handed.
     ///
-    /// Which way it errs: towards **holding**, so towards leaking. Closing the
-    /// cases that remain needs a fact about *dependence* — what a result is
-    /// made of — which nothing computes.
+    /// Which way it errs: towards **holding**, so towards leaking. Two producer
+    /// facts close the cases that are closed: a fresh scalar buffer, and a fresh
+    /// array whose slots the callee proved the caller owns. A result that may be
+    /// made of its operands stays held.
     fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
         if result.is_value_primitive() || matches!(result, HirType::Unit) {
             return false;
@@ -141,7 +146,15 @@ impl ExitEscapeCollector<'_> {
                 .retention
                 .fresh_arrays
                 .call_yields_fresh_array(&call.target, self.retention.facts);
-        !names_new_buffer
+        // An array of owned slots the callee built is the same answer one level
+        // up: every slot is a fresh object the caller now owns, so the result
+        // reaches none of its operands.
+        let names_new_owned = result.is_dynamic_array()
+            && self
+                .retention
+                .owned_arrays
+                .call_returns(&call.target, self.retention.facts);
+        !(names_new_buffer || names_new_owned)
     }
 }
 
@@ -490,6 +503,31 @@ mod tests {
         let call = CallSketch::function(CALLEE)
             .on(local_operand(ARGUMENT))
             .returning_a_buffer();
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// `return parse(table, …)` where `parse` provably hands back a fresh array
+    /// whose live slots are the caller's: the result reaches none of `table`'s
+    /// storage, so the exit may release it.
+    #[test]
+    fn test_exit_retention_prunes_the_operand_of_an_owned_array_producer() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee_returning_an_owned_array();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::owned_element_buffer());
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// The same call with no verdict keeps the operand: nothing says the result
+    /// cannot name what `table` owns.
+    #[test]
+    fn test_exit_retention_keeps_the_operand_of_an_unproven_array_callee() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::owned_element_buffer());
         assert!(scene.keeps(&call, ARGUMENT));
     }
 }

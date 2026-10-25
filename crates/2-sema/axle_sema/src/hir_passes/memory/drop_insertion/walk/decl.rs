@@ -20,7 +20,10 @@
 //! registers directly.
 
 use axle_common::Mutability;
-use axle_hir::{ArrayElementCleanup, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::{
+    ArrayElementCleanup, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeBuilder, PointerNullability,
+};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
@@ -41,7 +44,7 @@ impl Walker<'_> {
     /// cleanup; a non-owning binding is emitted verbatim.
     pub(super) fn handle_variable_decl(
         &mut self,
-        decl: axle_hir::HirVariableDecl,
+        mut decl: axle_hir::HirVariableDecl,
         span: axle_diagnostics::Span,
         out: &mut Vec<HirStmt>,
     ) {
@@ -56,6 +59,16 @@ impl Walker<'_> {
         if let Some(init) = &decl.init {
             self.stamp_throwing_calls(init, span);
             self.record_borrow_alias(decl.local, init);
+        }
+        // A value-less owning buffer starts at null. Its first store may sit in
+        // a branch, so a path that exits before one must still release the
+        // slot, and null releases nothing; the store itself files the release.
+        if decl.init.is_none() && decl.ty.is_dynamic_array() {
+            self.awaiting_store_release.insert(decl.local);
+            self.local_nullability
+                .insert(decl.local, PointerNullability::MaybeNull);
+            let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
+            decl.init = Some(null);
         }
         // An abandoned `Future<T>` handle (see `handles::abandoned`): registered
         // directly, like a `Shared` dec, since a handle is a scalar index and
@@ -292,6 +305,26 @@ impl Walker<'_> {
             }
         }
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+    }
+
+    /// A store into a value-less owning buffer is where that binding
+    /// **acquires** its value: file the release the declaration could not, in
+    /// the block that owns the binding. Every path that exits before the store
+    /// releases the null the declaration wrote, so one cleanup serves them all.
+    pub(super) fn claim_store_release(&mut self, e: &axle_hir::HirExpr) {
+        let HirExprKind::Assign(a) = &e.kind else {
+            return;
+        };
+        let HirLValue::Local(local) = &a.target else {
+            return;
+        };
+        if !self.awaiting_store_release.remove(local) {
+            return;
+        }
+        let Some(scope) = self.decl_scope.get(local).copied() else {
+            return;
+        };
+        self.file_release_in(*local, Some(&a.value), ReleasePlan::ByType, scope);
     }
 
     /// Record what a `let`'s initialiser may hand storage back from, so an

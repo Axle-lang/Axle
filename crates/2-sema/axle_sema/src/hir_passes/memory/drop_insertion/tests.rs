@@ -16,11 +16,12 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    AccessBytes, AllocEscape, ArraySize, CleanupSetId, FunctionId, HirAllocStrategy, HirAllocation,
-    HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
-    PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
+    AccessBytes, AllocEscape, ArrayElementCleanup, ArraySize, CleanupSetId, FunctionId,
+    HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirLValue, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, ParamId, PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
 };
 
 use super::driver::run;
@@ -1617,5 +1618,234 @@ fn main() : i32 {
                     if matches!(&c.target, HirCallTarget::Function(fid) if *fid == destroy))
         )),
         "a trait-typed local must be released through the shared function"
+    );
+}
+
+/// The releases a body carries, by the local they name.
+#[derive(Default)]
+struct ReleaseSites {
+    locals: Vec<LocalId>,
+    free_arrays: Vec<(LocalId, ArrayElementCleanup)>,
+}
+
+impl HirVisit for ReleaseSites {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        let ptr = match &stmt.kind {
+            HirStmtKind::FreeArray { ptr, .. }
+            | HirStmtKind::DropArray { ptr, .. }
+            | HirStmtKind::StackDtor { ptr, .. }
+            | HirStmtKind::DropOwnedObject { ptr, .. }
+            | HirStmtKind::DropTraitObject { ptr, .. } => Some(ptr),
+            _ => None,
+        };
+        if let Some(HirExprKind::Local(local)) = ptr.map(|p| &p.kind) {
+            self.locals.push(*local);
+        }
+        if let HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup,
+        } = &stmt.kind
+        {
+            if let HirExprKind::Local(local) = &ptr.kind {
+                self.free_arrays.push((*local, element_cleanup.clone()));
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+fn release_sites(f: &HirFunction) -> ReleaseSites {
+    let mut sites = ReleaseSites::default();
+    sites.visit_block(&f.body);
+    sites
+}
+
+fn local_named(f: &HirFunction, name: &str) -> LocalId {
+    f.locals
+        .iter()
+        .find(|l| l.name == name)
+        .map(|l| l.id)
+        .unwrap_or_else(|| panic!("`{name}` is a local of `{}`", f.name))
+}
+
+fn function_named<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+    program
+        .functions
+        .iter()
+        .find(|f| f.name == name)
+        .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
+}
+
+/// A value-less buffer whose first store is conditional starts at null, and the
+/// store files the release: the branch that never stored frees nothing.
+#[test]
+fn test_a_conditional_first_store_starts_null_and_is_released() {
+    let source = r#"
+fn makeOk(n : i64) : i64[] { return malloc<i64>(n); }
+
+fn branchy(b : bool) : i32 {
+    let mut a : i64[];
+    if (b) { a = makeOk(4); } else { a = makeOk(4); }
+    return a.length as i32;
+}
+"#;
+    let program = crate::tests::analyze_code_uninlined(source);
+    let branchy = function_named(&program, "branchy");
+    let a = local_named(branchy, "a");
+    let declares_null = branchy.body.stmts.iter().any(|s| {
+        matches!(&s.kind, HirStmtKind::VariableDecl(d)
+            if d.local == a && matches!(d.init.as_ref().map(|i| &i.kind), Some(HirExprKind::NullLiteral)))
+    });
+    assert!(declares_null, "the value-less declaration starts at null");
+    assert!(
+        release_sites(branchy).locals.contains(&a),
+        "the store files the release, emitted at the declaring block's exit"
+    );
+}
+
+/// A `T[]` a proven producer hands back enters the per-slot walk.
+#[test]
+fn test_a_call_result_array_walks_its_elements() {
+    let source = r#"
+class Res {
+    a : i64[];
+
+    constructor(n : i64) {
+        self.a = malloc<i64>(n);
+    }
+
+    drop() {
+        free(self.a);
+    }
+}
+
+fn make(n : i32) : Res[] {
+    let mut out : Res[] = malloc<Res>(n as i64);
+    for (i of 0..n) { out[i as i64] = new Res(8); }
+    return out;
+}
+
+fn caller() : i32 {
+    let out : Res[] = make(3);
+    return out.length as i32;
+}
+"#;
+    let program = crate::tests::analyze_code_uninlined(source);
+    let res = program
+        .types
+        .iter()
+        .find(|(_, def)| def.name() == "Res")
+        .map(|(id, _)| *id)
+        .expect("the fixture declares Res");
+    let caller = function_named(&program, "caller");
+    let out = local_named(caller, "out");
+    let sites = release_sites(caller);
+    assert!(
+        sites
+            .free_arrays
+            .iter()
+            .any(|(local, cleanup)| *local == out
+                && *cleanup == ArrayElementCleanup::DtorThenFree(res)),
+        "the caller walks the slots the producer proved it owns"
+    );
+}
+
+/// The same buffer with one element parked in a field: a second name reaches it,
+/// so the walk is refused and only the buffer is freed.
+#[test]
+fn test_a_call_result_array_with_a_parked_element_is_not_walked() {
+    let source = r#"
+class Res {
+    a : i64[];
+
+    constructor(n : i64) {
+        self.a = malloc<i64>(n);
+    }
+
+    drop() {
+        free(self.a);
+    }
+}
+
+class Keeper {
+    pub(file) kept : Res;
+
+    constructor() {
+        self.kept = new Res(1);
+    }
+}
+
+fn make(n : i32) : Res[] {
+    let mut out : Res[] = malloc<Res>(n as i64);
+    for (i of 0..n) { out[i as i64] = new Res(8); }
+    return out;
+}
+
+fn caller() : i32 {
+    let out : Res[] = make(3);
+    let mut k : Keeper = new Keeper();
+    k.kept = out[0];
+    return out.length as i32;
+}
+"#;
+    let program = crate::tests::analyze_code_uninlined(source);
+    let caller = function_named(&program, "caller");
+    let out = local_named(caller, "out");
+    let sites = release_sites(caller);
+    assert!(
+        sites
+            .free_arrays
+            .iter()
+            .any(|(local, cleanup)| *local == out && *cleanup == ArrayElementCleanup::None),
+        "an element a field can reach keeps the walk out"
+    );
+}
+
+/// `return parse(table, …)` where `parse` builds a fresh owned array: the exit
+/// releases `table`, whose storage the result cannot name.
+#[test]
+fn test_an_exit_releases_the_operand_of_an_owned_array_producer() {
+    let source = r#"
+class Res {
+    a : i64[];
+
+    constructor(n : i64) {
+        self.a = malloc<i64>(n);
+    }
+
+    drop() {
+        free(self.a);
+    }
+}
+
+class Buf {
+    block : i64[];
+
+    constructor(n : i64) {
+        self.block = malloc<i64>(n);
+    }
+
+    drop() {
+        free(self.block);
+    }
+}
+
+fn parse(b : Buf, n : i64) : Res[] {
+    let mut out : Res[] = malloc<Res>(n);
+    for (i of 0..n) { out[i] = new Res(8); }
+    return out;
+}
+
+fn exitArray() : Res[] {
+    let table : Buf = new Buf(1024);
+    return parse(table, 4);
+}
+"#;
+    let program = crate::tests::analyze_code_uninlined(source);
+    let exit = function_named(&program, "exitArray");
+    let table = local_named(exit, "table");
+    assert!(
+        release_sites(exit).locals.contains(&table),
+        "the exit releases the operand the result cannot name"
     );
 }

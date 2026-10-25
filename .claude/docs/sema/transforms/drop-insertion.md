@@ -55,7 +55,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
@@ -133,6 +133,17 @@ allocation, a call, `null`) — `let old = p; p = v; dec(old);`, the same
 snapshot-then-release shape a `string` accumulator uses. An aliasing store
 (`p = q`) is already paired by `refcount_balance`; a right-hand side that may be
 either (a conditional) is left alone and leaks rather than double-frees.
+
+### A value-less declaration
+
+`let a : T[];` has no initialiser, so no provenance question has an answer where
+the declaration sits. `walk/first_store.rs` folds the value into the declaration
+when the binding's first mention is a plain store in the same statement list. A
+store inside a branch is not folded: `walk/decl.rs` starts the declaration at
+null, and the store itself files the release
+(`Walker::claim_store_release`) in the block that owns the binding. Every path
+that exits before the store releases the null, which frees nothing; the path
+that stored releases what it acquired.
 
 ### Origin
 

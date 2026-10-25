@@ -33,17 +33,30 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 
 use super::elem_ownership::{stores_fresh_object_shape, ElementFacts};
 
+/// What a `return <local>` means to this walk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum Returns {
+    /// An appearance like any other: a scope-exit walk is not the buffer's only
+    /// releaser.
+    Keep,
+    /// The buffer and its slots are handed to the caller together, and the
+    /// caller's own walk is what the element proof is asked about.
+    HandOver,
+}
+
 /// Every candidate `f`'s body disqualifies.
 pub(in super::super) fn disqualify(
     candidates: &HashSet<LocalId>,
     facts: &ElementFacts<'_, '_>,
     f: &HirFunction,
+    returns: Returns,
 ) -> HashSet<LocalId> {
     let mut d = Disqualifier {
         candidates,
         facts: facts.facts,
         returns_fresh: facts.returns_fresh,
         clean_temps: clean_move_in_locals(f, facts.facts),
+        returns,
         out: HashSet::new(),
         elem_alias: HashMap::new(),
     };
@@ -60,6 +73,7 @@ struct Disqualifier<'a> {
     /// verdict `field_plan` uses to decide whether a store into an owned
     /// field takes over a unique owner.
     clean_temps: HashSet<u32>,
+    returns: Returns,
     out: HashSet<LocalId>,
     /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
     /// array whose object they name. A second name, never a second owner: every
@@ -160,6 +174,18 @@ impl Disqualifier<'_> {
 
 impl HirVisit for Disqualifier<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // A `return <candidate>` hands the walk's subject to the caller whole:
+        // the buffer and the slots it holds leave together, and the caller's
+        // own proof is what the producer verdict asks about. Every other return
+        // expression is walked, so an element handed out through it still
+        // disqualifies.
+        if self.returns == Returns::HandOver {
+            if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+                if self.bare_candidate(value).is_some() {
+                    return;
+                }
+            }
+        }
         match &stmt.kind {
             // A store in **statement** position discards its own value, so the
             // object it moves into the slot reaches nothing but the slot — the

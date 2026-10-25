@@ -19,6 +19,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::elements::fresh_arrays::FreshArrayProducers;
+use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::test_support::owned_buffer;
 use super::walk::exit_retention::ExitRetention;
 
@@ -64,6 +65,7 @@ pub(super) struct ExitScene {
     facts: OwnershipFacts,
     strings: OwnedStringProducers,
     fresh_arrays: FreshArrayProducers,
+    owned_arrays: OwnedArrayProducers,
 }
 
 impl ExitScene {
@@ -75,6 +77,7 @@ impl ExitScene {
             facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
             strings: OwnedStringProducers::build(&HirProgram::new()),
             fresh_arrays: FreshArrayProducers::default(),
+            owned_arrays: OwnedArrayProducers::default(),
         }
     }
 
@@ -149,10 +152,26 @@ impl ExitScene {
         self
     }
 
+    /// [`CALLEE`] is proven to hand back a fresh array whose live slots the
+    /// caller alone owns.
+    pub(super) fn with_callee_returning_an_owned_array(mut self) -> Self {
+        self.owned_arrays = OwnedArrayProducers::with_proven(&[CALLEE]);
+        self
+    }
+
     /// A dynamic buffer of scalars.
     pub(super) fn scalar_buffer() -> HirType {
         HirType::Array {
             elem: Box::new(HirType::I8),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    /// A dynamic buffer of the by-value `User` class: the shape whose slots owe
+    /// a per-element teardown.
+    pub(super) fn owned_element_buffer() -> HirType {
+        HirType::Array {
+            elem: Box::new(Self::user_value()),
             size: ArraySize::Dynamic,
         }
     }
@@ -184,6 +203,7 @@ impl ExitScene {
             facts: &self.facts,
             strings: &self.strings,
             fresh_arrays: &self.fresh_arrays,
+            owned_arrays: &self.owned_arrays,
         };
         let mut kept: Vec<u32> = retention
             .locals_kept_by(result)

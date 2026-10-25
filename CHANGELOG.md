@@ -30,6 +30,21 @@ under **Breaking**.
 
 ### Fixed
 
+- **A buffer stored into a value-less local on a branch is released.**
+  `let mut a : T[]; if (c) { a = make(); }` left the allocation to nobody: the
+  declaration carried no initialiser for the provenance question, so no
+  scope-exit release was registered. The declaration now starts at null and the
+  store files the release — the path that never stored frees nothing, the one
+  that did frees its buffer.
+- **A `T[]` a call hands back releases its elements.** The caller freed the
+  buffer and abandoned every object in it when the callee filled the slots: the
+  per-slot proof accepted only a buffer the caller allocated itself. A callee
+  whose every return is a fresh array whose live slots nobody else owns now
+  hands the caller a buffer its walk may release.
+- **`return f(buf, …)` no longer keeps `buf` alive.** An exit held every operand
+  of a call whose result might name one, so a buffer passed to a parse function
+  was never released. A result proven to be a fresh array whose slots the callee
+  owns names no operand, so the exit releases them.
 - **A `dyn Trait` value that owns an object is released.** A trait-typed local,
   a returned value and an `own` parameter used to drop the object on the floor:
   a `let c : Cell = m.make();` loop allocated the class and its fields with no

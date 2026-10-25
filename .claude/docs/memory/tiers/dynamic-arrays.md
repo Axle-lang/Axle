@@ -264,7 +264,9 @@ Where each caller's answer comes from:
 
 `drop_insertion::elements::elem_ownership` grants `Owned` only when all of these hold:
 
-- the binding's initialiser is a buffer this scope allocated;
+- the binding's initialiser is a buffer this scope allocated, or a call to a
+  callee `elements/owned_array_producers` proved hands back a fresh array whose
+  live slots nobody else owns;
 - every store moves in an object nothing else owns;
 - every appearance of the buffer is one of a short list: the store,
   `arr.length`, a field read through a slot, a slot handed to a parameter the
@@ -273,6 +275,18 @@ Where each caller's answer comes from:
 `ArrayRepeat` and `ArrayConcat` are not accepted initialisers even though each
 mints a buffer: the first writes one object into every slot, the second copies
 element pointers out of two source arrays, and both make the slots aliases.
+
+#### The producer verdict
+
+`elements/owned_array_producers` is the per-callee fixpoint behind the call
+case: it is `true` when every return path of a function yields a buffer the
+function's own `sole_object_owners` proved, a direct allocation (whose unset
+slots are null), or a call to another proven producer. It is also the third
+producer fact an exit reads: a result that is one cannot name the storage of any
+operand, so `walk::exit_retention` releases them (`return parse(table, …)`
+frees `table`). A callee that builds its result from an operand, parks a local
+anywhere, or fills a slot with a projection is not in the set — a leak, never a
+double free.
 
 #### Why the walk is null-safe
 

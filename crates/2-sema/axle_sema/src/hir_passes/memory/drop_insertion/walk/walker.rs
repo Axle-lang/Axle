@@ -175,6 +175,11 @@ pub(in super::super) struct Walker<'a> {
     /// release is owed at the block of the name that emits it, so the block has
     /// to be known before anyone knows the name will emit anything.
     pub(in super::super) decl_scope: HashMap<LocalId, ScopeSerial>,
+    /// Value-less declarations of an owning buffer this walk started at null.
+    /// A store is then the acquisition, and files the release into
+    /// [`Self::decl_scope`]; until one runs, the null is what an early exit
+    /// releases.
+    pub(in super::super) awaiting_store_release: HashSet<LocalId>,
     /// Which local names storage another local owns — the relation a `let`
     /// carries and a returned expression cannot show. Read at every exit, so
     /// `let d = h.field(); return d;` keeps `h` alive exactly as

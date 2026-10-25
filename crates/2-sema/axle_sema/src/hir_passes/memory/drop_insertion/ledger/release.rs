@@ -216,6 +216,20 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
     ) -> Claim {
+        let scope = self.current_scope();
+        self.file_release_in(local, init, plan, scope)
+    }
+
+    /// [`Self::file_release`] registered in the block `scope` names, for a
+    /// filing decided where the innermost block is not the one that owes the
+    /// cleanup — the store that gives a conditionally assigned local its value.
+    pub(in super::super) fn file_release_in(
+        &mut self,
+        local: LocalId,
+        init: Option<&HirExpr>,
+        plan: ReleasePlan,
+        scope: ScopeSerial,
+    ) -> Claim {
         self.join_backing(local, init);
         // Asked of the **backing**, not of whether the join happened: a name
         // joining a backing somebody already originated inherits that origin,
@@ -234,7 +248,7 @@ impl Walker<'_> {
         }
         let claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
-            self.register_cleanup(local);
+            self.register_cleanup_in(local, scope);
         }
         claim
     }

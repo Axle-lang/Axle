@@ -85,6 +85,10 @@ impl HirStmtRewrite for Walker<'_> {
         // without the move double-releases a buffer the name no longer holds.
         if let Some(result) = block.result.as_mut() {
             let tail_span = result.span;
+            // A branch that ends on `a = v` parks it in the block's result, so
+            // the statement walk never sees the store: file the acquisition it
+            // hands a value-less buffer here, before the ledger move.
+            self.claim_store_release(result);
             if let Some(serial) = self.scopes.last().map(|s| s.serial) {
                 self.defuse_tail_realiased_assigns(result, serial);
             }

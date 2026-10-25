@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `T[]` a call hands back is the caller's, slots included: the callee's own
+// element proof says every live slot holds a fresh object no other name reaches,
+// so the caller's per-slot walk is their only release. Without it the buffer is
+// freed and every element it held leaks — the exit code alone cannot say so.
+
+class Res {
+    pub(file) a : i64[];
+
+    constructor(n : i64) {
+        self.a = malloc<i64>(n);
+        self.a[0] = 1;
+    }
+
+    drop() {
+        free(self.a);
+    }
+
+    pub fn value(self) : i32 {
+        return self.a[0] as i32;
+    }
+}
+
+fn make(n : i32) : Res[] {
+    let mut out : Res[] = malloc<Res>(n as i64);
+    for (i of 0..n) {
+        out[i as i64] = new Res(8);
+    }
+    return out;
+}
+
+fn main() : i32 {
+    let out : Res[] = make(3);
+    let mut total : i32 = 0;
+    for (i of 0..3) {
+        total = total + out[i as i64].value();
+    }
+    return total - 3;
+}

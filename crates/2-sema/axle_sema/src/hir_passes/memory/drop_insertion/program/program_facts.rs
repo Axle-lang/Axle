@@ -24,6 +24,9 @@ use super::returns_fresh::{self, ReturnedStorage};
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::{
+    OwnedArrayInputs, OwnedArrayProducers,
+};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -54,6 +57,10 @@ pub(in super::super) struct ProgramFacts {
     trait_ids: HashSet<TypeId>,
     returns_owned_fresh: Vec<ReturnedStorage>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+    /// The callees whose returned array's live slots they proved the caller
+    /// owns — what `elem_ownership` accepts a call-initialised buffer under,
+    /// and what prunes an exit's operands.
+    owned_arrays: OwnedArrayProducers,
     /// Functions with no body in this compilation.
     native_fns: HashSet<u32>,
     /// Stdlib methods whose body hands back a receiver field.
@@ -83,6 +90,35 @@ impl ProgramFacts {
             .keys()
             .copied()
             .collect();
+        let trait_ids: HashSet<TypeId> = program
+            .types
+            .iter()
+            .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
+            .map(|(id, _)| *id)
+            .collect();
+        let strings = OwnedStringProducers::build(program);
+        let callees = CalleeVerdicts::new(
+            program,
+            returns_fresh::sole_owner_fids(&returns_owned_fresh),
+        );
+        let results = ResultProofs {
+            ownership: &ownership,
+            strings: &strings,
+            callees: &callees,
+        };
+        // After `returns_fresh` (its element proof reads that verdict) and before
+        // any body is rewritten: whether a call's result can enter the element
+        // proof, and whether an exit may prune its operands.
+        let owned_arrays = OwnedArrayProducers::compute(
+            program,
+            OwnedArrayInputs {
+                facts: &ownership,
+                returns_fresh: &returns_owned_fresh,
+                has_dtor: &destructors,
+                traits: &trait_ids,
+                results,
+            },
+        );
         Self {
             // Before any body is rewritten: whether a field is single-owner is
             // asked of the stores the author wrote.
@@ -95,12 +131,9 @@ impl ProgramFacts {
                 &returns_owned_fresh,
                 &destructors,
             ),
-            strings: OwnedStringProducers::build(program),
+            strings,
             fresh_arrays: FreshArrayProducers::of(program),
-            callees: CalleeVerdicts::new(
-                program,
-                returns_fresh::sole_owner_fids(&returns_owned_fresh),
-            ),
+            callees,
             destructors,
             owning_enums: collect_owning_enums(program),
             struct_values: program
@@ -109,13 +142,9 @@ impl ProgramFacts {
                 .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
                 .map(|(id, _)| *id)
                 .collect(),
-            trait_ids: program
-                .types
-                .iter()
-                .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
-                .map(|(id, _)| *id)
-                .collect(),
+            trait_ids,
             returns_owned_closure: compute_returns_owned_closure(program),
+            owned_arrays,
             native_fns: function_ids(&|f| f.is_native),
             opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
             // The member name is qualified (`SocketInputStream.rawHandle`) like
@@ -172,7 +201,9 @@ impl ProgramFacts {
                 facts: &self.ownership,
                 strings: &self.strings,
                 fresh_arrays: &self.fresh_arrays,
+                owned_arrays: &self.owned_arrays,
             },
+            owned_arrays: &self.owned_arrays,
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,

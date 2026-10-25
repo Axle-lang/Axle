@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A value-less local whose first store sits in a branch still owes its release:
+// the declaration starts at null, the store files the acquisition, and one
+// scope-exit free serves every path — the branch that never stored releases the
+// null. A leak leaves the exit code unchanged, which is why the marker is the
+// guard.
+
+fn make(n : i64) : i64[] ! IOException {
+    return malloc<i64>(n);
+}
+
+fn makeOk(n : i64) : i64[] {
+    return malloc<i64>(n);
+}
+
+fn deferredTry(n : i64) : i32 {
+    let mut a : i64[];
+    try {
+        a = make(n);
+    } catch e : IOException {
+        return 1;
+    }
+    return a.length as i32;
+}
+
+fn branchy(b : bool, n : i64) : i32 {
+    let mut a : i64[];
+    if (b) {
+        a = makeOk(n);
+    } else {
+        a = makeOk(n);
+    }
+    return a.length as i32;
+}
+
+fn control(n : i64) : i32 {
+    let a : i64[] = makeOk(n);
+    return a.length as i32;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    total = total + deferredTry(4);
+    total = total + branchy(true, 4);
+    total = total + control(4);
+    return total - 12;
+}

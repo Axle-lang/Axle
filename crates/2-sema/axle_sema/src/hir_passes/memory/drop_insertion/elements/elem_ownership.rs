@@ -44,7 +44,8 @@ use axle_hir_facts::place::alias::peel_transparent;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
-use super::elem_disqualifier::disqualify;
+use super::elem_disqualifier::{disqualify, Returns};
+use super::owned_array_producers::call_returns;
 
 /// What the element-ownership proof reads besides the body.
 ///
@@ -59,28 +60,48 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// teardown too, dispatched on the slot's runtime tag.
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) awaited: &'a AwaitedValues<'b>,
+    /// `OwnedArrayProducers::verdicts` — the callees whose returned array's
+    /// slots they proved the caller owns.
+    pub(in super::super) owned_arrays: &'a [bool],
 }
 
 impl ElementFacts<'_, '_> {
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
     /// join, owned strings — nothing else can reach.
     pub(in super::super) fn sole_object_owners(self, f: &HirFunction) -> HashSet<LocalId> {
-        let candidates = candidates(f, self.has_dtor, self.traits, self.awaited);
+        self.owners(f, Returns::Keep)
+    }
+
+    /// The same proof asked of a buffer `f` **returns**: a `return <local>`
+    /// hands the buffer and its slots to the caller together, and it is the
+    /// caller's walk the producer verdict is about.
+    pub(in super::super) fn sole_object_owners_handed_over(
+        self,
+        f: &HirFunction,
+    ) -> HashSet<LocalId> {
+        self.owners(f, Returns::HandOver)
+    }
+
+    fn owners(self, f: &HirFunction, returns: Returns) -> HashSet<LocalId> {
+        let candidates = candidates(f, &self);
         if candidates.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f);
+        let disqualified = disqualify(&candidates, &self, f, returns);
         candidates.difference(&disqualified).copied().collect()
     }
 }
 
-/// Condition 0 — **this scope allocated the buffer**, and its elements are a
+/// Condition 0 — **this scope acquired the buffer**, and its elements are a
 /// class whose destructor the per-slot walk would run.
 ///
-/// A buffer that arrives by any other route (a parameter, a field read, a call
-/// result, a re-bind) holds objects somebody else filled in, and an alias has
-/// no stores of its own — so a rule that only inspected stores would find
-/// nothing to object to and pass it.
+/// A buffer that arrives by any other route (a parameter, a field read, a
+/// re-bind) holds objects somebody else filled in, and an alias has no stores of
+/// its own — so a rule that only inspected stores would find nothing to object
+/// to and pass it. A call result is accepted when its callee proved every return
+/// hands back a fresh array whose live slots nobody else owns
+/// ([`OwnedArrayProducers`](super::owned_array_producers::OwnedArrayProducers)):
+/// the caller's walk is then their only release.
 ///
 /// `ArrayRepeat` is not an allocation this condition accepts even though it
 /// mints a buffer: it writes **one** value into every slot, so the slots are N
@@ -91,41 +112,34 @@ impl ElementFacts<'_, '_> {
 /// A `string[]` is a candidate through an awaited join alone: its other
 /// producers are `ffi_string_ownership`'s array half, which runs once this
 /// pass has emitted the release it upgrades.
-fn candidates(
-    f: &HirFunction,
-    has_dtor: &HashSet<TypeId>,
-    traits: &HashSet<TypeId>,
-    awaited: &AwaitedValues<'_>,
-) -> HashSet<LocalId> {
+fn candidates(f: &HirFunction, element: &ElementFacts<'_, '_>) -> HashSet<LocalId> {
     let mut out = HashSet::new();
     let mut c = Candidates {
-        has_dtor,
-        traits,
-        awaited,
+        element,
         out: &mut out,
     };
     walk_hir_function(&mut c, f);
     out
 }
 
-struct Candidates<'a> {
-    has_dtor: &'a HashSet<TypeId>,
-    traits: &'a HashSet<TypeId>,
-    awaited: &'a AwaitedValues<'a>,
-    out: &'a mut HashSet<LocalId>,
+struct Candidates<'e, 'a, 'b> {
+    element: &'e ElementFacts<'a, 'b>,
+    out: &'e mut HashSet<LocalId>,
 }
 
-impl HirVisit for Candidates<'_> {
+impl HirVisit for Candidates<'_, '_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = d.init.as_ref() {
-                let candidate = if has_per_slot_teardown(&d.ty, self.has_dtor, self.traits) {
-                    allocates_fresh_buffer(init, self.awaited)
-                } else {
-                    d.ty.is_dynamic_array()
-                        && matches!(d.ty.array_element(), Some(HirType::String))
-                        && self.awaited.join_slots_owned(init)
-                };
+                let candidate =
+                    if has_per_slot_teardown(&d.ty, self.element.has_dtor, self.element.traits) {
+                        allocates_fresh_buffer(init, self.element.awaited)
+                            || call_returns_owned_array(init, self.element)
+                    } else {
+                        d.ty.is_dynamic_array()
+                            && matches!(d.ty.array_element(), Some(HirType::String))
+                            && self.element.awaited.join_slots_owned(init)
+                    };
                 if candidate {
                     self.out.insert(d.local);
                 }
@@ -133,6 +147,15 @@ impl HirVisit for Candidates<'_> {
         }
         walk_hir_stmt(self, stmt);
     }
+}
+
+/// `true` when `init` is a call to a producer whose returned array's slots it
+/// proved the caller owns.
+fn call_returns_owned_array(init: &HirExpr, element: &ElementFacts<'_, '_>) -> bool {
+    let HirExprKind::Call(call) = &peel_transparent(init).kind else {
+        return false;
+    };
+    call_returns(element.owned_arrays, &call.target, element.facts)
 }
 
 /// Whether a dynamic `T[]` of this declared type owes a per-slot teardown.
@@ -144,7 +167,7 @@ impl HirVisit for Candidates<'_> {
 /// `peel_pointer` covers the `HeapOwned<elem>` spelling a buffer local takes
 /// once the allocation has been routed, which is the same peel `emit_dec`
 /// applies before it classifies.
-fn has_per_slot_teardown(
+pub(super) fn has_per_slot_teardown(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
     traits: &HashSet<TypeId>,
@@ -179,7 +202,7 @@ fn has_per_slot_teardown(
 /// reaches, the evidence a slot filled with `new` gives, when every child's
 /// launch is proven to hand its value over. A child whose target may return
 /// an alias fills a slot with an object its real owner still releases.
-fn allocates_fresh_buffer(init: &HirExpr, awaited: &AwaitedValues<'_>) -> bool {
+pub(super) fn allocates_fresh_buffer(init: &HirExpr, awaited: &AwaitedValues<'_>) -> bool {
     match &peel_transparent(init).kind {
         HirExprKind::MallocArray(_) => true,
         HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => awaited.join_slots_owned(init),

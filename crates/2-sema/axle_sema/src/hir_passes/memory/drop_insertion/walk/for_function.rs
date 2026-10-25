@@ -109,6 +109,7 @@ impl<'a> Walker<'a> {
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
+            owned_arrays: tables.owned_arrays.verdicts(),
         }
         .sole_object_owners(f);
         // The stricter question an element overwrite asks: a release that runs
@@ -151,6 +152,7 @@ impl<'a> Walker<'a> {
             types: tables.types,
             trait_ids: tables.trait_ids,
             decl_scope: HashMap::new(),
+            awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),
             borrow_aliases: BorrowAliases::default(),
             field_aliases: HashMap::new(),

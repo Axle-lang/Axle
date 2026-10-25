@@ -16,6 +16,7 @@ use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -40,6 +41,10 @@ pub(in super::super) struct ProgramTables<'a> {
     /// The callee conventions and the two producer sets an exit is pruned by —
     /// the one place these three tables are bundled, read by every body.
     pub(in super::super) exit_retention: ExitRetention<'a>,
+    /// The callees whose returned array's live slots they proved the caller
+    /// owns. Read by the element proof (a call-initialised buffer becomes a
+    /// candidate) and by the exit's third producer fact.
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see `program::closure_env::compute_returns_owned_closure`.
     pub(in super::super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],

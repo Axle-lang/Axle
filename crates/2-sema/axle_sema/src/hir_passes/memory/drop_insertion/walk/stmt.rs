@@ -232,6 +232,10 @@ impl Walker<'_> {
             | HirStmtKind::Error) => {
                 let around = match &mut other {
                     HirStmtKind::Expression(e) => {
+                        // The store may be a value-less buffer's acquisition:
+                        // file its release before the unwind snapshot, so the
+                        // edge sees the slot it would release.
+                        self.claim_store_release(e);
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
