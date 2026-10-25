@@ -100,7 +100,8 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
         ArrayElementCleanup::TraitObject(trait_id) => {
             let trait_id = *trait_id;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
-                trait_drop::emit_trait_teardown(cg, trait_id, slot_ptr)
+                // The walk already skipped a null slot.
+                trait_drop::release(cg, trait_id, slot_ptr, PointerNullability::NonNull)
             })?;
         }
     }

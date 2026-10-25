@@ -47,6 +47,17 @@ pub(in crate::hir_codegen) fn trait_implementers(
     cg.hir.trait_impl_closure(id)
 }
 
+/// The one function releasing a `dyn id` value, when the program synthesized
+/// one (`hir_passes::dispatch::shared_trait_destroy`). `None` on a compilation
+/// that skipped the transform — the stdlib build — which keeps the inline
+/// switch.
+pub(in crate::hir_codegen) fn trait_destroy_fn(
+    cg: &ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> Option<FunctionId> {
+    cg.hir.trait_destroy_fns.get(&id).copied()
+}
+
 /// The class ids a `catch (e: id)` clause accepts: `id` plus its transitive
 /// subclasses (`subclass_closure`), so a clause always matches at least its own
 /// type. The same set sema's `exception_check` validated.

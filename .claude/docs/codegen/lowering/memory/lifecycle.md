@@ -323,11 +323,16 @@ value whose concrete class is a run-time fact:
 
 **One switch per trait, not per release site.** Sema's blocking-phase
 `shared_trait_destroy` synthesizes `__axle_trait_destroy$<Trait>(object)` whose
-body is the single `DropTraitObject` this lowerer expands, and rewrites its
-release sites to a call of it. The function is null-safe on purpose, so a site
-with a nullable operand calls it unguarded. A **generic trait** keeps the inline
-switch at its sites: its release is written over its arguments, so one bare-typed
-function cannot stand for every instantiation.
+body is the single `DropTraitObject` this lowerer expands, and rewrites every
+release site to a call of it. The function is null-safe on purpose, so a site
+with a nullable operand calls it unguarded. `trait_drop::release` is the one
+door: it calls the shared function when `trait_destroy_fns` names one and falls
+back to the inline switch otherwise (the function's own body, and a compilation
+that skipped the transform). A **generic trait** keeps the inline switch at its
+sites: its release is written over its arguments, so one bare-typed function
+cannot stand for every instantiation. A `FreeArray` / `ReclaimSlot` whose element
+is a `dyn Trait` (`ArrayElementCleanup::TraitObject`) takes the same door once per
+non-null slot.
 
 ### Enum payload drop — `stmt/drop_enum.rs`
 

@@ -40,6 +40,8 @@ pub const LL_TRAIT_DROP_DEFAULT: &str = "trait.drop.default";
 /// the sema/codegen drift `trait_impl_closure` rules out.
 pub const LL_TRAIT_DROP_ABORT: &str = "trait.drop.abort";
 pub const LL_TRAIT_DROP_IS_NULL: &str = "trait.drop.is_null";
+/// Call-site label for the shared per-trait release function.
+pub const LL_TRAIT_DROP_CALL: &str = "trait.drop.call";
 pub const LL_TRAIT_DROP_DO_BB: &str = "trait.drop.do";
 pub const LL_TRAIT_DROP_END_BB: &str = "trait.drop.end";
 

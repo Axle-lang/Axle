@@ -14,7 +14,7 @@ mod registry;
 
 pub(in crate::hir_codegen) use hierarchy::{
     base_chain, catch_accepts, descendants, exception_registrations, has_subclass,
-    trait_dispatch_rows, trait_implementers,
+    trait_destroy_fn, trait_dispatch_rows, trait_implementers,
 };
 pub(in crate::hir_codegen) use layout::{
     field_count, field_slot, field_slots, field_type, has_inlined_children, inlined_child,

@@ -93,7 +93,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // A displaced `dyn Trait` slot: the object's class — and therefore its
         // destructor — is a run-time fact, so the release is the tag dispatch.
         ArrayElementCleanup::TraitObject(trait_id) => {
-            trait_drop::emit_trait_teardown(cg, *trait_id, elem)?
+            // The slot was null-checked above.
+            trait_drop::release(cg, *trait_id, elem, PointerNullability::NonNull)?
         }
     }
     guard.close(&cg.ir())?;

@@ -7,6 +7,7 @@ use axle_codegen_kernel::ir::Pointer;
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::array_free::{self, FreeDoor};
+use super::refcount::PointerNullability;
 use super::tier_resolver::emit_buffer_free;
 use super::trait_drop;
 use crate::error::CodegenError;
@@ -106,21 +107,20 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
     }
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_trait_object")?;
-    if !nullable {
-        return trait_drop::emit_trait_teardown(cg, trait_id, ptr);
+    // Every release site is a call to the trait's shared function; the one
+    // statement left is that function's own body, whose switch this lowers.
+    let is_dispatcher = cg
+        .current_fn()
+        .is_some_and(|f| read::class::trait_destroy_fn(cg, trait_id) == Some(f.id));
+    let nullability = if nullable {
+        PointerNullability::MaybeNull
+    } else {
+        PointerNullability::NonNull
+    };
+    if is_dispatcher {
+        return trait_drop::emit_switch(cg, trait_id, ptr, nullability);
     }
-    let guard = NullGuard::open(
-        &cg.ir(),
-        ptr,
-        NullGuardLabels {
-            compare: labels::LL_TRAIT_DROP_IS_NULL,
-            work: labels::LL_TRAIT_DROP_DO_BB,
-            join: labels::LL_TRAIT_DROP_END_BB,
-        },
-    )?;
-    trait_drop::emit_trait_teardown(cg, trait_id, ptr)?;
-    guard.close(&cg.ir())?;
-    Ok(())
+    trait_drop::release(cg, trait_id, ptr, nullability)
 }
 
 /// `DropArray { ptr, has_header, free_size }`: the scope-exit release of a heap
