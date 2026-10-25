@@ -64,8 +64,8 @@ use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
 use super::resolve::{
-    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex,
-    DtorIndex, FunctionIndex,
+    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
+    resolve_target, CtorIndex, DtorIndex, FunctionIndex,
 };
 pub use super::sites::{shares_caller_frame, CallSites, EdgeSemantics, TraitPolicy};
 
@@ -380,6 +380,9 @@ impl HirVisit for EdgeScan<'_> {
         }
         if self.files_cleanup_edges() {
             if let Some(fid) = resolve_cleanup_stmt(self.dtors, &s.kind) {
+                self.file(CallEdge::Body(fid));
+            }
+            for fid in resolve_dispatch_cleanup_stmts(self.program, self.dtors, &s.kind) {
                 self.file(CallEdge::Body(fid));
             }
         }

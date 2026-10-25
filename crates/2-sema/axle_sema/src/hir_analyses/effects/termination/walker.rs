@@ -98,6 +98,29 @@ impl TerminationWalker<'_> {
         }
     }
 
+    /// Record the destructor edge of every concrete type a `dyn Trait`
+    /// teardown can reach. The set is the analysis' implementer closure, so
+    /// this pass sees exactly the bodies codegen's `switch` arms call.
+    fn record_trait_dtor_edges(&mut self, trait_id: TypeId) {
+        let classes = self.program.trait_impl_closure(trait_id);
+        for class in classes {
+            self.record_dtor_edge(class);
+        }
+    }
+
+    /// Record the destructor edges a per-slot array cleanup can run: one
+    /// concrete class, or every implementer of a trait.
+    fn record_element_dtor_edges(&mut self, cleanup: &ArrayElementCleanup) {
+        match cleanup {
+            ArrayElementCleanup::DtorThenFree(class) => self.record_dtor_edge(*class),
+            ArrayElementCleanup::TraitObject(trait_id) => self.record_trait_dtor_edges(*trait_id),
+            ArrayElementCleanup::None
+            | ArrayElementCleanup::RefcountDec(..)
+            | ArrayElementCleanup::WeakDec
+            | ArrayElementCleanup::FreeString => {}
+        }
+    }
+
     /// Route the call edges carried by a statement *payload* — a
     /// `super(...)` base ctor and the `<class>::__dtor` a compiler-inserted
     /// teardown runs — through `record_edge`. Kept as a chain of narrow
@@ -137,19 +160,17 @@ impl TerminationWalker<'_> {
         {
             self.record_dtor_edge(*class);
         }
-        if let HirStmtKind::FreeArray {
-            element_cleanup: ArrayElementCleanup::DtorThenFree(class),
-            ..
-        } = kind
-        {
-            self.record_dtor_edge(*class);
+        if let HirStmtKind::DropTraitObject { trait_id, .. } = kind {
+            self.record_trait_dtor_edges(*trait_id);
         }
-        if let HirStmtKind::ReclaimSlot {
-            cleanup: ArrayElementCleanup::DtorThenFree(class),
-            ..
+        if let HirStmtKind::FreeArray {
+            element_cleanup, ..
         } = kind
         {
-            self.record_dtor_edge(*class);
+            self.record_element_dtor_edges(element_cleanup);
+        }
+        if let HirStmtKind::ReclaimSlot { cleanup, .. } = kind {
+            self.record_element_dtor_edges(cleanup);
         }
         if let HirStmtKind::DropEnumPayload { enum_ty, .. } = kind {
             self.record_enum_dtor_edges(*enum_ty);
