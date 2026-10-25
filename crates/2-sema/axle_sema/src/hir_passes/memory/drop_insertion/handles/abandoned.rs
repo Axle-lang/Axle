@@ -12,7 +12,11 @@
 //!   ([`handles_unread_at_exit`]) under the **must** polarity
 //!   ([`Unread::EveryPath`]). A cancel is emitted once at a scope exit every
 //!   reaching path shares, so it may name only a handle no path reads — a handle
-//!   one path hands on is that path's owner's;
+//!   one path hands on is that path's owner's. A **declared** copy
+//!   (`let h = g;`) names the same one-shot handle and outlives no name, so the
+//!   reservation stays with the handle's owner and one cancel is owed, not one
+//!   per name; an assignment copy is left alone because the two names'
+//!   lifetimes are unordered;
 //! - the handles whose **only** reads are statement-position stores into a
 //!   place ([`HandleStoreScan::stores_by_handle`]). Those are cancelled at every
 //!   exit too, but the store clears the local, so the runtime cancel finds no
@@ -37,8 +41,10 @@ use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
 /// function leaves unread.
 ///
 /// Only a **launch** mints a handle this scope may release: a `spawn` or a
-/// direct `async fn` call owns a fresh row nothing else names. A handle reached
-/// through a field, a call result or a parameter name is a copy whose owner is
+/// direct `async fn` call owns a fresh row nothing else names. A local copy
+/// (`let h = g;`) names the same row; the reservation follows the handle's
+/// owner, so the release is registered once, on that owner. A handle reached
+/// through a field, a call result or a parameter is a copy whose owner is
 /// elsewhere, so it is left alone — the direction that leaks, never the one
 /// that cancels a handle another owner still awaits.
 pub(in super::super) fn abandoned_future_handles(f: &HirFunction) -> HashSet<LocalId> {
@@ -524,6 +530,76 @@ fn main() : i32 {{ return 0; }}
             decl_mutability(f, local),
             Mutability::Immutable,
             "the declaration is not widened for a clearing that never runs"
+        );
+    }
+
+    /// A copy of an abandoned handle (`let h = g;`) names the same one-shot
+    /// handle, so the frame owes exactly one cancel — on the owner. Read as two
+    /// independent names, the copy settles both and the task runs into a result
+    /// nobody joins: the leak the alias rule closes.
+    #[test]
+    fn test_abandoned_handle_copy_with_neither_name_read_is_cancelled_once() {
+        let program = analysed(
+            "fn copied() : i32 {
+    let g : Future<i32> = spawn work();
+    let h : Future<i32> = g;
+    return 0;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "copied"),
+        };
+        assert_eq!(
+            report.cancelled(),
+            vec!["g".to_string()],
+            "the owner of the copied handle is cancelled once, and only it"
+        );
+    }
+
+    /// The control that keeps the copy fix from double-releasing: awaiting the
+    /// copy consumes the handle, so the owner must not be cancelled under a
+    /// surviving name. A release set that ignored aliasing would name `g` here.
+    #[test]
+    fn test_abandoned_handle_copy_read_through_one_name_is_not_cancelled() {
+        let program = analysed(
+            "fn read_the_copy() : i32 {
+    let g : Future<i32> = spawn work();
+    let h : Future<i32> = g;
+    let v : i32 = await h;
+    return v;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "read_the_copy"),
+        };
+        assert!(
+            report.cancelled().is_empty(),
+            "a handle awaited through one of its names is consumed, not abandoned: {:?}",
+            report.cancelled()
+        );
+    }
+
+    /// A `Future<T>[]` drained in part: `fs[0]` is consumed and `fs[1]` is
+    /// abandoned. The release is registered per scalar local, so it cannot yet
+    /// name one element of a buffer; the array is left alone, which leaks the
+    /// element instead of cancelling a handle an index may still read. Pinned
+    /// here so the per-element release flips this assertion when it lands.
+    #[test]
+    fn test_abandoned_handle_partly_drained_array_element_is_not_cancelled() {
+        let program = analysed(
+            "fn partly() : i32 {
+    let fs : Future<i32>[] = [ spawn work(), spawn work() ];
+    let v : i32 = await fs[0];
+    return v;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "partly"),
+        };
+        assert!(
+            !report.cancelled().iter().any(|name| name == "fs"),
+            "an array buffer is not a handle: the release must not name it. got {:?}",
+            report.cancelled()
         );
     }
 

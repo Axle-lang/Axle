@@ -1,6 +1,7 @@
 //! The state the double-consumption walk carries along one path: which
-//! handles every path reaching a point has drained, and which bindings hold a
-//! copy of another binding's handle.
+//! handles every path reaching a point has drained, which bindings hold a
+//! copy of another binding's handle, and which launch-minted handles every
+//! path has left unread.
 //!
 //! `None` in place of a [`Flow`] is a point no path reaches — after a
 //! `return`, a `throw`, a `break`. It is the identity of [`meet`]: a branch
@@ -89,6 +90,12 @@ pub(super) struct Flow {
     /// read on one arm of a branch is not reported as unread, while one minted
     /// inside a single arm stays unread at the join.
     ///
+    /// An entry is the handle's **owner**, never a copy: a copy names the same
+    /// one-shot handle, so a reading through any name settles the whole alias
+    /// set, and a reservation stands as long as one name still holds it. A copy
+    /// is a hand-over, not a consumption — see [`Self::rebind`] and
+    /// [`Self::revive_release`].
+    ///
     /// The release reads this rather than `pending` because a
     /// `CancelFutureHandle` is emitted once at a scope exit every reaching path
     /// shares: naming a handle one path read would release a row that path's
@@ -106,16 +113,37 @@ impl Flow {
     /// under both polarities — it is one path, so "some path" and "every path"
     /// agree here.
     pub(super) fn mint(&mut self, b: Binding) {
+        let owner = self.owner(b);
         self.pending.insert(b);
-        self.must_unread.insert(b);
+        self.must_unread.insert(owner);
         self.minted.insert(b);
     }
 
-    /// `b` is read, or overwritten by a value that is not a marked handle:
-    /// either way it owes no reading on this path, under either polarity.
+    /// `b` is read: a handle it holds that was waiting on a reading is settled
+    /// under **every** name of it. The bindings are aliases of one one-shot
+    /// handle, so a reading of any of them leaves the handle with an owner
+    /// that can drain it, and the release must not name it anymore — a cancel
+    /// under a surviving name is a double release.
     pub(super) fn settle(&mut self, b: Binding) {
         self.pending.remove(&b);
-        self.must_unread.remove(&b);
+        let owner = self.owner(b);
+        self.must_unread.remove(&owner);
+    }
+
+    /// The handle `b` names is still owed a release: every name of it so far
+    /// left it unread.
+    pub(super) fn owes_release(&self, b: Binding) -> bool {
+        let owner = self.owner(b);
+        self.must_unread.contains(&owner)
+    }
+
+    /// A copy's source read hands the handle to a second name, it does not
+    /// consume it: the reservation the read settled under
+    /// [`Self::settle`] stands again under the handle's owner, which is what
+    /// keeps `let h = g;` with neither name read releasable.
+    pub(super) fn revive_release(&mut self, b: Binding) {
+        let owner = self.owner(b);
+        self.must_unread.insert(owner);
     }
 
     /// Owe no reading from here on, under either polarity. A `catch` starts from
@@ -175,8 +203,22 @@ impl Flow {
     /// `b` is written a fresh value — a copy of `copy_of`'s handle, or a new
     /// one. Its old handle lives on in the bindings that copied it: the first
     /// of them becomes the owner and inherits what was drained of it.
+    ///
+    /// The release reservation does **not** move to a copy: a copy's block may
+    /// be shorter-lived than the name being overwritten, and a cancel emitted
+    /// at the copy's exit would free a row a surviving name still holds. The
+    /// reservation `b` carried is dropped with the old handle, which is left to
+    /// its other names — the direction that leaks, never one that frees twice.
+    ///
+    /// A copy (`copy_of` a bare binding) adds `b` as another name of the
+    /// source's handle; it does **not** settle the source. A declaration's
+    /// caller re-arms the reservation through [`Self::revive_release`], because
+    /// the source's read during the copy settled it.
     pub(super) fn rebind(&mut self, b: Binding, copy_of: Option<Binding>) {
-        if self.copies.remove(&b).is_none() {
+        let was_copy = self.copies.remove(&b).is_some();
+        self.must_unread.remove(&b);
+        self.pending.remove(&b);
+        if !was_copy {
             // Every copy holds the same handle, so which one inherits it does
             // not change a verdict.
             let heirs: Vec<Binding> = self

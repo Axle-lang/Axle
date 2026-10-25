@@ -66,7 +66,9 @@ pub(crate) enum Unread {
     /// A binding **every** path out of the function reaches without reading it.
     /// The release's polarity: `CancelFutureHandle` is emitted once at a scope
     /// exit every reaching path shares, so a handle read on any one path is left
-    /// to the owner that read it.
+    /// to the owner that read it. A copy (`let h = g;`) is a hand-over of the
+    /// same one-shot handle, not a reading: the reservation follows the owner
+    /// and the release stays owed until some name actually consumes it.
     EveryPath,
 }
 
@@ -75,11 +77,16 @@ pub(crate) enum Unread {
 /// `unread`'s polarity.
 ///
 /// An exit is a `return`, the end of the body, or a `throw` outside every
-/// `try`. The question is deliberately weaker than "never drained": any reading
-/// of the binding — an `await`, a hand-over to a callee, a copy, a store, a
-/// return — settles it, because each leaves the handle with someone who can
-/// drain it. Which exits count, and which readings settle, are the same under
-/// both polarities; only the join differs.
+/// `try`. The question is deliberately weaker than "never drained": a reading
+/// of the binding — an `await`, a hand-over to a callee, a store, a return —
+/// settles it, because each leaves the handle with someone who can drain it. A
+/// copy (`let h = g;`) is the exception under [`Unread::EveryPath`]: it hands
+/// the same one-shot handle to a second name, so the reservation follows the
+/// handle's owner and the release stays owed until a name consumes it. E0769's
+/// polarity keeps the copy as a reading, because a refusal fires when one path
+/// abandons a borrow and the copy leaves that task with a surviving owner.
+/// Which exits count is the same under both polarities; the readings that
+/// settle and the join differ.
 pub(crate) fn handles_unread_at_exit(
     f: &HirFunction,
     marks_launch: &dyn Fn(&HirExpr) -> bool,
