@@ -296,6 +296,19 @@ Sema typed the receiver as the trait and resolved the call to the `method_index`
 slot of the trait contract; the concrete body is selected here at runtime by the
 receiver's `__type_id`.
 
+**One switch per `(trait, method)`, not per site.** Sema's blocking-phase
+`shared_trait_call` rewrites every non-applied call to a call of a synthesized
+`__axle_trait_call$<Trait>$<method>` function whose body is the one
+`TraitMethod` node this lowerer expands (`@inline(never)`, so the arms are not
+copied back into the sites). The node therefore reaches codegen from that body,
+and the switch below is emitted once. Two shapes keep the inline switch because
+their dispatcher would be instantiation specific: a **trait application**
+(`Source<i32>`) and a **generic trait used bare**. The stdlib build skips the
+rewrite, so a carried body re-instantiated without a table keeps the inline
+shape too. The dispatcher declares the contract's `!` set, so the exception
+coverage check charges every call by the same set the site carried before the
+rewrite.
+
 The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
 E0609 gate forbids an exception from implementing a trait, so every implementer
 is a normal (header) class whose tag is the **leading** word at offset 0 (a

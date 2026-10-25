@@ -260,6 +260,21 @@ pub struct HirProgram {
     /// calls, which also lets `hir_analyses::may_throw` treat a trait call as a
     /// closed set of ordinary call edges.
     pub trait_dispatch_rows: HashMap<(TypeId, TypeId), Vec<FunctionId>>,
+    /// Per non-generic trait, the one function that releases a `dyn Trait` value
+    /// of that trait: a `void (ptr)` body whose single `DropTraitObject` codegen
+    /// lowers into the tag `switch`. Its release sites are rewritten to calls of
+    /// it, so the switch is emitted once per trait instead of once per site. Sole
+    /// writer `hir_passes::dispatch::shared_trait_destroy`; a compilation that did
+    /// not run it (the stdlib build) has no entry and keeps the inline lowering,
+    /// as does a generic trait, whose release is instantiation specific.
+    pub trait_destroy_fns: HashMap<TypeId, FunctionId>,
+    /// Per `(trait, method index)`, the one function that dispatches that
+    /// method for every call site: a body whose single `TraitMethod` call
+    /// codegen lowers into the tag `switch`. Non-applied calls are rewritten to
+    /// it, so the arms exist once instead of once per site. Sole writer
+    /// `hir_passes::dispatch::shared_trait_call`; a compilation that did not run
+    /// it keeps the inline switch.
+    pub trait_call_dispatchers: HashMap<(TypeId, u32), FunctionId>,
     /// For each trait `TypeId`, every concrete type whose runtime `__type_id`
     /// implements it (class implementers plus `trait_box_synth` value boxes),
     /// sorted by `TypeId.0`. Codegen's `x is Trait` test reads it instead of

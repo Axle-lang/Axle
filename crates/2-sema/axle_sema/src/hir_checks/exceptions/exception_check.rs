@@ -37,8 +37,8 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, SpawnRuntime, TypeId, TypeIndices,
+    naming, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, SpawnRuntime, TypeId, TypeIndices,
 };
 
 mod throwable_operands;
@@ -230,7 +230,12 @@ impl<'a> ExceptionVisitor<'a> {
             return;
         };
         let throws = callee.throws.clone();
-        let callee_name = callee.name.clone();
+        // A call rewritten to the shared trait dispatcher still reads as the
+        // source call it replaced: its name is `Trait.method` there.
+        let callee_name = match naming::trait_call_parts(&callee.name) {
+            Some((trait_name, method)) => format!("{trait_name}.{method}"),
+            None => callee.name.clone(),
+        };
         self.check_throws_set(&throws, &callee_name, span, site);
     }
 

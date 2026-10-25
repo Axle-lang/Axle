@@ -122,6 +122,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         call_interface_facts,
         subclass_closure,
         trait_dispatch_rows,
+        trait_call_dispatchers,
+        trait_destroy_fns,
         trait_impl_closure,
         layout_repr,
         field_slots,
@@ -195,6 +197,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Dispatch.
     unordered(subclass_closure, h);
     unordered(trait_dispatch_rows, h);
+    unordered(trait_call_dispatchers, h);
+    unordered(trait_destroy_fns, h);
     unordered(trait_impl_closure, h);
     unordered(address_taken, h);
     ordered(impl_self_methods, h);

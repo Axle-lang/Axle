@@ -42,8 +42,9 @@ pub use lang_names::{
 pub use member_keys::{
     crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_self_fn, is_internal,
     is_qualified_method_key, is_synthetic_function, llvm_name, qualified_method_key, qualify,
-    short_method_name, static_field_of, trait_box_class, trait_box_shim, CTOR_NAME, CTOR_SUFFIX,
-    DTOR_NAME, DTOR_SUFFIX, LLVM_SEP, QUALIFIED_SEP, TRAIT_BOX_FIELD,
+    short_method_name, static_field_of, trait_box_class, trait_box_shim, trait_call,
+    trait_call_parts, trait_destroy, CTOR_NAME, CTOR_SUFFIX, DTOR_NAME, DTOR_SUFFIX, LLVM_SEP,
+    QUALIFIED_SEP, TRAIT_BOX_FIELD,
 };
 pub use temporaries::{
     async_await_temp_name, async_frame_name, async_pend_field_name, async_throw_temp_name,

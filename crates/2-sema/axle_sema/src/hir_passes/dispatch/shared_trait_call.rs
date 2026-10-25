@@ -1,0 +1,412 @@
+//! One dispatcher per `(trait, method)`, shared by every non-applied call site.
+//!
+//! A `TraitMethod` call lowers to a `switch` over the trait's implementer
+//! closure, a direct call in each arm. Emitted at every site, the arms duplicate
+//! the same bodies: a widget tree measures and arranges hundreds of rows, and
+//! the inliner then copies the small bodies into every arm. This pass moves the
+//! switch into one function per `(trait, method)` and rewrites the sites to
+//! calls of it.
+//!
+//! Entry: a lowered program whose trait contracts and concrete method bodies are
+//! final (the blocking phase runs before the analyses that publish
+//! `trait_dispatch_rows`, so this pass reads types, not rows). Exit: one
+//! `__axle_trait_call$<Trait>$<method>(self, …)` per dispatched pair, its body
+//! the single `TraitMethod` call codegen lowers into the switch; every
+//! non-applied site is an ordinary call to it.
+//!
+//! # What it leaves alone
+//!
+//! - A **trait application** (`Source<i32>`): its dispatcher would have to be
+//!   keyed by the arguments, and the receiver's signature is instantiation
+//!   specific. Those sites keep the inline switch.
+//! - A **generic trait** used bare: the same signature problem one level down.
+//! - The **stdlib build**: its generic bodies are exported and re-instantiated
+//!   in a user program where this table does not exist.
+//!
+//! # Why a function and not a call-site cache
+//!
+//! The dispatcher is a real `HirFunction`, so the partition assigns it to one
+//! codegen unit and every other unit declares its signature — no external
+//! synthetic symbol, no linkage trick. Its body is a `TraitMethod` call on
+//! purpose: sema has already decided the dispatch, and a second node spelling
+//! "the same dispatch, but emitted once" would be a second representation of one
+//! decision. `@inline(never)` keeps the switch out of the sites, which is the
+//! point of the pass.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
+use axle_hir::{
+    naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirType,
+    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, TypeId,
+};
+
+/// The dispatcher's first parameter name. Not `self`: the function is free and
+/// declares no receiver, and a `self`-spelled parameter would claim one the
+/// declaration omits.
+const RECEIVER_PARAM: &str = "receiver";
+
+/// Synthesize a dispatcher per dispatched `(trait, method)` and rewrite the
+/// sites to call it.
+pub(crate) fn run(program: &mut HirProgram) {
+    if !program.trait_call_dispatchers.is_empty() {
+        return;
+    }
+    let dispatchable: HashMap<TypeId, String> = program
+        .types
+        .iter()
+        .filter_map(|(id, def)| match def {
+            // A generic trait's contract is written over its parameter, so a
+            // bare receiver cannot name one arm's signature.
+            HirTypeDef::Trait {
+                name, type_params, ..
+            } if type_params.is_empty() => Some((*id, name.clone())),
+            _ => None,
+        })
+        .collect();
+    if dispatchable.is_empty() {
+        return;
+    }
+
+    let mut sites = Sites {
+        dispatchable: &dispatchable,
+        keys: HashSet::new(),
+    };
+    for f in &program.functions {
+        sites.visit_block(&f.body);
+    }
+    for lambda in &program.lambdas {
+        sites.visit_block(&lambda.body);
+    }
+    if sites.keys.is_empty() {
+        return;
+    }
+
+    // Ascending id, so the synthesized functions (and their `FunctionId`s) are
+    // reproducible from one build to the next.
+    let mut keys: Vec<(TypeId, u32)> = sites.keys.iter().copied().collect();
+    keys.sort_by_key(|(trait_id, method)| (trait_id.0, *method));
+
+    let mut ids = program.take_node_id_allocator();
+    let mut dispatchers = HashMap::with_capacity(keys.len());
+    for &(trait_id, method_index) in &keys {
+        let function = {
+            let HirTypeDef::Trait {
+                name,
+                methods,
+                span,
+                ..
+            } = program.type_def(trait_id)
+            else {
+                continue;
+            };
+            let Some(method) = methods.get(method_index as usize) else {
+                continue;
+            };
+            dispatcher_function(&mut ids, trait_id, name, method_index, method, *span)
+        };
+        dispatchers.insert((trait_id, method_index), program.push_function(function));
+    }
+    let synthesized: HashSet<_> = dispatchers.values().copied().collect();
+    for f in &mut program.functions {
+        if synthesized.contains(&f.id) {
+            continue;
+        }
+        ToDispatcher {
+            dispatchers: &dispatchers,
+            dispatchable: &dispatchable,
+        }
+        .visit_block(&mut f.body);
+    }
+    for lambda in &mut program.lambdas {
+        ToDispatcher {
+            dispatchers: &dispatchers,
+            dispatchable: &dispatchable,
+        }
+        .visit_block(&mut lambda.body);
+    }
+    program.restore_node_id_allocator(ids);
+    program.trait_call_dispatchers = dispatchers;
+}
+
+/// The `(trait, method)` pairs the call sites of one program ask for.
+struct Sites<'a> {
+    dispatchable: &'a HashMap<TypeId, String>,
+    keys: HashSet<(TypeId, u32)>,
+}
+
+impl HirVisit for Sites<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Call(call) = &expr.kind {
+            if let HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } = &call.target
+            {
+                if is_dispatchable(self.dispatchable, call, *trait_id) {
+                    self.keys.insert((*trait_id, *method_index));
+                }
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+/// Rewrites every dispatchable call site to its pair's shared function.
+struct ToDispatcher<'a> {
+    dispatchers: &'a HashMap<(TypeId, u32), FunctionId>,
+    dispatchable: &'a HashMap<TypeId, String>,
+}
+
+impl HirVisitMut for ToDispatcher<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            if let HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } = &call.target
+            {
+                let key = (*trait_id, *method_index);
+                if is_dispatchable(self.dispatchable, call, *trait_id) {
+                    if let Some(&dispatcher) = self.dispatchers.get(&key) {
+                        call.target = HirCallTarget::Function(dispatcher);
+                    }
+                }
+            }
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
+/// `true` when this site may go through a shared dispatcher: its trait is
+/// non-generic, and its receiver is the bare trait — an application's signature
+/// is instantiation specific.
+fn is_dispatchable(
+    dispatchable: &HashMap<TypeId, String>,
+    call: &HirCallExpr,
+    trait_id: TypeId,
+) -> bool {
+    dispatchable.contains_key(&trait_id)
+        && call
+            .args
+            .first()
+            .is_none_or(|receiver| receiver.ty.trait_args_of(trait_id).is_none())
+}
+
+/// `fn __axle_trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
+fn dispatcher_function(
+    ids: &mut NodeIdAllocator,
+    trait_id: TypeId,
+    trait_name: &str,
+    method_index: u32,
+    method: &HirTraitMethod,
+    span: Span,
+) -> HirFunction {
+    let receiver_ty = HirType::User(trait_id);
+    let mut params = vec![HirParameter {
+        id: ParamId::new(0),
+        name: RECEIVER_PARAM.to_string(),
+        ty: receiver_ty.clone(),
+        ownership: OwnershipKind::Borrowed,
+        span,
+        ..Default::default()
+    }];
+    let mut args = vec![HirExpr::new(
+        ids.fresh(),
+        span,
+        receiver_ty,
+        HirExprKind::Param(ParamId::new(0)),
+    )];
+    for (slot, param) in method.params.iter().enumerate() {
+        let id = ParamId::new(slot as u32 + 1);
+        params.push(HirParameter {
+            id,
+            name: param.name.clone(),
+            ty: param.ty.clone(),
+            ownership: param.ownership,
+            span,
+            ..Default::default()
+        });
+        args.push(HirExpr::new(
+            ids.fresh(),
+            span,
+            param.ty.clone(),
+            HirExprKind::Param(id),
+        ));
+    }
+    let result_ty = method.return_type.clone();
+    // The dispatcher declares what the contract declares: the one `TraitMethod`
+    // in its body raises exactly that set (every implementer's set is a subset,
+    // which trait conformance enforces), so the call sites keep the error-set
+    // obligations they had before the rewrite.
+    let throws = method.throws.clone();
+    let call = HirExpr::new(
+        ids.fresh(),
+        span,
+        result_ty.clone(),
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            },
+            args,
+            callee_span: span,
+            effect: Default::default(),
+        }),
+    );
+    let body = if matches!(result_ty, HirType::Unit) {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), span)],
+            span,
+        )
+    } else {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(call)), span)],
+            span,
+        )
+    };
+    HirFunction {
+        name: naming::trait_call(trait_name, &method.name),
+        kind: HirFunctionKind::Free,
+        params,
+        return_type: result_ty,
+        throws,
+        // One switch per pair, never folded back into a site.
+        inline_request: InlineRequest::Never,
+        body,
+        span,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunctionKind};
+
+    use crate::tests::analyze_code_uninlined;
+
+    /// What one body's call sites name.
+    #[derive(Default)]
+    struct Calls {
+        dispatcher: Option<FunctionId>,
+        shared: usize,
+        trait_methods: usize,
+    }
+
+    impl HirVisit for Calls {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(call) = &expr.kind {
+                match &call.target {
+                    HirCallTarget::Function(fid) if Some(*fid) == self.dispatcher => {
+                        self.shared += 1;
+                    }
+                    HirCallTarget::TraitMethod { .. } => self.trait_methods += 1,
+                    _ => {}
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    /// Both sites of one method reach the single shared dispatcher, and the
+    /// dispatcher keeps the one `TraitMethod` node codegen expands once.
+    #[test]
+    fn test_a_trait_call_is_rewritten_to_one_shared_dispatcher() {
+        let source = r#"
+trait Cell { fn size(self) : i32; }
+
+class Big : Cell {
+    constructor() {}
+    pub fn size(self) : i32 { return 1; }
+}
+
+fn main() : i32 {
+    let c : Cell = new Big();
+    return c.size() + c.size();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        let cell = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == "Cell")
+            .map(|(id, _)| *id)
+            .expect("the fixture declares Cell");
+        let dispatcher = *program
+            .trait_call_dispatchers
+            .get(&(cell, 0))
+            .expect("one dispatcher per dispatched method");
+        let main = program
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the fixture declares main");
+        let mut calls = Calls {
+            dispatcher: Some(dispatcher),
+            ..Calls::default()
+        };
+        calls.visit_block(&main.body);
+        assert_eq!(
+            calls.shared, 2,
+            "both sites reach the one shared dispatcher"
+        );
+        assert_eq!(calls.trait_methods, 0, "no site keeps an inline dispatch");
+
+        let published = program
+            .functions
+            .get(dispatcher.0 as usize)
+            .expect("the table names a function");
+        assert_eq!(published.kind, HirFunctionKind::Free);
+        let mut body = Calls::default();
+        body.visit_block(&published.body);
+        assert_eq!(body.trait_methods, 1, "the dispatcher keeps one dispatch");
+    }
+
+    /// The dispatcher declares the contract's `!` set. Without it the one
+    /// `TraitMethod` in its body is an uncaught throw and every caller of a
+    /// throwing trait method fails to compile (E0005).
+    #[test]
+    fn test_a_throwing_trait_method_keeps_its_error_set_on_the_dispatcher() {
+        let source = r#"
+trait Cell { fn size(self) : i32 ! IOException; }
+
+class Big : Cell {
+    constructor() {}
+    pub fn size(self) : i32 ! IOException { return 1; }
+}
+
+fn main() : i32 ! IOException {
+    let c : Cell = new Big();
+    return c.size();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        let cell = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == "Cell")
+            .map(|(id, _)| *id)
+            .expect("the fixture declares Cell");
+        let dispatcher = *program
+            .trait_call_dispatchers
+            .get(&(cell, 0))
+            .expect("one dispatcher per dispatched method");
+        let published = program
+            .functions
+            .get(dispatcher.0 as usize)
+            .expect("the table names a function");
+        assert_eq!(
+            published.throws.len(),
+            1,
+            "the contract's error set travels with the dispatcher"
+        );
+        assert_eq!(
+            program.exception_name(&published.throws[0]).as_deref(),
+            Some("IOException")
+        );
+    }
+}

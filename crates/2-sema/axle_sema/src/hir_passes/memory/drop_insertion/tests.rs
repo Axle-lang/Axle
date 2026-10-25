@@ -1592,16 +1592,30 @@ fn main() : i32 {
 }
 "#;
     let program = crate::tests::analyze_code_uninlined(source);
+    let cell = program
+        .types
+        .iter()
+        .find(|(_, def)| def.name() == "Cell")
+        .map(|(id, _)| *id)
+        .expect("the fixture declares Cell");
+    // The release site is a call to the trait's one shared function
+    // (`shared_trait_destroy`); the switch itself lives in that function.
+    let destroy = *program
+        .trait_destroy_fns
+        .get(&cell)
+        .expect("one release function per trait");
     let main = program
         .functions
         .iter()
         .find(|f| f.name == "main")
         .expect("the fixture declares main");
     assert!(
-        main.body
-            .stmts
-            .iter()
-            .any(|s| matches!(s.kind, HirStmtKind::DropTraitObject { .. })),
-        "a trait-typed local must be released by a dispatch"
+        main.body.stmts.iter().any(|s| matches!(
+            &s.kind,
+            HirStmtKind::Expression(e)
+                if matches!(&e.kind, HirExprKind::Call(c)
+                    if matches!(&c.target, HirCallTarget::Function(fid) if *fid == destroy))
+        )),
+        "a trait-typed local must be released through the shared function"
     );
 }

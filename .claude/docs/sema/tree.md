@@ -113,14 +113,15 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
 
-### Stage 10 — blocking checks (28 rows)
+### Stage 10 — blocking checks (30 rows)
 
-22 diagnostic-only checks (`main_present` among them, gated) and 6
+22 diagnostic-only checks (`main_present` among them, gated) and 8
 HIR-rewriting transforms, interleaved:
 
 ```
 ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
-⟂refcount_balance · ⟂drop_insertion · exception_check · flow · ctor_field_init · return_type
+⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
+exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_edge_arity · trait_conformance · type_circuit · enum_payload
 nullable_repr
@@ -130,7 +131,8 @@ main_present(gated)
 ```
 
 `⟂` marks a rewriting transform. `drop_insertion` both rewrites and pushes
-errors. `main_present` is the one gated row (entry point required and not a stdlib module).
+errors. `main_present` gates on the entry point (required, and not a stdlib
+module); the two shared-dispatch transforms gate on `!is_stdlib_module`.
 
 ### Stage 15 — analyses (61 rows)
 

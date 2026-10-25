@@ -445,6 +445,16 @@ mod tests {
             .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
     }
 
+    /// The synthesized dispatcher holding the program's one `TraitMethod` node:
+    /// the shared-dispatch pass rewrites the call sites to it, so the slot the
+    /// graph reasons about lives here.
+    fn dispatcher_node(hir: &HirProgram) -> usize {
+        hir.functions
+            .iter()
+            .position(|f| f.name.contains("trait_call$"))
+            .expect("the shared dispatcher is synthesized")
+    }
+
     /// Both directions come off one table: `succ` answers "what does this
     /// call", `preds` answers "who calls this". Two passes were each building
     /// one of them separately.
@@ -589,13 +599,13 @@ fn ask(s : Speaker) : i64 {
 }
 ";
         let (hir, sites) = build_opaque(src);
-        let ask = node(&hir, "ask");
+        let slot = dispatcher_node(&hir);
         assert!(
-            sites.unresolved[ask]
+            sites.unresolved[slot]
                 .iter()
                 .any(|e| matches!(e, CallEdge::TraitSlot { .. })),
             "the vtable slot is reported: {:?}",
-            sites.unresolved[ask]
+            sites.unresolved[slot]
         );
     }
 
@@ -638,13 +648,13 @@ fn ask(s : Speaker) : i64 {
         let sites = build(&hir, EdgeSemantics::EverySite, TraitPolicy::Expand(&rows))
             .expect("the graph must build");
 
-        let ask = node(&hir, "ask");
+        let slot = dispatcher_node(&hir);
         assert!(
-            sites.graph.succ()[ask].contains(&speak),
+            sites.graph.succ()[slot].contains(&speak),
             "the slot expands to the one body it can reach"
         );
         assert!(
-            !sites.unresolved[ask]
+            !sites.unresolved[slot]
                 .iter()
                 .any(|e| matches!(e, CallEdge::TraitSlot { .. })),
             "an expanded slot must leave no TraitSlot unresolved"

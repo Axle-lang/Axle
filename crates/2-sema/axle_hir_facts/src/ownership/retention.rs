@@ -24,6 +24,8 @@
 //! constructor the site resolved to ([`HirExpr::allocation_ctor_fid`]) says what
 //! happens to its arguments.
 
+use std::collections::HashSet;
+
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
 use axle_hir::{ContainerMove, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId};
@@ -34,6 +36,10 @@ use crate::ownership::param::store_away;
 
 #[cfg(any(test, feature = "testing"))]
 mod testing;
+
+/// Argument position of the receiver in every method-shaped call: sema
+/// prepends `self`, so a callee's first parameter is the receiver.
+const RECEIVER_ARGUMENT: usize = 0;
 
 /// Per-callee argument-ownership facts, indexed by id so an inner loop answers in
 /// O(1) without re-borrowing the program.
@@ -65,6 +71,12 @@ pub struct OwnershipFacts {
     value_types: Vec<bool>,
     /// …of those, the ones owning nothing, transitively.
     inert_value_types: Vec<bool>,
+    /// `FunctionId.0` of every shared `(trait, method)` dispatcher. Each forwards
+    /// its receiver to a trait method, whose receiver is a borrow E0513 forbids
+    /// storing, so no implementer keeps it. Without this the syntactic
+    /// `store_away` reads that forwarding call as a capture and every caller
+    /// withholds the release of the local it passes as a receiver.
+    borrow_receiver_fns: HashSet<u32>,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -134,6 +146,11 @@ impl OwnershipFacts {
             .iter()
             .map(|(id, _)| program.is_inert_value_type(*id))
             .collect();
+        let borrow_receiver_fns = program
+            .trait_call_dispatchers
+            .values()
+            .map(|f| f.0)
+            .collect();
         Self {
             param_ownership,
             param_declared,
@@ -143,6 +160,7 @@ impl OwnershipFacts {
             store_away,
             value_types,
             inert_value_types,
+            borrow_receiver_fns,
         }
     }
 
@@ -177,12 +195,17 @@ impl OwnershipFacts {
         // can keep it past the call. Its concrete body is a run-time choice,
         // which is why it cannot be resolved like a `Method`; the receiver's
         // convention is nevertheless the one every method has.
-        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == 0 {
+        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == RECEIVER_ARGUMENT {
             return false;
         }
         let Some(fid) = self.resolve(target) else {
             return true;
         };
+        // A shared trait dispatcher lends its receiver to a method that cannot
+        // store it; the syntactic `store_away` cannot see that.
+        if i == RECEIVER_ARGUMENT && self.borrow_receiver_fns.contains(&fid) {
+            return false;
+        }
         // A parked parameter outlives the call whatever its convention says; read
         // first, since the convention would answer `false` (a double free).
         if self
@@ -223,12 +246,16 @@ impl OwnershipFacts {
         // The receiver of a trait method is a borrow — see
         // [`Self::retains_arg`]; the rung stays `Nothing` here so the two
         // answers agree.
-        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == 0 {
+        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == RECEIVER_ARGUMENT {
             return Keep::Nothing;
         }
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };
+        // See [`Self::retains_arg`]: the dispatcher's receiver is a borrow.
+        if i == RECEIVER_ARGUMENT && self.borrow_receiver_fns.contains(&fid) {
+            return Keep::Nothing;
+        }
         let stored = self
             .store_away
             .get(fid as usize)

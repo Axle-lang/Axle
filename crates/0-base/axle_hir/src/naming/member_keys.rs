@@ -86,6 +86,31 @@ pub fn dtor_of(class: &str) -> String {
     format!("{}{}", class, DTOR_SUFFIX)
 }
 
+/// Name of the function that releases a `dyn <trait>` value. `$` cannot appear
+/// in a user identifier, so the name cannot collide with a source function.
+///
+/// Example: `trait_destroy("Widget")` → `"__axle_trait_destroy$Widget"`.
+pub fn trait_destroy(trait_name: &str) -> String {
+    format!("{}trait_destroy${}", INTERNAL_PREFIX, trait_name)
+}
+
+/// Name of the one function that dispatches a trait method for every call site.
+///
+/// Example: `trait_call("Widget", "measure")` →
+/// `"__axle_trait_call$Widget$measure"`.
+pub fn trait_call(trait_name: &str, method: &str) -> String {
+    format!("{}trait_call${}${}", INTERNAL_PREFIX, trait_name, method)
+}
+
+/// The `(trait, method)` a [`trait_call`] name encodes, so a diagnostic about
+/// the shared dispatcher names the call as the source wrote it.
+pub fn trait_call_parts(symbol: &str) -> Option<(&str, &str)> {
+    let rest = symbol
+        .strip_prefix(INTERNAL_PREFIX)?
+        .strip_prefix("trait_call$")?;
+    rest.split_once('$')
+}
+
 /// Return the qualified key for a class member (method or field).
 ///
 /// Example: `qualify("Counter", "inc")` → `"Counter::inc"`.

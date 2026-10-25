@@ -27,7 +27,7 @@ run_recovering()
      ├─ synth_dtor → prim_bound_dispatch → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
-     ├─ blocking checks       (28 rows, ⟂ rows are mutating transforms)
+     ├─ blocking checks       (30 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
@@ -332,9 +332,9 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-eight table rows — twenty-two read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty table rows — twenty-two read-only checks plus eight interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The six interleaved transforms sit inside the check block by design — listed
+The eight interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of
 them:
 
@@ -342,7 +342,23 @@ them:
 - `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
+- `shared_trait_call` `requires: ["refcount_balance"]`: synthesizes one
+  `__axle_trait_call$<Trait>$<method>` per dispatched non-applied pair and
+  rewrites the call sites to it, so codegen emits the tag `switch` once instead
+  of once per site. Runs before `drop_insertion` (whose call graph it changes)
+  and before the analyses, which run after this phase. Skipped for the stdlib
+  build, whose exported generic bodies are re-instantiated without the table.
 - `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces, recorded in the same per-function table — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
+- `shared_trait_destroy` `requires: ["drop_insertion"]`: synthesizes one
+  `__axle_trait_destroy$<Trait>(object)` per released non-generic trait and
+  rewrites its `DropTraitObject` sites to a call of it, so the teardown `switch`
+  is emitted once per trait. A generic trait keeps the inline switch, its
+  release being written over the instantiation. Skipped for the stdlib build for
+  the same reason as `shared_trait_call`.
+- Both shared-dispatch rows gate on `!flags.is_stdlib_module`; a compilation
+  that skips them — the stdlib build, and any table-driven fixture — keeps the
+  inline switch, which is why codegen's dispatchers are a fallback rather than
+  the only lowering.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 

@@ -138,6 +138,20 @@ fn blocking_checks(
             &["param_rc_convention", "local_nullability"],
             transforms::refcount_balance::run,
         ),
+        // One dispatcher per `(trait, method)` replaces the per-site `dyn`
+        // switch: after the ownership transforms settled which values a call
+        // takes, before `drop_insertion` reads the bodies and before the
+        // analyses (which run after this phase) see the call graph. The stdlib
+        // build is skipped — its exported generic bodies are re-instantiated in
+        // a user program where the dispatcher table does not exist.
+        CheckEntry {
+            gate: |flags, _| !flags.is_stdlib_module,
+            ..transform(
+                "shared_trait_call",
+                &["refcount_balance"],
+                transforms::dispatch::shared_trait_call::run,
+            )
+        },
         // Mutating transform: drop insertion — the one transform that also
         // pushes errors, which is why it is the one row spelled out rather than
         // built by a helper: its body reaches the sink.
@@ -161,6 +175,18 @@ fn blocking_checks(
                     // producing.
                     FactSet::NONE,
                 )),
+            )
+        },
+        // One release function per trait replaces the per-site `dyn Trait`
+        // switch: after `drop_insertion` placed the statements, before anything
+        // reads the body. The stdlib build is skipped — its exported
+        // declarations cannot name a dispatcher body the user program lacks.
+        CheckEntry {
+            gate: |flags, _| !flags.is_stdlib_module,
+            ..transform(
+                "shared_trait_destroy",
+                &["drop_insertion"],
+                transforms::dispatch::shared_trait_destroy::run,
             )
         },
         // `exception_check` must observe the cleanups drop insertion
@@ -274,7 +300,9 @@ mod tests {
         "param_rc_convention",
         "local_nullability",
         "refcount_balance",
+        "shared_trait_call",
         "drop_insertion",
+        "shared_trait_destroy",
         "exception_check",
         "flow",
         "ctor_field_init",

@@ -295,7 +295,9 @@ pub enum HirStmtKind {
     /// for a binding the release ledger proved this scope solely owns — a fresh
     /// allocation, a call proven to hand its result over, or an `own`
     /// parameter — never for a `dyn` value read out of a field or an array,
-    /// which is a second name for an object its container releases.
+    /// which is a second name for an object its container releases. The trait's
+    /// one shared release function (`HirProgram::trait_destroy_fns`) carries one
+    /// with `nullable: true`; every other release site calls it.
     DropTraitObject {
         trait_id: TypeId,
         ptr: HirExpr,

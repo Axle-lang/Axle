@@ -13,6 +13,19 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **A `dyn Trait` call and release are emitted once per trait, not once per
+  site.** Each `dyn` method call used to expand into a `switch` over every
+  implementer, and every `dyn` release repeated the same switch in each
+  destructor: on a real GUI program whose widget trait has around a hundred
+  implementers, most of the module was dispatch arms. Both now live in a shared
+  function — one per `(trait, method)`, one per trait — and call sites call it.
+  On that program the emitted IR drops by 61% and the build by 30%, with the
+  same allocation balance. A trait **application** (`Source<i32>`) and a
+  generic trait used bare keep the inline switch, since their arms are
+  instantiation specific.
+
 ### Fixed
 
 - **A `dyn Trait` value that owns an object is released.** A trait-typed local,

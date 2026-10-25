@@ -321,9 +321,13 @@ value whose concrete class is a run-time fact:
 4. each arm runs that class's `<class>::__dtor(ptr)` when it has one, then
    `libc::free(ptr)`; the default arm aborts through `axle_panic_msg`
 
-A `FreeArray` / `ReclaimSlot` whose element is a `dyn Trait`
-(`ArrayElementCleanup::TraitObject`) calls the same emitter once per non-null
-slot.
+**One switch per trait, not per release site.** Sema's blocking-phase
+`shared_trait_destroy` synthesizes `__axle_trait_destroy$<Trait>(object)` whose
+body is the single `DropTraitObject` this lowerer expands, and rewrites its
+release sites to a call of it. The function is null-safe on purpose, so a site
+with a nullable operand calls it unguarded. A **generic trait** keeps the inline
+switch at its sites: its release is written over its arguments, so one bare-typed
+function cannot stand for every instantiation.
 
 ### Enum payload drop — `stmt/drop_enum.rs`
 
