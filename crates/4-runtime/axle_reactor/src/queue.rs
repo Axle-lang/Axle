@@ -477,17 +477,17 @@ mod tests {
         teardown();
         let (client, _peer) = socket_pair();
         let socket = handle_of(&client);
-        assert_eq!(arm(1, socket, Direction::Read), Watch::Watching);
+        assert_eq!(arm(ReadyKey(1), socket, Direction::Read), Watch::Watching);
 
         drop(client);
         assert_eq!(
-            arm(2, socket, Direction::Read),
+            arm(ReadyKey(2), socket, Direction::Read),
             Watch::Unwatched,
             "a descriptor closed under its waiters must not be joined as watched"
         );
         assert_eq!(
             forget_dropped(socket),
-            vec![1],
+            vec![ReadyKey(1)],
             "the refused key backs out; the sibling on it is handed back"
         );
         teardown();
