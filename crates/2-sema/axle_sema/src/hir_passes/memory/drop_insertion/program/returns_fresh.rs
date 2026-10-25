@@ -241,7 +241,10 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
                 ..
             }
             | HirType::HeapWeak(_)
+            // A trait value, bare (`User`) or applied (`Source<i32>`): both
+            // name one heap object whose release `owned_object_drop` files.
             | HirType::User(_)
+            | HirType::TraitObject { .. }
     )
 }
 
@@ -1201,6 +1204,63 @@ mod tests {
             verdicts[1],
             ReturnedStorage::FreshAlloc,
             "the wrapper hands back what the factory handed it"
+        );
+    }
+
+    /// A trait application names one heap object the release ledger files,
+    /// exactly as a bare trait value does — so it is a single-owner return
+    /// type, not "somebody else's question".
+    #[test]
+    fn test_returns_single_owner_accepts_a_trait_application() {
+        let applied = HirType::TraitObject {
+            trait_id: TypeId::new(3),
+            args: Vec::new(),
+        };
+        assert!(returns_single_owner(&applied));
+    }
+
+    /// End to end: a callee returning a trait application hands its caller the
+    /// one object. Without the verdict the caller binds a value nothing
+    /// releases, and the object leaks.
+    #[test]
+    fn test_a_returned_trait_application_is_the_callers_to_release() {
+        let source = r#"
+trait Source<T> { fn pull(self) : T; }
+
+class Counter : Source<i32> {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    fn pull(self) : i32 {
+        return self.n;
+    }
+}
+
+fn make(seed : i32) : Source<i32> {
+    let mut c : Counter = new Counter(seed);
+    return c;
+}
+
+fn main() : i32 {
+    let s : Source<i32> = make(3);
+    return s.pull();
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let make = program
+            .functions
+            .iter()
+            .find(|f| f.name == "make")
+            .expect("the fixture declares make");
+        let facts = OwnershipFacts::build(&program);
+        let verdicts = compute(&program, &facts);
+        assert_eq!(
+            verdicts[make.id.0 as usize],
+            ReturnedStorage::FreshAlloc,
+            "the caller owns the returned trait application"
         );
     }
 }

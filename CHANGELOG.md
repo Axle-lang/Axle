@@ -22,7 +22,9 @@ under **Breaking**.
   concrete class's destructor, then frees it — the same tags the trait's method
   calls use. An element of a local `dyn Trait[]` proven single-owner is released
   the same way, and a `dyn Trait[]` field's elements are walked by the class's
-  synthesized destructor. A bare trait-typed **field** is still refused (E0709).
+  synthesized destructor. A trait **application** (`Source<i32>`) the callee
+  returns is a single owner too, so its caller frees it instead of leaking it.
+  A bare trait-typed **field** is still refused (E0709).
 - **Overwriting an element of an owned-object array releases the object it
   displaces.** A local or field buffer proven single-owner now runs the
   element's destructor before the store; the old value used to leak on every
