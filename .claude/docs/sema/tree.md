@@ -1108,7 +1108,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              36029  (211 fichiers)
+  hir_passes/                              36065  (212 fichiers)
     mod.rs                                    52
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1198,7 +1198,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                17786  (113 fichiers)
+    memory/                                17822  (114 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  21
@@ -1206,7 +1206,7 @@ src/
       param_rc_convention.rs                 164
       ptr_offset.rs                          255
       refcount_balance.rs                    415
-      drop_insertion/                      11303  (69 fichiers)
+      drop_insertion/                      11339  (70 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        273  [test]
@@ -1225,11 +1225,12 @@ src/
           reclaimable_ty.rs                   78
           sole_use_temps.rs                  128
           transferred.rs                      89
-        elements/                           1059  (5 fichiers)
-          elem_ownership.rs                  467
+        elements/                           1095  (6 fichiers)
+          elem_disqualifier.rs               290
+          elem_ownership.rs                  211
           element_reclaim.rs                 191
           fresh_arrays.rs                     57
-          mod.rs                              13
+          mod.rs                              15
           reclaim_proof.rs                   331
         fields/                              666  (3 fichiers)
           field_plan.rs                      319
