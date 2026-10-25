@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37361  (289 fichiers)
+  hir_codegen/                             37435  (289 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -318,12 +318,12 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  3158  (19 fichiers)
+    alloc/                                  3220  (19 fichiers)
       arena_alloc.rs                         273
       arena_finalizer.rs                      90
       arena_inline.rs                        395
       arena_ops.rs                           327
-      array_free.rs                          313
+      array_free.rs                          314
       dtor.rs                                 98
       free.rs                                165
       heap.rs                                320
@@ -332,7 +332,7 @@ src/
       stack.rs                               105
       tests.rs                               290  [test]
       tier_resolver.rs                       108
-      trait_drop.rs                           84
+      trait_drop.rs                          145
       transitions.rs                         195
       refcount/                              595  (4 fichiers)
         count.rs                             141
@@ -487,7 +487,7 @@ src/
         lower.rs                             164
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2675  (19 fichiers)
+    mem/                                    2676  (19 fichiers)
       array_alloc_guards.rs                  173
       array_size.rs                          238
       field.rs                               197
@@ -497,7 +497,7 @@ src/
       object_header.rs                       182
       prefetch.rs                            185
       realloc_guard.rs                        92
-      reclaim_slot.rs                        101
+      reclaim_slot.rs                        102
       struct_init.rs                          67
       tests.rs                              1750  [test]
       index/                                 950  (7 fichiers)
@@ -567,7 +567,7 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1161  (14 fichiers)
+    read/                                   1172  (14 fichiers)
       function.rs                            327
       layout.rs                               40
       local.rs                                38
@@ -576,8 +576,8 @@ src/
       parameter.rs                            17
       place.rs                                76
       program.rs                             150
-      class/                                 455  (6 fichiers)
-        hierarchy.rs                         140
+      class/                                 466  (6 fichiers)
+        hierarchy.rs                         151
         layout.rs                            124
         mod.rs                                27
         naming.rs                             83
@@ -625,7 +625,7 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1546  (20 fichiers)
+  labels/                                   1548  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            146
     allocation.rs                            176
@@ -637,7 +637,7 @@ src/
     functions.rs                              38
     guards.rs                                 39
     intrinsics.rs                            178
-    matching.rs                               51
+    matching.rs                               53
     mod.rs                                    66
     object_format.rs                          24
     operators.rs                              91

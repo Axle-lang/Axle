@@ -362,7 +362,7 @@ src/
   analysis.rs                                110
   ids.rs                                     437
   lib.rs                                     181
-  naming.rs                                   55
+  naming.rs                                   56
   ops.rs                                     196
   pattern.rs                                 140
   suspension.rs                              167
@@ -412,19 +412,19 @@ src/
       operators.rs                           187
       tests.rs                               149  [test]
       type_ops.rs                            121  [test]
-  naming/                                    614  (5 fichiers)
+  naming/                                    639  (5 fichiers)
     handles.rs                               133
     iteration.rs                              63
     lang_names.rs                             93
-    member_keys.rs                           190
+    member_keys.rs                           215
     temporaries.rs                           135
-  program/                                  6107  (43 fichiers)
+  program/                                  6126  (43 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
     fact_doors.rs                            179
-    fingerprint.rs                           412
-    hir_program.rs                           426
+    fingerprint.rs                           416
+    hir_program.rs                           441
     invariants.rs                            172
     mod.rs                                    59
     facts/                                   249  (5 fichiers)
@@ -497,13 +497,13 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     1876  (12 fichiers)
+  stmt/                                     1878  (12 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
     element_cleanup.rs                       266
     loop_unroll.rs                            48
     loops.rs                                 122
-    mod.rs                                   409
+    mod.rs                                   411
     select_diamond.rs                        186
     trip_count.rs                             39
     payloads/                                572  (4 fichiers)
