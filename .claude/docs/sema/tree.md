@@ -1106,7 +1106,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              35315  (209 fichiers)
+  hir_passes/                              35314  (209 fichiers)
     mod.rs                                    52
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1194,7 +1194,7 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         230
-    memory/                                17601  (113 fichiers)
+    memory/                                17600  (113 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  21
@@ -1202,7 +1202,7 @@ src/
       param_rc_convention.rs                 164
       ptr_offset.rs                          255
       refcount_balance.rs                    415
-      drop_insertion/                      11120  (69 fichiers)
+      drop_insertion/                      11119  (69 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        273  [test]
@@ -1221,12 +1221,12 @@ src/
           reclaimable_ty.rs                   78
           sole_use_temps.rs                  128
           transferred.rs                      89
-        elements/                           1041  (5 fichiers)
+        elements/                           1040  (5 fichiers)
           elem_ownership.rs                  448
           element_reclaim.rs                 191
           fresh_arrays.rs                     57
           mod.rs                              13
-          reclaim_proof.rs                   332
+          reclaim_proof.rs                   331
         fields/                              656  (3 fichiers)
           field_plan.rs                      309
           field_store.rs                     339
