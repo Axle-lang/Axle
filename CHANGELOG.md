@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-10-25
+
 ### Changed
 
 - **A `dyn Trait` call and release are emitted once per trait, not once per
