@@ -137,10 +137,6 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "axle",
             },
             Tree {
-                dir: "crates/4-runtime/axle_runtime/native",
-                ext: "rs",
-            },
-            Tree {
                 dir: "crates/5-stdlib/axle_tls/src",
                 ext: "rs",
             },

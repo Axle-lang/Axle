@@ -7,9 +7,8 @@ gated by `axle_doccheck`, and the sections around it name each crate's role.
 
 Every file of the three crates that ship beside a compiled program — the
 runtime, the TLS stack, and the reactor — with its line count, so the size of
-each is read rather than guessed. For `axle_runtime` that is its `src/` tree,
-its `axle/` semantics roots and its `native/` shims; the two smaller crates
-carry a `src/` tree each.
+each is read rather than guessed. For `axle_runtime` that is its `src/` tree and
+its `axle/` semantics roots; the two smaller crates carry a `src/` tree each.
 
 [`README.md`](README.md) says what the runtime holds and how the four archives
 are built; this page states the trees it describes, counted. The two smaller
@@ -415,12 +414,6 @@ src/
 axle/
   console.axle                               127
   lang.axle                                   88
-```
-
-`axle_runtime/native` — the Rust shims:
-
-```
-native/
 ```
 
 `axle_tls`:
