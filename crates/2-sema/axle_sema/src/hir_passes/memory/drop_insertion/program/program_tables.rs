@@ -15,6 +15,7 @@ use axle_hir::{FunctionId, HirTypeDef, TypeId};
 use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -27,6 +28,9 @@ use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetenti
 pub(in super::super) struct ProgramTables<'a> {
     /// The fields whose displaced values may be released before a store.
     pub(in super::super) field_plan: &'a FieldPlan,
+    /// The fields whose displaced **element** may be released at an element
+    /// store, and by the same proof.
+    pub(in super::super) element_fields: &'a FieldElementOwners,
     pub(in super::super) destructors: &'a HashSet<TypeId>,
     pub(in super::super) owning_enums: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a struct — see `walk::walker::Walker::struct_values`.

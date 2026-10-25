@@ -36,6 +36,9 @@ use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias::NetZeroSources;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
+    FieldElementOwners, LocalElementOwners,
+};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
@@ -334,6 +337,13 @@ pub(in super::super) struct Walker<'a> {
     /// value, so no claim can be filed against it and the arity has to be
     /// proven about the buffer instead.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The subset of [`Self::sole_object_owners`] whose slots are only ever
+    /// written, never read — the stricter evidence an element store needs,
+    /// because the release it emits runs mid-scope (`elements::element_reclaim`).
+    pub(in super::super) element_reclaim_locals: LocalElementOwners,
+    /// The `T[]` fields whose element slots are only ever written, never read,
+    /// by the same proof one level out (`elements::element_reclaim`).
+    pub(in super::super) element_fields: &'a FieldElementOwners,
     /// Which awaited values this frame owns: those whose launch is proven to
     /// hand its result over, followed through the function's locals. A
     /// result awaited from a launch nothing proves may be an alias its real

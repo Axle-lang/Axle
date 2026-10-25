@@ -16,6 +16,7 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;
 use super::fields::field_plan::FieldPlan;
 use super::program::closure_env::ClosureEnvDrop;
@@ -36,6 +37,8 @@ pub(super) struct Fixture {
     pub(super) unwind_stamps: HashMap<HirNodeId, UnwindCleanups>,
     /// The fields the walker is told are single-owner.
     pub(super) field_plan: FieldPlan,
+    /// The fields the walker is told own their element slots.
+    element_fields: FieldElementOwners,
     ids: NodeIdAllocator,
     destructors: HashSet<TypeId>,
     owning_enums: HashSet<TypeId>,
@@ -62,6 +65,7 @@ impl Fixture {
             errors: Vec::new(),
             unwind_stamps: HashMap::new(),
             field_plan: FieldPlan::default(),
+            element_fields: FieldElementOwners::default(),
             ids: NodeIdAllocator::new(0),
             destructors: HashSet::new(),
             owning_enums: HashSet::new(),
@@ -95,6 +99,7 @@ impl Fixture {
     pub(super) fn walker_for(&mut self, f: &HirFunction) -> Walker<'_> {
         let tables = ProgramTables {
             field_plan: &self.field_plan,
+            element_fields: &self.element_fields,
             destructors: &self.destructors,
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,

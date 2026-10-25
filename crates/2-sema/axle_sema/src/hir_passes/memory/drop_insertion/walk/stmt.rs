@@ -208,7 +208,7 @@ impl Walker<'_> {
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount
             // decrements. `VariableDecl` is the only arm that registers a cleanup.
-            other @ (HirStmtKind::Expression(_)
+            mut other @ (HirStmtKind::Expression(_)
             | HirStmtKind::If(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
@@ -229,12 +229,13 @@ impl Walker<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error) => {
-                let around = match &other {
+                let around = match &mut other {
                     HirStmtKind::Expression(e) => {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
                         self.handle_field_store(e, out);
+                        self.reclaim_element_store(e, span, out);
                         self.around_hand_over(e, span)
                     }
                     // An `if (g()) { … }` condition runs with the

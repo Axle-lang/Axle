@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 1
+// The counter-case: an element the body still names is NOT released at the
+// overwrite.
+//
+// `old` is a second name for the object in slot 0, so the reclaim proof refuses
+// the buffer: releasing that object when the slot is overwritten would dangle
+// `old` from the store on. The displaced object therefore leaks (the safe
+// direction), and the destructor count is the observation: only the object the
+// slot still holds at scope exit is torn down, so the counter reads 1. A release
+// wrongly granted at the overwrite would run the destructor twice and read 2.
+//
+// Deliberately not `// ALLOC_BALANCED`: the refusal leaks the aliased object,
+// and that leak is the point.
+
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_malloc;
+
+class Big {
+    pub(file) cell : i64;
+
+    constructor(cell : i64) {
+        self.cell = cell;
+    }
+
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn round(cell : i64) : i32 {
+    let mut k : Big[] = malloc<Big>(2);
+    k[0] = new Big(cell);
+    let old : Big = k[0]; // a second name for the object in slot 0
+    k[0] = new Big(cell); // must not release what `old` names
+    if (old.cell != cell) {
+        return 99; // the displaced object is still readable
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut p : ptr<i32> = cell as ptr<i32>;
+        *p = 0;
+    }
+    let r : i32 = round(cell);
+    if (r != 0) {
+        unsafe { libc_free(cell as ptr); }
+        return r;
+    }
+    let mut count : i32 = 0;
+    unsafe {
+        let p : ptr<i32> = cell as ptr<i32>;
+        count = *p;
+    }
+    unsafe { libc_free(cell as ptr); }
+    return count;
+}

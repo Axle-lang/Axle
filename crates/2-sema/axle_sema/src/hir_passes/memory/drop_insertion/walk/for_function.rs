@@ -31,6 +31,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias::NetZeroSources;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
@@ -109,6 +110,15 @@ impl<'a> Walker<'a> {
             awaited: &awaited,
         }
         .sole_object_owners(f);
+        // The stricter question an element overwrite asks: a release that runs
+        // mid-scope may not leave a second name dangling. Seeded by the teardown
+        // proof, refined by the reclaim rows.
+        let element_reclaim_locals = LocalElementOwners::of(
+            f,
+            &sole_object_owners,
+            retention.facts,
+            tables.returns_owned_fresh,
+        );
         let net_zero_pairs = f.locals_stamped(|l| l.refcount_pair_is_net_zero);
         let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
         let net_zero_sources = NetZeroSources::of_function(f, &net_zero_pairs);
@@ -176,6 +186,8 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites,
             sole_object_owners,
+            element_reclaim_locals,
+            element_fields: tables.element_fields,
             awaited,
             moved_out,
             value_destructors,

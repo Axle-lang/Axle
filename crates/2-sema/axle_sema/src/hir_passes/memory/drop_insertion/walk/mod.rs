@@ -6,6 +6,7 @@
 
 pub(super) mod block_tail;
 pub(super) mod decl;
+pub(super) mod element_store;
 pub(super) mod emit_dec;
 pub(super) mod exit_retention;
 pub(super) mod first_store;

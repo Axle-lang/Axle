@@ -1,0 +1,577 @@
+//! The two sets of array places an element store may release: one per body, one
+//! per program.
+//!
+//! Entry: a body (a local array) or the whole program (a `T[]` field), plus the
+//! destructor registry and the callee facts the driver already holds. Exit: the
+//! array places whose slots are written, never read — the evidence
+//! `walk/element_store.rs` needs before it may release the object a store
+//! displaces. The rows themselves live in `reclaim_proof.rs`, once, because both
+//! sets are the same walk over different candidates.
+//!
+//! # Why two sets
+//!
+//! A local array is written and read inside one body, so its proof is the
+//! body's. A field is written in one function and could be read in another, so
+//! no per-body walk can answer it: `FieldElementOwners` runs over every user
+//! function and a single refused appearance keeps the field out.
+//!
+//! # Why this is stronger than the teardown proof
+//!
+//! `elements/elem_ownership.rs` answers at scope exit, when every read of a slot
+//! has already happened and an alias parked in a local (`let k = arr[i]`) is
+//! harmless. A release at the **store** runs mid-scope, and anything that still
+//! names the displaced object would dangle from that statement on. Hence the
+//! stricter rows — and the same direction on doubt: a refused place keeps the
+//! teardown walk and leaks what a store overwrites, never a second release.
+//!
+//! A **field** place is keyed `(origin, index)` and only on a standalone class,
+//! so one key names exactly one physical slot: an upcast or a subclass cannot
+//! alias it through a view this walk never saw.
+
+use std::collections::HashSet;
+
+use axle_hir::visitor::walk_hir_function;
+use axle_hir::{
+    ArrayElementCleanup, ArraySize, ElementOwnership, HirFunction, HirFunctionKind, HirProgram,
+    HirType, HirTypeDef, LocalId, TypeId,
+};
+
+use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{OwnershipScan, Place};
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+
+/// The `T[]` fields of the program whose element slots are written, never read.
+#[derive(Default)]
+pub(in super::super) struct FieldElementOwners {
+    owners: HashSet<(TypeId, u32)>,
+}
+
+impl FieldElementOwners {
+    /// The fields of `program` whose element slots nothing ever reads.
+    pub(in super::super) fn of(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        destructors: &HashSet<TypeId>,
+    ) -> Self {
+        let candidates: HashSet<Place> = field_candidates(program, destructors)
+            .into_iter()
+            .map(|(origin, index)| Place::Field { origin, index })
+            .collect();
+        let mut rejected: HashSet<Place> = HashSet::new();
+        for f in program.iter_user_functions() {
+            // A synthesised destructor, a user `drop()`, or a carried generic
+            // body reads the field by design. None is a name a user store could
+            // dangle, so none may disqualify the place.
+            if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
+                continue;
+            }
+            let clean = clean_move_in_locals(f, ownership);
+            let mut scan = OwnershipScan {
+                candidates: &candidates,
+                facts: ownership,
+                returns_fresh,
+                clean: &clean,
+                rejected: &mut rejected,
+                body_returns_unit: matches!(f.return_type, HirType::Unit),
+                at_body: true,
+            };
+            walk_hir_function(&mut scan, f);
+        }
+        Self {
+            owners: candidates
+                .into_iter()
+                .filter(|place| !rejected.contains(place))
+                .filter_map(|place| match place {
+                    Place::Field { origin, index } => Some((origin, index)),
+                    Place::Local(_) => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// `true` when a store into `origin`'s field `index` may release the object
+    /// it displaces.
+    pub(in super::super) fn owns_field(&self, origin: TypeId, index: u32) -> bool {
+        self.owners.contains(&(origin, index))
+    }
+}
+
+/// The local array bindings of one body whose element slots are written, never
+/// read — the per-function half of [`FieldElementOwners`].
+pub(in super::super) struct LocalElementOwners {
+    owners: HashSet<LocalId>,
+}
+
+impl LocalElementOwners {
+    /// The subset of `seeds` (the bindings the teardown proof already cleared)
+    /// that also clears the stricter reclaim rows.
+    pub(in super::super) fn of(
+        f: &HirFunction,
+        seeds: &HashSet<LocalId>,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+    ) -> Self {
+        let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
+        let mut rejected: HashSet<Place> = HashSet::new();
+        let clean = clean_move_in_locals(f, ownership);
+        let mut scan = OwnershipScan {
+            candidates: &candidates,
+            facts: ownership,
+            returns_fresh,
+            clean: &clean,
+            rejected: &mut rejected,
+            body_returns_unit: matches!(f.return_type, HirType::Unit),
+            at_body: true,
+        };
+        walk_hir_function(&mut scan, f);
+        Self {
+            owners: seeds
+                .iter()
+                .copied()
+                .filter(|id| !rejected.contains(&Place::Local(*id)))
+                .collect(),
+        }
+    }
+
+    /// `true` when a store into an element of `local` may release the object it
+    /// displaces.
+    pub(in super::super) fn owns(&self, local: LocalId) -> bool {
+        self.owners.contains(&local)
+    }
+}
+
+/// The declared `T[]` fields whose per-slot teardown is a `DtorThenFree`, on a
+/// class no base or derived view can alias.
+fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<(TypeId, u32)> {
+    let bases: HashSet<TypeId> = program
+        .types
+        .iter()
+        .filter_map(|(tid, _)| program.class_base(*tid))
+        .collect();
+    let mut out = HashSet::new();
+    for (tid, def) in &program.types {
+        let fields = match def {
+            HirTypeDef::Class { fields, base, .. } => {
+                if base.is_some() || bases.contains(tid) {
+                    continue;
+                }
+                fields
+            }
+            HirTypeDef::Struct { fields, .. } => fields,
+            HirTypeDef::Exception { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. } => continue,
+        };
+        for (index, field) in fields.iter().enumerate() {
+            let HirType::Array {
+                size: ArraySize::Dynamic,
+                elem,
+            } = &field.ty
+            else {
+                continue;
+            };
+            if matches!(
+                ArrayElementCleanup::classify(
+                    elem,
+                    |class| destructors.contains(&class),
+                    ElementOwnership::owns_objects(),
+                ),
+                ArrayElementCleanup::DtorThenFree(_)
+            ) {
+                out.insert((*tid, index as u32));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, ArraySize, FrameConfinement, HirAllocStrategy, HirAllocation, HirAssignExpr,
+        HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
+        HirLValue, HirLocal, HirMallocArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
+    };
+
+    use super::*;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    }
+
+    fn big() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    fn dyn_big() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(big()),
+        }
+    }
+
+    fn fresh_object() -> HirExpr {
+        expr(
+            big(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: Vec::new(),
+                strategy: HirAllocStrategy::default(),
+                ctor: Default::default(),
+                escape: Default::default(),
+                unwind: Default::default(),
+                ctor_fid: None,
+            }),
+        )
+    }
+
+    fn int(value: i128) -> HirExpr {
+        expr(HirType::I64, HirExprKind::IntLiteral(value))
+    }
+
+    fn local(id: LocalId) -> HirExpr {
+        expr(dyn_big(), HirExprKind::Local(id))
+    }
+
+    fn index(receiver: HirExpr, idx: HirExpr, ty: HirType) -> HirExpr {
+        expr(
+            ty,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(receiver),
+                idx: Box::new(idx),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// `arr[idx] = value`
+    fn element_store(idx: HirExpr, value: HirExpr) -> HirExpr {
+        expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(local(LocalId::new(0))),
+                    idx: Box::new(idx),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: Default::default(),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    fn statement(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), sp())
+    }
+
+    fn body(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            name: "f".to_string(),
+            body: HirBlock::new(stmts, sp()),
+            locals: vec![HirLocal {
+                id: LocalId::new(0),
+                name: "arr".to_string(),
+                ty: dyn_big(),
+                span: sp(),
+                ..Default::default()
+            }],
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn destinations(f: &HirFunction) -> HashSet<u32> {
+        let program = HirProgram::new();
+        let ownership = OwnershipFacts::build(&program);
+        let seeds = HashSet::from([LocalId::new(0)]);
+        let owners = LocalElementOwners::of(f, &seeds, &ownership, &[]);
+        let mut out = HashSet::new();
+        if owners.owns(LocalId::new(0)) {
+            out.insert(LocalId::new(0).0);
+        }
+        out
+    }
+
+    /// A row of statement-position stores with fresh objects is the shape the
+    /// reclaim is for: every slot is written, none read.
+    #[test]
+    fn test_element_reclaim_store_only_body_is_reclaimable() {
+        let f = body(vec![
+            statement(element_store(int(0), fresh_object())),
+            statement(element_store(int(1), fresh_object())),
+        ]);
+        assert!(destinations(&f).contains(&0));
+    }
+
+    /// An element read is a second name for one object; releasing it at a later
+    /// overwrite would dangle that name.
+    #[test]
+    fn test_element_reclaim_element_read_disqualifies() {
+        let read = index(local(LocalId::new(0)), int(0), big());
+        let f = body(vec![
+            statement(element_store(int(0), fresh_object())),
+            statement(read),
+        ]);
+        assert!(destinations(&f).is_empty());
+    }
+
+    fn projected(inner: HirExpr, ty: HirType) -> HirExpr {
+        expr(
+            ty,
+            HirExprKind::Field(HirFieldExpr::new(Box::new(inner), 0, TypeId::new(1))),
+        )
+    }
+
+    /// A scalar field of a slot's object is a copied value, not a second name.
+    #[test]
+    fn test_element_reclaim_scalar_projection_is_reclaimable() {
+        let read = projected(index(local(LocalId::new(0)), int(0), big()), HirType::I64);
+        let f = body(vec![
+            statement(element_store(int(0), fresh_object())),
+            statement(read),
+        ]);
+        assert!(destinations(&f).contains(&0));
+    }
+
+    /// A field that names storage hands out a borrowed view of the object; the
+    /// release would dangle it.
+    #[test]
+    fn test_element_reclaim_storage_projection_disqualifies() {
+        let read = projected(
+            index(local(LocalId::new(0)), int(0), big()),
+            HirType::Array {
+                size: ArraySize::Dynamic,
+                elem: Box::new(HirType::I32),
+            },
+        );
+        let f = body(vec![
+            statement(element_store(int(0), fresh_object())),
+            statement(read),
+        ]);
+        assert!(destinations(&f).is_empty());
+    }
+
+    /// A value that is not a fresh unique object — here a read of another
+    /// binding — may be an alias, so the store is refused.
+    #[test]
+    fn test_element_reclaim_alias_value_disqualifies() {
+        let f = body(vec![statement(element_store(
+            int(0),
+            expr(big(), HirExprKind::Local(LocalId::new(9))),
+        ))]);
+        assert!(destinations(&f).is_empty());
+    }
+
+    fn holder(program: &mut HirProgram) -> TypeId {
+        program.push_type(HirTypeDef::Class {
+            name: "Holder".to_string(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "cells".to_string(),
+                ty: dyn_big(),
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        })
+    }
+
+    fn field_receiver(class: TypeId) -> HirExpr {
+        expr(
+            dyn_big(),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
+                0,
+                class,
+            )),
+        )
+    }
+
+    /// `self.cells[i] = new Big()` in statement position.
+    fn field_store(class: TypeId) -> HirStmt {
+        statement(expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(field_receiver(class)),
+                    idx: Box::new(int(0)),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: Default::default(),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(fresh_object()),
+            }),
+        ))
+    }
+
+    fn field_buffer_store(class: TypeId) -> HirStmt {
+        statement(expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
+                    index: 0,
+                    origin: class,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(expr(
+                    dyn_big(),
+                    HirExprKind::MallocArray(HirMallocArray {
+                        elem: big(),
+                        count: Box::new(int(8)),
+                        strategy: HirAllocStrategy::default(),
+                        runtime_check: MallocRuntimeCheck::default(),
+                        zero_data: true,
+                        supersedes: None,
+                        confinement: FrameConfinement::default(),
+                    }),
+                )),
+            }),
+        ))
+    }
+
+    fn field_owners(program: &HirProgram) -> FieldElementOwners {
+        let ownership = OwnershipFacts::build(program);
+        let destructors = HashSet::from([TypeId::new(1)]);
+        FieldElementOwners::of(program, &ownership, &[], &destructors)
+    }
+
+    fn method_body(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            name: "Holder::fill".to_string(),
+            body: HirBlock::new(stmts, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A field whose buffer is allocated once and whose slots are only written
+    /// is the field half of the claim.
+    #[test]
+    fn test_field_element_owners_buffer_then_stores_is_owned() {
+        let mut program = HirProgram::new();
+        let class = holder(&mut program);
+        program.push_function(method_body(vec![
+            field_buffer_store(class),
+            field_store(class),
+        ]));
+        assert!(field_owners(&program).owns_field(class, 0));
+    }
+
+    /// An element read anywhere in the program keeps the field out: the object
+    /// it names may outlive the store that would release it.
+    #[test]
+    fn test_field_element_owners_element_read_disqualifies() {
+        let mut program = HirProgram::new();
+        let class = holder(&mut program);
+        program.push_function(method_body(vec![
+            field_buffer_store(class),
+            field_store(class),
+        ]));
+        program.push_function(method_body(vec![statement(field_receiver(class))]));
+        assert!(!field_owners(&program).owns_field(class, 0));
+    }
+
+    /// A buffer whose slots alias each other (`Big[8](v)`) is refused even
+    /// though it is an allocation: a release per slot would free one object
+    /// eight times.
+    #[test]
+    fn test_field_element_owners_aliasing_buffer_disqualifies() {
+        let mut program = HirProgram::new();
+        let class = holder(&mut program);
+        let aliasing = statement(expr(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
+                    index: 0,
+                    origin: class,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(expr(
+                    dyn_big(),
+                    HirExprKind::ArrayRepeat {
+                        value: Box::new(fresh_object()),
+                        count: Box::new(int(8)),
+                        uninit_ok: false,
+                        strategy: HirAllocStrategy::default(),
+                        fill_byte: None,
+                        headered: true,
+                    },
+                )),
+            }),
+        ));
+        program.push_function(method_body(vec![aliasing, field_store(class)]));
+        assert!(!field_owners(&program).owns_field(class, 0));
+    }
+
+    /// A class with a base is refused: an upcast could reach the same physical
+    /// field through a key this walk never proved.
+    #[test]
+    fn test_field_element_owners_derived_class_disqualifies() {
+        let mut program = HirProgram::new();
+        let base = holder(&mut program);
+        let derived = program.push_type(HirTypeDef::Class {
+            name: "Derived".to_string(),
+            base: Some(base),
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "cells".to_string(),
+                ty: dyn_big(),
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        program.push_function(method_body(vec![
+            field_buffer_store(derived),
+            field_store(derived),
+        ]));
+        assert!(!field_owners(&program).owns_field(derived, 0));
+        assert!(
+            !field_owners(&program).owns_field(base, 0),
+            "a class that is somebody's base is not standalone either"
+        );
+    }
+
+    /// A local outside the teardown proof's seed set is refused whatever its own
+    /// body looks like: the reclaim is a refinement of that proof, never a
+    /// substitute for it.
+    #[test]
+    fn test_local_element_owners_rejects_an_unseeded_local() {
+        let f = body(vec![statement(element_store(int(0), fresh_object()))]);
+        let program = HirProgram::new();
+        let ownership = OwnershipFacts::build(&program);
+        let owners = LocalElementOwners::of(&f, &HashSet::new(), &ownership, &[]);
+        assert!(!owners.owns(LocalId::new(0)));
+    }
+}

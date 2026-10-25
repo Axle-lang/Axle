@@ -22,6 +22,7 @@ use super::collectors::collect_owning_enums;
 use super::program_tables::ProgramTables;
 use super::returns_fresh::{self, ReturnedStorage};
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -34,6 +35,9 @@ pub(in super::super) struct ProgramFacts {
     fresh_arrays: FreshArrayProducers,
     callees: CalleeVerdicts,
     field_plan: FieldPlan,
+    /// The `T[]` fields whose element slots are written, never read — the
+    /// evidence an element store needs before it may release what it displaces.
+    element_fields: FieldElementOwners,
     /// Types with a destructor: tells `RefcountDec` from `DtorThenFree` for an
     /// array element.
     destructors: HashSet<TypeId>,
@@ -69,21 +73,30 @@ impl ProgramFacts {
         };
         let ownership = OwnershipFacts::build(program);
         let returns_owned_fresh = returns_fresh::compute(program, &ownership);
+        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
+            .destructors
+            .keys()
+            .copied()
+            .collect();
         Self {
             // Before any body is rewritten: whether a field is single-owner is
             // asked of the stores the author wrote.
             field_plan: FieldPlan::build(program, &ownership, &returns_owned_fresh),
+            // The same rule, one question deeper: whether a field's element
+            // slots can be released at an overwrite. Also asked of the source.
+            element_fields: FieldElementOwners::of(
+                program,
+                &ownership,
+                &returns_owned_fresh,
+                &destructors,
+            ),
             strings: OwnedStringProducers::build(program),
             fresh_arrays: FreshArrayProducers::of(program),
             callees: CalleeVerdicts::new(
                 program,
                 returns_fresh::sole_owner_fids(&returns_owned_fresh),
             ),
-            destructors: TypeIndices::compute(program)
-                .destructors
-                .keys()
-                .copied()
-                .collect(),
+            destructors,
             owning_enums: collect_owning_enums(program),
             struct_values: program
                 .types
@@ -139,6 +152,7 @@ impl ProgramFacts {
     ) -> ProgramTables<'a> {
         ProgramTables {
             field_plan: &self.field_plan,
+            element_fields: &self.element_fields,
             destructors: &self.destructors,
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,

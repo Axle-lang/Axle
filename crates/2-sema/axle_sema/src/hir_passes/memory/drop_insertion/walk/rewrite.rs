@@ -83,12 +83,20 @@ impl HirStmtRewrite for Walker<'_> {
         // never sees it (`if (cond) { a = c; }`), so the ledger move and the
         // reclaim are owed here too. The order is load-bearing: a reclaim
         // without the move double-releases a buffer the name no longer holds.
-        if let Some(result) = block.result.as_ref() {
+        if let Some(result) = block.result.as_mut() {
+            let tail_span = result.span;
             if let Some(serial) = self.scopes.last().map(|s| s.serial) {
                 self.defuse_tail_realiased_assigns(result, serial);
             }
-            self.reclaim_reassigned_local(result, result.span, &mut rewritten);
+            self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
             self.handle_field_store(result, &mut rewritten);
+            // A statement block's tail is discarded, so an element store parked
+            // there owes the same release the statement arm emits. A value
+            // block's tail is consumed by its caller, and releasing the slot
+            // would free what that caller receives.
+            if position == BlockPosition::Statement {
+                self.reclaim_element_store(result, tail_span, &mut rewritten);
+            }
         }
 
         self.finalize_block_tail(block, &mut rewritten);
