@@ -1561,3 +1561,47 @@ fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release
         "the block yields the temp"
     );
 }
+
+/// End to end: a trait-typed local whose initialiser a callee proves it hands
+/// over is released by the tag dispatch, not abandoned. Paired with the
+/// `ALLOC_BALANCED` sample `tests/samples/compile_pass/oop/trait_value_owned_binding_is_released.axle`.
+#[test]
+fn test_trait_typed_local_gets_a_drop_trait_object() {
+    let source = r#"
+trait Cell { fn size(self) : i32; }
+
+class Big : Cell {
+    pad : i64[];
+
+    constructor() {
+        self.pad = malloc<i64>(4);
+    }
+
+    pub fn size(self) : i32 {
+        return 1;
+    }
+}
+
+fn make() : Cell {
+    return new Big();
+}
+
+fn main() : i32 {
+    let c : Cell = make();
+    return c.size();
+}
+"#;
+    let program = crate::tests::analyze_code_uninlined(source);
+    let main = program
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("the fixture declares main");
+    assert!(
+        main.body
+            .stmts
+            .iter()
+            .any(|s| matches!(s.kind, HirStmtKind::DropTraitObject { .. })),
+        "a trait-typed local must be released by a dispatch"
+    );
+}

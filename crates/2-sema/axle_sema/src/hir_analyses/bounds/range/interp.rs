@@ -191,6 +191,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropTraitObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::DropClosureEnv { .. }

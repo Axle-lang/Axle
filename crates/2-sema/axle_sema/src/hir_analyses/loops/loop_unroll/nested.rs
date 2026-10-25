@@ -62,6 +62,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }

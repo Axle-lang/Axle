@@ -303,6 +303,50 @@ fn test_rewrite_leaves_drop_owned_object_none_class_untouched() {
     assert_eq!(*class_id, None);
 }
 
+/// A trait-typed teardown dispatches on the trait's id; in a monomorphised
+/// instance body that id must move with the rest of the layout, or the switch
+/// reads the wrong implementer closure.
+#[test]
+fn test_rewrite_retargets_drop_trait_object_trait() {
+    let mut stmt = HirStmt::new(
+        HirStmtKind::DropTraitObject {
+            trait_id: tid(3),
+            ptr: dummy_expr(HirType::User(tid(3))),
+            nullable: false,
+        },
+        Span::dummy(),
+    );
+    let mut ids = NodeIdAllocator::new(0);
+    with_full_rewrite(&mut ids, false, false, true, |rw| rw.visit_stmt(&mut stmt));
+    let HirStmtKind::DropTraitObject { trait_id, .. } = &stmt.kind else {
+        unreachable!("test fixture built a DropTraitObject above");
+    };
+    assert_eq!(*trait_id, tid(11));
+}
+
+#[test]
+fn test_rewrite_retargets_trait_object_element_cleanup() {
+    let mut stmt = HirStmt::new(
+        HirStmtKind::FreeArray {
+            ptr: dummy_expr(HirType::I32),
+            element_cleanup: crate::ArrayElementCleanup::TraitObject(tid(3)),
+        },
+        Span::dummy(),
+    );
+    let mut ids = NodeIdAllocator::new(0);
+    with_full_rewrite(&mut ids, false, false, true, |rw| rw.visit_stmt(&mut stmt));
+    let HirStmtKind::FreeArray {
+        element_cleanup, ..
+    } = &stmt.kind
+    else {
+        unreachable!("test fixture built a FreeArray above");
+    };
+    assert_eq!(
+        *element_cleanup,
+        crate::ArrayElementCleanup::TraitObject(tid(11))
+    );
+}
+
 #[test]
 fn test_rewrite_retargets_drop_enum_payload_enum_ty() {
     let mut stmt = HirStmt::new(

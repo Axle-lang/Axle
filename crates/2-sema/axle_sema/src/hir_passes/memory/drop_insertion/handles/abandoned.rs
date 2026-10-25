@@ -299,6 +299,7 @@ impl HirVisit for HandleStoreScan {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }

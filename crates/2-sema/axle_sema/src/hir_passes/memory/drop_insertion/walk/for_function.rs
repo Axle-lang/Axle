@@ -107,6 +107,7 @@ impl<'a> Walker<'a> {
             facts: retention.facts,
             returns_fresh: tables.returns_owned_fresh,
             has_dtor: tables.destructors,
+            traits: tables.trait_ids,
             awaited: &awaited,
         }
         .sole_object_owners(f);
@@ -148,6 +149,7 @@ impl<'a> Walker<'a> {
             try_frames: Vec::new(),
             declared_throws: tables.declared_throws,
             types: tables.types,
+            trait_ids: tables.trait_ids,
             decl_scope: HashMap::new(),
             handed_on: HashSet::new(),
             borrow_aliases: BorrowAliases::default(),

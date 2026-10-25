@@ -175,6 +175,7 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropTraitObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::DropClosureEnv { .. }

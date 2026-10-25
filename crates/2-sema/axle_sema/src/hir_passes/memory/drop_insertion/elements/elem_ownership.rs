@@ -32,10 +32,10 @@
 //! diagnostic; a leak is not an error, and the visible half of the same shape is
 //! E0526's.
 //!
-//! The set is `ArrayElementCleanup::classify`'s evidence, not a decision of its
-//! own: this pass names the qualifying bindings, and the release shape
-//! (`DtorThenFree`, or `FreeString` for the `string[]` an awaited join mints)
-//! follows from the element type.
+//! The set is `ArrayElementCleanup::classify_with`'s evidence, not a decision
+//! of its own: this pass names the qualifying bindings, and the release shape
+//! (`DtorThenFree`, a `TraitObject` dispatch, or `FreeString` for the
+//! `string[]` an awaited join mints) follows from the element type.
 
 use std::collections::{HashMap, HashSet};
 
@@ -63,6 +63,9 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
+    /// Every type that names a trait: a `dyn Trait` element owes a per-slot
+    /// teardown too, dispatched on the slot's runtime tag.
+    pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) awaited: &'a AwaitedValues<'b>,
 }
 
@@ -70,7 +73,7 @@ impl ElementFacts<'_, '_> {
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
     /// join, owned strings — nothing else can reach.
     pub(in super::super) fn sole_object_owners(self, f: &HirFunction) -> HashSet<LocalId> {
-        let candidates = candidates(f, self.has_dtor, self.awaited);
+        let candidates = candidates(f, self.has_dtor, self.traits, self.awaited);
         if candidates.is_empty() {
             return HashSet::new();
         }
@@ -107,11 +110,13 @@ impl ElementFacts<'_, '_> {
 fn candidates(
     f: &HirFunction,
     has_dtor: &HashSet<TypeId>,
+    traits: &HashSet<TypeId>,
     awaited: &AwaitedValues<'_>,
 ) -> HashSet<LocalId> {
     let mut out = HashSet::new();
     let mut c = Candidates {
         has_dtor,
+        traits,
         awaited,
         out: &mut out,
     };
@@ -121,6 +126,7 @@ fn candidates(
 
 struct Candidates<'a> {
     has_dtor: &'a HashSet<TypeId>,
+    traits: &'a HashSet<TypeId>,
     awaited: &'a AwaitedValues<'a>,
     out: &'a mut HashSet<LocalId>,
 }
@@ -129,7 +135,7 @@ impl HirVisit for Candidates<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = d.init.as_ref() {
-                let candidate = if element_class_with_dtor(&d.ty, self.has_dtor).is_some() {
+                let candidate = if has_per_slot_teardown(&d.ty, self.has_dtor, self.traits) {
                     allocates_fresh_buffer(init, self.awaited)
                 } else {
                     d.ty.is_dynamic_array()
@@ -145,26 +151,39 @@ impl HirVisit for Candidates<'_> {
     }
 }
 
-/// The element class of a dynamic `T[]` whose destructor a per-slot walk would
-/// run, or `None` for every other declared type.
+/// Whether a dynamic `T[]` of this declared type owes a per-slot teardown.
+///
+/// Two element shapes answer yes: a class with a destructor (the walk runs it,
+/// then frees the object) and a trait (the walk dispatches on the slot's
+/// `__type_id` and runs the concrete class's teardown).
 ///
 /// `peel_pointer` covers the `HeapOwned<elem>` spelling a buffer local takes
 /// once the allocation has been routed, which is the same peel `emit_dec`
 /// applies before it classifies.
-fn element_class_with_dtor(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<TypeId> {
+fn has_per_slot_teardown(
+    ty: &HirType,
+    has_dtor: &HashSet<TypeId>,
+    traits: &HashSet<TypeId>,
+) -> bool {
     let elem = match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
             elem,
         } => elem.as_ref(),
-        other => other.peel_pointer()?,
+        other => {
+            let Some(elem) = other.peel_pointer() else {
+                return false;
+            };
+            elem
+        }
     };
     // `Shared<U>` and `Weak<U>` slots are refcount arithmetic, not releases,
     // and `classify` routes them before it ever asks about ownership.
     if matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)) {
-        return None;
+        return false;
     }
-    elem.peel_class_id().filter(|c| has_dtor.contains(c))
+    elem.peel_class_id()
+        .is_some_and(|c| has_dtor.contains(&c) || traits.contains(&c))
 }
 
 /// `true` when `init` mints the buffer here — see [`candidates`] for the two

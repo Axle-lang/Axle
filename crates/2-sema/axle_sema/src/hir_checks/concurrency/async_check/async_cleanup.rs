@@ -57,6 +57,9 @@ fn statement_subject(program: &HirProgram, kind: &HirStmtKind) -> String {
     {
         return program.type_def(*class).name().to_string();
     }
+    if let HirStmtKind::DropTraitObject { trait_id, .. } = kind {
+        return program.type_def(*trait_id).name().to_string();
+    }
     if let HirStmtKind::CloseStdlibHandle { handle, .. } = kind {
         return pretty::pretty_type(&program.types, &handle.ty);
     }

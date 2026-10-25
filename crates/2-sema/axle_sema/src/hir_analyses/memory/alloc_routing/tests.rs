@@ -305,6 +305,7 @@ mod router {
         let mut e = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
         let mut router = AllocRouter {
             has_dtor: HashSet::new(),
+            trait_ids: HashSet::new(),
         };
         router.visit_expr(&mut e);
         e

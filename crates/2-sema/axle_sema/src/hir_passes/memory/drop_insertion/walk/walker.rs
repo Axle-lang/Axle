@@ -248,6 +248,11 @@ pub(in super::super) struct Walker<'a> {
     /// its `StackDtor` is handed the local's address; a class local already
     /// holds a pointer and its read is the operand.
     pub(in super::super) struct_values: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a trait. A trait-typed binding is a bare
+    /// object pointer whose concrete class is known only at run time, so its
+    /// teardown is a dispatch over the trait's implementers rather than a
+    /// destructor call.
+    pub(in super::super) trait_ids: &'a HashSet<TypeId>,
     /// The struct types that carry a teardown — see
     /// `program::program_tables::ProgramTables::value_destructors`.
     pub(in super::super) value_destructors: HashSet<TypeId>,
@@ -330,7 +335,8 @@ pub(in super::super) struct Walker<'a> {
     /// (`elements::elem_ownership::sole_object_owners`).
     ///
     /// This is the evidence `ArrayElementCleanup::classify` requires before it
-    /// will name a `DtorThenFree`, and a binding absent from it gets a buffer
+    /// will name a `DtorThenFree` (or a `TraitObject` dispatch, through
+    /// `classify_with`), and a binding absent from it gets a buffer
     /// free with its slots abandoned — a leak, never a second `free` on an
     /// object another owner still holds. The per-slot walk is the one release
     /// path [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime

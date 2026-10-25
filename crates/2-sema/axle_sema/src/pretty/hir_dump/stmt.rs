@@ -160,6 +160,14 @@ impl StatementWriter<'_> {
                             expr_to_str(self.program, ptr)
                         );
                     }
+                    ArrayElementCleanup::TraitObject(trait_id) => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [trait_object trait#{}];",
+                            expr_to_str(self.program, ptr),
+                            trait_id.0
+                        );
+                    }
                 }
             }
             HirStmtKind::ReclaimSlot { place, cleanup } => {
@@ -170,6 +178,7 @@ impl StatementWriter<'_> {
                     ArrayElementCleanup::DtorThenFree(_) => "dtor_then_free",
                     ArrayElementCleanup::FreeString => "free_string",
                     ArrayElementCleanup::WeakDec => "weak_dec",
+                    ArrayElementCleanup::TraitObject(_) => "trait_object",
                 };
                 let _ = writeln!(
                     self.out,
@@ -216,6 +225,20 @@ impl StatementWriter<'_> {
                     dtor,
                     if *nullable { ", nullable" } else { "" },
                     expr_to_str(self.program, ptr)
+                );
+            }
+            HirStmtKind::DropTraitObject {
+                trait_id,
+                ptr,
+                nullable,
+            } => {
+                write_indent(self.out, indent);
+                let _ = writeln!(
+                    self.out,
+                    "drop_trait[trait#{}]({}){};",
+                    trait_id.0,
+                    expr_to_str(self.program, ptr),
+                    if *nullable { " [nullable]" } else { "" }
                 );
             }
             HirStmtKind::DropEnumPayload { local, enum_ty } => {

@@ -201,6 +201,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         HirStmtKind::CancelFutureHandle { handle } => v.visit_expr(handle),
         HirStmtKind::StackDtor { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::DropOwnedObject { ptr, .. } => v.visit_expr(ptr),
+        HirStmtKind::DropTraitObject { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::DropArray { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::SuperCall(sc) => {
             for a in &sc.args {

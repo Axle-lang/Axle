@@ -31,6 +31,18 @@ pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 /// the implementor rows were opened.
 pub const LL_TRAIT_CASE: &str = "trait.case";
 
+// ── Trait teardown (RTTI switch on an owned `dyn Trait` value) ────────────
+pub const LL_TRAIT_DROP_TAG_LOAD: &str = "trait.drop.tag";
+pub const LL_TRAIT_DROP_CASE: &str = "trait.drop.case";
+pub const LL_TRAIT_DROP_MERGE: &str = "trait.drop.merge";
+pub const LL_TRAIT_DROP_DEFAULT: &str = "trait.drop.default";
+/// The `axle_panic_msg` abort on a tag outside the implementer closure —
+/// the sema/codegen drift `trait_impl_closure` rules out.
+pub const LL_TRAIT_DROP_ABORT: &str = "trait.drop.abort";
+pub const LL_TRAIT_DROP_IS_NULL: &str = "trait.drop.is_null";
+pub const LL_TRAIT_DROP_DO_BB: &str = "trait.drop.do";
+pub const LL_TRAIT_DROP_END_BB: &str = "trait.drop.end";
+
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
 pub const LL_SAFE_LOAD: &str = "safe.load";

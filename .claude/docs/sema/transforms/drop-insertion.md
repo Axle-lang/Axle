@@ -33,6 +33,7 @@ of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each
 | `MutexDestroy` | a mutex |
 | `StackDtor` | a stack object's destructor |
 | `DropOwnedObject` | an owned heap object: dtor, then `libc::free`, with the `try_unwrap` recovery |
+| `DropTraitObject` | a `dyn Trait` value: a run-time dispatch on `__type_id` over the trait's implementers, each arm running the concrete class's dtor (when it has one) then the object's release |
 | `ReclaimSlot` | the object an element store displaces, through the per-slot shape `ArrayElementCleanup` names; see [Element reclaim](#element-reclaim) |
 | `DropEnumPayload` | the payload of an enum local that owns one |
 | `CloseStdlibHandle` | a stdlib handle, closed once at scope exit |
@@ -83,7 +84,7 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 | `Buffer` | a headerless heap array (`malloc<T>(n)`) | `DropArray`, at the tier and offset the allocation chose |
 | `ClosureEnv` | a heap closure environment | `DropClosureEnv` |
 | `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
-| `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject` |
+| `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject`, `DropTraitObject` |
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
 | `BeforeFieldStore` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
@@ -93,6 +94,21 @@ A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
 or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
 answer the escape stamp that placed it there was given too.
+
+### `dyn Trait` values
+
+A trait-typed value is a bare object pointer: the class, and therefore the
+destructor, is known only at run time. `program/owned_object.rs` classifies
+`User(trait)` and `TraitObject` as an owned object through the program's trait
+set, and `emit_dec` turns that into `DropTraitObject`; the same classifier
+answers the `own`-parameter gate. Only a fresh allocation, a call proven to hand
+its result over, or an `own` parameter's entry binding registers, so a `dyn`
+read out of a field or an array is never released as a second owner. A local
+`dyn Trait[]` takes the same dispatch as its per-slot cleanup when
+`elements/elem_ownership.rs` proves every slot sole-owned, and a `dyn Trait[]`
+**field** is walked by the class's synthesized destructor
+(`synth_dtor/field_cleanup.rs`). A bare trait-typed field is still refused
+(E0709).
 
 ### Reassignment
 

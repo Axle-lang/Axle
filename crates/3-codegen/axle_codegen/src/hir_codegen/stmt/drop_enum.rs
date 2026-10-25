@@ -19,7 +19,9 @@
 //! Variants with no owning field fall through the `switch` default.
 
 use axle_common::abi::symbol;
-use axle_hir::{ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId};
+use axle_hir::{
+    ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, HirTypeDef, LocalId, TypeId,
+};
 
 use axle_codegen_kernel::ir::Pointer;
 use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
@@ -202,9 +204,10 @@ fn emit_dyn_array_free<'ctx>(
     let HirType::Array { elem, .. } = field_ty else {
         return Err(internal_err(msg::DYN_ARRAY_PAYLOAD_NOT_ARRAY));
     };
-    let element_cleanup = ArrayElementCleanup::classify(
+    let element_cleanup = ArrayElementCleanup::classify_with(
         elem,
         |c| read::class::destructor(cg, c).is_some(),
+        |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
         ElementOwnership::owns_objects(),
     );
     lower_free_array_ptr(cg, sv, field_ty, &element_cleanup)

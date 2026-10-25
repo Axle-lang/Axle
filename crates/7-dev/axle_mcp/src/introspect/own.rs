@@ -162,6 +162,7 @@ impl HirVisit for LifeWalk {
             HirStmtKind::FreeArray { ptr, .. } => self.note_release(ptr, "FreeArray"),
             HirStmtKind::DropArray { ptr, .. } => self.note_release(ptr, "DropArray"),
             HirStmtKind::DropOwnedObject { ptr, .. } => self.note_release(ptr, "DropOwnedObject"),
+            HirStmtKind::DropTraitObject { ptr, .. } => self.note_release(ptr, "DropTraitObject"),
             HirStmtKind::StringFree(e) => self.note_release(e, "StringFree"),
             // Addressed by `LocalId` rather than an expression: the payload
             // teardown is aimed at the binding itself, not at a value read

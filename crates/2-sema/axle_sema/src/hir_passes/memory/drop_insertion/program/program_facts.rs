@@ -47,6 +47,11 @@ pub(in super::super) struct ProgramFacts {
     /// A struct local's teardown takes the local's address, where a class local
     /// holds a pointer.
     struct_values: HashSet<TypeId>,
+    /// Every type that names a trait. The drop classifier needs it to tell a
+    /// `dyn Trait` value — whose concrete class, and therefore whose
+    /// destructor, is known only at run time — from a class reference carrying
+    /// the same `User(TypeId)` spelling.
+    trait_ids: HashSet<TypeId>,
     returns_owned_fresh: Vec<ReturnedStorage>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     /// Functions with no body in this compilation.
@@ -104,6 +109,12 @@ impl ProgramFacts {
                 .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
                 .map(|(id, _)| *id)
                 .collect(),
+            trait_ids: program
+                .types
+                .iter()
+                .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
+                .map(|(id, _)| *id)
+                .collect(),
             returns_owned_closure: compute_returns_owned_closure(program),
             native_fns: function_ids(&|f| f.is_native),
             opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
@@ -156,6 +167,7 @@ impl ProgramFacts {
             destructors: &self.destructors,
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,
+            trait_ids: &self.trait_ids,
             exit_retention: ExitRetention {
                 facts: &self.ownership,
                 strings: &self.strings,

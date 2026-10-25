@@ -242,6 +242,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }

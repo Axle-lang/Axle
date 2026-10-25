@@ -50,9 +50,9 @@ impl HirTypeIdRewrite<'_> {
     /// embed the same cleanup, so both must remap it in lock-step.
     fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
         match cleanup {
-            ArrayElementCleanup::RefcountDec(Some(t), _) | ArrayElementCleanup::DtorThenFree(t) => {
-                *t = self.tid(*t)
-            }
+            ArrayElementCleanup::RefcountDec(Some(t), _)
+            | ArrayElementCleanup::DtorThenFree(t)
+            | ArrayElementCleanup::TraitObject(t) => *t = self.tid(*t),
             // `FreeString` carries no class id (a bare `string`); `WeakDec`
             // carries none either (a weak drop needs no dtor lookup).
             ArrayElementCleanup::RefcountDec(None, _)
@@ -239,6 +239,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 *teardown = (self.map_fid)(*teardown)
             }
             HirStmtKind::DropOwnedObject { class_id, .. } => self.tid_opt(class_id),
+            HirStmtKind::DropTraitObject { trait_id, .. } => *trait_id = self.tid(*trait_id),
             HirStmtKind::DropEnumPayload { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirStmtKind::FreeArray {
                 element_cleanup, ..

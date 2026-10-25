@@ -8,6 +8,7 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::array_free::{self, FreeDoor};
 use super::tier_resolver::emit_buffer_free;
+use super::trait_drop;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
@@ -86,6 +87,38 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
         },
     )?;
     array_free::emit_dtor_then_free(cg, class_id, ptr, FreeDoor::Frame)?;
+    guard.close(&cg.ir())?;
+    Ok(())
+}
+
+/// `DropTraitObject { trait_id, ptr, nullable }`: the scope-exit teardown of a
+/// trait-typed owned value. The concrete class is a run-time fact, so the
+/// release is the tag dispatch in [`super::trait_drop`]; a `nullable` operand
+/// (the `Nullable<dyn Trait>` spelling) runs it under a null guard.
+pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    trait_id: TypeId,
+    ptr_expr: &HirExpr,
+    nullable: bool,
+) -> Result<(), CodegenError> {
+    if read::place::inlined_field(cg, ptr_expr).is_some() {
+        return Ok(());
+    }
+    let v = cg.lower_expr(ptr_expr)?;
+    let ptr = v.expect_pointer("drop_trait_object")?;
+    if !nullable {
+        return trait_drop::emit_trait_teardown(cg, trait_id, ptr);
+    }
+    let guard = NullGuard::open(
+        &cg.ir(),
+        ptr,
+        NullGuardLabels {
+            compare: labels::LL_TRAIT_DROP_IS_NULL,
+            work: labels::LL_TRAIT_DROP_DO_BB,
+            join: labels::LL_TRAIT_DROP_END_BB,
+        },
+    )?;
+    trait_drop::emit_trait_teardown(cg, trait_id, ptr)?;
     guard.close(&cg.ir())?;
     Ok(())
 }

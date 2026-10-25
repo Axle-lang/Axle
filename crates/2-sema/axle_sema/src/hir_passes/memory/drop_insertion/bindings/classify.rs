@@ -19,9 +19,16 @@ use axle_hir::{
     ArrayElementCleanup, ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId,
 };
 
+use crate::hir_passes::memory::drop_insertion::program::owned_object::{self, OwnedObjectDrop};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
+    /// The release a single-heap-object binding owes, answered against this
+    /// program's trait set — the one fact the binding's type cannot carry.
+    pub(in super::super) fn owned_object_drop(&self, ty: &HirType) -> Option<OwnedObjectDrop> {
+        owned_object::owned_object_drop(ty, |id| self.trait_ids.contains(&id))
+    }
+
     /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
     /// of a class that owns a user destructor. The cleanup pass
     /// pairs that binding with a `HirStmtKind::StackDtor` so the
@@ -120,9 +127,10 @@ impl Walker<'_> {
         } else {
             SlotOwnership::Borrowed
         };
-        ArrayElementCleanup::classify(
+        ArrayElementCleanup::classify_with(
             elem,
             |class| self.destructors.contains(&class),
+            |id| self.trait_ids.contains(&id),
             ElementOwnership {
                 strings: slots,
                 objects: slots,

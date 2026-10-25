@@ -225,6 +225,7 @@ impl Walker<'_> {
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }

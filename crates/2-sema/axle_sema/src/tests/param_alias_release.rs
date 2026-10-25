@@ -24,6 +24,7 @@ fn releases(program: &HirProgram, function: &str) -> usize {
             HirStmtKind::FreeArray { .. }
                 | HirStmtKind::DropArray { .. }
                 | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
                 | HirStmtKind::StackDtor { .. }
         )
     })

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArrayElementCleanup, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind,
-    HirProgram, HirType, TypeId,
+    HirProgram, HirType, HirTypeDef, TypeId,
 };
 
 use super::strategy;
@@ -26,7 +26,18 @@ pub(crate) fn run(program: &mut HirProgram) {
             _ => None,
         })
         .collect();
-    let mut router = AllocRouter { has_dtor };
+    // A `dyn Trait` element's per-slot teardown dispatches on the runtime tag,
+    // so its buffer must be zeroed like any other teardown-bearing element.
+    let trait_ids: HashSet<TypeId> = program
+        .types
+        .iter()
+        .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
+        .map(|(id, _)| *id)
+        .collect();
+    let mut router = AllocRouter {
+        has_dtor,
+        trait_ids,
+    };
     for f in program.functions.iter_mut() {
         router.visit_block(&mut f.body);
     }
@@ -34,6 +45,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 pub(super) struct AllocRouter {
     pub(super) has_dtor: HashSet<TypeId>,
+    pub(super) trait_ids: HashSet<TypeId>,
 }
 
 impl AllocRouter {
@@ -59,11 +71,17 @@ impl AllocRouter {
     /// cannot tell which `malloc<string>` feeds a collection's freeing walk.
     fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
         let widest = ElementOwnership::owns_objects();
-        match ArrayElementCleanup::classify(elem, |c| self.has_dtor.contains(&c), widest) {
+        match ArrayElementCleanup::classify_with(
+            elem,
+            |c| self.has_dtor.contains(&c),
+            |id| self.trait_ids.contains(&id),
+            widest,
+        ) {
             ArrayElementCleanup::RefcountDec(..)
             | ArrayElementCleanup::WeakDec
             | ArrayElementCleanup::DtorThenFree(_)
-            | ArrayElementCleanup::FreeString => true,
+            | ArrayElementCleanup::FreeString
+            | ArrayElementCleanup::TraitObject(_) => true,
             ArrayElementCleanup::None => matches!(elem, HirType::String),
         }
     }

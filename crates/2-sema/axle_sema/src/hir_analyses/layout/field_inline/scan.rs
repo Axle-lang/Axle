@@ -350,7 +350,9 @@ impl HirVisit for UseScan<'_> {
         // allocator, not the release. Matching only the first refused most children.
         let released = match &stmt.kind {
             HirStmtKind::Free(expr) => Some(expr),
-            HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
+            HirStmtKind::DropOwnedObject { ptr, .. } | HirStmtKind::DropTraitObject { ptr, .. } => {
+                Some(ptr)
+            }
             _ => None,
         };
         if let Some(expr) = released {

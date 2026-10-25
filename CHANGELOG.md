@@ -15,6 +15,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `dyn Trait` value that owns an object is released.** A trait-typed local,
+  a returned value and an `own` parameter used to drop the object on the floor:
+  a `let c : Cell = m.make();` loop allocated the class and its fields with no
+  free. The release now dispatches on the object's runtime `__type_id`, runs the
+  concrete class's destructor, then frees it — the same tags the trait's method
+  calls use. An element of a local `dyn Trait[]` proven single-owner is released
+  the same way, and a `dyn Trait[]` field's elements are walked by the class's
+  synthesized destructor. A bare trait-typed **field** is still refused (E0709).
 - **Overwriting an element of an owned-object array releases the object it
   displaces.** A local or field buffer proven single-owner now runs the
   element's destructor before the store; the old value used to leak on every

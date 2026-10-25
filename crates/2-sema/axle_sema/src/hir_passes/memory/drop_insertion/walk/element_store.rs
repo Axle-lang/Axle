@@ -40,7 +40,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder,
+    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
 };
 
 use axle_hir_facts::place::alias::peel_transparent;
@@ -81,12 +81,33 @@ impl Walker<'_> {
         // Only a release the per-slot walk already knows how to run. A refcount
         // decrement or a borrowed slot is somebody else's balance, and `None`
         // owes nothing.
-        let cleanup = ArrayElementCleanup::classify(
-            &value_ty,
-            |class| self.destructors.contains(&class),
-            ElementOwnership::owns_objects(),
-        );
-        if !matches!(&cleanup, ArrayElementCleanup::DtorThenFree(_)) {
+        //
+        // The cleanup follows the **slot's declared element type**, not the
+        // value being stored: a `dyn Trait[]` may hold a different implementer
+        // in the slot it displaces, so only the run-time dispatch named by the
+        // array's trait can release it. The concrete-class shape is read off
+        // the value, as before — the object being displaced is the one the
+        // value's type describes on every path the proof admits.
+        let (cleanup, slot_ty) = match self.slot_trait_id(receiver) {
+            Some(trait_id) => (
+                ArrayElementCleanup::TraitObject(trait_id),
+                slot_element_type(&receiver.ty)
+                    .cloned()
+                    .unwrap_or_else(|| value_ty.clone()),
+            ),
+            None => (
+                ArrayElementCleanup::classify(
+                    &value_ty,
+                    |class| self.destructors.contains(&class),
+                    ElementOwnership::owns_objects(),
+                ),
+                value_ty.clone(),
+            ),
+        };
+        if !matches!(
+            &cleanup,
+            ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
+        ) {
             return;
         }
 
@@ -115,7 +136,7 @@ impl Walker<'_> {
         refresh_subtree_ids(&mut slot_index, self.ids);
         let place = self.build_expr(
             span,
-            value_ty,
+            slot_ty,
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(slot_receiver),
                 idx: Box::new(slot_index),
@@ -131,6 +152,17 @@ impl Walker<'_> {
         ));
     }
 
+    /// The trait a slot's declared element type names, when it names one.
+    ///
+    /// The element type is the only static fact about what the slot holds; the
+    /// object in it may be any implementer, so the release must be the trait's
+    /// run-time dispatch.
+    fn slot_trait_id(&self, receiver: &HirExpr) -> Option<TypeId> {
+        slot_element_type(&receiver.ty)
+            .and_then(HirType::peel_class_id)
+            .filter(|id| self.trait_ids.contains(id))
+    }
+
     /// `true` when the reclaim proof cleared the array place `receiver` names.
     fn element_place_owned(&self, receiver: &HirExpr) -> bool {
         match &peel_transparent(receiver).kind {
@@ -138,6 +170,15 @@ impl Walker<'_> {
             HirExprKind::Field(field) => self.element_fields.owns_field(field.origin, field.index),
             _ => false,
         }
+    }
+}
+
+/// The element type an array-shaped receiver declares, whether the array is
+/// spelled bare (`T[]`) or behind an ownership wrapper.
+fn slot_element_type(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { .. } => ty.array_element(),
+        other => other.peel_pointer().and_then(HirType::array_element),
     }
 }
 

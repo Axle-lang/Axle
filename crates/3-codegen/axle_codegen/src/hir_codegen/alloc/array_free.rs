@@ -30,7 +30,7 @@ use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, Nu
 
 use super::refcount::{self, PointerNullability};
 use super::tier_resolver::emit_buffer_free;
-use super::{dtor, transitions};
+use super::{dtor, trait_drop, transitions};
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{
@@ -96,6 +96,12 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
             // Only the weak reference is released; the `U` a live strong owner
             // still holds is never touched.
             emit_element_walk(cg, arr_ptr, transitions::emit_weak_dec_slot)?;
+        }
+        ArrayElementCleanup::TraitObject(trait_id) => {
+            let trait_id = *trait_id;
+            emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
+                trait_drop::emit_trait_teardown(cg, trait_id, slot_ptr)
+            })?;
         }
     }
 

@@ -220,6 +220,7 @@ impl HirVisit for Disqualifier<'_> {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)

@@ -172,6 +172,14 @@ impl OwnershipFacts {
         if let HirCallTarget::Builtin(id) = target {
             return builtin_retains_arg(*id);
         }
+        // A trait method's argument 0 is the receiver `self`, a borrow: E0513
+        // refuses storing a borrow into a field or element, so no implementer
+        // can keep it past the call. Its concrete body is a run-time choice,
+        // which is why it cannot be resolved like a `Method`; the receiver's
+        // convention is nevertheless the one every method has.
+        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == 0 {
+            return false;
+        }
         let Some(fid) = self.resolve(target) else {
             return true;
         };
@@ -211,6 +219,12 @@ impl OwnershipFacts {
     pub fn keep_of(&self, target: &HirCallTarget, i: usize) -> Keep {
         if let HirCallTarget::Builtin(id) = target {
             return Keep::of_builtin(*id);
+        }
+        // The receiver of a trait method is a borrow — see
+        // [`Self::retains_arg`]; the rung stays `Nothing` here so the two
+        // answers agree.
+        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == 0 {
+            return Keep::Nothing;
         }
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;

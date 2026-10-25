@@ -202,6 +202,7 @@ disposition — reusing the per-slot cleanup emitters verbatim:
 - `emit_free_string_slot`
 - `emit_refcount_dec_with_drop`
 - `emit_dtor_then_free`
+- `alloc::trait_drop::emit_trait_teardown` (a `dyn Trait` slot, dispatched on its tag)
 
 This is exactly one iteration of the `array_free` element walk without the loop.
 The current block continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the
@@ -307,6 +308,22 @@ owned heap object: the `Shared::try_unwrap` recovery and any
 1. optional null-guard (when `nullable`)
 2. the registered `<class>::__dtor(ptr)` (if any)
 3. `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`)
+
+### Trait-object drop — `hir_codegen/alloc/trait_drop.rs`
+
+`HirStmtKind::DropTraitObject { trait_id, ptr, nullable }` — frees a `dyn Trait`
+value whose concrete class is a run-time fact:
+
+1. optional null-guard (when `nullable`)
+2. load the object's leading `__type_id`
+3. `switch` over `HirProgram::trait_impl_closure(trait_id)` — the same tag set
+   the method dispatch and `is` tests read
+4. each arm runs that class's `<class>::__dtor(ptr)` when it has one, then
+   `libc::free(ptr)`; the default arm aborts through `axle_panic_msg`
+
+A `FreeArray` / `ReclaimSlot` whose element is a `dyn Trait`
+(`ArrayElementCleanup::TraitObject`) calls the same emitter once per non-null
+slot.
 
 ### Enum payload drop — `stmt/drop_enum.rs`
 

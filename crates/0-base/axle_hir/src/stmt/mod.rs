@@ -6,7 +6,7 @@
 //! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
 //! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
 //! `CloseStdlibHandle`, `CancelFutureHandle`, `DropOwnedObject`,
-//! `DropEnumPayload` — synthesised by the
+//! `DropTraitObject`, `DropEnumPayload` — synthesised by the
 //! drop-insertion passes; these have no source equivalent. Decoration
 //! like `span` stays on every node for diagnostics.
 //!
@@ -172,8 +172,9 @@ pub enum HirStmtKind {
     /// `cleanup` to release the displaced element. Reuses the same
     /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
     /// emits (`FreeString` frees an owned `string`, `RefcountDec` decs a
-    /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class), so
-    /// there is no reclaim-specific runtime call.
+    /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class,
+    /// `TraitObject` dispatches on a `dyn Trait` slot's `__type_id`), so there
+    /// is no reclaim-specific runtime call.
     ///
     /// Inserted by `axle_sema`'s per-instantiation reclaim rewrite (sibling
     /// of the element store-inc) only in a **public collection mutator**,
@@ -277,6 +278,26 @@ pub enum HirStmtKind {
     /// slower program.
     DropOwnedObject {
         class_id: Option<TypeId>,
+        ptr: HirExpr,
+        nullable: bool,
+    },
+
+    /// Compiler-inserted teardown of a **trait-typed owned binding** at scope
+    /// exit. A `dyn Trait` value is a bare object pointer whose concrete class
+    /// is known only at run time, so no single destructor can be named: codegen
+    /// loads the object's `__type_id` and dispatches over the trait's
+    /// implementers (`HirProgram::trait_impl_closure`), running each class's
+    /// destructor (when it has one) before releasing the
+    /// object.
+    ///
+    /// The emitted statement carries only the trait; the implementer set and
+    /// each class's destructor are facts sema already published. Inserted only
+    /// for a binding the release ledger proved this scope solely owns — a fresh
+    /// allocation, a call proven to hand its result over, or an `own`
+    /// parameter — never for a `dyn` value read out of a field or an array,
+    /// which is a second name for an object its container releases.
+    DropTraitObject {
+        trait_id: TypeId,
         ptr: HirExpr,
         nullable: bool,
     },

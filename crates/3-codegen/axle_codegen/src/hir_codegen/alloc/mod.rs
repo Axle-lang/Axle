@@ -14,6 +14,7 @@ pub mod refcount;
 pub mod site;
 pub mod stack;
 pub mod tier_resolver;
+pub mod trait_drop;
 pub mod transitions;
 
 #[cfg(test)]

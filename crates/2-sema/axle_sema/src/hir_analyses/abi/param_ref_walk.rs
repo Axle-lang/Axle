@@ -379,6 +379,7 @@ impl HirVisit for ParamAccessWalk {
             | S::CancelFutureHandle { .. }
             | S::StackDtor { .. }
             | S::DropOwnedObject { .. }
+            | S::DropTraitObject { .. }
             | S::DropArray { .. }
             | S::DropEnumPayload { .. }
             | S::DropClosureEnv { .. }

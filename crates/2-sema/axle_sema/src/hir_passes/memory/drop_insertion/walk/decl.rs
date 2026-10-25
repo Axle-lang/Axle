@@ -31,7 +31,6 @@ use crate::hir_analyses::alloc_routing::{
     allocates_in_frame, classify_constant_libc_buffer, ArrayBufferDrop,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_owned_object;
 
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
@@ -131,7 +130,7 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
-        if is_drop_owned_object(&decl.ty) {
+        if self.owned_object_drop(&decl.ty).is_some() {
             self.register_owned_object_cleanup(decl, span, out);
             return;
         }

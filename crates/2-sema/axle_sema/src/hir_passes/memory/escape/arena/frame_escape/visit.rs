@@ -102,6 +102,7 @@ impl HirVisit for FrameWalker<'_> {
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }

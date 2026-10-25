@@ -13,6 +13,7 @@ use axle_hir::{
 
 use super::walker::Walker;
 use crate::error::SemanticError;
+use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
 
 impl Walker<'_> {
     /// Emit the cleanup for one owning binding, shaped by its recorded type.
@@ -163,23 +164,30 @@ impl Walker<'_> {
                 span,
             );
         }
-        // A plain `HeapOwned<T>` object (or `Nullable<HeapOwned<T>>`):
-        // dtor-then-`libc::free` at the raw pointer (no header offset).
-        // Reached only for bindings `walk::stmt` registered with a real
-        // heap init, so the `free` is the sole release.
-        if let Some(nullable) = crate::hir_passes::memory::drop_insertion::program::owned_object::drop_owned_object_nullable(&local_ty) {
-            // The class of the object, whether or not it has a destructor:
-            // codegen needs it to pick the release matching the allocation,
-            // and asks the destructor question separately.
-            let class_id = local_ty.peel_class_id();
-            return HirStmt::new(
-                HirStmtKind::DropOwnedObject {
-                    class_id,
+        // A single heap object this scope owns — a `HeapOwned<T>` object, the
+        // `Nullable<HeapOwned<T>>` a `Shared` recovery yields, or a
+        // `dyn Trait` value. The class-erased shape has no single destructor to
+        // name, so its release is a run-time dispatch over the trait's
+        // implementers; the concrete shape names its class here and codegen
+        // asks the destructor registry separately.
+        if let Some(drop) = self.owned_object_drop(&local_ty) {
+            let kind = match drop.kind {
+                OwnedObjectKind::Class => HirStmtKind::DropOwnedObject {
+                    // The class of the object, whether or not it has a
+                    // destructor: codegen needs it to pick the release matching
+                    // the allocation, and asks the destructor question
+                    // separately.
+                    class_id: local_ty.peel_class_id(),
                     ptr: inner,
-                    nullable,
+                    nullable: drop.nullable,
                 },
-                span,
-            );
+                OwnedObjectKind::Trait(trait_id) => HirStmtKind::DropTraitObject {
+                    trait_id,
+                    ptr: inner,
+                    nullable: drop.nullable,
+                },
+            };
+            return HirStmt::new(kind, span);
         }
         // A `Weak<T>` local releases its weak ref (`axle_weak_decrement`)
         // — NOT a strong refcount dec. Distinct from the `HeapShared` /

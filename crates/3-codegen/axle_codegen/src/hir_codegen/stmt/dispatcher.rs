@@ -99,6 +99,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             ptr,
             nullable,
         } => free_stmt::lower_drop_owned_object(cg, *class_id, ptr, *nullable),
+        HirStmtKind::DropTraitObject {
+            trait_id,
+            ptr,
+            nullable,
+        } => free_stmt::lower_drop_trait_object(cg, *trait_id, ptr, *nullable),
         HirStmtKind::DropArray {
             ptr,
             has_header,

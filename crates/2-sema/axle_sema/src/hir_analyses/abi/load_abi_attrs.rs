@@ -177,6 +177,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
                 | HirStmtKind::StringFree(_)
                 | HirStmtKind::ReclaimSlot { .. }
                 | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
                 | HirStmtKind::DropArray { .. }
                 | HirStmtKind::DropEnumPayload { .. }
         ) || refcount_statement(stmt);

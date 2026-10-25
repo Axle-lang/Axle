@@ -178,7 +178,9 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         // walk `place` for consume diagnostics on its index sub-expressions.
         HirStmtKind::ReclaimSlot { place, .. } => walk_expr(t, place, state),
         HirStmtKind::StackDtor { ptr, .. } => walk_expr(t, ptr, state),
-        HirStmtKind::DropOwnedObject { ptr, .. } => walk_expr(t, ptr, state),
+        HirStmtKind::DropOwnedObject { ptr, .. } | HirStmtKind::DropTraitObject { ptr, .. } => {
+            walk_expr(t, ptr, state)
+        }
         // Compiler-inserted after this pass; carries a LocalId, no expr.
         HirStmtKind::DropEnumPayload { .. } => {}
         HirStmtKind::DropClosureEnv { .. } => {}

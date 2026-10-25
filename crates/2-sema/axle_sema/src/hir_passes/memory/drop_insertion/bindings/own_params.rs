@@ -22,16 +22,17 @@
 //! released type carries a ledger verdict, a name reaching one can only get that
 //! verdict, and a written one is named only through its entry binding.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::{
     collect_binding_writes, naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
@@ -69,20 +70,30 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// no `WeakInc` at an alias, so a claim here would double-decrement; a handle
 /// class is a copied `i64` registry index whose transfer the `close` gate
 /// decides.
-fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
+fn owned_param_verdicts(
+    f: &HirFunction,
+    trait_ids: &HashSet<TypeId>,
+    facts: &OwnershipFacts,
+) -> Vec<OwnedParam> {
     let captured = capture::captured_params_policy(
         &f.body,
         f.receiver_param().map(|p| p.0),
         CapturePolicy {
+            // An argument a proven non-retaining parameter lends is a read, not
+            // a hand-off: counting it as one withheld the release of every
+            // `own` value the body so much as passed to a getter — a trait
+            // method's receiver included.
+            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
             decl_rebind_is_alias: true,
-            ..CapturePolicy::default()
         },
     );
     let written = collect_binding_writes(&f.body).params;
     f.params
         .iter()
         .filter(|p| p.ownership.retains_argument())
-        .filter(|p| p.ty.is_dynamic_array() || is_drop_owned_object(&p.ty))
+        .filter(|p| {
+            p.ty.is_dynamic_array() || is_drop_owned_object(&p.ty, |id| trait_ids.contains(&id))
+        })
         .map(|p| OwnedParam {
             id: p.id,
             ty: p.ty.clone(),
@@ -215,7 +226,7 @@ impl Walker<'_> {
     /// what the author wrote. The retarget runs before the splice, so the
     /// bindings' own `Param` initialisers stay the one reading of each slot.
     pub(in super::super) fn enter_body(&mut self, f: &mut HirFunction) {
-        let owned_params = owned_param_verdicts(f);
+        let owned_params = owned_param_verdicts(f, self.trait_ids, self.exit_retention.facts);
         let entry = self.file_owned_params(&owned_params);
         retarget_written_params(&mut f.body, &entry.retargeted);
         f.body.stmts.splice(0..0, entry.stmts);
