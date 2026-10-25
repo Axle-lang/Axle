@@ -15,6 +15,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **Overwriting an element of an owned-object array releases the object it
+  displaces.** A local or field buffer proven single-owner now runs the
+  element's destructor before the store; the old value used to leak on every
+  `arr[i] = v`.
+- **A copied task handle is no longer abandoned without a cancel.** `let h = g;`
+  settled both names, so the task behind the copy was never cancelled; a read of
+  any alias now settles the same owner.
 - **A message view that outlives its `catch` block is copied.** A view bound to a
   `string | null` local or read through `e?.message` survived the handler and read
   the freed message; both are now detached where they leave it.

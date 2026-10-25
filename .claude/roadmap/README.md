@@ -232,8 +232,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
 | `§363` | Une valeur `dyn Trait` qui possède une classe n'est jamais libérée (local, retour, `own`, élément) ; seul le champ est refusé (E0709) | [`bugs.md`](bugs.md) |
-| `§364` | Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur, et un littéral `[new T(), …]` ne libère jamais ses éléments | [`bugs.md`](bugs.md) |
-| `§280` | Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
+| `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | [`bugs.md`](bugs.md) |
+| `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |

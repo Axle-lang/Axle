@@ -12,9 +12,9 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
-| `§280` | Abandon d'un handle de tâche : une copie `let h = g;` et un `Future<T>[]` drainé en partie fuient | 🟡 | sema · handle_flow |
+| `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§363` | Une valeur `dyn Trait` qui possède une classe n'est jamais libérée (local, retour, `own`, élément) ; seul le champ est refusé (E0709) | 🟡 | sema · drop_insertion / traits |
-| `§364` | Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur, et un littéral `[new T(), …]` ne libère jamais ses éléments | 🟡 | sema · drop_insertion · elem_ownership |
+| `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | 🟡 | sema · drop_insertion · elem_ownership |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -30,37 +30,53 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 ## Fuites et libérations de mémoire
 
-### §280 — Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie 🟡
+### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 
 La libération d'un handle de tâche abandonné lit `Unread::EveryPath`, le dual de
 l'ensemble d'E0769, joint par **intersection** : un refus peut reposer sur un chemin
 qui abandonne un emprunt, une libération non, puisqu'elle est émise à *chaque* sortie
 de portée.
 
-Deux formes restent en fuite, chacune pour ne pas libérer sous un propriétaire
-survivant :
+Un handle vit aussi dans un élément de `Future<T>[]`. Un tableau drainé en partie
+(`await fs[0]`, `fs[1]` jamais lu) fuit l'élément abandonné : la libération est
+enregistrée par local scalaire et la marche ne peut pas nommer un élément du tampon.
 
-- une copie (`let h = g;`) : `settle` solde les deux noms, donc aucun n'est libéré ;
-- un `Future<T>[]` drainé en partie : les tableaux sont hors de l'ensemble.
+La forme copie déclarée (`let h = g;`) est corrigée : une copie transfère le même
+handle à un second nom, la réservation suit le propriétaire du handle, et une lecture
+par n'importe quel nom solde l'ensemble des alias — un cancel est dû exactement quand
+aucun nom ne le lit sur aucun chemin. La cible d'une copie déclarée meurt au plus tard
+avec sa source, donc un cancel à la sortie de la source ne trouve aucun nom survivant.
+Le recouvrement par affectation (`h = g;`) reste en fuite : les durées de vie des deux
+noms n'y sont pas ordonnées, et la réservation est abandonnée plutôt que d'émettre un
+cancel sous un nom survivant.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/flow.rs`
-(`Flow::settle`, `Flow::unread`), `…/handle_flow/mod.rs` (enum `Unread`,
-`handles_unread_at_exit`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
+(`Flow::rebind`, `Flow::settle`, `Flow::revive_release`),
+`crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/walk/alias.rs`,
+`crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/walk.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
 (`abandoned_future_handles`).
 
 **Docs** : `.claude/docs/concurrency/handle-space.md` (« An abandoned task reads as
-consumed »), `.claude/docs/sema/transforms/drop-insertion.md` (« Off-ledger releases »).
+consumed »), `.claude/docs/sema/transforms/drop-insertion.md` (« Off-ledger
+releases »).
 
-**Repro** : `let g = spawn work(); let h = g;` puis aucune lecture de `g` ni de `h` :
-la tâche est abandonnée sans annulation, parce que la copie solde les deux noms.
+**Repro** : `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; let v = await fs[0];`
+puis aucune lecture de `fs[1]` : le HIR n'émet aucun `cancel_future_handle` pour
+l'élément abandonné.
 
-**Ce qui bloque** : l'analyse ne sait pas qu'une copie est un alias du même handle, ni
-suivre un élément de tableau. Un cancel émis là où un autre nom lit encore le handle
-libère une ligne qu'il tient (double libération), donc il faut un alias exact avant
-d'émettre.
+**Ce qui bloque** : le registre des libérations est indexé par `LocalId` et
+`emit_dec` construit l'opérande depuis ce local. Nommer un élément demande une entrée
+par élément (local + index constant) et une instruction par élément, donc une
+modification de `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/decl.rs`
+et `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/emit_dec.rs`.
 
-**Garde** : un test HIR qui épingle l'absence d'annulation sur la copie abandonnée,
-à écrire ; après correction, il doit lire une annulation.
+**Garde** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs` —
+`test_abandoned_handle_copy_with_neither_name_read_is_cancelled_once` (forme copie,
+corrigée), `test_abandoned_handle_copy_read_through_one_name_is_not_cancelled`
+(contrôle anti-double-libération),
+`test_abandoned_handle_partly_drained_array_element_is_not_cancelled` (épingle la
+forme restante, à faire virer en cancel par élément).
 
 **Sévérité** : 🟡 fuite (jamais une libération fautive).
 
@@ -241,48 +257,49 @@ la plus naturelle d'une interface graphique).
 
 **Dépendances** : §364 ; le cas du champ est la même cause (E0709).
 
-### §364 — Écraser une case d'un tableau d'objets possédés ne libère pas l'ancienne valeur ; un littéral n'en libère jamais les éléments 🟡
+### §364 — Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments 🟡
 
-La libération des éléments d'un tableau d'objets est un parcours au **démontage** du tableau
-(`ArrayElementCleanup::DtorThenFree`), accordé seulement aux locaux dont chaque apparition est
-dans l'allow-list de `elem_ownership.rs`. Ce qu'une affectation d'élément remplace n'est jamais
-rendu, et un tableau stocké dans un champ n'a pas de parcours du tout.
+Les cases d'un tableau dont les éléments sont des objets **possédés** (`DtorThenFree`) sont
+désormais rendues à l'écrasement — `elements::element_reclaim` en porte la preuve,
+`walk::element_store` émet le `ReclaimSlot` — pour un local `malloc<T>(n)` comme pour un champ
+`T[]`, et le destructeur synthétisé d'un champ `T[]` parcourt ses éléments. Restent ouverts les
+deux cas qui demandent une autre libération :
+
+- un tableau **`Shared<U>[]`** : écraser une case ne décrémente pas le référent qu'elle portait.
+  Le geste est sûr — c'est de l'arithmétique de compteur, pas une libération — mais il n'est pas
+  fait : `element_reclaim` ne nomme que `DtorThenFree`, et `elem_ownership` exclut `HeapShared`
+  de ses candidats.
+- l'élément **`dyn Trait[]`** : il demande le slot de destruction de §363, hors de cette entrée.
+
+Le **littéral `[new T(), …]`** local n'est pas rejoué ici : le parcours de démontage le classait
+déjà `DtorThenFree` (`elem_ownership::candidates` accepte `ArrayInit`/`HeapArrayInit`), mais la
+mesure ci-dessous n'a pas été refaite. À reconfirmer sous `ALLOC_BALANCED` avant de fermer cette
+moitié.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs`
-(« Conservative towards leaking »), `…/drop_insertion/fields/field_store.rs`, `…/fields/field_plan.rs`
-(le destructeur synthétisé d'une classe libère le tampon d'un champ tableau, pas ses éléments),
-`…/drop_insertion/elements/fresh_arrays.rs` (le littéral `[new T(), …]`).
+(« Conservative towards leaking », et l'exclusion de `HeapShared`), `…/elements/element_reclaim.rs`
+(la preuve d'écrasement), `…/walk/element_store.rs` (l'émission).
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Buffer », « DropArray »).
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (§« Element reclaim ») ;
+`.claude/docs/memory/tiers/dynamic-arrays.md` (§« Element store reclaim (user code) »).
 
 **Repro** : 100 000 itérations, `--alloc-stats`, `-O0`/`-O2` ; `Big` est la classe de §363
 (2 allocations par instance : l'objet et son tampon `pad`) :
 
 | Forme | allocs / frees |
 |---|---|
-| champ `one : Big`, `self.one = new Big()` répété | 200 003 / 200 003 (correct) |
-| champ `cells : Big[]` (`malloc<Big>(8)`), `cells[i] = new Big()` répété | 1 600 018 / 18 |
-| champ `cells : dyn Cell[]`, même chose | 3 200 001 / 1 |
 | champ `cells : Shared<Big>[]`, `cells[i] = new shared Big()` répété | 800 010 / 10 |
-| champ `cells : dyn Cell[]` remplacé en bloc par un littéral | 900 001 / 2 |
-| local `let k : Big[] = [new Big(), …4]` | 900 001 / 100 001 (le tampon seul) |
-| local `let mut k = malloc<Big>(2)` ; `k[0] = new Big(); k[0] = new Big(); k[1] = new Big()` | 700 001 / 500 001 (la première valeur de `k[0]` fuit) |
-| `let old : dyn Cell = self.cells[i]` avant d'écraser | rien n'est libéré (un second nom, pas un propriétaire) |
+| local `let k : Big[] = [new Big(), …4]` (à reconfirmer) | 900 001 / 100 001 (mesure d'avant le parcours de champ) |
 
-La mémoire d'un `malloc` n'est pas initialisée : le compilateur ne peut pas libérer
-l'ancienne valeur d'un `store` sans savoir que la case est remplie. Le cas `Shared<T>` fuit
-pour la même raison, alors qu'un compte de références rendrait le geste sûr.
+**Ce qui bloque** : le décrément d'une case `Shared<U>` écrasée (le candidat `Shared` manque à
+`elem_ownership`, et la disposition à `element_reclaim`), et l'élément `dyn` qui dépend de §363.
+`ArrayList<Big>` reste refusé (aucun conteneur générique sûr pour des objets).
 
-**Ce qui bloque** : (1) `malloc<T>` d'un `T` possédé ne remplit pas ses cases (une case nulle
-rendrait `release` sûr : test de nul, puis `__dtor` et `free`, ou décrément pour `Shared`) ;
-(2) l'affectation `arr[i] = v` n'émet aucune libération de l'ancienne valeur ; (3) le
-destructeur de la classe qui détient le tableau ne parcourt pas les éléments ;
-(4) aucune collection générique ne peut remplacer le tableau brut :
-`ArrayList<Big>` est refusé (« generic collection element `Big*` must be a value or primitive
-type… not yet supported »), donc un programme n'a **aucun conteneur sûr** pour des objets.
-
-**Garde** : à écrire — les lignes « local `malloc<Big>(2)` » et « champ `cells : Big[]` »
-ci-dessus sous `ALLOC_BALANCED`.
+**Garde** : à écrire — un échantillon `ALLOC_BALANCED` d'un `Shared<Big>[]` réécrit. Les deux
+formes possédées déjà corrigées sont gardées par
+`compile_pass/memory/element_store_reclaims_the_superseded_local_object.axle` et
+`…/element_store_reclaims_the_superseded_field_object.axle` ; le refus d'un second nom par
+`…/element_aliased_by_a_local_is_not_released_at_the_overwrite.axle`.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
@@ -678,11 +695,11 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 
 | id | Verdict | Preuve |
 |---|---|---|
-| `§280` | ouvert | `let g = spawn work(); let h = g;` : le HIR n'émet aucun `cancel_future_handle` (`--emit hir`) ; sans la copie, `cancel_future_handle(local#0)` est émis. `Flow::mint` n'est appelé que pour un lancement ; une copie est laissée à son propriétaire (`handles/abandoned.rs`, doc de `abandoned_future_handles`). |
+| `§280` | ouvert, copie déclarée corrigée | `let g = spawn work(); let h = g;` émet désormais un `cancel_future_handle` sur le propriétaire (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; gardes `test_abandoned_handle_copy_*` dans `handles/abandoned.rs`). Restent ouverts : l'affectation `h = g;` (durées de vie non ordonnées) et `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, qui n'émet aucun cancel pour `fs[1]` — la libération est indexée par `LocalId`, donc pas d'élément. |
 | `§108` | ouvert | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `collect_handle_index_escapes` (`program/collectors.rs:86`) ; garde `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` présente. |
 | `§0.0` | ouvert | `ResultDrop` ne porte que `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), et sa doc dit qu'un tableau ne libère rien ; `SlotDrop::from_abi` décode `ASYNC_DROP_ARRAY` pour un champ de frame seulement. |
 | `§363` | ouvert | `drop_owned_object_nullable` ne reconnaît que `HeapOwned` et `Nullable<HeapOwned>` (`program/owned_object.rs:37-41`) ; E0709 ne garde que le champ (`trait_field_gate.rs`). Mesure ci-dessous. |
-| `§364` | ouvert | Mesure ci-dessous : 7 000 allocations / 5 000 libérations (`malloc<Big>(2)` réécrit), 9 000 / 1 000 (littéral de quatre objets), par 1 000 itérations. |
+| `§364` | ouvert, réduit aux cases `Shared<U>[]` | Mesure ci-dessous : 800 010 allocations / 10 libérations (`Shared<Big>[]` réécrit). Le local `malloc<Big>(2)` réécrit et le champ `Big[]` sont corrigés (gardes `ALLOC_BALANCED`) ; le littéral n'a pas été remesuré. |
 | `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
@@ -703,8 +720,7 @@ mention.
 |---|---|---|
 | `§363` | `runM2` : `let c : dyn Cell = m.make(f)` sur 100 000 itérations | 200 000 / **0** |
 | `§363` | `runN2` : la classe concrète, même boucle | 200 000 / 200 000 |
-| `§364` | `let mut k = malloc<Big>(2); k[0] = new Big(); k[0] = new Big(); k[1] = new Big();` | 7 000 / 5 000 |
-| `§364` | `let k : Big[] = [new Big(), new Big(), new Big(), new Big()];` | 9 000 / 1 000 |
+| `§364` | `let k : Big[] = [new Big(), new Big(), new Big(), new Big()];` (non remesuré) | 9 000 / 1 000 |
 | `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
 | `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |
 | `§342` | témoins : site = appel ; local dans l'unique `try` | 2 000 / 2 000 |

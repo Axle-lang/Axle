@@ -164,18 +164,32 @@ leaks its owned result, never frees it twice.
 The abandoned-handle path and the unclaimed-release pair are two halves of one
 question — *who releases a result no awaiter took* — answered by two facts: the
 handle's death (`axle_coro_cancel` at the `Future<T>` local's exit, sema-stamped
-by drop-insertion for a local **every** path leaves unread) and the task door's
+by drop-insertion for a handle **every** path leaves unread) and the task door's
 release pair (stamped by `hir_analyses::thread_result_release`). A handle any
-path reads — awaited, returned, passed on, copied — is not stamped at all: the
+path reads — awaited, returned, passed on, stored — is not stamped at all: the
 caller's release never runs under an owner that survives the frame, and a handle
-another path abandons leaks rather than frees twice. One read is the exception:
-a handle whose **only** reads are statement-position stores into a field, an
-element or a pointee. It is cancelled at every exit, and each store clears the
-local afterwards (`x = 0`), so the cancel finds no row on a path that handed the
-handle over and abandons the task on a path that did not. Overwriting such a
-handle with a new launch cancels the old one first. A handle whose row is
-already gone when the cancel does run — one a `.timeout` gave up first, or `0` —
-is skipped by the runtime, so the release runs at most once.
+another path abandons leaks rather than frees twice. A **copy** (`let h = g;`)
+is not such a reading: both names hold the same one-shot handle, so the
+reservation follows the handle's owner and one cancel is emitted for that owner
+once the walk reaches an exit with no name having consumed it. Reading either
+name settles the whole alias set, so a copy awaited through one of its names is
+not cancelled under the other — the direction that leaks, never one that frees
+twice. Only a **declared** copy is released: its target dies no later than the
+source, so a cancel at the source's exit cannot find a surviving name. An
+assignment copy (`h = g;`) leaves the handle alone, because the two names'
+lifetimes are unordered there. One read is the exception: a handle whose **only**
+reads are statement-position stores into a field, an element or a pointee. It is
+cancelled at every exit, and each store clears the local afterwards (`x = 0`), so
+the cancel finds no row on a path that handed the handle over and abandons the
+task on a path that did not. Overwriting such a handle with a new launch cancels
+the old one first. A handle whose row is already gone when the cancel does run —
+one a `.timeout` gave up first, or `0` — is skipped by the runtime, so the
+release runs at most once.
+
+A handle held in a `Future<T>[]` element is outside the tracked set: the release
+is registered per scalar local, and the walk cannot name one element of a
+buffer, so a partly-drained array leaks its unread elements rather than
+cancelling a handle an index may still read.
 
 ### Two peeks, one per question
 

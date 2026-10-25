@@ -110,7 +110,7 @@ freeing a stack address corrupts the allocator.
 | `string` — any other plain user `string[]` | safe | safe **against a double free**, and it leaks the payloads | The array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` — a collection's stamped backing `string[]` | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }`; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`) | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }`; no leak at teardown |
-| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
+| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
 | `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | The buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
 | Pointer / `ptr<T>` / opaque handles | safe | safe | The array owns the handle bytes, not what they point at |
 
@@ -313,6 +313,28 @@ displaced element.
   the full array walk — one iteration: load, null-skip, apply cleanup, no loop.
 - Codegen lowers it in `hir_codegen::mem::reclaim_slot`.
 - The disposition is stamped by sema (CONV-001), never re-derived.
+
+### Element store reclaim (user code)
+
+A store the user writes — `k[0] = new Big()` on a local `malloc<T>(n)` buffer, or
+`self.cells[i] = new Big()` on a `T[]` field — gets the same `ReclaimSlot`
+through `drop_insertion`'s `walk/element_store.rs`, under a proof stricter than
+the teardown walk's.
+
+- **Why stricter.** The teardown walk runs at scope exit, when every read of a
+  slot has already happened. A release at the store runs mid-scope, so anything
+  that still names the displaced object would dangle from that statement on.
+- **The fact.** `elements/element_reclaim.rs` admits a buffer only when its slots
+  are **written, never read**: `arr.length`, scalar field reads, writes through
+  a slot, statement-position stores of fresh unique owners, and (for a field) a
+  whole-field store of a fresh slot-owning buffer. A `let k = arr[i]`, an element
+  passed or returned, or a storage-naming field read refuses the place. Two sets
+  carry it: `LocalElementOwners` (refining the body's teardown proof) and
+  `FieldElementOwners` (a standalone class's field, proved program-wide).
+- **Order.** The store's value is materialised into a pass temporary first, so a
+  throwing constructor unwinds while the slot still owns what it holds.
+- **Refused shapes leak.** A refused buffer keeps its teardown walk and abandons
+  whatever a store overwrites — never a second release.
 
 ## Refcount on element assignment
 

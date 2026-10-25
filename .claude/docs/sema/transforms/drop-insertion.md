@@ -33,6 +33,7 @@ of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each
 | `MutexDestroy` | a mutex |
 | `StackDtor` | a stack object's destructor |
 | `DropOwnedObject` | an owned heap object: dtor, then `libc::free`, with the `try_unwrap` recovery |
+| `ReclaimSlot` | the object an element store displaces, through the per-slot shape `ArrayElementCleanup` names; see [Element reclaim](#element-reclaim) |
 | `DropEnumPayload` | the payload of an enum local that owns one |
 | `CloseStdlibHandle` | a stdlib handle, closed once at scope exit |
 | `DropClosureEnv` | the heap environment of a closure |
@@ -49,11 +50,11 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 | `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `closure_env`, `join_ownership`, `owned_object` |
 | `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
 | `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan`, `Withheld`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
-| `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
+| `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
@@ -62,6 +63,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   that keeps the scope stack balanced; `walk/for_function.rs` builds it.
 - Two folders carry the reclaim: `fields/` for owned **fields**, `reclaim/` for owned
   **locals**.
+- `elements/` carries the third: the object an **element store** displaces.
 
 ## One backing, one release
 
@@ -155,6 +157,12 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
 - **Selected:** a handle that a launch (`spawn` or a direct `async fn` call) minted,
   and that **no path leaving the body reads**, plus the handles only a store reads
   (below). `handles::abandoned::abandoned_future_handles` computes the first set.
+  A local **copy** (`let h = g;`) names the same one-shot handle and does not read
+  it away: the reservation follows the handle's owner, one cancel is emitted on
+  that owner, and a reading through either name settles the whole alias set. Only
+  a **declared** copy is released — its target dies no later than the source.
+  An assignment copy (`h = g;`) is left alone, because the two names' lifetimes
+  are unordered there and a cancel under a surviving name is a double release.
 - **Why the must-polarity:** this set is the *must* dual of the set E0769 reads. A
   refusal may rest on one path that abandons a borrow. A release may not, because it
   is emitted at every exit.
@@ -180,8 +188,12 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
     declaration, a store in a `defer`, an async block or a value-position block, a
     store into another local.
 - **Left alone:** a handle that any other path reads (awaited, returned, passed,
-  copied) is absent from the set and left to that owner. It leaks where a path
+  stored) is absent from the set and left to that owner. It leaks where a path
   abandons it, instead of being cancelled under a surviving owner.
+- **Outside the set:** a handle held in a `Future<T>[]` element. The release is
+  registered per scalar local and the walk cannot name one element of a buffer,
+  so a partly-drained array leaks its unread elements rather than cancelling a
+  handle an index may still read.
 
 ## Field reclaim
 
@@ -254,6 +266,46 @@ never removes one that the floor found.
   `Solved::trusted` returns a fixpoint and nothing else.
 - **Positions:** a statement-position store (`s = V;`) and a tail-position store
   (`if { s = V }`) are both reclaimed.
+
+## Element reclaim
+
+A store into an element of an owned-object array ends one object's lifetime in
+the slot and begins the next. `walk/element_store.rs` prepends a `ReclaimSlot`
+before the store — the same statement the collection mutators use — so the
+displaced object is released through the `ArrayElementCleanup` shape the
+teardown walk would use.
+
+The evidence is stricter than the teardown walk's, because the release runs
+**mid-scope**. `elements/elem_ownership.rs` answers at scope exit, when every read
+of a slot has already happened and an alias parked in a local is harmless. A
+release at the store would leave anything that still names the object dangling,
+so `elements/element_reclaim.rs` admits a buffer only when its slots are
+**written, never read**:
+
+- `arr.length`;
+- a scalar field of a slot's object (`arr[i].v`);
+- a write of one of its fields through the slot (`arr[i].v = …`);
+- a statement-position `arr[i] = <fresh unique owner>`;
+- for a field, a whole-field store of a fresh, slot-owning buffer (`malloc<T>(n)`,
+  or a literal every element of which is fresh).
+
+Every other appearance refuses the place: `let k = arr[i]`, an element passed or
+returned, a field that names storage (a borrowed view), or an element store whose
+value may be an alias. A refused place keeps the teardown walk and leaks what a
+store overwrites — never a second release.
+
+`element_reclaim` states that rule once and computes two sets from it:
+`LocalElementOwners` refines a body's `sole_object_owners`, and
+`FieldElementOwners` proves a standalone class's `T[]` field once for the whole
+program (an element read in any body refuses it). Both are frozen before the
+first body is rewritten.
+
+The store's value is first materialised into a pass temporary, so every raising
+evaluation (`new Big()`) runs **before** the release: a constructor throw then
+unwinds with the slot still owning what it holds. The `ReclaimSlot` that follows
+null-skips the slot, and the store itself is a pointer write and cannot raise.
+`ReclaimSlot` re-evaluates the index, so the index must be a literal, a local or
+a parameter; an effectful index is refused.
 
 ## String accumulators
 
@@ -351,6 +403,7 @@ that reads through a released local.
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
+| An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 | A launch-minted handle that some path reads, or a handle whose registry index was read as a number | Not cancelled. It leaks where a path abandons it, because the owner or the withholding decides. | `handles::abandoned::abandoned_future_handles` (the must-polarity walk) |
 | A value read out of a parked name by index or field (`self.buf = b[0]`-shaped reads, `self.f = b.f`) | Not counted as parking the name: the read is the value, not the name | `parked_locals` |
 | Unwind release of a `Future<T>` handle that is cancelled only on the normal exit | Unverified: whether `CancelFutureHandle` is replayed on the unwind edge. | `stamp_throwing_calls` and the cleanup batch in `ledger/release_order.rs` |
