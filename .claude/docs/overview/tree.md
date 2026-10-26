@@ -466,7 +466,7 @@ src/
       queries.rs                             395
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    1707  (14 fichiers)
+  query/                                    1711  (14 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        66
     control_flow.rs                          228
@@ -475,7 +475,7 @@ src/
     local_collect.rs                         314
     mod.rs                                    24
     probes.rs                                 62
-    return_sites.rs                          137
+    return_sites.rs                          141
     span_index.rs                            137
     trip_count.rs                             51
     type_relations.rs                         95

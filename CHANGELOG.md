@@ -40,6 +40,18 @@ under **Breaking**.
   trait is refused for now (**E0780**). The retired spelling is a parse error
   that names the new one.
 
+### Fixed
+
+- **A generic list's `toArray()` no longer leaks the objects it copies, and returning
+  it no longer leaks the list.** A `List<T : Copy>` fills its array through a trait call
+  (`rows[i].copy()`); inside the generic body that call kept its run-time dispatch, so
+  the caller could not tell the array's objects were its own and abandoned them, and
+  `return found.toArray()` kept the list alive. When the type argument is a class and
+  every class below it runs the same body, the call is now static, and the destructors
+  of the copies run. A function that returns a call producing a fresh array of class
+  objects now frees the operands it was handed, whether or not the element class has a
+  destructor (`return parse(table, n)` frees `table`).
+
 ## [0.18.2] - 2026-10-25
 
 ### Changed

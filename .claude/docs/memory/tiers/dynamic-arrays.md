@@ -288,6 +288,18 @@ frees `table`). A callee that builds its result from an operand, parks a local
 anywhere, or fills a slot with a projection is not in the set — a leak, never a
 double free.
 
+The verdict is asked of every function returning a `T[]` of class objects,
+destructor or not: it is about what the result can *name*, so a `ProcInfo[]`
+built over fresh objects frees its caller's operands the same as an `Item[]`
+with a `drop()`. The element-ownership proof it leans on is asked in that mode
+only here; a binding's own scope-exit walk still asks about arrays that owe a
+per-slot teardown.
+
+A fill from a trait method (`out[i] = rows[i].copy()` in a generic
+`List<T : Copy>`) reaches the proof as a call to the one body the dispatch can
+run, because `hir_passes::dispatch::bound_dispatch` makes that call static once
+the type parameter is a class nothing overrides the method in.
+
 #### Why the walk is null-safe
 
 A `FreeString` or `DtorThenFree` walk is null-safe over unwritten capacity

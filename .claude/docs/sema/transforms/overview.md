@@ -176,7 +176,7 @@ annotation runs after the post-inline rows.
 
 Six transforms run directly from `SemaPipeline`
 (`hir_builder/pipeline/clean_program.rs`). Two run before the pre-check half
-(`synth-destructors`, `prim-bound-dispatch`). Four run after it and before the
+(`synth-destructors`, `bound-dispatch`). Four run after it and before the
 blocking checks: `returns-owned-string`, `upsert-idiom`, `string-acquire`,
 `materialize-temps`. A seventh, `ffi_string_ownership::compute_array_elems`, runs
 after the checks and upgrades a local `string[]`'s release once `drop_insertion`

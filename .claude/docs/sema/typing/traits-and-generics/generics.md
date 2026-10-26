@@ -108,7 +108,7 @@ trait-typed slot coerces via the box above. A **primitive**
 type-argument receiving a bound method *through* the parameter
 (`Caller<i32>.apply` calling `item.mark()`) also works: instantiation clones
 the body's `TraitMethod` target, and the post-pass
-`hir_passes::prim_bound_dispatch` then retargets every value-receiver
+`hir_passes::bound_dispatch` then retargets every value-receiver
 `TraitMethod` (primitive, `string`, `struct`, `enum`) to the static impl-block
 body (mirroring `try_impl_method`), since such a value carries no RTTI row to
 dispatch on. A struct's body takes `self` by pointer, so the pass wraps the

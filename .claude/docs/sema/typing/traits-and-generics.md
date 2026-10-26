@@ -30,7 +30,7 @@ an already-handled HIR form by an `axle_sema` pass.
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
 | Bound satisfaction | 3-path check | `class_implements` ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
-| Primitive bound call | `HirCallTarget::TraitMethod` | `prim_bound_dispatch` retargets to the impl-block body | static dispatch |
+| Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
 | `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |

@@ -61,7 +61,7 @@ fn use_reader(r : Reader) : i32 {
   parameter** — `item.mark()` where `item : T` resolves against the bound
   contract and dispatches to the type argument's method (a class argument via
   its RTTI header; a *primitive* argument to its impl-block body, retargeted
-  by `hir_passes::dispatch::prim_bound_dispatch`). A generic **free function** infers its
+  by `hir_passes::dispatch::bound_dispatch`). A generic **free function** infers its
   type arguments from the call (`id(42)`); a type parameter inferable from no
   argument is `E0603`.
 - **`dyn Trait`** is the explicit, Rust/TS-familiar spelling of a trait-object
