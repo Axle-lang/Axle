@@ -603,7 +603,6 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
 | A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
 | A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
-| Primitive satisfying a multi-method trait's bound | Refused (**E0601**) | Implement the trait on a class |
 | Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
 | Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
 | `exception` declaration that names a trait after its base (`exception E : Base, Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |

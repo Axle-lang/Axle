@@ -432,6 +432,10 @@ implement a trait with the same `: Trait` clause a class uses. Conformance is
 checked the same way: E0026 for a missing contract method, E0029 for a
 signature mismatch.
 
+When the value type is not yours to edit, the trait's author can equip it from
+the trait with an [`impl` block](#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
+instead; the two routes are exclusive for one trait and one type (**E0783**).
+
 ```axle
 trait Area {
     fn area(self) : i32;

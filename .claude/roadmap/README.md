@@ -27,8 +27,7 @@ Chaque fichier thématique s'ouvre sur un tableau d'index (id, titre, sévérit�
 Un chantier en cours a son fichier à lui : [`cleanup.md`](cleanup.md) — la
 simplification des cinq crates du cœur (`axle_hir`, `axle_sema`,
 `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), avec les trouvailles,
-leur lot et leur preuve ; [`trait-impl-blocks.md`](trait-impl-blocks.md) — la
-syntaxe `impl Type : Trait { method => body }` qui remplace `impl Self`.
+leur lot et leur preuve.
 
 Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
 en survit est ce qui reste ouvert, replié dans le fichier thématique qui le
@@ -233,6 +232,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
 | `§366` | La valeur qu'un local `dyn Trait` réaffecté remplace n'est pas libérée | [`bugs.md`](bugs.md) |
+| `§369` | Un `T[]` rendu par `List<T : Copy>::toArray` est abandonné par l'appelant, et `return found.toArray()` laisse fuir la liste | [`bugs.md`](bugs.md) |
+| `§370` | `DOUBLE FREE … Aborting at the second release` à la sortie de netaudit | [`bugs.md`](bugs.md) |
 | `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |

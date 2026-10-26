@@ -85,8 +85,10 @@ picking another equivalent body: it indexes another row
   the default may call one. A direct call on a concrete receiver dispatches
   statically to that function; a struct receiver is passed by pointer, a
   primitive, string or enum by value. An `unsupported "msg"` arm answers the
-  contract (the target still joins the bound membership) but writes an error
-  body and records no callable row. A block that fails validation writes an
+  contract (the target still joins the bound membership) but reserves no slot
+  and records no row, so calling that method finds no body. A block's arms are lowered where the
+  trait is declared, so a struct or enum target whose fields an arm reads is
+  declared above the trait. A block that fails validation writes an
   error body into every slot it reserved — a write-once table cannot keep
   pass 1's placeholder.
 

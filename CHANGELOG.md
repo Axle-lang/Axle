@@ -13,6 +13,16 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **A trait's impl blocks serve any number of methods, and equip `string`,
+  `struct` and `enum` as well as primitives.** A type equipped by a block
+  satisfies a `<T : Trait>` bound and its methods are callable through the type
+  parameter, whatever the type's shape. Eight diagnostics (**E0779**–**E0786**)
+  name the mistakes a block can make: a wrong header, a generic trait, an
+  unknown, missing or duplicated arm, a target equipped twice, a target that is
+  not a concrete value, and two traits supplying one method.
+
 ### Breaking
 
 - **`impl Self { Type => body }` is replaced by

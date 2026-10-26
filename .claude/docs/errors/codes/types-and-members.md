@@ -149,8 +149,11 @@ trait Two {
 }
 ```
 
-- **Emitted by:** `hir_builder::type_def::TraitImplLowering` (E0779–E0784,
-  E0786) and `hir_checks::impl_method_ambiguity` (E0785).
+- **Emitted by:** `hir_builder::type_def::TraitImplLowering` (E0779, E0780,
+  E0781, E0782, E0783 for a repeated block, E0784 for a shape that is wrong by
+  kind, E0786), `hir_checks::impl_target_shape` (E0783 for a target that names
+  the trait in its `:` clause, E0784 for a generic struct — both need the
+  resolved definition) and `hir_checks::impl_method_ambiguity` (E0785).
 - **Held by:** the `oop/impl_block_*.axle` compile-fail samples.
 
 ### E0774 — an ambiguous constructor call

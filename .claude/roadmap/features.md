@@ -721,6 +721,22 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - **Taille** : M.
    - **Dépendances** : aucune.
 
+7. **An impl-block arm cannot read the fields of a struct declared below its trait.**
+   Pass 3 lowers declarations in source order and `TraitImplLowering` lowers a
+   block's arms where the trait stands, so a struct or enum target declared
+   further down is still a reservation whose fields are empty. Repro: a
+   `trait Area { fn area(self) : i32; impl Rect : Area { area => self.w } }`
+   followed by `struct Rect { w : i32; }` reports **E0016** (`Field w not found
+   on type Rect`) at the arm. The same order also hides the block's methods from
+   any function declared above the trait. Kind checks and the content checks of
+   `hir_checks::impl_target_shape` do not depend on the order.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : les définitions de types et les corps se lisent dans la même passe ; il faut séparer la pose des définitions du lowering des corps pour que les blocs voient toutes les cibles.
+   - **Garde** : un `compile_pass` où la cible est déclarée sous le trait et un bras lit un champ.
+   - **Taille** : M.
+   - **Dépendances** : aucune.
+
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
 fat pointer); that is a deliberate impl note, not a bug — see
 `sema/typing/traits-and-generics.md`.

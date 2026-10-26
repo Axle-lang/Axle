@@ -27,7 +27,7 @@ run_recovering()
      ├─ synth_dtor → prim_bound_dispatch → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
-     ├─ blocking checks       (30 rows, ⟂ rows are mutating transforms)
+     ├─ blocking checks       (32 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
@@ -121,8 +121,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 28 table     │
-│     rows: 22 read-only checks + 6 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 32 table     │
+│     rows: 24 read-only checks + 8 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
 │                               E0505/E0506/E0513            │
@@ -153,6 +153,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    closure_capture::check   — E0734                        │
 │    edge_arity::check        — E0001 (trait clause arity)   │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
+│    impl_method_ambiguity::check — E0785                    │
+│    impl_target_shape::check — E0783 / E0784                │
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    enum_payload::check      — E0001 (unsupported payload)  │
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
@@ -332,7 +334,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty table rows — twenty-two read-only checks plus eight interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty-two table rows — twenty-four read-only checks plus eight interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The eight interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of

@@ -129,7 +129,7 @@ class Point {
 | `new C<f64>()` where `C<T : Marker>` and `f64` lacks `Marker` | a bound the argument does not satisfy | E0601 |
 | `id()` where `T` appears only in the return type | a type parameter no argument fixes | E0603 |
 | `f<i32>()` where `f` is not generic | a turbofish on a non-generic function | E0608 |
-| `impl A : B` inside `trait B` | the header names another trait | E0779 |
+| `impl i32 : A` inside `trait B` | the header names another trait | E0779 |
 | an `impl` block inside a generic trait | the contract names parameters the block cannot bind | E0780 |
 | an arm naming a method the contract does not declare | no such contract method | E0781 |
 | a required method with no arm and no default | the target does not answer the contract | E0782 |
