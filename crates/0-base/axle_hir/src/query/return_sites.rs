@@ -109,15 +109,19 @@ impl HirFunction {
         if !self.is_rewritable_body() || !self.return_type.is_scalar_buffer() {
             return false;
         }
-        let mut returned = 0_usize;
-        let mut allocated = 0_usize;
+        self.returns_every(HirExpr::is_array_allocation)
+    }
+
+    /// `true` when this function returns at least one value and `holds` is
+    /// true of every value it returns.
+    pub fn returns_every(&self, mut holds: impl FnMut(&HirExpr) -> bool) -> bool {
+        let mut any = false;
+        let mut all = true;
         self.for_each_return_value(|value| {
-            returned += 1;
-            if value.is_array_allocation() {
-                allocated += 1;
-            }
+            any = true;
+            all &= holds(value);
         });
-        returned > 0 && returned == allocated
+        any && all
     }
 }
 
@@ -203,6 +207,29 @@ mod tests {
     #[test]
     fn test_returns_only_new_scalar_buffers_an_allocating_tail_qualifies() {
         assert!(buffer_func(Vec::new(), Some(array_literal(2))).returns_only_new_scalar_buffers());
+    }
+
+    /// A function that returns nothing satisfies no "every returned value".
+    #[test]
+    fn test_returns_every_without_a_returned_value_is_false() {
+        assert!(!func(Vec::new(), None).returns_every(|_| true));
+    }
+
+    #[test]
+    fn test_returns_every_holds_when_each_returned_value_does() {
+        let f = func(vec![ret(array_literal(1))], Some(array_literal(2)));
+        assert!(f.returns_every(HirExpr::is_array_allocation));
+    }
+
+    /// One value that fails the test fails the whole function.
+    #[test]
+    fn test_returns_every_fails_when_one_returned_value_does_not() {
+        let f = func(vec![ret(array_literal(1))], Some(array_literal(2)));
+        let mut seen = 0;
+        assert!(!f.returns_every(|_| {
+            seen += 1;
+            seen < 2
+        }));
     }
 
     /// `let b = [..]; return b;` leaves a name the body could have parked in a
