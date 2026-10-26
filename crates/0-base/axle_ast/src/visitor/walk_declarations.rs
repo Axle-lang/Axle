@@ -796,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_trait_visits_supertraits_methods_and_impl_self_table_in_order() {
+    fn test_walk_trait_visits_supertraits_methods_and_impl_blocks_in_order() {
         let trait_decl = TraitDecl {
             name: "Speak".to_string(),
             generic_params: vec![],
@@ -923,7 +923,7 @@ mod tests {
         walk_trait(&mut v, &trait_decl);
         assert_eq!(
             v.events,
-            vec!["trait:Delegated".to_string(), "type:string".to_string()]
+            vec!["trait:Delegated".to_string(), "type:String".to_string()]
         );
     }
 

@@ -222,7 +222,7 @@ pub(crate) fn brace_balanced_end(src: &str, start: u32) -> Option<u32> {
 /// Emit the source bytes `start..end` verbatim, split into hard-broken
 /// lines so the [`Doc`] never carries an embedded newline. Used for surface
 /// constructs the formatter does not yet reconstruct (a `trait` body's
-/// impl-block table) — preserving them exactly rather than dropping them.
+/// impl blocks) — preserving them exactly rather than dropping them.
 pub(crate) fn verbatim_lines(cx: &LowerCtx, start: u32, end: u32) -> Doc {
     let slice = match cx.src.get(start as usize..end as usize) {
         Some(s) => s,

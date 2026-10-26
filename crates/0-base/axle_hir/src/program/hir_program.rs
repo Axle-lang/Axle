@@ -375,8 +375,8 @@ pub struct HirProgram {
     /// [`Self::set_link_libs`], by the `axle_sema` entry point after the pass
     /// schedule; the driver reads it and derives nothing.
     pub link_libs: Vec<String>,
-    /// Trait impl-block method bodies lowered to free functions, one per branch
-    /// of a single-method trait. Method-call resolution dispatches a trait method
+    /// Trait impl-block method bodies lowered to free functions, one per arm
+    /// and per defaulted method a block omits. Method-call resolution dispatches a trait method
     /// statically on a concrete (notably primitive) receiver through it, since a
     /// primitive has no RTTI header for the trait-switch path.
     pub impl_methods: Vec<ImplMethod>,

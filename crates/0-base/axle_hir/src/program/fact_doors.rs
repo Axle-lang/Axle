@@ -172,7 +172,7 @@ impl HirProgram {
         self.trait_default_impls.push(default_impl);
     }
 
-    /// Record An impl-block method body lowered to a free function.
+    /// Record an impl-block method body lowered to a free function.
     pub fn record_impl_method(&mut self, method: ImplMethod) {
         self.impl_methods.push(method);
     }
