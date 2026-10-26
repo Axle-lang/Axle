@@ -57,6 +57,11 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
     });
 }
 
+/// A node of a thread's call tree: the path that asked for a block when it is
+/// the one an allocation was charged to, the path that returned it when it is
+/// only recorded. The same pair either way, so the type is one.
+pub(crate) type CallPath = Charged;
+
 /// Which node of which thread's tree an allocation was charged to — what a
 /// free, on whichever thread it happens, is credited back to.
 ///
@@ -77,6 +82,14 @@ impl PartialEq for Charged {
 impl Eq for Charged {}
 
 impl Charged {
+    /// The `fn_id` chain, outermost first and `;`-separated, of the call path
+    /// this allocation was charged to — the same rendering the dump writes, for a
+    /// diagnostic that has to say where a block came from.
+    pub(crate) fn call_path(self) -> Option<String> {
+        let tree = self.tree.lock();
+        super::dump::render_path(&tree.nodes, self.node)
+    }
+
     /// Return `bytes` to the node that allocated them.
     ///
     /// The node, not the current path: a buffer is usually freed somewhere
@@ -90,6 +103,16 @@ impl Charged {
             n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
         }
     }
+}
+
+/// The call path that is executing, charged with nothing — what a diagnostic
+/// records at a release so it can say later where the block went.
+pub(crate) fn current_path() -> Option<CallPath> {
+    with_tree(|owner| {
+        let tree = owner.lock();
+        let node = tree.stack.last()?.node;
+        Some(Charged { tree: owner, node })
+    })
 }
 
 /// Charge `bytes` to the call path that is executing.
