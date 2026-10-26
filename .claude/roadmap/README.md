@@ -232,8 +232,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
 | `§366` | La valeur qu'un local `dyn Trait` réaffecté remplace n'est pas libérée | [`bugs.md`](bugs.md) |
-| `§369` | Un `T[]` rendu par `List<T : Copy>::toArray` est abandonné par l'appelant, et `return found.toArray()` laisse fuir la liste | [`bugs.md`](bugs.md) |
 | `§370` | `DOUBLE FREE … Aborting at the second release` à la sortie de netaudit | [`bugs.md`](bugs.md) |
+| `§371` | Les objets d'une classe sans destructeur rangés dans un `T[]` ne sont libérés par personne : seul le tampon l'est | [`bugs.md`](bugs.md) |
 | `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
