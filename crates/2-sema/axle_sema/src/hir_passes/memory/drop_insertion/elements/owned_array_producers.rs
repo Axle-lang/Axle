@@ -9,6 +9,14 @@
 //! prunes the operands of such a call at an exit: a fresh array built over
 //! objects nobody else holds can name none of the storage those operands own.
 //!
+//! # Which functions are asked
+//!
+//! Every function returning a `T[]` of class objects, whether or not `T` has a
+//! destructor ([`AskedOf::ObjectArrays`]). The verdict is about what the result
+//! can *name*, and a result built over fresh objects names no operand's storage
+//! either way; only the first reader, a candidate for the per-slot walk, also
+//! needs a teardown to run, and it asks that of the binding itself.
+//!
 //! # Why the verdict is per callee and not per call
 //!
 //! A call site cannot see what the callee filled its slots with. The callee's
@@ -24,7 +32,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, TypeId};
+use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef, TypeId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
@@ -32,7 +40,7 @@ use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{
-    allocates_fresh_buffer, has_per_slot_teardown, ElementFacts,
+    allocates_fresh_buffer, AskedOf, ElementFacts,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
@@ -43,6 +51,7 @@ pub(in super::super) struct OwnedArrayInputs<'a> {
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     pub(in super::super) traits: &'a HashSet<TypeId>,
+    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     pub(in super::super) results: ResultProofs<'a>,
 }
 
@@ -81,8 +90,8 @@ impl OwnedArrayProducers {
             program
                 .functions
                 .iter()
-                .enumerate()
-                .map(|(index, f)| verdicts[index] || hands_back_owned_array(f, &inputs, verdicts))
+                .zip(verdicts)
+                .map(|(f, &proven)| proven || hands_back_owned_array(f, &inputs, verdicts))
                 .collect()
         });
         Self {
@@ -90,6 +99,7 @@ impl OwnedArrayProducers {
         }
     }
 
+    /// The verdict of every function, indexed by `FunctionId.0`.
     pub(in super::super) fn verdicts(&self) -> &[bool] {
         &self.verdicts
     }
@@ -123,33 +133,31 @@ fn hands_back_owned_array(
     inputs: &OwnedArrayInputs<'_>,
     verdicts: &[bool],
 ) -> bool {
-    if !f.is_rewritable_body()
-        || !has_per_slot_teardown(&f.return_type, inputs.has_dtor, inputs.traits)
-    {
+    if !f.is_rewritable_body() {
         return false;
     }
     let awaited = AwaitedValues::of(f, inputs.results);
-    let sole = ElementFacts {
+    let element_facts = ElementFacts {
         facts: inputs.facts,
         returns_fresh: inputs.returns_fresh,
         has_dtor: inputs.has_dtor,
         traits: inputs.traits,
         awaited: &awaited,
         owned_arrays: verdicts,
+        types: inputs.types,
+        asked_of: AskedOf::ObjectArrays,
+    };
+    if !element_facts.asked_about(&f.return_type) {
+        return false;
     }
-    .sole_object_owners_handed_over(f);
-    let mut returned = 0_usize;
-    let mut handed_over = 0_usize;
-    f.for_each_return_value(|value| {
-        returned += 1;
+    let sole = element_facts.sole_object_owners_handed_over(f);
+    f.returns_every(|value| {
         let value = peel_transparent(value);
-        let owned = allocates_fresh_buffer(value, &awaited)
+        allocates_fresh_buffer(value, &awaited)
             || match &value.kind {
                 HirExprKind::Local(id) => sole.contains(id),
                 HirExprKind::Call(call) => call_returns(verdicts, &call.target, inputs.facts),
                 _ => false,
-            };
-        handed_over += usize::from(owned);
-    });
-    returned > 0 && returned == handed_over
+            }
+    })
 }

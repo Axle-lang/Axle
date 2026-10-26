@@ -35,7 +35,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArraySize, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId, TypeId,
+    ArraySize, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -46,6 +47,19 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 
 use super::elem_disqualifier::{disqualify, Returns};
 use super::owned_array_producers::call_returns;
+
+/// Which `T[]` bindings an element-ownership proof is asked about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum AskedOf {
+    /// The arrays whose slots owe a per-slot release — the question a cleanup
+    /// asks, and the only arrays it has anything to emit for.
+    TeardownArrays,
+    /// Every array of class objects. A producer verdict is about what its
+    /// result can *name*, not about what a teardown would free: a result built
+    /// over fresh objects names no operand's storage whether or not the element
+    /// class has a destructor.
+    ObjectArrays,
+}
 
 /// What the element-ownership proof reads besides the body.
 ///
@@ -63,9 +77,22 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// `OwnedArrayProducers::verdicts` — the callees whose returned array's
     /// slots they proved the caller owns.
     pub(in super::super) owned_arrays: &'a [bool],
+    /// The program's type table, to tell a heap class from a value type.
+    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
+    /// Which arrays the proof answers for.
+    pub(in super::super) asked_of: AskedOf,
 }
 
 impl ElementFacts<'_, '_> {
+    /// Whether the proof is asked about a binding declared `ty`.
+    pub(in super::super) fn asked_about(&self, ty: &HirType) -> bool {
+        let owes_teardown = has_per_slot_teardown(ty, self.has_dtor, self.traits);
+        match self.asked_of {
+            AskedOf::TeardownArrays => owes_teardown,
+            AskedOf::ObjectArrays => owes_teardown || holds_heap_class(ty, self.types),
+        }
+    }
+
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
     /// join, owned strings — nothing else can reach.
     pub(in super::super) fn sole_object_owners(self, f: &HirFunction) -> HashSet<LocalId> {
@@ -131,15 +158,14 @@ impl HirVisit for Candidates<'_, '_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = d.init.as_ref() {
-                let candidate =
-                    if has_per_slot_teardown(&d.ty, self.element.has_dtor, self.element.traits) {
-                        allocates_fresh_buffer(init, self.element.awaited)
-                            || call_returns_owned_array(init, self.element)
-                    } else {
-                        d.ty.is_dynamic_array()
-                            && matches!(d.ty.array_element(), Some(HirType::String))
-                            && self.element.awaited.join_slots_owned(init)
-                    };
+                let candidate = if self.element.asked_about(&d.ty) {
+                    allocates_fresh_buffer(init, self.element.awaited)
+                        || call_returns_owned_array(init, self.element)
+                } else {
+                    d.ty.is_dynamic_array()
+                        && matches!(d.ty.array_element(), Some(HirType::String))
+                        && self.element.awaited.join_slots_owned(init)
+                };
                 if candidate {
                     self.out.insert(d.local);
                 }
@@ -191,6 +217,31 @@ pub(super) fn has_per_slot_teardown(
     }
     elem.peel_class_id()
         .is_some_and(|c| has_dtor.contains(&c) || traits.contains(&c))
+}
+
+/// Whether a dynamic `T[]` of this declared type holds heap-class objects the
+/// array would own — [`has_per_slot_teardown`] without the destructor
+/// requirement. A struct or enum element is stored inline and is not one.
+fn holds_heap_class(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> bool {
+    let elem = match ty {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } => elem.as_ref(),
+        other => match other.peel_pointer() {
+            Some(elem) => elem,
+            None => return false,
+        },
+    };
+    if matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)) {
+        return false;
+    }
+    elem.peel_class_id().is_some_and(|class| {
+        matches!(
+            types.get(class.0 as usize),
+            Some((_, HirTypeDef::Class { .. }))
+        )
+    })
 }
 
 /// `true` when `init` mints the buffer here — see [`candidates`] for the two
