@@ -184,11 +184,10 @@ pub(crate) fn safe_field_access(
     if let Some(lowering) = builtin_property(field, receiver.ty.peel_nullable()) {
         let object_span = object.span;
         return safe_nav::guard_null(ctx, receiver, span, |ctx, binding| {
-            // Read the temp by name, exactly as the method path does: inside the
-            // guard it is proven non-null, so the identifier lowering hands back
-            // the unwrapped payload. Assembling a `Local` from an id and a peeled
-            // type here would be a second reading of the same binding, and the
-            // one that misses the unwrap.
+            // Read the temp by name, as the method path does: inside the guard it
+            // is proven non-null, so the identifier lowering hands back the
+            // unwrapped payload. A `Local` assembled from an id and a peeled type
+            // would be a second reading that misses the unwrap.
             let recv_ast = AstExpression::new(
                 ExpressionKind::Identifier(binding.name.clone()),
                 object_span,
@@ -276,10 +275,9 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .find(|(_, e)| e.name == name)
         .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
     if !is_visible_here(ctx, sight) {
-        // The class to name is the one that *wrote* the field, not the one
-        // the access went through: a flattened layout carries a base's
-        // fields, and the declaration the reader must go widen is the
-        // base's.
+        // Name the class that *wrote* the field, not the one the access went
+        // through: a flattened layout carries a base's fields, and the base's
+        // declaration is the one to widen.
         let owner = ctx
             .program
             .type_def(sight.declared_by.unwrap_or(id))

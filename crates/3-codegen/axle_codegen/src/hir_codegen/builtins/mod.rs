@@ -26,10 +26,11 @@ mod print;
 mod sortkey;
 mod string_clone;
 mod strings;
+mod widen;
 mod word;
 
 use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
-use bits::lower_bit_intrinsic as bit;
+use bits::lower_bit_intrinsic;
 pub(in crate::hir_codegen) use hash::{
     define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
 };
@@ -44,7 +45,7 @@ use axle_codegen_kernel::ir::Value;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
-/// A lowering fn pointer selected by [`lower_fn_for`].
+/// One builtin's lowering fn, as a row of [`codegen_builtins`] holds it.
 type LowerFn<'ctx, 'hir> =
     fn(&mut ProgramCodegen<'ctx, 'hir>, &[HirExpr]) -> Result<Value<'ctx>, CodegenError>;
 
@@ -55,14 +56,13 @@ type LowerFn<'ctx, 'hir> =
 pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
     BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, Value<'ctx>, CodegenError>;
 
-/// The codegen-side registry of wired builtins: one
-/// `(reserved dispatch name, lowering fn)` row each. Adding a builtin = one
-/// row here + its lowering fn (+ the L1 `axle_hir::builtins::BUILTINS` spec
-/// sema reads for name/arity/ret). The word accesses are the one family routed
-/// before it ([`lower_builtin_call`]): one lowering reads the access the
-/// table's row names, rather than a row per width, order and direction. Keyed by name so a `BUILTINS` reorder resolves
-/// through `id_for` rather than misrouting a raw index. The `; N` length
-/// is compiler-checked: a new row that forgets to bump it reddens here.
+/// The wired builtins: one `(reserved dispatch name, lowering fn)` row each.
+/// A new builtin is one row here, its lowering fn and its L1
+/// `axle_hir::builtins::BUILTINS` spec (the name, arity and return sema reads).
+/// Keyed by name so a `BUILTINS` reorder resolves through `id_for` instead of
+/// misrouting a raw index. The word accesses are not rows: [`lower_builtin_call`]
+/// routes them first, one lowering over the access the table names. The `; N`
+/// length is compiler-checked, so a row added without bumping it fails to build.
 fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 24] {
     [
         (fn_name::PRINT, lower_print),
@@ -73,22 +73,25 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 24] {
         (fn_name::HASH_KEY, hash::lower_hash_key),
         (fn_name::COMPARE, cmp3::lower_compare),
         (fn_name::SORT_KEY, sortkey::lower_sort_key),
-        (fn_name::CTTZ_I32, bit::<{ CTTZ }, 32>),
-        (fn_name::CTTZ_I64, bit::<{ CTTZ }, 64>),
-        (fn_name::CTLZ_I32, bit::<{ CTLZ }, 32>),
-        (fn_name::CTLZ_I64, bit::<{ CTLZ }, 64>),
-        (fn_name::POPCNT_I32, bit::<{ CTPOP }, 32>),
-        (fn_name::POPCNT_I64, bit::<{ CTPOP }, 64>),
+        (fn_name::CTTZ_I32, lower_bit_intrinsic::<{ CTTZ }, 32>),
+        (fn_name::CTTZ_I64, lower_bit_intrinsic::<{ CTTZ }, 64>),
+        (fn_name::CTLZ_I32, lower_bit_intrinsic::<{ CTLZ }, 32>),
+        (fn_name::CTLZ_I64, lower_bit_intrinsic::<{ CTLZ }, 64>),
+        (fn_name::POPCNT_I32, lower_bit_intrinsic::<{ CTPOP }, 32>),
+        (fn_name::POPCNT_I64, lower_bit_intrinsic::<{ CTPOP }, 64>),
         (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
         (fn_name::STRING_WORD_AT, strings::lower_string_word_at),
         (fn_name::STRING_WORD32_AT, strings::lower_string_word32_at),
         (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
         (fn_name::STRING_CLONE, string_clone::lower_string_clone),
-        (fn_name::BITREVERSE_I64, bit::<{ BITREVERSE }, 64>),
-        (fn_name::BSWAP_I64, bit::<{ BSWAP }, 64>),
-        (fn_name::ROTL_I64, bit::<{ FSHL }, 64>),
-        (fn_name::ROTR_I64, bit::<{ FSHR }, 64>),
-        (fn_name::BSWAP_I32, bit::<{ BSWAP }, 32>),
+        (
+            fn_name::BITREVERSE_I64,
+            lower_bit_intrinsic::<{ BITREVERSE }, 64>,
+        ),
+        (fn_name::BSWAP_I64, lower_bit_intrinsic::<{ BSWAP }, 64>),
+        (fn_name::ROTL_I64, lower_bit_intrinsic::<{ FSHL }, 64>),
+        (fn_name::ROTR_I64, lower_bit_intrinsic::<{ FSHR }, 64>),
+        (fn_name::BSWAP_I32, lower_bit_intrinsic::<{ BSWAP }, 32>),
     ]
 }
 
@@ -110,7 +113,7 @@ pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>(
                 .ok_or_else(|| internal_err(msg::builtin_registry_name_unknown(name)))?;
             let arity = builtins::arity_for(id)
                 .ok_or_else(|| internal_err(msg::builtin_spec_missing_arity(id.0)))?;
-            Ok((id.0, kernel_arity(arity), lower))
+            Ok((id.0, arity.to_kernel(), lower))
         })
         .collect::<Result<Vec<_>, CodegenError>>()?;
     Ok(BuiltinDispatcher::from_entries(entries))
@@ -151,14 +154,20 @@ fn lower_eprintln<'ctx, 'hir>(
     print::lower_print(cg, args, LineEnding::Newline, PrintStream::Stderr)
 }
 
-/// Map the L1 spec-table arity onto the kernel's own `Arity`. The two
-/// enums are structurally identical but live in different layers (the
-/// kernel names no domain crate), so the crossing is explicit.
-fn kernel_arity(a: builtins::Arity) -> Arity {
-    match a {
-        axle_hir::builtins::Arity::Exact(n) => Arity::Exact(n),
-        axle_hir::builtins::Arity::AtLeast(n) => Arity::AtLeast(n),
-        axle_hir::builtins::Arity::Variadic => Arity::Variadic,
+/// Crosses the L1 spec-table arity onto the kernel's own [`Arity`]. The kernel
+/// names no domain crate and neither enum is local, so the crossing is a trait
+/// of this module with the spec arity as its receiver.
+trait ToKernelArity {
+    fn to_kernel(self) -> Arity;
+}
+
+impl ToKernelArity for builtins::Arity {
+    fn to_kernel(self) -> Arity {
+        match self {
+            builtins::Arity::Exact(count) => Arity::Exact(count),
+            builtins::Arity::AtLeast(count) => Arity::AtLeast(count),
+            builtins::Arity::Variadic => Arity::Variadic,
+        }
     }
 }
 
@@ -172,15 +181,13 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     // per combination.
     if let Some(word) = builtins::word_intrinsic(id) {
         let arity = builtins::arity_for(id)
-            .map(kernel_arity)
+            .map(ToKernelArity::to_kernel)
             .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
         check_arity(id, arity, args)?;
         return word::lower_word(cg, word.access, args);
     }
-    // Route through the compilation-wide `BuiltinDispatcher` (built once in
-    // `ProgramCodegen::new_with_opts`). `lookup` copies the entry out, so the
-    // `&cg.builtins` borrow ends at this `let` before `lower` re-borrows `cg`;
-    // the kernel's in-place `dispatch` would hold it across the `&mut cg`.
+    // `lookup` copies the entry out so the `&cg.builtins` borrow ends before
+    // `lower` re-borrows `cg`; the kernel's in-place `dispatch` would hold it.
     let (arity, lower) = cg
         .builtins
         .lookup(id.0)
@@ -255,9 +262,8 @@ mod tests {
         );
     }
 
-    /// Regression: `println(1, "two", 3.0)` must emit one typed
-    /// `axle_printf_*` call per arg and close with
-    /// `axle_printf_0("\n")`.
+    /// `println(1, "two", 3.0)` emits one typed `axle_printf_*` call per
+    /// argument, with the newline folded into the last one's format.
     #[test]
     fn println_variadic_emits_one_printf_per_arg() {
         let int1 = HirExpr::new(
@@ -331,7 +337,7 @@ mod tests {
 
     /// `eprintln(42)` must route to the stderr `axle_eprintf_d` wrapper, not
     /// `axle_printf_d` — the whole point of the stream split
-    /// (`print::stream_spec`). Without the split every `eprintln` would
+    /// (`print::stream::PrintStream::spec_for`). Without the split every `eprintln` would
     /// silently write stdout.
     #[test]
     fn eprintln_i32_emits_eprintf_not_printf() {
@@ -558,8 +564,7 @@ mod tests {
     /// panic or a miscompile. A mismatched `IntLiteral`/`Tuple` is caught
     /// by the literal-lowering guard before `coerce_print_arg`'s
     /// exhaustive arm; either way the failure is a typed `Internal`
-    /// error, which is the contract this test pins (no panic family,
-    /// CONV-023).
+    /// error, which is the contract this test pins.
     #[test]
     fn test_coerce_print_arg_unsupported_type_errors() {
         let arg = HirExpr::new(
@@ -726,7 +731,7 @@ mod tests {
     #[test]
     fn test_compare_unsupported_type_errors() {
         // A tuple has no total order; compare must surface a typed
-        // Internal error (no panic, CONV-023) rather than miscompile.
+        // Internal error rather than a panic or a miscompile.
         let t = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -829,21 +834,19 @@ mod tests {
         );
     }
 
-    /// Lock the hand-written `axle_hir::builtins::Arity` → kernel
-    /// `axle_codegen_kernel::dispatch::Arity` bridge (`kernel_arity`). The two enums
-    /// are structurally identical but live in different layers; the
-    /// `match` in `kernel_arity` is already exhaustive at compile time (a
-    /// new source variant reddens it), and this pins the value mapping so
-    /// an `Exact`↔`AtLeast` transposition can't slip through silently.
+    /// Pins the value mapping of [`ToKernelArity`], whose `match` is already
+    /// exhaustive: an `Exact`/`AtLeast` transposition would still compile.
     #[test]
     fn kernel_arity_bridges_every_variant_in_phase() {
         use axle_hir::builtins::Arity as H;
 
+        use super::ToKernelArity;
+
         use axle_codegen_kernel::dispatch::Arity as K;
 
-        assert_eq!(super::kernel_arity(H::Exact(3)), K::Exact(3));
-        assert_eq!(super::kernel_arity(H::AtLeast(2)), K::AtLeast(2));
-        assert_eq!(super::kernel_arity(H::Variadic), K::Variadic);
+        assert_eq!(H::Exact(3).to_kernel(), K::Exact(3));
+        assert_eq!(H::AtLeast(2).to_kernel(), K::AtLeast(2));
+        assert_eq!(H::Variadic.to_kernel(), K::Variadic);
     }
 
     // ── `builtins::bits` — IR-shape coverage ─────────────────────────────
@@ -894,8 +897,8 @@ mod tests {
         )
         .expect("popcnt_i32 must compile");
         // `ctpop` takes no `is_zero_poison` flag — a single-argument call,
-        // unlike `cttz`/`ctlz`. Asserting the exact call text catches a
-        // regression that accidentally threads the poison bool through.
+        // unlike `cttz`/`ctlz`. Asserting the exact call text catches an
+        // accidental poison bool threaded through.
         assert!(
             ir.contains("call i32 @llvm.ctpop.i32(i32 7)"),
             "popcnt_i32(7) must call @llvm.ctpop.i32(i32 7) with no extra arg — IR:\n{ir}"

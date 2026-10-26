@@ -17,7 +17,7 @@
 //! greps to make the report bearable.
 //!
 //! Here a finding is a **string literal**, which prose cannot produce, and the
-//! declaring modules — `labels.rs` and `abi/` — are skipped by name.
+//! declaring modules — `labels/` and `abi/` — are skipped by name.
 //!
 //! # The two halves are not the same rule, and the difference is the fix
 //!
@@ -27,7 +27,7 @@
 //! constant does not receive that rename.
 //!
 //! A **label** may be named locally — the kernel is language-agnostic and
-//! cannot reach `labels.rs`, so a file-local `const NAME: &str = …` is exactly
+//! cannot reach `labels/`, so a file-local `const NAME: &str = …` is exactly
 //! the prescribed fix. What is forbidden is spelling one **inline at the call**,
 //! where the vocabulary has no author. So the label half asks whether the
 //! literal sits in argument position, which is the structural form of the
@@ -45,7 +45,7 @@ use crate::report::{Finding, Report, Rule};
 
 /// The files that *declare* the names, and so must hold them literally.
 const SSOT: &[&str] = &[
-    "crates/3-codegen/axle_codegen/src/labels.rs",
+    "crates/3-codegen/axle_codegen/src/labels",
     "crates/0-base/axle_common/src/abi",
 ];
 
@@ -144,7 +144,7 @@ impl Walk {
                     line_of(s.span()),
                     format!("\"{v}\""),
                     "name the label once and pass the name: a `LL_*` const or an \
-                     `ll_*` factory in `labels.rs`, or — in the kernel, which cannot \
+                     `ll_*` factory in `labels/`, or — in the kernel, which cannot \
                      reach it — a file-local `const NAME: &str`"
                         .to_string(),
                 ));

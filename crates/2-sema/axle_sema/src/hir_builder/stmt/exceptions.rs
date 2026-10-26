@@ -29,7 +29,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     // Flip the program-wide exception flag so codegen's `main_prologue::emit_class_registry`
     // knows the throwable-class table is queried at runtime; without it every binary pays the
     // class-registration prologue though pure compute programs never throw.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
     let v = lower_thrown(ctx, value);
     // `throw` only makes sense for a throwable object — a pointer, which the `__axle_throw`
     // runtime stub requires. Reject non-pointer throws here so compilation stops on the source
@@ -43,7 +43,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
         HirStmtKind::Throw(axle_hir::HirThrowStmt {
             value: v,
             thrown_class,
-            // `drop_insertion` decides this, once the ledger says who owns what.
+            // `drop_insertion` decides this, once the drop plan says who owns what.
             value_owned: false,
         }),
         span,
@@ -69,15 +69,10 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
         } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
                 if is_constructible_type(ctx, name) {
-                    // A stdlib class named nowhere else in the unit is not
-                    // materialised yet: `!` clauses resolve before any body, so a
-                    // throwable on the signature is already in, while one caught
-                    // locally reaches this as the first mention of its name, and
-                    // `new_expr` needs the type registered first. The name
+                    // A throwable caught locally is the first mention of its name,
+                    // and `new_expr` needs the type registered first. The name
                     // resolved through the metadata above, so this completes that
-                    // lookup rather than guessing — a name the metadata does not
-                    // know never reaches here, and it is idempotent for one
-                    // already synthesised.
+                    // lookup; it is idempotent for one already synthesised.
                     if ctx.naming.ids.lookup_type(name).is_none() {
                         let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
@@ -109,7 +104,7 @@ pub(crate) fn try_catch(
 ) -> HirStmt {
     // See `throw` for the rationale — try/catch is the consumer side
     // of the exception class registry, same gate.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     // The finally block is a scoped block like the try block —
@@ -225,8 +220,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         .collect();
     // The bound variable's type: the single caught type, or — for a
     // multi-catch `X | Y` — the common `Exception` base (the only
-    // fields/methods guaranteed across every union member). Precise
-    // least-upper-bound is a future refinement.
+    // fields/methods guaranteed across every union member).
     let exc_ty = if exception_types.len() == 1 {
         exception_types[0].clone()
     } else {

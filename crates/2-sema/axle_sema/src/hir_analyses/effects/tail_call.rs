@@ -28,16 +28,14 @@ use std::collections::HashSet;
 
 use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 
-/// Walk every function and populate `program.tail_call_sites`.
-/// Idempotent: clears the set first so repeated runs don't
-/// accumulate stale ids.
+/// Walk every function and publish `program.tail_call_sites`. The publish
+/// replaces the set, so a repeated run cannot accumulate stale ids.
 pub(crate) fn compute(program: &mut HirProgram) {
-    program.tail_call_sites.clear();
     let mut sites: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
         scan_block(&f.body, &mut sites);
     }
-    program.tail_call_sites = sites;
+    program.set_tail_call_sites(sites);
 }
 
 /// Scan a block for `Return(Some(Call(_)))` and recurse into nested
@@ -101,6 +99,7 @@ fn scan_block(block: &HirBlock, out: &mut HashSet<HirNodeId>) {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }

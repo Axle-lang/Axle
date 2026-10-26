@@ -22,12 +22,11 @@ use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 
-/// Lower a `HeapArrayInit`. Allocates a header-bearing heap buffer
-/// (`malloc_array_core`, count = element count, no runtime guard — the count is
-/// a compile-time constant, zero for a `T[]`-targeted `[]`) and fills it,
-/// returning the user pointer
-/// (past the header) so bounds-checked indexing and the scope-exit free read
-/// the `[ capacity | length ]` header exactly like a `malloc<T>(n)` buffer.
+/// Lowers a `HeapArrayInit` to the user pointer (past the header) of a
+/// header-bearing buffer from `malloc_array_core`, so indexing and the
+/// scope-exit free read the `[ capacity | length ]` header like a `malloc<T>(n)`
+/// buffer. The count is a compile-time constant (zero for a `T[]`-targeted
+/// `[]`), so the allocation carries no runtime guard.
 pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
@@ -41,13 +40,13 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     let slots = elements.len() as u64;
     let count = cg.ir().const_exact(i64_ty, i128::from(slots))?;
-    let buffer = mem::malloc_array_core(cg, &elem_hir, count, strategy, false)?;
+    let buffer =
+        mem::malloc_array_core(cg, &elem_hir, count, strategy, mem::DataInit::Uninitialised)?;
     let buffer_ptr = buffer.expect_pointer("heap_array_init")?;
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
 
-    // Every element is lowered before any of them is stored, so the copy below
-    // can be weighed against the run as a whole. The order the elements are
-    // evaluated in is unchanged, and the allocation still precedes all of them.
+    // All elements are lowered before any is stored, so the block copy can be
+    // weighed against the whole run; evaluation order is unchanged.
     let mut values = Vec::with_capacity(elements.len());
     for e in elements {
         let v_raw = cg.lower_expr(e)?;
@@ -67,10 +66,8 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
 
     for (i, v) in values.into_iter().enumerate() {
         let idx = cg.ir().const_exact(i64_ty, i as i128)?;
-        // The buffer holds exactly `slots` elements and `i` runs below it, so
-        // the in-bounds claim is one the kernel *checks* rather than one this
-        // site asserts: `from_const_bound` reads the constant index and the
-        // constant length and refuses the pair it cannot discharge.
+        // `from_const_bound` checks the constant index against the constant
+        // length instead of this site asserting it.
         let inside = InBounds::from_const_bound(idx, slots).ok_or_else(|| {
             internal_err(msg::literal_slot_not_in_its_own_buffer(i, elements.len()))
         })?;
@@ -86,22 +83,18 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     Ok(buffer)
 }
 
-/// Fill a freshly allocated buffer from a read-only global holding the run's
-/// bytes.
+/// Fills a fresh buffer from a read-only global holding the run's bytes.
 ///
-/// A literal whose every element is already a constant **is** one `[N x T]`
-/// value, so its contents are a block copy rather than one GEP and one store per
-/// element: `[0, 0, 2, 0x7d]` spelled in the source stops costing an unrolled
-/// run of address computations in every caller of the function that builds it.
+/// A literal whose every element is a constant **is** one `[N x T]` value, so it
+/// becomes a block copy instead of one GEP and store per element.
 ///
-/// The global goes through [`module::define_content_addressed`] rather than
-/// `declare_global`, which is what gives it `constant`, `private` and
-/// `unnamed_addr` together — `unnamed_addr` being the one that lets the linker
-/// fold two runs of equal bytes.
+/// The global goes through [`module::define_content_addressed`], which makes it
+/// `constant`, `private` and `unnamed_addr` together; `unnamed_addr` lets the
+/// linker fold two runs of equal bytes.
 ///
-/// Refusing is always safe: an element kind the kernel will not fold into a
-/// constant array, or a composite element whose extent is not a literal here,
-/// leaves the caller to store slot by slot.
+/// The caller falls back to slot-by-slot stores for an element kind the kernel
+/// will not fold into a constant array, or a composite element whose extent is
+/// not a literal.
 fn fill_from_constant_run<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     buffer_ptr: Pointer<'ctx>,

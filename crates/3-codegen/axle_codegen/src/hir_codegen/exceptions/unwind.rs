@@ -1,17 +1,16 @@
 //! Unwind-path terminators and propagation.
 //!
-//! `emit_unwind_terminator` closes the current basic block with the
-//! right shape for the function: `axle_unhandled_exception +
-//! unreachable` for `main`, `return undef` otherwise so the caller's
-//! polling check picks the exception up frame by frame.
+//! `emit_unwind_terminator` closes the current block with the shape the
+//! function needs: `axle_unhandled_exception` + `unreachable` for `main`, a
+//! tagged return for a frame that reports through its return, `ret undef`
+//! otherwise so the caller's polling check picks the exception up frame by frame.
 //!
-//! `emit_unwind_propagation` runs the full cleanup chain followed by
-//! `emit_unwind_terminator`. Used by post-call polling when no
-//! try-scope is active.
+//! `emit_unwind_propagation` runs the full cleanup chain, then hands the failure
+//! out of the frame. Post-call polling uses it when no try-scope is active, and
+//! `rethrow_exception` when no outer scope exists.
 //!
-//! `rethrow_exception` is the "no catch matched" tail of a dispatch
-//! chain. Routes to an outer try-scope if available, else runs the
-//! standard cleanup chain and emits the runtime abort.
+//! `rethrow_exception` is the "no catch matched" tail of a dispatch chain: into
+//! the outer try-scope when there is one, else out of the frame.
 
 use axle_common::abi::symbol;
 
@@ -25,12 +24,11 @@ use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Close the current basic block with the terminator its function's shape
-/// asks for (module doc).
+/// Closes the current block with the terminator its function's shape asks for
+/// (module doc).
 ///
-/// Cleanups are the caller's responsibility — this emits the terminator
-/// instruction alone, which is what lets the direct-throw and post-call
-/// propagation paths share it.
+/// Cleanups are the caller's: the terminator alone is what the direct-throw and
+/// post-call propagation paths share.
 pub(in crate::hir_codegen) fn emit_unwind_terminator(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
@@ -59,11 +57,11 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
 }
 
 /// The cleanup chain, then the failure handed out of the frame by
-/// [`emit_failure_exit`] — the propagation path with no try-scope active.
+/// [`emit_failure_exit`]: the propagation path with no try-scope active.
 ///
 /// The caller takes the exception into SSA *before* running any active
 /// `finally` (so a call inside a `finally` cannot re-observe a pending
-/// exception), so the runtime thread-local is clear here and the
+/// exception); the runtime thread-local is therefore clear here and the
 /// `(value, class_id)` pair is all that is left of the failure.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
@@ -74,13 +72,13 @@ pub(super) fn emit_unwind_propagation<'ctx>(
     emit_failure_exit(cg, value, class_id)
 }
 
-/// Hand the failure `(value, class_id)` to the frame's caller, by the way that
-/// caller looks for it, and close the block.
+/// Hands the failure `(value, class_id)` to the frame's caller, the way that
+/// caller looks for it, and closes the block.
 ///
 /// A tagged frame writes the record it was given and returns the tag; any other
 /// frame re-arms the runtime slot with `__axle_throw` and takes its ordinary
-/// terminator. The two ends of the transport meet here and in
-/// [`super::post_call_check::FailureSource`], and nowhere else.
+/// terminator. The two ends of the transport meet here and in the reading of
+/// `FailureSource`.
 pub(super) fn emit_failure_exit<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     value: Pointer<'ctx>,
@@ -99,16 +97,14 @@ pub(super) fn emit_failure_exit<'ctx>(
 }
 
 /// The "no catch matched" tail of a dispatch chain (module doc): into the
-/// outer try-scope's slots when there is one, otherwise the abort.
+/// outer try-scope's slots when there is one, otherwise out of the frame.
 ///
-/// The propagation path fires the cleanup chain here because the originating
-/// throw only emitted the cleanups *above* its own try-scope depth — any
-/// `synchronized` englobing the rethrown try is still pending and would
-/// otherwise leak. The abort that ends the path never returns, so this is the
-/// last chance to release them before the frame is unwound.
+/// The out-of-frame path fires the cleanup chain here because the originating
+/// throw only emitted the cleanups *above* its own try-scope depth; a
+/// `synchronized` enclosing the rethrown try is still pending and would leak.
 ///
 /// `releases` are the exit releases of the sites routed into the `try` being
-/// left: they travel with the exception to the scope that now holds it, or are
+/// left: they travel with the exception to the scope that receives it, or are
 /// replayed when it leaves the frame.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -116,30 +112,26 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
     releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
     let target_scope = cg.state.scopes.innermost_try();
-    // The `finally` of every construct this rethrow abandons runs first: a `try`
-    // nested in a catch body of a `try … finally` leaves that construct's
-    // protected region, whose scope is already popped, so the dispatch blocks
-    // cannot reach its `finally`.
+    // A `try` nested in a catch body of `try … finally` leaves a construct whose
+    // scope is already popped, so the dispatch blocks cannot reach its `finally`.
     cg.emit_finallies_above_depth(target_scope.map_or(0, |scope| scope.finally_depth))?;
     if cg.current_block_is_terminated() {
         return Ok(());
     }
     let Some(outer) = target_scope else {
-        // No outer try: the exception leaves the frame, so what its site withheld
-        // is owed now — after the `finally` bodies that ran before this point.
+        // The exception leaves the frame, so what its site withheld is owed
+        // here, after the `finally` bodies above.
         cg.emit_exit_release(exception.exit_release, &releases)?;
-        // The same chain the standalone post-call propagation runs.
         return emit_unwind_propagation(cg, exception.object, exception.class_id);
     };
-    // Cleanups registered between the outer try and this rethrow site are
-    // leaving their scope, so the catch handler must see them gone;
-    // cleanups englobing the outer try stay pending.
+    // Cleanups between the outer try and this site leave their scope; those
+    // enclosing the outer try stay pending.
     cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
-    // A caught object abandoned between the rethrow site and the outer try
-    // is released here; one whose handler sits *inside* the outer try is
-    // below its floor and keeps its own exit.
+    // A caught object abandoned between this site and the outer try is released;
+    // one whose handler sits *inside* the outer try is below its floor and keeps
+    // its own exit.
     cg.emit_caught_exception_frees_above_depth(outer.caught_exception_depth)?;
-    // The sites whose exception this was now belong to the scope holding it.
+    // The exception's raising sites belong to the scope holding it.
     cg.state.scopes.adopt_exit_releases(releases)?;
     outer.receive(cg, exception)
 }

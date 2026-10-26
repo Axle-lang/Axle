@@ -3,22 +3,20 @@
 //!
 //! Entry invariant: `array_ty` is `Array { size: Dynamic, elem }`; sema has
 //! already run the homogeneity / operand-kind / copy-ownership checks and
-//! stamped `copy_inc` (`Some(class)` **iff** the element type is `Shared<U>`
-//! — one `RefcountInc` per copied slot, co-owning the referent, balanced by
-//! the scope-exit `FreeArray` `RefcountDec`). Codegen reads the stamped
-//! fields (CONV-001) and never peels the element type to re-derive them.
+//! stamped `copy_inc` (`Some(class)` **iff** the element type is `Shared<U>`:
+//! one `RefcountInc` per copied slot, co-owning the referent, balanced by the
+//! scope-exit `FreeArray` `RefcountDec`). Codegen reads the stamp and never
+//! peels the element type itself.
 //!
-//! Emission (all reads are of stamped fields — CONV-001 clean):
-//! 1. Pre-evaluate every operand **once, left to right** — each plain
-//!    element to a value, each spread source to its user pointer and its
-//!    runtime length (read once each).
+//! Emission:
+//! 1. Pre-evaluate every operand **once, left to right**: each plain element to
+//!    a value, each spread source to its user pointer and runtime length.
 //! 2. `total = Σ(1 per plain) + Σ(len per spread)`.
-//! 3. Allocate a header-bearing heap buffer through the same
-//!    `malloc_array_core` runtime-count path `malloc<T>(n)` uses (the tier
-//!    is chosen at run time — a spread total is never a compile-time
-//!    constant).
-//! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
-//!    slot is `RefcountInc`-ed as it is copied.
+//! 3. Allocate a header-bearing heap buffer through `malloc_array_core`, the
+//!    runtime-count path `malloc<T>(n)` uses (a spread total is never a
+//!    compile-time constant).
+//! 4. Copy each segment in order, threading a write cursor; a `Shared<U>` slot
+//!    is `RefcountInc`-ed as it is copied.
 
 use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
@@ -37,12 +35,10 @@ use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
 
-/// The per-slot co-owning increment a copied element takes: the stamped
-/// class (`class = None` — scalar / borrowed `string` / trait-object
-/// element — means no inc at all), the stamped atomic-vs-plain shape, and
-/// the null-guard shape classified off the element type. The three travel
-/// together from [`array_concat`] into every copied slot, plain and spread
-/// alike.
+/// The per-slot co-owning increment a copied element takes: the stamped class
+/// (`None` for a scalar, borrowed `string` or trait-object element means no
+/// inc), the stamped atomicity, and the null-guard shape. The three travel
+/// together from [`array_concat`] into every copied slot.
 #[derive(Clone, Copy)]
 struct CopyInc {
     class: Option<TypeId>,
@@ -50,8 +46,7 @@ struct CopyInc {
     nullability: PointerNullability,
 }
 
-/// Co-own one copied slot's referent. A no-op for a `class = None` element
-/// (nothing refcounted was copied).
+/// Co-owns one copied slot's referent; a no-op for a `class = None` element.
 fn emit_copy_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inc: CopyInc,
@@ -64,9 +59,8 @@ fn emit_copy_inc<'ctx, 'hir>(
     refcount::emit_refcount_inc_ptr(cg, inc.atomicity, ptr, inc.nullability)
 }
 
-/// A pre-evaluated segment: operands are lowered once, in source order,
-/// before the buffer is allocated, so a source with a side effect runs once
-/// and in the order the source states.
+/// A segment lowered before the buffer is allocated, so a source with a side
+/// effect runs once and in source order.
 enum Prepared<'ctx> {
     /// A plain element value, already widened to the element storage type.
     One(Value<'ctx>),
@@ -77,9 +71,9 @@ enum Prepared<'ctx> {
     },
 }
 
-/// Lower an `ArrayConcat`. Returns the user pointer (past the
-/// `[ capacity | length ]` header) of the freshly concatenated buffer,
-/// freed once at scope exit by `drop_insertion`'s `FreeArray` / `DropArray`.
+/// Lowers an `ArrayConcat` to the user pointer (past the `[ capacity | length ]`
+/// header) of the fresh buffer, freed once at scope exit by `drop_insertion`'s
+/// `FreeArray` / `DropArray`.
 pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     segments: &[HirArraySegment],
@@ -95,27 +89,23 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     let inc = CopyInc {
         class: copy_inc,
         atomicity,
-        // A source slot can be null even when the element type is a
-        // non-nullable `Shared<U>`: sema's `zero_data` zeroes an owning
-        // buffer's capacity. The teardown walk guards on the same reading
-        // (`array_free`), and so does the copy that reads those slots.
+        // A source slot can be null even for a non-nullable `Shared<U>`: sema's
+        // `zero_data` zeroes an owning buffer's capacity (as `array_free` assumes).
         nullability: PointerNullability::MaybeNull,
     };
 
     let prepared = prepare_segments(cg, segments, &elem_hir)?;
     let total = total_length(cg, &prepared)?;
-    let buffer = mem::malloc_array_core(cg, &elem_hir, total, strategy, false)?;
+    let buffer =
+        mem::malloc_array_core(cg, &elem_hir, total, strategy, mem::DataInit::Uninitialised)?;
     let base = buffer.expect_pointer("array concat buffer")?;
 
     copy_into(cg, prepared, &elem_hir, base, inc)?;
     Ok(buffer)
 }
 
-/// Lower every operand once, in source order — single evaluation, in the
-/// evaluation order the source states.
-///
-/// Nothing is allocated yet: the buffer's size is not known until every spread
-/// has reported its length.
+/// Lowers every operand once, in source order. Nothing is allocated at this point: the
+/// buffer's size is unknown until every spread has reported its length.
 fn prepare_segments<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     segments: &[HirArraySegment],
@@ -161,14 +151,13 @@ fn total_length<'ctx, 'hir>(
     Ok(total)
 }
 
-/// Copy each segment into `buffer`, threading the write cursor.
+/// Copies each segment into `buffer`, threading the write cursor.
 ///
-/// The cursor stays pure SSA: a spread loop keys its store off `cursor + j`
-/// rather than mutating the cursor inside the loop. The `j` counter is one
-/// entry-block slot shared by every spread — an entry alloca is promoted by
-/// mem2reg, while a body-positioned one re-allocates per surrounding-loop
-/// iteration. It is opened on the first spread rather than up front, so a
-/// literal of plain elements allocates nothing.
+/// The cursor stays pure SSA: a spread loop stores at `cursor + j` instead of
+/// mutating the cursor. The `j` counter is one entry-block slot shared by every
+/// spread (a body-positioned alloca would re-allocate per surrounding-loop
+/// iteration), opened on the first spread so a literal of plain elements
+/// allocates nothing.
 fn copy_into<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     prepared: Vec<Prepared<'ctx>>,
@@ -221,12 +210,10 @@ fn copy_into<'ctx, 'hir>(
     Ok(())
 }
 
-/// The element-0 pointer of a spread source. A dynamic `T[]` / heap buffer
-/// lowers directly to its user pointer; a static `T[N]` lowers to an inline
-/// aggregate value, which is spilled to an entry-block alloca so its
-/// elements become addressable by a flat GEP (the alloca base is the
-/// element-0 address; its constant length is read via `static_array_len`, so
-/// no header is ever consulted).
+/// The element-0 pointer of a spread source. A dynamic `T[]` lowers to its user
+/// pointer; a static `T[N]` lowers to an inline aggregate, spilled to an entry
+/// slot so a flat GEP can address its elements (its length comes from
+/// `static_array_len`, so no header is consulted).
 fn source_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     src: Value<'ctx>,
@@ -239,10 +226,9 @@ fn source_base_ptr<'ctx, 'hir>(
     Ok(slot.ptr())
 }
 
-/// The runtime element count of a spread source. A static `T[N]` source
-/// folds to the constant `N`; a dynamic `T[]` reads the `[ cap | length ]`
-/// header once off the already-lowered user pointer (single-eval — the
-/// pointer is not re-lowered).
+/// The element count of a spread source: the constant `N` for a static `T[N]`,
+/// else the header length read off the already-lowered pointer (the source is
+/// not lowered twice).
 fn spread_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     source: &HirExpr,
@@ -259,8 +245,7 @@ fn spread_len<'ctx, 'hir>(
     Ok(cg.ir().load_int_at(len_gep, labels::LL_CONCAT_SPREAD_LEN)?)
 }
 
-/// Store `v` at `buffer[idx]` through a flat single-index GEP off the user
-/// pointer.
+/// Stores `v` at `buffer[idx]` through a flat single-index GEP.
 fn store_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer_ptr: Pointer<'ctx>,
@@ -285,12 +270,9 @@ fn store_slot<'ctx, 'hir>(
     Ok(())
 }
 
-/// One spread segment's copy: source buffer, destination cursor, and the
-/// element shape both sides address through.
-///
-/// A named group rather than six positionals — four of them are pointers or
-/// `i64`s, and at the call site nothing would catch a transposed pair
-/// (CONV-014).
+/// One spread segment's copy: source buffer, destination cursor, and the element
+/// shape both sides address through. Named because several fields share a type
+/// and a transposed pair would go unnoticed at the call site.
 struct SpreadCopy<'ctx> {
     /// The destination buffer being assembled.
     buffer: Pointer<'ctx>,
@@ -308,10 +290,8 @@ struct SpreadCopy<'ctx> {
     j_slot: Addr<'ctx>,
 }
 
-/// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
-///
-/// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
-/// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
+/// Copies `src[j]` into `buffer[cursor + j]` for `j in 0..len`, `RefcountInc`-ing
+/// a `Shared<U>` slot (`inc.class = Some(_)`) on the way in.
 fn copy_spread<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     spread: SpreadCopy<'ctx>,

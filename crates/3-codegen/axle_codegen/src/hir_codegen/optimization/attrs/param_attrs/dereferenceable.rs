@@ -11,8 +11,7 @@
 //! [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle through
 //! [`pointee::layout_of`] — the copy the return slot shares. Why only
 //! `own` / `shared` / `borrow` / `arenaref` of a class qualify is in the attrs
-//! page; the gate here is sema's non-null stamp, projected, never re-derived
-//! (CONV-001).
+//! page; the gate here is sema's non-null stamp, projected, never re-derived.
 //!
 //! The two travel together because both rest on that same sized-live-pointee
 //! fact: a pointer whose extent is known but whose alignment is not would still
@@ -76,7 +75,7 @@ mod tests {
         let i64_ty = context.types().int(IntBits::B64);
         let st = context.types().named_struct("T.Klass");
         st.set_body(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
-        cg.mcg.type_mapper.register_user_type(CLASS_ID.0, st);
+        cg.mcg.type_mapper.register_user_type(CLASS_ID, st);
         cg
     }
 

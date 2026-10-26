@@ -44,7 +44,7 @@ pub(crate) fn stamp(program: &mut HirProgram) {
             f.set_accessor(accessor);
         }
     }
-    program.analyses_run.accessor_shape = true;
+    program.mark_analysis_ran(|ran| &mut ran.accessor_shape);
 }
 
 /// The one shape `f` has, if any.

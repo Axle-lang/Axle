@@ -40,22 +40,30 @@ use super::sealed::Wraps;
 /// The machine representation of a value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Repr<'ctx>(pub(super) BasicTypeEnum<'ctx>);
+pub struct Repr<'ctx> {
+    pub(super) llvm: BasicTypeEnum<'ctx>,
+}
 
 /// An integer representation, carrying its width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct IntRepr<'ctx>(pub(super) IntType<'ctx>);
+pub struct IntRepr<'ctx> {
+    pub(super) llvm: IntType<'ctx>,
+}
 
 /// A register aggregate's representation, carrying its field list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct StructRepr<'ctx>(pub(super) StructType<'ctx>);
+pub struct StructRepr<'ctx> {
+    pub(super) llvm: StructType<'ctx>,
+}
 
 /// A floating-point representation, carrying its width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct FloatRepr<'ctx>(pub(super) FloatType<'ctx>);
+pub struct FloatRepr<'ctx> {
+    pub(super) llvm: FloatType<'ctx>,
+}
 
 /// The representation of an address.
 ///
@@ -63,17 +71,23 @@ pub struct FloatRepr<'ctx>(pub(super) FloatType<'ctx>);
 /// nothing about the pointee.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct PointerRepr<'ctx>(pub(super) PointerType<'ctx>);
+pub struct PointerRepr<'ctx> {
+    pub(super) llvm: PointerType<'ctx>,
+}
 
 /// A fixed run's representation, carrying its element type and length.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct ArrayRepr<'ctx>(pub(super) ArrayType<'ctx>);
+pub struct ArrayRepr<'ctx> {
+    pub(super) llvm: ArrayType<'ctx>,
+}
 
 /// A lane bundle's representation, carrying its element type and lane count.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct VectorRepr<'ctx>(pub(super) VectorType<'ctx>);
+pub struct VectorRepr<'ctx> {
+    pub(super) llvm: VectorType<'ctx>,
+}
 
 macro_rules! repr_kind {
     ($($name:ident wrapping $inner:ident, narrowed by $as:ident),* $(,)?) => {$(
@@ -81,17 +95,17 @@ macro_rules! repr_kind {
             type Llvm = $inner<'ctx>;
 
             fn wrap(ty: $inner<'ctx>) -> Self {
-                Self(ty)
+                Self { llvm: ty }
             }
 
             fn llvm(self) -> $inner<'ctx> {
-                self.0
+                self.llvm
             }
         }
 
         impl<'ctx> From<$name<'ctx>> for Repr<'ctx> {
             fn from(t: $name<'ctx>) -> Self {
-                Repr(t.0.into())
+                Repr { llvm: t.llvm.into() }
             }
         }
 
@@ -99,7 +113,7 @@ macro_rules! repr_kind {
 
         impl std::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(self.0.to_string().trim_matches('"'))
+                f.write_str(self.llvm.to_string().trim_matches('"'))
             }
         }
 
@@ -107,8 +121,8 @@ macro_rules! repr_kind {
             #[doc = concat!("This representation as a `", stringify!($name), "`, when it is one.")]
             #[must_use]
             pub fn $as(self) -> Option<$name<'ctx>> {
-                match self.0 {
-                    BasicTypeEnum::$inner(t) => Some($name(t)),
+                match self.llvm {
+                    BasicTypeEnum::$inner(t) => Some($name { llvm: t }),
                     _ => None,
                 }
             }
@@ -131,11 +145,11 @@ impl<'ctx> Wraps<'ctx> for Repr<'ctx> {
     type Llvm = BasicTypeEnum<'ctx>;
 
     fn wrap(ty: BasicTypeEnum<'ctx>) -> Self {
-        Self(ty)
+        Self { llvm: ty }
     }
 
     fn llvm(self) -> BasicTypeEnum<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -147,14 +161,14 @@ impl<'ctx> Wraps<'ctx> for Repr<'ctx> {
 /// reader expects a type.
 impl std::fmt::Display for Repr<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0.to_string().trim_matches('"'))
+        f.write_str(self.llvm.to_string().trim_matches('"'))
     }
 }
 
 /// A signature as it reads in the IR — `i64 (ptr, i32)`. See [`Repr`]'s.
 impl std::fmt::Display for FnRepr<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0.to_string().trim_matches('"'))
+        f.write_str(self.llvm.to_string().trim_matches('"'))
     }
 }
 
@@ -201,12 +215,14 @@ pub enum Packing {
 /// holding only a context — and two matches over [`IntBits`] would be two
 /// places for a width to be wrong.
 pub(super) fn int_type(ctx: &Context, bits: IntBits) -> IntRepr<'_> {
-    IntRepr(match bits {
-        IntBits::B8 => ctx.i8_type(),
-        IntBits::B16 => ctx.i16_type(),
-        IntBits::B32 => ctx.i32_type(),
-        IntBits::B64 => ctx.i64_type(),
-    })
+    IntRepr {
+        llvm: match bits {
+            IntBits::B8 => ctx.i8_type(),
+            IntBits::B16 => ctx.i16_type(),
+            IntBits::B32 => ctx.i32_type(),
+            IntBits::B64 => ctx.i64_type(),
+        },
+    }
 }
 
 /// The integer representation `kind` lowers to.
@@ -223,7 +239,9 @@ pub(crate) fn int_type_of(ctx: &Context, kind: IntKind) -> IntRepr<'_> {
 /// `ptr_type(AddressSpace::default())` is a site to find again the day a
 /// target's default is not zero.
 pub(super) fn pointer_type(ctx: &Context) -> PointerRepr<'_> {
-    PointerRepr(ctx.ptr_type(AddressSpace::default()))
+    PointerRepr {
+        llvm: ctx.ptr_type(AddressSpace::default()),
+    }
 }
 
 /// The signature of a function: what it takes, and what it answers.
@@ -233,17 +251,19 @@ pub(super) fn pointer_type(ctx: &Context) -> PointerRepr<'_> {
 /// what a call is checked against, which is the whole of its use here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct FnRepr<'ctx>(pub(super) FunctionType<'ctx>);
+pub struct FnRepr<'ctx> {
+    pub(super) llvm: FunctionType<'ctx>,
+}
 
 impl<'ctx> Wraps<'ctx> for FnRepr<'ctx> {
     type Llvm = FunctionType<'ctx>;
 
     fn wrap(ty: FunctionType<'ctx>) -> Self {
-        Self(ty)
+        Self { llvm: ty }
     }
 
     fn llvm(self) -> FunctionType<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -263,7 +283,7 @@ impl<'ctx> Repr<'ctx> {
     /// the number of bytes the datalayout in force gives it.
     #[must_use]
     pub fn is_sized(self) -> bool {
-        self.0.size_of().is_some()
+        self.llvm.size_of().is_some()
     }
 }
 
@@ -275,7 +295,7 @@ impl<'ctx> FnRepr<'ctx> {
     /// answer with. Nothing in this language declares one.
     #[must_use]
     pub fn params(self) -> Vec<Repr<'ctx>> {
-        self.0
+        self.llvm
             .get_param_types()
             .into_iter()
             .filter_map(|p| BasicTypeEnum::try_from(p).ok())
@@ -287,13 +307,13 @@ impl<'ctx> FnRepr<'ctx> {
     /// LLVM's `void`, which is not a representation a value can have.
     #[must_use]
     pub fn returns(self) -> Option<Repr<'ctx>> {
-        self.0.get_return_type().map(Repr::wrap)
+        self.llvm.get_return_type().map(Repr::wrap)
     }
 
     /// How many parameters it declares.
     #[must_use]
     pub fn param_count(self) -> u32 {
-        self.0.count_param_types()
+        self.llvm.count_param_types()
     }
 }
 
@@ -311,13 +331,13 @@ mod adopt_for_tests {
         ($($name:ident from $inner:ident),* $(,)?) => {$(
             impl<'ctx> From<$inner<'ctx>> for $name<'ctx> {
                 fn from(t: $inner<'ctx>) -> Self {
-                    Self(t)
+                    Self { llvm: t }
                 }
             }
 
             impl<'ctx> From<$inner<'ctx>> for Repr<'ctx> {
                 fn from(t: $inner<'ctx>) -> Self {
-                    Repr(t.into())
+                    Repr { llvm: t.into() }
                 }
             }
         )*};
@@ -334,7 +354,7 @@ mod adopt_for_tests {
 
     impl<'ctx> From<BasicTypeEnum<'ctx>> for Repr<'ctx> {
         fn from(t: BasicTypeEnum<'ctx>) -> Self {
-            Repr(t)
+            Repr { llvm: t }
         }
     }
 }

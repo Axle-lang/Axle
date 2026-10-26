@@ -52,7 +52,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for l in &mut program.lambdas {
         rw.visit_lambda(l);
     }
-    program.impl_self_methods = methods;
+    program.set_impl_self_methods(methods);
 }
 
 struct Retargeter<'a> {

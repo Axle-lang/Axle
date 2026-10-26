@@ -1,46 +1,28 @@
 //! Canonical HIR type assignability.
 //!
-//! [`is_assignable_checked`] is the single rule set every HIR builder call
-//! site goes through — parameterised on [`AssignContext`] so e.g.
-//! `return` semantics differ from `==` without duplicating the
-//! walk. [`numeric_rank`] is shared with `binary::arith::check` so
-//! widening and assignability agree on the rank table.
+//! [`is_assignable_checked`] is the single rule set every HIR builder call site
+//! goes through, parameterised on [`AssignContext`] so `return` semantics differ
+//! from `==` without duplicating the walk. [`numeric_rank`] is shared with
+//! `binary::arith::check` so widening and assignability agree on the rank table.
 //!
-//! ## Fast path
-//!
-//! The first check is always `from == to`. That covers most real call
-//! sites — every HIR builder that already unified two operands before
-//! calling us gets an O(1) yes.
-//!
-//! ## Module layout
-//!
-//! * [`rules`] — per-shape rule helpers (pointer-wrapper peel,
-//!   nullable absorption, unit policy, numeric width, array flow).
-//!   Crate-private; the public API is everything re-exported below.
+//! The first check is always `from == to`, an O(1) yes for most call sites.
+//! [`rules`] holds the per-shape helpers (pointer-wrapper peel, nullable
+//! absorption, unit policy, numeric width, array flow) and is crate-private.
 
 mod rules;
 
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
 
-/// Detects the unsound "plain `new` into a `Shared<T>` slot" shape: a
-/// value that is a non-shared heap allocation (`HirExprKind::HeapAlloc`,
-/// i.e. `new T(...)`) flowing into a refcounted `HeapShared` target.
+/// The class a plain `new T(...)` (a `HeapAlloc`) allocates when it flows into
+/// a refcounted `HeapShared` slot, else `None`.
 ///
-/// A plain `new` yields a bare owned pointer with no `{strong, weak}`
-/// header; stored where a `Shared<T>` is expected, the runtime reads that
-/// header off unrelated memory and inc/dec/free corrupt the heap — a
-/// segfault, not a diagnostic. The assignability rule set peels pointer
-/// wrappers and would silently accept the promotion when the annotated
-/// slot type keeps a redundant owning layer (`Shared<T*>`), so the
-/// construction sites reject it explicitly with E0034 and steer the user
-/// to `new shared T(...)` / `Shared::wrap(...)`.
-///
-/// Returns the allocated class [`TypeId`] (to name it in the diagnostic)
-/// when the shape matches, else `None`. Every valid shared form is
-/// excluded: `new shared T(...)` lowers to `SharedAlloc`, `Shared::wrap`
-/// to a `Call`, and aliasing / returning an existing `Shared` carries a
-/// `HeapShared`-typed value — none is a `HeapAlloc`.
+/// A plain `new` has no `{strong, weak}` header, so the runtime would read one
+/// off unrelated memory and corrupt the heap. The rule set peels pointer
+/// wrappers and would accept it when the slot keeps a redundant owning layer
+/// (`Shared<T*>`), so the construction sites reject it with E0034 and point to
+/// `new shared T(...)` / `Shared::wrap(...)`. Those, and aliasing an existing
+/// `Shared`, are not a `HeapAlloc` and pass.
 pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId> {
     if !matches!(target, HirType::HeapShared(_)) {
         return None;
@@ -51,28 +33,23 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
     }
 }
 
-/// Re-export the canonical slice-based trait-implements walker from
-/// `axle_hir` so `assignability` and `HirProgram` share one
-/// implementation (and one depth cap) instead of two drifting copies.
+/// The canonical trait-implements walker from `axle_hir`, so `assignability` and
+/// `HirProgram` share one implementation and one depth cap.
 pub use axle_hir::program::class_implements;
 use axle_hir::program::{base_chain_of, trait_chain_reaches};
 
-/// `true` when a value of type `from` reaches a slot of type `to` as far as
-/// the **arguments of a trait application** are concerned — `true` for every
-/// pair this question does not settle.
+/// Whether `from` reaches a slot of type `to` as far as the **arguments of a
+/// trait application** go; `true` for every pair this does not settle.
 ///
-/// The hierarchy walker answers "does this class implement this trait", which
-/// is the whole question for a bare trait slot. An applied one (`Source<i32>`)
-/// is read by the callee as a *contract*: it types `pull()` from the slot's
-/// arguments. So a class that bound other arguments would have its result typed
-/// from a contract it does not satisfy, and a `trait`-typed value states no
-/// arguments at all — only its own, which must be the slot's.
+/// The hierarchy walker answers "does this class implement this trait", the whole
+/// question for a bare slot. An applied one (`Source<i32>`) is a *contract* the
+/// callee types `pull()` from, so a class that bound other arguments would be
+/// typed from a contract it does not satisfy; a `trait`-typed value carries its
+/// own arguments, which must be the slot's.
 ///
-/// This is not the walker's question: it compares two `TypeId`s, and the
-/// arguments a class bound live in its clause, inside the program. Two shapes
-/// are left to the rules — a value with no user id (nothing to compare), and a
-/// bare reference or a struct, which the rules already answer (a bare `User`
-/// reaches no application, and a struct reaches one only boxed).
+/// The walker compares two `TypeId`s and cannot see the arguments a class bound
+/// in its clause. A value with no user id, a bare reference and a struct are left
+/// to the rules, which already answer them.
 fn reaches_trait_application(program: &HirProgram, from: &HirType, to: &HirType) -> bool {
     // The nullable layer is peeled: a value reaching `Source<i32> | null` is
     // reaching the same contract, and the rules absorb the layer themselves.
@@ -109,39 +86,29 @@ pub fn is_assignable_in_program(
         })
 }
 
-/// The *subtype* relation, despite the name: returns `true` for
-/// identity (`sub == sup`), a (transitive) subclass of a class `sup`,
-/// OR — when `sup` names a trait — a class that implements it.
-/// Walks the `base` chain on `types[sub]`; on a `sup` trait it
-/// consults the implements/extends graph via [`class_implements`].
-/// Non-class user types accept only the identity case otherwise. Bails
-/// after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
+/// The *subtype* relation: identity, a transitive subclass of a class `sup`, or
+/// — when `sup` is a trait — a class implementing it. Other user types accept
+/// only identity. Bails after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
-/// **Trait target, two legs.** A class flows into a trait it implements
-/// (`class_implements`), and a *sub-trait* flows into a super-trait it
-/// transitively `extends` (`trait_chain_reaches`) — so a `Reader` value
-/// passes where a `Closeable` is expected when `trait Reader : Closeable`.
+/// A trait target has two legs: a class flows into a trait it implements
+/// (`class_implements`), and a sub-trait into a super-trait it transitively
+/// `extends` (`trait_chain_reaches`), so a `Reader` passes where a `Closeable`
+/// is expected when `trait Reader : Closeable`.
 ///
-/// Free-function form so both
-/// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
-/// and the late `ReturnTypeChecker` (which holds only a
-/// `&[(TypeId, HirTypeDef)]`) share one implementation.
+/// A free function so [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
+/// and the late `ReturnTypeChecker`, which holds only the type table, share it.
 pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
     if sub == sup {
         return true;
     }
-    // Trait target: a class flows into a trait-typed slot when
-    // it (or a base) implements that trait. The receiver stays a
-    // plain object pointer — trait assignability is RTTI-backed, no
-    // ABI change (see `HirCallTarget::TraitMethod`).
+    // The receiver stays a plain object pointer: trait assignability is
+    // RTTI-backed (see `HirCallTarget::TraitMethod`).
     if matches!(
         types.get(sup.0 as usize).map(|(_, d)| d),
         Some(HirTypeDef::Trait { .. })
     ) {
-        // A sub-trait flows into a super-trait it transitively `extends`
-        // (`Reader` into `Closeable` when `trait Reader : Closeable`): the
-        // `extends` graph decides it, sharing `trait_chain_reaches` with
-        // conformance / vtable-build so the two never disagree.
+        // Shares `trait_chain_reaches` with conformance and vtable-build so
+        // the three never disagree about the `extends` graph.
         if matches!(
             types.get(sub.0 as usize).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
@@ -193,29 +160,20 @@ pub enum AssignContext {
     MatchArm,
 }
 
-/// `true` iff `from` can flow into a slot of type `to` under the
-/// rules of `ctx`. The function never emits diagnostics — callers
-/// own that decision.
+/// Whether `from` flows into a slot of type `to` under `ctx`; emits no
+/// diagnostic.
 ///
-/// On `User(a) ↔ User(b)` this conservative variant only accepts
-/// identity (`a == b`). Production sema must call
-/// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in)
-/// instead — it walks the class `base` chain via
-/// [`is_assignable_checked`] and accepts real
-/// subclass relationships. Test fixtures with no class hierarchy in
-/// scope call this directly; nothing else does.
+/// `User(a) ↔ User(b)` accepts identity only. Production sema calls
+/// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in),
+/// which walks the `base` chain; fixtures with no hierarchy call this.
 #[cfg(test)]
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
     is_assignable_checked(from, to, ctx, |sub, sup| sub == sup)
 }
 
-/// Same shape as `is_assignable` but lets the caller plug in a
-/// hierarchy walker. `class_base(sub, sup)` must return `true` iff
-/// `sub` is `sup` or a (transitive) subclass of `sup`. Non-class
-/// user types should yield `sub == sup` — there's no chain to walk.
-///
-/// The `class_base` closure is only consulted on the `User ↔ User`
-/// arm; every other rule is identical to `is_assignable`.
+/// [`is_assignable`] with a caller-supplied hierarchy walker: `class_base(sub,
+/// sup)` is true iff `sub` is `sup` or a transitive subclass (identity for a
+/// non-class user type). Consulted only on the `User ↔ User` arm.
 pub fn is_assignable_checked<F>(
     from: &HirType,
     to: &HirType,
@@ -225,10 +183,8 @@ pub fn is_assignable_checked<F>(
 where
     F: Fn(TypeId, TypeId) -> bool,
 {
-    // Funnel into the `&dyn Fn`-typed inner so recursive calls through the
-    // pointer-wrapper / array helpers don't stack `&` layers and re-monomorphise
-    // `is_assignable_checked::<&&&…&F>`; the shim erases the closure shape after
-    // one hop, so every inner call re-enters through the same instantiation.
+    // The `&dyn Fn` inner keeps recursion through the wrapper helpers from
+    // re-monomorphising `is_assignable_checked::<&&&…&F>` at every layer.
     rules::is_assignable_dyn(from, to, ctx, &class_base)
 }
 

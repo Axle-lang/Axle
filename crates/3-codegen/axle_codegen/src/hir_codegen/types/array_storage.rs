@@ -86,5 +86,6 @@ fn byte_wide_source(v: Int<'_>) -> Option<Int<'_>> {
     if v.bits() != 1 {
         return None;
     }
-    v.defining_truncation().filter(|src| src.bits() == 8)
+    v.defining_truncation()
+        .filter(|src| src.bits() == IntBits::B8.bits())
 }

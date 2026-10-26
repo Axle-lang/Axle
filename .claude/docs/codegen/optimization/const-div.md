@@ -128,7 +128,7 @@ A node takes the magic path only when **all** of these hold:
 |---|---|
 | signed `i64` `/` or `%` | `HirArithBinary` op, signedness, result type |
 | node stamped with a magic-multiply `DivGuard` | `DivGuard::uses_magic_multiply` |
-| dividend not proven `≥ 0` | `HirArithBinary` range facts (`index` idiom keeps `udiv`/`urem`) |
+| operands not both proven `≥ 0` | `DivFacts::{lhs_range, rhs_range}` through `div_guard::plan` (both proven keeps `udiv`/`urem`, the `index` idiom; a dividend proven `≥ 0` over an unproven divisor stays signed and is eligible) |
 | divisor not a compile-time constant | LLVM constant test (constants go through `const_div`) |
 | opt level `-O2` or `-O3` | `OptLevel::wants_runtime_div_magic` |
 | host target, not Win64 | `CodegenOptions::runtime_div_magic_ok` |
@@ -156,8 +156,8 @@ compile-time `± l` instead, to stay lean.
 `axle_sdiv_magic` carries `nounwind nofree nosync willreturn memory(none) speculatable noinline`. It is pure and total, so LICM lifts the whole call past the eligibility branch into the preheader. `noinline` keeps it out-of-line: its body carries its own bounded loop, and inlining it into the caller's loop would sink that loop inside, where LICM cannot hoist it.
 
 Its definition reaches the user module as a `linkonce_odr` native-IR leaf
-(`RUNTIME_LINKONCE_IR`). `Compiler::import_native_ir` folds it at `-O ≥ 2` on
-a host target, the same gate as the inline leaves. The leaf is a real in-module
+(`RUNTIME_LINKONCE_IR`). `Compiler::import_native_ir` (`compiler/fold.rs`) folds it at `-O ≥ 2` on
+a host target with no allocation counting, the same gate as the inline leaves. The leaf is a real in-module
 symbol, so the monolithic `libaxle_runtime.a` object is never pulled, and
 `globaldce` drops it when unused. The runtime's `build.rs` rewrites the leaf's
 `memory(inaccessiblemem: …)` summary, whatever its access kind, to the pure
@@ -247,17 +247,29 @@ one `i1`.
 | Divisor proven `≥ 1` → drop signed guard | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::div_guard` (literal) and `hir_analyses::arithmetic::positive_range` (interval) |
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::arithmetic::scalar_signedness` |
 | Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::loop_invariant_divisor` |
-| Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
+| Both operands proven `≥ 0` → `udiv`/`urem`; either one → no `INT_MIN / -1` clause | `DivFacts::{lhs_range, rhs_range}` on the node, read by `ops::div_guard::plan` | `hir_analyses::range` |
 | Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_clauses` | `hir_analyses::arithmetic::float_divisor` |
 
-Codegen never inspects the operand range or re-classifies signedness at
-the emission site; it reads the stamped fact and emits the matching
-shape. The `DivGuard` is written only through `hir_analyses::shared::div_facts`,
+Codegen never walks an operand to classify it: the guard, the signedness and
+the proven ranges are all fields on the node, and `ops::div_guard::plan` turns
+them into the plan the emitters follow. The `DivGuard` is written only through `hir_analyses::shared::div_facts`,
 which fuses the three producers above into one plan on the node. See
 [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)
 for the producer side, and
 [`../../sema/analyses/value-range/div-guard.md`](../../sema/analyses/value-range/div-guard.md)
 for the value-range interval that backs `div_guard`.
+
+## Signedness of an integer operation
+
+Three places pick `sdiv` against `udiv`, `ashr` against `lshr`, or a signed
+against an unsigned predicate. Each reads the signedness of the type that owns
+the answer, never a default.
+
+| Place | Rule |
+|---|---|
+| Compound targets (`x /= y`, `x %= y`, `x >>= y`) | The target's own type names the instruction family, as the stand-alone operator does with its left operand. `assignment/assign.rs` passes `result_ty.scalar_signedness()`; no `DivFacts` node exists there, so every guard clause stays. |
+| Range patterns | `PatternSubject` carries the scrutinee's `Signedness` through `pattern_matches` and the struct sub-patterns, and the bounds compare in it. Each bound is extended by its own type, so an unsigned bound with its high bit set is not negative. |
+| Arithmetic reuse | The per-block integer cache (`ops/arith.rs`) keys on operator and operand SSA ids alone, so it stands only for an instruction with no signedness: a wrapping `+` `-` `*`. A `/` `%` is never reused, and neither is a flagged `+` `-` that carries `nsw` or `nuw`. |
 
 ## See also
 

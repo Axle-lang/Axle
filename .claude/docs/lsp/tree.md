@@ -35,7 +35,7 @@ honoured by hand.
   [`identifier-spans.md`](identifier-spans.md).
 
 **The one deliberate divergence** is `AnalyzeOptions::for_lsp`. The preset turns
-`inline_trivial` **off** (and `require_main` off): inlining rewrites a body so an
+`trivial_inlining` **disabled** (and the entry point optional): inlining rewrites a body so an
 identifier does not sit where the user typed it, and hover, goto-definition
 and signature help all resolve by position. Removing the toggle breaks hover on
 every inlined identifier, which is why
@@ -187,12 +187,12 @@ src/
   unit.rs                                    244
   use_paths.rs                               280
   use_sig.rs                                  53
-  ports/                                    1113  (7 fichiers)
+  ports/                                    1121  (7 fichiers)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
     select.rs                                185
-    surface.rs                               247
+    surface.rs                               255
     table.rs                                 268
     testing.rs                                35  [test]
   workspace/                                 512  (3 fichiers)

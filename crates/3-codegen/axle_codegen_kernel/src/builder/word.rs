@@ -85,14 +85,16 @@ impl WordShape {
         if self.order == native {
             return Ok(None);
         }
-        declare(self.width).map(|bswap| Some(ByteSwap(bswap)))
+        declare(self.width).map(|bswap| Some(ByteSwap { function: bswap }))
     }
 }
 
 /// The declared `llvm.bswap` of one access's width, for an access whose byte
 /// order is not the target's. Minted by [`WordShape::swap`] alone.
 #[derive(Debug, Clone, Copy)]
-pub struct ByteSwap<'ctx>(Function<'ctx>);
+pub struct ByteSwap<'ctx> {
+    function: Function<'ctx>,
+}
 
 /// Evidence that the bytes of one word access lie inside its buffer.
 ///
@@ -104,25 +106,29 @@ pub struct ByteSwap<'ctx>(Function<'ctx>);
 /// [`WordSpan::assumed`], which names the proof the caller holds instead — so
 /// every unguarded word access is one grep and carries its reason.
 #[derive(Debug, Clone, Copy)]
-pub struct WordSpan<'ctx>(InBounds<'ctx>);
+pub struct WordSpan<'ctx> {
+    proof: InBounds<'ctx>,
+}
 
 impl<'ctx> WordSpan<'ctx> {
     /// The span a [`FnBuilder::word_out_of_range`] guard just made
     /// unreachable out of range — `proof` is that guard's evidence, about the
     /// span's first byte.
     pub fn guarded(proof: InBounds<'ctx>) -> Self {
-        Self(proof)
+        Self { proof }
     }
 
     /// A span a bound established before emission covers: a precheck hoisted
     /// out of the loop, or a caller's `unsafe` assertion.
     pub fn assumed(index: Int<'ctx>, reason: &'static str) -> Self {
-        Self(InBounds::assume_static(index, reason))
+        Self {
+            proof: InBounds::assume_static(index, reason),
+        }
     }
 
     /// The span's first byte.
     pub(super) fn index(self) -> Int<'ctx> {
-        self.0.index()
+        self.proof.index()
     }
 }
 
@@ -145,7 +151,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ) -> IrResult<Cond<'ctx>> {
         let past = self.int_compare(IntCmp::unsigned(OrderRel::Ge), index, len, name)?;
         let room = self.int_sub(len, index, name)?;
-        let bytes = self.const_like(len, i128::from(width.bytes()))?;
+        let bytes = self.const_exact(len.repr(), i128::from(width.bytes()))?;
         let short = self.int_compare(IntCmp::unsigned(OrderRel::Lt), room, bytes, name)?;
         self.cond_or(past, short, name)
     }
@@ -195,7 +201,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     fn swapped(&self, bswap: ByteSwap<'ctx>, value: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
-        let site = self.call(bswap.0, &CallArgs::new().and(value), name)?;
+        let site = self.call(bswap.function, &CallArgs::new().and(value), name)?;
         let swapped = call_site_basic(site).ok_or_else(|| IrError::shape(SWAP_NO_VALUE))?;
         expect_int(swapped, SWAP_NO_VALUE)
     }

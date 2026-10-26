@@ -2,21 +2,25 @@
 mod rewrite;
 mod visit;
 mod visit_mut;
+mod walk_expr;
+mod walk_expr_mut;
 
 pub use rewrite::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
 };
 pub use visit::{
-    walk_hir_block, walk_hir_catch_clause, walk_hir_expr, walk_hir_field_init, walk_hir_function,
-    walk_hir_lambda, walk_hir_lvalue, walk_hir_match_arm, walk_hir_pattern, walk_hir_program,
-    walk_hir_stmt, HirVisit,
+    walk_hir_block, walk_hir_catch_clause, walk_hir_field_init, walk_hir_function, walk_hir_lambda,
+    walk_hir_lvalue, walk_hir_match_arm, walk_hir_pattern, walk_hir_program, walk_hir_stmt,
+    HirVisit,
 };
 pub use visit_mut::{
-    walk_hir_block_mut, walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_field_init_mut,
-    walk_hir_function_mut, walk_hir_lambda_mut, walk_hir_lvalue_mut, walk_hir_match_arm_mut,
-    walk_hir_pattern_mut, walk_hir_program_mut, walk_hir_stmt_mut, HirVisitMut,
+    walk_hir_block_mut, walk_hir_catch_clause_mut, walk_hir_field_init_mut, walk_hir_function_mut,
+    walk_hir_lambda_mut, walk_hir_lvalue_mut, walk_hir_match_arm_mut, walk_hir_pattern_mut,
+    walk_hir_program_mut, walk_hir_stmt_mut, HirVisitMut,
 };
+pub use walk_expr::walk_hir_expr;
+pub use walk_expr_mut::walk_hir_expr_mut;
 
 #[cfg(test)]
 mod tests {

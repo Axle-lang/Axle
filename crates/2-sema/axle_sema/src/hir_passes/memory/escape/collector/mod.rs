@@ -22,7 +22,7 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
@@ -54,9 +54,9 @@ struct EscapeCollector<'a> {
     /// Local slots observed in an escaping read position. A heap value
     /// later reassigned into one of these escapes too — reconciled by
     /// [`super::seal::seal`].
-    escaped_locals: HashSet<u32>,
+    escaped_locals: HashSet<LocalId>,
     /// `(target_local, source)` for every reassignment to a local.
-    reassigns: Vec<(u32, ReassignSource)>,
+    reassigns: Vec<(LocalId, ReassignSource)>,
     /// Number of loop statements enclosing the node being visited. `0`
     /// means the walk is in straight-line frame scope, where every slot
     /// is written at most once per frame and no slot can be reused
@@ -65,7 +65,7 @@ struct EscapeCollector<'a> {
     /// Local slot → the `loop_depth` its declaration sits at. A slot
     /// written at a *deeper* depth than it was declared at is written
     /// from inside a loop it outlives — see [`Self::outlives_iteration`].
-    decl_loop_depth: HashMap<u32, u32>,
+    decl_loop_depth: HashMap<LocalId, u32>,
     facts: &'a OwnershipFacts,
     local_origins: &'a OriginMap,
 }
@@ -101,10 +101,10 @@ impl<'a> EscapeCollector<'a> {
                 // the slot itself is recorded so a value *reassigned* into
                 // it later (which `local_origins` does not track) is
                 // reconciled in `seal`.
-                if let Some(origin) = self.local_origins.lookup_local(id.0) {
+                if let Some(origin) = self.local_origins.lookup_local(*id) {
                     self.escaped.insert(origin);
                 }
-                self.escaped_locals.insert(id.0);
+                self.escaped_locals.insert(*id);
             }
             HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
             _ => {}
@@ -148,7 +148,7 @@ impl<'a> EscapeCollector<'a> {
             return;
         };
         if let Some(src) = reassign_source(rhs) {
-            self.reassigns.push((target_local.0, src));
+            self.reassigns.push((target_local, src));
         }
     }
 
@@ -167,7 +167,7 @@ impl<'a> EscapeCollector<'a> {
         else {
             return;
         };
-        if let Some(declaration) = self.local_origins.lookup_local(slot.0) {
+        if let Some(declaration) = self.local_origins.lookup_local(*slot) {
             self.escaped.insert(declaration);
         }
     }
@@ -201,7 +201,7 @@ impl<'a> EscapeCollector<'a> {
             HirLValue::Param(_) => true,
             HirLValue::Local(id) => self
                 .decl_loop_depth
-                .get(&id.0)
+                .get(id)
                 .is_none_or(|depth| *depth < self.loop_depth),
             // A store through a field, an element or a pointer is not a slot
             // write: the walk escapes its value outright, so no iteration
@@ -219,7 +219,7 @@ impl<'a> EscapeCollector<'a> {
     /// slot is declared once, and the C-style `for` init is pinned at
     /// the enclosing depth before the descent revisits it inside the
     /// loop (see [`HirVisit::visit_stmt`]).
-    fn record_decl_scope(&mut self, local: u32) {
+    fn record_decl_scope(&mut self, local: LocalId) {
         self.decl_loop_depth.entry(local).or_insert(self.loop_depth);
     }
 }
@@ -252,7 +252,7 @@ fn reassign_source(rhs: &HirExpr) -> Option<ReassignSource> {
         HirExprKind::Cast(c) => reassign_source(&c.expr),
         HirExprKind::AddrOf(inner) => reassign_source(inner),
         HirExprKind::Block(b) => b.result.as_deref().and_then(reassign_source),
-        HirExprKind::Local(id) => Some(ReassignSource::Alias(id.0)),
+        HirExprKind::Local(id) => Some(ReassignSource::Alias(*id)),
         _ => None,
     }
 }

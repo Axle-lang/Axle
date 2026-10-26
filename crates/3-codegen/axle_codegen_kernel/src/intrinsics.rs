@@ -55,7 +55,7 @@ const GLOBAL_TYPE_DRIFT: &str =
 /// `CodegenError` at the drifting site.
 ///
 /// The invariant stays a `&'static str` — the stable, greppable wording the
-/// back-end phrases its diagnostic around (CONV-008). The symbol name and
+/// back-end phrases its diagnostic around. The symbol name and
 /// the two disagreeing signatures ride along as the error's `detail`: this
 /// is the one place they are known, and "some intrinsic drifted" is a bisect
 /// where "`llvm.assume`: declared `void (i1)`, requested `void (i32)`" is a

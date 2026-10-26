@@ -32,9 +32,9 @@ pub const ENV_CAPTURE_OUTSIDE_CLOSURE: &str =
 pub const CORO_CREATE_NOT_LOWERED: &str =
     "internal: CoroCreate reached codegen before the coroutine lowering is wired";
 
-/// `frame_drops_global` computed a `None` byte offset for an owned frame
-/// field index — the index is out of range for the LLVM frame struct, i.e.
-/// sema's async-frame layout and codegen's have drifted. Distinct from
+/// The frame-drop table found no byte offset for an owned frame field index:
+/// the index is out of range for the LLVM frame struct, so sema's async-frame
+/// layout and codegen's have drifted. Distinct from
 /// [`CORO_CREATE_NOT_LOWERED`], which marks the whole coroutine lowering as
 /// unwired rather than a bad field index.
 pub const CORO_FRAME_DROP_FIELD_OUT_OF_RANGE: &str =
@@ -52,6 +52,12 @@ pub const CORO_FRAME_DROP_FIELD_IS_STATE_WORD: &str =
 /// array — an entry's struct type and the array's element type disagree.
 pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
     "coro_create: the frame-drop descriptor entries do not form a constant array";
+
+/// The descriptor entry the target lays out is not the one the runtime walks
+/// (`ASYNC_FRAME_DROP_*`), so a teardown would read the wrong bytes.
+pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =
+    "coro_create: the frame-drop descriptor entry does not match the runtime's \
+     ASYNC_FRAME_DROP stride and field offsets";
 
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
 /// to the coroutine frame by async lowering) but the enclosing function

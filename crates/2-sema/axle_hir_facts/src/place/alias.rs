@@ -11,7 +11,7 @@
 //! [`peel_transparent`] is that first step, once. What it deliberately does
 //! **not** peel is a projection (`obj.f`, `arr[i]`): those name a place *inside*
 //! a container and the consumers must be able to tell them apart — that
-//! distinction is exactly what `drop_insertion::collectors::init_reads_projection`
+//! distinction is exactly what `drop_insertion::program::collectors::init_reads_projection`
 //! decides on. A caller that wants the container root instead walks
 //! `axle_sema::hir_passes::escape::origin::OriginMap::resolve`, which
 //! resolves the whole chain against a `let`-init map it owns.

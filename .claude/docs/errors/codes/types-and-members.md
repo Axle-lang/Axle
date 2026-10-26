@@ -313,7 +313,7 @@ missing or wrong, and each one is refused.
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0031 | `new shared T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `new shared {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
-| E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/flow/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
+| E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/types/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
 | E0039 | `Shared::wrap(x)` / `Shared::try_unwrap(s)` where the payload has no class beneath its pointer wrappers | `` `Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`shared_transition_call`) | `concurrency/shared_wrap_non_class.axle` |
 
 ```axle
@@ -506,7 +506,7 @@ every path (E0777).
   the scalar and pointer shapes only. Without the rule codegen stops with an
   internal error naming a `HirType`.
 - **Single source:** `HirType::renders_in_print` (in `axle_hir`) carries the set and
-  mirrors the codegen lowering in `hir_codegen/builtins/print.rs`.
+  mirrors the codegen lowering in `hir_codegen/builtins/print/coerce.rs`.
 - **Raised by:** `hir_checks/types/print_args.rs`, a late check, because refusing
   during lowering would abort before the checks that report the real fault (a
   `for … of` over an integer, whose untyped binding was what reached the print).
@@ -612,12 +612,12 @@ Codes that are declared but cannot fire, or that are reserved.
 |---|---|---|
 | E0007 | reserved slot, no variant | the number is held so it is not reused; no pass emits it |
 | E0020 | never minted | a gap in the numbering, kept for symmetry with E0021; no emission site |
-| E0022 | retired variant | named "instantiate abstract class"; the `abstract` keyword is not in the language, so nothing emits it |
-| E0023 | retired variant | named "abstract method in a non-abstract class"; nothing emits it |
-| E0024 | retired variant | named "non-abstract class leaves an inherited abstract method unimplemented"; nothing emits it |
-| E0025 | retired variant | named "call statically resolves to an abstract method"; nothing emits it |
-| E0746 | retired variant | named "a class field declaring a default"; a class field's default is lowered in the constructor, so no error is raised |
+| E0022 | retired, variant kept | named "instantiate abstract class"; the `abstract` keyword is not in the language, so nothing emits it |
+| E0023 | retired, no variant | named "abstract method in a non-abstract class"; nothing emits it |
+| E0024 | retired, no variant | named "non-abstract class leaves an inherited abstract method unimplemented"; nothing emits it |
+| E0025 | retired, no variant | named "call statically resolves to an abstract method"; nothing emits it |
+| E0746 | retired, no variant | named "a class field declaring a default"; a class field's default is lowered in the constructor, so no error is raised |
 | E0768 | reserved | no variant carries it; the slot is held so it is not reused |
 
-The retired variants are still listed in the enum and the wire table so that a
-stable spelling exists for each number; no site in `crates/` raises them.
+E0022 keeps its variant and wire spelling; the others are listed only in the
+`error/code.rs` header. No site in `crates/` raises any of them.

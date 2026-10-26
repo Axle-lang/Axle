@@ -25,13 +25,14 @@ use axle_hir::{
     HirFunction, HirFunctionKind, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups,
 };
 
-use super::first_store;
-use super::join_ownership;
-use super::program_facts::ProgramFacts;
-use super::program_tables::ProgramTables;
-use super::release_audit;
-use super::unwind_stamp::stamp_node_unwind_cleanups;
-use super::walker::Walker;
+use super::ledger::release_audit;
+use super::program::join_ownership;
+use super::program::program_facts::ProgramFacts;
+use super::program::program_tables::ProgramTables;
+use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
+use super::walk::first_store;
+use super::walk::for_function::WalkSinks;
+use super::walk::walker::Walker;
 use crate::error::SemanticError;
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
@@ -95,13 +96,12 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
-        let mut walker = Walker::for_function(
-            f,
-            self.tables,
-            &mut self.ids,
-            self.errors,
-            &mut self.unwind_stamps,
-        );
+        let sinks = WalkSinks {
+            ids: &mut self.ids,
+            errors: self.errors,
+            unwind_stamps: &mut self.unwind_stamps,
+        };
+        let mut walker = Walker::for_function(f, self.tables, sinks);
         // On the natural body: async lowering later erases the proof this reads.
         join_ownership::stamp_collected(&mut f.body, &walker.awaited);
         walker.enter_body(f);

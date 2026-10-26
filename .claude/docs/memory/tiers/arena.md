@@ -63,8 +63,10 @@ stays flat via a `#[path]` alias in `lib.rs`) — `mod.rs` holds the C surface
 above, `state.rs` the running context's arena and the one borrow that reaches
 it, `slot.rs` the arena a context parks while it is not the one running,
 `chunk.rs` the fixed-size block, `bump.rs` the cursor and the two ways an
-oversized request is served, and `finalizers.rs` the destructors a rewind runs
-before recycling the bytes under them.
+oversized request is served, `legacy.rs` the whole-pool entry points no
+compiled program calls (`axle_arena_allocate`, `axle_arena_reset`), and
+`finalizers.rs` the destructors a rewind runs before recycling the bytes under
+them.
 
 **The mark and the common reset are inlined — no FFI call on the hot
 path** (the win lands at `-O0`). Codegen packs the mark from three
@@ -399,6 +401,32 @@ The fast path does not *read* those three globals per allocation. All three live
 Chunks are kept in a per-context freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per context) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
 **Oversized** requests (above `CHUNK_SIZE`, 64 KiB) bypass the pool. The runtime serves them from the global allocator and records each block in the context's big-allocation list, which the rewind releases. The bump cursor is left alone, so a later small request keeps bumping in the previous chunk.
+
+## The bump arithmetic
+
+`emit_bump_check` (`alloc/arena_alloc.rs`) rounds the cursor up to the site's
+alignment and compares the new cursor against the chunk end.
+
+**The round-up stays.** It looks redundant, since every writer of the cursor
+leaves it a multiple of *some* site's alignment, but `align` is per site:
+`abi_alignment(st)` clamped to `ARENA_ALIGN`. After a `class P { var a : i32 }`
+the cursor is a multiple of 4, and a following `class Q` holding an `i64` needs
+the mask or it receives a misaligned slot. Eliding it would need a whole-module
+floor over every arena site's clamped alignment. That is neither a local fact
+(the cursor's reaching definitions include the entry mark and the slow-path
+load), nor one codegen may derive (CONV-001), nor one sema can compute, being an
+LLVM-layout fact. Rounding the *size* up to `ARENA_ALIGN` instead would give up
+the dense packing a `{ i64 }` leaf gets at an 8-byte stride.
+
+**Both bumps carry `nsw nuw`.** A no-wrap flag is a claim, and a wrong one
+yields `poison` that the `fits` branch would read, which is immediate UB. The
+claim rests on the arena's bounds: every writer of `@axle_arena_cursor` leaves it
+in `[0, CHUNK_SIZE]` (the fast path stores a `new_cur` the branch has just proven
+`<= end`, the slow path stores the runtime's `aligned + size` under the same
+ceiling), `align - 1` is at most `ARENA_ALIGN - 1`, and `size_const` is one
+object's `store_size`. Both sums stay under `CHUNK_SIZE + ARENA_ALIGN +
+sizeof(T)`, far below `i64::MAX` signed or unsigned. The flags are what let
+SCEV fold the round-up across a chunk's successive allocations.
 
 ## See also
 

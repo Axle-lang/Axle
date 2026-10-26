@@ -1,0 +1,120 @@
+//! The block walk: push a cleanup frame, rewrite each statement, and close the
+//! frame with its fall-through releases.
+//!
+//! Entry: a block the walker reaches through [`HirStmtRewrite`]. Exit: the frame
+//! this walk pushed is popped by `finalize_block_tail`, so the scope stack is as
+//! deep as it was on entry. The per-statement routing is `walk::stmt`; the state
+//! the walk threads is [`Walker`].
+
+use std::mem;
+
+use axle_hir::visitor::{self, HirStmtRewrite};
+use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+
+use super::walker::{BlockPosition, Walker};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupScope;
+
+impl Walker<'_> {
+    /// Run `reach` with every block it enters read as a value position — the
+    /// blocks [`visitor::rewrite_value_blocks`] diverts to `rewrite_block`.
+    pub(super) fn reaching_value_blocks(&mut self, reach: impl FnOnce(&mut Self)) {
+        let outer = mem::replace(&mut self.block_position, BlockPosition::Value);
+        reach(self);
+        self.block_position = outer;
+    }
+
+    /// Lift a store parked in `block`'s tail into its statements, when the
+    /// statement walk owes something around it: the release of the value it
+    /// supersedes, or the clearing of the handle it gives away. Left in the tail
+    /// those stores would reach neither.
+    fn settle_tail_stores(&self, block: &mut HirBlock) {
+        block.settle_result_as_statement(|store| {
+            self.string_accumulators.store_target(store).is_some()
+                || self.superseding_shared_store(store).is_some()
+                || self.handle_stores.surrounds(store)
+        });
+    }
+}
+
+impl HirStmtRewrite for Walker<'_> {
+    /// Scope-managing block walk: push a cleanup frame, rewrite each
+    /// statement, then append fall-through decs (LIFO) for every
+    /// binding the frame owns — unless the block ends on a terminator
+    /// (a trailing dec after `return` / `throw` / `break` / `continue`
+    /// would be unreachable IR).
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        let position = mem::replace(&mut self.block_position, BlockPosition::Statement);
+        if position == BlockPosition::Statement {
+            self.settle_tail_stores(block);
+        }
+        self.scopes.push(CleanupScope {
+            serial: self.next_scope_serial,
+            entries: Vec::new(),
+        });
+        self.next_scope_serial = self.next_scope_serial.next();
+
+        let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
+        let stmts = mem::take(&mut block.stmts);
+        for mut stmt in stmts {
+            // Reach the value-position blocks (a `match` arm body, a block
+            // expression) that `walk_stmt_rewrite` skips, so their owning
+            // bindings get scope-exit cleanup. Each is rewritten through its own
+            // pushed scope frame, so the enclosing stack is undisturbed.
+            self.reach_blocks_of(&mut stmt);
+            self.rewrite_stmt(stmt, &mut rewritten);
+        }
+        // The tail result may itself host a value-position block
+        // (`fn f() { … match k { … } }`); clean those arm bodies too. The
+        // enclosing-binding hoist for the result is handled by
+        // `finalize_block_tail`. In statement position the result is dropped,
+        // so a trailing `match` keeps its arms in statement position too.
+        if let Some(result) = block.result.as_mut() {
+            match position {
+                BlockPosition::Statement => self.reach_discarded_expr(result),
+                BlockPosition::Value => {
+                    self.reaching_value_blocks(|walker| {
+                        visitor::rewrite_value_blocks(walker, result);
+                    });
+                }
+            }
+        }
+
+        // A tail-position store parks its value in `result`, where `walk::stmt`
+        // never sees it (`if (cond) { a = c; }`), so the ledger move and the
+        // reclaim are owed here too. The order is load-bearing: a reclaim
+        // without the move double-releases a buffer the name no longer holds.
+        if let Some(result) = block.result.as_mut() {
+            let tail_span = result.span;
+            // A branch that ends on `a = v` parks it in the block's result, so
+            // the statement walk never sees the store: file the acquisition it
+            // hands a value-less buffer here, before the ledger move.
+            self.claim_store_release(result);
+            if let Some(serial) = self.scopes.last().map(|s| s.serial) {
+                self.defuse_tail_realiased_assigns(result, serial);
+            }
+            self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
+            self.handle_field_store(result, &mut rewritten);
+            // A statement block's tail is discarded, so an element store parked
+            // there owes the same release the statement arm emits. A value
+            // block's tail is consumed by its caller, and releasing the slot
+            // would free what that caller receives.
+            if position == BlockPosition::Statement {
+                self.reclaim_element_store(result, tail_span, &mut rewritten);
+            }
+        }
+
+        self.finalize_block_tail(block, &mut rewritten);
+        block.stmts = rewritten;
+        self.block_position = position;
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Expression(expr) = &stmt.kind {
+            if let Some(local) = self.superseding_shared_store(expr) {
+                self.release_superseded_shared(local, stmt, out);
+                return;
+            }
+        }
+        self.handle_accumulator_stmt(stmt, out);
+    }
+}

@@ -10,11 +10,15 @@
 #[cfg(target_os = "linux")]
 use std::os::raw::c_void;
 
+#[cfg(any(target_os = "linux", test))]
 use axle_common::limits;
 
 /// Allocator threshold, derived from the shared SSOT so the codegen
 /// routing decision (`limits::HUGE_PAGE_MIN_BYTES`) and the runtime
 /// allocator can never disagree on which sizes take the huge-page path.
+/// Read on Linux, the one target with a huge tier, and by the tests that pin
+/// the threshold everywhere.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const HUGE_THRESHOLD: usize = limits::HUGE_PAGE_MIN_BYTES as usize;
 
 /// Round `size` up to a multiple of `HUGE_THRESHOLD` (2 MiB). Saturating

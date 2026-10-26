@@ -24,7 +24,7 @@ use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
-use axle_codegen::{Compiler, OptLevel};
+use axle_codegen::{Compiler, DefaultLinkage, OptLevel};
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
 
@@ -77,19 +77,26 @@ fn first_seen(libs: impl IntoIterator<Item = String>) -> Vec<String> {
 pub enum Phase {
     /// Input resolution failed (missing file, bad project) — `TOOL` class.
     Input {
+        /// The stable error code the envelope reports.
         code: String,
+        /// What went wrong, for the agent.
         message: String,
     },
     /// The embedded stdlib metadata is unreadable — `TOOLCHAIN` class.
     Toolchain(String),
+    /// Lexing failed.
     Lex(Vec<axle_lexer::LexError>),
+    /// Parsing failed.
     Parse(Vec<axle_parser::ParseError>),
+    /// Sema rejected the program.
     Sema(Vec<axle_sema::SemanticError>),
 }
 
 /// A compilation failure plus the source context to render it.
 pub struct CompileFail {
+    /// The phase that failed and its errors.
     pub phase: Phase,
+    /// The text the error spans index into.
     pub source: String,
 }
 
@@ -166,15 +173,14 @@ pub(crate) fn fail(phase: Phase, source: &str) -> CompileFail {
     }
 }
 
-/// Deserialise the embedded stdlib (+ runtime) metadata once. Returns
-/// `None` when the blob is corrupt — the honest "this binary is broken"
-/// case, surfaced upstream as a `TOOLCHAIN` error rather than a panic.
+/// The embedded stdlib (+ runtime) metadata, decoded once. `None` when a blob
+/// is corrupt, which surfaces upstream as a `TOOLCHAIN` error and not a panic.
 fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
     static CELL: OnceLock<Option<StdlibMetadata>> = OnceLock::new();
     CELL.get_or_init(|| {
         let mut merged = StdlibMetadata::decode_checked(axle_stdlib::STDLIB_METADATA).ok()?;
-        // Empty runtime metadata = "no runtime classes today"; a non-empty
-        // blob that fails to decode means the embedded bytes are corrupt.
+        // Empty runtime metadata means "no runtime classes"; a non-empty blob
+        // that fails to decode is corrupt.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).ok()?;
             let mut runtime_modules = runtime.modules;
@@ -187,8 +193,9 @@ fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
 }
 
 /// Run lex → parse → sema on a single source string, capturing typed
-/// diagnostics. The stdlib metadata + host SIMD capabilities are wired
-/// exactly as the CLI pipeline wires them, so results match `axle build`.
+/// diagnostics. The stdlib metadata is wired as the CLI wires it and sema
+/// plans against the SIMD baseline, which is what a flag-less `axle build`
+/// resolves to, so results match it.
 pub fn compile_once(source: &str, path: &str) -> Result<Unit, CompileFail> {
     compile_once_without(source, path, &[])
 }
@@ -196,7 +203,7 @@ pub fn compile_once(source: &str, path: &str) -> Result<Unit, CompileFail> {
 /// [`compile_once`], with the named transforms turned off.
 ///
 /// The A/B knob: the only way to say what a pass bought is to compile the same
-/// source without it. Every other entry point routes through here with an empty
+/// source without it. The plain entry point routes through here with an empty
 /// slice, so the two paths cannot drift.
 pub fn compile_once_without(
     source: &str,
@@ -208,9 +215,7 @@ pub fn compile_once_without(
 
 /// [`compile_once_without`], reporting into a caller's profiler.
 ///
-/// The profiler is what `axle_trace` reads for the pass order — it is already
-/// threaded end to end through `AnalyzeOptions::with_profiler`, so the path
-/// costs nothing but passing it along.
+/// The profiler is what `axle_trace` reads for the pass order.
 pub fn compile_once_profiled(
     source: &str,
     path: &str,
@@ -266,7 +271,7 @@ pub fn compile_once_profiled(
 pub fn make_compiler(name: &str, opt: OptLevel) -> Compiler {
     Compiler::new(name)
         .with_opt_level(opt)
-        .with_internal_linkage_default(true)
+        .with_internal_linkage_default(DefaultLinkage::Internal)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)

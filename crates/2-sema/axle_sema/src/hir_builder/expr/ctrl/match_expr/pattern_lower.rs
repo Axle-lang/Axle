@@ -19,7 +19,7 @@ use crate::hir_builder::expr::{access, convert_expression};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen
-/// does not yet lower surface as [`HirPattern::Unsupported`] so the
+/// does not lower surface as [`HirPattern::Unsupported`] so the
 /// codegen side can emit `CodegenError::Unsupported` instead of
 /// silently matching `false`.
 ///
@@ -37,12 +37,10 @@ pub(super) fn convert_pattern(
     match p {
         AstPattern::Wildcard => HirPattern::Wildcard,
         AstPattern::Binding(name) => match const_value_ref(ctx, name, span) {
-            // A pattern identifier resolving to a `const` of a comparable type
-            // is a constant-equality pattern, not a fresh binding. A `string`
-            // const compares by content and `__stringEquals` dereferences the
-            // scrutinee, so the same nullability stamp a string-literal arm
-            // carries is decided here; only a `string` const can face a nullable
-            // scrutinee — the other comparable types are one `icmp eq`.
+            // A comparable `const` is a constant-equality pattern, not a fresh
+            // binding. A `string` const goes through `__stringEquals`, which
+            // dereferences the scrutinee, so it carries a string-literal arm's
+            // nullability stamp; the other types are one `icmp eq`.
             Some(value) => {
                 let scrutinee_nullable = matches!(value.ty, HirType::String)
                     && string_scrutinee_nullability(scrutinee_ty) == Some(true);
@@ -51,10 +49,9 @@ pub(super) fn convert_pattern(
                     scrutinee_nullable,
                 }
             }
-            // A bare name naming a nullary variant of the scrutinee's enum
-            // (`match c { Red => … }`) is a variant pattern, not a fresh binding:
-            // route it to `convert_variant_pattern` to match the tag, or it
-            // becomes an irrefutable catch-all flagging later arms unreachable.
+            // A bare name that is a nullary variant of the scrutinee's enum
+            // (`match c { Red => … }`) matches the tag; as a binding it would be
+            // an irrefutable catch-all making later arms unreachable.
             None if bare_name_is_enum_variant(ctx, name, scrutinee_ty) => {
                 convert_variant_pattern(ctx, name, &[], scrutinee_ty, span)
             }
@@ -74,10 +71,9 @@ pub(super) fn convert_pattern(
             AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
             AstKind::CharLiteral(c) => HirPattern::CharLiteral(*c),
             AstKind::NullLiteral => {
-                // `null` only makes sense against a `Nullable<T>` scrutinee: a
-                // non-null binding can never equal null, so this arm is dead
-                // code. Reject statically (E0001) rather than let codegen emit
-                // an `is_null` check that cannot fire.
+                // A non-nullable scrutinee never equals `null`: the arm is dead,
+                // refused here (E0001) instead of emitting an `is_null` that
+                // cannot fire.
                 if !matches!(scrutinee_ty, HirType::Nullable(_) | HirType::Error) {
                     let pretty = ctx.pretty_type(scrutinee_ty);
                     ctx.err(SemanticError::null_pattern_on_non_nullable(&pretty, span));
@@ -88,10 +84,9 @@ pub(super) fn convert_pattern(
             }
             AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL.to_string()),
             AstKind::StringLiteral(s) => {
-                // Content equality against a `string` scrutinee. Its nullability
-                // is decided *here* and stamped on the pattern: codegen sees the
-                // scrutinee untyped and `__stringEquals` dereferences both
-                // operands, so whether a null guard is needed is a sema-only fact.
+                // Content equality against a `string`. Nullability is stamped here
+                // because codegen sees the scrutinee untyped and `__stringEquals`
+                // dereferences both operands.
                 match string_scrutinee_nullability(scrutinee_ty) {
                     Some(scrutinee_nullable) => HirPattern::StringLiteral {
                         value: ctx.intern_string(s.clone()),

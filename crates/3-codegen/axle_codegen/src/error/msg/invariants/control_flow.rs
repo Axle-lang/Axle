@@ -99,6 +99,9 @@ pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";
 pub const STRUCT_PATTERN_SCRUTINEE_NOT_PTR: &str =
     "struct pattern scrutinee is not a pointer (sema must \
      have rejected the mismatch)";
+pub const STRUCT_PATTERN_FIELD_TYPE_UNRESOLVED: &str =
+    "struct pattern field has no resolved type (sema must \
+     have rejected the shape)";
 pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
     "null pattern scrutinee is not a pointer (sema must have \
      rejected the non-pointer scrutinee)";
@@ -116,6 +119,18 @@ pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did
 /// this surfaces a diagnostic instead of LLVM `unreachable` UB.
 pub const TRAIT_DISPATCH_NO_MATCH_PANIC: &str =
     "trait dispatch: receiver __type_id matched no implementor (vtable drift)";
+
+/// Runtime panic message for the `dyn Trait` teardown `switch` default arm.
+/// Sema derives the arm set from `trait_impl_closure`, so a tag outside it
+/// means the analysis and the emitted module disagree — a diagnostic rather
+/// than LLVM `unreachable` UB.
+pub const TRAIT_DROP_NO_MATCH_PANIC: &str =
+    "trait teardown: object __type_id matched no implementor (implementer closure drift)";
+
+/// A trait teardown reached codegen with no implementer at all: a `dyn Trait`
+/// value can only exist through one, so the class set is empty on a drift.
+pub const TRAIT_DROP_NO_IMPLEMENTORS: &str =
+    "trait teardown has no implementer (a dyn value cannot exist without one)";
 
 /// `Or`-pattern emitted with zero branches — sema bug, would
 /// otherwise compile to a match arm that never fires.

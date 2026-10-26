@@ -137,10 +137,10 @@ impl Binder<'_> {
     /// evaluated with the call, after whatever is lifted ahead of it.
     fn has_acting_callee(call: &HirExpr) -> bool {
         match &call.kind {
-            HirExprKind::Call(c) => match &c.target {
-                HirCallTarget::Indirect(callee) => !callee.is_binding_place(),
-                _ => false,
-            },
+            HirExprKind::Call(c) => c
+                .target
+                .indirect_callee()
+                .is_some_and(|callee| !callee.is_binding_place()),
             _ => false,
         }
     }

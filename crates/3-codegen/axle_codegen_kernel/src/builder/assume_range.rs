@@ -57,7 +57,7 @@ impl IntBounds {
     pub fn new(lo: i128, hi: Option<i128>) -> IrResult<Self> {
         match hi {
             Some(hi) if lo > hi => Err(IrError::shape_detail(EMPTY_RANGE, format!("{lo} > {hi}"))),
-            _ => Ok(Self { lo, hi }),
+            Some(_) | None => Ok(Self { lo, hi }),
         }
     }
 }

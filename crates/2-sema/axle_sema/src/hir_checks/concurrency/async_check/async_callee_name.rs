@@ -11,17 +11,12 @@
 //! an unnamed subject, rather than with a placeholder printed as if it were a
 //! name.
 
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirProgram, HirTypeDef};
 
 /// The name of a function the caller resolved by id — the callee whose frame
 /// holds a call the program cannot name.
 pub(super) fn function_display_name(program: &HirProgram, id: FunctionId) -> Option<&str> {
     program.try_function(id).map(|f| f.name.as_str())
-}
-
-/// The name of the class whose constructor an allocation site runs.
-pub(super) fn class_display_name(program: &HirProgram, class: TypeId) -> &str {
-    program.type_def(class).name()
 }
 
 /// The name a call expression's rejection points at.
@@ -34,7 +29,7 @@ pub(super) fn callee_display_name<'a>(
         HirCallTarget::Method { class, method } => program
             .resolve_method(*class, *method)
             .map(|f| f.name.as_str()),
-        HirCallTarget::Constructor(class) => Some(class_display_name(program, *class)),
+        HirCallTarget::Constructor(class) => Some(program.type_def(*class).name()),
         HirCallTarget::TraitMethod {
             trait_id,
             method_index,

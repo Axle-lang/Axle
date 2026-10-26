@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `return parse(table, …)` hands out an array the callee built, not storage
+// `table` owns, so the exit may release `table` before returning: the result
+// reaches none of it. Holding it instead loses the buffer on every call — the
+// leak the exit code cannot show, which is why the marker is the guard.
+
+class Res {
+    pub(file) a : i64[];
+
+    constructor(n : i64) {
+        self.a = malloc<i64>(n);
+        self.a[0] = 1;
+    }
+
+    drop() {
+        free(self.a);
+    }
+}
+
+class Buf {
+    pub(file) block : i64[];
+
+    constructor(n : i64) {
+        self.block = malloc<i64>(n);
+        self.block[0] = 7;
+    }
+
+    drop() {
+        free(self.block);
+    }
+}
+
+fn parse(b : Buf, n : i64) : Res[] {
+    let mut out : Res[] = malloc<Res>(n);
+    for (i of 0..n) {
+        out[i] = new Res(8);
+    }
+    return out;
+}
+
+fn exitArray() : Res[] {
+    let table : Buf = new Buf(1024);
+    return parse(table, 4);
+}
+
+fn main() : i32 {
+    let out : Res[] = exitArray();
+    return out.length as i32 - 4;
+}

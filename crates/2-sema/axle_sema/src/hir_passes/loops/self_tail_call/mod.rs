@@ -335,7 +335,7 @@ mod tests {
 
     /// A self-tail-return nested inside a `while` loop must NOT be
     /// rewritten: its `continue` would target the inner loop, not the
-    /// synthesised TRE loop, changing control flow. `count_rewritable`
+    /// synthesised TRE loop, changing control flow. `TailSelfCalls`
     /// only descends into top-level / `if` sites, so the function has zero
     /// rewritable returns and is left untouched.
     #[test]

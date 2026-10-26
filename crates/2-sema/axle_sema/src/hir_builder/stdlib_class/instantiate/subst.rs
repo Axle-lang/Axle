@@ -13,7 +13,7 @@
 //!   to detect intra-template generic forwarding (`class
 //!   ArrayList<T> implements List<T>`).
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::{HirFunction, HirType, TypeId};
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
 ///
@@ -24,6 +24,20 @@ use axle_hir::{HirType, TypeId};
 /// [`HirType::contains_type_param`], so there is one answer.
 pub(crate) fn contains_type_param(ty: &HirType) -> bool {
     ty.contains_type_param()
+}
+
+/// Rewrite every `TypeId` a function carries outside its body tree (the
+/// parameters, return type, `throws` list and locals) through `map`. The HIR
+/// visitors reach the body but not these annotations on the function struct.
+pub(crate) fn remap_signature_ids(f: &mut HirFunction, map: &impl Fn(TypeId) -> TypeId) {
+    for p in &mut f.params {
+        p.ty = map_user_ids(&p.ty, map);
+    }
+    f.return_type = map_user_ids(&f.return_type, map);
+    f.throws = f.throws.iter().map(|t| map_user_ids(t, map)).collect();
+    for l in &mut f.locals {
+        l.ty = map_user_ids(&l.ty, map);
+    }
 }
 
 /// Walk a `HirType` rewriting every `User(id)` reference through `f`.
@@ -224,6 +238,48 @@ mod tests {
     }
 
     #[test]
+    fn test_map_user_ids_retargets_ids_nested_in_array_tuple_and_function() {
+        let from = tid(1);
+        let to = tid(2);
+        let retarget = |id: TypeId| if id == from { to } else { id };
+        let cases = [
+            (
+                HirType::Array {
+                    elem: Box::new(HirType::User(from)),
+                    size: ArraySize::Dynamic,
+                },
+                HirType::Array {
+                    elem: Box::new(HirType::User(to)),
+                    size: ArraySize::Dynamic,
+                },
+            ),
+            (
+                HirType::Tuple(axle_hir::TupleShape::unlabelled(vec![HirType::User(from)])),
+                HirType::Tuple(axle_hir::TupleShape::unlabelled(vec![HirType::User(to)])),
+            ),
+            (
+                HirType::Function(axle_hir::FunctionSig {
+                    params: vec![HirType::User(from)],
+                    return_type: Box::new(HirType::User(from)),
+                    is_async: false,
+                    is_variadic: false,
+                    abi: axle_hir::FnAbi::default(),
+                }),
+                HirType::Function(axle_hir::FunctionSig {
+                    params: vec![HirType::User(to)],
+                    return_type: Box::new(HirType::User(to)),
+                    is_async: false,
+                    is_variadic: false,
+                    abi: axle_hir::FnAbi::default(),
+                }),
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(map_user_ids(&input, &retarget), expected);
+        }
+    }
+
+    #[test]
     fn test_substitute_type_param_in_range_picks_arg() {
         assert_eq!(
             substitute(&HirType::TypeParam(0), &[HirType::String]),
@@ -342,8 +398,8 @@ mod tests {
 
     /// `map_user_ids` reaches a `User` id nested inside a `Tuple` — the
     /// general many-id remap `remap_user_id` specialises, exercised
-    /// directly so a future `HirType` variant added to one but not the
-    /// other is caught by the exhaustiveness match, not just by the
+    /// directly so a `HirType` variant added to one but not the other is
+    /// caught by the exhaustiveness match, not just by the
     /// single-pair wrapper's tests above.
     #[test]
     fn test_map_user_ids_rewrites_nested_tuple_member() {

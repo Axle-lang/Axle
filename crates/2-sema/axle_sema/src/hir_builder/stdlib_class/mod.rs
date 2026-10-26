@@ -47,7 +47,10 @@ pub(crate) use instantiate::TemplateKind;
 pub(in crate::hir_builder) use instantiate::{
     contains_type_param,
     instantiated_type_id,
+    map_user_ids,
     monomorphise_free_fn_call,
+    rebind_kind_class,
+    remap_signature_ids,
     try_instantiate,
     // Renamed on export: `instance_type_name` says *whose* name it is at the
     // call site, where a bare `type_name` would read as any type's.

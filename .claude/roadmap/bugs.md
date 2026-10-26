@@ -12,58 +12,70 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
-| `§280` | Abandon d'un handle de tâche : une copie `let h = g;` et un `Future<T>[]` drainé en partie fuient | 🟡 | sema · handle_flow |
+| `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
+| `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | 🟡 | sema · drop_insertion · elem_ownership |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
-| `§341` | Dette que les règles CONV-041 et 043 exposent | 🟢 | conventions |
-| `§342` | Un `throw`, une allocation, un `await`, une `async fn` ou un local du `try` extérieur fuient encore au-delà d'un `finally` | 🟢 | sema · drop_insertion |
-| `§343` | Tâche annulée en pleine activation : frames et blocs de liste en cache non libérés | 🟢 | runtime · switch |
+| `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§346` | Liaison de `for … of` lue après `set.remove(k)` : use-after-free non refusé | 🟡 | sema · stdlib |
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
-| `§348` | La copie d'une vue de message rendue par une fonction n'a pas de propriétaire | 🟢 | sema · string_acquire |
-| `§349` | Vue du message d'une exception non copiée au handler (cinq formes) | 🟡 | sema · string_acquire |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
-| `§353` | Les quatre synthétiseurs de types de la stdlib n'ont pas la même déduplication par programme | 🟢 | sema · stdlib_class |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
 
 ## Fuites et libérations de mémoire
 
-### §280 — Un handle de tâche abandonné fuit quand il est copié ou quand il vit dans un `Future<T>[]` drainé en partie 🟡
+### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 
 La libération d'un handle de tâche abandonné lit `Unread::EveryPath`, le dual de
 l'ensemble d'E0769, joint par **intersection** : un refus peut reposer sur un chemin
 qui abandonne un emprunt, une libération non, puisqu'elle est émise à *chaque* sortie
 de portée.
 
-Deux formes restent en fuite, chacune pour ne pas libérer sous un propriétaire
-survivant :
+Un handle vit aussi dans un élément de `Future<T>[]`. Un tableau drainé en partie
+(`await fs[0]`, `fs[1]` jamais lu) fuit l'élément abandonné : la libération est
+enregistrée par local scalaire et la marche ne peut pas nommer un élément du tampon.
 
-- une copie (`let h = g;`) : `settle` solde les deux noms, donc aucun n'est libéré ;
-- un `Future<T>[]` drainé en partie : les tableaux sont hors de l'ensemble.
+La forme copie déclarée (`let h = g;`) est corrigée : une copie transfère le même
+handle à un second nom, la réservation suit le propriétaire du handle, et une lecture
+par n'importe quel nom solde l'ensemble des alias — un cancel est dû exactement quand
+aucun nom ne le lit sur aucun chemin. La cible d'une copie déclarée meurt au plus tard
+avec sa source, donc un cancel à la sortie de la source ne trouve aucun nom survivant.
+Le recouvrement par affectation (`h = g;`) reste en fuite : les durées de vie des deux
+noms n'y sont pas ordonnées, et la réservation est abandonnée plutôt que d'émettre un
+cancel sous un nom survivant.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/flow.rs`
-(`Flow::settle`, `Flow::unread`), `…/handle_flow/mod.rs` (enum `Unread`,
-`handles_unread_at_exit`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/future_handle.rs`
+(`Flow::rebind`, `Flow::settle`, `Flow::revive_release`),
+`crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/walk/alias.rs`,
+`crates/2-sema/axle_sema/src/hir_analyses/shared/handle_flow/walk.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
 (`abandoned_future_handles`).
 
 **Docs** : `.claude/docs/concurrency/handle-space.md` (« An abandoned task reads as
-consumed »), `.claude/docs/sema/transforms/drop-insertion.md` (« Off-ledger releases »).
+consumed »), `.claude/docs/sema/transforms/drop-insertion.md` (« Off-ledger
+releases »).
 
-**Repro** : `let g = spawn work(); let h = g;` puis aucune lecture de `g` ni de `h` :
-la tâche est abandonnée sans annulation, parce que la copie solde les deux noms.
+**Repro** : `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; let v = await fs[0];`
+puis aucune lecture de `fs[1]` : le HIR n'émet aucun `cancel_future_handle` pour
+l'élément abandonné.
 
-**Ce qui bloque** : l'analyse ne sait pas qu'une copie est un alias du même handle, ni
-suivre un élément de tableau. Un cancel émis là où un autre nom lit encore le handle
-libère une ligne qu'il tient (double libération), donc il faut un alias exact avant
-d'émettre.
+**Ce qui bloque** : le registre des libérations est indexé par `LocalId` et
+`emit_dec` construit l'opérande depuis ce local. Nommer un élément demande une entrée
+par élément (local + index constant) et une instruction par élément, donc une
+modification de `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/decl.rs`
+et `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/emit_dec.rs`.
 
-**Garde** : un test HIR qui épingle l'absence d'annulation sur la copie abandonnée,
-à écrire ; après correction, il doit lire une annulation.
+**Garde** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs` —
+`test_abandoned_handle_copy_with_neither_name_read_is_cancelled_once` (forme copie,
+corrigée), `test_abandoned_handle_copy_read_through_one_name_is_not_cancelled`
+(contrôle anti-double-libération),
+`test_abandoned_handle_partly_drained_array_element_is_not_cancelled` (épingle la
+forme restante, à faire virer en cancel par élément).
 
 **Sévérité** : 🟡 fuite (jamais une libération fautive).
 
@@ -79,8 +91,8 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 ```
 
 **Où** : `crates/0-base/axle_hir/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/collectors.rs`
-(`collect_handle_index_escapes`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/release.rs`
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`
+(`collect_handle_index_escapes`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
 
 **Docs** : `.claude/docs/memory/runtime/destructors.md` ; `.claude/docs/memory/tiers/overview.md`
@@ -154,6 +166,37 @@ fuite se mesure en RSS sur un gradient de résultats écartés, hors processus.
 
 **Dépendances** : aucune entrée ouverte ; le changement d'ABI est à arbitrer, et touche
 `CURRENT_SCHEMA_VERSION` (voir `reference.md`, tripwires §14).
+
+### §366 — La valeur qu'un local `dyn Trait` réaffecté remplace n'est pas libérée 🟢
+
+Le teardown d'une valeur `dyn Trait` existe : `DropTraitObject` couvre une
+liaison locale, un retour, un paramètre `own`, et l'élément d'un `dyn Trait[]`
+local prouvé ; un champ `dyn Trait[]` est parcouru par le destructeur synthétisé
+de sa classe (44 destructeurs dans netaudit). Reste la **réaffectation** :
+
+`let mut c : Cell = new Big(1); c = new Big(2);` libère la dernière valeur à la
+sortie de portée mais pas celle que le store remplace.
+`is_reclaimable_local_ty` ne reconnaît que `HeapOwned`, et n'a pas la table des
+traits pour distinguer `User(trait)` d'une classe.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/reclaimable_ty.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs`.
+
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« `dyn Trait`
+values »).
+
+**Repro** : la réaffectation ci-dessus, sous `--alloc-stats` en boucle.
+
+**Ce qui bloque** : `is_reclaimable_local_ty` prend un `HirType` nu ; il lui faut
+le prédicat « ce type est un trait », donc la table des traits dans
+`ReclaimInputs` (le reclaim émet déjà `mk_dec_stmt`, qui sait produire
+`DropTraitObject`).
+
+**Garde** : à écrire — un échantillon `ALLOC_BALANCED` de la réaffectation.
+
+**Sévérité** : 🟢 (fuite, jamais une libération fautive).
+
+**Dépendances** : aucune.
 
 ## Concurrence et runtime
 
@@ -257,10 +300,10 @@ fn main() : i32 {
 fois les deux classes abaissées, alors que sema la coupe à partir de membres qui ne le
 sont pas encore.
 
-**Garde** : à écrire — `tests/samples/compile_fail/generics/mutual_generic_cycle.axle`
-avec le repro ci-dessus et l'attente E0001 (le diagnostic que `generics.md` donne
-pour ce refus) ; après correction il devient un `compile_pass` de sortie 0, suivi de
-`ArrayList.iterator()` dans le stdlib.
+**Garde** : `tests/samples/compile_fail/generics/mutual_generic_cycle.axle` (le repro
+ci-dessus, attente E0001, le diagnostic que `generics.md` donne pour ce refus) ; après
+correction il devient un `compile_pass` de sortie 0, suivi de `ArrayList.iterator()`
+dans le stdlib.
 
 **Sévérité** : 🟢 (surface refusée avec un diagnostic, aucune corruption).
 
@@ -280,8 +323,9 @@ les mots).
 **Repro** : `of`, `malloc`, `free`, `type`, `drop` sont refusés comme identifiants dès le
 lexer (`KEYWORDS`, chaque mot est un jeton propre, jamais `Identifier`), alors que la
 grammaire ne réclame pas chacun à toutes ces places.
-> **À reconfirmer :** l'appartenance exacte de chacun de ces cinq mots à `KEYWORDS` n'a
-> pas été relue ligne à ligne.
+Les cinq mots sont des entrées de `KEYWORDS` (`keywords.rs` : `type`, `drop`, `malloc`,
+`free`, `of`), et `let of : i32 = 1;` est refusé au parse (« expected an identifier,
+found `of` »).
 
 **Ce qui bloque** : chaque retrait de `KEYWORDS` doit être justifié production par
 production dans la grammaire : aucun retrait n'est sûr sans cette relecture. C'est un
@@ -296,107 +340,63 @@ refuse, à écrire.
 
 ## Conventions
 
-### §341 — Dette que les règles CONV-041 et 043 exposent 🟢
-
-Les règles de réception et de champ nommé sont plus récentes que ces sites. Chacun
-reste à convertir ; l'inventaire de CONV-044 (nombre magique) n'est pas fait.
-
-- **CONV-041, fonction libre sur une valeur** : `names_of(program: &Program)` dans
-  `crates/6-tools/axle_project/src/ports/surface.rs` (ligne 192), à porter par
-  `Program` ; `names_of(f, ids)` dans
-  `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/future_handle.rs`
-  (ligne 328), à porter par le propriétaire de la liste d'ids.
-- **CONV-043, tuple lu par `.0`** : `clears.0` et `cancels.0` dans le même
-  `future_handle.rs` (lignes 306 et 325), et une trentaine de structures à un champ
-  positionnel, dont `ValuedReturn(bool)` (lu `scan.0`, `launch_result/proofs.rs:119`),
-  `LocalReadCollector` (`redundancy/dce.rs:106`), `FnValues` et `ParamWrites`
-  (`nullability/param_nullability.rs:143`, `:164`), `UsedParams`
-  (`length/field_len/constructors.rs:142`), `DeclaredScan`
-  (`gather_prefetch/declared.rs:36`), `ClassFamilies` et `Positions`
-  (`loop_bounds_hoist/writes.rs:19`, `nest.rs:140`), `Vocabulary`
-  (`annotation/vocabulary.rs:121`), `ContextFrames`
-  (`axle_runtime/src/profile/mod.rs:95`), `TupleLabels` (`axle_hir/src/ty/tuple.rs:38`).
-
-**Repro** : `rg 'fn names_of|clears\.0|cancels\.0' crates` pour CONV-041, et
-`rg "struct \w+\((pub )?(bool|Vec<|HashSet<|HashMap<|usize|&)" crates` pour CONV-043
-(les structures locales à un test y figurent aussi).
-
-**Ce qui bloque** : rien de technique ; c'est du renommage, sans changement de
-comportement.
-
-**Garde** : les deux `rg` ne rendent plus rien hors tests ; `cargo test -p axle_sema`
-et `cargo test -p axle_project` restent verts. Une règle `axle_internal_lint` sur
-la structure à un champ positionnel non-id est à écrire.
-
-**Sévérité** : 🟢 (lisibilité, aucun effet sur le binaire).
-
-**Dépendances** : aucune.
-
-### §342 — Un local déclaré dans le `try` extérieur, ou un nœud autre qu'un appel, fuit au-delà d'un `finally` 🟢
+### §342 — Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` 🟢
 
 La liste que le rejeu de sortie de frame (`exit release`) exécute après les `finally`
 ne vient que d'un site d'appel (`UnwindCleanups::withheld`) et ne couvre que les
-locaux déclarés *avant* le `try` extérieur.
+locaux déclarés *avant* le `try` extérieur. Deux formes restent donc sans libération
+quand l'exception quitte la frame :
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (`unwind_withheld`) ;
+- un local déclaré **avant** un `try … finally` dont le site qui lève est un `throw`
+  (un `throw` n'est pas un appel : il ne porte aucune liste) ;
+- un local déclaré dans le corps du `try` **extérieur** quand le site qui lève est dans
+  un `try` **intérieur**.
+
+Une allocation, un `await` et une `async fn` sont, eux aussi, des sites qui lèvent sans
+porter la liste.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (`unwind/`) ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/exit_release.rs`.
 
 **Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« What a `finally` withholds »,
 « When the release is owed »).
 
-**Repro** :
+**Repro** : 1 000 itérations sous `axle build -O 0 --alloc-stats`, avec
+`malloc<i32>(20000)` pour sortir de la pile ; la ligne « fuit » ne libère que les
+exceptions.
 
 ```axle
-fn leave() : i32 ! IOException {
-    try {
-        let buf : i32[] = malloc<i32>(8);   // déclaré dans le try extérieur
-        throw new IOException("boom");      // un throw n'enregistre aucune libération
-    } finally {
-        print("done");
-    }
-    return 0;
+fn leaveA() : i32 ! IOException {
+    let mut buf : i32[] = malloc<i32>(20000);   // avant le try
+    buf[0] = 1;
+    try { throw IOException("boom"); } finally { print(""); }
+    return buf[0];
 }
 
-fn main() : i32 {
-    try { leave(); } catch e : IOException { }
+fn leaveB() : i32 ! IOException {
+    try {
+        let mut buf : i32[] = malloc<i32>(20000);   // dans le try extérieur
+        buf[0] = 1;
+        try { throw IOException("boom"); } finally { print(""); }
+    } finally { print(""); }
     return 0;
 }
 ```
 
-Même fuite pour une allocation, un `await`, une `async fn` et un local déclaré dans le
-corps du `try` extérieur : aucun n'est un appel qui porte la liste.
+| Forme | allocs / frees |
+|---|---|
+| `leaveA` : local avant le `try`, site = `throw` | 2 000 / 1 000 (fuit) |
+| `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / 1 000 (fuit) |
+| `leaveA` dont le site est un **appel** (`boom();`) | 2 000 / 2 000 |
+| local dans l'unique `try`, site = `throw` ou appel | 2 000 / 2 000 |
 
 **Ce qui bloque** : seul un site d'appel porte `withheld`, et seuls les locaux définis
 sur tous les chemins vers la queue de rethrow y sont listés.
 
-**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED` qui lance dans un
-`try`/`finally` extérieur après une allocation.
+**Garde** : à écrire — deux échantillons `compile_pass` à `ALLOC_BALANCED`, `leaveA` et
+`leaveB` ci-dessus, lancés dans une boucle sous un `try`/`catch`.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
-
-**Dépendances** : aucune.
-
-### §343 — Une tâche annulée en pleine activation fuit ses frames et les blocs de liste du chargeur 🟢
-
-La pile d'activation d'une tâche est construite à la main et la routine de
-désallocation du chargeur ne passe jamais dessus.
-
-**Où** : `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/activation_stack.rs`.
-
-**Docs** : `.claude/docs/runtime/modules/concurrency.md` (« Not the TEB's fiber-local
-words »).
-
-**Repro** : une tâche Windows qui appelle `ActivateActCtx` puis est annulée avant
-`DeactivateActCtx` : la frame active et les blocs de `FrameListCache` restent alloués.
-
-**Ce qui bloque** : libérer demande soit `RtlAllocateActivationContextStack` /
-`RtlFreeActivationContextStack` résolus dynamiquement dans `ntdll`, soit un parcours de
-la liste de cache au teardown du bloc.
-
-**Garde** : à écrire — un test Windows dans `switch/tests.rs` qui annule une tâche entre
-activation et désactivation et compte les allocations du tas.
-
-**Sévérité** : 🟢 (fuite bornée à la tâche, jamais de pointeur périmé).
 
 **Dépendances** : aucune.
 
@@ -435,8 +435,22 @@ une classe générique sur le paramètre du trait n'est pas lié.
 
 **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (« Limits »).
 
-**Repro** : `trait Source<T> { fn items(self) : ArrayList<T>; }` implémenté par une
-classe qui rend `ArrayList<i32>` : le slot n'est pas lié au `T` du trait.
+**Repro** : l'arête `extends` n'enregistre aucun argument, donc une implémentation
+fausse passe `axle check` :
+
+```axle
+trait Source<T> { fn pull(self) : T; }
+trait Named<T> : Source<T> { fn name(self) : i32; }
+class S : Named<i32> {
+    pub fn pull(self) : string { return "x"; }   // devrait être i32
+    pub fn name(self) : i32 { return 2; }
+}
+fn main() : i32 { return 0; }
+```
+
+Le second défaut — un slot qui nomme une classe générique sur le paramètre du trait,
+`trait Source<T> { fn items(self) : ArrayList<T>; }` — est refusé aujourd'hui par
+E0014 (`Undefined type: T`) à la déclaration du trait.
 
 **Ce qui bloque** : `edge_args_of` n'existe que pour les listes de traits d'une classe,
 pas pour `extends`.
@@ -502,60 +516,6 @@ rendre privé retire la surface au code utilisateur.
 
 **Dépendances** : `§346`.
 
-### §348 — La copie d'une vue de message rendue par une fonction n'a pas de propriétaire 🟢
-
-`returns_owned_string` s'exécute **avant** `string_acquire` : la copie que la
-seconde insère au `return` de `fn msg(e : IOException) : string { return e.message; }`
-n'existe pas encore quand la première classe les producteurs, donc l'appelant
-n'est pas marqué propriétaire et le tampon fuit à chaque appel.
-
-L'autre forme — une exception jamais lancée — est close : le destructeur
-synthétisé libère le slot `message` (possédé par contrat, la copie étant décidée
-au site `new`).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/` (`string_acquire`) ;
-`crates/2-sema/axle_sema/src/hir_analyses/memory/` (`returns_owned_string`).
-
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« Who owns the message »).
-
-**Repro** : `fn msg(e : IOException) : string { return e.message; }` appelé en boucle.
-
-**Ce qui bloque** : l'ordre des deux passes. `string_acquire` lit
-`OwnedStringProducers` pour décider à l'aller ce qu'elle peut céder sans copie,
-donc elle doit rester après `returns_owned_string` ; faire reconnaître la copie
-qu'elle insère (`__string_clone`, un tampon neuf par construction) comme
-producteur demande soit une seconde analyse après elle, soit un stamp posé par
-la transformation — une décision de conception, pas un déplacement de ligne.
-
-**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED`.
-
-**Sévérité** : 🟢 (fuite, jamais une libération fautive).
-
-**Dépendances** : `§349`.
-
-### §349 — Une vue du message d'une exception reste non copiée au handler 🟡
-
-Le handler copie le message avant de libérer l'exception, sauf dans cinq formes où la
-vue survit à l'objet.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/` (`string_acquire`).
-
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« Who owns the message »).
-
-**Repro** : dans un `catch e`, une vue gardée dans un `string?`, dans un élément de
-`string[]`, dans une capture de fermeture, passée à `super(e.message)`, ou lue par
-`e?.message`, puis lue après la sortie du handler : le message est déjà libéré.
-
-**Ce qui bloque** : chaque forme est une position où la vue s'échappe du bloc sans que
-`string_acquire` la reconnaisse comme une copie à prendre.
-
-**Garde** : à écrire — un échantillon par forme sous `ALLOC_BALANCED`, avec une lecture
-du message après la sortie du handler.
-
-**Sévérité** : 🟡 (use-after-free du message).
-
-**Dépendances** : `§348`.
-
 ### §351 — Un nom d'instance est une chaîne que le résolveur doit relire 🟢
 
 Une occurrence imbriquée (`Shared<Model<i32>>`, `Model<i32>[]`) est réécrite en nom
@@ -565,12 +525,13 @@ mémoïsé pour le programme entier dont la projection par crate n'est inscrite 
 chemin de création rouvre le défaut, et il apparaît comme un E0014 sur un type bien écrit.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/types/mod.rs` (`instantiate_nested_generics`,
-`named_instance`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/build.rs`,
+`named_instance`), `crates/2-sema/axle_sema/src/hir_builder/ctx/generics.rs` (`cached_instance`,
+`remember_instance`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/build.rs`,
 `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`bind_instance_name`).
 
 **Docs** : `.claude/docs/sema/lowering/stdlib-class-synthesis.md` (« Generic instantiation »).
 
-**Repro** : la matrice de `tests/workspace.rs` (forme × forme d'imbrication × dépendance directe,
+**Repro** : la matrice de `crates/2-sema/axle_sema/src/tests/workspace.rs` (forme × forme d'imbrication × dépendance directe,
 transitive ou stdlib).
 
 **Ce qui bloque** : la bonne conception porte le `HirType` résolu à travers
@@ -581,33 +542,6 @@ et un échec bruyant (E0001), pas supprimés.
 **Garde** : `test_named_instance_unregistered_name_reports_internal_error` et la matrice.
 
 **Sévérité** : 🟢 (aucun programme valide n'est refusé aujourd'hui).
-
-### §353 — Quatre synthétiseurs, deux déduplications par programme 🟢
-
-`synthesize_struct` et `synthesize_enum` cherchent le nom dans `program.types` quand la
-table de noms de la crate ne le connaît pas, chacun avec sa copie du balayage ;
-`synthesize` (classes) et `synthesize_trait` s'arrêtent à la table de noms. Une classe
-ou un trait synthétisé hors de la vue partagée vit dans la vue de la crate, que le
-passage à la crate suivante vide : la suivante pourrait en synthétiser un second, avec un
-second `TypeId`.
-
-**Ce qui est établi** : aucune panne. Sur un projet à deux crates, une exception de la
-stdlib (`IOException`) lancée par la dépendance et rattrapée par l'application, et une
-classe (`StringBuilder`) nommée en position de signature par la dépendance, restent une
-seule identité (sortie 0, build vert).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs`,
-`.../synthesize_trait.rs`, `.../synthesize_struct.rs`.
-
-**Ce qui bloque** : rien, la porte unique n'existe pas encore. Elle appartient à
-`LowerCtx` : « le type déjà synthétisé pour ce nom de la stdlib, quelle que soit la
-portée qui le demande », et les quatre synthétiseurs l'appellent avant de réserver un id.
-
-**Garde** : à écrire — un test de workspace où la dépendance et l'application nomment la
-même classe puis le même trait de la stdlib en position de signature seule, et qui
-vérifie qu'un seul `TypeId` existe par nom dans `HirProgram::types`.
-
-**Sévérité** : 🟢 (dette de structure ; aucun programme valide n'est refusé aujourd'hui).
 
 ### §354 — Un défaut de trait d'une dépendance est refusé tant que son corps nomme autre chose que `self`, ses paramètres et leurs membres 🟡
 
@@ -636,7 +570,64 @@ porte pour la mettre de côté puis la rétablir le temps d'un corps ; sans elle
 corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abaissement.
 
 **Garde** : `test_dependency_default_naming_a_free_function_is_refused_not_dropped` et
-`test_generic_dependency_trait_default_is_refused_with_its_reason` (`tests/workspace_traits.rs`).
+`test_generic_dependency_trait_default_is_refused_with_its_reason` (`crates/2-sema/axle_sema/src/tests/workspace_traits.rs`).
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
+---
+
+## Preuves et contexte
+
+*Relevé du 2026-10-24, sur `target/debug/axle.exe` reconstruit après la refonte de
+sema et de codegen. Une entrée ci-dessus n'est ouverte que si une ligne de ce tableau
+la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
+
+### Verdict par entrée
+
+| id | Verdict | Preuve |
+|---|---|---|
+| `§280` | ouvert, copie déclarée corrigée | `let g = spawn work(); let h = g;` émet désormais un `cancel_future_handle` sur le propriétaire (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; gardes `test_abandoned_handle_copy_*` dans `handles/abandoned.rs`). Restent ouverts : l'affectation `h = g;` (durées de vie non ordonnées) et `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, qui n'émet aucun cancel pour `fs[1]` — la libération est indexée par `LocalId`, donc pas d'élément. |
+| `§108` | ouvert | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `collect_handle_index_escapes` (`program/collectors.rs:86`) ; garde `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` présente. |
+| `§0.0` | ouvert | `ResultDrop` ne porte que `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), et sa doc dit qu'un tableau ne libère rien ; `SlotDrop::from_abi` décode `ASYNC_DROP_ARRAY` pour un champ de frame seulement. |
+| `§364` | ouvert, réduit aux cases `Shared<U>[]` | Mesure ci-dessous : 800 010 allocations / 10 libérations (`Shared<Big>[]` réécrit). Le local `malloc<Big>(2)` réécrit et le champ `Big[]` sont corrigés (gardes `ALLOC_BALANCED`) ; le littéral n'a pas été remesuré. |
+| `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
+| `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
+| `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
+| `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
+| `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
+| `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
+| `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
+| `§347` | ouvert | `ArrayList.elementAt` : `return self.data[slot]` (`arraylist.axle:112`), borné par la capacité ; `HashSet.elementAt` : `return self.keys[slot]` (`hashset.axle:98`), sans lecture de l'octet de contrôle. |
+| `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
+| `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |
+
+### Repros rejoués
+
+Programmes dans `/tmp/ledger/`, `axle build -O 0 --alloc-stats`, 1 000 itérations sauf
+mention.
+
+| Entrée | Programme | allocs / frees |
+|---|---|---|
+| `§364` | `let k : Big[] = [new Big(), new Big(), new Big(), new Big()];` (non remesuré) | 9 000 / 1 000 |
+| `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
+| `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |
+| `§342` | témoins : site = appel ; local dans l'unique `try` | 2 000 / 2 000 |
+
+### Contexte des déplacements
+
+La passe `drop_insertion` est rangée par responsabilité (`program/`, `ledger/`,
+`bindings/`, `walk/`, `reclaim/`, `fields/`, `handles/`, `elements/`, `unwind/`). Les
+chemins que cette page a cités avant le 2026-10-24 se lisent ainsi :
+
+| Ancien chemin (`drop_insertion/…`) | Chemin actuel |
+|---|---|
+| `future_handle.rs` | `handles/abandoned.rs` |
+| `collectors.rs`, `owned_object.rs` | `program/collectors.rs`, `program/owned_object.rs` |
+| `release.rs` | `ledger/release.rs` |
+| `own_params.rs` | `bindings/own_params.rs` |
+| `handle_decl.rs` | `walk/decl.rs` |
+| `elem_ownership.rs`, `fresh_arrays.rs` | `elements/elem_ownership.rs`, `elements/fresh_arrays.rs` |
+| `field_store.rs`, `field_plan.rs` | `fields/field_store.rs`, `fields/field_plan.rs` |
+
+Les tests de workspace de sema vivent sous `crates/2-sema/axle_sema/src/tests/`
+(`workspace.rs`, `workspace_traits.rs`), pas sous un `tests/` à la racine.

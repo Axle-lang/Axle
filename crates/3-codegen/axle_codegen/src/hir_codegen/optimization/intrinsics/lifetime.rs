@@ -1,26 +1,19 @@
 //! `@llvm.lifetime.start` / `@llvm.lifetime.end` around stack allocations.
 //!
-//! The markers let LLVM's stack-colouring pass reuse one physical slot for two
-//! disjoint Axle allocas; without them every alloca pins its slot for the whole
-//! function. Emission is **function-scope**: above the `-O0` floor (which runs no
-//! stack colouring to consume a marker) every
-//! [`crate::hir_codegen::ProgramCodegen::entry_slot`] call registers the alloca,
-//! `start` goes right after it in the entry block, and `end` is emitted on the
-//! clean-exit chain only ([`crate::hir_codegen::exit::ExitReason`]) — throw and
-//! `unreachable` paths skip it, being terminators LLVM already treats as an
-//! escape. Only a non-escaping alloca is registered, guaranteed upstream by
-//! sema's escape analysis; the invariant and the lexical-scope limitation are
-//! in the lifetime page.
+//! The markers let LLVM's stack colouring reuse one slot for two disjoint
+//! allocas. Emission is **function-scope**: above the `-O0` floor (no colouring
+//! runs there) every [`crate::hir_codegen::ProgramCodegen::entry_slot`] call
+//! registers the alloca, `start` follows it in the entry block, and `end` is
+//! emitted on the clean-exit chain only
+//! ([`crate::hir_codegen::exit::ExitReason`]); throw and `unreachable` paths
+//! skip it, LLVM already treating them as an escape. Only a non-escaping alloca
+//! is registered, which sema's escape analysis guarantees; the invariant and the
+//! lexical-scope limitation are in the lifetime page.
 //!
-//! The `i64` size operand is the **exact ABI byte-size** of the allocation, a
-//! literal `ConstantInt` accepted by the intrinsic's `immarg i64` operand
-//! (where `size_of()`'s `ptrtoint` constant expression is not), never a `-1`
-//! whole-object sentinel. The exact size lets the colourer pack
-//! differently-sized slots tightly and is always sound, being the full
-//! allocation the alloca reserves — never under-reported.
-//!
-//! A refusal from the kernel — a declaration drifted from `void(i64, ptr)`, a
-//! block that cannot take the call — is the builder's and propagates.
+//! The `i64` size is the **exact ABI byte size**, a literal `ConstantInt` (the
+//! intrinsic's `immarg` rejects `size_of()`'s `ptrtoint` expression), never the
+//! `-1` whole-object sentinel: the exact size lets the colourer pack unequal
+//! slots tightly and is never under-reported.
 
 use axle_common::IntBits;
 
@@ -32,24 +25,21 @@ use axle_codegen_kernel::widths::SignFill;
 
 use crate::labels;
 
-/// One registered alloca: the pointer plus the exact ABI size (in
-/// bytes) of the allocated type, which feeds the intrinsic's
-/// `i64 size` operand. The size is the full padded allocation the
-/// alloca reserves (`AbiLayout::abi_size` off the module's pinned
-/// datalayout), computed at the alloca site where the type is known.
+/// One registered alloca: the pointer plus the full padded ABI size of its type
+/// (`AbiLayout::abi_size`), computed at the alloca site, which feeds the
+/// intrinsic's `i64 size`.
 #[derive(Clone, Copy)]
 pub(crate) struct LifetimeSlot<'ctx> {
     pub(crate) ptr: Pointer<'ctx>,
     pub(crate) size: u64,
 }
 
-/// Idempotently fetch / declare a `void(i64, ptr)` lifetime intrinsic
-/// (`llvm.lifetime.start.p0` / `.end.p0`) on the module. Both markers share the
-/// exact same signature and differ only by the symbol `name`.
+/// Fetch or declare a `void(i64, ptr)` lifetime intrinsic; the two markers
+/// differ only by `name`.
 ///
 /// # Errors
-/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when `name`
-/// is already declared with a signature other than `void(i64, ptr)`.
+/// The kernel's [`module::get_or_declare_fn`] drift error when `name` is already
+/// declared with another signature.
 fn declare_lifetime_intrinsic<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,

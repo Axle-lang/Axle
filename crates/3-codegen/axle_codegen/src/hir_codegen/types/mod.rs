@@ -1,12 +1,8 @@
-//! How an HIR type becomes an LLVM type, and how the two representations of it
-//! — the SSA one and the stored one — are read back.
-//!
-//! Grouped here because the answer is one fact per HIR type, and it is answered
-//! in one place: [`HirTypeMapper`] holds the mapping, [`rtti_tag`] the hidden
-//! tag slot a class struct carries, [`decl_types`] the struct definitions built
-//! from it, and [`nullable`] the representation a `T | null` that has no spare
-//! sentinel is given. A lowerer that needs the shape of a type reaches for this
-//! family rather than re-deciding it (CONV-001).
+//! How an HIR type becomes an LLVM type, and how its two representations (the
+//! SSA one and the stored one) are read back: [`HirTypeMapper`] holds the
+//! mapping, [`rtti_tag`] the hidden tag slot of a class struct, [`decl_types`]
+//! the struct definitions, [`nullable`] the form of a `T | null` with no spare
+//! sentinel.
 //!
 //! [`HirTypeMapper`]: table::HirTypeMapper
 

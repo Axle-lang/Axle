@@ -5,10 +5,10 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
-use axle_hir::{control_flow, HirElse, HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::{HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use super::{block, convert_statement};
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr;
 
 pub(crate) fn check(
@@ -23,13 +23,14 @@ pub(crate) fn check(
     // Propagate the condition into fresh bounds + null-narrowing frames so the
     // then-block proves `arr[i]` (tightened range) and dereferences `x` proven
     // non-null; the else side gets the *negated* condition.
-    let then_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, then_block));
+    let then_hir =
+        ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| block::convert(ctx, then_block));
     // Else / else-if branch — opens sibling frames with the
     // negation in scope, then lowers the block / chained statement
     // inside it. Closing the frames after both leaves the parent
     // scope untouched.
     let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
-        ctx.with_narrowed_guard(&cond, true, |ctx| {
+        ctx.with_narrowed_guard(&cond, Guard::Fails, |ctx| {
             let eb = else_block.map(|b| block::convert(ctx, b));
             let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
             (eb, ei)
@@ -40,7 +41,7 @@ pub(crate) fn check(
     // Guard-clause narrowing: `if (bad) { return/throw/break/continue }` with no else narrows
     // the following statements with the **negated** condition, so `arr[i]` after an early
     // return is in bounds. Restricted to the no-else shape; invalidated by any reassignment.
-    if else_block.is_none() && else_if.is_none() && control_flow::arm_leaves_join(&then_hir) {
+    if else_block.is_none() && else_if.is_none() && then_hir.leaves_join() {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
 

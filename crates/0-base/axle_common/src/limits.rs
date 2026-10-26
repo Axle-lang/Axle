@@ -162,11 +162,9 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 /// [`INLINE_ALWAYS_STMT_THRESHOLD`], since "worth suggesting" contains "small
 /// enough to force".
 ///
-/// Set from the shape it exists to rank: `dijkstra_heap`'s `heap_pop` expands to
-/// 32 against `heap_push`'s 26, and both are hot. A budget below 32 drops the
-/// larger of a matched pair to no hint at all, which is what the old
-/// top-level-only count did in reverse — it gave `heap_pop` a hint precisely
-/// because its nesting hid its size.
+/// Sized so that two hot helpers of similar shape, such as a heap's push and
+/// pop, both stay inside it: a budget that separates a matched pair leaves the
+/// larger with no hint at all.
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
 /// Maximum recursive statement count (statements at every nesting depth, not
@@ -181,8 +179,8 @@ pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 /// than the call it replaces, and the **expanded** count cannot drive this
 /// tier at all: a body whose expansion is pathological is still one the tier
 /// must offer, and the `Always` budget reads the callee's own size. Demoting
-/// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
-/// append-heavy program.
+/// a small hot helper such as `StringBuilder.append` regresses an append-heavy
+/// program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Largest body that takes `InlineHint::Always` whatever it costs its callers:
@@ -302,7 +300,7 @@ pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + SHARED_COUNT_KIND.wid
 /// read on dealloc to rebuild the free `Layout`.
 pub const SHARED_SIZE_OFFSET: i64 = SHARED_WEAK_OFFSET + SHARED_COUNT_KIND.width().bytes();
 
-// The three fields tile the header exactly, and the assertion is now over the
+// The three fields tile the header exactly, and the assertion is over the
 // widths themselves rather than over literals that happen to match them.
 const _: () = assert!(
     2 * SHARED_COUNT_KIND.width().bytes() + SHARED_SIZE_KIND.width().bytes()
@@ -323,7 +321,7 @@ const _: () = assert!(SHARED_SIZE_OFFSET + SHARED_SIZE_KIND.width().bytes() == 0
 /// The *initial* strong / weak counts are **not** here: only the runtime writes
 /// them (`axle_shared_alloc`), codegen never observes them, so they live as
 /// runtime-local consts (`axle_runtime::refcount`) rather than as a
-/// cross-crate contract (CONV-007).
+/// cross-crate contract.
 pub const REFCOUNT_LAST_DROP: u32 = 1;
 
 /// The type of both dynamic-array header slots. Named beside the offsets for
@@ -418,7 +416,7 @@ pub const STRING_STATIC_LEN_TAG: u64 = 1 << 63;
 /// every supported target. `hir_passes::auto_vectorize` picks its lane
 /// count as `SIMD_BASELINE_LANE_BITS / elem_bits` so a rewritten loop
 /// is legal without a runtime feature probe; wider widths (AVX2/512)
-/// are a later capability-driven refinement.
+/// would need a capability probe.
 pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 
 /// Minimum *constant* trip count for `auto_vectorize` to rewrite a
@@ -450,10 +448,9 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// dominates whatever the chain does.
 ///
 /// So the factor is **not** gated on the table's size. A floor at the L1 size
-/// is what the miss-latency reading would call for, and it is a net loss:
-/// `tests/bench/algorithms/nucleotides` is built from small histograms, which
-/// are exactly the ones such a floor would drop. The sweep behind both
-/// statements is that bench.
+/// is what the miss-latency reading would call for, and it is a net loss: small
+/// histograms, as in `tests/bench/algorithms/nucleotides`, are exactly the
+/// tables such a floor would drop.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
 /// [`RANDOM_ACCESS_UNROLL_FACTOR`] as the `NonZeroU32` an unroll directive
@@ -522,7 +519,7 @@ pub const SMALL_TRIP_MAX: i64 = 8;
 /// `elem_tag` is the string suffix in the ABI symbol
 /// (`__axle_simd_fma_f32x4` → `"f32"`, lanes = 4). This is the single
 /// source of truth consumed by both:
-/// - `axle_codegen` — `has_runtime_kernel` routes these shapes to the
+/// - `axle_codegen` — `RuntimeKernel::of` routes these shapes to the
 ///   runtime trampoline instead of the inline LLVM intrinsic.
 /// - `axle_runtime` — `define_fma_shape!` / `define_reduce_shape!`
 ///   macros register exactly these shapes in the dispatch table.
@@ -571,7 +568,7 @@ const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT == ARENA_MARK_BIGS_SHIFT + 16);
 // The chunks field is the top 16 bits: its shift plus its width fills the u64.
 const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT + 16 == 64);
 
-// Cross-module contracts (CONV-007 SSOT), enforced at compile time. The
+// Cross-module contracts, enforced at compile time. The
 // values themselves are arbitrary, but the *relationships* between them
 // encode layout / routing invariants codegen and sema both rely on; a
 // change to one constant without the others would silently corrupt the

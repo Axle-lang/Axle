@@ -1,7 +1,7 @@
 //! `verify()`-backed tests for the IR-assembly kernel.
 //!
 //! Each test builds a tiny function through [`FnBuilder`](crate::ir::FnBuilder)
-//! / [`Diamond`](crate::regions::Diamond) and asserts the module passes
+//! / [`Diamond`](crate::diamond::Diamond) and asserts the module passes
 //! `module.verify()` — the only check that catches invalid-but-linkable
 //! IR (an empty φ, a fallthrough into an unterminated block, a φ with a
 //! wrong predecessor). Split by concern: [`diamond`] (the φ-seal, the
@@ -39,6 +39,16 @@
 //! (each attribute lands at the position the plan names), [`scoped_cache`]
 //! (an invalidation empties exactly the scopes it claims), [`ir_module`] (the
 //! module carrier itself: the erase door, linkage, flag idempotence).
+//!
+//! The rest pin one door each, named for it (`cond` and `instruction_of`
+//! likewise): the regions ([`cond_branch`],
+//! [`cond_guard`], [`null_guard`], [`counted_loop`], [`fast_path`],
+//! [`guard_split`], [`tag_switch`], [`synth_fn`]), addresses and their proofs
+//! ([`addr`], [`addr_guards`], [`window`], [`assume_range`],
+//! [`proven_alignment`]), calls and constants ([`call_args`], [`checked_alloc`],
+//! [`consts_and_types`], [`arith_widths`], [`atomics_coverage`], [`fp_flags`]),
+//! annotation ([`attr_plan_builders`], [`md_builder`]), and the module-level
+//! machinery ([`link_needed`], [`passes`], [`target`], [`identity`]).
 
 use axle_common::IntBits;
 
@@ -59,15 +69,20 @@ macro_rules! assert_valid {
 
 mod abi64;
 mod addr;
+mod addr_guards;
 mod arith_ops;
+mod arith_widths;
 mod assume_range;
+mod atomics_coverage;
 mod attr_plan;
+mod attr_plan_builders;
 mod builder_core;
 mod call_args;
 mod casts;
 mod checked_alloc;
 mod cond;
 mod cond_branch;
+mod cond_guard;
 mod consts_and_types;
 mod counted_loop;
 mod diamond;
@@ -89,6 +104,7 @@ mod link;
 mod link_needed;
 mod md_builder;
 mod mulhi;
+mod null_guard;
 mod ops_coverage;
 mod ops_gaps;
 mod overflow;

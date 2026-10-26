@@ -6,8 +6,8 @@
 
 **How.** `param_abi_type` decides each parameter's shape. The call site lowers the arguments through `args::lower_args` and reads the call's effects from the stamps.
 
-`expr/calls.rs` + `expr/args.rs` + `types/table.rs` (`param_abi_type`, `function_type`)
-+ `types/callable.rs` + `optimization/attrs/call_conv.rs` — how a value crosses a
+`expr/calls.rs` + `expr/args.rs` + `types/table.rs` (`param_abi_type`)
++ `types/callable.rs` (`callable_fn_type`) + `optimization/attrs/call_conv.rs` — how a value crosses a
 call boundary: which LLVM shape each parameter and each return takes, and what
 the call site reads off the stamps rather than re-deriving.
 
@@ -34,8 +34,8 @@ id set from `HirTypeDef::param_abi_is_pointer`, answered once in `axle_hir`, and
 reads the set. A class, an exception and a trait are references (a pointer
 crosses); a struct and an enum are records (the bytes cross).
 
-`function_type` applies it per parameter and then answers the return: `Unit` →
-`void`, anything else → `self.map(ty)`. There is **no `sret`** — a class returns
+`callable_fn_type` applies it per parameter and then answers the return: `Unit` →
+`void`, anything else → `self.map(ty)`. A named function takes `CallShape::Thin`, a function value's code pointer `CallShape::Fat`. There is **no `sret`** — a class returns
 as a pointer, a struct as an aggregate.
 
 `types/callable.rs` is the same decision read from the other side: it builds the

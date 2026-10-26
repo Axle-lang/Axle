@@ -47,7 +47,7 @@ pub enum NodeEffect<'a> {
     /// Stores to a place: an assignment, a compound assignment, `++` / `--`.
     Write,
     /// Hands out the address of its operand, opening a write channel the
-    /// program no longer names.
+    /// program does not name.
     AddressOf(&'a HirExpr),
     /// None of the above: literals, place reads of bindings, operators, value
     /// construction with no constructor call, casts, closure forms, the count

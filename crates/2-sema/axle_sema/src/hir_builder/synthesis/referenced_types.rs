@@ -134,9 +134,11 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
             }
             DeclarationKind::Function(f) => {
                 collect_fn_signature_types(
-                    &f.params,
-                    &f.return_type,
-                    &f.throws,
+                    FnSignature {
+                        params: &f.params,
+                        return_type: &f.return_type,
+                        throws: &f.throws,
+                    },
                     decl.span,
                     &push_type,
                     &mut to_resolve,
@@ -148,9 +150,11 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 }
                 for m in &s.methods {
                     collect_fn_signature_types(
-                        &m.params,
-                        &m.return_type,
-                        &m.throws,
+                        FnSignature {
+                            params: &m.params,
+                            return_type: &m.return_type,
+                            throws: &m.throws,
+                        },
                         decl.span,
                         &push_type,
                         &mut to_resolve,
@@ -163,9 +167,11 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 }
                 for m in &t.methods {
                     collect_fn_signature_types(
-                        &m.params,
-                        &m.return_type,
-                        &m.throws,
+                        FnSignature {
+                            params: &m.params,
+                            return_type: &m.return_type,
+                            throws: &m.throws,
+                        },
                         decl.span,
                         &push_type,
                         &mut to_resolve,
@@ -194,22 +200,27 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
     to_resolve
 }
 
+/// The type-bearing parts of a function-like declaration.
+struct FnSignature<'a> {
+    params: &'a [Parameter],
+    return_type: &'a axle_ast::AxleType,
+    throws: &'a [axle_ast::AxleType],
+}
+
 /// Push every named type a function-like signature references (params,
 /// return, `throws`) into `sink`. Shared by free functions, struct /
 /// trait methods so the positional walk stays in one place.
 fn collect_fn_signature_types(
-    params: &[Parameter],
-    return_type: &axle_ast::AxleType,
-    throws: &[axle_ast::AxleType],
+    signature: FnSignature<'_>,
     span: axle_diagnostics::Span,
     push_type: &impl Fn(&axle_ast::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
     sink: &mut Vec<TypeRef>,
 ) {
-    for p in params {
+    for p in signature.params {
         push_type(&p.param_type, span, sink);
     }
-    push_type(return_type, span, sink);
-    for t in throws {
+    push_type(signature.return_type, span, sink);
+    for t in signature.throws {
         push_type(t, span, sink);
     }
 }

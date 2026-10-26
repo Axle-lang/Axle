@@ -112,7 +112,9 @@ Supported patterns:
 - String literals against a `string` scrutinee — `__stringEquals`, with the
   scrutinee's nullability stamped on the pattern by sema so the null guard is
   a fact codegen reads rather than one it infers
-- Ranges (`lo..hi` / `lo..=hi`), or-patterns (`a | b`)
+- Ranges (`lo..hi` / `lo..=hi`), compared in the scrutinee's own signedness
+  ([`../optimization/const-div.md`](../optimization/const-div.md), section
+  "Signedness of an integer operation"), or-patterns (`a | b`)
 - Constant patterns (`ConstEq`): a pattern name that sema resolved to a
   `const` (local / param / global) — evaluated at the match site and
   compared with a single `icmp eq`, the same bound-evaluation path ranges use
@@ -242,6 +244,9 @@ pushed them (`lower_synchronized` for cleanups).
   unlocks → owned-FFI-string frees → caught-exception objects → arena rewind)
   → profiler exit hook → alloca-lifetime close → terminator. For `main` the
   terminator is `__axle_exit(code)` (bypassing the C-runtime exit sequence), not a `ret`.
+
+`ExitReason` has two variants: `Return { value: Option<_> }` (the fall-through
+terminator of a body is `Return { value: None }`) and `TailExpr`.
 
 Routing every clean-exit site through the one `emit_function_exit` funnel is
 what makes the cleanup step impossible to forget. `Throw` is deliberately

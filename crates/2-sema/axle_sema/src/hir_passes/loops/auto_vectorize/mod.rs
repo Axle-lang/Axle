@@ -33,7 +33,7 @@
 //! ([`super::legality`]'s `select_lanes`) — from the host's widest down to
 //! `SIMD_BASELINE_LANE_BITS`, halving when a constant trip count cannot fill the
 //! widest shape. A constant trip count below `AUTOVEC_MIN_TRIP_COUNT`, or one no
-//! width ≥ 2 fills (`is_profitable_trip`), stays scalar; a runtime trip count is
+//! width ≥ 2 fills (`LaneSpan::is_profitable`), stays scalar; a runtime trip count is
 //! always profitable, the tail absorbing the remainder.
 //!
 //! ## Bounds
@@ -90,6 +90,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
 use axle_hir_facts::place::counts::trusted_buf_counts;
+use axle_sema_kernel::pass::Changed;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
@@ -104,8 +105,12 @@ use refusal::{
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
-pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
+///
+/// [`Changed::Yes`] only when at least one loop was replaced: a program with no
+/// vectorisable loop is left exactly as it was.
+pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilities) -> Changed {
     let mut ids = program.take_node_id_allocator();
+    let mut changed = Changed::No;
     // Per-function so the main loop can register a fresh induction local in
     // `f.locals` (the `for-of` induction is no writable slot, so it cannot
     // serve as a C-style counter). `f.locals` and `f.body` are disjoint, so
@@ -125,12 +130,15 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
             next_local,
             caps,
             fp_mode,
+            rewrote: Changed::No,
         };
         v.visit_block(&mut f.body);
         let next_local = v.next_local;
+        changed = changed.or(v.rewrote);
         f.next_local_id = f.next_local_id.max(next_local);
     }
     program.restore_node_id_allocator(ids);
+    changed
 }
 
 /// Why one attempt on a loop left it scalar, with the term that said so.
@@ -181,6 +189,8 @@ struct Vectorizer<'a> {
     /// Floating-point contract of the function being rewritten. `Contract`
     /// (the default) permits fusing a multiply-add into one `fma`.
     fp_mode: axle_hir::FpMode,
+    /// [`Changed::Yes`] once a loop of this function has been replaced.
+    rewrote: Changed,
 }
 
 /// Shared context for [`Vectorizer::build_vec`] — bundles the two
@@ -238,6 +248,17 @@ struct VectorPlan {
     prechecks: Vec<OwedPrecheck>,
     body: HirBlock,
     span: Span,
+}
+
+impl VectorPlan {
+    /// The span the vector main loop covers.
+    fn lane_span(&self) -> LaneSpan<'_> {
+        LaneSpan {
+            lo: &self.lo,
+            hi: &self.hi,
+            inclusive: self.inclusive,
+        }
+    }
 }
 
 impl Vectorizer<'_> {
@@ -331,12 +352,10 @@ impl Vectorizer<'_> {
             VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
-            Refusal {
-                blocker: Blocker::TripCountBelowVectorFloor,
-                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-            },
-        )?;
+        let lanes = select_lanes(self.caps, elem, LaneSpan::of_range(range)).ok_or(Refusal {
+            blocker: Blocker::TripCountBelowVectorFloor,
+            detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+        })?;
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>`; the check reuses
         // `build_vec` (the pattern's SSOT). `iv == induction` is a placeholder —
@@ -359,19 +378,11 @@ impl Vectorizer<'_> {
             check: *check,
             len_source: *len_source,
         });
-        let prechecks = owed_prechecks(
-            &buffers,
-            LaneSpan {
-                lo: &range.lo,
-                hi: &range.hi,
-                inclusive: range.inclusive,
-            },
-            &self.counts,
-        )
-        .ok_or(Refusal {
-            blocker: Blocker::LoopStartNotANonNegativeLiteral,
-            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
-        })?;
+        let prechecks =
+            owed_prechecks(&buffers, LaneSpan::of_range(range), &self.counts).ok_or(Refusal {
+                blocker: Blocker::LoopStartNotANonNegativeLiteral,
+                detail: PRECHECK_BOUNDS_ABOVE_ONLY,
+            })?;
         Ok(VectorPlan {
             induction,
             iv_ty,
@@ -421,5 +432,14 @@ mod tests {
         assert!(is_local(&local_expr(2), LocalId::new(2)));
         assert!(!is_local(&local_expr(2), LocalId::new(3)));
         assert!(!is_local(&lit(2), LocalId::new(2)));
+    }
+
+    /// A program with no vectorisable loop must report `No`: the verdict drives
+    /// the schedule's invalidation, so claiming `Yes` on an untouched program
+    /// would make a dependent pass observe a change that never happened.
+    #[test]
+    fn test_run_reports_no_change_without_a_vectorisable_loop() {
+        let mut program = HirProgram::new();
+        assert_eq!(run(&mut program, SimdCapabilities::baseline()), Changed::No);
     }
 }

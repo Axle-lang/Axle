@@ -18,6 +18,9 @@ use core::str;
 #[cfg(target_os = "linux")]
 use crate::stackfmt::StackStr;
 
+#[cfg(any(target_os = "linux", windows))]
+use super::largest_cache::LargestCache;
+
 /// Size in bytes of the deepest data-carrying cache the OS reports, or `None`
 /// when it reports none.
 #[cfg(target_os = "linux")]
@@ -27,7 +30,7 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
     /// no machine has.
     const MAX_INDEX: u32 = 16;
 
-    let mut best: Option<(u32, i64)> = None;
+    let mut largest = LargestCache::default();
     let mut field = [0u8; FIELD_BUF_BYTES];
     for index in 0..MAX_INDEX {
         let Some(level) = read_field(index, "level", &mut field).and_then(|s| s.parse().ok())
@@ -44,15 +47,9 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
         let Some(bytes) = read_field(index, "size", &mut field).and_then(parse_suffixed) else {
             continue;
         };
-        let deeper = match best {
-            None => true,
-            Some((best_level, best_bytes)) => (level, bytes) > (best_level, best_bytes),
-        };
-        if deeper {
-            best = Some((level, bytes));
-        }
+        largest.consider(level, bytes);
     }
-    best.map(|(_, bytes)| bytes)
+    largest.bytes()
 }
 
 /// Room for the longest sysfs cache attribute this reads: a decimal level, a
@@ -266,7 +263,7 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
     // records are initialised.
     unsafe { records.set_len(written) };
 
-    let mut best: Option<(u8, i64)> = None;
+    let mut largest = LargestCache::default();
     for record in &records {
         if record.relationship != RELATION_CACHE {
             continue;
@@ -281,15 +278,9 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
         if bytes <= 0 {
             continue;
         }
-        let deeper = match best {
-            None => true,
-            Some((best_level, best_bytes)) => (cache.level, bytes) > (best_level, best_bytes),
-        };
-        if deeper {
-            best = Some((cache.level, bytes));
-        }
+        largest.consider(u32::from(cache.level), bytes);
     }
-    best.map(|(_, bytes)| bytes)
+    largest.bytes()
 }
 
 /// An operating system with no arm above reports nothing, and the chain falls

@@ -16,7 +16,6 @@
 
 use std::iter;
 
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
@@ -27,7 +26,9 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
+use crate::hir_builder::expr::dispatch::calls::{
+    wrap_implicit_widening, wrap_nullable_param, CalledMethod,
+};
 use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` against the trait contract of
@@ -42,11 +43,14 @@ pub(crate) fn trait_method_call(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
     iface_id: TypeId,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    site: CalledMethod<'_>,
 ) -> HirExpr {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = site;
     // Resolve the contract slot by name, walking the `extends` closure: a method
     // declared on a super-trait (`InputStream extends Closeable` → `close`) is
     // dispatched against the trait that *declares* it, so `method_index` indexes
@@ -193,8 +197,11 @@ fn check_contract_args(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_hir::{
-        HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirType, HirTypeDef, TypeId,
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirProgram, HirStmtKind,
+        HirType, HirTypeDef, TypeId,
     };
 
     use crate::tests::analyze_code;
@@ -210,30 +217,49 @@ mod tests {
             .unwrap_or_else(|| panic!("trait `{name}` not found"))
     }
 
-    /// The `(trait_id, method_index)` of the single `TraitMethod` call in the
-    /// free function whose name ends in `suffix`.
+    /// The `(trait_id, method_index)` the function ending in `suffix` reaches:
+    /// its call goes through the shared dispatcher, whose body holds the one
+    /// `TraitMethod` node the resolution produced.
     fn dispatched_slot(hir: &HirProgram, suffix: &str) -> (TypeId, u32) {
-        let f = hir
+        let caller = hir
             .functions
             .iter()
             .find(|f| f.name.ends_with(suffix))
             .unwrap_or_else(|| panic!("function `{suffix}` not found"));
-        let mut found = Vec::new();
-        for st in &f.body.stmts {
-            if let HirStmtKind::Return(Some(e)) = &st.kind {
-                if let HirExprKind::Call(c) = &e.kind {
-                    if let HirCallTarget::TraitMethod {
-                        trait_id,
-                        method_index,
-                    } = c.target
-                    {
-                        found.push((trait_id, method_index));
-                    }
-                }
-            }
-        }
-        assert_eq!(found.len(), 1, "expected one trait dispatch, got {found:?}");
-        found[0]
+        let dispatchers: HashSet<FunctionId> =
+            hir.trait_call_dispatchers.values().copied().collect();
+        let dispatcher = calls_in_body(&caller.body)
+            .find_map(|c| match &c.target {
+                HirCallTarget::Function(fid) if dispatchers.contains(fid) => Some(*fid),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("`{suffix}` reaches no shared dispatcher"));
+        let body = &hir
+            .functions
+            .get(dispatcher.0 as usize)
+            .expect("the dispatcher table names a function")
+            .body;
+        let slots: Vec<(TypeId, u32)> = calls_in_body(body)
+            .filter_map(|c| match &c.target {
+                HirCallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                } => Some((*trait_id, *method_index)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slots.len(), 1, "expected one trait dispatch, got {slots:?}");
+        slots[0]
+    }
+
+    fn calls_in_body(body: &HirBlock) -> impl Iterator<Item = &HirCallExpr> {
+        body.stmts.iter().filter_map(|st| match &st.kind {
+            HirStmtKind::Return(Some(e)) | HirStmtKind::Expression(e) => match &e.kind {
+                HirExprKind::Call(c) => Some(c),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// A redeclared method resolves against the receiver's **own** contract,

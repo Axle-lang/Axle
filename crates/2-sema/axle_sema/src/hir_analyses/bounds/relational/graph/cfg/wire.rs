@@ -20,7 +20,7 @@ use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 
 use super::shape::Mode;
 use super::Cfg;
-use crate::hir_analyses::relational::domain::decompose::{decompose, to_edge};
+use crate::hir_analyses::relational::domain::decompose::{decompose, to_edge, GuardOutcome};
 use crate::hir_analyses::relational::domain::terms::Rel;
 use crate::hir_analyses::relational::graph::cfg_types::Payload;
 
@@ -98,7 +98,7 @@ impl Cfg<'_> {
     /// A node of its own rather than an edge annotation because the forward
     /// solver transfers per node: the then-arm must read `i < n` and the
     /// else-arm `i ≥ n`, and only a node can carry one without the other.
-    pub(super) fn assume_payload(&mut self, cond: &HirExpr, truth: bool) -> Payload {
+    pub(super) fn assume_payload(&mut self, cond: &HirExpr, truth: GuardOutcome) -> Payload {
         let mut payload = Payload::default();
         if let Mode::Stamp = self.mode {
             return payload;

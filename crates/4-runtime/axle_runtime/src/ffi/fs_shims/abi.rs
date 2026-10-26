@@ -18,8 +18,9 @@ use std::os::raw::{c_char, c_void};
 use std::ptr::{self, copy_nonoverlapping};
 
 use super::path::CPath;
-use super::sys::{self, is_separator};
-use super::{Kind, OpenMode, PathRefusal, MAX_REMOVE_DEPTH};
+use super::sys;
+use super::tree::{create_dir_all, remove_named_path, Removed};
+use super::{Kind, OpenMode, PathRefusal};
 
 /// What exists at `path`: 0 = nothing (or query failure), 1 = regular file,
 /// 2 = directory. Symlinks are **followed**, so a link to a file answers 1;
@@ -50,14 +51,11 @@ pub extern "C" fn axle_rt_path_mtime_ms(path: *const c_char) -> i64 {
 }
 
 /// Move this process's working directory to `path`. Returns 0 on success,
-/// non-zero when the platform refused — the path does not exist, is not a
-/// directory, or is not reachable by this process.
+/// non-zero when the platform refused.
 ///
-/// A seam rather than a libc binding, for the reason the environment has one:
-/// the narrow `_chdir` renders its argument through the process ANSI code
-/// page, so a directory whose name holds anything outside it addresses the
-/// wrong path or none at all. The wide entry point is the only one that
-/// carries the name the user typed.
+/// A seam rather than a libc binding: the narrow `_chdir` renders its argument
+/// through the ANSI code page, so a name outside it addresses the wrong path or
+/// none. Only the wide entry point carries the name the user typed.
 #[no_mangle]
 pub extern "C" fn axle_rt_chdir(path: *const c_char) -> i32 {
     // SAFETY: as in `axle_rt_path_kind`.
@@ -92,26 +90,21 @@ pub extern "C" fn axle_rt_mkdirs(path: *const c_char) -> i32 {
     i32::from(!create_dir_all(&path))
 }
 
-/// Remove `path`: a directory is emptied and removed recursively, anything
-/// else — a file, a socket, a symlink of either kind — as a single entry.
-/// Returns 0 on success, non-zero on failure; a missing path **is** a
-/// failure.
+/// Remove `path`: a directory is emptied and removed recursively, anything else
+/// (file, socket, symlink of either kind) as a single entry. Returns 0 on
+/// success, non-zero on failure; a missing path **is** a failure.
 ///
 /// Two bounds, both refusals:
 ///
-/// * **A symlink is removed, never followed, and that holds against a tree
-///   changing under the walk.** The descent is addressed by *descriptor*: a
-///   directory is opened `O_DIRECTORY | O_NOFOLLOW`, which refuses a link and
-///   a non-directory in the same call that opens it, and every question about
-///   a child — what it is, and its removal — is asked of that descriptor with
-///   `fstatat` / `unlinkat`. The kernel resolves the name once, relative to a
-///   directory this process already holds, so there is no window between
-///   classifying an entry and acting on it for a writer to put a link into.
-/// * **The descent stops at [`MAX_REMOVE_DEPTH`]**, reporting failure. What
-///   was already removed stays removed: the failure means "this tree is not
-///   gone", not "nothing happened". The bound is on nesting alone — a
-///   descriptor descent builds no concatenated path, so the depth reachable
-///   is not also bounded by `MAX_PATH_BYTES`.
+/// * **A symlink is removed, never followed, even against a tree changing under
+///   the walk.** The descent is addressed by *descriptor*: a directory opens
+///   `O_DIRECTORY | O_NOFOLLOW`, which refuses a link and a non-directory in the
+///   same call, and each child is classified and removed through that
+///   descriptor with `fstatat` / `unlinkat`. The kernel resolves the name once,
+///   so no window exists between classifying an entry and acting on it.
+/// * **The descent stops at [`MAX_REMOVE_DEPTH`]**, reporting failure; what was
+///   already removed stays removed. The bound is on nesting alone, since no
+///   concatenated path is built.
 #[no_mangle]
 pub extern "C" fn axle_rt_remove_recursive(path: *const c_char) -> i32 {
     // SAFETY: as in `axle_rt_path_kind`.
@@ -148,23 +141,17 @@ pub extern "C" fn axle_rt_exe_path(buf: *mut c_char, cap: i64) -> i64 {
     path_into_buffer(buf, cap, &path)
 }
 
-/// Open `path` for reading or writing and answer its `FILE*`, or null when
-/// the platform refused — the failure report `fopen` makes, which is what the
-/// standard library's stream classes already read. A **directory** is refused
-/// in the read mode as well, and the refusal is the seam's own rather than an
-/// answer inherited from the C library: a `fopen` that succeeds on one leaves
-/// the `EISDIR` for the first `read`, so a caller reading a non-null stream as
-/// "a file is there and can be read" is answered wrongly by a path that names
-/// no file.
+/// Open `path` and answer its `FILE*`, or null when the platform refused.
+/// A **directory** is refused in read mode too, by the seam itself: `fopen`
+/// succeeds on one and leaves `EISDIR` for the first `read`, so a non-null
+/// stream would claim a readable file where none exists.
 ///
-/// `mode` is an [`OpenMode`] code, each opened in **binary** form; a code
-/// naming no mode refuses the open rather than picking one.
+/// `mode` is an [`OpenMode`] code, opened in **binary** form; a code naming no
+/// mode refuses the open rather than picking one.
 ///
-/// A seam rather than libc's `fopen`, for the reason [`axle_rt_chdir`] has
-/// one: the narrow entry point renders its argument through the process ANSI
-/// code page on Windows, so a file whose name carries anything outside it
-/// cannot be opened — while `Path::exists` on that same name answered `true`,
-/// having already come through here.
+/// A seam for the reason [`axle_rt_chdir`] is one: on Windows the narrow
+/// `fopen` cannot open a name outside the ANSI code page, while `Path::exists`
+/// on that name already answered `true` through here.
 #[no_mangle]
 pub extern "C" fn axle_rt_file_open(path: *const c_char, mode: i32) -> *mut c_void {
     // SAFETY: as in `axle_rt_path_kind`.
@@ -175,141 +162,6 @@ pub extern "C" fn axle_rt_file_open(path: *const c_char, mode: i32) -> *mut c_vo
         return ptr::null_mut();
     };
     sys::open_file(&path, mode)
-}
-
-/// Create `path` and every missing ancestor.
-///
-/// An ancestor's verdict is deliberately unread — one that already exists
-/// fails to be created and is nonetheless what was wanted. Only the last
-/// verdict counts, and it admits the same tolerance.
-fn create_dir_all(path: &CPath) -> bool {
-    let bytes = path.as_bytes();
-    if bytes.is_empty() {
-        // Nothing named is nothing to create — `std::fs::create_dir_all`'s
-        // own answer for the empty path, which is what `Path::from("")`
-        // reaches here.
-        return true;
-    }
-    // From 1, so a leading separator stays part of the first ancestor.
-    for idx in 1..bytes.len() {
-        if !bytes.get(idx).copied().is_some_and(is_separator) {
-            continue;
-        }
-        if let Some(ancestor) = path.prefix(idx) {
-            let _created = sys::create_dir(&ancestor);
-        }
-    }
-    sys::create_dir(path) || sys::kind(path) == Kind::Directory
-}
-
-/// What one entry's removal produced.
-///
-/// Three states and not a `bool`, because "there was nothing there" is the
-/// goal state for a child and a failure for the path the caller named, and one
-/// verdict cannot be both. Collapsing them made an entry that vanished
-/// concurrently — another process's removal, a self-deleting temporary — fail
-/// its parent's walk, which then skipped the parent's own `rmdir` and reported
-/// a tree it had successfully emptied as one it could not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Removed {
-    /// It is gone, and this call is what removed it.
-    Yes,
-    /// Nothing was there to remove.
-    Nothing,
-    /// It is still there.
-    No,
-}
-
-/// Remove whatever the caller named — the one step that still has to be taken
-/// by path, because a descent needs a directory to start from.
-///
-/// A directory is opened `O_DIRECTORY | O_NOFOLLOW` and emptied through that
-/// descriptor; anything else, including a symlink to a directory, is unlinked
-/// as the entry it is. The open is what classifies: a path that is a link
-/// fails it and falls to the entry arm, which is the reading a separate
-/// `lstat` would give, and the two cannot disagree.
-fn remove_named_path(path: &CPath) -> Removed {
-    if let Some(dir) = sys::open_dir_nofollow(path) {
-        // Emptied through the descriptor, then removed by the only name it
-        // has. The removal is by path because the root has no parent this
-        // walk holds — and it is a `rmdir`, which never follows a link even
-        // if one took the name in the meantime.
-        if empty_dir(&dir, MAX_REMOVE_DEPTH) && sys::remove_empty_dir(path) {
-            return Removed::Yes;
-        }
-        return Removed::No;
-    }
-    // Not a directory this process can descend: a file, a socket, a symlink
-    // of either kind, or nothing at all.
-    match sys::link_kind(path) {
-        Kind::Missing => Removed::Nothing,
-        // A directory the open refused — a permission, a descriptor limit —
-        // is still there, and saying so is what keeps the caller from
-        // reading a refusal as a removal.
-        Kind::Directory => Removed::No,
-        Kind::File | Kind::Other => {
-            if sys::remove_entry(path) {
-                Removed::Yes
-            } else {
-                Removed::No
-            }
-        }
-    }
-}
-
-/// Empty `dir`, descending at most `depth` more levels. `true` when nothing
-/// is left in it.
-///
-/// Every entry is classified and removed **through `dir`'s descriptor**, so
-/// the name a removal acts on is the one the listing produced, resolved
-/// against a directory this process is holding open. That is the property the
-/// path-addressed walk could not have: there is no second resolution of the
-/// same name for a writer to redirect.
-fn empty_dir(dir: &sys::DirHandle, depth: u32) -> bool {
-    let mut emptied = true;
-    let listed = sys::read_dir_in(dir, &mut |name| {
-        if !remove_child(dir, name, depth) {
-            // Not removable, so this directory will not be either. Listing
-            // continues: the rest of the tree still goes and the failure is
-            // reported once, at the top.
-            emptied = false;
-        }
-        true
-    });
-    emptied && listed
-}
-
-/// Remove the entry `name` of `dir`. `true` when it is gone — which includes
-/// an entry that was already not there, since a child that vanished under the
-/// walk is the state this walk wanted.
-fn remove_child(dir: &sys::DirHandle, name: &[u8], depth: u32) -> bool {
-    match sys::child_link_kind(dir, name) {
-        // Concurrently removed, by another process or by a self-deleting
-        // temporary. The goal state for a child, and only the path the
-        // caller named reports it as a failure.
-        Kind::Missing => true,
-        Kind::Directory => {
-            let Some(deeper) = depth.checked_sub(1) else {
-                return false;
-            };
-            // Opened, not merely classified: if the name is a symlink by the
-            // time this runs, `O_NOFOLLOW` refuses it and nothing under the
-            // target is touched. The `unlinkat` below then removes the link.
-            let Some(child) = sys::open_child_dir_nofollow(dir, name) else {
-                return sys::unlink_child(dir, name);
-            };
-            let emptied = empty_dir(&child, deeper);
-            // Closed before the removal: a descriptor does not have to be
-            // released for `unlinkat` to work on unix, but holding it past
-            // the call keeps a bounded recursion's descriptor count at one
-            // per level rather than one per level plus its children.
-            drop(child);
-            emptied && sys::remove_child_dir(dir, name)
-        }
-        // A file, a socket, a device — and a symlink of either kind,
-        // unlinked as the entry it is.
-        Kind::File | Kind::Other => sys::unlink_child(dir, name),
-    }
 }
 
 /// Copy `path`'s bytes into `buf` (capacity `cap`, no NUL appended). The byte
@@ -344,6 +196,8 @@ mod tests {
     use std::ffi::CString;
     use std::path::{Path, PathBuf};
     use std::{env, fs, ptr};
+
+    use crate::fs_shims::MAX_REMOVE_DEPTH;
 
     use super::*;
 

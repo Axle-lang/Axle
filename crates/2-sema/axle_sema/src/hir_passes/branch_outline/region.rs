@@ -260,6 +260,7 @@ impl HirVisit for Scan<'_> {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)

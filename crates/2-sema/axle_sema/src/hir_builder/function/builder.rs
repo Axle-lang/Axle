@@ -21,6 +21,7 @@ use std::mem;
 
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::ExternLink;
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, Heat, HirFunction, HirFunctionKind, HirParameter, HirType, InlineRequest, TypeId,
@@ -82,8 +83,10 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     return_type: HirType,
     throws: Vec<HirType>,
     is_async: bool,
-    is_native: bool,
-    c_export: bool,
+    /// Which side of the FFI boundary the declaration sits on, if any: an
+    /// import has no body here, an export is defined here and callable from
+    /// outside.
+    extern_link: Option<ExternLink>,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
@@ -114,8 +117,7 @@ impl<'a> HirFunctionBuilder<'a> {
             return_type: HirType::Unit,
             throws: Vec::new(),
             is_async: false,
-            is_native: false,
-            c_export: false,
+            extern_link: None,
             pin_class: None,
             kind_template: KindTemplate::Free,
             declared: Declared::default(),
@@ -198,16 +200,11 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    pub(in super::super) fn native_flag(mut self, is_native: bool) -> Self {
-        self.is_native = is_native;
-        self
-    }
-
-    /// `extern "C" fn f(…) { … }` — this program defines the symbol and
-    /// something outside it may call it. The other direction of the same
-    /// marker; the two are never both set.
-    pub(in super::super) fn c_export_flag(mut self, c_export: bool) -> Self {
-        self.c_export = c_export;
+    /// Record the declaration's FFI direction. One marker decides both
+    /// `is_native` (import) and `c_export` (export), so the two can never
+    /// both be set.
+    pub(in super::super) fn with_extern_link(mut self, link: Option<ExternLink>) -> Self {
+        self.extern_link = link;
         self
     }
 
@@ -233,8 +230,7 @@ impl<'a> HirFunctionBuilder<'a> {
             return_type,
             throws,
             is_async,
-            is_native,
-            c_export,
+            extern_link,
             pin_class,
             kind_template,
             declared,
@@ -289,10 +285,9 @@ impl<'a> HirFunctionBuilder<'a> {
         }
         let locals = ctx.take_current_locals();
 
-        // Translate the template into a concrete `HirFunctionKind`
-        // now that we know the `self_param`'s id (or that there's
-        // none for free functions). The kind carries `current_class`
-        // so codegen reads it instead of name-parsing.
+        // The template becomes a concrete `HirFunctionKind` once the
+        // `self_param` id is known, so codegen reads the class off the kind
+        // instead of parsing a name.
         let kind = match (kind_template, injected_self_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,
             (KindTemplate::StaticMethod(class), _) => HirFunctionKind::StaticMethod { class },
@@ -305,10 +300,10 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Destructor(class), Some(self_param)) => {
                 HirFunctionKind::Destructor { class, self_param }
             }
-            // A Method/Ctor/Dtor template with no injected receiver means the caller forgot
-            // `with_self`/`with_value_self`. Every `convert_*` entry injects the receiver, so
-            // this is unreachable — pinned in debug, falling back to Free in release so the HIR
-            // stays consistent rather than binding `self` to a stray user param.
+            // A Method/Ctor/Dtor template with no receiver means the caller
+            // skipped `with_self`/`with_value_self`; every `convert_*` entry
+            // injects one. Pinned in debug; release falls back to Free rather than
+            // binding `self` to a stray user param.
             (
                 KindTemplate::Method(_)
                 | KindTemplate::Constructor(_)
@@ -339,8 +334,8 @@ impl<'a> HirFunctionBuilder<'a> {
             body: hir_body,
             throws,
             is_async,
-            is_native,
-            c_export,
+            is_native: matches!(extern_link, Some(ExternLink::Import(_))),
+            c_export: extern_link.is_some_and(ExternLink::is_export),
             visibility,
             locals,
             // Carry the lowering counter forward: it knows the `for-of`

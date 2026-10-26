@@ -84,18 +84,6 @@ fn test_const_u64_carries_the_unsigned_value() {
 }
 
 #[test]
-fn test_const_null_is_a_null_pointer() {
-    let ctx = Context::new();
-    let (_m, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = builder.ir();
-
-    assert!(
-        fb.const_null().is_const_null(),
-        "const_null must be the null pointer"
-    );
-}
-
-#[test]
 fn test_const_all_ones_sets_every_bit() {
     let ctx = Context::new();
 
@@ -150,8 +138,7 @@ fn test_const_int_of_sign_extends_when_requested() {
 }
 
 /// One type of every [`BasicTypeEnum`] kind, tagged with its kind name so a
-/// failure says which arm regressed — the type-side mirror of
-/// `every_basic_value_kind`.
+/// failure says which arm regressed.
 fn every_basic_type_kind(ctx: &Context) -> Vec<(&'static str, Repr<'_>)> {
     let i64t = ctx.types().int(IntBits::B64);
     vec![

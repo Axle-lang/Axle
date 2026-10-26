@@ -24,11 +24,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 use super::alias::peel_local;
+use super::recognise::NormalisedLoop;
 use super::{recognise, BodyFacts};
 
 /// Peel the single fill/copy idiom statement out of a multi-statement
@@ -42,11 +41,11 @@ use super::{recognise, BodyFacts};
 /// shape (ambiguous — conservatively skipped), or any other statement
 /// failing the safety whitelist.
 pub(super) fn try_peel(
-    induction: LocalId,
-    range: &HirRangeBinary,
+    lp: NormalisedLoop<'_>,
     body: &HirBlock,
     facts: &BodyFacts<'_>,
 ) -> Option<(HirStmt, HirBlock)> {
+    let induction = lp.induction;
     if body.result.is_some() || body.stmts.len() < 2 {
         return None;
     }
@@ -58,8 +57,7 @@ pub(super) fn try_peel(
         let HirExprKind::Assign(assign) = &e.kind else {
             continue;
         };
-        let Some(bulk) = recognise::recognise_assign(induction, range, assign, stmt.span, facts)
-        else {
+        let Some(bulk) = recognise::recognise_assign(lp.with_span(stmt.span), assign, facts) else {
             continue;
         };
         if found.is_some() {
@@ -154,14 +152,29 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
-        HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness,
-        ScalarSignedness,
+        HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
+        IndexSignedness, ScalarSignedness,
     };
 
     use std::collections::HashMap;
 
     use super::super::alias::AliasMap;
     use super::*;
+
+    /// [`try_peel`] over a loop with induction `induction` and range `range`.
+    fn peel(
+        induction: LocalId,
+        range: &HirRangeBinary,
+        body: &HirBlock,
+        facts: &BodyFacts<'_>,
+    ) -> Option<(HirStmt, HirBlock)> {
+        let lp = NormalisedLoop {
+            induction,
+            range,
+            span: sp(),
+        };
+        try_peel(lp, body, facts)
+    }
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -265,7 +278,7 @@ mod tests {
     fn test_try_peel_independent_counter_peels_the_fill() {
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), counter_incr(2)], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        let (bulk, residual) = try_peel(
+        let (bulk, residual) = peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -283,7 +296,7 @@ mod tests {
     fn test_try_peel_single_statement_body_returns_none() {
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0))], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -297,7 +310,7 @@ mod tests {
     fn test_try_peel_no_idiom_candidate_returns_none() {
         let body = HirBlock::new(vec![counter_incr(2), counter_incr(3)], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -314,7 +327,7 @@ mod tests {
             sp(),
         );
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -356,7 +369,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), read_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -384,7 +397,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), reassign_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -446,7 +459,7 @@ mod tests {
         let body = HirBlock::new(vec![shift, reassign_buffer], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_peel(
+            peel(
                 LocalId::new(1),
                 &range8(),
                 &body,
@@ -477,7 +490,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), if_stmt], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,
@@ -514,7 +527,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), alloc_decl], sp());
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        assert!(try_peel(
+        assert!(peel(
             LocalId::new(1),
             &range8(),
             &body,

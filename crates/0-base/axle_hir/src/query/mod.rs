@@ -16,8 +16,9 @@ pub mod probes;
 pub mod return_sites;
 pub mod span_index;
 pub mod trip_count;
+pub mod type_relations;
 
 pub use local_collect::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
-    value_escapes_block,
+    value_escapes_block, BindingWrites,
 };

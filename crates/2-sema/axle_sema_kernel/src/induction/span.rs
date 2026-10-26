@@ -12,7 +12,7 @@
 //!   max = base + hi + Σ_{stride>0} stride · (T_l − 1)
 //! ```
 //!
-//! ([`covered_range`]). A precheck that traps unless `0 ≤ min` and
+//! (`covered_range`, the oracle the exhaustive tests check the precheck against). A precheck that traps unless `0 ≤ min` and
 //! `max + extent ≤ len` replaces every per-access guard — provided each formed
 //! index *is* its true value.
 //!
@@ -183,7 +183,11 @@ pub fn span_width(
 
 /// `(min, max)` of the group over the nest, or `None` when some level runs no
 /// iteration (the group forms no index) or the arithmetic leaves `i128`.
-pub fn covered_range(
+///
+/// The tests' oracle for the precheck the emitted code forms; no pass needs the
+/// range itself.
+#[cfg(test)]
+pub(crate) fn covered_range(
     base: i128,
     levels: &[SpanLevel],
     window: (i128, i128),

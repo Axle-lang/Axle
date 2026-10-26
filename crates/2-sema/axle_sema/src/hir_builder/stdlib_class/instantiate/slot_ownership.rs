@@ -42,8 +42,20 @@ pub(super) fn classify(
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
+        // A `dyn Trait` element is one owned object whose class is a run-time
+        // fact: the store moves it in, and a retired slot is released by the
+        // trait's tag dispatch. Without this arm the container would keep the
+        // element but never acquire or release it, while the class's synthesized
+        // destructor walks the field.
+        HirType::User(id) if trait_ids.contains(id) => {
+            SlotOwnership::Moved(Some(ArrayElementCleanup::TraitObject(*id)))
+        }
+        HirType::TraitObject { trait_id, .. } if trait_ids.contains(trait_id) => {
+            SlotOwnership::Moved(Some(ArrayElementCleanup::TraitObject(*trait_id)))
+        }
         HirType::HeapShared(_) => SlotOwnership::CoOwned(ArrayElementCleanup::RefcountDec(
             elem.peel_class_id(),
             Default::default(),
@@ -56,13 +68,11 @@ pub(super) fn classify(
         // A weak has no `WeakInc`, so the store moves it; the displaced slot is
         // `WeakDec`'d, never torn down as a strong owner.
         HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
-        // A heap-owned **class** moves in. Its slot owes whatever the class
-        // owes: a class that owns nothing owes no release (a `free` here would
-        // be unmatched by any construction), and one that declares a destructor
-        // or carries a heap field owes `DtorThenFree` — the displaced element
-        // would otherwise be abandoned by the overwriting store. Any other
-        // `HeapOwned` payload is not an element shape a container instantiates,
-        // and falls to the group below.
+        // A heap-owned **class** moves in; its slot owes what the class owes.
+        // One that owns nothing owes no release (a `free` would be unmatched),
+        // and one with a destructor or heap field owes `DtorThenFree`, else the
+        // overwriting store abandons the displaced element. Any other
+        // `HeapOwned` payload is no container element shape and falls below.
         HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
             let class = inner.peel_class_id();
             match class.filter(|c| needs_teardown.contains(c)) {
@@ -109,8 +119,15 @@ pub(super) fn cleanup(
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) -> Option<ArrayElementCleanup> {
-    match classify(elem, receiver, owned_string_fields, needs_teardown) {
+    match classify(
+        elem,
+        receiver,
+        owned_string_fields,
+        needs_teardown,
+        trait_ids,
+    ) {
         SlotOwnership::Unowned => None,
         SlotOwnership::CoOwned(cleanup) => Some(cleanup),
         SlotOwnership::Moved(cleanup) => cleanup,

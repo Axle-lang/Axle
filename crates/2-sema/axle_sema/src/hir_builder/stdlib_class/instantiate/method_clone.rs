@@ -227,6 +227,16 @@ fn substitute_body_types(
         .filter_map(|a| a.peel_class_id())
         .filter(|c| !abstract_args && super::bounds::class_needs_teardown(ctx, *c))
         .collect();
+    // A trait-typed element is one owned object too: its slot is acquired by a
+    // move and released by the trait's tag dispatch, exactly as a concrete
+    // class's is by its destructor.
+    let trait_ids: HashSet<TypeId> = ctx
+        .program
+        .types
+        .iter()
+        .filter(|(_, def)| matches!(def, axle_hir::HirTypeDef::Trait { .. }))
+        .map(|(id, _)| *id)
+        .collect();
     // The element-ownership rewrites answer for a concrete element; an
     // abstract instance has none, and its body is never emitted.
     let rewrites_elements = new_fn.carried_body && !abstract_args;
@@ -266,6 +276,7 @@ fn substitute_body_types(
                 ids,
                 owned_string_fields,
                 &needs_teardown,
+                &trait_ids,
             );
         }
         if rewrites_elements && store_inc_allowed {
@@ -279,6 +290,7 @@ fn substitute_body_types(
                 ids,
                 owned_string_fields,
                 &needs_teardown,
+                &trait_ids,
             );
         }
         failures

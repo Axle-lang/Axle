@@ -1,23 +1,22 @@
 //! Unified loop lowering for `while` / `do-while` / `for`.
 //!
-//! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and
-//! runs the shared plumbing in one place: allocate basic blocks,
-//! seed the pre-header branch, position on the condition block,
-//! push a `LoopContext` (via `push_loop_context`), lower the body,
-//! conditionally branch
-//! back, land on the exit block.
+//! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and runs the
+//! shared plumbing once: allocate the blocks, branch from the preheader,
+//! position on the condition block, push a `LoopContext` (via
+//! `push_loop_context`), lower the body, branch back, land on the exit block.
 
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirTripCount, LoopUnrollDirective};
 
 use self::emit::{
-    emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks,
+    emit_body_and_latch, emit_condition, emit_update_block, HeaderTest, IterationScope, LoopBlocks,
+    LoopIteration, UpdateStep,
 };
 use super::{dispatch_stmt, ProgramCodegen};
 use crate::error::{self, msg, CodegenError};
 use crate::labels;
 
-/// Which kind of loop is being lowered. Determines where the
-/// condition lives and where `continue` branches.
+/// Which kind of loop is being lowered: where the condition lives and where
+/// `continue` branches.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum LoopShape {
     /// `while (cond) { body }` — condition in the header block;
@@ -33,6 +32,8 @@ pub(super) enum LoopShape {
     For,
 }
 
+/// Collects what a `while` / `do-while` / `for` payload carries and emits the
+/// loop in [`Self::build`].
 pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     shape: LoopShape,
@@ -41,13 +42,12 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     update: Option<&'r HirExpr>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     arena_per_iteration: bool,
-    /// `HirLoopMeta::arena_finalizers_per_iteration` — implied by the flag
-    /// above, and gated apart from it because the pair of calls it emits lands
-    /// in the hot loop.
+    /// `HirLoopMeta::arena_finalizers_per_iteration`: implied by the flag above,
+    /// gated apart from it because its pair of calls lands in the hot loop.
     arena_finalizers_per_iteration: bool,
     bounds_prechecks: &'r [axle_hir::HirBoundsPrecheck],
-    /// `HirLoopMeta::trip_count` — what sema proved about how many times
-    /// this loop runs. The back-edge `!prof` weight is a function of it.
+    /// `HirLoopMeta::trip_count`: what sema proved about how often the loop
+    /// runs, which decides the back-edge `!prof` weight.
     trip_count: HirTripCount,
 }
 
@@ -95,11 +95,10 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
-    /// Both halves of the loop's arena scope, taken together because the
-    /// second is meaningless without the first: a body that is not
-    /// per-iteration scoped rewinds with its function, which runs its own
-    /// registered teardowns. Passing them as one pair is what stops a caller
-    /// from setting the rewind and forgetting the teardowns it now owes.
+    /// Both halves of the loop's arena scope, together because the second is
+    /// meaningless without the first: a body that is not per-iteration scoped
+    /// rewinds with its function, which runs its own registered teardowns. One
+    /// pair stops a caller setting the rewind and forgetting the teardowns it owes.
     pub(super) fn with_arena_scope(mut self, per_iteration: bool, finalizers: bool) -> Self {
         self.arena_per_iteration = per_iteration;
         self.arena_finalizers_per_iteration = finalizers;
@@ -111,9 +110,8 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
-    /// Emit the full loop — BBs, terminators, body, and the break /
-    /// continue context — then leave the builder positioned on the
-    /// exit block so subsequent statements drop in naturally.
+    /// Emits the full loop (blocks, terminators, body, break / continue context)
+    /// and leaves the builder on the exit block.
     pub(super) fn build(self, body: &HirBlock) -> Result<(), CodegenError> {
         let Self {
             cg,
@@ -131,12 +129,16 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         if let Some(i) = init {
             dispatch_stmt::lower(cg, i)?;
         }
-        // Hoisted bounds prechecks, emitted in the preheader before the branch
-        // into the header: a failing bound traps once, and the body's `arr[i]`
-        // guards were flipped to `Elided` by `hir_analyses::loop_bounds_hoist`.
+        // A failing bound traps once, in the preheader; `hir_analyses::loop_bounds_hoist`
+        // flipped the body's `arr[i]` guards to `Elided`.
         precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
 
-        let blocks = LoopBlocks::open(cg, shape, update.is_some())?;
+        let update_step = if update.is_some() {
+            UpdateStep::Present
+        } else {
+            UpdateStep::Absent
+        };
+        let blocks = LoopBlocks::open(cg, shape, update_step)?;
         // A `do-while` runs its body before testing, so the preheader jumps
         // straight into it; every other shape tests first.
         cg.ir().br(match shape {
@@ -144,18 +146,24 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::DoWhile => blocks.body,
         })?;
 
-        emit_condition(cg, shape, condition, &blocks, trip_count)?;
-
-        let body_latch = emit_body_and_latch(
-            cg,
+        let test = HeaderTest {
             shape,
-            &blocks,
+            condition,
+            blocks: &blocks,
+            trip_count,
+        };
+        emit_condition(cg, test)?;
+
+        let iteration = LoopIteration {
+            shape,
+            blocks: &blocks,
             body,
-            IterationScope {
+            scope: IterationScope {
                 arena_per_iteration,
                 arena_finalizers_per_iteration,
             },
-        )?;
+        };
+        let body_latch = emit_body_and_latch(cg, iteration)?;
         let latch_br = emit_update_block(cg, &blocks, update)?.or(body_latch);
 
         if let (Some(br), Some(hint)) = (latch_br, vectorize_hint) {
@@ -183,8 +191,7 @@ fn labels_for(shape: LoopShape) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-// ── Public entry points ────────────────────────────────────────────
-
+/// Lowers `while (cond) { body }`.
 pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
@@ -202,6 +209,7 @@ pub(super) fn lower_while<'ctx, 'hir>(
         .build(&w.body)
 }
 
+/// Lowers `do { body } while (cond)`.
 pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
@@ -218,10 +226,9 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
         .build(&dw.body)
 }
 
-/// Convert the sema-stamped `LoopUnrollDirective` into the
-/// `Option<VectorizeHint>` shape `HirLoopBuilder::with_vectorize_hint`
-/// expects. `NoVectorize` maps to `Disable` so a shape proven counter-productive
-/// is not auto-vectorised.
+/// Converts the sema-stamped `LoopUnrollDirective` into the hint
+/// `HirLoopBuilder::with_vectorize_hint` takes. `NoVectorize` maps to `Disable`,
+/// so a shape proven counter-productive is not auto-vectorised.
 pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
@@ -236,6 +243,7 @@ pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     }
 }
 
+/// Lowers `for (init; cond; update) { body }`; each part is optional.
 pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
@@ -261,14 +269,13 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
-/// Lower a `for x of <iterable>` statement.
+/// Lowers a `for x of <iterable>` statement.
 ///
-/// `Range` is the only iterable shape sema lets through — it refuses every
-/// other with E0517 — so the rest of the arms are unreachable on a clean
-/// program. They are spelled out rather than folded into a `_` so that adding
-/// an iterable type breaks this build until its lowering is written
-/// (CONV-003's exhaustiveness applied to the iterable type), and they answer
-/// with a typed internal error rather than a user-facing refusal.
+/// `Range` is the only iterable type that reaches codegen: sema desugars arrays
+/// and iteration-protocol classes into a `Range` loop and refuses the rest with
+/// E0517. The other arms are spelled out rather than folded into a `_` so that a
+/// new iterable type breaks this build until its lowering is written, and they
+/// answer with a typed internal error.
 pub(super) fn lower_for_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fo: &axle_hir::HirForOfStmt,
@@ -277,9 +284,8 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
 
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
-            // Sema already combined the source `@vectorize` hint with the
-            // heuristic detectors (small-trip + nested → disable, non-affine
-            // read → boost) into one decision; codegen reads it off the payload.
+            // Sema already combined the source `@vectorize` hint with its
+            // heuristic detectors into one decision.
             let effective_hint = vectorize_hint_from_directive(fo.meta.unroll_directive);
             range::for_of_range(
                 cg,

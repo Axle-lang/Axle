@@ -1,28 +1,21 @@
 //! Declaring a runtime extern on the module.
 //!
 //! The C-ABI symbols codegen calls — `malloc`, the arena's slow path, the
-//! exception primitives — are addressed by *name*, never by a `FunctionId`, so
-//! they do not pass through `ModuleCg::declare_function` and do not perturb the
-//! index that pass 3 relies on.
+//! exception primitives — are addressed by *name*, never a `FunctionId`, so they
+//! stay out of `ModuleCg::declare_function` and the index pass 3 relies on.
 //!
-//! Naming is also how they go wrong. A call site that states the callee's
-//! signature can state one the callee does not have: the linker resolves the
-//! symbol either way, nothing faults at the boundary, and the callee reads a
-//! frame the caller never built.
+//! A call site that states the callee's signature can state one the callee
+//! does not have: the linker resolves the symbol either way and the callee
+//! reads a frame the caller never built. So a site does not state it.
+//! [`ProgramCodegen::declare_runtime`] reads the shape from `abi::runtime_fn`,
+//! the table the runtime's own `extern "C"` is written against.
+//! [`ProgramCodegen::declare_shaped_fn`] serves the symbols no row can hold (an
+//! LLVM intrinsic, a per-shape SIMD kernel, a stdlib name mangled at the site),
+//! where the caller builds the type because nobody else can.
 //!
-//! So a site does not state it. [`ProgramCodegen::declare_runtime`] takes a
-//! symbol and reads the shape from `abi::runtime_fn`, which is what the
-//! runtime's own `extern "C"` is written against.
-//! [`ProgramCodegen::declare_shaped_fn`] is the other door, for the symbols
-//! that have no row and cannot have one — an LLVM intrinsic whose signature is
-//! derived from the shape it is instantiated at, a per-shape SIMD kernel, a
-//! stdlib name mangled at the site. There the caller builds the type because
-//! nobody else can.
-//!
-//! Which door a symbol belongs at is not the caller's to judge: each refuses
-//! the other's symbols, so the table decides and the two families cannot mix.
-//! Without that, a catalogued symbol declared by hand is a shape stated twice
-//! and checked never, which is the whole failure this file exists to close.
+//! Each door refuses the other's symbols, so the table decides and the families
+//! cannot mix: a catalogued symbol declared by hand is a shape stated twice and
+//! checked never.
 
 use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy};
 
@@ -39,9 +32,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// declaration already on the module.
     ///
     /// # Errors
-    /// `msg::runtime_symbol_uncatalogued` when no row declares `symbol` — the
-    /// signature has to come from somewhere, and a site that knows it should be
-    /// saying so through [`Self::declare_shaped_fn`].
+    /// `msg::runtime_symbol_uncatalogued` when no row declares `symbol`; a site
+    /// that knows the signature goes through [`Self::declare_shaped_fn`].
     pub(in crate::hir_codegen) fn declare_runtime(
         &mut self,
         symbol: &str,
@@ -53,23 +45,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.declare_named(symbol, fn_ty)
     }
 
-    /// Declare `symbol` with a signature the caller derived.
-    ///
-    /// For the symbols no table can hold: an LLVM intrinsic, whose shape is its
-    /// instantiation; a SIMD kernel, one per lane count; a stdlib name mangled
-    /// from a module path. Everything else goes through [`Self::declare_runtime`].
-    ///
-    /// **Bypasses `ModuleCg::declare_function` by design**: dedup is by symbol
-    /// name, so nothing here touches the `mcg.functions` index that its freeze
-    /// protects.
+    /// Declare `symbol` with a signature the caller derived, for the symbols no
+    /// table can hold. Dedup is by name, so nothing here touches the
+    /// `mcg.functions` index its freeze protects.
     ///
     /// # Errors
     /// `msg::runtime_symbol_is_catalogued` when `symbol` has a row: the table
-    /// owns that signature and [`Self::declare_runtime`] is how it is read.
-    /// `msg::runtime_signature_conflict` when `symbol` is already declared with
-    /// a different type — dedup is by name, so without this a second site would
-    /// silently receive the first site's `Function` and call it through
-    /// the wrong frame.
+    /// owns that signature. `msg::runtime_signature_conflict` when `symbol` is
+    /// already declared with a different type, which would hand a second site
+    /// the first site's `Function` to call through the wrong frame.
     pub(in crate::hir_codegen) fn declare_shaped_fn(
         &mut self,
         symbol: &str,
@@ -81,9 +65,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.declare_named(symbol, fn_ty)
     }
 
-    /// Add `symbol` to the module, or hand back the declaration already there.
-    ///
-    /// The half both doors share, once the signature's provenance is settled.
+    /// The half both doors share: add `symbol`, or hand back the declaration
+    /// already there.
     fn declare_named(
         &mut self,
         symbol: &str,
@@ -99,20 +82,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(f);
         }
         let fn_val = self.mcg.module.declare_function(symbol, fn_ty, None);
-        // Attributes attach at first declaration only — the short-circuit above
-        // returns the attributed function on every later lookup. A symbol the
-        // catalogue does not name declares nothing.
+        // First declaration only: the lookup above returns the attributed
+        // function afterwards. A symbol the catalogue does not name gets none.
         runtime_attrs::apply(self.types(), symbol, fn_val)?;
         Ok(fn_val)
     }
 }
 
-/// The catalogue's parameter vocabulary, mapped onto the kernel's.
-///
-/// Two enums for one set of shapes, on purpose: the row belongs to Axle's
-/// runtime table and the kernel names no Axle table, so the two meet at this
-/// `match` rather than by one crate reading the other's type. A shape added on
-/// either side breaks here, which is where it should.
+/// The catalogue's parameter vocabulary, mapped onto the kernel's. Two enums
+/// on purpose: the kernel names no Axle table, so they meet at this `match`,
+/// where a shape added on either side breaks.
 fn abi_param(p: ParamTy) -> calls::AbiParam {
     match p {
         ParamTy::Ptr => calls::AbiParam::Ptr,

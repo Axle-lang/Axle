@@ -56,9 +56,7 @@ use std::collections::HashSet;
 
 use axle_hir::decision::{record, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, NarrowingFit, PassId, Reason, Stamped,
-};
+use axle_hir::{CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
 
 use super::read_solved::BRIDGED_INDEX_POSITION;
 use crate::hir_analyses::relational;
@@ -66,11 +64,10 @@ use crate::hir_analyses::relational;
 /// Stamp [`NarrowingFit::SignedValue`] on the index-argument truncation of
 /// every call in `width_fit`.
 ///
-/// Refines rather than assigns: this is not the field's only writer. `range`
-/// owns the value-premise verdict and rewrites it every round; the who-wins
-/// rule that keeps the two apart lives in
-/// `range::carry::narrowing_fit`, which declines to clear a stamp this pass
-/// wrote. Writing a negative answer here would re-open exactly that conflict.
+/// Refines rather than assigns: `range` owns the value-premise verdict and
+/// rewrites it every round. Both passes write through the `HirCastExpr` doors
+/// (`refine_width_fit` here, `settle_value_fit` there), which hold the
+/// who-wins rule; a negative answer written here would re-open that conflict.
 pub(crate) fn stamp(program: &mut HirProgram, width_fit: &HashSet<HirNodeId>) {
     if width_fit.is_empty() {
         return;
@@ -85,35 +82,41 @@ struct WidthStamper<'a> {
     width_fit: &'a HashSet<HirNodeId>,
 }
 
+impl WidthStamper<'_> {
+    /// The index-argument truncation of a `width_fit` call, when `expr` is one.
+    fn index_truncation<'e>(&self, expr: &'e mut HirExpr) -> Option<&'e mut HirExpr> {
+        if !self.width_fit.contains(&expr.id) {
+            return None;
+        }
+        let HirExprKind::Call(call) = &mut expr.kind else {
+            return None;
+        };
+        // The index slot is the position `solve` posed the bridge obligation
+        // about and read the narrowing peel from.
+        let arg = call.args.get_mut(BRIDGED_INDEX_POSITION)?;
+        let is_truncation =
+            matches!(&arg.kind, HirExprKind::Cast(c) if c.kind == CastKind::IntTruncation);
+        is_truncation.then_some(arg)
+    }
+}
+
 impl HirVisitMut for WidthStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if self.width_fit.contains(&expr.id) {
-            if let HirExprKind::Call(c) = &mut expr.kind {
-                // The index slot — the same position `solve` posed the bridge
-                // obligation about and read the narrowing peel from.
-                if let Some(arg) = c.args.get_mut(BRIDGED_INDEX_POSITION) {
-                    if let HirExprKind::Cast(cast) = &mut arg.kind {
-                        if cast.kind == CastKind::IntTruncation {
-                            cast.set_narrowing_fit(Stamped::new(
-                                NarrowingFit::SignedValue,
-                                PassId::Relational,
-                                Reason::ContainerWidthBound,
-                            ));
-                            let id = arg.id;
-                            record(move || Decision {
-                                pass: relational::PASS_NAME,
-                                function: None,
-                                node: Some(id),
-                                subject: Subject::NarrowingWidth,
-                                outcome: Outcome::Applied(Reason::ContainerWidthBound),
-                                detail: "index of a discharged bounded call, peeled under the \
-                                         receiver's size width"
-                                    .to_string(),
-                            });
-                        }
-                    }
-                }
+        if let Some(arg) = self.index_truncation(expr) {
+            let id = arg.id;
+            if let HirExprKind::Cast(cast) = &mut arg.kind {
+                cast.refine_width_fit();
             }
+            record(move || Decision {
+                pass: relational::PASS_NAME,
+                function: None,
+                node: Some(id),
+                subject: Subject::NarrowingWidth,
+                outcome: Outcome::Applied(Reason::ContainerWidthBound),
+                detail: "index of a discharged bounded call, peeled under the \
+                         receiver's size width"
+                    .to_string(),
+            });
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -126,7 +129,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt,
-        HirStmtKind, HirType,
+        HirStmtKind, HirType, NarrowingFit, PassId, Stamped,
     };
 
     use super::*;

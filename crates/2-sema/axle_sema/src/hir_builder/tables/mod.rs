@@ -23,7 +23,7 @@ pub mod exports;
 mod names;
 mod signatures;
 
-pub(crate) use names::{ConflictKind, IdTable};
+pub(crate) use names::{ConflictKind, IdTable, NameView};
 pub(crate) use signatures::{
     resolve_user_type_in, FieldLayoutEntry, MethodEntry, NamingCache, Sight, SignatureTable,
 };

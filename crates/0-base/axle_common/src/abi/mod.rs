@@ -50,11 +50,17 @@ pub mod loop_hints;
 pub mod mod_path;
 pub mod narrow_trap;
 pub mod printf_spec;
+/// The profile dump's header line, shared by the runtime that writes it and
+/// the driver that reads it.
+pub mod profile_format;
 /// Program-emitted FFI symbols — the operations a **program** defines for the
 /// runtime to call back into, reached by registered address, never by name.
 pub mod program_symbol;
+/// The reactor archive's `axle_reactor_*` entries and verdict codes.
+pub mod reactor_symbol;
 pub mod rtti;
 pub mod runtime_env;
+pub mod runtime_ffi_symbol;
 pub mod runtime_fn;
 pub mod runtime_symbol;
 pub mod stdlib_math;

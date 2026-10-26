@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_stdlib_macros (L3), axle_common (L1).
+//! Depends on: axle_common (L1).
 //!
 //! Runtime library for Axle.
 //!
@@ -126,7 +126,7 @@ pub mod shared_cache;
 #[path = "mem/shared/shared_obj.rs"]
 pub mod shared_obj;
 /// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer —
-/// the allocation volume of this language, per `tests/bench/alloc-baseline.md`.
+/// the bulk of this language's allocation volume.
 #[allow(unsafe_code)]
 #[path = "mem/recycle/string_cache.rs"]
 pub mod string_cache;
@@ -188,6 +188,11 @@ pub mod coro;
 pub(crate) mod coro_round;
 #[path = "concurrency/coro/scheduler.rs"]
 pub(crate) mod coro_scheduler;
+/// The runtime's `extern "C"` families pinned against `axle_common::abi` and
+/// the Axle sources that bind them.
+#[cfg(test)]
+#[path = "ffi/contract_tests.rs"]
+mod ffi_contract;
 /// The thread-local pool for spawn arguments and coroutine frames — exact-size
 /// buckets, distinct from `mem::block_cache`'s size-classed ones.
 #[allow(unsafe_code)]
@@ -244,6 +249,8 @@ pub mod os_thread;
 /// construct the program wrote.
 #[path = "concurrency/refusal.rs"]
 pub(crate) mod refusal;
+#[path = "concurrency/result_drop.rs"]
+pub(crate) mod result_drop;
 /// The two per-thread cells a coroutine resume reads and a task switch trades —
 /// a leaf below both, so neither the coroutine engine nor the task layer names
 /// the other for them.
@@ -409,42 +416,15 @@ pub mod host;
 pub mod simd_dispatch;
 pub mod strength_reduce;
 
-/// `#[axle_native]` shims for the root types declared in
-/// `axle_runtime/axle/lang.axle` (`Object` / `Exception`).
-#[path = "../native/lang.rs"]
-pub mod axle_native_lang;
-
-/// Axle-IR bitcode of the runtime's user-facing classes
-/// (`axle_runtime/axle/*.axle`). Built by `build.rs` and
-/// `include_bytes!`'d here.
-///
-/// `axle_cli::pipeline` links this alongside
-/// `axle_stdlib::STDLIB_BITCODE` so user code that catches
-/// `Exception` resolves the class through the merged metadata.
-pub static RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.bc"));
-
-/// Bincode-serialised metadata for the runtime classes — parallel
-/// to `axle_stdlib::STDLIB_METADATA`. Same `StdlibMetadata` shape;
-/// the module path field is what distinguishes runtime from stdlib
-/// entries.
-pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime_meta.bin"));
-
-// `RUNTIME_NATIVE_IR` pairs each native (Rust) hot leaf's name with its
-// standalone textual-LLVM-IR blob, compiled standalone by `build.rs` for the
-// host target. Textual IR, not bitcode: inkwell's `parseIR` rejects rustc's
-// bitcode encoding ("Invalid bitcode signature") even at a matching LLVM
-// version, whereas `.ll` round-trips through `create_module_from_ir`.
-// `axle_weak_decrement` deliberately stays out — the crate docs state why.
-//
-// `generate_native_ir_registry` builds the array from `NATIVE_IR_LEAVES`, so
-// adding a leaf is a one-line edit there; an entry's bytes are empty when
-// `build.rs` could not run `rustc` for it, and that leaf's fold is skipped (a
-// perf difference, never a correctness one).
-include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
+#[path = "embedded.rs"]
+mod embedded;
+pub use embedded::{RUNTIME_BITCODE, RUNTIME_LINKONCE_IR, RUNTIME_METADATA, RUNTIME_NATIVE_IR};
 
 pub mod profile;
 
-/// The standing a test thread takes so it never becomes carrier 0.
+/// The standing a test thread takes so it never becomes carrier 0. Public only
+/// because `axle_stdlib`'s own test binary reaches it; not part of the surface.
+#[doc(hidden)]
 pub mod test_support;
 
 /// The ignored concurrency fixtures, compiled into the test binary only.

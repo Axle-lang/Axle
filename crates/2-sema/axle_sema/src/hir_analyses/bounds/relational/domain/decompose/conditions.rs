@@ -9,12 +9,35 @@ use axle_sema_kernel::relational::{DiffKey, MaxBound};
 use super::operands::operand_affine;
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Rel, Term};
 
+/// Which way a guard condition evaluated on the edge being described: the
+/// then-arm sees `Holds`, the else-arm `Fails`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum GuardOutcome {
+    Holds,
+    Fails,
+}
+
+impl GuardOutcome {
+    /// The outcome of the negated condition.
+    pub(crate) fn negated(self) -> Self {
+        match self {
+            Self::Holds => Self::Fails,
+            Self::Fails => Self::Holds,
+        }
+    }
+}
+
 /// Decompose a boolean condition, assumed to hold with truth value `truth`,
 /// into the difference constraints it proves. Handles the comparison operators
 /// directly and threads `&&` / `||` / `!` by their truth tables. A shape it
 /// cannot turn into a `≤` bound (`==` on the false edge, an operand that is not
 /// a term) contributes nothing — never an unsound relation.
-pub(crate) fn decompose(cond: &HirExpr, truth: bool, out: &mut Vec<Rel>, recv: Option<ParamId>) {
+pub(crate) fn decompose(
+    cond: &HirExpr,
+    truth: GuardOutcome,
+    out: &mut Vec<Rel>,
+    recv: Option<ParamId>,
+) {
     match &cond.kind {
         HirExprKind::CmpBinary(b) => {
             let (Some(a), Some(c)) = (operand_affine(&b.lhs, recv), operand_affine(&b.rhs, recv))
@@ -25,19 +48,19 @@ pub(crate) fn decompose(cond: &HirExpr, truth: bool, out: &mut Vec<Rel>, recv: O
         }
         HirExprKind::LogicBinary(b) => match (b.op, truth) {
             // `x && y` is true ⟹ both hold; false ⟹ nothing (either may fail).
-            (LogicOp::And, true) => {
-                decompose(&b.lhs, true, out, recv);
-                decompose(&b.rhs, true, out, recv);
+            (LogicOp::And, GuardOutcome::Holds) => {
+                decompose(&b.lhs, GuardOutcome::Holds, out, recv);
+                decompose(&b.rhs, GuardOutcome::Holds, out, recv);
             }
             // `x || y` is false ⟹ both fail; true ⟹ nothing.
-            (LogicOp::Or, false) => {
-                decompose(&b.lhs, false, out, recv);
-                decompose(&b.rhs, false, out, recv);
+            (LogicOp::Or, GuardOutcome::Fails) => {
+                decompose(&b.lhs, GuardOutcome::Fails, out, recv);
+                decompose(&b.rhs, GuardOutcome::Fails, out, recv);
             }
             _ => {}
         },
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
-            decompose(&u.operand, !truth, out, recv);
+            decompose(&u.operand, truth.negated(), out, recv);
         }
         _ => {}
     }
@@ -52,7 +75,7 @@ fn cmp_facts(
     op: CmpOp,
     (a, oa): (Term, i128),
     (c, oc): (Term, i128),
-    truth: bool,
+    truth: GuardOutcome,
     out: &mut Vec<Rel>,
 ) {
     // `a < c`  ⟹  a − c ≤ (oc − oa) − 1 ;  `a ≤ c`  ⟹  a − c ≤ oc − oa.
@@ -85,15 +108,15 @@ fn cmp_facts(
         })
     };
     match (op, truth) {
-        (CmpOp::Less, true) | (CmpOp::GreaterEq, false) => lt_ac(out), // a < c
-        (CmpOp::Less, false) | (CmpOp::GreaterEq, true) => le_ca(out), // a >= c  (c <= a)
-        (CmpOp::LessEq, true) | (CmpOp::Greater, false) => le_ac(out), // a <= c
-        (CmpOp::LessEq, false) | (CmpOp::Greater, true) => lt_ca(out), // a > c   (c < a)
-        (CmpOp::Eq, true) | (CmpOp::NotEq, false) => {
+        (CmpOp::Less, GuardOutcome::Holds) | (CmpOp::GreaterEq, GuardOutcome::Fails) => lt_ac(out), // a < c
+        (CmpOp::Less, GuardOutcome::Fails) | (CmpOp::GreaterEq, GuardOutcome::Holds) => le_ca(out), // a >= c  (c <= a)
+        (CmpOp::LessEq, GuardOutcome::Holds) | (CmpOp::Greater, GuardOutcome::Fails) => le_ac(out), // a <= c
+        (CmpOp::LessEq, GuardOutcome::Fails) | (CmpOp::Greater, GuardOutcome::Holds) => lt_ca(out), // a > c   (c < a)
+        (CmpOp::Eq, GuardOutcome::Holds) | (CmpOp::NotEq, GuardOutcome::Fails) => {
             le_ac(out);
             le_ca(out);
         }
-        (CmpOp::Eq, false) | (CmpOp::NotEq, true) => {}
+        (CmpOp::Eq, GuardOutcome::Fails) | (CmpOp::NotEq, GuardOutcome::Holds) => {}
     }
 }
 
@@ -102,7 +125,7 @@ fn cmp_facts(
 pub(crate) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> {
     let hi = keys.intern(r.hi)?;
     let lo = keys.intern(r.lo)?;
-    Some((DiffKey::new(hi, lo), MaxBound(r.c)))
+    Some((DiffKey::new(hi, lo), MaxBound { limit: r.c }))
 }
 
 #[cfg(test)]
@@ -151,7 +174,7 @@ mod tests {
         // `i < 5` true ⟹ i − 0 ≤ 4 (against κ0).
         let c = cmp(CmpOp::Less, local(1), lit(5));
         let mut out = Vec::new();
-        decompose(&c, true, &mut out, None);
+        decompose(&c, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
@@ -164,7 +187,7 @@ mod tests {
         // `i >= 1` true ⟹ 0 − i ≤ −1 (i.e. i ≥ 1), the a[i-1] lower witness.
         let c = cmp(CmpOp::GreaterEq, local(1), lit(1));
         let mut out = Vec::new();
-        decompose(&c, true, &mut out, None);
+        decompose(&c, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
@@ -177,7 +200,7 @@ mod tests {
         // `i < n - 1` true ⟹ i − n ≤ −2.
         let c = cmp(CmpOp::Less, local(1), sub(local(2), lit(1)));
         let mut out = Vec::new();
-        decompose(&c, true, &mut out, None);
+        decompose(&c, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].hi, out[0].lo, out[0].c),
@@ -190,7 +213,7 @@ mod tests {
         // `i < n` true ⟹ i − n ≤ −1.
         let c = cmp(CmpOp::Less, local(1), local(2));
         let mut out = Vec::new();
-        decompose(&c, true, &mut out, None);
+        decompose(&c, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].hi, Term::Local(1));
         assert_eq!(out[0].lo, Term::Local(2));
@@ -203,7 +226,7 @@ mod tests {
         // fall-through edge).
         let c = cmp(CmpOp::GreaterEq, local(3), local(4));
         let mut out = Vec::new();
-        decompose(&c, false, &mut out, None);
+        decompose(&c, GuardOutcome::Fails, &mut out, None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].hi, Term::Local(3));
         assert_eq!(out[0].lo, Term::Local(4));
@@ -215,7 +238,7 @@ mod tests {
         // `!=`/`==` on the non-proving edge must add no relation.
         let c = cmp(CmpOp::Eq, local(1), local(2));
         let mut out = Vec::new();
-        decompose(&c, false, &mut out, None);
+        decompose(&c, GuardOutcome::Fails, &mut out, None);
         assert!(out.is_empty(), "== on the false edge proves no difference");
     }
 
@@ -230,7 +253,7 @@ mod tests {
             rhs: Box::new(right),
         }));
         let mut out = Vec::new();
-        decompose(&and, true, &mut out, None);
+        decompose(&and, GuardOutcome::Holds, &mut out, None);
         assert_eq!(out.len(), 2, "both conjuncts contribute a relation");
     }
 }

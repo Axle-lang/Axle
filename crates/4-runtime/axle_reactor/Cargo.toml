@@ -20,3 +20,7 @@ crate-type = ["staticlib", "rlib"]
 # (illumos) / IOCP (Windows), behind one API. The single reason this crate
 # exists as a separate archive.
 polling.workspace = true
+
+[dev-dependencies]
+# Test-only: pins the exported spellings to `axle_common::abi::reactor_symbol`.
+axle_common.workspace = true

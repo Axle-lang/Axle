@@ -3,40 +3,36 @@
 //!
 //! # Pipeline role
 //!
-//! A task is entered at [`resume_into_task`] — the entry every task's stack
-//! begins at — and leaves that stack only through [`park_on`], the suspension
-//! a consuming wait on a handle takes when its caller is the task itself,
-//! through [`park_until`], the same wait bounded by a deadline, through
-//! [`park_waiting`], the one a wait on a primitive that holds its own waiters
-//! takes, or from the end of its body. Every route does the same three things,
-//! and [`suspend`] is where: record the verdict the carrier reads back after the
-//! switch, park this context's arena, exception state and scheduler state and
-//! bring the carrier frame's back, and switch. The verdict's reader, the other
-//! side of the switch, and the loop that resumes a parked task are
-//! [`crate::carrier`].
+//! A task is entered at [`resume_into_task`] and leaves its stack only through
+//! [`park_on`] (a consuming wait on a handle), [`park_until`] (the same wait
+//! bounded by a deadline), [`park_waiting`] (a wait on a primitive that holds its
+//! own waiters), or the end of its body. Every route does the same three things
+//! in [`suspend`]: record the verdict the carrier reads back, park this
+//! context's arena, exception state and scheduler state while bringing the
+//! carrier frame's back, and switch. The verdict's reader and the loop that
+//! resumes a parked task are [`crate::carrier`].
 //!
-//! No wait on a task's stack drives a loop of its own. A loop there would run
-//! the other tasks of the carrier above this one, and a wait cannot return
-//! before every frame above it has: the earliest deadline would wait for the
-//! latest, and a task waiting on the one below it would wait forever.
+//! No wait on a task's stack drives a loop of its own: it would run the other
+//! tasks of the carrier above this one, and a wait cannot return before every
+//! frame above it has, so the earliest deadline would wait for the latest and a
+//! task waiting on the one below it would wait forever.
 //!
 //! # Entry / exit invariants
 //!
 //! Entry: a frame running on a task's stack, with this thread's carrier frame
-//! recorded — a null one is control handed to nothing, which both routes refuse
+//! recorded; a null one is control handed to nothing, which both routes refuse
 //! with a diagnostic. Exit: never by returning. Each route ends in a switch, and
 //! the only way back in is the carrier resuming the task, which re-enters a
 //! `loop` rather than a saved frame.
 //!
-//! The arena travels as an opaque slot on the context control is handed to, and
-//! [`crate::arena::slot`] owns that slot's layout and the argument for it. What
-//! is owed here is the ordering: the live arena is parked *before* the switch,
-//! so the frame that resumes finishes accumulating into the arena it left.
+//! The arena travels as an opaque slot on the context control is handed to
+//! ([`crate::arena::slot`] owns its layout). What is owed here is the ordering:
+//! the live arena is parked *before* the switch, so the frame that resumes
+//! finishes accumulating into the arena it left.
 //!
-//! The handshake both sides of the switch read — [`SWITCHER`], the frame to
-//! hand control back to, and [`YIELD`], the verdict a task leaves — is declared
-//! here, on the side that cannot name the other: the carrier writes and reads
-//! it, and this module names nothing of the carrier.
+//! The handshake both sides read, [`SWITCHER`] (the frame to hand control back
+//! to) and [`YIELD`] (the verdict a task leaves), is declared here, on the side
+//! that cannot name the other.
 
 use core::cell::Cell;
 
@@ -54,9 +50,8 @@ use crate::thread::file_into_tasks;
 /// Why the task that switched out did so — the verdict the carrier acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Yield {
-    /// Nothing has been recorded yet: what the carrier writes before it
-    /// switches a task in, so that reading it back means the task left its
-    /// stack without saying why — which no path does.
+    /// What the carrier writes before it switches a task in; reading it back
+    /// means the task left its stack without saying why, which no path does.
     Unrecorded,
     /// Suspended, waiting on the handle it names.
     Parked { on: i64 },

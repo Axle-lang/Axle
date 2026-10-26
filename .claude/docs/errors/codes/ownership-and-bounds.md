@@ -42,9 +42,8 @@ class Counter {
 
 **E0281 fix:** drop the `mut`. A parameter that is only read is a borrow.
 
-**Reserved:** E0282 (a refcount operation on a non-`Shared<T>` operand) has a
-variant in `error/code.rs` but no factory raises it; see
-[Limits / Uncabled](#limits--uncabled).
+**Reserved:** E0282 (a refcount operation on a non-`Shared<T>` operand) has no
+variant and no factory; see [Limits / Uncabled](#limits--uncabled).
 
 **Retired:** E0280 (an `own<T>` consumed twice, counted without regard to
 paths). The branch-blind counter gave false positives, and the flow walker
@@ -186,8 +185,8 @@ by `Async::all`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0517 | A `for … of` iterable is none of a `Range<T>`, an array, or a class that declares an iteration protocol (`Iterator<T>` or `Iterable<T>`) | `` `for … of <expr>` iterates a range, an array, or a type with an iteration protocol, and `{found}` is none of them `` | `hir_checks/flow/range_check.rs` (`for_of_non_range_iterable`) | `compile_fail/loops/for_of_collection.axle`, `compile_fail/loops/for_of_half_an_iterator.axle`, `compile_fail/loops/for_of_wrong_shape_next.axle`, `compile_fail/loops/for_of_nullable_collection.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle`, `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_int_iterable.axle` |
-| E0518 | A `for … of` over a `Range<T>` whose element type is not an integer, such as `0.0..2.0` | `` `for … of` over a range requires an integer element type, got `{found}` `` | `hir_checks/flow/range_check.rs` (`for_of_range_must_be_integer`) | `compile_fail/loops/s08_for_of_float_range.axle` |
+| E0517 | A `for … of` iterable is none of a `Range<T>`, an array, or a class that declares an iteration protocol (`Iterator<T>` or `Iterable<T>`), or is a range held in a variable rather than written in the loop header (`for_of_range_not_written_in_place`, raised by `hir_builder/stmt/loops.rs`, held by `compile_fail/loops/for_of_range_in_variable.axle`) | `` `for … of <expr>` iterates a range, an array, or a type with an iteration protocol, and `{found}` is none of them `` | `hir_checks/types/range_check.rs` (`for_of_non_range_iterable`) | `compile_fail/loops/for_of_collection.axle`, `compile_fail/loops/for_of_half_an_iterator.axle`, `compile_fail/loops/for_of_wrong_shape_next.axle`, `compile_fail/loops/for_of_nullable_collection.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle`, `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_int_iterable.axle` |
+| E0518 | A `for … of` over a `Range<T>` whose element type is not an integer, such as `0.0..2.0` | `` `for … of` over a range requires an integer element type, got `{found}` `` | `hir_checks/types/range_check.rs` (`for_of_range_must_be_integer`) | `compile_fail/loops/s08_for_of_float_range.axle` |
 
 An array (`T[N]` or `T[]`) is desugared to a counted loop by
 `hir_builder/stmt/loops/for_of_array.rs`, and a class that declares an
@@ -222,13 +221,13 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 | Code | State | Why it cannot fire / where it would plug in |
 |---|---|---|
 | E0280 | retired; the slot is not reused | the counter-based check gave false positives on branches; E0501 is the flow-sensitive replacement |
-| E0282 | reserved; variant in `error/code.rs`, no factory | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
+| E0282 | retired; no variant, listed in the `error/code.rs` header | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
 | E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
 | E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
 | E0512 | variant in `error/code.rs`, no factory | a `malloc<T>(n)` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
 | E0520, E0521, E0522 | reserved, no variant | intended for dedicated `Shared::try_unwrap` and `Shared::wrap` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |
-| E0526 | reserved, no variant | an unresolvable alias origin is absorbed by the cleanup pass; a dedicated diagnostic would plug in at `drop_insertion::elem_ownership` |
+| E0526 | reserved, no variant | an unresolvable alias origin is absorbed by the cleanup pass; a dedicated diagnostic would plug in at `drop_insertion::elements::elem_ownership` |
 
 ## See also
 

@@ -21,7 +21,7 @@
 //! expressible.
 
 // The crate is `deny(unsafe_code)`; this module is one of its audited
-// exemptions (the crate root lists them and says why `deny` rather than
+// exemptions (the crate README lists them and says why `deny` rather than
 // `forbid`). No module outside that list may repeat the `allow`.
 #![allow(unsafe_code)]
 
@@ -68,7 +68,7 @@ impl<'ctx> MdNode<'ctx> {
         // A non-node value, or a node with no operands, has no slot 0:
         // `LLVMReplaceMDNodeOperandWith(…, 0, …)` would index out of bounds
         // inside LLVM. The placeholder above guarantees one operand.
-        if node.0.get_node_size().filter(|&n| n > 0).is_none() {
+        if node.llvm.get_node_size().filter(|&n| n > 0).is_none() {
             return Err(IrError::shape(NOT_A_NODE));
         }
 
@@ -79,7 +79,7 @@ impl<'ctx> MdNode<'ctx> {
         // value-form gives the replacement operand the self-reference needs.
         unsafe {
             use inkwell::llvm_sys::core::{LLVMReplaceMDNodeOperandWith, LLVMValueAsMetadata};
-            let node_ref = node.0.as_value_ref();
+            let node_ref = node.llvm.as_value_ref();
             let self_md = LLVMValueAsMetadata(node_ref);
             LLVMReplaceMDNodeOperandWith(node_ref, 0, self_md);
         }

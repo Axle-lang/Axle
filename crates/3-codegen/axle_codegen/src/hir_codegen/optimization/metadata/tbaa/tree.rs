@@ -19,16 +19,14 @@ use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
 use crate::labels;
 
-/// The layout facts needed to stamp a path-aware `!tbaa` on one field
-/// access. Built by [`super::plan::field_tbaa_plan`] (which reads
-/// codegen's authoritative layout) and consumed by
-/// [`TbaaTree::attach_field_load`] / [`TbaaTree::attach_field_store`].
-/// Carries the whole physical field list so the struct node can be built
-/// (and memoised) on first use.
+/// The layout facts for one path-aware `!tbaa` field access, built by
+/// [`super::plan::field_tbaa_plan`] and consumed by
+/// [`TbaaTree::attach_field_load`] / [`TbaaTree::attach_field_store`]. It
+/// carries the whole physical field list so the struct node is built and
+/// memoised on first use.
 pub(in crate::hir_codegen) struct FieldTbaaPlan {
-    /// The type's declared name — the node's identity, and the only
-    /// spelling of it that survives a cross-module merge. See
-    /// [`crate::labels::ll_tbaa_struct_node`].
+    /// The type's declared name: the node's identity, the only spelling that
+    /// survives a cross-module merge ([`crate::labels::ll_tbaa_struct_node`]).
     type_name: String,
     fields: Vec<FieldDesc>,
     access: AliasClass,
@@ -36,9 +34,8 @@ pub(in crate::hir_codegen) struct FieldTbaaPlan {
 }
 
 impl FieldTbaaPlan {
-    /// Assemble a plan from a struct's physical field descriptors plus
-    /// the accessed field's leaf and byte offset (both read off the same
-    /// descriptor list, so they cannot disagree with the struct node).
+    /// The accessed field's leaf and offset are read off the same descriptor
+    /// list, so they cannot disagree with the struct node.
     pub(super) fn new(
         type_name: String,
         fields: Vec<FieldDesc>,
@@ -129,9 +126,9 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Struct-path type descriptor for `type_name`:
     /// `!{ !"axle_struct.<name>", leaf0, i64 off0, leaf1, i64 off1, … }`,
     /// one metadata operand pair per physical field. Memoised so every
-    /// field of the same type shares one base node (identity is what
-    /// LLVM's struct-path AA
-    /// walks for containment).
+    /// field of the same type shares one base node (identity is what LLVM's
+    /// struct-path AA walks for containment).
+    ///
     /// `None` when the name is already taken by a type with a **different**
     /// layout: two declared types share a spelling, and the caller must
     /// fall back to the flat scheme rather than declare them identical.
@@ -197,9 +194,8 @@ impl<'ctx> TbaaTree<'ctx> {
         Some(self.field_tag(&plan.type_name, node, plan.access, plan.offset))
     }
 
-    /// Stamp `!tbaa` on the load instruction backing `value`. No-op
-    /// when `value` is not a Load result or when the HIR type maps
-    /// to `Unknown`. Mirrors the safety pattern of `range_md`.
+    /// Stamp `!tbaa` on the load backing `value`; a no-op for a non-load or an
+    /// `Unknown` HIR type.
     pub(in crate::hir_codegen) fn attach_load(
         &mut self,
         value: Value<'ctx>,
@@ -217,9 +213,8 @@ impl<'ctx> TbaaTree<'ctx> {
         Ok(())
     }
 
-    /// Stamp `!tbaa` on a freshly-built store instruction. The caller passes
-    /// the store's `Instruction` directly, because that is what the kernel's
-    /// `store` answers with — no round trip through a `Value` that names it.
+    /// Stamp `!tbaa` on a freshly built store, passed as the `Instruction` the
+    /// kernel's `store` answers with.
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         store_inst: Instruction<'ctx>,
@@ -236,19 +231,18 @@ impl<'ctx> TbaaTree<'ctx> {
     }
 
     /// Stamp the tag of `byte`, the buffer's one-byte element type, on a word
-    /// access into that buffer — the load, before any byte swap, or the store.
-    /// Every other access to those bytes carries the same tag, so the word
-    /// aliases them and nothing of another type. A `byte` wider than one byte
-    /// is refused by the kernel door; one with no alias class is left
-    /// untagged.
+    /// access into it (the load before any byte swap, or the store). Every
+    /// other access to those bytes carries the same tag, so the word aliases
+    /// them and nothing of another type. The kernel refuses a wider `byte`; one
+    /// with no alias class stays untagged.
     pub(in crate::hir_codegen) fn attach_byte_buffer_word(
         &mut self,
         access: Instruction<'ctx>,
         byte: &HirType,
     ) -> Result<(), CodegenError> {
         let key = byte.alias_class();
-        // Untagged may alias anything, which is the safe reading of an element
-        // with no integer width to vouch for.
+        // Untagged may alias anything: the safe reading of an element with no
+        // integer width to vouch for.
         let (Some(kind), false) = (byte.int_kind(), matches!(key, AliasClass::Unknown)) else {
             return Ok(());
         };
@@ -327,8 +321,8 @@ impl<'ctx> TbaaTree<'ctx> {
 /// and a differently-tagged load of the same bytes are told neither can see
 /// the other. That holds for a named slot and fails for an access through a
 /// `ptr<T>`, which is how a program reinterprets memory. A `u32` written
-/// through a `ptr<u32>` into an `i8[]` and read back byte by byte had GVN
-/// forward the buffer's earlier contents over the write.
+/// through a `ptr<u32>` into an `i8[]` and read back byte by byte would let
+/// GVN forward the buffer's earlier contents over the write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::hir_codegen) enum AliasTag {
     /// The address holds the Axle type the access names.

@@ -70,7 +70,9 @@ pub(crate) use mint::TemplateKind;
 pub(crate) use queries::method_substitution;
 pub(crate) use queries::type_name;
 use queries::wrap_class_or_handle;
-pub(crate) use subst::{contains_type_param, map_user_ids, rebind_kind_class, substitute};
+pub(crate) use subst::{
+    contains_type_param, map_user_ids, rebind_kind_class, remap_signature_ids, substitute,
+};
 
 use axle_ast::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
@@ -92,7 +94,7 @@ use build::{Build, Candidate, Template};
 /// the bare `User(id)` form is also produced for handle classes.
 /// Centralising the unpack here keeps the allocation site from
 /// re-implementing the same `HirType → TypeId` reduction — the only
-/// place that must change should the wrap shape evolve (e.g. a future
+/// place that must change if the wrap shape changes (for example a
 /// `new shared Box<T>()` returning `HeapShared`).
 pub(in crate::hir_builder) fn instantiated_type_id(t: &HirType) -> Option<TypeId> {
     match t {

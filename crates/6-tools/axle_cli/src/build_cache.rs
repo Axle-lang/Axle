@@ -22,11 +22,11 @@
 //! - the compiler executable's own mtime — so *any* rebuilt `axle`
 //!   (a codegen or stdlib-embed change that relinks the binary) invalidates
 //!   the cache even when no source or option moved,
-//! - the mtime and size of the three archives the binary is linked against,
+//! - the mtime and size of every archive the binary is linked against,
 //!   resolved by the same lookup the linker uses — a `cargo build -p
 //!   axle_runtime` rewrites an archive without relinking `axle`, so the
 //!   executable's identity alone would serve a binary linked against the
-//!   previous runtime. Resolving them costs three path probes per
+//!   previous runtime. Resolving them costs a path probe per archive on every
 //!   incremental build, hits included; a `touch` misses the cache, which is
 //!   the cheap direction.
 //!
@@ -130,15 +130,15 @@ fn fold_toolchain(hash: u64, opts: &PipelineOptions) -> u64 {
     fold_archives(hash, opts)
 }
 
-/// The three archives the binary is linked against, each by path and by
-/// [`file_identity`], resolved for the build's target the way the linker
+/// Every archive the binary is linked against, each by path and by
+/// [`fold_file_identity`], resolved for the build's target the way the linker
 /// resolves them.
 ///
 /// An archive the lookup cannot find folds as a fixed marker rather than
 /// failing here: that build stops at the link pre-flight with the typed
 /// `RuntimeLibNotFound`, and a build that fails writes no stamp.
 fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
-    let Ok(paths) = axle_codegen::runtime_lib_paths(&opts.effective_target()) else {
+    let Ok(paths) = opts.effective_target().runtime_lib_paths() else {
         return field(hash, b"|archives-unresolved|");
     };
     for path in &paths {
@@ -273,8 +273,8 @@ fn crate_kind_tag(kind: CrateKind) -> &'static str {
 /// resolves cross-crate `use` and mangles symbols against that order — and the
 /// fold is order-sensitive on its own; the position and the id are fed anyway,
 /// so the dependence is stated here rather than left resting on the hash's
-/// algebra, and so a future divergence between a crate's position and the
-/// `CrateId` sema mangles against cannot pass unseen.
+/// algebra, and so a divergence between a crate's position and the `CrateId`
+/// sema mangles against cannot pass unseen.
 ///
 /// `root` is folded too: which member owns `main` decides what gets linked.
 pub fn workspace_key(

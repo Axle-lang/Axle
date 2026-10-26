@@ -23,7 +23,7 @@ use super::interface;
 use super::size_effect::{LengthTable, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::domain::decompose::{
     is_self, operand_affine, operand_term,
-    peel_widening_int_cast as peel_value_preserving_int_cast, place_of,
+    peel_widening_int_cast as peel_value_preserving_int_cast, place_of, GuardOutcome,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
@@ -130,25 +130,25 @@ impl<'a> SizeCtx<'a> {
     pub(crate) fn guard_seeds(
         &self,
         cond: &HirExpr,
-        truth: bool,
+        truth: GuardOutcome,
         keys: &mut KeyMap,
         out: &mut Vec<(DiffKey, MaxBound)>,
         recv: Option<ParamId>,
     ) {
         match &cond.kind {
             HirExprKind::LogicBinary(b) => match (b.op, truth) {
-                (LogicOp::And, true) => {
-                    self.guard_seeds(&b.lhs, true, keys, out, recv);
-                    self.guard_seeds(&b.rhs, true, keys, out, recv);
+                (LogicOp::And, GuardOutcome::Holds) => {
+                    self.guard_seeds(&b.lhs, GuardOutcome::Holds, keys, out, recv);
+                    self.guard_seeds(&b.rhs, GuardOutcome::Holds, keys, out, recv);
                 }
-                (LogicOp::Or, false) => {
-                    self.guard_seeds(&b.lhs, false, keys, out, recv);
-                    self.guard_seeds(&b.rhs, false, keys, out, recv);
+                (LogicOp::Or, GuardOutcome::Fails) => {
+                    self.guard_seeds(&b.lhs, GuardOutcome::Fails, keys, out, recv);
+                    self.guard_seeds(&b.rhs, GuardOutcome::Fails, keys, out, recv);
                 }
                 _ => {}
             },
             HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
-                self.guard_seeds(&u.operand, !truth, keys, out, recv);
+                self.guard_seeds(&u.operand, truth.negated(), keys, out, recv);
             }
             HirExprKind::CmpBinary(b) => {
                 if let Some(edge) = self.cmp_seed(b.op, &b.lhs, &b.rhs, truth, keys, recv) {
@@ -168,7 +168,7 @@ impl<'a> SizeCtx<'a> {
         op: CmpOp,
         lhs: &HirExpr,
         rhs: &HirExpr,
-        truth: bool,
+        truth: GuardOutcome,
         keys: &mut KeyMap,
         recv: Option<ParamId>,
     ) -> Option<(DiffKey, MaxBound)> {
@@ -186,13 +186,15 @@ impl<'a> SizeCtx<'a> {
         let eff_op = if mirrored { mirror(op) } else { op };
         // `idx + off <(=) size` ⟹ `idx − size ≤ (−1 − off) / (−off)`.
         let c: i128 = match (eff_op, truth) {
-            (CmpOp::Less, true) | (CmpOp::GreaterEq, false) => -1 - off,
-            (CmpOp::LessEq, true) | (CmpOp::Greater, false) => -off,
+            (CmpOp::Less, GuardOutcome::Holds) | (CmpOp::GreaterEq, GuardOutcome::Fails) => {
+                -1 - off
+            }
+            (CmpOp::LessEq, GuardOutcome::Holds) | (CmpOp::Greater, GuardOutcome::Fails) => -off,
             _ => return None,
         };
         let idx_key = keys.intern(idx_term)?;
         let cs_key = keys.intern(Term::ContainerSize(place))?;
-        Some((DiffKey::new(idx_key, cs_key), MaxBound(c)))
+        Some((DiffKey::new(idx_key, cs_key), MaxBound { limit: c }))
     }
 
     /// The per-argument [`ArgKeys`] for the interprocedural entry-fact query,

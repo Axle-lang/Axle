@@ -1,24 +1,20 @@
 //! Handle-consumption lowering: `await` on a `Future<T>` calls the one door
-//! `axle_await` — which parks or drives by what the *caller* is, whatever
-//! backs the handle — and narrows the resulting `i64` back to the
-//! expression's HIR type.
-//! (A `Thread` is consumed by `.join()`, a native on the class reaching
-//! `axle_thread_await`; `.join()` on a `Future<T>` is E0719, so no such node
-//! arrives here.) Also hosts the two non-consuming handle peeks: the
-//! machine's readiness guard and `t.isAlive()`.
+//! `axle_await`, which parks or drives by what the *caller* is whatever backs
+//! the handle, and narrows the `i64` back to the expression's HIR type. (A
+//! `Thread` is consumed by `.join()` through `axle_thread_await`; `.join()` on
+//! a `Future<T>` is E0719, so no such node arrives here.) Also hosts the two
+//! non-consuming peeks: the machine's readiness guard and `t.isAlive()`.
 //!
 //! Every entry that can park the caller (`axle_await`, `axle_coro_wait_for`)
 //! goes through [`RuntimeCall`]: a context switch is where another task moves
 //! the cached arena chunk and reallocates a buffer a cached load points into,
-//! and the door flushes the one and forgets the other around the call. The two
-//! peeks touch only the task table and never park, so they are a plain call
-//! that keeps the cursor and the cached loads. Their catalogue row still says
-//! they *write* that table: the answer moves under another thread, and a
-//! read-only summary would let LLVM lift a peek out of the loop polling it.
+//! and the door flushes the one and forgets the other. The peeks touch only the
+//! task table and never park, so they are a plain call keeping the cursor and
+//! the cached loads. Their catalogue row says they *write* that table: the
+//! answer moves under another thread, and a read-only summary would let LLVM
+//! lift a peek out of the loop polling it.
 //!
-//! Named `await_op` rather than `await` because the latter is a
-//! reserved keyword in Rust 2018+ and can't be used as an
-//! unescaped module path.
+//! Named `await_op` because `await` is a reserved keyword in Rust 2018+.
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
@@ -37,10 +33,7 @@ use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Extract an `Int` from a `Value`, returning
-/// `internal_err` if the value is not integer-typed. Concurrency
-/// handles are i64 by ABI contract; a non-integer here means sema
-/// and codegen drifted.
+/// A handle is `i64` by ABI contract; anything else is sema/codegen drift.
 fn require_int_handle(v: Value<'_>) -> Result<Int<'_>, CodegenError> {
     v.as_int()
         .ok_or_else(|| internal_err(msg::AWAIT_HANDLE_NOT_INT))
@@ -55,8 +48,8 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
 
-    // The backing (stackful task or state machine) is a run-time fact of the
-    // handle table, so one door serves every `Future<T>`.
+    // The backing (task or state machine) is a run-time fact of the handle
+    // table, so one door serves every `Future<T>`.
     let raw_i64 = consume(cg, handle_i64)?;
     emit_polled_unwind_check(cg, unwind)?;
 
@@ -172,10 +165,8 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::CORO_CANCEL)
         .arg(handle)
         .build(labels::LL_CORO_CANCEL)?;
-    // The expiry edge raises `TimeoutException` into the thread slot; the
-    // single post-merge poll below routes it to an enclosing catch or
-    // propagates it. This edge's φ value is an `undef` the poll guarantees is
-    // never read, the slot being non-empty by then.
+    // The expiry edge arms `TimeoutException`; the single post-merge poll
+    // routes it, so this edge's φ `undef` is never read.
     RuntimeCall::new(cg, symbol::RAISE_TIMEOUT).build(labels::LL_RAISE_TIMEOUT)?;
     let expired = cg.undef_of(resolved.repr())?;
 
@@ -186,22 +177,17 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         labels::LL_AWAIT_TIMEOUT_PHI,
     )?;
 
-    // Routes the expiry edge's raised `TimeoutException` to an enclosing catch
-    // or propagates it. The consume edge was already polled before its narrow,
-    // so it only reaches here exception-free. Emitted after the join so the φ
-    // stays the merge block's first instruction.
+    // Routes the expiry edge's `TimeoutException`; the consume edge was polled
+    // before its narrow. After the join so the φ stays the block's first
+    // instruction.
     emit_polled_unwind_check(cg, unwind)?;
     Ok(joined)
 }
 
-/// Convert the `i64` returned by the await runtime entry into a value of
-/// `target_ty`. The exact inverse of `super::thunk::widen_value_to_i64`, and
-/// inverse by construction rather than by agreement: both read the encoding
-/// `abi64_map` derives from the type, and the kernel's `widen_to_abi64` /
-/// `narrow_from_abi64` are two projections of that one value.
-///
-/// The `pub(super)` visibility exists so the symmetry tests in `super::tests`
-/// can drive the pair directly.
+/// Convert the `i64` returned by the await entry into a `target_ty` value: the
+/// inverse of `super::thunk::widen_value_to_i64` by construction, both reading
+/// the encoding `abi64_map` derives and the kernel's two projections of it.
+/// `pub(super)` so the symmetry tests in `super::tests` can drive the pair.
 pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: Int<'ctx>,
@@ -210,13 +196,13 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
     let Some(encoding) = abi64_encoding_of(cg, target_ty) else {
         return Err(internal_err(msg::await_cannot_produce(target_ty)));
     };
-    // The kernel moves a box's *address*; loading the value out of it and
-    // freeing it is this side's, because the allocator symbol is.
+    // The kernel moves a box's *address*; loading and freeing is this side's,
+    // the allocator symbol being its.
     if encoding.needs_box() {
         return unbox_composite_result(cg, raw, target_ty);
     }
-    // `Unit` decodes to the conventional zero, which is not a value the rest
-    // of codegen can use — the unit placeholder is.
+    // `Unit` decodes to a zero the rest of codegen cannot use; the unit
+    // placeholder it can.
     if matches!(encoding, Abi64Encoding::Unit) {
         return Ok(cg.unit_placeholder());
     }
@@ -225,10 +211,9 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
         .narrow_from_abi64(raw, encoding, labels::LL_AWAIT_ABI64)?)
 }
 
-/// Inverse of `super::thunk::box_composite_result`. Cast the i64
-/// handle to a struct pointer, load the value, free the heap box
-/// (paired by size with the matching `axle_spawn_args_alloc`), and return
-/// the SSA value.
+/// Inverse of `super::thunk::box_composite_result`: load the value out of the
+/// box the `i64` addresses and free it, by the size its
+/// `axle_spawn_args_alloc` used.
 fn unbox_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: Int<'ctx>,

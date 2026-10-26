@@ -52,7 +52,7 @@ impl SizeEffect {
             (SizeEffect::AtLeast(a), SizeEffect::AtLeast(b)) => {
                 SizeEffect::AtLeast(a.saturating_add(b))
             }
-            _ => SizeEffect::Unknown,
+            (SizeEffect::Unknown, _) | (_, SizeEffect::Unknown) => SizeEffect::Unknown,
         }
     }
 
@@ -61,7 +61,7 @@ impl SizeEffect {
     fn meet(self, other: SizeEffect) -> SizeEffect {
         match (self, other) {
             (SizeEffect::AtLeast(a), SizeEffect::AtLeast(b)) => SizeEffect::AtLeast(a.min(b)),
-            _ => SizeEffect::Unknown,
+            (SizeEffect::Unknown, _) | (_, SizeEffect::Unknown) => SizeEffect::Unknown,
         }
     }
 
@@ -71,7 +71,7 @@ impl SizeEffect {
     fn loop_of(self) -> SizeEffect {
         match self {
             SizeEffect::AtLeast(k) if k >= 0 => SizeEffect::AtLeast(0),
-            _ => SizeEffect::Unknown,
+            SizeEffect::AtLeast(_) | SizeEffect::Unknown => SizeEffect::Unknown,
         }
     }
 

@@ -10,8 +10,7 @@
 //! - [`recurrence`] — [`Recurrence`], `invariant + Σ stride · j`: the value of
 //!   an induction, a cursor bumped once per iteration, or any index built from
 //!   them by `+`, `−`, a literal factor or a literal shift.
-//! - [`span`] — the range a group of such indices covers over the nest
-//!   ([`covered_range`]), and the conditions under which wrapping machine
+//! - [`span`] — the conditions under which wrapping machine
 //!   arithmetic leaves every formed index equal to its true value, so a single
 //!   precheck neither loses a trap nor invents one ([`wrap_exact_limit`]), and
 //!   the door a consumer admits a group through ([`admit`]).
@@ -26,4 +25,4 @@ pub mod span;
 
 pub use poly::{Monomial, Poly};
 pub use recurrence::{LevelId, Recurrence};
-pub use span::{admit, covered_range, span_width, wrap_exact_limit, SpanLevel, SpanRefusal};
+pub use span::{admit, span_width, wrap_exact_limit, SpanLevel, SpanRefusal};

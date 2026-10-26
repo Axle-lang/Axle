@@ -12,14 +12,14 @@ use crate::coro_scheduler::{advance_io_round, capture_pending};
 use crate::os_time::Monotonic;
 use crate::resume_cells::CANCEL_REQUESTS;
 use crate::spawn_args::teardown_coro_frame;
-use crate::task_table::{RunnableCoro, TaskEntry};
+use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
 use crate::thread::{file_into_tasks, release_abandoned, with_tasks};
 
 /// One resumed coroutine's settlement, computed with the table released
-/// during the resume loop and applied once the whole pass is drained. The
-/// two `run_one_round` completion paths (raised exception, `ASYNC_STATE_DONE`)
-/// collapse to the same `Done` shape; the not-yet-finished path carries only
-/// the dependency the re-entry guard recorded.
+/// during the resume loop and applied once the whole pass is drained. Both
+/// completion paths (raised exception, `ASYNC_STATE_DONE`) collapse to the same
+/// `Done` shape; the not-yet-finished path carries only the dependency the
+/// re-entry guard recorded.
 enum ResumeOutcome {
     /// The machine finished — its frame has already been torn down here
     /// (before the settle phase), so only the table update remains.
@@ -33,7 +33,24 @@ enum ResumeOutcome {
     Cancelled,
     /// The machine yielded without finishing: `park_dep` is the dependency
     /// the re-entry guard found pending (`0` = none, stays runnable).
-    Yielded { park_dep: i64 },
+    Yielded { park_dep: i64, state: StateWord },
+}
+
+/// Whether a yielded machine's state word moved across its resume.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StateWord {
+    Advanced,
+    Unchanged,
+}
+
+impl ResumeOutcome {
+    /// Whether the resume counts toward the round's progress signal.
+    fn made_progress(&self) -> bool {
+        match self {
+            Self::Done { .. } | Self::Cancelled => true,
+            Self::Yielded { state, .. } => *state == StateWord::Advanced,
+        }
+    }
 }
 
 /// Resume every registered, non-running coroutine, draining chained
@@ -56,148 +73,40 @@ enum ResumeOutcome {
 /// parks; the completion's progress runs one more pass, where it proceeds.
 pub(crate) fn run_one_round() -> bool {
     let mut progressed = advance_io_round() | wake_parked_tasks();
+    // One batch per round, refilled by every pass: the table drains into it
+    // instead of handing back a fresh `Vec`. A local rather than a
+    // thread-local, so a resume that re-enters the round — an inline await
+    // driving the carrier — works on a stack frame of its own with an empty
+    // batch and can never alias the one this pass is iterating.
+    let mut batch: Vec<RunnableCoro> = Vec::new();
     loop {
         // Nothing runnable is what a thread with no table has, so the round
         // ends here rather than spinning.
-        let runnable = with_tasks(|t| t.take_runnable_tasks()).unwrap_or_default();
-        if runnable.is_empty() {
+        with_tasks(|table| table.take_runnable_tasks(&mut batch));
+        if batch.is_empty() {
             break;
         }
-        let mut pass_progressed = false;
-        let mut outcomes: Vec<(i64, ResumeOutcome)> = Vec::with_capacity(runnable.len());
         // A cancel that lands on a coroutine of this batch changes the counter;
         // from then on every member is asked whether it carries a request.
         let cancels_at_start = CANCEL_REQUESTS.with(|n| n.get());
         let mut cancel_pass = false;
-        for coro in runnable {
-            let RunnableCoro {
-                id,
-                resume,
-                frame,
-                frame_size,
-                frame_drops,
-                frame_drop_count,
-                result_drop,
-            } = coro;
+        let mut outcomes: Vec<(i64, ResumeOutcome)> = Vec::with_capacity(batch.len());
+        for coro in batch.drain(..) {
             cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
-            if cancel_pass && carries_cancel_request(id) {
-                outcomes.push((id, ResumeOutcome::Cancelled));
-                progressed = true;
-                pass_progressed = true;
-                continue;
-            }
-            // SAFETY: word 0 of a live frame is the `__state` i64 — the
-            // layout contract every resume function upholds.
-            let state_before = unsafe { *(frame as *const i64) };
-            // Saved and restored, not zeroed: an inline await re-enters this
-            // round from inside `resume`, and the outer machine must keep its
-            // `RESUMING` / `PARK_DEP` or it busy-polls as a plain runnable.
-            let prev_resuming = coro::RESUMING.with(|r| r.get());
-            let prev_park_dep = coro::PARK_DEP.with(|d| d.get());
-            coro::RESUMING.with(|r| r.set(id));
-            coro::PARK_DEP.with(|d| d.set(0));
-            // A resume function raises through the exception slot and never
-            // unwinds: codegen emits no landing pad, and an `extern "C"`
-            // function that panicked aborts at its own boundary.
-            let r = resume(frame);
-            let park_dep = coro::PARK_DEP.with(|d| d.get());
-            coro::RESUMING.with(|r| r.set(prev_resuming));
-            coro::PARK_DEP.with(|d| d.set(prev_park_dep));
-            // Captured as an owned exception so a later throw on this thread
-            // cannot corrupt it.
-            if let Some(exc) = capture_pending() {
-                // SAFETY: the frame came from `axle_spawn_args_alloc`; the
-                // table still marks `id` as running (`take_runnable_tasks`
-                // set it, the settle phase below clears it), and both
-                // `axle_coro_cancel` and a fresh `take_runnable_tasks`
-                // pass skip a running entry — so nothing else can touch this
-                // frame before it is torn down here.
-                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
-                // Exception path: no valued result, so nothing owned to free.
-                outcomes.push((
-                    id,
-                    ResumeOutcome::Done {
-                        result: 0,
-                        exception: Some(exc),
-                        result_drop: ResultDrop::None,
-                    },
-                ));
-                progressed = true;
-                pass_progressed = true;
-                continue;
-            }
-            // SAFETY: same word-0 contract as above.
-            let state_after = unsafe { *(frame as *const i64) };
-            if state_after == ASYNC_STATE_DONE {
-                // SAFETY: the frame is torn down exactly once — same running-flag
-                // guard as the exception path above.
-                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
-                outcomes.push((
-                    id,
-                    ResumeOutcome::Done {
-                        result: r,
-                        exception: None,
-                        result_drop,
-                    },
-                ));
-                progressed = true;
-                pass_progressed = true;
+            let id = coro.id;
+            let outcome = if cancel_pass && carries_cancel_request(id) {
+                ResumeOutcome::Cancelled
             } else {
-                outcomes.push((id, ResumeOutcome::Yielded { park_dep }));
-                if state_after != state_before {
-                    progressed = true;
-                    pass_progressed = true;
-                }
-            }
+                resume_one(coro)
+            };
+            outcomes.push((id, outcome));
         }
         cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
-        let mut cancelled: Vec<CancelledRelease> = Vec::new();
-        file_into_tasks(|table| {
-            for (id, outcome) in outcomes {
-                // A row marked by a cancel that arrived while the round held it
-                // leaves the table instead of being filed: what it would have
-                // become has no awaiter any more.
-                if cancel_pass
-                    && matches!(table.get(&id), Some(TaskEntry::Coro(c)) if c.cancel_requested)
-                {
-                    // The check above matched this row as a coroutine's.
-                    let Some(TaskEntry::Coro(task)) = table.remove(&id) else {
-                        continue;
-                    };
-                    cancelled.push(CancelledRelease::of(task, outcome));
-                    continue;
-                }
-                match outcome {
-                    ResumeOutcome::Done {
-                        result,
-                        exception,
-                        result_drop,
-                    } => {
-                        table.insert_done(id, result, exception, result_drop);
-                    }
-                    // Skipped only for a request, which the check above has
-                    // already taken off the table.
-                    ResumeOutcome::Cancelled => {}
-                    ResumeOutcome::Yielded { park_dep } => {
-                        // Park on the dependency the re-entry guard found pending,
-                        // or re-queue as runnable when the machine advanced.
-                        let blocked_on = if park_dep != 0 {
-                            table.park(id, park_dep)
-                        } else {
-                            table.mark_runnable(id);
-                            None
-                        };
-                        if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
-                            c.running = false;
-                            c.blocked_on = blocked_on;
-                        }
-                    }
-                }
-            }
-        });
+        let pass_progressed = outcomes.iter().any(|(_, outcome)| outcome.made_progress());
+        let cancelled = settle_pass(outcomes, cancel_pass);
         // A removed row woke its waiters, which are runnable now: the pass
         // advanced even if no state word changed.
-        progressed |= !cancelled.is_empty();
+        progressed |= pass_progressed || !cancelled.is_empty();
         // Released with the table let go: a destructor may enter the runtime.
         for gone in cancelled {
             gone.release();
@@ -207,6 +116,121 @@ pub(crate) fn run_one_round() -> bool {
         }
     }
     progressed
+}
+
+/// Resume one machine with the table released and tear its frame down when it
+/// finished or raised.
+fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
+    let RunnableCoro {
+        id,
+        resume,
+        frame,
+        frame_size,
+        frame_drops,
+        frame_drop_count,
+        result_drop,
+    } = coro;
+    // SAFETY: word 0 of a live frame is the `__state` i64 — the layout
+    // contract every resume function upholds.
+    let state_before = unsafe { *(frame as *const i64) };
+    // Saved and restored, not zeroed: an inline await re-enters this round from
+    // inside `resume`, and the outer machine must keep its `RESUMING` /
+    // `PARK_DEP` or it busy-polls as a plain runnable.
+    let prev_resuming = coro::RESUMING.with(|r| r.get());
+    let prev_park_dep = coro::PARK_DEP.with(|d| d.get());
+    coro::RESUMING.with(|r| r.set(id));
+    coro::PARK_DEP.with(|d| d.set(0));
+    // A resume function raises through the exception slot and never unwinds:
+    // codegen emits no landing pad, and an `extern "C"` function that panicked
+    // aborts at its own boundary.
+    let result = resume(frame);
+    let park_dep = coro::PARK_DEP.with(|d| d.get());
+    coro::RESUMING.with(|r| r.set(prev_resuming));
+    coro::PARK_DEP.with(|d| d.set(prev_park_dep));
+    // Captured as an owned exception so a later throw on this thread cannot
+    // corrupt it.
+    if let Some(exception) = capture_pending() {
+        // SAFETY: the frame came from `axle_spawn_args_alloc`; the table still
+        // marks `id` as running (`take_runnable_tasks` set it, the settle phase
+        // clears it), and both `axle_coro_cancel` and a fresh
+        // `take_runnable_tasks` pass skip a running entry — so nothing else can
+        // touch this frame before it is torn down here.
+        unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
+        // No valued result on the exception path, so nothing owned to free.
+        return ResumeOutcome::Done {
+            result: 0,
+            exception: Some(exception),
+            result_drop: ResultDrop::None,
+        };
+    }
+    // SAFETY: same word-0 contract as above.
+    let state_after = unsafe { *(frame as *const i64) };
+    if state_after == ASYNC_STATE_DONE {
+        // SAFETY: torn down exactly once — the running flag guards it as on the
+        // exception path.
+        unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
+        return ResumeOutcome::Done {
+            result,
+            exception: None,
+            result_drop,
+        };
+    }
+    let state = if state_after != state_before {
+        StateWord::Advanced
+    } else {
+        StateWord::Unchanged
+    };
+    ResumeOutcome::Yielded { park_dep, state }
+}
+
+/// File a pass's outcomes under one table borrow. A row a cancel marked while
+/// the round held it leaves the table instead of being filed: what it would
+/// have become has no awaiter any more. Returns what those rows still own.
+fn settle_pass(outcomes: Vec<(i64, ResumeOutcome)>, cancel_pass: bool) -> Vec<CancelledRelease> {
+    let mut cancelled: Vec<CancelledRelease> = Vec::new();
+    file_into_tasks(|table| {
+        for (id, outcome) in outcomes {
+            if cancel_pass
+                && matches!(table.get(&id), Some(TaskEntry::Coro(c)) if c.cancel_requested)
+            {
+                // The check above matched this row as a coroutine's.
+                if let Some(TaskEntry::Coro(task)) = table.remove(&id) {
+                    cancelled.push(CancelledRelease::of(task, outcome));
+                }
+                continue;
+            }
+            file_outcome(table, id, outcome);
+        }
+    });
+    cancelled
+}
+
+/// File one outcome whose row carries no cancel request.
+fn file_outcome(table: &mut TaskTable, id: i64, outcome: ResumeOutcome) {
+    match outcome {
+        ResumeOutcome::Done {
+            result,
+            exception,
+            result_drop,
+        } => table.insert_done(id, result, exception, result_drop),
+        // Reached only for a request, which the caller has already taken off
+        // the table.
+        ResumeOutcome::Cancelled => {}
+        ResumeOutcome::Yielded { park_dep, .. } => {
+            // Park on the dependency the re-entry guard found pending, or
+            // re-queue as runnable when the machine advanced.
+            let blocked_on = if park_dep != 0 {
+                table.park(id, park_dep)
+            } else {
+                table.mark_runnable(id);
+                None
+            };
+            if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
+                c.running = false;
+                c.blocked_on = blocked_on;
+            }
+        }
+    }
 }
 
 /// Whether the row of coroutine `id` carries a cancel that arrived while the

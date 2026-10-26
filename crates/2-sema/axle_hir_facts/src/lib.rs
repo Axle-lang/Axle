@@ -5,15 +5,13 @@
 //!
 //! # What this crate is for
 //!
-//! A pass that needs to know whether a callee retains its argument, which locals
-//! a body writes, or what place an expression names can answer the question
-//! itself. When two of them do, the two answers can differ — and the ones here
-//! are not the kind where a disagreement costs an optimisation. `retains_arg`
-//! read one way frees a buffer the callee still holds; a missed alias registers
-//! a second cleanup on one allocation. The failure is a double free or an
-//! unguarded access, and it lands far from the pass that caused it.
-//!
-//! So the derivation lives here once and every consumer reads down into it.
+//! Two passes that each answer "does the callee retain its argument" or "what
+//! place does this expression name" can disagree, and here a disagreement is
+//! not a lost optimisation: `retains_arg` read one way frees a buffer the callee
+//! still holds, a missed alias registers a second cleanup on one allocation. The
+//! failure is a double free or an unguarded access, far from the pass that
+//! caused it. The derivation therefore lives here once and every consumer reads
+//! down into it.
 //!
 //! # The membership rule
 //!
@@ -32,10 +30,8 @@
 //! An evaluator carrying its own overflow policy fails (2) even though it
 //! derives: a policy is a decision.
 //!
-//! The rule is written here rather than in a review checklist because it is the
-//! part that has to survive. A crate named for its *relationship* to others —
-//! shared, common, utils — admits anything used twice, and the first module
-//! admitted on that basis is the one that makes the boundary meaningless.
+//! A crate named for its *relationship* to others — shared, common, utils —
+//! admits anything used twice, which is how its boundary stops meaning anything.
 //!
 //! # Why a crate rather than a module
 //!

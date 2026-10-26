@@ -72,8 +72,7 @@ shapes on the pre-pipeline module.
 
 Every dynamic-array backing buffer is released through the single tier-correct
 emitter `tier_resolver::emit_buffer_free(cg, base, free_size)` in
-`alloc/tier_resolver.rs` — the free-side mirror of `resolve_tier`'s deallocator
-column.
+`alloc/tier_resolver.rs` — the free-side mirror of `resolve_tier`.
 
 The element walk of a `FreeArray` with a cleanup has this shape, with the
 buffer free after the loop:
@@ -203,6 +202,7 @@ disposition — reusing the per-slot cleanup emitters verbatim:
 - `emit_free_string_slot`
 - `emit_refcount_dec_with_drop`
 - `emit_dtor_then_free`
+- `alloc::trait_drop::emit_trait_teardown` (a `dyn Trait` slot, dispatched on its tag)
 
 This is exactly one iteration of the `array_free` element walk without the loop.
 The current block continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the
@@ -308,6 +308,31 @@ owned heap object: the `Shared::try_unwrap` recovery and any
 1. optional null-guard (when `nullable`)
 2. the registered `<class>::__dtor(ptr)` (if any)
 3. `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`)
+
+### Trait-object drop — `hir_codegen/alloc/trait_drop.rs`
+
+`HirStmtKind::DropTraitObject { trait_id, ptr, nullable }` — frees a `dyn Trait`
+value whose concrete class is a run-time fact:
+
+1. optional null-guard (when `nullable`)
+2. load the object's leading `__type_id`
+3. `switch` over `HirProgram::trait_impl_closure(trait_id)` — the same tag set
+   the method dispatch and `is` tests read
+4. each arm runs that class's `<class>::__dtor(ptr)` when it has one, then
+   `libc::free(ptr)`; the default arm aborts through `axle_panic_msg`
+
+**One switch per trait, not per release site.** Sema's blocking-phase
+`shared_trait_destroy` synthesizes `__axle_trait_destroy$<Trait>(object)` whose
+body is the single `DropTraitObject` this lowerer expands, and rewrites every
+release site to a call of it. The function is null-safe on purpose, so a site
+with a nullable operand calls it unguarded. `trait_drop::release` is the one
+door: it calls the shared function when `trait_destroy_fns` names one and falls
+back to the inline switch otherwise (the function's own body, and a compilation
+that skipped the transform). A **generic trait** keeps the inline switch at its
+sites: its release is written over its arguments, so one bare-typed function
+cannot stand for every instantiation. A `FreeArray` / `ReclaimSlot` whose element
+is a `dyn Trait` (`ArrayElementCleanup::TraitObject`) takes the same door once per
+non-null slot.
 
 ### Enum payload drop — `stmt/drop_enum.rs`
 

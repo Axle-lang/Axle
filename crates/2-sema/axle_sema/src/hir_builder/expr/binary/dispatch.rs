@@ -17,7 +17,7 @@ use axle_hir::{ArithOp, BitOp, CmpOp, HirArraySegment, HirExpr, HirType, LogicOp
 
 use super::{arith, bit, cmp, logic, range};
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{Guard, LowerCtx};
 use crate::hir_builder::expr::coerce::string_concat;
 use crate::hir_builder::expr::{check_null_coalesce, convert_expression, mem};
 
@@ -100,8 +100,12 @@ fn lower_right_operand(
     right: &AstExpression,
 ) -> HirExpr {
     match op {
-        AstBinaryOp::And => ctx.with_narrowed_guard(lhs, false, |c| convert_expression(c, right)),
-        AstBinaryOp::Or => ctx.with_narrowed_guard(lhs, true, |c| convert_expression(c, right)),
+        AstBinaryOp::And => {
+            ctx.with_narrowed_guard(lhs, Guard::Holds, |c| convert_expression(c, right))
+        }
+        AstBinaryOp::Or => {
+            ctx.with_narrowed_guard(lhs, Guard::Fails, |c| convert_expression(c, right))
+        }
         _ => convert_expression(ctx, right),
     }
 }

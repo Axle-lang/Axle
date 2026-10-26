@@ -10,15 +10,15 @@
 //! fields P+L+1..         __pend_k, one per await site (the inner handle)
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::naming::{
     async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
 use axle_hir::{
-    AsyncDropKind, AsyncFrameDrop, HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId,
-    TypeId, Visibility,
+    AsyncDropKind, AsyncFrameDrop, HirField, HirParameter, HirProgram, HirType, HirTypeDef,
+    LocalId, ParamId, TypeId, Visibility,
 };
 
 /// Field-index map for one frame: where each rewritten reference
@@ -45,6 +45,35 @@ pub(super) struct FrameLayout {
 }
 
 impl FrameLayout {
+    /// The drops for the arguments moved into this frame that the frame, not
+    /// the caller, releases.
+    ///
+    /// A refcounted parameter and the receiver are left out, as is any field a
+    /// release statement in the body already covers (`handed_on`). Only an
+    /// owned value the callee's result cannot name belongs here, which is the
+    /// caller's decision to make.
+    pub(super) fn moved_in_param_drops(
+        &self,
+        params: &[HirParameter],
+        handed_on: &HashSet<u32>,
+        handle_classes: &HashSet<TypeId>,
+    ) -> Vec<AsyncFrameDrop> {
+        params
+            .iter()
+            .filter(|p| !p.ty.is_strong_refcounted() && self.self_param != Some(p.id))
+            .filter_map(|p| {
+                let field = *self.params.get(&p.id)?;
+                if handed_on.contains(&field) {
+                    return None;
+                }
+                match AsyncDropKind::of_value(&p.ty, handle_classes) {
+                    Some(kind @ AsyncDropKind::Owned(_)) => Some(AsyncFrameDrop { field, kind }),
+                    Some(_) | None => None,
+                }
+            })
+            .collect()
+    }
+
     /// Append a `__pend_k` slot of `handle_ty` (the awaited `Future<T>`) to
     /// the frame struct and return its field index.
     ///

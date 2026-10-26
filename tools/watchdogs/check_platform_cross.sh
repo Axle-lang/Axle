@@ -131,7 +131,7 @@ WRONG_BLOBS=()
 
 # The Axle triple a cargo target's blobs must carry: the target's own arch and
 # OS, spelled as `axle_common::target::triple_for` spells them — the mapping
-# `Platform::of_rust_target_os` makes, so `x86_64-pc-windows-gnu` expects the
+# `Platform::from_rust_target_os` makes, so `x86_64-pc-windows-gnu` expects the
 # msvc triple, the only Windows one the compiler emits.
 expected_blob_triple() {
     local arch="${1%%-*}"

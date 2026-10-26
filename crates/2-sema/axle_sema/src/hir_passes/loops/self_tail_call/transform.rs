@@ -32,7 +32,8 @@ pub(super) fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocato
     // Whether the question was even posed. A function that never calls itself
     // has no tail recursion to fail at, and filing that would be noise.
     let recursive = recording() && calls_itself(&f.body, self_id);
-    if !is_eligible(f) || count_rewritable(&f.body, self_id, arity) == 0 {
+    let tail_calls = TailSelfCalls { self_id, arity };
+    if !is_eligible(f) || tail_calls.in_block(&f.body) == 0 {
         if recursive {
             let (blocker, detail) = refusal(f);
             verdict(f, Outcome::Declined(blocker), detail);
@@ -56,8 +57,8 @@ pub(super) fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocato
 ///
 /// Soundness w.r.t. owned-local cleanup: `drop_insertion` runs before this
 /// pass and, when a scope-exit drop must run *after* the tail value, has
-/// already hoisted that value into a temp (`handle_return` /
-/// `block_tail::hoist_result_past_decs`). So if the tail is *still* a bare
+/// already hoisted that value into a temp (`walk::return_exit` /
+/// `walk::block_tail::hoist_result_past_decs`). So if the tail is *still* a bare
 /// self-call here, no drop sits between it and the function exit — moving it
 /// to a `Return` reorders nothing. When the tail value is not a bare
 /// self-call (an explicit `Return` already, a hoisted temp, or any non-self
@@ -167,63 +168,64 @@ pub(super) fn synth(from: Span) -> Span {
     }
 }
 
-/// Count the rewritable tail self-returns reachable through top-level
-/// statements and `if` branches only (mirrors the rewrite's descent).
-fn count_rewritable(block: &HirBlock, self_id: FunctionId, arity: usize) -> usize {
-    block
-        .stmts
-        .iter()
-        .map(|s| count_in_stmt(s, self_id, arity))
-        .sum()
+/// The self-calls one function's rewrite can turn into a loop: those returned
+/// directly from a top-level statement or an `if` branch (the rewrite's own
+/// descent).
+struct TailSelfCalls {
+    self_id: FunctionId,
+    arity: usize,
 }
 
-fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
-    match &stmt.kind {
-        HirStmtKind::Return(Some(e)) if is_tail_self(e, self_id, arity) => 1,
-        HirStmtKind::If(ifs) => {
-            let then = count_rewritable(&ifs.then_block, self_id, arity);
-            let els = ifs
-                .else_block()
-                .map_or(0, |b| count_rewritable(b, self_id, arity));
-            let chain = ifs
-                .else_if()
-                .map_or(0, |s| count_in_stmt(s, self_id, arity));
-            then + els + chain
+impl TailSelfCalls {
+    fn in_block(&self, block: &HirBlock) -> usize {
+        block.stmts.iter().map(|s| self.in_stmt(s)).sum()
+    }
+
+    fn in_stmt(&self, stmt: &HirStmt) -> usize {
+        match &stmt.kind {
+            HirStmtKind::Return(Some(e)) if is_tail_self(e, self.self_id, self.arity) => 1,
+            HirStmtKind::If(ifs) => {
+                let then = self.in_block(&ifs.then_block);
+                let els = ifs.else_block().map_or(0, |b| self.in_block(b));
+                let chain = ifs.else_if().map_or(0, |s| self.in_stmt(s));
+                then + els + chain
+            }
+            // Every other statement contributes nothing (a non-tail return,
+            // or a self-call inside a loop / try / block). Enumerated with no
+            // wildcard so a new `HirStmtKind` forces a decision here.
+            HirStmtKind::Return(_)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => 0,
         }
-        // Every other statement contributes nothing (a non-tail return,
-        // or a self-call inside a loop / try / block). Enumerated with no
-        // wildcard so a new `HirStmtKind` forces a decision here.
-        HirStmtKind::Return(_)
-        | HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Expression(_)
-        | HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::TryCatch(_)
-        | HirStmtKind::Synchronized(_)
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::CloseStdlibHandle { .. }
-        | HirStmtKind::CancelFutureHandle { .. }
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropOwnedObject { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropArray { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Block(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => 0,
     }
 }

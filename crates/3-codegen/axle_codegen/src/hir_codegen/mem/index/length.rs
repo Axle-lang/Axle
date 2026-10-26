@@ -76,13 +76,13 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
 /// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64` element
 /// count, from the source sema stamped on the node.
 ///
-/// A length that is not stamped is loaded from the `[capacity | length]`
-/// header — the shape every heap buffer carries, and what an unstamped node
-/// (a pre-field `stdlib_meta.bin` blob) would have produced before the stamp
-/// existed. The fallback is here and not in the *guard* path because reading a
-/// length is not the same risk as trusting one: `arr.length` on a receiver with
-/// no header is already a malformed program, where a bounds guard reading the
-/// wrong length silently admits an out-of-bounds access.
+/// Every source but `Const` is loaded from the `[capacity | length]` header,
+/// the shape every heap buffer carries. `Unknown` reaches here from nodes sema
+/// synthesises after lowering (idiom rewrites, async frame release) with the
+/// default stamp. The fallback lives here and not in the *guard* path because
+/// reading a length is not the same risk as trusting one: `arr.length` on a
+/// receiver with no header is already a malformed program, where a bounds guard
+/// reading the wrong length silently admits an out-of-bounds access.
 pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     len: &axle_hir::HirArrayLen,

@@ -23,14 +23,16 @@ const ALLOC_FLAG_WORDS: [(u64, &str); 3] = [(1, "alloc"), (8, "uninitialized"), 
 /// block's contract. Built only from the named constants below, so a set the
 /// LLVM verifier would reject has no value to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AllocFnKind(u64);
+pub struct AllocFnKind {
+    mask: u64,
+}
 
 impl AllocFnKind {
     /// `alloc,uninitialized`: a `malloc`-shaped allocator.
-    pub const FRESH_UNINITIALIZED: Self = Self(1 | 8);
+    pub const FRESH_UNINITIALIZED: Self = Self { mask: 1 | 8 };
 
     /// `alloc,zeroed`: a `calloc`-shaped allocator.
-    pub const FRESH_ZEROED: Self = Self(1 | 16);
+    pub const FRESH_ZEROED: Self = Self { mask: 1 | 16 };
 
     /// The comma-joined words LLVM prints between the quotes of
     /// `allockind("...")` — the inverse of the bit table, so a test binds a
@@ -38,7 +40,7 @@ impl AllocFnKind {
     pub fn spelling(self) -> String {
         ALLOC_FLAG_WORDS
             .iter()
-            .filter(|(bit, _)| self.0 & bit != 0)
+            .filter(|(bit, _)| self.mask & bit != 0)
             .map(|(_, word)| *word)
             .collect::<Vec<_>>()
             .join(",")
@@ -46,6 +48,6 @@ impl AllocFnKind {
 
     /// The integer operand of the enum attribute.
     pub(crate) fn bits(self) -> u64 {
-        self.0
+        self.mask
     }
 }

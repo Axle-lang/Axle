@@ -22,13 +22,15 @@
 use core::ffi::c_char;
 use core::ptr;
 
+use axle_common::abi::runtime_ffi_symbol::code;
+
 /// There is no argument at that index — it is negative, or at or past the
 /// count.
-const ARG_OUT_OF_RANGE: i64 = -1;
+const ARG_OUT_OF_RANGE: i64 = code::ARG_OUT_OF_RANGE;
 
 /// The argument is longer than the buffer the caller supplied. The one refusal
 /// a caller can act on directly: pass a bigger one.
-const ARG_DOES_NOT_FIT: i64 = -4;
+const ARG_DOES_NOT_FIT: i64 = code::ARG_DOES_NOT_FIT;
 
 /// How many arguments this process was started with, `argv[0]` included.
 ///

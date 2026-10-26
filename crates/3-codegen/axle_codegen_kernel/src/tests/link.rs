@@ -1,13 +1,10 @@
-//! Module folding — the three entry points of [`crate::link`].
+//! Module folding — the entry points of [`crate::link`].
 //!
-//! Every buffer these take is handed to an inkwell `MemoryBuffer`
-//! constructor that **asserts** a trailing NUL byte (and indexes
-//! `len - 1`, so an empty slice is an out-of-bounds panic). A blob that
-//! took a trip through the filesystem, or a `build.rs` that forgot the
-//! terminator, would therefore abort the compiler from a crate whose whole
-//! contract is typed errors. The refusal tests below would *panic* rather
-//! than fail without the guard — which is the point: they cannot pass on a
-//! version that lets the assert through.
+//! Every entry point refuses a buffer that does not end in a NUL byte, as a
+//! typed [`ModuleLinkError::Parse`]: a blob that took a trip through the
+//! filesystem, or a `build.rs` that forgot the terminator, is a build step
+//! that half-ran, and the typed error says so before LLVM's parser reports
+//! something about the bytes. An empty slice is refused the same way.
 //!
 //! The accept side matters just as much: the guard must not reject what the
 //! real caller passes, so the bitcode path is exercised with inkwell's own
@@ -20,9 +17,8 @@ use crate::calls::{CallArgs, FnParams};
 use crate::downcast::call_site_basic;
 use crate::ir::Context;
 use crate::link::{
-    import_bitcode_as_available_externally, import_ir_as_available_externally,
-    import_ir_as_linkonce_odr, link_bitcode_module, ModuleLinkError, LL_ATTR_TARGET_CPU,
-    LL_ATTR_TARGET_FEATURES,
+    import_ir_as_available_externally, import_ir_as_linkonce_odr, link_bitcode_module,
+    ModuleLinkError, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
 };
 use crate::module::{Linkage, Module};
 use crate::widths::SignFill;
@@ -229,90 +225,4 @@ fn test_import_ir_malformed_text_is_a_parse_error() {
     let r = import_ir_as_available_externally(&dest, &ctx, b"this is not llvm ir\0", "leaf");
 
     assert!(matches!(r, Err(ModuleLinkError::Parse(_))));
-}
-
-/// A whole-crate blob differs from a leaf in one way that decides whether the
-/// link succeeds: it defines **globals**. Merging a second definition of one
-/// the archive already defines is a `duplicate symbol`, which is what the
-/// function-only relabel produced — the crate's `RUNTIME_BITCODE` byte array
-/// collided before a single body had a chance to inline.
-fn crate_shaped_bitcode(ctx: &Context) -> Vec<u8> {
-    let m = ctx.open_module("crate_shaped");
-    let i64t = ctx.types().int(IntBits::B64);
-
-    // A defined global (the shape that collides) and a defined function.
-    let g = m.declare_global("crate_global", i64t);
-    g.set_initializer(i64t.const_bits(7, SignFill::Zeroed));
-
-    let f = m.declare_function("leaf", FnParams::new().and(i64t).fn_type(i64t), None);
-    let builder = ctx.open_builder();
-    let ir = builder.ir();
-    ir.position(ir.append_in(f, "entry"));
-    let loaded = ir
-        .load(i64t, g.address(), "g")
-        .expect("a load from a module global builds");
-    ir.ret(Some(loaded.into())).expect("ret builds");
-
-    // The producer the back-end is fed: its buffer already carries the
-    // trailing NUL the guard checks for, so it is copied out as-is. Appending
-    // a second one corrupts the signature.
-    m.bitcode()
-}
-
-#[test]
-fn test_import_bitcode_as_available_externally_retags_globals_not_only_functions() {
-    let ctx = Context::new();
-    let dest = dest_calling_leaf(&ctx);
-    let bc = crate_shaped_bitcode(&ctx);
-
-    import_bitcode_as_available_externally(&dest, &ctx, &bc, "crate")
-        .expect("a well-formed crate-shaped blob folds in");
-
-    let g = dest
-        .global("crate_global")
-        .expect("the global crossed into the destination");
-    assert_eq!(
-        g.linkage(),
-        Linkage::AvailableExternally,
-        "a defined global must not be emitted beside the archive's copy — that is the duplicate symbol"
-    );
-    let f = dest.function("leaf").expect("the body crossed too");
-    assert_eq!(
-        f.linkage(),
-        Linkage::AvailableExternally,
-        "the function half must still be retagged"
-    );
-}
-
-#[test]
-fn test_import_bitcode_as_available_externally_takes_the_whole_blob() {
-    let ctx = Context::new();
-    let dest = dest_calling_leaf(&ctx);
-    let bc = crate_shaped_bitcode(&ctx);
-
-    // Bitcode is length-delimited and four-byte aligned: its trailing zeros
-    // are padding, not a terminator. This entry point must therefore pass the
-    // slice whole — trimming a byte to make it look NUL-terminated shifts the
-    // length off the boundary and fails as `Invalid bitcode signature`.
-    import_bitcode_as_available_externally(&dest, &ctx, &bc, "crate")
-        .expect("the blob folds in as-is");
-    let r = import_bitcode_as_available_externally(&dest, &ctx, &bc[..bc.len() - 1], "trimmed");
-
-    assert!(
-        matches!(r, Err(ModuleLinkError::Parse(_))),
-        "a trimmed blob is refused, which is why nothing here appends a terminator"
-    );
-}
-
-#[test]
-fn test_import_bitcode_as_available_externally_empty_blob_is_a_parse_error() {
-    let ctx = Context::new();
-    let dest = dest_calling_leaf(&ctx);
-
-    let r = import_bitcode_as_available_externally(&dest, &ctx, &[], "crate");
-
-    assert!(
-        matches!(r, Err(ModuleLinkError::Parse(_))),
-        "a missing file read as a present one is a typed refusal, not a panic"
-    );
 }

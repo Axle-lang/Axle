@@ -25,6 +25,9 @@ use super::{place_key_of, BoundsScope, PlaceKey};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
+///
+/// Any shape other than the three above proves nothing, so the scope stays as
+/// it was: the unknown range keeps the bounds check.
 pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) {
     match &cond.kind {
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
@@ -55,7 +58,7 @@ fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsSc
     let (idx, len_recv) = match op {
         CmpOp::Less => (lhs, rhs),
         CmpOp::Greater => (rhs, lhs),
-        _ => return,
+        CmpOp::LessEq | CmpOp::GreaterEq | CmpOp::Eq | CmpOp::NotEq => return,
     };
     let HirExprKind::ArrayLen(recv) = &len_recv.kind else {
         return;
@@ -103,7 +106,8 @@ fn mirror_cmp(op: CmpOp) -> CmpOp {
 /// (`<` ↔ `>=`, `<=` ↔ `>`) and recurses through `||` since the
 /// negation of an OR is the conjunction of the negated parts.
 /// `&&` negation expands to `!a || !b` which would require unions
-/// in `BoundsScope` — skipped intentionally.
+/// in `BoundsScope` — skipped intentionally. Any other shape leaves the
+/// scope unchanged, which keeps the check.
 pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut BoundsScope) {
     match &cond.kind {
         // `!(a || b)` ≡ `!a && !b` — propagate both halves negated.

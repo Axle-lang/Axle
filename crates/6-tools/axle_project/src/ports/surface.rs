@@ -149,7 +149,7 @@ impl PortTable {
 fn surface_of(source: &str) -> BTreeSet<String> {
     let (tokens, _) = axle_lexer::tokenize_recovering(source, SourceId::ANONYMOUS);
     let (program, _) = axle_parser::parse_recovering(tokens);
-    names_of(&program)
+    program.surface_names()
 }
 
 /// `name(_, _)` — how the call site spells it, receiver excluded.
@@ -189,60 +189,68 @@ fn insert_class_body(names: &mut BTreeSet<String>, name: &str, members: &[ClassM
     }
 }
 
-fn names_of(program: &Program) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    for decl in &program.declarations {
-        match &decl.kind {
-            DeclarationKind::Class(class) => {
-                insert_class_body(&mut names, &class.name, &class.members);
-            }
-            // An exception a port declares is part of its surface: the caller
-            // names it in a `catch`, and its `pub` fields are read there.
-            DeclarationKind::Exception(e) => {
-                insert_class_body(&mut names, &e.name, &e.members);
-            }
-            DeclarationKind::Struct(s) => {
-                names.insert(s.name.clone());
-                for field in &s.fields {
-                    if field.visibility.is_exported() {
-                        names.insert(format!("{}.{}", s.name, field.name));
+/// `Program` belongs to `axle_ast`, so the receiver arrives through a local
+/// trait rather than an inherent method.
+trait SurfaceNames {
+    fn surface_names(&self) -> BTreeSet<String>;
+}
+
+impl SurfaceNames for Program {
+    fn surface_names(&self) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for decl in &self.declarations {
+            match &decl.kind {
+                DeclarationKind::Class(class) => {
+                    insert_class_body(&mut names, &class.name, &class.members);
+                }
+                // An exception a port declares is part of its surface: the caller
+                // names it in a `catch`, and its `pub` fields are read there.
+                DeclarationKind::Exception(e) => {
+                    insert_class_body(&mut names, &e.name, &e.members);
+                }
+                DeclarationKind::Struct(s) => {
+                    names.insert(s.name.clone());
+                    for field in &s.fields {
+                        if field.visibility.is_exported() {
+                            names.insert(format!("{}.{}", s.name, field.name));
+                        }
+                    }
+                    for m in &s.methods {
+                        names.insert(format!(
+                            "{}.{}",
+                            s.name,
+                            call_shape(&m.name, m.params.len(), m.receiver_kind())
+                        ));
                     }
                 }
-                for m in &s.methods {
-                    names.insert(format!(
-                        "{}.{}",
-                        s.name,
-                        call_shape(&m.name, m.params.len(), m.receiver_kind())
-                    ));
+                DeclarationKind::Enum(e) => {
+                    names.insert(e.name.clone());
+                    for variant in &e.variants {
+                        names.insert(format!("{}.{}", e.name, variant.name));
+                    }
                 }
-            }
-            DeclarationKind::Enum(e) => {
-                names.insert(e.name.clone());
-                for variant in &e.variants {
-                    names.insert(format!("{}.{}", e.name, variant.name));
+                DeclarationKind::Trait(t) => {
+                    names.insert(t.name.clone());
                 }
-            }
-            DeclarationKind::Trait(t) => {
-                names.insert(t.name.clone());
-            }
-            DeclarationKind::Function(f) => {
-                names.insert(call_shape(&f.name, f.params.len(), f.receiver_kind()));
-            }
-            // A value a port keeps to itself is not bound from outside.
-            DeclarationKind::Variable(v) => {
-                if decl.visibility.is_exported() {
-                    names.insert(v.name.clone());
+                DeclarationKind::Function(f) => {
+                    names.insert(call_shape(&f.name, f.params.len(), f.receiver_kind()));
                 }
+                // A value a port keeps to itself is not bound from outside.
+                DeclarationKind::Variable(v) => {
+                    if decl.visibility.is_exported() {
+                        names.insert(v.name.clone());
+                    }
+                }
+                DeclarationKind::TypeAlias(a) => {
+                    names.insert(a.name.clone());
+                }
+                // A `use` binds a name declared elsewhere; the port owes the
+                // declaration, not the import that reached it.
+                DeclarationKind::Use(_) => {}
             }
-            DeclarationKind::TypeAlias(a) => {
-                names.insert(a.name.clone());
-            }
-            // A `use` binds a name declared elsewhere; the port owes the
-            // declaration, not the import that reached it.
-            DeclarationKind::Use(_) => {}
         }
+        names
     }
-    names
 }
 
 #[cfg(test)]

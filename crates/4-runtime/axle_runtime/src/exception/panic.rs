@@ -17,7 +17,7 @@
 use core::fmt::{self, Display, Formatter};
 use std::{slice, str};
 
-use axle_common::abi::narrow_trap::Readings;
+use axle_common::abi::narrow_trap::{Reading, Readings};
 
 use super::{native_throw, payload, registry, slot};
 use crate::{arena, diag};
@@ -143,9 +143,12 @@ pub unsafe extern "C" fn axle_panic_narrow(value: i64, lo: i64, hi: i64, unsigne
     // spelled here: codegen builds it through the same `Readings`, so a bit
     // cannot come to mean one thing on each side of the call.
     let readings = Readings::from_word(unsigned);
-    let value = Word(value, readings.value_is_unsigned());
+    let value = Word::read_as(value, readings.value_is_unsigned());
     let window_unsigned = readings.window_is_unsigned();
-    let (lo, hi) = (Word(lo, window_unsigned), Word(hi, window_unsigned));
+    let (lo, hi) = (
+        Word::read_as(lo, window_unsigned),
+        Word::read_as(hi, window_unsigned),
+    );
     diag::report(format_args!(
         "cannot narrow {value} — the target holds {lo}..={hi}"
     ));
@@ -154,13 +157,28 @@ pub unsafe extern "C" fn axle_panic_narrow(value: i64, lo: i64, hi: i64, unsigne
 }
 
 /// A 64-bit word and the reading its type gives it.
-struct Word(i64, bool);
+struct Word {
+    bits: i64,
+    reading: Reading,
+}
+
+impl Word {
+    /// `bits` read as a `u64` when `is_unsigned`, as an `i64` otherwise.
+    fn read_as(bits: i64, is_unsigned: bool) -> Self {
+        let reading = if is_unsigned {
+            Reading::Unsigned
+        } else {
+            Reading::Signed
+        };
+        Self { bits, reading }
+    }
+}
 
 impl Display for Word {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        match self.1 {
-            true => write!(f, "{}", self.0 as u64),
-            false => write!(f, "{}", self.0),
+        match self.reading {
+            Reading::Unsigned => write!(f, "{}", self.bits as u64),
+            Reading::Signed => write!(f, "{}", self.bits),
         }
     }
 }

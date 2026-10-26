@@ -1,6 +1,6 @@
 //! E0001 — program contains no top-level `main` function.
 //!
-//! The CLI compiles every `.axle` source as an executable today.
+//! The CLI compiles every `.axle` source as an executable.
 //! Without a top-level `fn main(): i32` (or `void`), the linker
 //! fails late with an undefined-symbol error that gives users no
 //! line / hint. Surface the missing entry point at sema time
@@ -12,10 +12,9 @@
 //! other than `i32` / `void` — is the likelier mistake, and is reported at
 //! its own declaration with the shape it has, rather than as a missing one.
 
-use axle_diagnostics::Span;
 use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirType};
 
-use crate::error::SemanticError;
+use crate::error::{program_start_span, SemanticError};
 use crate::pretty;
 
 /// `true` when `f` is a free, non-native function named `main` — a candidate
@@ -47,7 +46,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         .filter(|f| is_main_candidate(f))
         .collect();
     if misshapen.is_empty() {
-        errors.push(SemanticError::no_main_function(Span::new(0, 0)));
+        errors.push(SemanticError::no_main_function(program_start_span()));
         return;
     }
     for f in misshapen {
@@ -64,6 +63,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
     use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
 
     use super::*;

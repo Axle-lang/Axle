@@ -31,6 +31,7 @@ use axle_hir::{
     HirTypeDef, TypeId,
 };
 
+use super::CalledMethod;
 use super::{named_args, trait_dispatch, trait_fallback};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -50,11 +51,14 @@ use crate::hir_builder::null_scope;
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    call: CalledMethod<'_>,
 ) -> HirExpr {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = call;
     // A `.` on a bare-identifier receiver is static access only via a SIMD
     // vector builtin (`f32x8.splat`); every other static receiver needs `::`,
     // while a local / param instance binding falls through to value dispatch.
@@ -153,10 +157,17 @@ pub(crate) fn method_call(
         {
             return call;
         }
+        let call = primitives::PrimitiveMethodCall {
+            receiver: prim_recv,
+            method,
+            method_span,
+            extra_args: extra,
+            span,
+        };
         let result = if is_string_receiver {
-            primitives::try_string_method(ctx, prim_recv, method, method_span, extra, span)
+            primitives::try_string_method(ctx, call)
         } else {
-            primitives::try_numeric_method(ctx, prim_recv, method, method_span, extra, span)
+            primitives::try_numeric_method(ctx, call)
         };
         if let Some(call) = result {
             return call;
@@ -177,10 +188,12 @@ pub(crate) fn method_call(
             ctx,
             idx as usize,
             &receiver,
-            method,
-            method_span,
-            args,
-            span,
+            CalledMethod {
+                method,
+                method_span,
+                args,
+                span,
+            },
         ) {
             return call;
         }
@@ -201,10 +214,12 @@ pub(crate) fn method_call(
                 ctx,
                 receiver,
                 iface_id,
-                method,
-                method_span,
-                args,
-                span,
+                CalledMethod {
+                    method,
+                    method_span,
+                    args,
+                    span,
+                },
             );
         }
     }

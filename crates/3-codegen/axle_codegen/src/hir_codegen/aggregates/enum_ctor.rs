@@ -1,17 +1,15 @@
 //! `Enum::Variant(payload…)` construction — building the inline
 //! tagged-union value `{ tag, storage }`.
 //!
-//! Sema stamps the variant index, discriminant, and (type-checked) payload
-//! expressions; codegen only transcribes: alloca the enum value, zero the
-//! union, store the discriminant into the tag field, and store each payload
-//! field into the variant's slice of the shared `storage` union (addressed by
-//! GEPing the variant's field struct off the storage pointer — opaque pointers
-//! make the reinterpret a no-op). The union's field layout is taken from the
-//! variant's DECLARED field types (`HirTypeDef::Enum`) — the same single source
-//! the read path (`expr::match_enum`) destructures through, so a payload offset
-//! cannot drift between construction and matching. A nullary variant of a
-//! payload-bearing enum routes here with an empty payload: the alloca is zeroed
-//! and only the tag is written.
+//! Sema stamps the variant index, discriminant and payload expressions; codegen
+//! allocas the enum value, zeroes the union, stores the discriminant into the tag
+//! field and each payload field into the variant's slice of the shared `storage`
+//! union (a GEP of the variant's field struct off the storage pointer; opaque
+//! pointers make the reinterpret free). The layout comes from the variant's
+//! DECLARED field types (`HirTypeDef::Enum`), the same source the read path
+//! (`expr::match_enum`) destructures through, so a payload offset cannot drift
+//! between construction and matching. A nullary variant of a payload-bearing
+//! enum routes here with an empty payload: only the tag is written.
 
 use axle_hir::{HirExpr, TypeId};
 
@@ -23,7 +21,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Lower an `EnumCtor`: evaluate the payload operands, then materialise the
+/// Lowers an `EnumCtor`: evaluates the payload operands, then builds the
 /// `{ tag, storage }` value.
 pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -38,14 +36,11 @@ pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     build_enum_value(cg, enum_ty, variant, &values)
 }
 
-/// Build a `{ tag, storage }` enum value from the already-lowered payload
-/// field values. A nullary variant of a payload-bearing enum arrives here with
-/// an empty `payload` and writes only the tag.
+/// Builds a `{ tag, storage }` enum value from the lowered payload fields.
 ///
-/// `variant` is the sema-stamped selector — the same type and the same pair
-/// the read path (`expr::match_enum`) matches on, so the write and read sides
-/// of the inline union name one variant by construction. Its `discriminant` is
-/// the real tag value written into the tag field, not a re-derivation key.
+/// `variant` is the sema-stamped selector the read path (`expr::match_enum`)
+/// also matches on, so both sides name one variant by construction. Its
+/// `discriminant` is the real tag value written into the tag field.
 fn build_enum_value<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
@@ -55,7 +50,7 @@ fn build_enum_value<'ctx, 'hir>(
     let enum_st = cg
         .mcg
         .type_mapper
-        .user_type(enum_ty.0)
+        .user_type(enum_ty)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(enum_ty)))?;
     let tag_ty = enum_st
         .field(0)
@@ -63,17 +58,15 @@ fn build_enum_value<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?;
 
     let slot = cg.entry_slot(enum_st.into(), labels::LL_ENUM_CTOR_ALLOCA)?;
-    // A nullary variant writes only the tag, leaving the shared `storage` union
-    // indeterminate; zero it first so padding/inactive bytes are deterministic
-    // (matching `struct_init`'s memset) before the tag write.
+    // Zero first so the inactive-variant bytes are deterministic, as in
+    // `struct_init`.
     cg.emit_memset_zero(slot.ptr(), enum_st)?;
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot.ptr(), 0, labels::LL_ENUM_TAG_GEP)?;
-    // `const_exact` refuses a discriminant the backing width cannot hold rather
-    // than truncating it: this side decides what the tag word contains, so a
-    // sema/layout disagreement about the width surfaces here or nowhere. The read
-    // path uses `const_bits` instead — reproducing a bit pattern, not deciding it.
+    // `const_exact` refuses a discriminant the backing width cannot hold; this
+    // side decides the tag word, whereas the read path's `const_bits` only
+    // reproduces a bit pattern.
     cg.ir().store_at(
         tag_ptr,
         cg.ir()
@@ -84,11 +77,7 @@ fn build_enum_value<'ctx, 'hir>(
         let storage_ptr =
             cg.ir()
                 .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;
-        // The union layout comes from `variant_payload_struct` — the single shared
-        // derivation the read path also GEPs through — so a payload offset cannot
-        // drift between construction and destructuring. The lowered payload
-        // already carries the declared field's LLVM type, so no width coercion.
-        let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant.index)?;
+        let variant_st = super::variant_payload_struct(cg, enum_ty, variant.index)?.layout;
         for (i, v) in payload.iter().enumerate() {
             let f_ptr = cg.ir().struct_gep(
                 variant_st,
@@ -126,8 +115,7 @@ mod tests {
         )
     }
 
-    /// `enum E { Empty, Pair(i32) }`. Build a payload-bearing enum and a
-    /// match scrutinee over it.
+    /// `enum E { Empty, Pair(i32) }`, a payload-bearing enum.
     fn enum_e(hir: &mut HirProgram) -> axle_hir::TypeId {
         hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
@@ -153,10 +141,8 @@ mod tests {
     }
 
     /// Constructing `E::Pair(7)` and matching it back out (`E::Pair(x) => x`)
-    /// must produce a verifiable module — the write path stores into the
-    /// same declared-field layout the read path loads from, so the payload
-    /// round-trips at the IR level (`verify`) instead of silently corrupting
-    /// the payload offset on a layout-source drift.
+    /// verifies: the write path stores into the declared-field layout the read
+    /// path loads from, so a layout-source drift would surface here.
     #[test]
     fn test_enum_ctor_match_payload_roundtrips() {
         let mut hir = HirProgram::new();
@@ -229,14 +215,12 @@ mod tests {
             .unwrap_or_else(|e| panic!("enum ctor+match round-trip must verify: {}", e));
     }
 
-    /// `enum E { A, B(i32) }` with **non-identity discriminants** — the
-    /// payload variant sits at index 1 but carries discriminant 99. The
-    /// ctor selects the union layout by the sema-stamped `variant_index`,
-    /// not by searching for a variant whose discriminant equals the tag, so
-    /// the constructed payload round-trips through a match that also selects
-    /// by index. This locks the write/read symmetry: were the ctor to
-    /// re-derive the variant from the discriminant, a future remapping where
-    /// `discriminant != index` would diverge from the read path silently.
+    /// `enum E { A, B(i32) }` with **non-identity discriminants**: the payload
+    /// variant sits at index 1 but carries discriminant 99. The ctor selects the
+    /// union layout by `variant_index`, not by searching for the discriminant, so
+    /// the payload round-trips through a match that also selects by index; a
+    /// ctor deriving the variant from the discriminant would diverge from the
+    /// read path whenever `discriminant != index`.
     #[test]
     fn test_enum_ctor_selects_layout_by_index_not_discriminant() {
         let mut hir = HirProgram::new();
@@ -330,18 +314,16 @@ mod tests {
         });
     }
 
-    /// A nullary variant of a payload-bearing enum must zero the union
-    /// before writing the tag (parity with `struct_init`'s memset), so the
-    /// inactive-variant storage bytes are deterministic — not a leftover of
-    /// the alloca's indeterminate value. Asserts the `store … zeroinitializer`.
+    /// A nullary variant of a payload-bearing enum zeroes the union before
+    /// writing the tag (as `struct_init` does); asserts the
+    /// `store … zeroinitializer`.
     #[test]
     fn test_enum_ctor_nullary_variant_memsets_storage() {
         let mut hir = HirProgram::new();
         let e_id = enum_e(&mut hir);
 
-        // `E::Empty` is a nullary variant of a payload-bearing enum, so it
-        // routes through `EnumCtor` with an empty payload — returned so the
-        // value (and its zeroing store) stays live.
+        // A nullary variant of a payload-bearing enum, returned so its zeroing
+        // store stays live.
         let ctor = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

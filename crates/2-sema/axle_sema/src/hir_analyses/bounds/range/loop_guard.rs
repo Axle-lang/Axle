@@ -17,7 +17,7 @@ use axle_hir::{GuardOperands, HirExpr, HirExprKind, HirLoopGuardRanges};
 use super::env::Env;
 use super::eval::eval;
 use super::narrow::condition_is_write_free;
-use super::RangeCtx;
+use super::{RangeCtx, RangeMode};
 
 /// [`operands`] on the stamping round, and `None` on the rounds that only
 /// search for the fixpoint: only the converged round files anything.
@@ -25,9 +25,9 @@ pub(super) fn entry_operands(
     ctx: &RangeCtx,
     env: &Env,
     guard: &mut HirExpr,
-    stamp: bool,
+    mode: RangeMode,
 ) -> Option<GuardOperands> {
-    if stamp {
+    if mode.stamps() {
         operands(ctx, env, guard)
     } else {
         None
@@ -42,9 +42,9 @@ pub(super) fn file(
     first_test: Option<GuardOperands>,
     env: &Env,
     guard: &mut HirExpr,
-    stamp: bool,
+    mode: RangeMode,
 ) {
-    if !stamp {
+    if !mode.stamps() {
         return;
     }
     let (Some(first_test), Some(every_test)) = (first_test, operands(ctx, env, guard)) else {
@@ -75,10 +75,20 @@ fn operands(ctx: &RangeCtx, env: &Env, guard: &mut HirExpr) -> Option<GuardOpera
     if !comparison.unified_ty.is_integer() {
         return None;
     }
-    // Each side reads a scratch copy with `stamp = false`: a dry reading
+    // Each side reads a scratch copy with `RangeMode::Measure`: a dry reading
     // records nothing and cannot move the state the real evaluation threads.
-    let lhs = eval(ctx, &mut env.clone(), &mut comparison.lhs, false);
-    let rhs = eval(ctx, &mut env.clone(), &mut comparison.rhs, false);
+    let lhs = eval(
+        ctx,
+        &mut env.clone(),
+        &mut comparison.lhs,
+        RangeMode::Measure,
+    );
+    let rhs = eval(
+        ctx,
+        &mut env.clone(),
+        &mut comparison.rhs,
+        RangeMode::Measure,
+    );
     Some(GuardOperands { lhs, rhs })
 }
 
@@ -120,8 +130,8 @@ mod tests {
         env_set(&mut env, &ctx, LocalId::new(0), Interval::constant(2));
         env_set(&mut env, &ctx, LocalId::new(1), Interval::range(0, 9));
         let mut guard = comparison(CmpOp::LessEq, local(0), local(1), HirType::I32);
-        let first = entry_operands(&ctx, &env, &mut guard, true);
-        file(&ctx, first, &env, &mut guard, true);
+        let first = entry_operands(&ctx, &env, &mut guard, RangeMode::Stamp);
+        file(&ctx, first, &env, &mut guard, RangeMode::Stamp);
         let filed = ctx.loop_guards.borrow();
         let ranges = filed.get(&guard.id).expect("a stamped guard is filed");
         assert_eq!(ranges.first_test.rhs, Interval::range(0, 9));
@@ -133,9 +143,9 @@ mod tests {
         let ctx = RangeCtx::for_test(Default::default());
         let env = Env::new();
         let mut guard = comparison(CmpOp::LessEq, local(0), local(1), HirType::I32);
-        let first = entry_operands(&ctx, &env, &mut guard, false);
+        let first = entry_operands(&ctx, &env, &mut guard, RangeMode::Measure);
         assert_eq!(first, None);
-        file(&ctx, first, &env, &mut guard, false);
+        file(&ctx, first, &env, &mut guard, RangeMode::Measure);
         assert!(ctx.loop_guards.borrow().is_empty());
     }
 

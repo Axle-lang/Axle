@@ -110,10 +110,8 @@ fn struct_init_and_field_access_compile() {
         .unwrap();
 }
 
-/// `new ClassWithCtor()` must invoke `ClassWithCtor::__ctor(ptr)`
-/// after zero-init. Builds a tiny class with a constructor body,
-/// calls `new Box(7)` from a function, and asserts the emitted
-/// IR contains a call to `Box::__ctor`.
+/// `new Box(7)` on a class with a constructor emits a call to `Box::__ctor`
+/// after zero-init.
 #[test]
 fn heap_alloc_invokes_registered_constructor() {
     use axle_hir::{naming, HirParameter};
@@ -213,9 +211,8 @@ fn heap_alloc_invokes_registered_constructor() {
     );
 }
 
-/// Regression: `malloc<T>(count)` must lower to `@malloc`, not
-/// `alloca` — a stack alloca returned across function boundaries
-/// would be a use-after-free.
+/// `malloc<T>(count)` lowers to `@malloc`, not `alloca`: a stack slot returned
+/// across a function boundary would be a use-after-free.
 #[test]
 fn malloc_array_lowers_to_heap_not_stack() {
     let malloc_arr = HirExpr::new(
@@ -226,9 +223,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
-            // Literal-positive count: sema's alloc_routing would
-            // stamp `None`; the test bypasses the analysis pass so
-            // we mirror the decision here.
+            // The stamp `alloc_routing` would give a positive literal count.
             runtime_check: MallocRuntimeCheck::None,
             zero_data: false,
             supersedes: None,
@@ -260,10 +255,8 @@ fn malloc_array_lowers_to_heap_not_stack() {
         ir,
     );
     assert!(
-        // The *instruction*, not the substring: a panic message baked into the
-        // module ("array allocation: out of memory") carries "alloca" inside
-        // "allocation", and a bare `contains` reads that as a stack
-        // allocation. ` = alloca ` is what an alloca actually looks like.
+        // The instruction, not the substring: a baked-in panic message
+        // ("array allocation: out of memory") contains "alloca".
         !ir.lines().any(|l| l.contains(" = alloca ")),
         "malloc<T>(count) must not stack-alloca — IR was:\n{}",
         ir,
@@ -333,11 +326,10 @@ fn malloc_array_stack_tier_refuses_a_zeroed_region() {
     assert!(compile_hir_to_module(&hir, &ctx, "t").is_err());
 }
 
-/// `malloc<T>(count)` prepends a 16-byte `[ capacity | length ]`
-/// header: for a const `malloc<i32>(16)` the byte size folds to
-/// `16 * 4 + 16 = 80`, and the returned pointer is the user offset
-/// past the header (`arr.hdr.user.gep`). Locks the layout the free
-/// path and the (future) bounds guard depend on.
+/// `malloc<T>(count)` prepends a `[ capacity | length ]` header: for a constant
+/// `malloc<i32>(16)` the size folds to `16 * 4 + 16 = 80` and the returned
+/// pointer is the user offset past it (`arr.hdr.user.gep`). Locks the layout the
+/// free path and the bounds guard depend on.
 #[test]
 fn malloc_array_writes_capacity_length_header() {
     let malloc_arr = HirExpr::new(
@@ -373,10 +365,8 @@ fn malloc_array_writes_capacity_length_header() {
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
     let ir = module.ir_text();
-    // User pointer at `base + 16`, capacity + length slots at `-16` / `-8`, each
-    // storing the count `16`. The malloc byte size is `16*4 + 16 = 80`; its exact
-    // IR form (folded literal or `ptrtoint` size constexpr) is the optimiser's, so
-    // the proof is the header writes and the returned offset pointer.
+    // The malloc size's exact IR form (folded literal or `ptrtoint` constexpr)
+    // is not the claim; the header writes and the offset pointer are.
     assert!(
         ir.contains("arr.hdr.cap.gep") && ir.contains("arr.hdr.len.gep"),
         "capacity and length slots must be GEP'd off the user pointer — IR was:\n{}",
@@ -394,13 +384,10 @@ fn malloc_array_writes_capacity_length_header() {
     );
 }
 
-/// Regression (heap corruption): a dynamic-count `malloc<T>(n)` must
-/// size the buffer with the checked-arithmetic intrinsics
-/// (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and
-/// trap on overflow. A bare `mul`/`add` would wrap a large runtime `n` to
-/// an undersized allocation while the header records the full count, so
-/// every later indexed write runs past the allocation. Codegen emits the
-/// guard whenever the count is not a folded constant.
+/// A dynamic-count `malloc<T>(n)` sizes the buffer with the checked intrinsics
+/// (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and traps on
+/// overflow: a bare `mul`/`add` would wrap a large `n` into an undersized
+/// allocation while the header records the full count.
 #[test]
 fn malloc_array_dynamic_count_emits_overflow_guard() {
     use axle_hir::{HirParameter, ParamId};
@@ -462,17 +449,14 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
     );
 }
 
-/// Regression (deallocator mismatch): a `malloc<T>(N)` whose
-/// sema-stamped strategy is `HugeAlloc` must allocate through
-/// `__axle_runtime_huge_alloc`, NOT libc `@malloc`. Sema pairs a huge
-/// allocation with `__axle_runtime_huge_free` (`munmap` on Linux) at
-/// scope exit; allocating it with libc malloc would munmap a malloc'd
-/// pointer — silent heap corruption. Codegen reads the stamped tier.
+/// A `malloc<T>(N)` stamped `HugeAlloc` allocates through
+/// `__axle_runtime_huge_alloc`, not libc `@malloc`: its scope-exit free is
+/// `__axle_runtime_huge_free` (`munmap` on Linux), which would unmap a malloc'd
+/// pointer.
 #[test]
 fn malloc_array_huge_strategy_uses_huge_allocator() {
-    // `i64[300_000]` = 2.4 MiB > HUGE_PAGE_MIN_BYTES (2 MiB), so sema's
-    // `decide_malloc_array` stamps `HugeAlloc`. The test sets it
-    // explicitly (it bypasses the sema pass) to isolate codegen.
+    // Above `HUGE_PAGE_MIN_BYTES`, so `decide_malloc_array` would stamp
+    // `HugeAlloc`; set explicitly to isolate codegen.
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -518,9 +502,8 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
     );
 }
 
-/// A small `malloc<T>(N)` stamped `LibcMalloc` keeps the libc path —
-/// the huge route is reserved for the stamped huge tier so it can't
-/// munmap a small libc allocation.
+/// A small `malloc<T>(N)` stamped `LibcMalloc` keeps the libc path, so the huge
+/// route cannot unmap a libc allocation.
 #[test]
 fn malloc_array_libc_strategy_uses_libc_malloc() {
     let malloc_arr = HirExpr::new(
@@ -568,10 +551,8 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
     );
 }
 
-/// Regression: indexing an `Array<T, N>` must emit a two-index
-/// GEP `[0, i]` on the array type as the source, not `[0, i]`
-/// on a scalar — a try-shape-else-try-other-shape path would
-/// be type-unsafe.
+/// Indexing an `Array<T, N>` emits a two-index GEP `[0, i]` with the array type
+/// as source, not on a scalar.
 #[test]
 fn index_array_uses_two_index_gep() {
     use axle_hir::{ArraySize, HirIndexExpr};
@@ -594,9 +575,8 @@ fn index_array_uses_two_index_gep() {
             idx: Box::new(int(2)),
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
-            // The stamp sema writes for a static `i32[4]` receiver: codegen's
-            // guard reads this and nothing else, so a fixture left at the default
-            // would be testing an unguarded access.
+            // Sema's stamp for a static `i32[4]`; codegen's guard reads only this,
+            // so the default would test an unguarded access.
             len_source: HirLenSource::Const(4),
             bytes: AccessBytes::default(),
         }),
@@ -625,12 +605,10 @@ fn index_array_uses_two_index_gep() {
     );
 }
 
-/// Build `fn g(i : i32) : i32 { return arr[i]; }` over a static
-/// `i32[4]` with the given bounds policy and return the emitted IR.
-/// The index is the opaque parameter `i` (not a literal) so the guard
-/// compare survives as a real `icmp` rather than being constant-folded
-/// at IR-build time. Codegen emits the guard purely from `check`, so
-/// forcing the policy here isolates codegen from sema's elision.
+/// Compiles `fn g(i : i32) : i32 { return arr[i]; }` over a static `i32[4]` under
+/// the given bounds policy. The index is an opaque parameter so the guard compare
+/// survives as an `icmp`; codegen emits the guard purely from `check`, which
+/// isolates it from sema's elision.
 #[cfg(test)]
 fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
     use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
@@ -720,18 +698,15 @@ fn elided_static_index_has_no_bounds_guard() {
     );
 }
 
-/// Two indexes into the same heap-pointer-typed local in the
-/// same block must share a single `heap.ptr.load` — the per-block
-/// cache collapses the second reload. Regression guard: a naive
-/// implementation re-emits `load ptr, ptr %slot` per access,
-/// which is what we measure here.
+/// Two indexes into the same heap-pointer local in one block share a single
+/// `heap.ptr.load`: the per-block cache collapses the second reload.
 #[test]
 fn heap_ptr_load_is_cached_within_block() {
     use axle_hir::{HirIndexExpr, LocalId};
 
     // fn sum2() : i32 { let arr : owned<i32> = malloc<i32>(2); return arr[0] + arr[1]; }
     // `malloc<T>` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
-    // goes through `heap_pointer_payload`.
+    // goes through `cached_heap_pointer_payload`.
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -763,9 +738,8 @@ fn heap_ptr_load_is_cached_within_block() {
                 idx: Box::new(int(i128::from(i))),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
-                // `malloc<i32>(2)`: lowering sees no `Array` marker on the
-                // `HeapOwned` type, and the `len_source` analysis folds in the
-                // declaring local's `static_buf_count` — which is this 2.
+                // `len_source` folds in the declaring local's `static_buf_count`,
+                // here 2.
                 len_source: HirLenSource::Const(2),
                 bytes: AccessBytes::default(),
             }),
@@ -811,9 +785,7 @@ fn heap_ptr_load_is_cached_within_block() {
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
     let ir = module.ir_text();
-    // Count actual load *instructions*, not SSA-name references —
-    // `%heap.ptr.load = load …` (definition) vs `…, ptr %heap.ptr.load`
-    // (use site). The cache wins when there's at most one definition.
+    // Count load *instructions* (`%heap.ptr.load = load …`), not uses of the name.
     let load_defs = ir
         .lines()
         .filter(|l| l.contains("%heap.ptr.load") && l.contains("= load"))
@@ -825,11 +797,9 @@ fn heap_ptr_load_is_cached_within_block() {
     );
 }
 
-/// A `Checked` index on a **dynamic** array `T[]` must read the runtime
-/// `length` from the `[ capacity | length ]` header (a flat `[i]` GEP on
-/// the loaded heap pointer) and compare against it, not a compile-time
-/// constant. This is the most delicate safety path: the header load plus a
-/// flat GEP on a loaded pointer.
+/// A `Checked` index on a **dynamic** `T[]` compares against the runtime
+/// `length` read from the `[ capacity | length ]` header, through a flat `[i]`
+/// GEP on the loaded heap pointer, never a compile-time constant.
 #[test]
 fn checked_dynamic_index_reads_header_length() {
     // fn g(arr : i32[], i : i32) : i32 { return arr[i]; }
@@ -858,9 +828,7 @@ fn checked_dynamic_index_reads_header_length() {
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Checked,
-            // A dynamic `i32[]` parameter: its count lives in the
-            // `[capacity | length]` header, which is what this test asserts is
-            // loaded.
+            // A dynamic `i32[]` parameter: its count lives in the header.
             len_source: HirLenSource::Header,
             bytes: AccessBytes::default(),
         }),
@@ -909,12 +877,11 @@ fn checked_dynamic_index_reads_header_length() {
     );
 }
 
-/// A heap-pointer local whose element count sema resolved to a constant
-/// (`malloc<T>(N)` with const `N` — `var_decl::check` stamps
-/// `HirLocal::static_buf_count`, `hir_analyses::len_source` folds it into the
-/// access as [`axle_hir::HirLenSource::Const`]) must GEP through a synthesised
-/// typed `[N x elem]` source (`[0, i]`), not the flat scalar `[i]` shape —
-/// that's what preserves the static size info for SCEV.
+/// A heap-pointer local whose count sema resolved to a constant (`var_decl::check`
+/// stamps `HirLocal::static_buf_count`, `hir_analyses::len_source` folds it into
+/// the access as [`axle_hir::HirLenSource::Const`]) GEPs through a typed
+/// `[N x elem]` source (`[0, i]`), not the flat `[i]`, which preserves the static
+/// size for SCEV.
 #[test]
 fn test_gep_const_len_source_uses_typed_two_index_gep() {
     let ir = const_count_buffer_ir(HirLenSource::Const(8));
@@ -925,16 +892,14 @@ fn test_gep_const_len_source_uses_typed_two_index_gep() {
     );
 }
 
-/// The other half of the same field read, and the reason it is one field: the
-/// **same** local, still carrying `static_buf_count: Some(8)`, but with the
-/// access stamped [`axle_hir::HirLenSource::Header`] — the state
-/// `hir_analyses::len_source` produces for a re-bound buffer, whose first
-/// buffer's count no longer describes the one being indexed.
+/// The other half: the **same** local carrying `static_buf_count: Some(8)`, with
+/// the access stamped [`axle_hir::HirLenSource::Header`], as
+/// `hir_analyses::len_source` produces for a re-bound buffer whose first count
+/// does not describe the one indexed.
 ///
-/// The guard then loads the header, and the GEP must stride flat. A typed
-/// `[8 x i32]` `inbounds` GEP paired with a header-length guard is not a
-/// conservative mismatch — it is undefined behaviour where the buffer is
-/// smaller than 8, which is precisely the case the re-bind opened.
+/// The guard loads the header and the GEP must stride flat: a typed `[8 x i32]`
+/// `inbounds` GEP under a header-length guard is undefined behaviour wherever
+/// the buffer is smaller than 8.
 #[test]
 fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
     let ir = const_count_buffer_ir(HirLenSource::Header);
@@ -950,10 +915,9 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
     );
 }
 
-/// `let arr = malloc<i32>(8); return arr[3];` with the access's length source
-/// under test and the declaring local carrying `static_buf_count: Some(8)`
-/// throughout — so the two cases differ in the stamped field alone. Returns the
-/// emitted module IR.
+/// Compiles `let arr = malloc<i32>(8); return arr[3];` with the access's length
+/// source under test and `static_buf_count: Some(8)` throughout, so the two cases
+/// differ in the stamped field alone.
 fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     use axle_hir::{HirIndexExpr, HirLocal, LocalId};
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
@@ -1006,8 +970,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     let f = HirFunction {
         name: "g".into(),
         return_type: HirType::I32,
-        // Mirror what sema's `var_decl::check` stamps: a const-count
-        // `malloc<i32>(8)` carries `static_buf_count: Some(8)`.
+        // As `var_decl::check` stamps a constant-count `malloc<i32>(8)`.
         locals: vec![HirLocal {
             id: arr_local,
             name: "arr".into(),
@@ -1027,11 +990,9 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     module.ir_text()
 }
 
-/// `IndexSignedness::KnownNonNeg` (sema-stamped on a provably
-/// non-negative index) must widen the index with `zext`, not `sext`, so
-/// SCEV / IndVarSimplify see the canonical unsigned induction shape. All
-/// other index tests use the default `Signed`, so this is the only
-/// coverage of the stamped `KnownNonNeg` field on the codegen side.
+/// `IndexSignedness::KnownNonNeg` widens the index with `zext`, not `sext`, so
+/// SCEV / IndVarSimplify see the canonical unsigned induction shape. The other
+/// index tests use the default `Signed`.
 #[test]
 fn known_nonneg_index_widens_with_zext() {
     let arr_ty = HirType::Array {
@@ -1044,7 +1005,7 @@ fn known_nonneg_index_widens_with_zext() {
         arr_ty.clone(),
         HirExprKind::ArrayInit(vec![int(10), int(20), int(30), int(40)]),
     );
-    // Opaque `i32` param so the extension survives the constant folder.
+    // An opaque param keeps the extension from folding.
     let idx = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1098,10 +1059,9 @@ fn known_nonneg_index_widens_with_zext() {
     );
 }
 
-/// Build `fn f()` whose body declares `arr : owned<string> = malloc<string>(2)`,
-/// then a `ReclaimSlot { place: arr[0], cleanup }` statement, then returns.
-/// Returns the emitted IR. Isolates the `mem/reclaim_slot` lowering: sema
-/// stamps the disposition (CONV-001); this drives it directly.
+/// Compiles `fn f()` declaring `arr : owned<string> = malloc<string>(2)`, then a
+/// `ReclaimSlot { place: arr[0], cleanup }`, then returning. Drives the
+/// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
 fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
     use axle_hir::{HirIndexExpr, HirVariableDecl, LocalId};
@@ -1168,11 +1128,10 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
     module.ir_text()
 }
 
-/// A `FreeString` disposition emits the null-guarded single-slot reclaim:
-/// a `reclaim.is_null` test branching to `reclaim.cleanup` (which calls the
-/// string free) / `reclaim.cont`, and the builder must continue at
-/// `reclaim.cont` so the following return lowers into a live block (the
-/// module `verify()` inside the harness is the proof of that exit invariant).
+/// A `FreeString` disposition emits the null-guarded single-slot reclaim: a
+/// `reclaim.is_null` test branching to `reclaim.cleanup` (the string free) or
+/// `reclaim.cont`, where the builder continues so the following return lowers
+/// into a live block (the harness's `verify()` proves that exit invariant).
 #[test]
 fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
     let ir = reclaim_slot_ir(ArrayElementCleanup::FreeString);
@@ -1190,9 +1149,7 @@ fn reclaim_slot_free_string_emits_null_guarded_cleanup() {
     );
 }
 
-/// A `None` disposition emits no reclaim control flow at all — sema never
-/// stamps a `ReclaimSlot` for a POD element, and the lowering guards
-/// defensively by returning before it even loads the slot.
+/// A `None` disposition emits no reclaim control flow, not even a slot load.
 #[test]
 fn reclaim_slot_none_emits_no_control_flow() {
     let ir = reclaim_slot_ir(ArrayElementCleanup::None);
@@ -1203,13 +1160,10 @@ fn reclaim_slot_none_emits_no_control_flow() {
     );
 }
 
-/// Field access at index 0 must NOT emit a `getelementptr` at all — the
-/// per-block GEP cache (`cached_struct_field_gep`) special-cases index 0
-/// as the identity mapping (a struct's field 0 sits at its base address),
-/// so `obj.x` returns the receiver pointer directly. This is the twin of
-/// [`field_access_nonzero_index_emits_struct_gep`]; together they lock
-/// the field-index-0 fast path from silently regressing into an
-/// always-GEP shape.
+/// Field access at index 0 emits no `getelementptr`: `cached_struct_field_gep`
+/// treats index 0 as the identity (a struct's field 0 sits at its base), so
+/// `obj.x` returns the receiver pointer. Twin of
+/// [`field_access_nonzero_index_emits_struct_gep`].
 #[test]
 fn field_access_zero_index_skips_gep() {
     let ir = compile_field_access_ir(3, 0);
@@ -1225,13 +1179,10 @@ fn field_access_zero_index_skips_gep() {
     );
 }
 
-/// Field access at a non-zero index must emit an exact
-/// `getelementptr inbounds %T.Point3, ptr %recv.tmp, i32 0, i32 <index>`
-/// against the struct's own field index — not index 0, and not the
-/// receiver's raw pointer. A regression that always read index 0 (or
-/// forgot the class's `__type_id` header shift) would read the wrong
-/// field's bytes silently; this locks the exact index in the emitted
-/// GEP text.
+/// Field access at a non-zero index emits an exact
+/// `getelementptr inbounds %T.Point3, ptr %recv.tmp, i32 0, i32 <index>` on the
+/// struct's own field index; reading index 0, or forgetting the class's
+/// `__type_id` header shift, would read the wrong field silently.
 #[test]
 fn field_access_nonzero_index_emits_struct_gep() {
     let ir = compile_field_access_ir(3, 2);
@@ -1247,12 +1198,9 @@ fn field_access_nonzero_index_emits_struct_gep() {
     );
 }
 
-/// Build `struct Point3 { f0, f1, f2 : i32 }`, spill the struct-init
-/// receiver to a pointer (`recv.tmp`, the by-value receiver spill every
-/// field read goes through), and return `fn f() : i32 { return
-/// <spilled receiver>.field[index]; }`'s IR text. `field_count` and
-/// `index` are parameterised so both the identity fast path (index 0)
-/// and the real-GEP path (index > 0) share one builder.
+/// Compiles `struct Point3 { f0, f1, f2 : i32 }` with the struct-init receiver
+/// spilled to `recv.tmp` and `fn f() : i32` returning `.field[index]`. Shared by
+/// the identity path (index 0) and the real-GEP path (index > 0).
 fn compile_field_access_ir(field_count: usize, index: u32) -> String {
     let fields: Vec<HirField> = (0..field_count)
         .map(|i| HirField {
@@ -1323,14 +1271,12 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
 }
 
 /// `obj?.field` (`safe_field`) over a nullable pointer-shaped field reads the
-/// field only under a null test: the slot is pre-set to the answer for null,
-/// the guarded block GEPs and loads into it, and the join reloads it.
+/// field only under a null test: the slot is pre-set to the null answer, the
+/// guarded block GEPs and loads into it, and the join reloads it.
 ///
-/// The labels are checked, but they are not the claim — a lowering that
-/// collapsed the guard and loaded unconditionally could keep every one of
-/// them. The claim is positional: the load is emitted *after* the branch, so
-/// it is reached through the test rather than beside it, and dereferencing a
-/// null receiver is unreachable.
+/// The labels are not the claim, since a lowering that loaded unconditionally
+/// could keep them all. The claim is positional: the load is emitted *after*
+/// the branch, so dereferencing a null receiver is unreachable.
 #[test]
 fn safe_field_reads_the_field_only_under_the_null_guard() {
     use axle_hir::{HirParameter, LoadAbiAttrs, ParamId};
@@ -1425,16 +1371,13 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
     );
 }
 
-/// `?.` on a field whose type is a **value** lowers, and lowers into the
-/// tagged pair.
+/// `?.` on a **value**-typed field lowers into the tagged pair.
 ///
-/// `Nullable<T>` is the opaque pointer only over a pointer payload; over a
-/// value one it is `{ i1 present, T }`, which is what the nullable ternary and
-/// the `?.` method path already build. Refusing it here was a lowerer
-/// declining a representation the rest of the compiler emits — so the
-/// assertion is on the `insertvalue` that sets the present flag, not merely on
-/// the absence of an error: a load stored raw into the slot would also compile,
-/// and would answer a present `0` for every value.
+/// `Nullable<T>` is the opaque pointer only over a pointer payload; over a value
+/// it is `{ i1 present, T }`, as the nullable ternary and the `?.` method path
+/// build it. The assertion is on the `insertvalue` that sets the present flag: a
+/// load stored raw into the slot would also compile, and answer a present `0`
+/// for every value.
 #[test]
 fn safe_field_on_a_value_field_builds_the_tagged_pair() {
     let mut hir = HirProgram::new();
@@ -1505,11 +1448,10 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
     );
 }
 
-/// Error case (CONV-033): indexing a receiver that peels to no element
-/// type (here a bare `i32`) must surface the
-/// `index_receiver_not_indexable` internal error rather than panicking.
-/// The receiver isn't a `Local` / `Param`, so it reaches the generic arm
-/// of `receiver_base_ptr`, and `peel_indexable` returns `None`.
+/// Error case: indexing a receiver that peels to no element type (a bare `i32`)
+/// surfaces the `index_receiver_not_indexable` internal error instead of
+/// panicking. It is neither a `Local` nor a `Param`, so it reaches the generic
+/// arm of `receiver_base_ptr`.
 #[test]
 fn index_non_indexable_receiver_is_internal_error() {
     use axle_hir::HirIndexExpr;
@@ -1546,15 +1488,13 @@ fn index_non_indexable_receiver_is_internal_error() {
     );
 }
 
-/// A struct literal's field is the third position where a value crosses into a
-/// declared slot, after an annotated `let` and an assignment. It reconciles the
-/// width against the **declaration**, and it reconciles nothing else — the
-/// value's other shapes are already the ones the slot holds.
+/// A struct literal's field is the third place a value crosses into a declared
+/// slot, after an annotated `let` and an assignment. It reconciles the width
+/// against the **declaration** and nothing else.
 mod struct_init_field_slot {
     use super::*;
 
-    /// `struct Wide { big : <field_ty> }` — one field, so the IR below has one
-    /// store and nothing to attribute it to but this literal.
+    /// `struct Wide { big : <field_ty> }`: one field, so the IR has one store.
     fn wide_with(hir: &mut HirProgram, field_ty: HirType) -> axle_hir::TypeId {
         hir.add_type(HirTypeDef::Struct {
             name: "Wide".into(),
@@ -1573,10 +1513,9 @@ mod struct_init_field_slot {
         })
     }
 
-    /// An `i32` parameter — the initialiser shape the front end really produces
-    /// for the narrower side. A literal would not do: sema gives a literal the
-    /// slot's type outright (`coerce::into_slot`), so a hand-built literal
-    /// would exercise the coercion against a case that never reaches it.
+    /// An `i32` parameter, the initialiser shape the front end produces for the
+    /// narrower side; sema gives a literal the slot's type outright
+    /// (`coerce::into_slot`), so a literal would never reach the coercion.
     fn i32_param() -> axle_hir::HirParameter {
         axle_hir::HirParameter {
             id: ParamId::new(0),
@@ -1601,11 +1540,9 @@ mod struct_init_field_slot {
         )
     }
 
-    /// `fn f(n : i32) { Wide { big: <init> }; }`, lowered to IR text.
-    ///
-    /// Assembling at all is half of every assertion below: the kernel's checked
-    /// store refuses a value whose shape is not the field's, so a module that
-    /// comes back is one where the crossing was reconciled.
+    /// `fn f(n : i32) { Wide { big: <init> }; }` as IR text. Assembling at all is
+    /// half of every assertion: the kernel's checked store refuses a value whose
+    /// shape is not the field's.
     fn module_ir(
         hir: &mut HirProgram,
         ty: axle_hir::TypeId,
@@ -1647,9 +1584,7 @@ mod struct_init_field_slot {
     }
 
     /// Assignability widens, so an `i32` expression is accepted for an `i64`
-    /// field and nothing between sema and here changes its width. The `sext`
-    /// says the width was reached by a conversion rather than by the field
-    /// having been narrow all along.
+    /// field; the `sext` shows the width was reached by a conversion.
     #[test]
     fn test_struct_init_narrower_field_value_is_widened_to_the_slot() {
         let mut hir = HirProgram::new();
@@ -1661,9 +1596,8 @@ mod struct_init_field_slot {
         );
     }
 
-    /// The half that keeps the widening from being a conversion that always
-    /// fires: a field already at the initialiser's width is stored untouched.
-    /// A guard that cannot tell the two cases apart certifies both.
+    /// The control: a field already at the initialiser's width is stored
+    /// untouched, so a check that cannot tell the cases apart fails here.
     #[test]
     fn test_struct_init_matching_field_value_is_stored_unconverted() {
         let mut hir = HirProgram::new();
@@ -1675,12 +1609,10 @@ mod struct_init_field_slot {
         );
     }
 
-    /// An enum-typed field takes the value as it comes: a variant reference
-    /// already carries the enum's own layout, so the store lands with no
-    /// adaptation at this site. Asserting the *stored operand type* rather
-    /// than an instruction is the point — the reconciliation this test denies
-    /// the need for was an `insertvalue`, and it would fold to the same
-    /// constant, so counting instructions could not tell the two apart.
+    /// An enum-typed field takes the value as it comes, since a variant
+    /// reference already carries the enum's layout. The assertion is on the
+    /// *stored operand type*: an `insertvalue` would fold to the same constant,
+    /// so counting instructions could not tell the cases apart.
     #[test]
     fn test_struct_init_enum_field_value_arrives_in_the_enum_layout() {
         let mut hir = HirProgram::new();
@@ -1732,10 +1664,9 @@ mod struct_init_field_slot {
 ///
 /// Sema gives a `T[]` binding inline storage only when nothing in the body
 /// re-binds it, so this store can only come from a promotion that scan missed.
-/// Written through, it lands a pointer over the array's first elements while
-/// every later read still addresses the inline array — the buffer leaks and the
-/// reads see garbage. The refusal is what keeps a missed re-binding from
-/// compiling into that.
+/// Written through, a pointer would land over the array's first elements while
+/// later reads address the inline array: the buffer leaks and reads see
+/// garbage.
 #[test]
 fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
     use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirMallocArray, HirVariableDecl, LocalId};

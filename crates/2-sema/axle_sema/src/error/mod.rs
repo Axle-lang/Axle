@@ -20,3 +20,5 @@ pub mod msg;
 
 pub use code::ErrorCode;
 pub use diag::{NameKind, SemanticError, SemanticErrorData};
+
+pub(crate) use diag::program_start_span;

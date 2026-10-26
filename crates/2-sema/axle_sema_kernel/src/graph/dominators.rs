@@ -32,7 +32,7 @@ use crate::error::defaults;
 
 /// A control-flow-graph block id — a newtype over the dense node index a
 /// [`CfgGraph`](crate::graph::cfg::CfgGraph) mints, so a block id can never be
-/// confused with any other bare integer id (CONV-016).
+/// confused with any other bare integer id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 

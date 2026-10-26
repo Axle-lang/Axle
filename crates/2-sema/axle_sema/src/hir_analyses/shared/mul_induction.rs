@@ -45,8 +45,8 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, HirTripCount, HirType, HirWhileStmt, LocalId,
+    ArithOp, BitOp, CmpOp, HirArithBinary, HirBitBinary, HirBlock, HirExpr, HirExprKind, HirIfStmt,
+    HirLValue, HirStmt, HirStmtKind, HirTripCount, HirType, HirWhileStmt, LocalId,
 };
 
 /// The trip bound of `w`, given the statement immediately preceding it
@@ -89,10 +89,10 @@ fn upward_test_local(cond: &HirExpr) -> Option<LocalId> {
     if !matches!(c.op, CmpOp::Less | CmpOp::LessEq) {
         return None;
     }
-    match c.lhs.kind {
-        HirExprKind::Local(id) => Some(id),
-        _ => None,
-    }
+    let HirExprKind::Local(id) = c.lhs.kind else {
+        return None;
+    };
+    Some(id)
 }
 
 /// The literal factor `var` is multiplied by, when the body is **exactly**
@@ -124,10 +124,12 @@ fn sole_multiplicative_update(body: &HirBlock, var: LocalId) -> Option<u32> {
 fn sole_expression(block: &HirBlock) -> Option<&HirExpr> {
     match (&block.stmts[..], &block.result) {
         ([], Some(result)) => Some(result),
-        ([only], None) => match &only.kind {
-            HirStmtKind::Expression(e) => Some(e),
-            _ => None,
-        },
+        ([only], None) => {
+            let HirStmtKind::Expression(e) = &only.kind else {
+                return None;
+            };
+            Some(e)
+        }
         _ => None,
     }
 }
@@ -137,38 +139,57 @@ fn assigned_local(e: &HirExpr) -> Option<(LocalId, &HirExpr)> {
     let HirExprKind::Assign(a) = &e.kind else {
         return None;
     };
-    match a.target {
-        HirLValue::Local(id) => Some((id, &a.value)),
-        _ => None,
-    }
+    let HirLValue::Local(id) = a.target else {
+        return None;
+    };
+    Some((id, &a.value))
 }
+
+/// The smallest multiplier that moves the variable; a factor of one never does.
+const MIN_MULTIPLIER: u32 = 2;
+
+/// The largest `var << S` shift whose multiplier `1 << S` stays a small `u32`
+/// factor of the progression.
+const MAX_SHIFT: u32 = 30;
 
 /// The literal factor in `var * K` / `K * var` / `var << S`, when it is at
 /// least two. A factor of one never moves the variable; zero or a negative
 /// factor leaves the positive progression the bound is derived from.
 fn scaling_factor(value: &HirExpr, var: LocalId) -> Option<u32> {
-    match &value.kind {
-        HirExprKind::ArithBinary(a) if matches!(a.op, ArithOp::Mul) => {
-            let k = if is_local(&a.lhs, var) {
-                a.rhs.as_int_literal()?
-            } else if is_local(&a.rhs, var) {
-                a.lhs.as_int_literal()?
-            } else {
-                return None;
-            };
-            u32::try_from(k).ok().filter(|k| *k >= 2)
-        }
-        // `strength_reduce` has already turned `x * 2` into `x << 1`.
-        HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
-            if !is_local(&b.lhs, var) {
-                return None;
-            }
-            let s = b.rhs.as_int_literal()?;
-            let s = u32::try_from(s).ok().filter(|s| (1..=30).contains(s))?;
-            Some(1u32 << s)
-        }
-        _ => None,
+    if let HirExprKind::ArithBinary(a) = &value.kind {
+        return product_factor(a, var);
     }
+    // `strength_reduce` has already turned `x * 2` into `x << 1`.
+    if let HirExprKind::BitBinary(b) = &value.kind {
+        return shift_factor(b, var);
+    }
+    None
+}
+
+/// The factor of `var * K` / `K * var`, when at least [`MIN_MULTIPLIER`].
+fn product_factor(a: &HirArithBinary, var: LocalId) -> Option<u32> {
+    if !matches!(a.op, ArithOp::Mul) {
+        return None;
+    }
+    let k = if is_local(&a.lhs, var) {
+        a.rhs.as_int_literal()?
+    } else if is_local(&a.rhs, var) {
+        a.lhs.as_int_literal()?
+    } else {
+        return None;
+    };
+    u32::try_from(k).ok().filter(|k| *k >= MIN_MULTIPLIER)
+}
+
+/// The multiplier `1 << S` of `var << S`, with `S` within [`MAX_SHIFT`].
+fn shift_factor(b: &HirBitBinary, var: LocalId) -> Option<u32> {
+    if !matches!(b.op, BitOp::Shl) || !is_local(&b.lhs, var) {
+        return None;
+    }
+    let s = u32::try_from(b.rhs.as_int_literal()?)
+        .ok()
+        .filter(|s| (1..=MAX_SHIFT).contains(s))?;
+    Some(1u32 << s)
 }
 
 fn is_local(e: &HirExpr, var: LocalId) -> bool {
@@ -188,13 +209,17 @@ fn is_local(e: &HirExpr, var: LocalId) -> bool {
 ///   could assign anything.
 /// - `let var : T = K;` with `K >= 1` — a positive literal binding.
 fn positive_entry_value(preceding: Option<&HirStmt>, var: LocalId) -> Option<i128> {
-    match &preceding?.kind {
-        HirStmtKind::If(i) => floor_value(i, var),
-        HirStmtKind::VariableDecl(d) if d.local == var => {
-            d.init.as_ref()?.as_int_literal().filter(|k| *k >= 1)
-        }
-        _ => None,
+    let kind = &preceding?.kind;
+    if let HirStmtKind::If(i) = kind {
+        return floor_value(i, var);
     }
+    let HirStmtKind::VariableDecl(d) = kind else {
+        return None;
+    };
+    if d.local != var {
+        return None;
+    }
+    d.init.as_ref()?.as_int_literal().filter(|k| *k >= 1)
 }
 
 /// The floor `K` of an `if (var < K) { var = K; }` — `None` for any other
@@ -237,8 +262,6 @@ fn multiplications_within(entry: i128, factor: u32, ty_max: i128) -> u32 {
     steps.max(1)
 }
 
-/// The largest value an integer type holds — the ceiling the induction
-/// variable cannot pass without leaving its own type.
 /// The largest value an integer type can hold.
 ///
 /// One line over [`axle_common::IntKind`] — the window this asks for is the

@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `malloc<T>(n)` buffer whose element slots are written and never read is
+// proven single-owner, so an element store releases the object it displaces.
+//
+// `k[0]` is written twice: the first `Big` is released at the second store, the
+// two live objects are released by the scope-exit per-slot walk, and the buffer
+// itself is freed once. Before that proof existed the first object was simply
+// abandoned — a leak with no exit code to show it, which is why the marker is
+// the guard. The store's own value is `new Big(…)`, a raising site: it is
+// evaluated before the release, so a throwing constructor could never leave the
+// slot holding a freed pointer.
+//
+// The scalar read `k[0].v` is allowed by the proof (a copied value, re-read from
+// the slot each time); a field that named storage would be refused.
+
+class Big {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+    drop() {}
+}
+
+fn main() : i32 {
+    let mut k : Big[] = malloc<Big>(2);
+    k[0] = new Big(1);
+    k[0] = new Big(2); // releases the Big(1)
+    k[1] = new Big(3);
+    return k[0].v + k[1].v - 5; // 2 + 3 - 5
+}

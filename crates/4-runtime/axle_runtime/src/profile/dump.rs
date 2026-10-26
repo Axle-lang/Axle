@@ -21,8 +21,9 @@
 //! describes, and a profile a person can open in an editor is worth more than
 //! the bytes it saves.
 
-use axle_common::abi::runtime_env;
+use axle_common::abi::{profile_format, runtime_env};
 
+use super::tree::{Node, NodeId, ROOT};
 use crate::os_env::{self, MAX_VALUE_BYTES};
 
 /// Where the dump goes when the environment names nothing.
@@ -32,8 +33,9 @@ const DEFAULT_PATH: &str = "axle-profile.txt";
 /// its owner. Ignored on a path that already exists, and on Windows.
 const DUMP_MODE: libc::c_int = 0o644;
 
-/// Format marker, so a reader can refuse a file it does not understand.
-const HEADER: &str = "# axle-profile 1";
+/// Capacity the dump text starts with: a few hundred call paths of path text
+/// and five counters each, so a typical profile is written without regrowth.
+const INITIAL_DUMP_BYTES: usize = 1 << 16;
 
 /// `atexit` hook — a program that returned from `main`.
 pub(super) extern "C" fn at_exit() {
@@ -62,8 +64,8 @@ pub(super) fn prime() {
 
 /// Write every thread's tree, merged into one set of paths.
 pub(super) fn write_dump() {
-    let mut out = String::with_capacity(1 << 16);
-    out.push_str(HEADER);
+    let mut out = String::with_capacity(INITIAL_DUMP_BYTES);
+    out.push_str(profile_format::HEADER);
     out.push('\n');
 
     for nodes in super::snapshot() {
@@ -73,7 +75,7 @@ pub(super) fn write_dump() {
             if node.calls == 0 && node.alloc_bytes == 0 {
                 continue;
             }
-            let Some(path) = render_path(&nodes, index as u32) else {
+            let Some(path) = render_path(&nodes, NodeId(index as u32)) else {
                 continue;
             };
             let live = node.live_bytes.max(0) as u64;
@@ -220,22 +222,22 @@ fn write_file(path: &NulPath, data: &[u8]) {
 /// `None` when the chain does not terminate — a parent index that is not a
 /// node, which nothing produces but which would otherwise be an unbounded
 /// walk over a corrupted tree.
-fn render_path(nodes: &[super::Node], node: u32) -> Option<String> {
+fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
     let mut ids = Vec::new();
     let mut cursor = node;
     // The walk is bounded by the node count: a well-formed chain is strictly
     // decreasing (a child is pushed after its parent), so more steps than
     // there are nodes means the tree is not one.
     for _ in 0..=nodes.len() {
-        let n = nodes.get(cursor as usize)?;
+        let n = nodes.get(cursor.index())?;
         ids.push(n.fn_id);
-        if n.parent == super::ROOT {
+        if n.parent == ROOT {
             let mut path = String::new();
             for (i, id) in ids.iter().rev().enumerate() {
                 if i > 0 {
                     path.push(';');
                 }
-                push_u64(&mut path, u64::from(*id));
+                push_u64(&mut path, u64::from(id.0));
             }
             return Some(path);
         }
@@ -269,12 +271,12 @@ fn push_u64(out: &mut String, mut value: u64) {
 #[cfg(test)]
 mod tests {
     use super::{push_u64, render_path};
-    use crate::profile::{Node, ROOT};
+    use crate::profile::tree::{FunctionId, Node, NodeId, ROOT};
 
-    fn node(parent: u32, fn_id: u32) -> Node {
+    fn node(parent: NodeId, fn_id: u32) -> Node {
         Node {
             parent,
-            fn_id,
+            fn_id: FunctionId(fn_id),
             calls: 1,
             self_ns: 0,
             alloc_bytes: 0,
@@ -294,22 +296,22 @@ mod tests {
 
     #[test]
     fn test_render_path_walks_to_the_root() {
-        let nodes = vec![node(ROOT, 9), node(0, 4), node(1, 7)];
-        assert_eq!(render_path(&nodes, 2).as_deref(), Some("9;4;7"));
-        assert_eq!(render_path(&nodes, 0).as_deref(), Some("9"));
+        let nodes = vec![node(ROOT, 9), node(NodeId(0), 4), node(NodeId(1), 7)];
+        assert_eq!(render_path(&nodes, NodeId(2)).as_deref(), Some("9;4;7"));
+        assert_eq!(render_path(&nodes, NodeId(0)).as_deref(), Some("9"));
     }
 
     #[test]
     fn test_render_path_refuses_a_chain_that_does_not_end() {
         // A parent pointing at itself is not a tree; the walk must stop
         // rather than run forever.
-        let nodes = vec![node(0, 1)];
-        assert_eq!(render_path(&nodes, 0), None);
+        let nodes = vec![node(NodeId(0), 1)];
+        assert_eq!(render_path(&nodes, NodeId(0)), None);
     }
 
     #[test]
     fn test_render_path_refuses_a_parent_that_is_not_a_node() {
-        let nodes = vec![node(42, 1)];
-        assert_eq!(render_path(&nodes, 0), None);
+        let nodes = vec![node(NodeId(42), 1)];
+        assert_eq!(render_path(&nodes, NodeId(0)), None);
     }
 }

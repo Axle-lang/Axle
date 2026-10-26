@@ -16,8 +16,8 @@
 //!   store does nothing, so the access sits behind a null guard.
 //!
 //! Codegen reads the stamped fact off the callee and never inspects a symbol
-//! name (CONV-001). A flag cell is one byte: LLVM has no atomic `i1`, so it is
-//! widened on the way in and narrowed on the way out.
+//! name. A flag cell is one byte: LLVM has no atomic `i1`, so it is widened on
+//! the way in and narrowed on the way out.
 
 use axle_common::IntBits;
 use axle_hir::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering, HirExpr};
@@ -50,11 +50,12 @@ struct CellAccess<'ctx> {
     operands: Vec<Int<'ctx>>,
 }
 
-/// Emit the atomic operation `atomic` names on the call's arguments.
+/// Emits the atomic operation `atomic` names on the call's arguments, behind a
+/// null guard.
 ///
 /// `args` holds the receiver handle followed by the operands. Sema typed and
-/// arity-checked the call, so a count or width that disagrees is a sema↔codegen
-/// drift, surfaced as a typed internal error rather than coerced.
+/// arity-checked the call, so a count or width that disagrees is sema↔codegen
+/// drift, a typed internal error rather than a coercion.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     atomic: AtomicLowering,
@@ -105,7 +106,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // A compare-exchange answers a boolean whatever the cell holds.
             let answer_ty = match atomic.operation {
                 AtomicOperation::CompareExchange => cg.ir().bool_type(),
-                _ => shape.value,
+                AtomicOperation::Load
+                | AtomicOperation::Store
+                | AtomicOperation::Increment
+                | AtomicOperation::Decrement
+                | AtomicOperation::AddDelta
+                | AtomicOperation::Exchange => shape.value,
             };
             let none = cg.ir().const_exact(answer_ty, 0)?;
             Ok(guard.seal(
@@ -142,7 +148,7 @@ fn cell_shape<'ctx>(cg: &ProgramCodegen<'ctx, '_>, cell: AtomicCell) -> CellShap
     }
 }
 
-/// Emit the instruction for `atomic` inside the guarded block. `None` is a
+/// Emits the instruction for `atomic` inside the guarded block; `None` is a
 /// store, which answers nothing.
 fn emit_operation<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
@@ -182,14 +188,32 @@ fn emit_operation<'ctx>(
         )?)),
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::Increment) => {
             let one = ir.const_exact(shape.value, 1)?;
-            counter_step(cg, ptr, RmwOp::Add, one, order)
+            let step = CounterStep {
+                ptr,
+                op: RmwOp::Add,
+                amount: one,
+                order,
+            };
+            counter_step(cg, step)
         }
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::Decrement) => {
             let one = ir.const_exact(shape.value, 1)?;
-            counter_step(cg, ptr, RmwOp::Sub, one, order)
+            let step = CounterStep {
+                ptr,
+                op: RmwOp::Sub,
+                amount: one,
+                order,
+            };
+            counter_step(cg, step)
         }
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::AddDelta) => {
-            counter_step(cg, ptr, RmwOp::Add, operands[0], order)
+            let step = CounterStep {
+                ptr,
+                op: RmwOp::Add,
+                amount: operands[0],
+                order,
+            };
+            counter_step(cg, step)
         }
         (
             AtomicCell::Flag,
@@ -201,16 +225,26 @@ fn emit_operation<'ctx>(
     }
 }
 
-/// `atomicrmw add|sub` answering the **new** value: the instruction yields the
-/// old one, so the step is applied to it again with the wrapping add or sub the
-/// shim performs.
-fn counter_step<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
+/// One `atomicrmw add|sub` on a counter cell.
+struct CounterStep<'ctx> {
     ptr: Pointer<'ctx>,
     op: RmwOp,
     amount: Int<'ctx>,
     order: Ordering,
+}
+
+/// `atomicrmw add|sub` answering the **new** value: the instruction yields the
+/// old one, so the step is applied to it again with the shim's wrapping add or sub.
+fn counter_step<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    step: CounterStep<'ctx>,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
+    let CounterStep {
+        ptr,
+        op,
+        amount,
+        order,
+    } = step;
     let ir = cg.ir();
     let old = ir.atomicrmw(op, ptr, amount, order, labels::LL_ATOMIC_OLD)?;
     let new = match op {

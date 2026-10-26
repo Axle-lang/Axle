@@ -31,6 +31,6 @@ type, scope, overload, ownership and exception decision originates in
 
 ## Related
 
-- @.claude/docs/sema/README.md — the `for_lsp(meta)` preset (`inline_trivial` off, `require_main` off) and why hover depends on it.
+- @.claude/docs/sema/README.md — the `for_lsp(meta)` preset (trivial inlining disabled, entry point optional) and why hover depends on it.
 - @.claude/docs/sema/pipeline/config.md — `PipelineConfig::for_lsp()`.
 - @.claude/docs/fmt/README.md — the formatter the LSP calls for `textDocument/formatting`.

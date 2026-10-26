@@ -15,7 +15,7 @@ use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, Local
 
 use axle_sema_kernel::interval::{Interval, POS_INF};
 
-use super::literal_nonneg;
+use super::run::literal_nonneg;
 use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
 
 /// Collect every local id that is provably ≥ 0 in `body`.
@@ -38,7 +38,7 @@ use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDN
 /// write is safe and refuses them all. That argument belongs to the deposit and
 /// stays here: the reader is given a floor, not a story about how it survived.
 pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
-    let written = axle_hir::collect_binding_writes(body).0;
+    let written = axle_hir::collect_binding_writes(body).locals;
     let mut seeds = NonNegSeeds {
         nonneg: HashSet::new(),
     };

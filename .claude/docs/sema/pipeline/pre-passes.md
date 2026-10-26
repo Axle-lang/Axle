@@ -256,6 +256,7 @@ See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
 ## Source
 
 - `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_reserve.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/passes/method_tables.rs`

@@ -36,7 +36,8 @@ impl HirVisitMut for LoopShapeAnnotator {
         // for-loop buried in a tail-position block-expression diamond.
         walk_hir_stmt_mut(self, stmt);
         if let HirStmtKind::ForOf(fos) = &mut stmt.kind {
-            fos.has_outer_continue = body_contains_outer_continue(&fos.body);
+            let outer = body_contains_outer_continue(&fos.body);
+            fos.set_has_outer_continue(outer);
         }
     }
 }
@@ -90,6 +91,7 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropTraitObject { .. }
         | HirStmtKind::DropEnumPayload { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::DropClosureEnv { .. }

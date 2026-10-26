@@ -33,7 +33,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `Continue` | `break_continue` | `lower_continue` |
 | `Block(b)` | `stmt::dispatcher` | `lower_block` (recurse) |
 | `ForLoop(fl)` | `loops` | `lower_for_loop` |
-| `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; `Range` is the only iterable with a lowering) |
+| `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; only `Range` has a lowering because sema desugars arrays and iteration-protocol classes into a `Range` loop, `hir_builder::stmt::loops`, and refuses the rest with E0517) |
 | `Throw(t)` | `exceptions` | `lower_throw` |
 | `Free(e)` | `free_stmt` (`alloc/free.rs`) | `lower_free` |
 | `FreeArray { … }` | `array_free` (`alloc/array_free.rs`) | `lower_free_array` |
@@ -102,10 +102,10 @@ Routing by family:
 | Class self | `SelfExpr` | `aggregates::self_expr` |
 | Enum | `ScopedPath` `EnumCtor` | `aggregates::{scoped_path,enum_ctor}` |
 | Field | `Field` `SafeField` | `mem::{field,safe_field}` |
-| Index | `Index(i)` | `mem::index` |
+| Index | `Index(i)` | `payload_lowerers::index` → `mem::index` |
 | Struct init | `StructInit(s)` | `mem::struct_init` |
-| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`) |
-| Array alloc | `MallocArray(m)` | `mem::malloc_array` |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`; `ArenaAlloc` unpacks through `payload_lowerers::arena_alloc`) |
+| Array alloc | `MallocArray(m)` | `payload_lowerers::malloc_array` → `mem::malloc_array` |
 | Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` (`alloc/refcount/`) |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |
@@ -168,7 +168,7 @@ sema reads for name / arity / return type.
 
 Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
 `eprintln`. All four funnel into one variadic lowering, `print::lower_print`
-in `builtins/print.rs`, which takes a `LineEnding` and a `PrintStream`. The four
+in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`. The four
 dispatcher entries in `builtins/mod.rs` are thin free fns that fix those two
 values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
 runtime branch on the stream.
@@ -206,8 +206,8 @@ wrappers call through:
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
 
 **One lowering, parameterised by the row.** The eleven builtins above do not each
-own a function: the dispatcher rows name `bit::<FAMILY, BITS>`, which is
-`bits::lower_bit_intrinsic::<FAMILY, BITS>` at that pair, and `BitIntrinsicRow::of` resolves
+own a function: the dispatcher rows name `lower_bit_intrinsic::<FAMILY, BITS>`
+(`bits::lower_bit_intrinsic`) at that pair, and `BitIntrinsicRow::of` resolves
 that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
@@ -295,6 +295,19 @@ here (CONV-001/002); the primitive path stops at sema so there is none to take.
 Sema typed the receiver as the trait and resolved the call to the `method_index`-th
 slot of the trait contract; the concrete body is selected here at runtime by the
 receiver's `__type_id`.
+
+**One switch per `(trait, method)`, not per site.** Sema's blocking-phase
+`shared_trait_call` rewrites every non-applied call to a call of a synthesized
+`__axle_trait_call$<Trait>$<method>` function whose body is the one
+`TraitMethod` node this lowerer expands (`@inline(never)`, so the arms are not
+copied back into the sites). The node therefore reaches codegen from that body,
+and the switch below is emitted once. Two shapes keep the inline switch because
+their dispatcher would be instantiation specific: a **trait application**
+(`Source<i32>`) and a **generic trait used bare**. The stdlib build skips the
+rewrite, so a carried body re-instantiated without a table keeps the inline
+shape too. The dispatcher declares the contract's `!` set, so the exception
+coverage check charges every call by the same set the site carried before the
+rewrite.
 
 The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
 E0609 gate forbids an exception from implementing a trait, so every implementer

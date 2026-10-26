@@ -23,6 +23,8 @@
 use core::ffi::{c_char, CStr};
 use core::{ptr, str};
 
+use axle_common::abi::runtime_ffi_symbol::code;
+
 use super::WriteRefused;
 
 /// No such variable, or one this runtime cannot render.
@@ -30,23 +32,23 @@ use super::WriteRefused;
 /// The two collapse deliberately: both leave the caller with no value and no
 /// larger buffer to retry with. `axle_rt_env_is_set` is what tells a variable
 /// set to the empty string from an absent one.
-const ENV_UNSET: i64 = -1;
+const ENV_UNSET: i64 = code::ENV_UNSET;
 
 /// The value is longer than the buffer the caller supplied. The one refusal a
 /// caller can act on directly: pass a bigger one.
-const ENV_DOES_NOT_FIT: i64 = -4;
+const ENV_DOES_NOT_FIT: i64 = code::ENV_DOES_NOT_FIT;
 
 /// The write succeeded.
-const WRITE_OK: i32 = 0;
+const WRITE_OK: i32 = code::ENV_WRITE_OK;
 
 /// A thread has been created, so the window in which a write cannot race a
 /// reader has closed. See [`super`]'s header for why that is the seam's
 /// soundness argument.
-const WRITE_REFUSED_THREADS: i32 = 1;
+const WRITE_REFUSED_THREADS: i32 = code::ENV_WRITE_REFUSED_THREADS;
 
 /// The name or value is not something the platform can carry — a NUL inside
 /// it, text that is not UTF-8, or a null pointer.
-const WRITE_REFUSED_MALFORMED: i32 = 2;
+const WRITE_REFUSED_MALFORMED: i32 = code::ENV_WRITE_REFUSED_MALFORMED;
 
 /// Borrow a NUL-terminated argument as a `&str`, or `None` when it is null or
 /// not UTF-8.

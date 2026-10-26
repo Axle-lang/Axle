@@ -1,47 +1,31 @@
 //! Every pass, seen from outside: did it run, and did it change anything.
 //!
-//! # The two tiers, and why both exist
+//! # Two tiers
 //!
-//! Per-pass instrumentation answers *why* a pass refused at one site — the
-//! missing premise, named. It is the deep answer and it costs a hook at each
-//! decision point, so it will always cover the passes someone bothered to
-//! instrument and no others.
-//!
-//! This is the other tier: one observer, at the single loop that drives all
-//! seventy passes, reporting for **every one of them** whether it ran and
-//! whether the program came out different. It costs nothing per pass because it
-//! touches none of them.
-//!
-//! Neither subsumes the other. "Which pass stopped touching my program" is
-//! usually enough to localise a problem, and it is total. "Which premise was
-//! missing" is what fixes it, and it is deep. Reporting only the second would
-//! leave fifty-nine passes silent; reporting only the first would say a pass
-//! did nothing without ever saying why.
+//! Per-pass instrumentation answers *why* a pass refused at one site (the missing
+//! premise); it is deep but covers only the passes someone instrumented. This
+//! tier is one observer at the single loop that drives all passes, reporting for
+//! **every** pass whether it ran and whether the program came out different, at no
+//! per-pass cost. "Which pass stopped touching my program" localises; "which
+//! premise was missing" fixes. Neither subsumes the other.
 //!
 //! # The fingerprint
 //!
-//! [`axle_hir::program::hash_program`] — a walk over the decision-bearing
-//! fields at all four levels a decision can be stamped (expression, local,
-//! function, program-level side table), not a deep structural hash: the
-//! question is "did this pass change what codegen will read", and those fields
-//! are exactly what codegen reads. It lives in `axle_hir` beside the
-//! definitions, because a consumer in this crate cannot notice that a table was
-//! added to `HirProgram` and would go on reporting the pass that fills it as
-//! inert.
+//! [`axle_hir::program::hash_program`] walks the decision-bearing fields at all
+//! four levels a decision can be stamped (expression, local, function,
+//! program-level side table): the question is "did this pass change what codegen
+//! reads". It lives in `axle_hir` beside the definitions, since a consumer here
+//! cannot notice a table added to `HirProgram` and would report its filler inert.
 //!
-//! It under-reports — a rewrite that leaves every stamp identical reads as no
-//! change — and that is the safe direction for a debugging aid, which must not
-//! claim an effect that did not happen.
-//!
-//! It walks the whole program per pass, so it runs **only while recording**.
+//! It under-reports (a rewrite leaving every stamp identical reads as no change),
+//! the safe direction for a debugging aid. It walks the whole program per pass, so
+//! it runs **only while recording**.
 //!
 //! # A pass outside a schedule
 //!
-//! Most passes are driven by a kernel `Schedule`, which reports them itself.
-//! The few the AST → HIR orchestrator calls directly go through
-//! [`run_step`], so that a transform reaches the journal as a transform rather
-//! than as a schedule row with no verdict — which reads as a lowering phase,
-//! and sends a reader looking somewhere else entirely.
+//! A kernel `Schedule` reports its own passes. The few the orchestrator calls
+//! directly go through [`run_step`], so a transform reaches the journal as a
+//! transform and not as a verdict-less schedule row.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
@@ -57,20 +41,16 @@ pub(crate) struct Watch;
 
 /// The observer to hand a schedule, or `None` when nobody is listening.
 ///
-/// One place rather than one per schedule driver: the fingerprint walks the
-/// whole program per pass, so attaching it unconditionally would put that cost
-/// on every compilation. Three drivers repeating the same `recording()` test
-/// is three places for one of them to stop asking.
+/// One place for all schedule drivers: attaching the fingerprint unconditionally
+/// would put its whole-program walk on every compilation.
 pub(crate) fn observer() -> Option<&'static dyn PassObserver<HirProgram>> {
     recording().then_some(&Watch as &dyn PassObserver<HirProgram>)
 }
 
 /// Hash everything a later stage reads off `program`.
 ///
-/// Free rather than inlined into the observer so it can be tested against a
-/// program a real front end produced: the property that matters is that
-/// flipping one stamp moves this number, and asserting it through a whole
-/// compilation would only show that *some* pass changed *something*.
+/// Free so it can be tested on a real front end's program: flipping one stamp
+/// must move the number, which a whole compilation cannot show.
 pub(crate) fn fingerprint_program(program: &HirProgram) -> u64 {
     let mut h = DefaultHasher::new();
     program::hash_program(program, &mut h);
@@ -80,13 +60,9 @@ pub(crate) fn fingerprint_program(program: &HirProgram) -> u64 {
 /// Run one pass that sits outside a kernel `Schedule`: timed, and reported to
 /// the journal the way the schedule reports its own.
 ///
-/// The label is given once and serves both, so a timing row and its verdict
-/// cannot come to name different things.
-///
-/// For a **leaf** — one transform over the program. A phase that contains an
-/// observed schedule stays out: reporting the container as well would file
-/// "changed something" over the sub-pass that actually did, which is the noise
-/// this tier exists to cut through.
+/// One label serves the timing row and the verdict. For a **leaf** transform; a
+/// phase containing an observed schedule stays out, or "changed something" would
+/// be filed over the container as well as the sub-pass that did.
 pub(crate) fn run_step<R>(
     program: &mut HirProgram,
     label: &'static str,
@@ -117,10 +93,7 @@ impl PassObserver<HirProgram> for Watch {
             outcome: if changed {
                 Outcome::Applied(Reason::Conservative)
             } else {
-                // Ran, looked at the whole program, left every decision field
-                // as it found it. Not a failure — most passes do this most of
-                // the time — but it is the answer to "which pass stopped
-                // touching my program", and it had none.
+                // Ran and left every decision field alone: the answer to "which pass stopped touching my program".
                 Outcome::Declined(Blocker::NothingToDo)
             },
             detail: if changed {

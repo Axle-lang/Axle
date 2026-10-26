@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     jc: &HirJoinCreate,
 ) -> Result<Value<'ctx>, CodegenError> {
     let futures_val = cg.lower_expr(&jc.futures)?;
-    let futures_ptr = futures_val.expect_pointer("JoinCreate.futures")?;
+    let futures_ptr = futures_val.expect_pointer(msg::JOINCREATE_FUTURES)?;
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();
 

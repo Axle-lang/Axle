@@ -3,20 +3,18 @@
 //! Selects the linker by **target** (not host), so a cross-compile to a
 //! Windows target links a PE image even from a Linux runner.
 //!
-//! The two platforms reach lld differently, and the asymmetry is deliberate.
-//! A Windows image is linked **in this process**, through
-//! [`axle_codegen_kernel::machine::lld_link`]: the argv this module builds is already the
-//! complete `lld-link` command line, so there is nothing for a subprocess to
-//! add — and not spawning one is what lets a user compile without
-//! `lld-link.exe` on their `PATH`.
+//! The platforms reach lld differently, on purpose. A Windows image is linked
+//! **in this process** through [`axle_codegen_kernel::machine::lld_link`]: the
+//! argv from `argv::windows` is already the complete `lld-link` command line,
+//! and not spawning a subprocess lets a user compile without `lld-link.exe` on
+//! `PATH`.
 //!
-//! On Unix we drive lld through the C compiler (`cc / gcc / clang`),
-//! so the driver injects `crt1.o / crti.o / crtn.o`, the dynamic
-//! linker, and the system library search paths. lld stays the actual
-//! linker via `-fuse-ld=lld` (short name — gcc rejects absolute paths
-//! there). When PATH only has a versioned `ld.lld-NN`, we drop an
-//! unversioned `ld.lld` symlink in the scratch tempdir and pass
-//! `-B<scratch>` so the driver finds it.
+//! On Unix, lld is driven through the C compiler (`cc / gcc / clang`), which
+//! injects `crt1.o / crti.o / crtn.o`, the dynamic linker and the system
+//! library search paths. `-fuse-ld=lld` uses the short name because gcc
+//! rejects absolute paths there; when PATH only has a versioned `ld.lld-NN`, an
+//! unversioned `ld.lld` symlink goes in the scratch dir and `-B<scratch>` lets
+//! the driver find it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,11 +29,10 @@ mod argv;
 mod flags;
 pub use flags::ENV_AXLE_DEBUG_INFO;
 
-/// External libraries to link beyond the always-present runtime/system
-/// set, plus the directories to search for them. Populated from
-/// `Compiler::with_link_lib` / `with_lib_path` (which the CLI fills from
-/// `--link-lib` / `--lib-path` and the project manifest's `[link]`
-/// table). Empty by default, so an ordinary build is unchanged.
+/// External libraries to link beyond the always-present runtime/system set,
+/// and the directories searched for them (`Compiler::with_link_lib` /
+/// `with_lib_path`, fed by `--link-lib` / `--lib-path` and the manifest's
+/// `[link]` table).
 #[derive(Clone, Debug, Default)]
 pub struct LinkConfig {
     /// Library names without platform decoration: `SDL2` becomes
@@ -71,42 +68,37 @@ const LD_LLD_CANDIDATES: &[&str] = &[
 ];
 const LD_LLD_UNVERSIONED: &str = "ld.lld";
 
-/// The per-invocation linker inputs shared by both platform paths: the
-/// object files, the output executable, and every Axle staticlib
-/// (`lib_lookup::ARCHIVES`).
+/// The linker inputs both platform paths share: the objects, the output, and
+/// every Axle staticlib (`lib_lookup::ARCHIVES`).
 struct LinkInputs<'a> {
-    /// The user objects, in the order the caller produced them. Several when
-    /// the program was split across codegen units, one otherwise — and always
-    /// ahead of the archives below.
+    /// The user objects in the caller's order: several when the program was
+    /// split across codegen units, always ahead of the archives below.
     objects: &'a [PathBuf],
     output: &'a Path,
     axle_stdlib: &'a str,
     axle_runtime: &'a str,
-    /// The IO event queue (epoll / kqueue / IOCP). Passed on every link and
-    /// pulled by none but the programs that name an `axle_reactor_*` symbol.
-    ///
-    /// **After `axle_runtime`, for the reason its neighbour below gives.**
+    /// The IO event queue (epoll / kqueue / IOCP), linked on every build and
+    /// pulled only by programs naming an `axle_reactor_*` symbol. After
+    /// `axle_runtime`, for the reason `axle_tls` gives.
     axle_reactor: &'a str,
-    /// TLS for `https://`. Passed on every link and pulled by none but the
-    /// programs that name an `__axle_tls_*` symbol — the linker's unit of
-    /// inclusion is the object, so an unreferenced archive weighs nothing.
+    /// TLS for `https://`, linked on every build and pulled only by programs
+    /// naming an `__axle_tls_*` symbol: the linker's unit of inclusion is the
+    /// object, so an unreferenced archive weighs nothing.
     ///
     /// **This and [`axle_reactor`](Self::axle_reactor) come after
-    /// `axle_runtime`, and that is load-bearing.** Every one of these archives
-    /// is a Rust `staticlib`, so each carries its own `__rust_alloc` shim; the
-    /// linker resolves the symbol from the first archive that defines it and
-    /// never pulls the others'. The stdlib's routes to `axle_runtime`'s libc
-    /// allocator, while `axle_tls` and `axle_reactor` are built against `std`
-    /// and route to its default — so this order is what keeps one heap in the
-    /// process. Moving either ahead of the runtime would put the system
-    /// allocator back, silently, and a program that crossed a block between
-    /// the two heaps would free it with the wrong one.
+    /// `axle_runtime`, and that is load-bearing.** Each archive is a Rust
+    /// `staticlib` carrying its own `__rust_alloc` shim, and the linker takes
+    /// the symbol from the first archive that defines it. The stdlib's routes
+    /// to `axle_runtime`'s libc allocator, while `axle_tls` and `axle_reactor`
+    /// are built against `std` and route to its default. Moving either ahead of
+    /// the runtime would silently put the system allocator back, and a block
+    /// crossing the two heaps would be freed by the wrong one.
     axle_tls: &'a str,
 }
 
-/// Link the user object files into an executable. Caller owns `scratch_dir`
-/// (typically the same dir holding them); the linker stage may drop helper
-/// symlinks there.
+/// Link the user objects into an executable. The caller owns `scratch_dir`
+/// (usually the dir holding the objects); the Unix path may drop its `ld.lld`
+/// alias there.
 pub(super) fn link_to_executable(
     target: &TargetSpec,
     scratch_dir: &Path,
@@ -115,9 +107,9 @@ pub(super) fn link_to_executable(
     reloc: Reloc,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
-    // Resolved as a set, so the link line cannot mix a stdlib from one build
-    // with a TLS archive from another — see `lib_lookup::runtime_lib_paths`.
-    let [axle_stdlib, axle_runtime, axle_tls, axle_reactor] = super::runtime_lib_paths(target)?;
+    // Resolved as a set, so the line cannot mix archives from two builds; see
+    // `TargetSpec::runtime_lib_paths`.
+    let [axle_stdlib, axle_runtime, axle_tls, axle_reactor] = target.runtime_lib_paths()?;
     let inputs = LinkInputs {
         objects,
         output,
@@ -128,8 +120,8 @@ pub(super) fn link_to_executable(
     };
 
     if target.is_windows() {
-        // No subprocess: the argv below *is* lld-link's command line, and LLD
-        // is linked into this compiler. A failed link is LLD's own report.
+        // No subprocess: LLD is linked into this compiler and the argv is
+        // lld-link's command line. A failed link is LLD's own report.
         return machine::lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
             .map_err(|e| failed_link(output, e));
     }
@@ -145,10 +137,9 @@ pub(super) fn link_to_executable(
         link,
     ));
 
-    // `cmd.output()` blocks until the linker exits, and the std exposes no
-    // timeout, so a hung lld would hang the compile. A watchdog costs either a
-    // dependency (`wait-timeout`) or a thread-and-pipe pattern the std does not
-    // expose cleanly — neither is paid for a hang as rare as this one.
+    // `cmd.output()` has no timeout, so a hung lld hangs the compile; a
+    // watchdog would cost a dependency or a thread-and-pipe pattern, too much
+    // for so rare a hang.
     let result = cmd
         .output()
         .map_err(|e| emit_err(msg::linker_spawn_failed(e)))?;
@@ -165,12 +156,9 @@ pub(super) fn link_to_executable(
     Ok(())
 }
 
-/// Turn a refusal from the in-process linker into a diagnostic, and leave no
-/// executable behind.
-///
-/// The two halves belong together for the same reason they do on the spawning
-/// path: a caller that tests for the file rather than for the status must not
-/// find a truncated one.
+/// Turn a refusal from the in-process linker into a diagnostic and leave no
+/// executable behind: a caller that tests for the file rather than the status
+/// must not find a truncated one.
 fn failed_link(output: &Path, err: LldError) -> CodegenError {
     clear_partial_output(output);
     match err {
@@ -181,21 +169,19 @@ fn failed_link(output: &Path, err: LldError) -> CodegenError {
 
 /// Remove an image a failed link may have half-written.
 ///
-/// Best-effort by design: a cleanup-path error has nothing actionable to
-/// propagate, and reporting it would replace the linker's own diagnostic —
-/// the one the user needs — with a note about a file that may not exist.
+/// Best-effort: reporting a cleanup error would replace the linker's own
+/// diagnostic with a note about a file that may not exist.
 fn clear_partial_output(output: &Path) {
     let _ = fs::remove_file(output);
 }
 
 // ── Unix ─────────────────────────────────────────────────────────────
 
-/// Pick a working C compiler driver. cc → gcc → clang in order; the
-/// driver supplies CRT objects, dynamic linker, and system libs that
-/// would otherwise need a per-distro lookup table.
+/// The first of cc, gcc, clang on `PATH`. The driver supplies the CRT objects,
+/// dynamic linker and system libs a per-distro table would otherwise carry.
 ///
-/// Entry point on Unix is `_start` from crt1.o (calls `main`, then
-/// `exit()`). Forcing `-e main` would skip CRT init and segfault.
+/// The Unix entry point is `_start` from crt1.o, which calls `main` then
+/// `exit()`; forcing `-e main` would skip CRT init and segfault.
 fn pick_cc_driver() -> Result<&'static str, CodegenError> {
     for driver in UNIX_DRIVERS {
         if find_on_path(&[*driver]).is_some() {
@@ -205,17 +191,14 @@ fn pick_cc_driver() -> Result<&'static str, CodegenError> {
     Err(emit_err(msg::cc_driver_not_found()))
 }
 
-/// Make sure an unversioned `ld.lld` is reachable to the C driver.
+/// Make an unversioned `ld.lld` reachable to the C driver.
 ///
-/// gcc's `-fuse-ld=` only accepts the short names `bfd / gold / lld
-/// / mold` — absolute paths are rejected as unrecognized options
-/// (clang accepts paths, gcc doesn't). We always pass the short
-/// `-fuse-ld=lld` and rely on the driver to find a binary literally
-/// named `ld.lld`. When PATH only has a versioned `ld.lld-NN` (e.g.
-/// from Debian's `lld-18` package, which doesn't own the unversioned
-/// alias), we drop a symlink named `ld.lld` into `scratch_dir` and
-/// surface the dir so the caller can pass `-B<scratch_dir>` — gcc /
-/// clang look in `-B` dirs first when resolving `ld.<flavour>`.
+/// gcc's `-fuse-ld=` accepts only the short names `bfd / gold / lld / mold`
+/// (clang accepts paths), so the driver must find a binary literally named
+/// `ld.lld`. When PATH only has a versioned `ld.lld-NN` (Debian's `lld-18`
+/// does not own the unversioned alias), a symlink goes in `scratch_dir`, which
+/// the caller passes as `-B<scratch_dir>`: gcc and clang search `-B` dirs
+/// first when resolving `ld.<flavour>`.
 ///
 /// Returns `Some(scratch_dir)` only when the alias was needed.
 fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, CodegenError> {
@@ -224,9 +207,7 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
         return Ok(None);
     }
     let alias = scratch_dir.join(LD_LLD_UNVERSIONED);
-    // PID-based scratch dir is per-process so collisions are rare,
-    // but a prior crashed run with the same PID could leave a stale
-    // symlink — clear it before recreating.
+    // A crashed run with the same PID could have left a stale symlink.
     let _ = fs::remove_file(&alias);
     create_lld_alias(&lld, &alias)
         .map_err(|e| emit_err(msg::linker_alias_failed(alias.display(), lld.display(), e)))?;
@@ -244,10 +225,8 @@ fn create_lld_alias(target: &Path, link: &Path) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 fn create_lld_alias(_target: &Path, _link: &Path) -> std::io::Result<()> {
-    // Unreachable at runtime: this code path is gated on
-    // `target.is_windows() == false`, which never holds on a
-    // non-Unix host targeting Unix. Kept for cross-compilation of
-    // the compiler itself.
+    // A non-Unix host linking for a Unix target has no symlink to make; the
+    // refusal keeps the compiler building on such hosts.
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "ld.lld aliasing is only meaningful on Unix",
@@ -256,10 +235,8 @@ fn create_lld_alias(_target: &Path, _link: &Path) -> std::io::Result<()> {
 
 // ── Common utility ───────────────────────────────────────────────────
 
-/// Lightweight `which`: walk `$PATH` for the first candidate that
-/// resolves to a file. Avoids spawning a process per probe (which
-/// `Command::new(...).arg("--version").output()` would do) and keeps
-/// linker / driver detection on one consistent code path.
+/// A `which` over `$PATH`: the first candidate, in candidate order, that
+/// resolves to a file, without spawning a process per probe.
 fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     for name in candidates {
@@ -279,8 +256,7 @@ mod tests {
 
     #[test]
     fn unversioned_ld_lld_is_recognised_by_filename() {
-        // The branch that decides whether to alias is `file_name()
-        // == "ld.lld"`. Guard against typos / casing drift.
+        // The aliasing decision is `file_name() == "ld.lld"`.
         let p = PathBuf::from("/usr/local/bin/ld.lld");
         assert_eq!(
             p.file_name().and_then(|n| n.to_str()),
@@ -294,13 +270,10 @@ mod tests {
         );
     }
 
-    /// `find_on_path` is the linker/driver decision brick. A candidate
-    /// that exists nowhere on `$PATH` must resolve to `None` rather than
-    /// a bogus path — the error branch that drives `cc_driver_not_found` /
-    /// `ld_lld_not_found`.
+    /// A candidate on no `$PATH` entry resolves to `None`, the branch behind
+    /// `cc_driver_not_found` / `ld_lld_not_found`.
     #[test]
     fn find_on_path_returns_none_for_absent_candidate() {
-        // A name that cannot plausibly exist as a binary on PATH.
         let found = find_on_path(&["axle_definitely_not_a_real_binary_xyz_42"]);
         assert!(
             found.is_none(),

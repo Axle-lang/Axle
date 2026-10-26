@@ -1,29 +1,31 @@
-//! Declaration-level passes, plus the shared table helpers they reach for.
+//! Declaration-level work over the AST, in two roles, plus the table helpers
+//! both reach for.
 //!
-//! `annotation_check` and `target_filter` run first, over the raw AST
-//! (`hir_builder::api::vet_and_select`) — `declared_bindings` is the same
-//! selection and the same reading, for a caller holding the AST alone; then
-//! `build_with_ctx` drives three
-//! sequential passes, each a `DeclarationVisitor` walked across the AST:
+//! **Vetting**, before a name is registered (`hir_builder::api::vet_and_select`):
+//! `annotation_check` and `target_filter` read the raw AST;
+//! `declared_bindings` is the same selection for a caller holding the AST
+//! alone; `link_libs` and `native_symbol_collision` read what the selected
+//! declarations import.
 //!
-//! 1. [`preregister_ids`] — seed `FunctionId` / `TypeId` slots so
-//!    forward references and mutually-recursive declarations resolve
-//!    by id, not by declaration order.
-//! 2. [`preregister_signatures`] — fill the pre-reserved placeholder
-//!    functions with their parameter types + return type so
-//!    `return_ty::resolve_return_type` sees the real arity / shape even
-//!    for forward references.
-//! 3. [`lower_declarations`] — walk each declaration and build its
-//!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
-//!    at the ids reserved in pass 1.
+//! **Lowering passes**, each a `DeclarationVisitor` walked across one crate's
+//! AST by `pipeline::front`:
 //!
-//! The helpers take only the slices of state they actually touch —
-//! `&mut IdTable` for the name maps, `&mut Vec<SemanticError>` for
-//! the diagnostic sink, `&mut HirProgram` for the type table —
-//! instead of the whole `&mut LowerCtx`. This surfaces the real
-//! dependencies in their signatures and lets future phases compose
-//! against `IdTable` / `SignatureTable` without dragging the rest of
-//! `LowerCtx`.
+//! 1. [`preregister_ids`] reserves a `FunctionId` / `TypeId` slot per
+//!    declaration, so forward and mutually-recursive references resolve by id,
+//!    not by declaration order.
+//! 2. [`preregister_signatures`] fills the placeholder functions with their
+//!    parameter and return types.
+//! 3. [`preregister_field_layouts`] and [`preregister_method_tables`] record
+//!    every class's flattened layout and method table, base first, so a body
+//!    lowered before a later class still resolves inherited access.
+//! 4. [`check_inheritance`] validates the extends graph once every class id is
+//!    registered.
+//! 5. [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
+//!    overwriting the placeholders from step 1.
+//!
+//! The helpers take the slice of state they touch (`&mut IdTable`,
+//! `&mut Vec<SemanticError>`) rather than the whole `&mut LowerCtx`, which
+//! keeps their dependencies visible in the signature.
 
 use std::collections::HashMap;
 
@@ -42,6 +44,7 @@ mod lower_decls;
 mod method_tables;
 mod native_symbol_collision;
 mod preregister_ids;
+mod preregister_reserve;
 mod preregister_signatures;
 mod register_refusals;
 pub(crate) mod target_filter;

@@ -116,7 +116,7 @@ The "no write" exception is what lets a read-only probe loop (such as `get` or
 ## The transfer
 
 `run_dataflow` (`dataflow/flow.rs`) runs the forward must-dataflow to a fixpoint.
-The kernel's `forward_dataflow_widened` owns the walk, the branch meet and the
+The kernel's `forward_dataflow_widened`, fed one `WidenedSolve` struct, owns the walk, the branch meet and the
 round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
 policy. The sibling `dataflow/mod.rs` only declares the modules:
 
@@ -401,8 +401,11 @@ records the writer:
 - a *width* premise holds for values the interval domain sends to `⊤` because
   they came out of memory.
 
-`range::carry::narrowing_fit` therefore rebuilds only its own verdict. The
-exclusion protects a case visible in `strmap_intensive`, whose truncations are
+The two passes write through two doors on `HirCastExpr`, which hold the
+who-wins rule in one place: `settle_value_fit` (range) rebuilds its own verdict
+and declines when the relational pass owns the stamp, and `refine_width_fit`
+(relational) only ever raises the fit. The private `set_narrowing_fit` beneath
+them is the only assignment of the field. The exclusion protects a case visible in `strmap_intensive`, whose truncations are
 SipHash digests cut down on purpose. A rise there would be a miscompile, not a
 gain.
 

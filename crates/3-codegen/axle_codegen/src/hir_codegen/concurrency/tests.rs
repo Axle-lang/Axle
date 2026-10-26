@@ -7,12 +7,16 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
+use std::collections::HashSet;
+
+use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArenaId, ArraySize, HirExpr, HirExprKind, HirJoinCreate, HirNodeId, HirProgram, HirType,
-    HirTypeDef,
+    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind,
+    HirFunction, HirJoinCreate, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, ParamId,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -23,7 +27,7 @@ use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
 use super::join_create::join_create;
 use super::thunk::widen_value_to_i64;
-use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+use crate::hir_codegen::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
 use crate::labels;
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a
@@ -229,7 +233,7 @@ fn test_widen_narrow_tier_wrapped_handle_class_passes_raw_i64_through() {
 /// A `HirType` the handle ABI cannot carry must be rejected by BOTH
 /// sides — a one-sided rejection is exactly the asymmetric drift the
 /// symmetry contract forbids. Sema's async return-type gate rejects
-/// these upstream; the pair's catch-all arms are the codegen backstop.
+/// these upstream; the projection answering `None` is the codegen backstop.
 #[test]
 fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
     let context = Context::new();
@@ -389,4 +393,121 @@ fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
             "{ty:?} has no encoding and must be refused, not converted"
         );
     }
+}
+
+/// A `main` that runs `spawn new Cell()`, whose constructor `may_throw` says
+/// raises or not, compiled to IR text.
+fn compile_spawned_constructor(constructor_raises: bool) -> String {
+    let mut hir = HirProgram::new();
+    hir.push_type(cell_class("Dummy"));
+    let cell = hir.push_type(cell_class("Cell"));
+    let constructor = hir.push_function(HirFunction {
+        name: "Cell::ctor".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "self".into(),
+            ty: HirType::Ptr(None),
+            ..Default::default()
+        }],
+        return_type: HirType::Unit,
+        body: HirBlock::new(Vec::new(), Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    });
+    if constructor_raises {
+        hir.set_may_throw_table(HashSet::from([constructor]));
+    }
+    let object = HirType::HeapOwned(Box::new(HirType::User(cell)));
+    let allocation = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        object,
+        HirExprKind::HeapAlloc(HirAllocation {
+            ctor: Default::default(),
+            ctor_fid: Some(constructor),
+            ty: cell,
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
+            escape: Default::default(),
+        }),
+    );
+    let launch = HirExpr::new(
+        HirNodeId::new(1),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::Spawn(HirSpawn::task(Box::new(allocation))),
+    );
+    hir.push_function(HirFunction {
+        name: "launcher".into(),
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(launch), Span::dummy()),
+                HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
+            ],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    });
+    let context = Context::new();
+    let module = compile_hir_to_module(&hir, &context, "spawned_ctor")
+        .expect("a spawned constructor must compile");
+    module
+        .verify()
+        .expect("the launch and its thunk must verify");
+    module.ir_text()
+}
+
+fn cell_class(name: &str) -> HirTypeDef {
+    HirTypeDef::Class {
+        name: name.into(),
+        base: None,
+        traits: Vec::new(),
+        fields: Vec::new(),
+        methods: Vec::new(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+        span: Span::dummy(),
+        facts: Default::default(),
+    }
+}
+
+/// The object a raising constructor leaves behind is freed in the thunk, behind
+/// the exception poll: nothing else holds it, so the consumer's poll drops the
+/// handle unread.
+#[test]
+fn test_spawned_constructor_that_raises_frees_its_object_on_the_raised_edge() {
+    let ir = compile_spawned_constructor(true);
+    let release = ir.find(labels::LL_THUNK_CTOR_FAILED_BB).unwrap_or_else(|| {
+        panic!(
+            "the object must be released on the raised edge:
+{ir}"
+        )
+    });
+    assert!(
+        ir.contains(&format!("label %{}", labels::LL_THUNK_CTOR_FAILED_BB)),
+        "the release is entered by a branch on the poll:
+{ir}"
+    );
+    let work = &ir[release..];
+    assert!(
+        work.contains(&format!("call void @{}(ptr", symbol::FREE)),
+        "the raised edge frees the object:
+{ir}"
+    );
+}
+
+/// The control: a constructor that cannot raise keeps the thunk free of the
+/// poll and the release.
+#[test]
+fn test_spawned_constructor_that_cannot_raise_emits_no_release_edge() {
+    let ir = compile_spawned_constructor(false);
+    assert!(
+        !ir.contains(labels::LL_THUNK_CTOR_FAILED_BB),
+        "no raise is possible, so no release edge may be emitted:
+{ir}"
+    );
 }

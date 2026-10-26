@@ -1,12 +1,9 @@
 //! Per-function ephemeral codegen state and the side-table types
 //! it carries.
 //!
-//! Held on a dedicated struct rather than spread over
-//! [`super::program_codegen::ProgramCodegen`] so that `emit_function` resets
-//! the whole of it through one `Default::default()` swap — a field left
-//! behind on a scattered reset is a value from the previous function read as
-//! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
-//! `caches`).
+//! Held on one struct so `ProgramCodegen::reset_per_function_state` replaces
+//! all of it through a single `Default::default()` swap: a field left behind by
+//! a scattered reset is the previous function's value read as this one's.
 
 use axle_codegen_kernel::caches::DenseMap;
 use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
@@ -16,20 +13,16 @@ use super::scope_stacks::ScopeStacks;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::slot;
 
-/// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
-/// that has no matching `HirLocal` in the current function's table —
-/// `current_local` returns `None` for it. `u32::MAX` is unreachable as
-/// a real `f.locals` position (a function with 2³²−1 locals is barred
-/// far earlier by `MAX_FUNCTION_PARAMS` / size limits).
+/// Stored in [`BindingState::local_index`] for a `LocalId.0` with no
+/// `HirLocal`; `u32::MAX` cannot be a real `f.locals` position.
 pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 
 /// Break/continue targets for the currently-enclosing loop.
 ///
-/// The depth fields record how deep a stack stood as the loop was
-/// pushed — `cleanup_stack`, `owned_ffi_strings`, `finally_stack` and
-/// `caught_exception_owners` in that order — for one shared reason: `break`
-/// and `continue` leave the body, so every frame the body registered above its
-/// floor runs before the branch out, while the enclosing scope keeps its own.
+/// The depth fields record how deep each stack stood as the loop was pushed
+/// (`cleanup_stack`, `owned_ffi_strings`, `finally_stack`,
+/// `caught_exception_owners`): `break` and `continue` run every frame the body
+/// registered above its floor, and leave the enclosing scope's own.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: Block<'ctx>,
@@ -43,40 +36,26 @@ pub(crate) struct LoopContext<'ctx> {
     /// `continue` whose target lies *inside* a catch handler stays inside that
     /// handler, so its caught object is not released.
     pub(crate) caught_exception_depth: usize,
-    /// `Some(mark)` when the loop's body was stamped
-    /// `HirLoopMeta::arena_per_iteration = true` by sema's
-    /// `hir_analyses::loop_arena_scope`. The runtime `mark` value is
-    /// emitted at body entry ; every exit edge (break / continue /
-    /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
-    /// rewind the bump allocator to its pre-iteration state.
+    /// `Some(mark)` when sema stamped `HirLoopMeta::arena_per_iteration`: taken
+    /// at body entry, and every exit edge rewinds the arena to it.
     pub(crate) arena_mark: Option<Int<'ctx>>,
-    /// The finalizer-registration count captured beside [`Self::arena_mark`],
-    /// when the body was also stamped
-    /// `HirLoopMeta::arena_finalizers_per_iteration`.
-    ///
-    /// Every edge that rewinds this scope runs the teardowns above it first:
-    /// the objects live in the chunks the rewind is about to hand back, so a
-    /// registration that outlived one iteration would be walked at the
-    /// function's own rewind against storage already reused.
+    /// The finalizer-registration count captured beside [`Self::arena_mark`]
+    /// (`HirLoopMeta::arena_finalizers_per_iteration`). Every edge that rewinds
+    /// runs the teardowns above it first: a registration outliving the
+    /// iteration would be walked later against storage already reused.
     pub(crate) arena_finalizer_mark: Option<Int<'ctx>>,
 }
 
-/// LLVM-side cleanup action emitted before any function-exit
-/// terminator — a release operation that must run on every exit path
-/// (normal return, `break` / `continue` out of a loop, and the unwind
-/// chain on `throw`). The dispatcher in `ctx::cleanup::dispatch` is
-/// exhaustive (CONV-003), so a new variant is a compile error until it
-/// is handled. Owned-`AxleString` frees live on
-/// `ScopeStacks::owned_ffi_strings` (function-scoped, not
-/// block-scoped — see that field's doc).
+/// A release that must run on every exit path: return, `break` / `continue`
+/// out of a loop, and the unwind chain. Owned-`AxleString` frees live on
+/// `ScopeStacks::owned_ffi_strings` instead, which is function-scoped.
 #[derive(Clone, Copy)]
 pub(crate) enum Cleanup<'ctx> {
     MutexUnlock(Pointer<'ctx>),
 }
 
-/// Identifies the alloca slot a heap-pointer load reads from. Mirrors
-/// the `Local` / `Param` dispatch in `mem::receiver_base_ptr` so the
-/// cache key tracks the slot kind alongside its id.
+/// The alloca slot a heap-pointer load reads from, so the cache key tracks the
+/// slot kind alongside its id.
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
 pub(crate) enum HeapPtrSlot {
     Local(u32),
@@ -86,126 +65,80 @@ pub(crate) enum HeapPtrSlot {
 /// A caught-exception binding a live `catch` handler owns, plus the storage its
 /// pointer is read back from when the object is released.
 ///
-/// Pushed for the duration of a handler sema proved does not let the binding
-/// escape (`HirCatchClause::binding_owned`). Every exit that abandons the
-/// object without passing it on — normal completion, `return`, `break`,
-/// `continue`, and a `throw` / raising call that leaves the handler — frees it
-/// through this entry. A rethrow never does: `throw e` makes the binding escape,
-/// so no owner is pushed, and the rethrow re-stashes the pointer. A throw routed
-/// to a `try` *inside* the handler is the same: its [`TryScope`] floor sits
-/// above this entry, so the object is left for the handler's own exit.
+/// Pushed while a handler sema proved does not let the binding escape
+/// (`HirCatchClause::binding_owned`) is open. Every exit that abandons the
+/// object without passing it on frees it through this entry. A rethrow never
+/// does (`throw e` makes the binding escape, so no owner is pushed), nor does a
+/// throw routed to a `try` inside the handler: that `TryScope`'s floor sits
+/// above this entry.
 #[derive(Clone, Copy)]
 pub(crate) struct CaughtExceptionOwner<'ctx> {
-    /// `HirCatchClause::frame_field` — `Some(idx)` for an async handler whose
-    /// binding `async_lowering` promoted to a coroutine-frame field, `None` for
-    /// a sync handler whose binding lives in the try layout's `value_slot`.
-    /// The width is the field's, not a choice: the frame GEP takes a `u32`.
+    /// `HirCatchClause::frame_field`: `Some` for an async handler whose binding
+    /// became a coroutine-frame field, `None` for a sync one living in
+    /// `value_slot`.
     pub(crate) frame_field: Option<u32>,
-    /// The site's `value_slot`, where `bind_caught_exception` wrote a sync
-    /// handler's binding.
+    /// Where `bind_caught_exception` wrote a sync handler's binding.
     pub(crate) value_slot: Addr<'ctx>,
 }
 
-/// Per-function bindings + class/method context. Reset by
-/// `BindingState::reset()` between functions.
+/// Per-function bindings and class/method context.
 #[derive(Default)]
 pub(crate) struct BindingState<'ctx> {
     /// `ParamId.0` of the implicit `self`, `None` outside methods.
-    /// Consumed by `aggregates::self_expr` — keeps lowering free of
-    /// the hardcoded `ParamId(0)` assumption.
     pub(crate) current_self: Option<u32>,
-    /// `LocalId.0` → its storage slot. Dense vec-backed map —
-    /// `LocalId` / `ParamId` are monotone u32s produced by sema's
-    /// `IdTable::next_local_id` / `next_param_id`, so a HashMap was
-    /// paying probe-and-hash for what amounts to direct indexing.
+    /// `LocalId.0` → its storage slot; dense because sema mints the ids
+    /// monotonically.
     pub(crate) locals: DenseMap<slot::LocalSlot<'ctx>>,
-    /// `ParamId.0` → its storage slot. Same dense-monotone story
-    /// as [`Self::locals`].
+    /// `ParamId.0` → its storage slot.
     pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
-    /// `FunctionId` of the body currently being emitted, or `None`
-    /// outside an active `emit_body` frame. Set at the start of
-    /// `emit_body`; lets the lowering helpers look up the current
-    /// function's `HirLocal[i]` directly via
-    /// `cg.hir.functions[id.0 as usize].locals[..]` instead of
-    /// duplicating the sema stamps (`slot_class`, `owns_ffi_string`,
-    /// `static_buf_count`, …) onto per-function HashMap mirrors.
+    /// The body being emitted, so helpers read its `HirLocal` stamps directly
+    /// rather than mirroring them.
     pub(crate) current_fn_id: Option<axle_hir::FunctionId>,
-    /// Dense positional index `LocalId.0 → position in f.locals`,
-    /// rebuilt once per function at `emit_body` entry. This is **not**
-    /// a CONV-004 fact mirror: it stores no stamped `HirLocal` field,
-    /// only the *offset* into the HIR's own locals table, so
-    /// `current_local(id)` is an O(1) `Vec` index rather than an O(L)
-    /// linear scan on the per-expression hot path. `LOCAL_INDEX_NONE`
-    /// marks a `LocalId.0` with no matching `HirLocal` (e.g. a
-    /// match-pattern binder the HIR table never registered).
+    /// `LocalId.0 → position in f.locals`, rebuilt per function so
+    /// `current_local` is an index, not a scan. It holds an offset into the
+    /// HIR's table, not a copy of a stamped field.
+    /// [`LOCAL_INDEX_NONE`] marks an id with no `HirLocal` (a match binder the
+    /// table never registered).
     pub(crate) local_index: Vec<u32>,
-    /// The `axle_arena_mark` snapshot taken in this function's entry
-    /// block when [`axle_hir::HirFunction::uses_arena`] is set, `None`
-    /// otherwise. Every exit rewinds to it rather than freeing the
-    /// whole chunk pool, so a callee cannot reclaim the arena objects
-    /// its caller is still holding.
-    ///
-    /// An SSA value, not a CONV-004 fact mirror: it names an LLVM
-    /// instruction produced during this emission, and no HIR field
-    /// carries it. Emitting it in the entry block is what makes it
-    /// dominate every exit, so no stack slot is needed.
+    /// The `axle_arena_mark` snapshot taken in the entry block when
+    /// [`axle_hir::HirFunction::uses_arena`] is set. Every exit rewinds to it
+    /// instead of freeing the chunk pool, so a callee cannot reclaim objects its
+    /// caller still holds. The entry block dominates every exit, so no slot is
+    /// needed.
     pub(crate) current_fn_arena_mark: Option<Int<'ctx>>,
 
-    /// The finalizer-registration count this frame inherited — the same nesting
-    /// contract [`Self::current_fn_arena_mark`] carries for the bump position,
-    /// applied to the teardown list: the frame runs what it registered and none
-    /// of its caller's. `None` (the common case) emits neither the capture nor
-    /// the run.
+    /// The finalizer-registration count this frame inherited: the nesting
+    /// contract of [`Self::current_fn_arena_mark`], applied to the teardown
+    /// list, so the frame runs what it registered and none of its caller's.
     pub(crate) current_fn_arena_finalizer_mark: Option<Int<'ctx>>,
-    /// Entry-block `alloca` holding the arena bump **cursor** for this
-    /// function's arena scope. The fast path bumps this slot instead of the
-    /// `@axle_arena_cursor` thread-local, and the slow path
-    /// (`axle_arena_alloc_slow`) writes it too, so `mem2reg` promotes the
-    /// cursor to a register / φ across the whole loop and no thread-local
-    /// store/reload lands on the hot path. The global is refreshed from the
-    /// slot only where another frame observes it — before a call
-    /// (`arena_inline::sync_arena_cursor`) and at the scope-exit rewind. A
-    /// park moves the globals onto the context being left, so it observes them
-    /// too, and the verb that parks flushes the slot first. `None` until the
-    /// mark creates it.
+    /// Entry-block `alloca` holding the arena bump **cursor**. The fast path
+    /// bumps this slot instead of the `@axle_arena_cursor` thread-local, so
+    /// `mem2reg` keeps the cursor in a register across a loop. The global is
+    /// refreshed from the slot only where another frame observes it: before a
+    /// call (`arena_inline::sync_arena_cursor`), at the scope-exit rewind, and
+    /// before a park, which moves the globals onto the context being left.
+    /// `None` until the mark creates it.
     pub(crate) arena_cursor_slot: Option<Addr<'ctx>>,
     /// Entry-block `alloca`s holding the active chunk's **base pointer** and
-    /// **offset cap**, as `(base, end)`.
-    ///
-    /// The same discipline as [`Self::arena_cursor_slot`], with the direction of
-    /// ownership reversed: the fast path only *reads* these two and the runtime
-    /// is their sole writer, so they are refilled after a runtime write rather
-    /// than flushed before one. `arena_inline::refill_chunk_slots` owns the
-    /// enumeration of those points and the argument for it. `None` until the
-    /// mark creates them.
+    /// **offset cap**. The direction of [`Self::arena_cursor_slot`] reversed:
+    /// the runtime is the sole writer, so they are refilled after a runtime
+    /// write (`arena_inline::refill_chunk_slots` owns those points) rather than
+    /// flushed before one. `None` until the mark creates them.
     pub(crate) arena_chunk_slots: Option<ChunkSlots<'ctx>>,
-    /// The function's entry basic block — dominance reference for
-    /// the function-wide heap-pointer cache.
+    /// Dominance reference for the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<Block<'ctx>>,
-    /// The entry-block slot holding the shadow-stack depth the profiler's
-    /// exit hook unwinds to. `None` in every build but a profiling one, and
-    /// `None` for a function whose entry hook was not emitted.
-    ///
-    /// One slot per function rather than a value threaded to each exit: a
-    /// function has one entry and many exits, and the exits are emitted from
-    /// several places that do not share a path.
+    /// The shadow-stack depth the profiler's exit hook unwinds to; `None`
+    /// outside a profiling build. A slot rather than a threaded value because
+    /// the exits are emitted from several places that share no path.
     pub(crate) prof_depth_slot: Option<Addr<'ctx>>,
-    /// The failure record this frame owns, for a frame that was given none to
-    /// forward: it receives the failure of every fallible callee the frame calls.
-    /// `None` until a site needs one, so a frame that calls none pays no
-    /// `alloca`.
+    /// The failure record a frame given none to forward owns, receiving every
+    /// fallible callee's failure. `None` until a site needs one.
     pub(crate) failure_record_slot: Option<Addr<'ctx>>,
 }
 
-/// Per-function ephemeral codegen state, split into three thematic
-/// sub-structs:
-///
-///   * [`bindings`](BindingState) — locals / params / class context /
-///     storage classes / lifetime tracking.
-///   * [`scopes`](ScopeStacks) — loop, try-catch, finally, cleanup
-///     stacks. Empty on entry and exit of every function.
-///   * [`caches`](BlockCaches) — load / GEP / arith CSE caches.
-///     Per-block sub-caches additionally rotate on BB change.
+/// Per-function ephemeral codegen state: [`bindings`](BindingState),
+/// [`scopes`](ScopeStacks) (empty on entry and exit of every function) and
+/// [`caches`](BlockCaches) (per-block sub-caches rotate on a block change).
 #[derive(Default)]
 pub(crate) struct EmitState<'ctx> {
     pub(crate) bindings: BindingState<'ctx>,
@@ -217,16 +150,9 @@ pub(crate) struct EmitState<'ctx> {
 mod tests {
     use super::LOCAL_INDEX_NONE;
 
-    // `DenseMap` lives behind `axle_codegen_kernel::caches`, which owns its
-    // round-trip / grow / out-of-range unit tests.
-
     #[test]
     fn test_local_index_none_is_unreachable_position() {
-        // The sentinel sits at the very top of the `u32` range, far above
-        // any real `f.locals` position, so it can never collide with a
-        // genuine index. (Inserting it is avoided in practice — see
-        // `insert`'s `saturating_add` guard — so this only pins the
-        // sentinel's value, not a multi-gigabyte allocation.)
+        // Pins the value only; inserting at it would allocate gigabytes.
         assert_eq!(LOCAL_INDEX_NONE, u32::MAX);
     }
 }

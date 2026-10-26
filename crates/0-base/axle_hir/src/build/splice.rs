@@ -11,7 +11,7 @@
 //!
 //! That difference is a [`SpliceMap`]. The rest — the descent, the refusal to
 //! walk into a subtree that now belongs to the caller, the id discipline — is
-//! this module, and it was written twice before it was written here.
+//! this module.
 //!
 //! # The two rules a caller does not have to remember
 //!

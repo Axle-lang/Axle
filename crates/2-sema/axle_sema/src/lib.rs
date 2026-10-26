@@ -5,8 +5,7 @@
 //!
 //! Single-pass HIR-first pipeline: every diagnostic is emitted
 //! either by a pre-registration walker (`preregister_ids`) or by
-//! one of the HIR-based checks (`ownership_check`, `exception_check`,
-//! `type_check`, `escape`).
+//! one of the HIR-based checks under `hir_checks`.
 
 // Module docs use a hanging-indent style for list items where
 // continuation lines align past the bullet column. Suppress
@@ -28,7 +27,10 @@ mod tests;
 
 pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::annotation::DeclaredBinding;
-pub use hir_builder::{declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings};
+pub use hir_builder::{
+    declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings, EntryPoint, OptionalPasses,
+    TrivialInlining,
+};
 pub use hir_passes::transform::Transform;
 
 use axle_ast::Program;

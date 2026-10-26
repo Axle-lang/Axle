@@ -7,28 +7,19 @@
 //! carries zero — then releases what the task co-owned or was handed
 //! ([`super::handover`]).
 //!
-//! **Why this bypasses `ModuleCg::declare_function`** — spawn thunks
-//! are addressed only by `Function`, never by a HIR
-//! `FunctionId`. They live in the LLVM module under a synthesised
-//! `__axle_spawn_thunk_<n>` symbol and are captured into the spawn
-//! call site at the moment they're built. Going through
-//! [`ModuleCg::declare_function`] would push them into
-//! `mcg.functions` and shift the `FunctionId.0` index that pass 3
-//! relies on. The freeze invariant on `mcg.functions` protects the
-//! HIR-level user index; thunks deliberately stay outside it.
+//! **Why this bypasses `ModuleCg::declare_function`**: a thunk is addressed
+//! only by its `Function`, never a `FunctionId`, under a synthesised
+//! `__axle_spawn_thunk_<n>` symbol captured into the spawn call site.
+//! Declaring it there would push it into `mcg.functions` and shift the
+//! `FunctionId.0` index pass 3 relies on; thunks stay outside it.
 //!
-//! **Why `build_return` here is not routed through
-//! `emit_function_exit`** — `EmitState` (cleanup / finally / arena
-//! stacks) belongs to the *outer* function that contains the
-//! `spawn` expression, not to the thunk body. Routing the thunk's
-//! terminator through the canonical exit chain would emit the
-//! outer function's synchronized cleanups inside the thunk, which
-//! runs in an execution context of its own, unrelated to that state.
-//! The thunk owns no cleanup frame, no try-scope, no arena —
-//! a bare `build_return` is the right shape, and the thunk's own
-//! cleanup (the `axle_spawn_args_free` of the args struct, the argument
-//! releases) is hand-written here precisely because it can't piggy-back on
-//! the outer EmitState.
+//! **Why the return is not routed through `emit_function_exit`**: `EmitState`
+//! (cleanup, finally and arena stacks) belongs to the *outer* function holding
+//! the `spawn`, and its synchronized cleanups would otherwise be emitted inside
+//! a thunk running in an execution context of its own. The thunk owns no
+//! cleanup frame, try-scope or arena, so a bare return is the right shape and
+//! its own cleanup (freeing the args struct, releasing the arguments) is
+//! written by hand here.
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
@@ -36,16 +27,19 @@ use axle_hir::{AsyncDropKind, HirType};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
-use axle_codegen_kernel::types::{Repr, StructRepr};
+use axle_codegen_kernel::regions::{
+    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan,
+};
+use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
 use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
 use super::{coro_create, discard, handover};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
-use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
+use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnArgsPlan, SpawnKind};
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::exceptions::post_call_check;
 use crate::hir_codegen::runtime::returned;
@@ -75,6 +69,15 @@ pub(super) enum ThunkValue<'ctx> {
     Widened(Int<'ctx>),
 }
 
+/// The inputs of one worker thunk: what it enters, what it does with the value,
+/// the arguments it unpacks and the size of the block they were packed in.
+pub(super) struct ThunkPlan<'a, 'ctx> {
+    pub(super) kind: SpawnKind<'ctx>,
+    pub(super) result: ThunkResult<'a>,
+    pub(super) args: &'a SpawnArgsPlan<'a, 'ctx>,
+    pub(super) args_struct_size: Int<'ctx>,
+}
+
 /// The `internal i64 (*mut u8)` function a launch of this shape runs: it
 /// unpacks the args struct and frees it, executes the target (plain call,
 /// constructor sequence or driven coroutine), settles the result by `result`,
@@ -89,17 +92,13 @@ pub(super) enum ThunkValue<'ctx> {
 /// here against it would name that function's values from inside this one.
 pub(super) fn build_thunk<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    kind: SpawnKind<'ctx>,
-    result: ThunkResult<'_>,
-    args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: Int<'ctx>,
+    plan: ThunkPlan<'_, 'ctx>,
 ) -> Result<Function<'ctx>, CodegenError> {
-    let key = thunk_key(&kind, &result, args_plan);
+    let key = thunk_key(&plan.kind, &plan.result, plan.args);
     if let Some(built) = cg.mcg.spawn_thunks.find(&key) {
         return Ok(built);
     }
-    let thunk =
-        cg.emit_under_fresh_state(|cg| emit_thunk(cg, kind, result, args_plan, args_struct_size))?;
+    let thunk = cg.emit_under_fresh_state(|cg| emit_thunk(cg, plan))?;
     cg.mcg.spawn_thunks.record(key, thunk);
     Ok(thunk)
 }
@@ -114,7 +113,7 @@ fn thunk_key<'ctx>(
 ) -> ThunkKey<'ctx> {
     let target = match kind {
         SpawnKind::Function(target) => ThunkTarget::Call(*target),
-        SpawnKind::Constructor { ctor, class_id, .. } => ThunkTarget::Construct(*ctor, *class_id),
+        SpawnKind::Constructor(launch) => ThunkTarget::Construct(launch.ctor, launch.class_id),
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             ThunkTarget::Drive(*resume, *frame_type)
         }
@@ -138,11 +137,14 @@ fn thunk_key<'ctx>(
 /// [`build_thunk`]'s body, emitted once per shape.
 fn emit_thunk<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    kind: SpawnKind<'ctx>,
-    result: ThunkResult<'_>,
-    args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: Int<'ctx>,
+    plan: ThunkPlan<'_, 'ctx>,
 ) -> Result<Function<'ctx>, CodegenError> {
+    let ThunkPlan {
+        kind,
+        result,
+        args: args_plan,
+        args_struct_size,
+    } = plan;
     cg.mcg.thunk_counter += 1;
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
 
@@ -162,12 +164,12 @@ fn emit_thunk<'ctx, 'hir>(
 
     let args_ptr = downcast::expect_ptr(
         calls::nth_param(thunk, 0)?,
-        "spawn thunk args-struct param is a pointer",
+        msg::SPAWN_THUNK_ARGS_STRUCT_PARAM_IS_A_POINTER,
     )?;
 
-    // Every argument is a value once loaded, so the block is released before
-    // the target runs rather than pinned for the task's whole life. A zero-arg
-    // launch passed null with `size == 0`, which `axle_spawn_args_free` skips.
+    // Every argument is a value once loaded, so the block is released before the
+    // target runs. A zero-arg launch passed null with `size == 0`, which
+    // `axle_spawn_args_free` skips.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
     let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
@@ -179,8 +181,7 @@ fn emit_thunk<'ctx, 'hir>(
     let produced = match kind {
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             // Registered on THIS task's carrier, whose task table and reactor
-            // are its own; `axle_coro_await` returns the already-widened `i64`.
-            // The frame is freed by the scheduler's teardown.
+            // are its own; the scheduler's teardown frees the frame.
             let fut =
                 coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
             let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
@@ -200,13 +201,9 @@ fn emit_thunk<'ctx, 'hir>(
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             ThunkValue::Native(downcast::call_site_basic(site))
         }
-        SpawnKind::Constructor {
-            ctor,
-            struct_ty,
-            class_id,
-        } => ThunkValue::Native(Some(
-            emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into(),
-        )),
+        SpawnKind::Constructor(launch) => {
+            ThunkValue::Native(Some(launch.emit(cg, &unpacked)?.into()))
+        }
     };
 
     let slot = match result {
@@ -230,17 +227,14 @@ fn emit_thunk<'ctx, 'hir>(
     Ok(synth.close(&cg.ir()))
 }
 
-/// Coerce a plain-call / ctor thunk `result` into the `i64` handle value. A
-/// result whose [`Abi64Encoding`] is `Boxed` — a `Tuple`, an `Array`, a
-/// non-handle `User` — is boxed via `axle_spawn_args_alloc` so it fits in an
-/// `i64`, guarded by an in-flight exception poll: when a throw is pending the
-/// runtime discards the return value (the thread join `axle_thread_await` and
-/// the future consume `try_consume` both restash the exception and answer `0`)
-/// before the consumer can unbox it, so boxing would orphan
-/// the allocation; the guard returns `i64 0` on that path instead (the
-/// args-struct free still runs on the merge path). Every other encoding goes
-/// straight through [`widen_value_to_i64`]. Which of the two is the
-/// projection's answer, never the type's shape: a stdlib handle class is a
+/// Coerce a plain-call / ctor result into the `i64` handle value. A result
+/// whose [`Abi64Encoding`] is `Boxed` (a `Tuple`, an `Array`, a non-handle
+/// `User`) is boxed via `axle_spawn_args_alloc`, behind an exception poll: with
+/// a throw pending the runtime discards the return value before the consumer
+/// can unbox it (`axle_thread_await` and `try_consume` restash the exception
+/// and answer `0`), so a box would be orphaned and the guard returns `0`
+/// instead. Every other encoding goes straight through [`widen_value_to_i64`].
+/// The projection decides, never the type's shape: a stdlib handle class is a
 /// `User` whose value already *is* the `i64` handle, and boxing it would put an
 /// address where the consumer reads the handle.
 fn widen_call_result<'ctx, 'hir>(
@@ -255,11 +249,8 @@ fn widen_call_result<'ctx, 'hir>(
     if !encoding.needs_box() {
         return widen_value_to_i64(cg, result, result_ty);
     }
-    // A raising target returns an undefined value, so the box path is guarded.
+    // A raising target returns an undefined value: the true edge skips the box.
     let has_exc = post_call_check::poll_raised(cg)?;
-
-    // An exception already set means the composite result was never produced,
-    // so the true edge skips the boxing entirely.
     let region = CondBranch::open(
         &cg.ir(),
         has_exc,
@@ -273,8 +264,8 @@ fn widen_call_result<'ctx, 'hir>(
     let zero = i64_ty.const_zero();
     let region = region.otherwise(&cg.ir(), Some(zero.into()))?;
 
-    // Box path: the boxing may append blocks of its own, so the edge reaching
-    // the φ is wherever the builder ends up rather than this arm's entry.
+    // Boxing may append blocks, so the edge reaching the φ is wherever the
+    // builder ends up.
     let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
     let boxed = box_composite_result(cg, composite_val, result_ty)?;
 
@@ -286,7 +277,7 @@ fn widen_call_result<'ctx, 'hir>(
     )?;
     Ok(downcast::expect_int(
         joined,
-        "spawn thunk composite-return phi is i64",
+        msg::SPAWN_THUNK_COMPOSITE_RETURN_PHI_IS_I64,
     )?)
 }
 
@@ -312,56 +303,80 @@ fn unpack_args<'ctx, 'hir>(
     Ok(out)
 }
 
-/// Emit the `malloc + memset + ctor(self, args…)` sequence inside a
-/// spawn thunk and return the `self` pointer so the caller can widen
-/// it to i64 for the `Future<T>` handle.
-fn emit_ctor_alloc_call<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ctor: Function<'ctx>,
-    struct_ty: StructRepr<'ctx>,
-    unpacked_args: &[Value<'ctx>],
-    class_id: axle_hir::TypeId,
-) -> Result<Pointer<'ctx>, CodegenError> {
-    // Through the shared choke point, so the thunk's allocation carries the
-    // alignment and the byte count every other heap struct does.
-    let self_ptr = cg.emit_struct_malloc(struct_ty)?;
-    cg.ir().store(self_ptr, struct_ty.const_zero())?;
-    // Stamp the most-derived id into the leading RTTI slot before the
-    // constructor runs, so a constructor that tests `self is T` or hands `self`
-    // to a trait-typed parameter reads its own class. Unlike the guarded `new`
-    // path, `class_id` here is always a `SpawnKind::Constructor` class, so a miss
-    // means sema and codegen drifted — surface it as `internal_err` rather than
-    // an unstamped tag (later wrong-class RTTI dispatch / UB).
-    if cg.class_def(class_id).is_none() {
-        return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
+impl<'ctx> ConstructorLaunch<'ctx> {
+    /// The `malloc + zero + tag + ctor(self, args…)` sequence of a spawned
+    /// `new`; returns `self` for the caller to widen into the handle.
+    ///
+    /// A constructor that raises leaves its object reachable from nothing: the
+    /// pointer encodes as a plain word, so the consumer's exception poll drops
+    /// the handle unread. The object is freed on the raised edge, where the
+    /// handle is dead, and nowhere else. A `Discarded` result already selects
+    /// null on that edge ([`discard::release_discarded`]), so the two releases
+    /// never free one object twice.
+    fn emit<'hir>(
+        &self,
+        cg: &mut ProgramCodegen<'ctx, 'hir>,
+        unpacked_args: &[Value<'ctx>],
+    ) -> Result<Pointer<'ctx>, CodegenError> {
+        let self_ptr = cg.emit_struct_malloc(self.struct_ty)?;
+        cg.ir().store(self_ptr, self.struct_ty.const_zero())?;
+        // The tag precedes the constructor so `self is T` and trait dispatch
+        // inside it read the real class. Unlike the guarded `new` path, a miss
+        // here is sema/codegen drift, not an expected case.
+        if cg.class_def(self.class_id).is_none() {
+            return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
+        }
+        cg.stamp_tag(self.struct_ty, self_ptr, self.class_id)?;
+        let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
+        call_args.push(self_ptr);
+        call_args.extend(unpacked_args.iter().copied());
+        cg.ir().call(self.ctor, &call_args, labels::LL_CTOR_CALL)?;
+        if cg.callee_may_throw(self.ctor_fid) {
+            free_if_raised(cg, self_ptr)?;
+        }
+        Ok(self_ptr)
     }
-    cg.stamp_tag(struct_ty, self_ptr, class_id)?;
-    let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
-    call_args.push(self_ptr);
-    call_args.extend(unpacked_args.iter().copied());
-    cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
-    Ok(self_ptr)
 }
 
-/// Convert whatever the thunk produced (via a call or a ctor sequence)
-/// into an `i64` suitable for the runtime's uniform handle ABI.
-/// `result_ty` is the unwrapped inner type `T` (already peeled from
-/// `Future<T>` at the call site in `spawn_expr`).
-/// `value == None` represents a `void`-returning target.
+/// Free `object` when the exception flag is armed. No destructor runs: the
+/// constructor did not finish, as on the `new` path.
 ///
-/// The conversion itself is the kernel's: `abi64_map` decides the encoding
-/// and [`FnBuilder::widen_to_abi64`] performs it, so this side and
-/// `await_op::narrow_i64_to_hir_type` cannot disagree about a type — they read
-/// the same value. What stays here is the half the kernel does not own: a
-/// composite too large for the slot is boxed on the heap through
-/// `axle_spawn_args_alloc`, and the await side unboxes and frees it.
+/// A one-armed guard, not a branch with a phi: nothing is selected, `object`
+/// flows on unchanged along both edges.
+fn free_if_raised<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    object: Pointer<'ctx>,
+) -> Result<(), CodegenError> {
+    let raised = post_call_check::poll_raised(cg)?;
+    let guard = CondGuard::open(
+        &cg.ir(),
+        raised,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_THUNK_CTOR_FAILED_BB,
+            join: labels::LL_THUNK_CTOR_FAILED_END_BB,
+        },
+    )?;
+    emit_dtor_then_free(cg, None, object, FreeDoor::Detached)?;
+    guard.close(&cg.ir())?;
+    Ok(())
+}
+
+/// Convert what the thunk produced into an `i64` for the uniform handle ABI.
+/// `result_ty` is `T`, already peeled from `Future<T>`; `value == None` is a
+/// `void` target.
+///
+/// `abi64_map` decides the encoding and [`FnBuilder::widen_to_abi64`] performs
+/// it, so this side and `await_op::narrow_i64_to_hir_type` read the same value.
+/// What stays here is the half the kernel does not own: a composite too large
+/// for the slot is boxed through `axle_spawn_args_alloc`, and the await side
+/// unboxes and frees it.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<Value<'ctx>>,
     result_ty: &HirType,
 ) -> Result<Int<'ctx>, CodegenError> {
-    // A `void` target produces nothing to encode, whatever its declared type
-    // says; the slot carries the conventional zero.
+    // A `void` target has nothing to encode: the slot carries zero.
     let Some(value) = value else {
         return Ok(cg.types().int(IntBits::B64).const_zero());
     };
@@ -376,11 +391,9 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
         .widen_to_abi64(value, encoding, labels::LL_SPAWN_RET_ABI64)?)
 }
 
-/// Allocate a result box of `size_of(target_ty)` via
-/// `axle_spawn_args_alloc`, store the composite SSA value into it, and
-/// return the pointer widened to `i64`. The await-side
-/// `narrow_i64_to_hir_type` pairs this with an `axle_spawn_args_free`
-/// using the same size so the freelist stays balanced.
+/// Box `value` in a `size_of(target_ty)` block from `axle_spawn_args_alloc` and
+/// return the pointer widened to `i64`. The await side frees it with the same
+/// size, keeping the freelist balanced.
 fn box_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Value<'ctx>,

@@ -69,8 +69,12 @@ pub mod reduce;
 /// level, and rewrites the same per-shape function pointers. The
 /// per-slot `Ordering::Release` store on the install side pairs with
 /// `Ordering::Acquire` loads in the trampolines, which is enough
-/// because the variant pool is functionally equivalent (every kernel
-/// emits the same lane-by-lane FMA / reduction result).
+/// because a slot only ever holds a whole, stateless `fn`.
+///
+/// The variants are not bit-identical everywhere: every FMA kernel fuses
+/// each lane with one rounding, but the `sum` reduction's horizontal-add
+/// variant associates differently from the baseline loop, so its result can
+/// differ in the last bits across CPU levels.
 #[no_mangle]
 pub extern "C" fn __axle_simd_init() {
     let level = cpu_features::detect();

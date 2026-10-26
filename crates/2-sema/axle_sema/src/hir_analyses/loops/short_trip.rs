@@ -42,7 +42,6 @@
 use std::collections::HashMap;
 
 use axle_common::limits::AUTOVEC_MIN_TRIP_COUNT;
-use axle_hir::control_flow::body_can_break_or_continue;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
@@ -135,7 +134,7 @@ fn trip_ceiling(
     let advanced_only_by_its_step = writes_to(climb.counter, before_step, &[&w.condition]) == 0
         && writes_in_expr(climb.counter, step_expr) == 1
         && !address_taken.locals.contains(&climb.counter);
-    if !advanced_only_by_its_step || body_can_break_or_continue(&w.body) {
+    if !advanced_only_by_its_step || w.body.can_break_or_continue() {
         return None;
     }
     climb.iterations(i128::from(step))

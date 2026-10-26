@@ -11,50 +11,66 @@
 use crate::corpus::SourceFile;
 
 /// The crates a rule reads.
-pub struct Scope(pub &'static [&'static str]);
+pub struct Scope {
+    crates: &'static [&'static str],
+}
 
 impl Scope {
     pub fn covers(&self, file: &SourceFile) -> bool {
-        file.crate_name().is_some_and(|c| self.0.contains(&c))
+        file.crate_name().is_some_and(|c| self.crates.contains(&c))
     }
 }
 
 /// Codegen alone — the side that transcribes.
-pub const CODEGEN: Scope = Scope(&["axle_codegen"]);
+pub const CODEGEN: Scope = Scope {
+    crates: &["axle_codegen"],
+};
 
 /// Codegen and its L0 kernel: the emission surface, wherever it is written.
-pub const CODEGEN_AND_KERNEL: Scope = Scope(&["axle_codegen", "axle_codegen_kernel"]);
+pub const CODEGEN_AND_KERNEL: Scope = Scope {
+    crates: &["axle_codegen", "axle_codegen_kernel"],
+};
 
 /// The two phases that produce user-facing diagnostics and HIR.
-pub const SEMA_AND_CODEGEN: Scope = Scope(&["axle_sema", "axle_codegen"]);
+pub const SEMA_AND_CODEGEN: Scope = Scope {
+    crates: &["axle_sema", "axle_codegen"],
+};
 
 /// Everywhere an FFI symbol name could be written by hand.
-pub const ABI_WRITERS: Scope = Scope(&[
-    "axle_codegen",
-    "axle_codegen_kernel",
-    "axle_sema",
-    "axle_hir",
-]);
+pub const ABI_WRITERS: Scope = Scope {
+    crates: &[
+        "axle_codegen",
+        "axle_codegen_kernel",
+        "axle_sema",
+        "axle_hir",
+    ],
+};
 
 /// Sema alone — the side that decides.
-pub const SEMA: Scope = Scope(&["axle_sema"]);
+pub const SEMA: Scope = Scope {
+    crates: &["axle_sema"],
+};
 
 /// Every crate that can read the program's name tables: the three compiler
 /// phases, and the editor / introspection surfaces that resolve a name against
 /// them. A rule about what an identity is read from has to see whoever could
 /// read it.
-pub const NAME_TABLE_READERS: Scope = Scope(&[
-    "axle_sema",
-    "axle_hir",
-    "axle_hir_facts",
-    "axle_codegen",
-    "axle_lsp",
-    "axle_mcp",
-]);
+pub const NAME_TABLE_READERS: Scope = Scope {
+    crates: &[
+        "axle_sema",
+        "axle_hir",
+        "axle_hir_facts",
+        "axle_codegen",
+        "axle_lsp",
+        "axle_mcp",
+    ],
+};
 
 /// The two crates that write a fact onto the HIR: the one that declares the
 /// field and its accessors, and the passes that conclude it. A fact is written
 /// from sema and declared in `axle_hir`, so a rule about its writers has to see
 /// both — the declaring crate to allow the setter, the deciding crate to catch
 /// the bare assignment.
-pub const SEMA_AND_HIR: Scope = Scope(&["axle_sema", "axle_hir"]);
+pub const SEMA_AND_HIR: Scope = Scope {
+    crates: &["axle_sema", "axle_hir"],
+};

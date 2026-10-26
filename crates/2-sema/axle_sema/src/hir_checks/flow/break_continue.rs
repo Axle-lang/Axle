@@ -113,6 +113,7 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }

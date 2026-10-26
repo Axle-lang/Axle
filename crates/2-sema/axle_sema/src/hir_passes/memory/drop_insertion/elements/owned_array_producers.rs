@@ -1,0 +1,155 @@
+//! Callees whose every return is a fresh array whose live slots nobody else
+//! owns.
+//!
+//! # Pipeline role
+//!
+//! Two readers ask it. `elem_ownership` accepts a buffer a call hands back as a
+//! candidate for the per-slot walk — the callee proved the slots are the
+//! caller's, so their teardown here is their only release. `exit_retention`
+//! prunes the operands of such a call at an exit: a fresh array built over
+//! objects nobody else holds can name none of the storage those operands own.
+//!
+//! # Why the verdict is per callee and not per call
+//!
+//! A call site cannot see what the callee filled its slots with. The callee's
+//! own element-ownership proof can: `sole_object_owners` already refuses a
+//! buffer whose objects a second name reaches, and its candidate rule refuses
+//! anything that did not allocate the buffer here. A return that hands back one
+//! of those buffers — or a direct allocation, whose unset slots are null — leaves
+//! the caller their sole owner.
+//!
+//! Which way it errs: towards refusing, so towards leaking. A callee that builds
+//! its result from an operand, parks it anywhere, or fills a slot with a
+//! projection is not in the set.
+
+use std::collections::HashSet;
+
+use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, TypeId};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias::peel_transparent;
+
+use axle_sema_kernel::dataflow::iterate_to_fixpoint;
+
+use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{
+    allocates_fresh_buffer, has_per_slot_teardown, ElementFacts,
+};
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+
+/// The program-level tables the verdict reads.
+#[derive(Clone, Copy)]
+pub(in super::super) struct OwnedArrayInputs<'a> {
+    pub(in super::super) facts: &'a OwnershipFacts,
+    pub(in super::super) returns_fresh: &'a [ReturnedStorage],
+    pub(in super::super) has_dtor: &'a HashSet<TypeId>,
+    pub(in super::super) traits: &'a HashSet<TypeId>,
+    pub(in super::super) results: ResultProofs<'a>,
+}
+
+/// `verdicts[fid.0]` is `true` when every return path of that function hands
+/// back a fresh array whose live slots are the caller's alone.
+#[derive(Default)]
+pub(in super::super) struct OwnedArrayProducers {
+    verdicts: Vec<bool>,
+}
+
+#[cfg(test)]
+impl OwnedArrayProducers {
+    /// A table naming exactly `callees`: the exit rule's tests stage a proven
+    /// producer without re-deriving the verdict here.
+    pub(in super::super) fn with_proven(callees: &[u32]) -> Self {
+        let count = callees
+            .iter()
+            .copied()
+            .max()
+            .map_or(0, |id| id as usize + 1);
+        let mut verdicts = vec![false; count];
+        for id in callees {
+            verdicts[*id as usize] = true;
+        }
+        Self { verdicts }
+    }
+}
+
+impl OwnedArrayProducers {
+    /// The verdict for every function, as a monotone fixpoint: a chained
+    /// producer (`return make(n)`) is proven once its callee is.
+    pub(in super::super) fn compute(program: &HirProgram, inputs: OwnedArrayInputs<'_>) -> Self {
+        let verdicts = vec![false; program.functions.len()];
+        let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
+        let widened = iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
+            program
+                .functions
+                .iter()
+                .enumerate()
+                .map(|(index, f)| verdicts[index] || hands_back_owned_array(f, &inputs, verdicts))
+                .collect()
+        });
+        Self {
+            verdicts: widened.widened(),
+        }
+    }
+
+    pub(in super::super) fn verdicts(&self) -> &[bool] {
+        &self.verdicts
+    }
+
+    /// `true` when `target` resolves to a callee in the set.
+    pub(in super::super) fn call_returns(
+        &self,
+        target: &HirCallTarget,
+        facts: &OwnershipFacts,
+    ) -> bool {
+        call_returns(self.verdicts(), target, facts)
+    }
+}
+
+/// [`OwnedArrayProducers::call_returns`] for a borrow of the verdict slice —
+/// the form a pass that is *computing* the table can ask.
+pub(in super::super) fn call_returns(
+    verdicts: &[bool],
+    target: &HirCallTarget,
+    facts: &OwnershipFacts,
+) -> bool {
+    facts
+        .resolve(target)
+        .is_some_and(|fid| verdicts.get(fid as usize).copied().unwrap_or(false))
+}
+
+/// Every return path of `f` hands back a buffer `sole_object_owners` proved, a
+/// direct allocation, or a call to a proven producer.
+fn hands_back_owned_array(
+    f: &HirFunction,
+    inputs: &OwnedArrayInputs<'_>,
+    verdicts: &[bool],
+) -> bool {
+    if !f.is_rewritable_body()
+        || !has_per_slot_teardown(&f.return_type, inputs.has_dtor, inputs.traits)
+    {
+        return false;
+    }
+    let awaited = AwaitedValues::of(f, inputs.results);
+    let sole = ElementFacts {
+        facts: inputs.facts,
+        returns_fresh: inputs.returns_fresh,
+        has_dtor: inputs.has_dtor,
+        traits: inputs.traits,
+        awaited: &awaited,
+        owned_arrays: verdicts,
+    }
+    .sole_object_owners_handed_over(f);
+    let mut returned = 0_usize;
+    let mut handed_over = 0_usize;
+    f.for_each_return_value(|value| {
+        returned += 1;
+        let value = peel_transparent(value);
+        let owned = allocates_fresh_buffer(value, &awaited)
+            || match &value.kind {
+                HirExprKind::Local(id) => sole.contains(id),
+                HirExprKind::Call(call) => call_returns(verdicts, &call.target, inputs.facts),
+                _ => false,
+            };
+        handed_over += usize::from(owned);
+    });
+    returned > 0 && returned == handed_over
+}

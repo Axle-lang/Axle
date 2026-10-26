@@ -30,8 +30,6 @@ use crate::hir_codegen::ctx::ExitRelease;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-use super::post_call_check::emit_call_site_unwind_cleanups;
-
 /// The width of the selector slot and of its constants.
 pub(super) const EXIT_RELEASE_SELECTOR_KIND: IntKind = IntKind::U32;
 
@@ -44,19 +42,19 @@ impl ExitRelease {
     /// Lower this site's cleanups in order, stopping at the first that leaves
     /// the block.
     fn lower(&self, cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
-        emit_call_site_unwind_cleanups(cg, &self.cleanups)
+        cg.emit_call_site_unwind_cleanups(&self.cleanups)
     }
 }
 
 impl<'ctx> ProgramCodegen<'ctx, '_> {
-    fn selector_naming(&self, value: u32) -> Int<'ctx> {
-        self.ir()
-            .const_of_kind(EXIT_RELEASE_SELECTOR_KIND, i128::from(value))
-    }
-
     /// The selector of an exception that owes nothing when it leaves the frame.
     pub(super) fn owes_nothing_selector(&self) -> Int<'ctx> {
         self.selector_naming(OWES_NOTHING)
+    }
+
+    fn selector_naming(&self, value: u32) -> Int<'ctx> {
+        self.ir()
+            .const_of_kind(EXIT_RELEASE_SELECTOR_KIND, i128::from(value))
     }
 
     /// Register `cleanups` as what the site now routing into the innermost `try`

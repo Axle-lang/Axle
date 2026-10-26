@@ -272,7 +272,7 @@ C calling convention helpers and type conversion:
 
 | Component | Role |
 |---|---|
-| Portable `axle_libc_std{out,err,in}` shims | Standard stream access across platforms |
+| `stdio_streams.rs`: `axle_libc_std{out,err,in}` | Standard stream access across platforms; `printf.rs` re-exports them so the engine and `diag` keep one path |
 | `axle_printf_*` / `axle_eprintf_*` | Typed one-argument printf wrappers, stdout and stderr, mirrored entry for entry (`_0` / `_s` / `_d` / `_ld` / `_lu` / `_f`); the lowering target of the `print` / `println` / `eprint` / `eprintln` builtins |
 | `AxleString` / `AxleException` | Type conversion for FFI boundary |
 | `__axle_exit` / `__axle_stats_exit` / `__axle_now` / `__axle_sleep` | The four scalar entry points every program can reach, all through libc or the OS — the clock pair is one line each over `ffi/os_time.rs`, which the stdlib's `std::sys` clocks also call |
@@ -296,6 +296,36 @@ the variadic boundary well-defined — see
 See the "String representation" section of
 [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md).
 
+The standalone leaves (`string_free`, `string_len`, `byte_at`) re-state the
+header size and the static-literal tag because each compiles alone into an IR
+leaf; `marshal/mod.rs` ties every copy to `axle_common::limits` with `const`
+assertions. The leaf that cannot name `crate::string_cache` declares the
+recycler's release by C symbol, and `ffi/contract_tests.rs` pins that spelling to
+`axle_common::abi::symbol::STRING_POOL_FREE`.
+
+**Debug mirror of a raise.** In builds with debug assertions, `marshal::raise`
+also records the `(class, message)` pair for `AxleException::last_raised`. The
+slot is two fixed-capacity stack buffers with no drop glue: a raise allocates
+nothing in either profile and the thread-local registers no teardown callback.
+A class or message past the buffer is cut in the mirror only; the throw carries
+it whole.
+
+## Shared spellings and codes
+
+The `axle_rt_*` entries (`ffi/fs_shims`, `ffi/process_env`, `ffi/process_args`),
+the `axle_libc_std*` accessors and the `axle_reactor_*` entries are `#[no_mangle]`
+or `extern` declarations that cannot take their name from a constant. Each
+spelling lives once in `axle_common::abi::{runtime_ffi_symbol, reactor_symbol}`,
+together with the numeric codes the `.axle` half mirrors (`ENV_UNSET`,
+`PATH_*`, `OPEN_*`, the write refusals, `ARG_*`, the reactor's watch verdicts).
+Three tests hold the other copies to it:
+
+| Test | Holds |
+|---|---|
+| `axle_reactor` `lib.rs` tests | every exported entry is spelled as its constant, and the verdicts equal `WATCHING` / `UNWATCHED` |
+| `ffi/contract_tests.rs` | the runtime's definitions, `runtime.axle`, `console.axle`, `io.axle` and `io_poller`'s `extern` block name exactly the shared set, and every numeric code `runtime.axle` spells equals the Rust constant |
+| the per-module `test_*_codes_are_the_abi` | the constants themselves, as literals, so a renumbering in `axle_common` goes red |
+
 ## `ffi/fs_shims/` — filesystem
 
 Cross-platform filesystem shims behind the pure-Axle `Path` (`std/io/path`),
@@ -315,9 +345,9 @@ Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once i
 
 **The layers.** `path.rs` is the conversion seam — every path becomes one
 bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the
-recursive remove walks a tree with a single buffer. `abi.rs` holds the seven
-entry points and the portable policy (the ancestor walk of `mkdirs`, the
-classification and depth bound of the remove). `sys_unix/` and
+recursive remove walks a tree with a single buffer. `abi.rs` holds the nine
+entry points; `tree.rs` the portable policy they delegate to (the ancestor
+walk of `mkdirs`, the classification and depth bound of the remove). `sys_unix/` and
 `sys_windows/` hold the platform calls **and nothing else**, the shape
 `os_time` / `os_env` already follow, so `check_platform_cross.sh` can hold the
 line. The separator policy lives there too — `SEPARATOR`, what a child path is
@@ -461,11 +491,9 @@ a relaxed load. An atomic and not a `OnceLock`, because `std`'s once-cell
 reaches the futex `Once` — another edge of the same kind — and nothing is lost:
 two threads racing both read the same environment and store the same answer.
 
-## `axle_native_lang` — extern "C" class shims
+## `Object`, `Exception` and `Console` have no native shim
 
-Source: `crates/4-runtime/axle_runtime/native/lang.rs`.
-
-Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
+The root types of `axle/lang.axle` are plain data: `Object` is a handle, `Exception` a message field the unwinder reads by offset. `Console` has no native module either — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
 
 ## `diag.rs` — diagnostics at the C-ABI boundary
 
@@ -546,6 +574,5 @@ worker's thread name).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `Object.classId` | `__axle_runtime_Object_classId` answers `0` for every instance. Real RTTI lookup waits on the codegen dispatch table. | `native/lang.rs`, reading the type tag that `axle_common::abi::rtti` defines. |
 | Non-ASCII or over-long environment values through `os_env` | Read back as unset, deliberately. | A UTF-16 read on Windows once Axle has the marshalling for it (`ffi/process_env/` already reads W). |
 | Writes to the environment after a thread exists | Refused with `WriteRefused::ThreadsExist`. A `setenv` issued by foreign C code on another thread is not guarded. | A process-wide lock shared with the foreign code, which the runtime cannot impose. |

@@ -4,55 +4,48 @@
 //!
 //! A pending IO future lives in the task table of the carrier that armed it,
 //! and its key on that carrier's event queue: only that carrier can drop the
-//! registration and only that carrier can settle the future. A `close()` runs
-//! wherever the program calls it — a sibling task on another carrier — so it
-//! does neither itself. It posts the socket to every event-loop thread's
-//! [`Mailbox`]; each thread, the next time it waits, takes the keys it armed on
-//! that socket, drops the registration from its own queue and hands those keys
-//! to its round as ready. The round attempts each future, and the future —
-//! finding its socket closed — settles with the raise its awaiter catches.
+//! registration and settle the future. A `close()` runs wherever the program
+//! calls it, so it does neither itself. It posts the socket to every event-loop
+//! thread's [`Mailbox`]; each thread, the next time it waits, takes the keys it
+//! armed on that socket, drops the registration from its own queue and hands
+//! the keys to its round as ready. The future, finding its socket closed,
+//! settles with the raise its awaiter catches.
 //!
-//! Which keys a thread armed on a socket is kept here, per thread, at the doors
-//! that change it ([`super::arm`], [`super::disarm_key`], the descriptor-level
+//! The keys a thread armed on a socket are kept here, per thread, at the doors
+//! that change them ([`super::arm`], [`super::disarm_key`], the descriptor-level
 //! releases): the reactor answers a descriptor's keys only once it has dropped
-//! the registration on its own, and here it has not.
+//! the registration on its own, which a close posted from elsewhere has not.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: a key is noted only once the queue watches it, so every key held
-//! here is one the reactor holds too. Exit: a socket taken from the mailbox
-//! leaves this thread's index whole, with its registration dropped from the
-//! queue, and every key it held is answered exactly once.
+//! Entry: a key is noted only once the queue watches it, so every key held here
+//! is one the reactor holds too. Exit: a socket taken from the mailbox leaves
+//! this thread's index whole, its registration dropped from the queue, and every
+//! key it held is answered exactly once.
 //!
 //! # A close that comes before the thread has a mailbox
 //!
 //! A mailbox is minted at a thread's first watched arm, so a close posted just
-//! before it — a sibling closing the socket while this thread is between the
-//! future's last look at the socket and its arm — finds no mailbox to post to,
-//! and the future parks on a readiness a closed socket never reports. A close
-//! therefore also leaves a **closed mark** on the socket, kept process-wide
-//! until its last owner retires the descriptor ([`purge_retired`]). The two
-//! sides meet under the [`REGISTRY`] lock: a close marks the socket and reads
-//! the mailboxes in one critical section, a new mailbox registers and reads the
-//! marks in one, so whichever comes second sees the other — the close posts to
-//! the mailbox, or the mailbox posts the mark to itself. A thread whose mailbox
-//! already existed needs no such look: between a future's last look at its
-//! socket and its arm the thread never waits, so a post made in that window is
-//! still in the mailbox when the key it must name is noted.
+//! before it finds no mailbox, and the future would park on a readiness a closed
+//! socket never reports. A close therefore also leaves a **closed mark**,
+//! process-wide until the socket's last owner retires the descriptor
+//! ([`purge_retired`]). The two sides meet under the [`REGISTRY`] lock: a close
+//! marks and reads the mailboxes in one critical section, a new mailbox
+//! registers and reads the marks in one, so whichever comes second sees the
+//! other. A thread whose mailbox already existed needs no such look: it never
+//! waits between a future's last look at its socket and its arm, so a post made
+//! in that window is still in the mailbox when the key is noted.
 //!
 //! # A post names a descriptor, not a number
 //!
-//! The mailbox carries the socket's number, and the operating system hands a
-//! closed number to the next open. A post still sitting in a busy thread's
-//! mailbox when that happens would, at its next wait, drop the registration of
-//! the healthy socket that took the number and hand its keys back as closed.
-//! [`purge_retired`] is what closes that window: the stdlib's last owner of a
-//! descriptor runs it before the `close(2)` that frees the number, and it
-//! deletes every post still naming it, and its closed mark. Nothing is lost by
-//! the purge — a parked IO future holds its own share of the socket, so the
-//! last owner's drop runs only once no thread has a key left on the descriptor
-//! — and a post about the next socket on that number is made by a `close()` of
-//! *that* socket, so it cannot predate the purge.
+//! The operating system hands a closed number to the next open, so a post still
+//! queued for a busy thread would, at its next wait, drop the registration of
+//! the healthy socket that took the number. [`purge_retired`] closes that
+//! window: the stdlib's last owner of a descriptor runs it before the `close(2)`
+//! that frees the number, deleting every post and the closed mark naming it.
+//! Nothing is lost: a parked IO future holds its own share of the socket, so
+//! the last owner's drop runs only once no thread has a key left on it, and a
+//! post about the next socket on that number comes from *its* `close()`.
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::collections::HashMap;
@@ -177,31 +170,43 @@ impl Drop for Mailbox {
     }
 }
 
-/// Note `key`, which the queue now watches on `socket`.
-pub(super) fn note_armed(key: i64, socket: i64) {
-    ARMED.with(|slot| {
-        slot.with(KeysBySocket::default, |armed| {
-            let keys = armed.entry(socket).or_default();
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        })
-    });
-    ensure_mailbox();
+/// One waiter's key and the socket it is armed on: the pair the thread's
+/// registry of armed keys is kept in step with.
+#[derive(Clone, Copy)]
+pub(super) struct ArmedKey {
+    /// The pending future's handle, which the reactor reports back when ready.
+    pub(super) key: i64,
+    /// The socket's handle bits.
+    pub(super) socket: i64,
 }
 
-/// Forget `key`, which left `socket`'s registration.
-pub(super) fn note_key_released(key: i64, socket: i64) {
-    ARMED.with(|slot| {
-        slot.with_existing(|armed| {
-            if let Some(keys) = armed.get_mut(&socket) {
-                keys.retain(|held| *held != key);
-                if keys.is_empty() {
-                    armed.remove(&socket);
+impl ArmedKey {
+    /// Note the key, which the queue now watches on its socket.
+    pub(super) fn note_armed(self) {
+        ARMED.with(|slot| {
+            slot.with(KeysBySocket::default, |armed| {
+                let keys = armed.entry(self.socket).or_default();
+                if !keys.contains(&self.key) {
+                    keys.push(self.key);
                 }
-            }
-        })
-    });
+            })
+        });
+        ensure_mailbox();
+    }
+
+    /// Forget the key, which left its socket's registration.
+    pub(super) fn note_released(self) {
+        ARMED.with(|slot| {
+            slot.with_existing(|armed| {
+                if let Some(keys) = armed.get_mut(&self.socket) {
+                    keys.retain(|held| *held != self.key);
+                    if keys.is_empty() {
+                        armed.remove(&self.socket);
+                    }
+                }
+            })
+        });
+    }
 }
 
 /// Forget every key on `socket`, whose registration left the queue whole, and

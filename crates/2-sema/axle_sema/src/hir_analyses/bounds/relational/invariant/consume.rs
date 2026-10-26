@@ -46,7 +46,7 @@ pub(crate) fn invariant_edges(keys: &mut KeyMap, inv: &[InvEdge]) -> Vec<(DiffKe
         .filter_map(|&(hi, lo, c)| {
             Some((
                 DiffKey::new(keys.intern(hi)?, keys.intern(lo)?),
-                MaxBound(c),
+                MaxBound { limit: c },
             ))
         })
         .collect()
@@ -64,7 +64,7 @@ pub(crate) fn nonneg_edges(keys: &KeyMap, nonneg: &HashSet<LocalId>) -> Vec<(Dif
         .iter()
         .filter_map(|id| {
             keys.get(Term::Local(id.0))
-                .map(|k| (DiffKey::new(0, k), MaxBound(0)))
+                .map(|k| (DiffKey::new(0, k), MaxBound { limit: 0 }))
         })
         .collect()
 }

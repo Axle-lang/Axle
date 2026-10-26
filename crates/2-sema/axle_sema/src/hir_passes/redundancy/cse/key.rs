@@ -1,7 +1,7 @@
 //! CSE structural fingerprints and their memoised construction.
 //!
 //! [`Key`] is the id/position-independent fingerprint of a CSE-eligible
-//! pure-arithmetic subtree. [`build_key`] pairs the structural key with a
+//! pure-arithmetic subtree. [`KeyScope::key_of`] pairs the structural key with a
 //! *position-sensitive* write gate ([`key_reads_written`]): the structure
 //! is memoised by **node identity** — the widened carrier descent would
 //! otherwise rebuild each key — while availability is re-checked per
@@ -20,7 +20,9 @@
 use std::collections::HashMap;
 use std::ptr;
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp};
+use axle_hir::{
+    ArithOp, BitOp, CmpOp, HirArithBinary, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp,
+};
 
 use super::writes::BlockWrites;
 
@@ -106,16 +108,25 @@ fn node_addr(e: &HirExpr) -> usize {
     ptr::from_ref(e) as usize
 }
 
-/// Structural key of `e` gated by the writes visible at the current
-/// position: `None` when `e` is not a pure-arith tree, contains
-/// `Div` / `Mod`, or reads a binding written at-or-before this position.
-///
-/// The `writes` guard keeps the whole-block contract intact — a key never
-/// survives when one of its operands is unstable at the query position —
-/// only the *set* passed is position-sensitive.
-pub(super) fn build_key(e: &HirExpr, writes: &BlockWrites, cache: &mut KeyCache) -> Option<Key> {
-    let key = struct_key(e, cache)?;
-    (!key_reads_written(&key, writes)).then_some(key)
+/// What a key query reads: the writes visible at the current position and the
+/// per-run memo of keyed nodes.
+pub(super) struct KeyScope<'a> {
+    pub(super) writes: &'a BlockWrites,
+    pub(super) cache: &'a mut KeyCache,
+}
+
+impl KeyScope<'_> {
+    /// Structural key of `e` gated by the writes visible at the current
+    /// position: `None` when `e` is not a pure-arith tree, contains
+    /// `Div` / `Mod`, or reads a binding written at-or-before this position.
+    ///
+    /// The `writes` guard keeps the whole-block contract intact — a key never
+    /// survives when one of its operands is unstable at the query position —
+    /// only the *set* passed is position-sensitive.
+    pub(super) fn key_of(&mut self, e: &HirExpr) -> Option<Key> {
+        let key = struct_key(e, self.cache)?;
+        (!key_reads_written(&key, self.writes)).then_some(key)
+    }
 }
 
 /// Memoised structural key (position-independent): builds the fingerprint
@@ -147,27 +158,21 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
             Some(Key::Unary(u.op, Box::new(operand)))
         }
         HirExprKind::ArithBinary(ab) if !matches!(ab.op, ArithOp::Div | ArithOp::Mod) => {
-            let commutes =
-                matches!(ab.op, ArithOp::Add | ArithOp::Mul) && !ab.unified_ty.is_float();
             let lhs = struct_key(&ab.lhs, cache)?;
             let rhs = struct_key(&ab.rhs, cache)?;
-            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            let (l, r) = OperandOrder::of_arith(ab).canonical(Box::new(lhs), Box::new(rhs));
             Some(Key::Arith(ab.op, l, r))
         }
         HirExprKind::BitBinary(bb) => {
-            let commutes = matches!(bb.op, BitOp::And | BitOp::Or | BitOp::Xor);
             let lhs = struct_key(&bb.lhs, cache)?;
             let rhs = struct_key(&bb.rhs, cache)?;
-            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            let (l, r) = OperandOrder::of_bit(bb.op).canonical(Box::new(lhs), Box::new(rhs));
             Some(Key::Bit(bb.op, l, r))
         }
         HirExprKind::CmpBinary(cb) => {
-            // `x == y` and `y == x` agree on every input, NaN included
-            // (both answer `false`). The ordered predicates do not commute.
-            let commutes = matches!(cb.op, CmpOp::Eq | CmpOp::NotEq);
             let lhs = struct_key(&cb.lhs, cache)?;
             let rhs = struct_key(&cb.rhs, cache)?;
-            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            let (l, r) = OperandOrder::of_cmp(cb.op).canonical(Box::new(lhs), Box::new(rhs));
             Some(Key::Cmp(cb.op, cb.signedness.is_signed(), l, r))
         }
         // Div / Mod, memory reads, calls, allocations, control flow,
@@ -178,21 +183,55 @@ fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
     }
 }
 
-/// Put the operands of a commutative operator in a fixed order, so `a + b`
-/// and `b + a` fingerprint alike and the second reuses the first's
-/// temporary. The ordering relation is arbitrary; only its totality and
-/// stability matter.
-///
-/// Float `Add` / `Mul` opt out. They *are* commutative in IEEE-754, but
-/// which NaN payload a hardware unit propagates for `a + b` versus `b + a`
-/// is implementation-defined, and this pass never trades a bit pattern for
-/// a saved instruction. Associativity is never normalised for any type —
-/// that one genuinely changes float results.
-fn canonical_operands(commutes: bool, l: Box<Key>, r: Box<Key>) -> (Box<Key>, Box<Key>) {
-    if commutes && r < l {
-        (r, l)
-    } else {
-        (l, r)
+/// Whether swapping an operator's operands leaves its value unchanged.
+#[derive(Clone, Copy)]
+enum OperandOrder {
+    /// `a op b` and `b op a` agree: the operands are put in a fixed order.
+    Commutative,
+    /// The operand positions carry meaning and are kept.
+    Positional,
+}
+
+impl OperandOrder {
+    /// Float `Add` / `Mul` opt out. They *are* commutative in IEEE-754, but
+    /// which NaN payload a hardware unit propagates for `a + b` versus `b + a`
+    /// is implementation-defined, and this pass never trades a bit pattern for
+    /// a saved instruction. Associativity is never normalised for any type —
+    /// that one genuinely changes float results.
+    fn of_arith(arith: &HirArithBinary) -> Self {
+        if matches!(arith.op, ArithOp::Add | ArithOp::Mul) && !arith.unified_ty.is_float() {
+            Self::Commutative
+        } else {
+            Self::Positional
+        }
+    }
+
+    fn of_bit(op: BitOp) -> Self {
+        if matches!(op, BitOp::And | BitOp::Or | BitOp::Xor) {
+            Self::Commutative
+        } else {
+            Self::Positional
+        }
+    }
+
+    /// `x == y` and `y == x` agree on every input, NaN included (both answer
+    /// `false`). The ordered predicates do not commute.
+    fn of_cmp(op: CmpOp) -> Self {
+        if matches!(op, CmpOp::Eq | CmpOp::NotEq) {
+            Self::Commutative
+        } else {
+            Self::Positional
+        }
+    }
+
+    /// Order the operands so `a + b` and `b + a` fingerprint alike and the
+    /// second reuses the first's temporary. The ordering relation is arbitrary;
+    /// only its totality and stability matter.
+    fn canonical(self, l: Box<Key>, r: Box<Key>) -> (Box<Key>, Box<Key>) {
+        match self {
+            Self::Commutative if r < l => (r, l),
+            Self::Commutative | Self::Positional => (l, r),
+        }
     }
 }
 
@@ -253,8 +292,12 @@ mod tests {
         let unsigned_e = cmp(CmpOp::Less, ScalarSignedness::Unsigned);
         let writes = BlockWrites::default();
         let mut cache = KeyCache::new();
-        let signed = build_key(&signed_e, &writes, &mut cache);
-        let unsigned = build_key(&unsigned_e, &writes, &mut cache);
+        let mut scope = KeyScope {
+            writes: &writes,
+            cache: &mut cache,
+        };
+        let signed = scope.key_of(&signed_e);
+        let unsigned = scope.key_of(&unsigned_e);
         assert!(signed.is_some(), "an ordered comparison forms a key");
         assert_ne!(
             signed, unsigned,
@@ -270,8 +313,12 @@ mod tests {
         let b_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
         let writes = BlockWrites::default();
         let mut cache = KeyCache::new();
-        let a = build_key(&a_e, &writes, &mut cache);
-        let b = build_key(&b_e, &writes, &mut cache);
+        let mut scope = KeyScope {
+            writes: &writes,
+            cache: &mut cache,
+        };
+        let a = scope.key_of(&a_e);
+        let b = scope.key_of(&b_e);
         assert_eq!(a, b, "identical comparisons still share one key");
     }
 }

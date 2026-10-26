@@ -1,6 +1,12 @@
-//! The refusals the concurrency runtime raises as `IllegalStateException` —
-//! one table, so each reason is worded once and every message names the
-//! construct the program wrote.
+//! The refusals a program's own call earns as `IllegalStateException`: a wait,
+//! join, spawn or lock the program wrote and the runtime cannot honour. One
+//! table, so each reason is worded once and every message names the construct
+//! the program wrote.
+//!
+//! Failures of the machinery itself — the IO event loop's orphaned
+//! registration, a completion that panicked, an offload worker that died —
+//! have no door the program wrote and keep their wording beside the code that
+//! raises them (the `messages` module of `coro_scheduler`).
 //!
 //! A message reads `<door>: <reason>`. The door is the source spelling that
 //! reached the runtime — `await`, `.join()`, `spawn` — never the runtime symbol

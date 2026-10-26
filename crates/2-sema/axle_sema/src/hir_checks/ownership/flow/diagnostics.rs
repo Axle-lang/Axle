@@ -2,17 +2,15 @@
 //! writes, and the transfer a call or an allocation performs on its
 //! arguments.
 //!
-//! These functions don't recurse into children; the walker is the
-//! one that decides traversal order. They only inspect / mutate
-//! the lattice state and emit diagnostics on rule violations.
+//! None recurses; the walker decides traversal order. They inspect and mutate
+//! the lattice state and emit diagnostics.
 //!
-//! A transfer is charged at the **place the value came from**: the binding
-//! itself for a bare place, the field for a field read. The two differ in what
-//! they leave behind — the binding is gone, while only the field is, so the
-//! object stays readable and its remaining fields stay usable.
+//! A transfer is charged at the **place the value came from**: the binding for a
+//! bare place, the field for a field read. A binding is gone afterwards; only the
+//! field is, so the object and its other fields stay usable.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirExpr, HirLValue, PlaceRef, TypeId};
+use axle_hir::{HirCallExpr, HirExpr, HirFieldExpr, HirLValue, PlaceRef, TypeId};
 
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
@@ -22,10 +20,9 @@ use super::state::{BindingKey, BindingRoot, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
-/// Check whether `key` is in a state that admits a read at `span`.
-/// Emits the matching diagnostic on consumed / dropped /
-/// maybe-consumed bindings; bindings absent from the map are
-/// pre-flow values (top-level captures), no error.
+/// Whether `key` admits a read at `span`; consumed, dropped and maybe-consumed
+/// bindings emit their diagnostic. A binding absent from the map is a pre-flow
+/// value (a top-level capture).
 pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &State) {
     let Some(s) = state.get(key) else {
         return;
@@ -48,21 +45,16 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
     }
 }
 
-/// Check a read out of a **field**: the same lattice, keyed by the field place
-/// rather than by the binding under it.
-///
-/// The read is reported when the field's value already left — named as the
-/// source wrote it (`h.buf`) so the message points at the transfer that
-/// vacated it rather than at the whole object.
+/// A read out of a **field**: the same lattice keyed by the field place, reported
+/// as the source wrote it (`h.buf`) so the message points at the transfer that
+/// vacated it.
 pub(super) fn check_field_readable(
     t: &mut Tracker<'_>,
-    receiver: &HirExpr,
-    owner: TypeId,
-    index: u32,
+    access: &HirFieldExpr,
     span: Span,
     state: &State,
 ) {
-    if let Some(path) = field_path_of(receiver, owner, index) {
+    if let Some(path) = field_path_of(&access.receiver, access.origin, access.index) {
         check_readable(t, path.place, span, state);
     }
 }
@@ -71,9 +63,8 @@ pub(super) fn check_field_readable(
 /// binding to `Consumed` (or emit a diagnostic if the argument is currently
 /// borrowed). Arguments the callee only reads keep their state.
 ///
-/// The verdict is [`OwnershipFacts::consumes_arg`], not a test on the callee's
-/// signature written here: it merges what the callee declares with what its
-/// body does, and a second reading of either would drift from it.
+/// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
+/// declares with what its body does; a second reading would drift.
 ///
 /// [`OwnershipFacts::consumes_arg`]: axle_hir_facts::ownership::retention::OwnershipFacts::consumes_arg
 pub(super) fn apply_call_consume(
@@ -103,12 +94,9 @@ pub(super) fn apply_call_consume(
     }
 }
 
-/// `new Class(args)` — the constructor edge of an allocation, which lowers to
-/// an allocation node rather than a `Call` and so never reaches
-/// [`apply_call_consume`]. Walking the arguments alone was the whole
-/// obligation until a constructor could take a buffer into a field: the
-/// caller's binding is dead after that store, and a read of it is a
-/// use-after-move.
+/// `new Class(args)` — the constructor edge of an allocation, which is not a
+/// `Call` and never reaches [`apply_call_consume`]. A constructor can take a
+/// buffer into a field, so the caller's binding is dead after the store.
 pub(super) fn apply_alloc_consume(
     t: &mut Tracker<'_>,
     alloc: &HirExpr,
@@ -139,24 +127,15 @@ pub(super) fn apply_alloc_consume(
 /// `place = value` — a store into a location that outlives the binding the
 /// value came from **moves** it, so the binding is dead once the store lands.
 ///
-/// `new Wrapper(mine)` is the shape this exists for. It lowers to an allocation
-/// node, and when the constructor is spliced into the caller the store it
-/// performs — `w.w = mine` — is the only place the transfer is still visible:
-/// the allocation node's argument list is what the splice consumed. A read of
-/// `mine` after that store reads a buffer the wrapper's teardown frees, and one
-/// release only, so the miscompile is silent — the answer is wrong, not the
-/// program. A field source (`w2.w = h.buf`) is the same transfer one
-/// indirection out: what the store vacates is the field, and the object it came
-/// from still releases it.
+/// `new Wrapper(mine)` is the shape: once the constructor is spliced into the
+/// caller, the store it performs (`w.w = mine`) is the only place the transfer is
+/// still visible, and a read of `mine` afterwards reads a buffer the wrapper's
+/// teardown frees — a silent miscompile. A field source (`w2.w = h.buf`) is the
+/// same transfer one step out: the store vacates the field.
 ///
-/// The verdict is [`OwnershipFacts::store_consumes`], not a test on the store
-/// written here: it is the same rung the call path reads, and a second reading
-/// of the value's type would drift from it.
-///
-/// No `reject_borrow_transfer` counterpart: a *borrowed* value stored into a
-/// field is `ownership::borrow_escape`'s refusal (E0513), not a transfer this
-/// lattice charges — so the only misuse this shape adds is the read that
-/// follows.
+/// The verdict is [`OwnershipFacts::store_consumes`], the rung the call path
+/// reads. No borrow-transfer counterpart: a *borrowed* value stored into a field
+/// is `borrow_escape`'s refusal (E0513), so this shape adds only the later read.
 ///
 /// [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
 pub(super) fn apply_store_consume(
@@ -188,12 +167,10 @@ pub(super) fn apply_store_consume(
 
 /// The two source locations a transfer names.
 ///
-/// `at` is the expression performing the transfer — the call, the allocation,
-/// the store — and is what a transferred **binding** reports, as it always
-/// has. `value` is the operand the value is read from, and is what a
-/// transferred **field** reports: the field is the place that leaves, where
-/// the diagnostic reads as being about the value that went, not about the
-/// allocation that received it.
+/// `at` is the expression performing the transfer (call, allocation, store) and
+/// is what a transferred **binding** reports. `value` is the operand read from
+/// and is what a transferred **field** reports, so the diagnostic is about the
+/// value that went, not the allocation that received it.
 struct TransferSite {
     at: Span,
     value: Span,
@@ -201,22 +178,19 @@ struct TransferSite {
 
 /// Where a transferred value is taken from.
 enum TransferSource {
-    /// A bare place — the binding itself leaves.
+    /// A bare place: the binding itself leaves.
     Binding(BindingKey),
-    /// A field of a binding — only the field leaves; the object stays whole
-    /// and keeps releasing nothing that is gone.
+    /// A field of a binding: only the field leaves.
     Field(FieldPath),
-    /// A field read through a step the lattice does not key — an element, a
-    /// tuple slot, a chain past the bound ([`FieldChain::of`]). Nothing is
-    /// charged, but the binding under it still answers the `own`-from-borrow
-    /// test.
+    /// A field read through a step the lattice does not key (an element, a tuple
+    /// slot, a chain past the bound). Nothing is charged, but the binding still
+    /// answers the `own`-from-borrow test.
     UnkeyedField(BindingRoot),
 }
 
 impl TransferSource {
-    /// The binding the value is taken out of — what the `own`-from-borrow test
-    /// asks about, since a borrow is a claim about the caller's binding and
-    /// not about one of its fields.
+    /// The binding the value is taken out of; a borrow is a claim about it, not
+    /// about one of its fields.
     fn root(&self) -> BindingKey {
         match self {
             TransferSource::Binding(key) => *key,
@@ -229,16 +203,14 @@ impl TransferSource {
 /// The place a stored value is taken **from** — the binding itself for a bare
 /// place, the field for a field projection.
 ///
-/// An **element** projection is deliberately not followed. An array's per-slot
-/// teardown is emitted only when nothing outside the binding can reach the
-/// objects its slots hold, so `dst[0] = src[0]` abandons the object rather than
-/// releasing it twice — reading `src` afterwards is legal, and
-/// `owned_class_element_aliased_between_buffers` is the sample that says so.
+/// An **element** projection is deliberately not followed: an array's per-slot
+/// teardown is emitted only when nothing outside the binding reaches its
+/// objects, so `dst[0] = src[0]` abandons rather than double-releases and reading
+/// `src` is legal (`owned_class_element_aliased_between_buffers`).
 ///
-/// A place with no slot behind it — a global, a scoped path, `self` — leaves
-/// the transfer uncharged here, as does a tuple slot, whose container releases
-/// nothing. A transfer out of a field of `self` is refused where it is written
-/// instead (`ownership::receiver_move`, E0765).
+/// A global, a scoped path, `self` or a tuple slot leaves the transfer uncharged
+/// here; a transfer out of a field of `self` is refused at its write
+/// (`ownership::receiver_move`, E0765).
 fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
     let place = value.as_place()?;
     match place {
@@ -276,9 +248,8 @@ fn apply_transfer(
 
 /// Charge a field whose value left, at the span of the transfer that took it.
 ///
-/// A field already charged is a second transfer of one value — the same
-/// use-after-move a binding reports — so it is reported rather than charged
-/// again, and the first transfer's span is what stays.
+/// A field already charged is a second transfer, reported rather than charged
+/// again; the first span stays.
 fn charge_field(t: &mut Tracker<'_>, place: BindingKey, span: Span, state: &mut State) {
     if matches!(state.get(place), Some(BindingState::Consumed { .. })) {
         let name = t.name_of(place);
@@ -291,12 +262,10 @@ fn charge_field(t: &mut Tracker<'_>, place: BindingKey, span: Span, state: &mut 
 /// The two keys a field projection stands for: the binding it is read out of,
 /// and the field place itself.
 ///
-/// The root answers the `own`-from-borrow test — what the caller owns. The
-/// place answers every transition, since a field carries its own liveness: a
-/// binding whose field moved out is otherwise whole, and charging the root
-/// instead is what refused an object refilled field by field. The root is the
-/// binding the chain bottoms out at, and the place is the whole chain
-/// ([`FieldChain`]), so `a.b.buf` and `a.c.buf` are two places.
+/// The root answers the `own`-from-borrow test. The place answers every
+/// transition, since a field carries its own liveness; charging the root would
+/// refuse an object refilled field by field. The place is the whole chain
+/// ([`FieldChain`]), so `a.b.buf` and `a.c.buf` differ.
 #[derive(Clone, Copy)]
 struct FieldPath {
     root: BindingRoot,
@@ -325,8 +294,8 @@ fn root_of(root: RootBinding) -> BindingRoot {
 
 /// E0504 — a borrow handed to a parameter that asked for ownership.
 ///
-/// The state is left alone: the error is already reported, and consuming a
-/// binding the caller never owned would only cascade a second diagnostic.
+/// The state is left alone: consuming a binding the caller never owned would
+/// cascade a second diagnostic.
 fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
     if !matches!(state.get(key), Some(BindingState::LiveBorrow)) {
         return;
@@ -338,8 +307,7 @@ fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, stat
 /// The caller's binding does not survive the call — whether the callee declared
 /// `own` or the body took possession without declaring it.
 ///
-/// A binding already reported dead is left as it is, so one misuse yields one
-/// diagnostic rather than one per subsequent use.
+/// A binding already reported dead is left as it is: one misuse, one diagnostic.
 fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
     match state.get(key) {
         Some(BindingState::Consumed { .. }) => {
@@ -349,19 +317,18 @@ fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut
         Some(BindingState::LiveOwned) => {
             state.set(key, BindingState::Consumed { at: span });
         }
-        _ => {}
+        Some(BindingState::LiveBorrow)
+        | Some(BindingState::Dropped { .. })
+        | Some(BindingState::MaybeConsumed { .. })
+        | None => {}
     }
 }
 
-/// `target = …` — rebind the lvalue to `LiveOwned`. Local / Param assignments
-/// restore liveness (so a subsequent use is valid even if a prior consume
-/// marked the slot Consumed), and put a whole object behind the binding, which
-/// takes the fields the old one had charged with it. A **field** write puts a
-/// value into the field, so the field is no longer the place a moved value
-/// left — an object refilled field by field stays whole — and a new object
-/// there takes the fields charged inside the old one with it. An Index / Deref write
-/// mutates through a pointer into a place that outlives the binding, and
-/// restores nothing.
+/// `target = …` — rebind the lvalue to `LiveOwned`. A Local / Param assignment
+/// restores liveness and drops the fields the old object had charged. A **field**
+/// write stops the field being the place a moved value left, so an object
+/// refilled field by field stays whole. An Index / Deref write mutates through a
+/// pointer into a place outliving the binding and restores nothing.
 pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
@@ -370,15 +337,19 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
             state.set(key, BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
-            // A write mutates *through* the binding; it transfers no ownership.
-            // A `borrowed`/`mut` param keeps its `LiveBorrow` contract (so a later
-            // `own`-transfer still trips E0504); only an owned param is restored
-            // to `LiveOwned`. A borrowed param never reaches `Consumed`, so the
-            // current state alone tells the two apart.
+            // A write transfers no ownership. A `borrowed`/`mut` param keeps
+            // `LiveBorrow` (a later `own`-transfer still trips E0504); only an owned
+            // one is restored. A borrowed param never reaches `Consumed`.
             let key = BindingKey::Param(id.0);
             let restored = match state.get(key) {
                 Some(BindingState::LiveBorrow) => BindingState::LiveBorrow,
-                _ => BindingState::LiveOwned,
+                Some(
+                    BindingState::LiveOwned
+                    | BindingState::Consumed { .. }
+                    | BindingState::Dropped { .. }
+                    | BindingState::MaybeConsumed { .. },
+                )
+                | None => BindingState::LiveOwned,
             };
             state.forget_field_keys(BindingRoot::Param(id.0));
             state.set(key, restored);
@@ -394,27 +365,20 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 state.set(path.place, BindingState::LiveOwned);
             }
         }
-        // An Index / Deref write is a mutation through a pointer into a place
-        // that outlives the binding; it restores no binding's liveness.
+        // A write through a pointer restores no binding's liveness.
         HirLValue::Index { .. } | HirLValue::Deref(_) | HirLValue::Error => {}
     }
 }
 
-/// Project a `Local(id)` / `Param(id)` expression to its
-/// [`BindingKey`]. Returns `None` for compound shapes (field,
-/// index, …) — those don't have a single binding the lattice
-/// tracks.
+/// The [`BindingKey`] of a `Local` / `Param` expression; `None` for compound
+/// shapes, which have no single tracked binding.
 pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
-    // Enumerated, no wildcard: a new `PlaceRef` must break this match rather
-    // than fall through to `None`, which is not neutral — it means "the lattice
-    // does not track this place", silently disarming every consumer, the
-    // `free(borrowed_param)` gate (E0514) included.
+    // Enumerated: a new `PlaceRef` falling through to `None` would silently
+    // disarm every consumer, the E0514 `free(borrowed_param)` gate included.
     match place {
         PlaceRef::Local(id) => Some(BindingKey::Local(id.0)),
         PlaceRef::Param(id) => Some(BindingKey::Param(id.0)),
-        // Not a single binding the lattice tracks: a global outlives every
-        // frame, and each compound shape is a projection *through* a binding
-        // whose own state the projection does not change.
+        // A global outlives every frame; a projection leaves its binding's state unchanged.
         PlaceRef::Global(_)
         | PlaceRef::Field(_)
         | PlaceRef::SafeField(_)

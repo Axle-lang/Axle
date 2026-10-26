@@ -14,7 +14,7 @@
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
-use axle_sema::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
+use axle_sema::{analyze_with_opts, AnalyzeOptions, EntryPoint, HirProgram, SemanticResult};
 
 /// The embedded stdlib metadata, decoded once per test binary, so a fixture
 /// sees the prelude a real compilation sees rather than an empty one.
@@ -35,6 +35,6 @@ pub fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     let program = axle_parser::parse(tokens).map_err(|_| vec![])?;
     analyze_with_opts(
         &program,
-        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
+        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_entry_point(EntryPoint::Optional),
     )
 }

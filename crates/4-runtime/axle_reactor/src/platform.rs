@@ -28,7 +28,7 @@
 
 use polling::{Event, Poller};
 
-use crate::RawSocket;
+use crate::ids::SocketHandle;
 
 /// Register `socket` for the readiness `ev` describes.
 ///
@@ -38,16 +38,16 @@ use crate::RawSocket;
 /// before `socket` is closed. A queue holding a registration for a closed
 /// handle names a descriptor the OS may have reissued to something else.
 #[cfg(unix)]
-pub(crate) unsafe fn add(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::Result<()> {
-    poller.add(socket as std::os::fd::RawFd, ev)
+pub(crate) unsafe fn add(poller: &Poller, socket: SocketHandle, ev: Event) -> std::io::Result<()> {
+    poller.add(socket.0 as std::os::fd::RawFd, ev)
 }
 
 /// Re-point `socket`'s existing registration at `ev`.
 #[cfg(unix)]
-pub(crate) fn modify(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::Result<()> {
+pub(crate) fn modify(poller: &Poller, socket: SocketHandle, ev: Event) -> std::io::Result<()> {
     // SAFETY: `socket` is live for the call — see the module header.
     poller.modify(
-        unsafe { std::os::fd::BorrowedFd::borrow_raw(socket as std::os::fd::RawFd) },
+        unsafe { std::os::fd::BorrowedFd::borrow_raw(socket.0 as std::os::fd::RawFd) },
         ev,
     )
 }
@@ -55,9 +55,9 @@ pub(crate) fn modify(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::
 /// Drop `socket`'s registration. Deleting an absent one is an error the
 /// callers read as "there was nothing to drop".
 #[cfg(unix)]
-pub(crate) fn delete(poller: &Poller, socket: RawSocket) -> std::io::Result<()> {
+pub(crate) fn delete(poller: &Poller, socket: SocketHandle) -> std::io::Result<()> {
     // SAFETY: as `modify`.
-    poller.delete(unsafe { std::os::fd::BorrowedFd::borrow_raw(socket as std::os::fd::RawFd) })
+    poller.delete(unsafe { std::os::fd::BorrowedFd::borrow_raw(socket.0 as std::os::fd::RawFd) })
 }
 
 /// See the Unix arm.
@@ -66,18 +66,18 @@ pub(crate) fn delete(poller: &Poller, socket: RawSocket) -> std::io::Result<()> 
 ///
 /// See the Unix arm.
 #[cfg(windows)]
-pub(crate) unsafe fn add(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::Result<()> {
-    poller.add(socket as std::os::windows::io::RawSocket, ev)
+pub(crate) unsafe fn add(poller: &Poller, socket: SocketHandle, ev: Event) -> std::io::Result<()> {
+    poller.add(socket.0 as std::os::windows::io::RawSocket, ev)
 }
 
 /// See the Unix arm.
 #[cfg(windows)]
-pub(crate) fn modify(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::Result<()> {
+pub(crate) fn modify(poller: &Poller, socket: SocketHandle, ev: Event) -> std::io::Result<()> {
     // SAFETY: `socket` is live for the call — see the module header.
     poller.modify(
         unsafe {
             std::os::windows::io::BorrowedSocket::borrow_raw(
-                socket as std::os::windows::io::RawSocket,
+                socket.0 as std::os::windows::io::RawSocket,
             )
         },
         ev,
@@ -86,9 +86,11 @@ pub(crate) fn modify(poller: &Poller, socket: RawSocket, ev: Event) -> std::io::
 
 /// See the Unix arm.
 #[cfg(windows)]
-pub(crate) fn delete(poller: &Poller, socket: RawSocket) -> std::io::Result<()> {
+pub(crate) fn delete(poller: &Poller, socket: SocketHandle) -> std::io::Result<()> {
     // SAFETY: as `modify`.
     poller.delete(unsafe {
-        std::os::windows::io::BorrowedSocket::borrow_raw(socket as std::os::windows::io::RawSocket)
+        std::os::windows::io::BorrowedSocket::borrow_raw(
+            socket.0 as std::os::windows::io::RawSocket,
+        )
     })
 }

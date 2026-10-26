@@ -11,10 +11,9 @@ use crate::labels;
 
 /// `super(args)` inside a derived-class constructor.
 ///
-/// Reads the pre-resolved `base_ctor` field off the HIR (sema populates it in
-/// `stmt::super_call::super_call`). `None` is a site sema declined to resolve, which
-/// every route to it now reports with its own E0xxx — so a `None` here is the
-/// two phases disagreeing, not a shape codegen must name.
+/// Reads the `base_ctor` sema resolved onto the node. `None` is a site sema
+/// declined to resolve, which reports its own E0xxx, so it reaching codegen is
+/// the two phases disagreeing.
 pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sc: &HirSuperCall,
@@ -24,7 +23,6 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     };
     let base_ctor = cg.resolve_function(ctor_fid)?;
 
-    // Resolve `self` — the first param of the enclosing function.
     let self_param_id = cg
         .state
         .bindings
@@ -33,11 +31,8 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
     let self_val = self_slot.read(cg.ir(), labels::LL_SUPER_SELF)?;
 
-    // Lower the caller-supplied args and prepend `self`. Width
-    // matching against the base ctor's LLVM signature is handled
-    // upstream by `stmt::super_call::super_arg_check` (`wrap_implicit_widening`
-    // wraps mismatched numerics with a `HirCast` before this point).
-    let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::None)?;
+    // Sema's `super_arg_check` wraps width-mismatched numerics in a `HirCast`.
+    let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::NoCarrier)?;
     cg.ir().call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())
 }

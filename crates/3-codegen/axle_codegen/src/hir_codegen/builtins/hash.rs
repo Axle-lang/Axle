@@ -1,35 +1,27 @@
 //! `hash_key(k) : i64` — static dispatch from a generic key's
 //! type to the right hash backend.
 //!
-//! Dispatched here at codegen rather than in sema so the
-//! monomorphisation pass stays oblivious: it clones the generic
-//! body verbatim, and the `hash_key` call resolves to the right
-//! backend at lowering time based on `args[0].ty` (already concrete
-//! after sema's instantiation pass).
+//! Dispatched here rather than in sema so monomorphisation stays oblivious: it
+//! clones the generic body verbatim and the call resolves on `args[0].ty`,
+//! concrete after instantiation.
 //!
 //! Backend selection:
 //!
 //! | arg type                         | lowering                                          |
 //! |----------------------------------|---------------------------------------------------|
 //! | `string`                         | `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)` |
-//! | `i64`                            | inline double-keyed SplitMix64                    |
-//! | `i32` / `i16` / `i8` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
-//! | `User(_)` (class handle)         | ptrtoint to i64 → inline double-keyed SplitMix64  |
+//! | `i64` / `u64`                     | inline double-keyed SplitMix64                    |
+//! | `i8..i32` / `u8..u32` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
+//! | `User(_)` / trait object         | ptrtoint to i64 → inline double-keyed SplitMix64  |
 //!
-//! Integer keys inline `splitmix64(x ^ k0) ^ k1` (xor + two
-//! multiplies + two xor-shifts + two key-xors) so the SwissTable
-//! probe loop keeps the hash state in registers without a per-call
-//! FFI boundary. The post-XOR with `k1` is what makes the keying
-//! non-recoverable: SplitMix64 is a public bijection, so a single
-//! observed `splitmix64(x ^ k0)` would leak `k0` — masking the
-//! output with an independent `k1` blocks that inversion.
+//! Integer keys inline `splitmix64(x ^ k0) ^ k1` so the SwissTable probe loop
+//! keeps the hash state in registers with no FFI hop. The post-XOR with `k1`
+//! makes the keying non-recoverable: SplitMix64 is a public bijection, so one
+//! observed `splitmix64(x ^ k0)` would leak `k0`.
 //!
-//! The key is a 128-bit OS-CSPRNG seed split across two module-local
-//! globals, `@axle_hash_seed_lo` (`k0`) and `@axle_hash_seed_hi`
-//! (`k1`), written once at the top of `main`'s prologue through two
-//! `__axle_stdlib_random_nextI64` draws (xoshiro256** seeded from
-//! `getrandom`). HashDoS resistance holds: the attacker can neither
-//! guess the seed (OS entropy) nor recover it from outputs.
+//! The key is a 128-bit OS-CSPRNG seed in two globals, `@axle_hash_seed_lo`
+//! (`k0`) and `@axle_hash_seed_hi` (`k1`), written once in `main`'s prologue
+//! from two `__axle_stdlib_random_nextI64` draws.
 //!
 //! **Write-once is a concurrency claim too.** Both globals are plain
 //! non-atomic `i64`s, and every thread that hashes loads them. That is a data
@@ -40,16 +32,12 @@
 //! mutable state and require them to become atomic.
 //!
 //! String keys route through the pure-Axle `hashStringSeeded`
-//! (`axle_stdlib/axle/text/hashing.axle`) — a keyed multiply-mix over the
-//! AxleString's byte buffer, finalised through a `k1`-keyed SplitMix
-//! step. The Axle body inlines `__string_byte_at` /
-//! `__string_byte_len` (which lower to `gep i8 + load i8`
-//! directly — see `builtins::strings`) so the hot loop has no FFI
-//! hop.
+//! (`axle_stdlib/axle/text/hashing.axle`), SipHash-1-3 over the byte buffer; its
+//! body inlines `__string_word_at` / `__string_byte_at` / `__string_byte_len`
+//! (`builtins::strings`), so the hot loop has no FFI hop.
 //!
-//! Compile-time error: `f64` / `f32` keys are rejected — NaN-
-//! equality and precision-as-identity are footguns this side
-//! intentionally omits.
+//! `f64` / `f32` keys are rejected: NaN equality and precision-as-identity are
+//! footguns.
 //!
 //! `hashString(s)` — the content hash documented stable across runs —
 //! calls `hashStringSeeded` directly rather than through this builtin, so
@@ -67,24 +55,25 @@ use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::{Addr, Int, Value};
 use axle_codegen_kernel::{downcast, module};
 
+use super::widen::Widening;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::invariant_md;
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (exactly one key) is guaranteed by the dispatcher's `Arity::Exact(1)`
-    // check. Peel the ownership wrappers sema attaches to user-class bindings
-    // (`HeapOwned<User(_)>` / `HeapShared<User(_)>`) so the dispatcher sees the
-    // underlying type; the ABI representation is the same either way.
+    // The ABI representation is the same under the ownership wrappers sema
+    // attaches to user-class bindings, so dispatch on the peeled type.
     let arg_ty = args[0].ty.peel_ownership();
     let lowered = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
         HirType::I64 | HirType::U64 => {
-            let key = downcast::expect_int(lowered, "hash_key i64 operand lowers to an integer")?;
+            let key =
+                downcast::expect_int(lowered, msg::HASH_KEY_I64_OPERAND_LOWERS_TO_AN_INTEGER)?;
             inline_mix_i64(cg, key)
         }
         // Every narrow key widens by `zext`, signed or not: the hash is over
@@ -98,7 +87,14 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         | HirType::U8
         | HirType::Bool
         | HirType::Char => {
-            let widened = widen_int_to_i64(cg, lowered)?;
+            let narrow =
+                downcast::expect_int(lowered, msg::HASH_KEY_NARROW_INTEGER_KEY_IS_AN_INTEGER)?;
+            let widened = Widening {
+                target: IntBits::B64,
+                signedness: Signedness::Unsigned,
+                label: labels::LL_HASH_KEY_WIDE,
+            }
+            .apply_to_int(cg, narrow)?;
             inline_mix_i64(cg, widened)
         }
         // A user-class instance is an LLVM pointer: pointer identity IS the hash
@@ -108,12 +104,33 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         // through.
         HirType::User(_) | HirType::TraitObject { .. } => {
             let ptr_v =
-                downcast::expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
+                downcast::expect_ptr(lowered, msg::HASH_KEY_USER_CLASS_HANDLE_LOWERS_TO_A_POINTER)?;
             let i64_ty = cg.types().int(IntBits::B64);
-            let int_v = cg.ir().ptr_to_int(ptr_v, i64_ty, labels::LL_NOOP)?;
+            let int_v = cg
+                .ir()
+                .ptr_to_int(ptr_v, i64_ty, labels::LL_HASH_KEY_ADDR)?;
             inline_mix_i64(cg, int_v)
         }
-        other => Err(internal_err(msg::hash_key_unsupported_ty(other))),
+        // Floats are refused by design (NaN equality, precision as identity);
+        // every other variant is named so a new `HirType` forces a decision here.
+        HirType::F32
+        | HirType::F64
+        | HirType::Unit
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => Err(internal_err(msg::hash_key_unsupported_ty(arg_ty))),
     }
 }
 
@@ -165,15 +182,26 @@ pub(in crate::hir_codegen) fn define_shared_seed(
 }
 
 /// Load the 128-bit hash key `(k0, k1)` from the seed globals.
+///
+/// The prologue stores the seed once, before any hash site can run — the
+/// ordering `check_hash_seed_before_use.sh` freezes — and nothing re-stores
+/// either global. The prologue store and both loads carry the same
+/// `!invariant.group`, so LLVM may answer a load from the store and hoist it
+/// across calls that may write other memory, without claiming the location was
+/// never written.
 fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(Value<'ctx>, Value<'ctx>), CodegenError> {
-    let lo = cg
-        .ir()
-        .load_at(hash_seed_global(cg, LL_HASH_SEED_LO)?, labels::LL_NOOP)?;
-    let hi = cg
-        .ir()
-        .load_at(hash_seed_global(cg, LL_HASH_SEED_HI)?, labels::LL_NOOP)?;
+    let lo = cg.ir().load_at(
+        hash_seed_global(cg, LL_HASH_SEED_LO)?,
+        labels::LL_HASH_SEED_LO_LOAD,
+    )?;
+    cg.attach_invariant_group(lo, invariant_md::HASH_SEED_GROUP)?;
+    let hi = cg.ir().load_at(
+        hash_seed_global(cg, LL_HASH_SEED_HI)?,
+        labels::LL_HASH_SEED_HI_LOAD,
+    )?;
+    cg.attach_invariant_group(hi, invariant_md::HASH_SEED_GROUP)?;
     Ok((lo, hi))
 }
 
@@ -187,7 +215,8 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init(
         let word =
             call_stdlib_returning_i64(cg, mod_path::RANDOM, fn_name::NEXT_I64, CallArgs::new())?;
         let g = hash_seed_global(cg, name)?;
-        cg.ir().store_at(g, word)?;
+        let store = cg.ir().store_at(g, word)?;
+        cg.attach_invariant_store_group(store, invariant_md::HASH_SEED_GROUP)?;
     }
     Ok(())
 }
@@ -212,7 +241,7 @@ fn call_stdlib_returning_i64<'ctx>(
     let i64_ty = cg.types().int(IntBits::B64);
     let signature = args.fn_type(i64_ty)?;
     let func = cg.declare_shaped_fn(&symbol, signature)?;
-    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    let site = cg.ir().call(func, &args, labels::LL_HASH_STDLIB_CALL)?;
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)
 }
 
@@ -224,51 +253,46 @@ fn inline_mix_i64<'ctx, 'hir>(
     x: Int<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (k0, k1) = load_hash_key(cg)?;
-    let k0 = downcast::expect_int(k0, "hash seed lo (k0) is i64")?;
-    let k1 = downcast::expect_int(k1, "hash seed hi (k1) is i64")?;
-    // SplitMix64: h = x ^ k0; mix two times; finaliser xor-shift.
-    let h0 = cg.ir().xor(x, k0, labels::LL_NOOP)?;
-    let c1 = cg.ir().const_u64(SPLITMIX64_MUL1);
-    let s1 = cg.ir().const_u64(SPLITMIX64_SHIFT1);
-    let h1 = {
-        let shifted = cg
-            .ir()
-            .right_shift(h0, s1, Signedness::Unsigned, labels::LL_NOOP)?;
-        let xored = cg.ir().xor(h0, shifted, labels::LL_NOOP)?;
-        cg.ir().int_mul(xored, c1, labels::LL_NOOP)?
-    };
-    let c2 = cg.ir().const_u64(SPLITMIX64_MUL2);
-    let s2 = cg.ir().const_u64(SPLITMIX64_SHIFT2);
-    let h2 = {
-        let shifted = cg
-            .ir()
-            .right_shift(h1, s2, Signedness::Unsigned, labels::LL_NOOP)?;
-        let xored = cg.ir().xor(h1, shifted, labels::LL_NOOP)?;
-        cg.ir().int_mul(xored, c2, labels::LL_NOOP)?
-    };
+    let k0 = downcast::expect_int(k0, msg::HASH_SEED_LO_K0_IS_I64)?;
+    let k1 = downcast::expect_int(k1, msg::HASH_SEED_HI_K1_IS_I64)?;
+    let h0 = cg.ir().xor(x, k0, labels::LL_HASH_MIX_SEEDED)?;
+    let h1 = splitmix_round(cg, h0, SPLITMIX64_SHIFT1, SPLITMIX64_MUL1)?;
+    let h2 = splitmix_round(cg, h1, SPLITMIX64_SHIFT2, SPLITMIX64_MUL2)?;
     let s3 = cg.ir().const_u64(SPLITMIX64_SHIFT3);
     let shifted = cg
         .ir()
-        .right_shift(h2, s3, Signedness::Unsigned, labels::LL_NOOP)?;
-    let h3 = cg.ir().xor(h2, shifted, labels::LL_NOOP)?;
-    // Mask the bijection's output with the independent high key so a
-    // single observed hash can't be inverted back to k0.
-    let keyed = cg.ir().xor(h3, k1, labels::LL_NOOP)?;
+        .right_shift(h2, s3, Signedness::Unsigned, labels::LL_HASH_MIX_SHIFT)?;
+    let h3 = cg.ir().xor(h2, shifted, labels::LL_HASH_MIX_XOR)?;
+    // The independent high key masks the bijection's output, so one observed
+    // hash cannot be inverted back to k0.
+    let keyed = cg.ir().xor(h3, k1, labels::LL_HASH_MIX_KEYED)?;
     Ok(keyed.into())
+}
+
+/// One SplitMix64 round: `(h ^ (h >> shift)) * multiplier`.
+fn splitmix_round<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    h: Int<'ctx>,
+    shift: u64,
+    multiplier: u64,
+) -> Result<Int<'ctx>, CodegenError> {
+    let shift = cg.ir().const_u64(shift);
+    let multiplier = cg.ir().const_u64(multiplier);
+    let shifted = cg
+        .ir()
+        .right_shift(h, shift, Signedness::Unsigned, labels::LL_HASH_MIX_SHIFT)?;
+    let xored = cg.ir().xor(h, shifted, labels::LL_HASH_MIX_XOR)?;
+    Ok(cg
+        .ir()
+        .int_mul(xored, multiplier, labels::LL_HASH_MIX_MUL)?)
 }
 
 /// `hash_key(string)` → `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)`.
 ///
-/// The one site that could take an **AES-NI** path — an `aesenc` round would
-/// recover what the SipHash-1-3 stdlib call costs on hash-dominated workloads.
-/// Not taken, on a property rather than an effort estimate: the aHash family has
-/// **no proof**, its author claiming DoS-resistance by construction, and this
-/// side declines to trade an analysed primitive for a fast plausible one. The
-/// branch would also be codegen-only (the stdlib blob is merged whole, so an
-/// `.axle` `aesenc` would land in every module including non-x86 ones) and needs
-/// its own `cpuid` bit, since AES-NI is orthogonal to the `x86-64-v{2,3,4}`
-/// levels `TargetSpec` names. Nothing depends on the value — the digest is
-/// already process-random.
+/// The one site that could take an AES-NI path, and does not: the aHash family
+/// has no security proof, the branch would be codegen-only (the stdlib blob is
+/// merged whole), and AES-NI needs its own `cpuid` bit outside the
+/// `x86-64-v{2,3,4}` levels `TargetSpec` names.
 ///
 /// Ordering invariant: passing the key needs it populated, and a call reached
 /// before `main`'s prologue observes key=0 (HashDoS-vulnerable). It holds
@@ -284,17 +308,4 @@ fn call_hash_string<'ctx, 'hir>(
     let (k0, k1) = load_hash_key(cg)?;
     let args = CallArgs::new().and(s).and(k0).and(k1);
     call_stdlib_returning_i64(cg, mod_path::HASHING, fn_name::HASH_STRING_SEEDED, args)
-}
-
-fn widen_int_to_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: Value<'ctx>,
-) -> Result<Int<'ctx>, CodegenError> {
-    let int_v = downcast::expect_int(v, "hash_key narrow integer key is an integer")?;
-    let i64_ty = cg.types().int(IntBits::B64);
-    if int_v.bits() == 64 {
-        return Ok(int_v);
-    }
-    let widened = cg.ir().int_z_extend(int_v, i64_ty, labels::LL_NOOP)?;
-    Ok(widened)
 }

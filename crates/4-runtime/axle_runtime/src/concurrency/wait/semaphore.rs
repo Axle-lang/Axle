@@ -2,7 +2,7 @@
 
 use crate::sync::Mutex;
 
-use super::closed::or_closed;
+use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList};
 use super::{wait_until, Closed, Poll};
 
@@ -17,7 +17,7 @@ pub struct TaskSemaphore {
 
 struct SemaphoreState {
     permits: i32,
-    closed: bool,
+    closed: Openness,
     waiters: WaitList,
 }
 
@@ -27,7 +27,7 @@ impl TaskSemaphore {
         TaskSemaphore {
             state: Mutex::new(SemaphoreState {
                 permits: if permits < 0 { 0 } else { permits },
-                closed: false,
+                closed: Openness::Open,
                 waiters: WaitList::new(),
             }),
         }
@@ -68,10 +68,10 @@ impl TaskSemaphore {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed {
+            if state.closed == Openness::Shut {
                 return;
             }
-            state.closed = true;
+            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);

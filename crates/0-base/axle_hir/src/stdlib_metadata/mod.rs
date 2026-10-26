@@ -144,10 +144,8 @@ impl StdlibMetadata {
         }
     }
 
-    /// Build an empty metadata blob stamped with the current
-    /// schema version. Used as the "no stdlib loaded" fallback
-    /// during tests and when the build-time pipeline isn't wired
-    /// yet.
+    /// An empty blob stamped with the current schema version: the "no stdlib
+    /// loaded" fallback of tests and of a build that has produced none.
     pub fn empty() -> Self {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
@@ -417,7 +415,7 @@ mod tests {
     }
 
     /// `find_class_any_module` must agree with the linear scan
-    /// (which it now caches). Two modules, each declaring a class —
+    /// (which it caches). Two modules, each declaring a class —
     /// the lookup picks the first one (shadowing semantics
     /// preserved) and returns `None` for missing names.
     #[test]

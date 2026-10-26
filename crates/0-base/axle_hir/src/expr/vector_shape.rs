@@ -41,6 +41,12 @@ pub struct VectorShape {
     pub lanes: u32,
 }
 
+/// Width of the `i32` a `movemask` packs up to this many lane bits into; also the
+/// lane count above which one `i32` no longer holds a bit per lane.
+const MASK_NARROW_WORD_BITS: u32 = 32;
+/// Width of the `i64` a `movemask` of more than [`MASK_NARROW_WORD_BITS`] lanes packs into.
+const MASK_WIDE_WORD_BITS: u32 = 64;
+
 impl VectorShape {
     /// Constructor — purely for `let s = VectorShape::new(F32, 8);`
     /// ergonomics, equivalent to the struct literal.
@@ -103,10 +109,10 @@ impl VectorShape {
     /// `i32` up to 32 lanes, `i64` above: a 64-lane `u8x64` mask needs every
     /// bit of an `i64`, and a narrower shape packs into an `i32`.
     pub fn mask_word_bits(self) -> u32 {
-        if self.lanes > 32 {
-            64
+        if self.lanes > MASK_NARROW_WORD_BITS {
+            MASK_WIDE_WORD_BITS
         } else {
-            32
+            MASK_NARROW_WORD_BITS
         }
     }
 

@@ -1,0 +1,85 @@
+//! The per-function contracts a source annotation or a sema pass states:
+//! floating-point precision, inlining, heat and whether a call may park.
+//!
+//! Every enum defaults to the "nothing declared" word, which is the value a
+//! function built before the stamping pass reads.
+
+/// Floating-point precision contract for a function; maps to LLVM's fast-math
+/// flag bundle. `Contract` permits fused multiply-add and none of the
+/// reassociation, NaN, infinity or signed-zero relaxations that change
+/// observable arithmetic.
+///
+/// The source picks one with `@float(fast)`, `@float(strict)` or
+/// `@float(contract)` — the words are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FpMode {
+    /// All relaxations off. Safe for hash and crypto code.
+    Strict,
+    /// `contract` only — `fma` fusion and nothing else. The default.
+    #[default]
+    Contract,
+    /// Every relaxation (`nnan`/`ninf`/`nsz`/`arcp`/`contract`/`afn`/`reassoc`),
+    /// for code indifferent to NaNs, signed zeros and reassociation.
+    Fast,
+}
+
+/// Whether calling a function may park the calling task: its frame, or one it
+/// calls on the same stack, waits on something another task or the kernel
+/// releases — a channel, a lock, a latch, a blocking call handed to a worker.
+///
+/// `Returns` is the default for the reason that it is only a claim about the
+/// body the compilation cannot see: a body it *can* see is read for its own
+/// waits, and a native that says nothing is taken at its word.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Wait {
+    /// Calling it never parks the caller.
+    #[default]
+    Returns,
+    /// `@wait(parks)`: calling it may park the caller's task — or drive the
+    /// thread's loop in place, when the caller is not a task.
+    Parks,
+}
+
+/// How often a function's source declares it runs, written `@heat(…)` — the
+/// words are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Heat {
+    /// Nothing declared: the analyses and LLVM judge.
+    #[default]
+    Unmarked,
+    /// `@heat(cold)`: rarely run. Kept out of line, its call sites laid out as
+    /// unlikely — the path that stuffs a byte, reports an error, grows a
+    /// buffer.
+    Cold,
+}
+
+/// What a function's source asks of inlining, written `@inline(…)` — the words
+/// are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InlineRequest {
+    /// Nothing asked: `inline_decision` judges by size.
+    #[default]
+    Unmarked,
+    /// `@inline(always)`: folded into every caller, wherever folding is legal.
+    Always,
+    /// `@inline(never)`: kept out of line.
+    Never,
+}
+
+/// Compiler hint to the LLVM inliner — set by sema, read by codegen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InlineHint {
+    /// No hint — let LLVM's cost model decide.
+    #[default]
+    None,
+    /// `inlinehint` — soft suggestion. Sema picks this when the
+    /// body has at most `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`
+    /// statements but isn't a single-return-leaf.
+    Hint,
+    /// `alwaysinline` — body is a single trivial expression, must
+    /// inline regardless of opt level (the `is_trivial` rule).
+    Always,
+    /// `noinline` — the body was moved out of a caller so the caller folds
+    /// small (`HirFunction::split_from`); folding it back undoes the move.
+    Never,
+}

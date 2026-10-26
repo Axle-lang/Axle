@@ -17,20 +17,18 @@
 
 use std::alloc::{alloc, dealloc, Layout};
 
+use axle_common::abi::symbol;
+
 /// Size of a single arena chunk in bytes (64 KiB).
 pub(super) const CHUNK_SIZE: usize = 64 * 1024;
-/// Alignment used for every arena allocation. **Must stay in lock-
-/// step with `axle_common::abi::symbol::ARENA_ALIGN`** — codegen
-/// emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined
-/// fast-path, so a divergence would corrupt every allocation.
-/// The pairing is checked at unit-test time (see `tests::abi_align_matches`)
-/// rather than via a const-assert because `axle_runtime` only has
-/// `axle_common` as a build-dependency — we do not want to pull it
-/// in as a runtime dependency just to evaluate one constant.
-pub(super) const ALIGN: usize = 16;
+/// Alignment of every arena allocation. Taken from the ABI constant because
+/// codegen emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined fast
+/// path: a second spelling here could diverge from it and corrupt every
+/// allocation.
+pub(super) const ALIGN: usize = symbol::ARENA_ALIGN as usize;
 
 /// Maximum number of chunks one execution context's freelist retains
-/// across `axle_arena_reset` calls. A pathological
+/// across whole-pool resets. A pathological
 /// `arena Foo(); reset(); …` loop would otherwise grow the freelist
 /// without bound. Beyond the cap the chunk's backing alloc is dropped
 /// rather than pooled, bounding what stays resident per context to
@@ -56,8 +54,7 @@ pub(super) struct ArenaChunk {
 }
 
 // A compile-time `Layout`: CHUNK_SIZE and ALIGN are non-zero powers of two, so
-// editing either to an invalid value fails the build. ALIGN stays in lock-step
-// with `axle_common::abi::symbol::ARENA_ALIGN` (`tests::abi_align_matches`).
+// editing either to an invalid value fails the build.
 const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
     Ok(l) => l,
     Err(_) => panic!("arena chunk layout is statically invalid"),

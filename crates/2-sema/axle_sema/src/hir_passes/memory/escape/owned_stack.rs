@@ -56,7 +56,7 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
         // reads like a never-elided container whose destructor then frees stack
         // slots.
         for l in f.locals.iter_mut() {
-            l.frame_reclaims_owned_graph = elided.contains(&l.id);
+            l.set_frame_reclaims_owned_graph(elided.contains(&l.id));
         }
         if !rewrite.is_empty() {
             ChildPromoter { rewrite }.visit_block(&mut f.body);

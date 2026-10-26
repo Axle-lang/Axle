@@ -105,26 +105,30 @@ fn allocation_calls(ir: &str) -> usize {
 /// elided bounds checks — and a delta is then the same operation for both:
 /// walk the pairs, keep what moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Counts(Vec<(&'static str, usize)>);
+struct Counts {
+    deltas: Vec<(&'static str, usize)>,
+}
 
 impl Counts {
     /// What the emitted LLVM says. Counts rather than text: a difference in any
     /// of these is a difference worth reading the IR for, and none of them is
     /// something a diff of two dumps would surface as a single line.
     fn of_ir(ir: &str) -> Self {
-        Counts(vec![
-            ("instructions", body_lines(ir).count()),
-            ("bounds_traps", at_use_sites(ir, "axle_panic_oob")),
-            ("nsw_truncs", at_use_sites(ir, " = trunc nsw ")),
-            ("truncs", at_use_sites(ir, " = trunc ")),
-            ("exception_polls", at_use_sites(ir, "axle_has_exception")),
-            ("allocations", allocation_calls(ir)),
-            // Read over the whole module, unlike the four above: a nullable box
-            // is a *type*, and a `{ i1, i64 }` in a signature is one that
-            // crosses the ABI whether or not this module ever builds it. The
-            // others name an event, which only a call site performs.
-            ("nullable_boxes", ir.matches("{ i1, i64 }").count()),
-        ])
+        Counts {
+            deltas: vec![
+                ("instructions", body_lines(ir).count()),
+                ("bounds_traps", at_use_sites(ir, "axle_panic_oob")),
+                ("nsw_truncs", at_use_sites(ir, " = trunc nsw ")),
+                ("truncs", at_use_sites(ir, " = trunc ")),
+                ("exception_polls", at_use_sites(ir, "axle_has_exception")),
+                ("allocations", allocation_calls(ir)),
+                // Read over the whole module, unlike the four above: a nullable box
+                // is a *type*, and a `{ i1, i64 }` in a signature is one that
+                // crosses the ABI whether or not this module ever builds it. The
+                // others name an event, which only a call site performs.
+                ("nullable_boxes", ir.matches("{ i1, i64 }").count()),
+            ],
+        }
     }
 
     /// What sema decided, before LLVM has had a chance to agree with it.
@@ -141,21 +145,23 @@ impl Counts {
         // so a walk that skips it under-counts the HIR side against an IR side
         // that counted the same code.
         c.visit_program(hir);
-        Counts(vec![
-            ("hir_nodes", c.nodes),
-            ("arithmetic", c.arithmetic),
-            ("literals", c.literals),
-            ("calls", c.calls),
-            ("checked_indices", c.checked_indices),
-            ("elided_indices", c.elided_indices),
-            ("waived_indices", c.waived_indices),
-            ("allocations", c.allocations),
-        ])
+        Counts {
+            deltas: vec![
+                ("hir_nodes", c.nodes),
+                ("arithmetic", c.arithmetic),
+                ("literals", c.literals),
+                ("calls", c.calls),
+                ("checked_indices", c.checked_indices),
+                ("elided_indices", c.elided_indices),
+                ("waived_indices", c.waived_indices),
+                ("allocations", c.allocations),
+            ],
+        }
     }
 
     fn json(&self) -> Value {
         Value::Object(
-            self.0
+            self.deltas
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), json!(v)))
                 .collect(),
@@ -166,9 +172,9 @@ impl Counts {
     /// discipline of this tool is in this function: a cell equal to the
     /// baseline contributes nothing to read.
     fn delta(&self, base: &Counts) -> Vec<String> {
-        self.0
+        self.deltas
             .iter()
-            .zip(base.0.iter())
+            .zip(base.deltas.iter())
             .filter(|((_, to), (_, from))| to != from)
             .map(|((name, to), (_, from))| format!("{name}: {from} -> {to}"))
             .collect()
@@ -413,7 +419,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
             .unwrap_or_else(|f| panic!("fixture must compile: {}", f.summary_line()));
         let counts = Counts::of_hir(&unit.hir);
         counts
-            .0
+            .deltas
             .iter()
             .find(|(k, _)| *k == name)
             .map(|(_, v)| *v)

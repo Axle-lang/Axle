@@ -192,8 +192,8 @@ mod tests {
     /// A type-keyed fact carries neither a node nor a function, so the name in
     /// the detail is the whole site: without it the line says a memset survives
     /// and never which class pays for it. And the blocker has to be this pass's
-    /// own — the two it used to borrow name a native body and a missing
-    /// bounds-domain access, neither of which a class can be told to supply.
+    /// own: a blocker naming a native body or a missing bounds-domain access is
+    /// one a class cannot be told to supply.
     #[test]
     fn test_zero_init_refusal_names_the_class_and_its_own_premise() {
         let mut p = HirProgram::new();

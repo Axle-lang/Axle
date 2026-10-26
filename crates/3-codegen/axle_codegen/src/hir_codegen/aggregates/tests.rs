@@ -1,7 +1,6 @@
 //! Aggregate-lowering IR-shape tests — tuple / array literal / array
 //! repeat / scoped-path emission locked by inspecting the produced IR.
-//! Colocated here (rather than in `mod.rs`) so the module entry point
-//! stays wiring + re-exports (CONV-019).
+//! Kept out of `mod.rs` so the entry point stays wiring and re-exports.
 
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -13,10 +12,9 @@ use axle_codegen_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 
-/// `(10, 20, 30).1` must lower to an `extractvalue` of the
-/// loaded tuple struct at index 1 — no GEP, no bounds branch.
-/// (`compile_hir_to_module` emits unoptimised IR, so the
-/// constant doesn't fold here — the shape is what matters.)
+/// `(10, 20, 30).1` lowers to an `extractvalue` of the loaded tuple struct at
+/// index 1, with no GEP and no bounds branch. `compile_hir_to_module` emits
+/// unoptimised IR, so the shape is what matters, not the folded constant.
 #[test]
 fn tuple_access_lowers_to_extractvalue() {
     let mk_int = |n: i128| {
@@ -77,11 +75,8 @@ fn tuple_access_lowers_to_extractvalue() {
 /// `Color::Blue` on `enum Color { Red, Green, Blue }` must carry the
 /// variant's sema-stamped discriminant (2), not `0`.
 ///
-/// The function returns the **enum**, which is what sema builds for
-/// `fn pick() : Color { return Color::Blue; }`. Returning `i32` would be a
-/// program sema cannot produce, and pinning the lowering against it would let
-/// a bare tag pass for an enum value — the shape the return slot does not
-/// hold.
+/// The function returns the **enum**, as sema builds it; returning `i32` is a
+/// program sema cannot produce and would let a bare tag pass for an enum value.
 #[test]
 fn scoped_path_carries_the_stamped_discriminant() {
     let mut hir = HirProgram::new();
@@ -120,8 +115,8 @@ fn scoped_path_carries_the_stamped_discriminant() {
     );
 }
 
-/// Different variants must carry different discriminants — the half that
-/// keeps the lowering from answering with a constant it did not read.
+/// Different variants carry different discriminants, so the lowering cannot
+/// answer with a constant it did not read.
 #[test]
 fn scoped_path_variants_carry_distinct_discriminants() {
     let mut hir = HirProgram::new();
@@ -160,9 +155,8 @@ fn scoped_path_variants_carry_distinct_discriminants() {
     );
 }
 
-/// Compile `fn <name>() : <enum> { return <enum>::<variant>; }` into `hir` and
-/// return the whole module's IR. Shared by the two scoped-path tests so both
-/// pin the same shape from one construction.
+/// Compiles `fn <name>() : <enum> { return <enum>::<variant>; }` into `hir` and
+/// returns the module's IR; both scoped-path tests pin the same construction.
 fn enum_return_ir(
     hir: &mut HirProgram,
     enum_id: axle_hir::TypeId,
@@ -197,10 +191,8 @@ fn enum_return_ir(
     module.ir_text()
 }
 
-/// Helper: build a single-statement function `fn mk(): HeapOwned<T>
-/// { return T[count](value); }` and return its compiled module IR.
-/// `fill_byte` is the sema-stamped byte the test provides for its
-/// chosen `value` — codegen reads it (it does not re-classify).
+/// Compiles `fn mk(): HeapOwned<T> { return T[count](value); }` and returns its
+/// module IR. `fill_byte` stands in for the byte sema would stamp for `value`.
 fn compile_repeat_ir(
     elem_ty: HirType,
     value: HirExprKind,
@@ -249,11 +241,9 @@ fn compile_repeat_ir(
     module.ir_text()
 }
 
-/// `T[count](false)` for small `count` (under
-/// `STACK_ALLOC_BYTES_MAX`) lowers to an entry-block
-/// `alloca [N x T]` + a single `@llvm.memset` — no libc syscall,
-/// no page fault on first touch, lets `mem2reg` / `sroa` promote
-/// individual slots when access pattern allows.
+/// `T[count](false)` under `STACK_ALLOC_BYTES_MAX` lowers to an entry-block
+/// `alloca [N x T]` plus one `@llvm.memset`, which lets `mem2reg` / `sroa`
+/// promote individual slots.
 #[test]
 fn array_repeat_zero_init_small_uses_stack_alloca() {
     let ir = compile_repeat_ir(
@@ -280,10 +270,8 @@ fn array_repeat_zero_init_small_uses_stack_alloca() {
     );
 }
 
-/// `T[count](false)` for `count` whose total bytes exceed
-/// `STACK_ALLOC_BYTES_MAX` falls through to the
-/// `calloc(count, sizeof(elem))` path. `bool[40_000]` is
-/// 40 KiB → above the 32 KiB stack budget.
+/// `T[count](false)` over `STACK_ALLOC_BYTES_MAX` falls through to
+/// `calloc(count, sizeof(elem))`; `bool[40_000]` exceeds the stack budget.
 #[test]
 fn array_repeat_zero_init_large_uses_calloc() {
     let ir = compile_repeat_ir(
@@ -310,9 +298,8 @@ fn array_repeat_zero_init_large_uses_calloc() {
     );
 }
 
-/// Variant of [`compile_repeat_ir`] that also threads `uninit_ok`,
-/// for the heap paths whose fill is skipped (the user loop is the
-/// real initialiser).
+/// [`compile_repeat_ir`] with `uninit_ok` threaded, for the heap paths whose fill
+/// is skipped.
 fn compile_repeat_ir_uninit(
     elem_ty: HirType,
     value: HirExprKind,
@@ -363,11 +350,9 @@ fn compile_repeat_ir_uninit(
     module.ir_text()
 }
 
-/// Finding-1 lock: a stamped `HugeCalloc` must call
-/// `__axle_runtime_huge_calloc`, never libc `calloc`. Codegen reads
-/// the stamped tier (CONV-001); allocating with libc while the
-/// scope-exit free uses `__axle_runtime_huge_free` (munmap) would be
-/// a deallocator mismatch — silent heap corruption.
+/// A stamped `HugeCalloc` calls `__axle_runtime_huge_calloc`, never libc
+/// `calloc`: allocating with libc while the scope-exit free munmaps would pair
+/// mismatched deallocators and corrupt the heap.
 #[test]
 fn test_array_repeat_huge_calloc_uses_huge_allocator() {
     let ir = compile_repeat_ir(
@@ -389,9 +374,8 @@ fn test_array_repeat_huge_calloc_uses_huge_allocator() {
     );
 }
 
-/// Finding-1 lock (malloc family): a stamped `HugeAlloc` with a
-/// non-zero fill must call `__axle_runtime_huge_alloc`, never libc
-/// `malloc`. Same deallocator-pairing rationale as the calloc case.
+/// A stamped `HugeAlloc` with a non-zero fill calls
+/// `__axle_runtime_huge_alloc`, never libc `malloc`, for the same pairing reason.
 #[test]
 fn test_array_repeat_huge_alloc_uses_huge_allocator() {
     let ir = compile_repeat_ir(
@@ -444,9 +428,8 @@ fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
     );
 }
 
-/// `uninit_ok` on a stamped `HugeAlloc` must still route to the huge
-/// allocator (the tier is read off the strategy, not the fill) and
-/// must emit no fill: neither a memset nor the open-coded loop.
+/// `uninit_ok` on a stamped `HugeAlloc` routes to the huge allocator (the
+/// tier comes from the strategy, not the fill) and emits no fill at all.
 #[test]
 fn test_array_repeat_uninit_huge_skips_fill() {
     let ir = compile_repeat_ir_uninit(
@@ -468,9 +451,8 @@ fn test_array_repeat_uninit_huge_skips_fill() {
     );
 }
 
-/// Error case (CONV-033): `array_repeat` with a strategy it never
-/// legitimately receives (`ArenaBump`) must surface an internal
-/// error rather than silently emitting the wrong tier.
+/// Error case: `array_repeat` with a strategy it never receives (`ArenaBump`)
+/// surfaces an internal error instead of emitting the wrong tier.
 #[test]
 fn test_array_repeat_arena_strategy_is_internal_error() {
     let count_e = HirExpr::new(
@@ -550,10 +532,8 @@ fn compile_return_ir(ret_ty: HirType, body: HirExpr) -> String {
     module.ir_text()
 }
 
-/// `[a, b, c]` of constant `i32`s **is** an LLVM constant array: no
-/// alloca, no per-slot store, no load-back. The unrolled form spent a
-/// GEP and a store per element plus an aggregate round trip on a value
-/// LLVM spells in one token.
+/// `[a, b, c]` of constant `i32`s **is** an LLVM constant array: no alloca,
+/// per-slot store or load-back.
 #[test]
 fn test_array_init_all_constant_folds_to_one_constant_array() {
     use axle_hir::ArraySize;
@@ -585,10 +565,8 @@ fn test_array_init_all_constant_folds_to_one_constant_array() {
     );
 }
 
-/// The other half: one non-constant element and the whole literal falls
-/// back to the alloca + slot-by-slot store + load-back shape. The fold is
-/// an optimisation on the lowered values, never a correctness gate, so a
-/// value it cannot fold must still reach its slot.
+/// The other half: one non-constant element sends the literal back to the alloca
+/// + slot-by-slot store + load-back shape; the fold is never a correctness gate.
 #[test]
 fn test_array_init_with_a_runtime_element_stores_each_slot() {
     let arr_ty = HirType::Array {
@@ -645,11 +623,9 @@ fn test_array_init_with_a_runtime_element_stores_each_slot() {
     );
 }
 
-/// `[true, false]` must widen each `Bool` to its `i8` storage shape
-/// **before** the constant fold sees it, so the folded array is
-/// `[2 x i8]` and never `[2 x i1]`. A regression would put an `i1` where
-/// an `i8` slot is expected — the exact mismatch `widen_to_storage`
-/// exists to prevent, and folding to a constant does not excuse it.
+/// `[true, false]` widens each `Bool` to its `i8` storage shape **before** the
+/// constant fold sees it, so the array is `[2 x i8]`, never `[2 x i1]`; folding
+/// to a constant does not excuse the mismatch `widen_to_storage` prevents.
 #[test]
 fn test_array_init_bool_widens_to_i8_storage() {
     let arr_ty = HirType::Array {
@@ -683,10 +659,8 @@ fn test_array_init_bool_widens_to_i8_storage() {
     );
 }
 
-/// `(1, 2, 3)` tuple literal must alloca the tuple struct, populate
-/// each field via `build_struct_gep`, and load it back. Tuples keep
-/// `i1` for `Bool` (no array-storage widening — unlike arrays), so
-/// this proves the alloca + per-field store + load shape.
+/// `(1, 2, 3)` allocas the tuple struct, stores each field through a struct GEP
+/// and loads it back. Unlike arrays, tuples keep `i1` for `Bool`.
 #[test]
 fn test_tuple_init_allocas_and_stores_fields() {
     let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32].into());
@@ -709,14 +683,11 @@ fn test_tuple_init_allocas_and_stores_fields() {
     );
 }
 
-/// `fn mk(n : i32) : owned<i32> { return i32[n](0x01020304); }` — a
-/// **dynamic** (non-constant) count with a non-byte-replicable fill on
-/// `LibcMalloc`. Neither `try_stack_alloc_buffer` nor `try_calloc_buffer`
-/// can fire (both require a constant count), so this must fall all the
-/// way through `malloc_array_buffer`'s dynamic-count path: the byte size
-/// is computed with the checked-overflow intrinsics rather than a raw
-/// `mul`, so a huge runtime `n` traps instead of wrapping into an
-/// undersized allocation that the fill loop then writes past.
+/// `fn mk(n : i32) : owned<i32> { return i32[n](0x01020304); }`: a **dynamic**
+/// count with a non-byte-replicable fill on `LibcMalloc`. Stack and calloc both
+/// need a constant count, so this reaches `malloc_array_buffer`'s dynamic path,
+/// where the checked-overflow byte size makes a huge `n` trap instead of wrapping
+/// into an undersized allocation the fill loop writes past.
 #[test]
 fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
     let count_e = HirExpr::new(
@@ -788,13 +759,10 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
     );
 }
 
-/// A constant-size zero-fill at `MEMCPY_INLINE_MAX_BYTES` (64 bytes) on
-/// the **heap** malloc fill path (`fill_heap_buffer_with` →
-/// `emit_memset_fill`, distinct from the stack-alloca path which always
-/// emits a plain `memset`) must lower through the always-inlined
-/// `@llvm.memset.inline` intrinsic rather than a libc call — so a small
-/// fill never pays a call/PLT hop. `bool[64]` zero-fills exactly 64
-/// bytes (the threshold is inclusive: `total <= MEMCPY_INLINE_MAX_BYTES`).
+/// A constant zero-fill of exactly `MEMCPY_INLINE_MAX_BYTES` on the **heap**
+/// fill path (`emit_memset_fill`; the stack path always emits a plain `memset`)
+/// lowers through `@llvm.memset.inline`, never a libc call. The threshold is
+/// inclusive: `total <= MEMCPY_INLINE_MAX_BYTES`.
 #[test]
 fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
     let ir = compile_repeat_ir(
@@ -811,12 +779,9 @@ fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
     );
 }
 
-/// A constant-size zero-fill **above** `MEMCPY_INLINE_MAX_BYTES` on the
-/// same heap fill path must fall back to the regular (call-form)
-/// `@llvm.memset.p0.i64` intrinsic rather than inlining — inlining a
-/// huge fill would bloat the function body with thousands of individual
-/// stores. `bool[20000]` zero-fills 20,000 bytes, far past the 64-byte
-/// inline cap.
+/// A constant zero-fill **above** `MEMCPY_INLINE_MAX_BYTES` on the same path
+/// keeps the regular `@llvm.memset.p0.i64`, since inlining it would bloat the
+/// function with individual stores.
 #[test]
 fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline() {
     let ir = compile_repeat_ir(

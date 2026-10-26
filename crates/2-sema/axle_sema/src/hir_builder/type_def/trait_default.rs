@@ -38,12 +38,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
 use axle_diagnostics::Span;
-use axle_hir::{
-    naming, visitor, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirType, HirVisitMut,
-    NodeIdAllocator, TraitDefaultImpl, TypeId,
-};
+use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
 
 use super::trait_default_carry::DependencyGraft;
+use super::trait_default_metadata::{fill_metadata_default, reserve_metadata_grafts};
 use super::trait_source::{TraitScope, VisibleTrait};
 use super::{as_named, supertypes};
 use crate::hir_builder::ctx::LowerCtx;
@@ -73,93 +71,13 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
     for method_name in methods {
         let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
-        ctx.program.trait_default_impls.push(TraitDefaultImpl {
+        ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id,
             method_name,
             function,
         });
     }
     reserve_metadata_grafts(ctx, c, class_id, traits, classes, span);
-}
-
-/// Reserve a graft for every defaulted method a **stdlib trait** the class
-/// implements carries a body for and the class omits. The metadata mirror of
-/// the AST reservation above, deduped against grafts already recorded.
-fn reserve_metadata_grafts(
-    ctx: &mut LowerCtx,
-    c: &ClassDecl,
-    class_id: TypeId,
-    traits: &HashMap<&str, &TraitDecl>,
-    classes: &HashMap<&str, &ClassDecl>,
-    span: Span,
-) {
-    let scope = TraitScope {
-        local: traits,
-        ctx: &*ctx,
-    };
-    let names = metadata_default_method_names(c, &scope, classes);
-    for method_name in names {
-        let already = ctx
-            .program
-            .trait_default_impls
-            .iter()
-            .any(|d| d.class_id == class_id && d.method_name == method_name);
-        if already {
-            continue;
-        }
-        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
-        let function = ctx.program.push_function(placeholder);
-        ctx.program.trait_default_impls.push(TraitDefaultImpl {
-            class_id,
-            method_name,
-            function,
-        });
-    }
-}
-
-/// Names of the defaulted methods the class omits across every stdlib trait
-/// it implements (trait plus transitive `extends`). A name the scope already
-/// resolves — a trait of this unit or of a dependency crate — is skipped: that
-/// trait grafts via the AST path.
-fn metadata_default_method_names(
-    c: &ClassDecl,
-    scope: &TraitScope<'_, '_>,
-    classes: &HashMap<&str, &ClassDecl>,
-) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut stack: Vec<String> = c
-        .traits
-        .iter()
-        .filter_map(|t| as_named(t).map(str::to_string))
-        .collect();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name.clone()) {
-            continue;
-        }
-        if scope.node_named(&name).is_some() {
-            continue; // an AST trait grafts via the AST path
-        }
-        let Some((_, export)) = scope.ctx.stdlib_meta.find_trait_any_module(&name) else {
-            continue;
-        };
-        for m in &export.methods {
-            if m.default_body.is_none() {
-                continue;
-            }
-            if ast_class_provides_method(c, classes, &m.name) {
-                continue;
-            }
-            if seen.insert(m.name.clone()) {
-                out.push(m.name.clone());
-            }
-        }
-        for parent in &export.extends {
-            stack.push(parent.clone());
-        }
-    }
-    out
 }
 
 /// The names of the defaulted trait methods class `c` omits, deduped — the set
@@ -234,10 +152,13 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
                         let key = naming::qualify(&c.name, &m.name);
                         Some(function::convert_default_method(
                             ctx,
-                            &key,
-                            class_id,
-                            m,
-                            default_body,
+                            function::LocalDefault {
+                                key: &key,
+                                owner: class_id,
+                                receiver: DefaultReceiver::Pointer,
+                                method: m,
+                                body: default_body,
+                            },
                             span,
                         ))
                     }
@@ -261,159 +182,13 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
     }
 }
 
-/// Fill a graft reserved by [`reserve_metadata_grafts`] from the carried
-/// metadata default body. A miss (carry-only state) leaves the reserved
-/// placeholder's empty body — conformance already accepted the omission.
-fn fill_metadata_default(
-    ctx: &mut LowerCtx,
-    c: &ClassDecl,
-    class_id: TypeId,
-    method_name: &str,
-    fid: FunctionId,
-) {
-    if let Some(reconstructed) = reconstruct_metadata_default(ctx, c, class_id, method_name) {
-        ctx.program.set_function(fid, reconstructed);
-    }
-}
-
-/// Reconstruct the carried default body of `method_name` onto the user class
-/// `class_id`: its build-time `self` slot names the stdlib implementing class,
-/// so map that id onto `class_id`; the build-guarded primitive body then needs
-/// only a fresh-node-id walk (bounded cousin of `stdlib_class::generic_template`).
-fn reconstruct_metadata_default(
-    ctx: &mut LowerCtx,
-    c: &ClassDecl,
-    class_id: TypeId,
-    method_name: &str,
-) -> Option<HirFunction> {
-    let mut f = find_metadata_default_export(ctx, c, method_name)?;
-    let mut type_map: HashMap<TypeId, TypeId> = HashMap::new();
-    if let Some(sid) = f.params.first().and_then(|p| peel_user_id(&p.ty)) {
-        type_map.insert(sid, class_id);
-    }
-    // Signature annotations the body walk does not reach.
-    for p in &mut f.params {
-        p.ty = remap_type(&p.ty, &type_map);
-    }
-    f.return_type = remap_type(&f.return_type, &type_map);
-    f.throws = f.throws.iter().map(|t| remap_type(t, &type_map)).collect();
-    for l in &mut f.locals {
-        l.ty = remap_type(&l.ty, &type_map);
-    }
-    // Fresh node ids + node-type re-map, publishing the high-water mark back.
-    ctx.with_node_ids(|ids| {
-        MetaBodyRemap {
-            type_map: &type_map,
-            ids,
-        }
-        .visit_block(&mut f.body);
-    });
-    // Rebind onto the user class; `carried_body` keeps later transforms from
-    // re-inserting the already-lowered body's cleanup (double-free).
-    let self_param = match &f.kind {
-        HirFunctionKind::Method { self_param, .. } => Some(*self_param),
-        _ => None,
-    };
-    if let Some(self_param) = self_param {
-        f.kind = HirFunctionKind::Method {
-            class: class_id,
-            self_param,
-        };
-    }
-    f.name = naming::qualify(&c.name, method_name);
-    f.carried_body = true;
-    Some(f)
-}
-
-/// The carried default body for `method_name` among the stdlib traits the
-/// class implements (trait plus transitive `extends`); cloned to drop the borrow.
-fn find_metadata_default_export(
-    ctx: &LowerCtx,
-    c: &ClassDecl,
-    method_name: &str,
-) -> Option<HirFunction> {
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut stack: Vec<String> = c
-        .traits
-        .iter()
-        .filter_map(|t| as_named(t).map(str::to_string))
-        .collect();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name.clone()) {
-            continue;
-        }
-        let Some((_, export)) = ctx.stdlib_meta.find_trait_any_module(&name) else {
-            continue;
-        };
-        if let Some(body) = export
-            .methods
-            .iter()
-            .find(|m| m.name == method_name)
-            .and_then(|m| m.default_body.as_ref())
-        {
-            return Some(body.clone());
-        }
-        for parent in &export.extends {
-            stack.push(parent.clone());
-        }
-    }
-    None
-}
-
-/// Recover the `User(TypeId)` under the carried `self` slot's wrappers.
-fn peel_user_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(i)
-        | HirType::HeapShared(i)
-        | HirType::HeapWeak(i)
-        | HirType::Borrow(i)
-        | HirType::Nullable(i) => peel_user_id(i),
-        HirType::ArenaRef(i, _) => peel_user_id(i),
-        _ => None,
-    }
-}
-
-/// Rebuild a type with every `User(stdlib_id)` translated through `map`
-/// (identity for an unmapped id). Only the wrappers the carried `self` slot
-/// can wear are rebuilt — the sole place the stdlib-class id appears in a
-/// build-guarded default's signature; any other shape falls through unchanged.
-fn remap_type(ty: &HirType, map: &HashMap<TypeId, TypeId>) -> HirType {
-    let m = |id: TypeId| map.get(&id).copied().unwrap_or(id);
-    match ty {
-        HirType::User(id) => HirType::User(m(*id)),
-        HirType::HeapOwned(i) => HirType::HeapOwned(Box::new(remap_type(i, map))),
-        HirType::HeapShared(i) => HirType::HeapShared(Box::new(remap_type(i, map))),
-        HirType::HeapWeak(i) => HirType::HeapWeak(Box::new(remap_type(i, map))),
-        HirType::Borrow(i) => HirType::Borrow(Box::new(remap_type(i, map))),
-        HirType::Nullable(i) => HirType::Nullable(Box::new(remap_type(i, map))),
-        HirType::ArenaRef(i, r) => HirType::ArenaRef(Box::new(remap_type(i, map)), *r),
-        other => other.clone(),
-    }
-}
-
-/// `HirVisitMut` re-allocating each expression's node id and re-mapping its
-/// type — enough for the build-guarded primitive default body.
-struct MetaBodyRemap<'a> {
-    type_map: &'a HashMap<TypeId, TypeId>,
-    ids: &'a mut NodeIdAllocator,
-}
-
-impl HirVisitMut for MetaBodyRemap<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        expr.id = self.ids.fresh();
-        expr.ty = remap_type(&expr.ty, self.type_map);
-        visitor::walk_hir_expr_mut(self, expr);
-    }
-}
-
 /// Whether class `c` (or any class in its AST base chain) declares a method
 /// named `method` as a real member — i.e. provides its own body, which wins
 /// over a trait default. A `base` that is not a user class in this unit (a
 /// stdlib-synthesised base, absent from `classes`) ends the walk; its native
 /// methods carry no dotted name and never satisfy the trait contract by
 /// simple name anyway, so the conformance pass already treats them as absent.
-fn ast_class_provides_method(
+pub(super) fn ast_class_provides_method(
     c: &ClassDecl,
     classes: &HashMap<&str, &ClassDecl>,
     method: &str,

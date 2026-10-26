@@ -1,10 +1,9 @@
 //! Configurable transform pipeline for the HIR builder.
 //!
-//! Every new transform (DCE / peephole / strength_reduce / …) lights up
-//! by adding a flag to [`TransformsToggle`] and a row to one of the
-//! schedules in [`super::transforms_schedule`]. This file owns the
-//! *configuration* (the toggle table + the opt-level / LSP presets); the
-//! ordered run is [`super::transforms_schedule`].
+//! This file owns the *configuration*: the toggle table and the opt-level and
+//! LSP presets. The ordered run is [`super::transforms_schedule`]. A transform
+//! lights up by adding a variant to [`Transform`], a field to
+//! [`TransformsToggle`] (with its `slot` arm) and a row to one of the schedules.
 
 use axle_common::SimdCapabilities;
 #[cfg(test)]
@@ -18,105 +17,33 @@ use crate::hir_passes::transform::{MandatoryTransform, Transform};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical presets
 /// are [`TransformsToggle::all`] and [`TransformsToggle::floor`]. Each field
-/// gates one transform in the two transform tables — a new pass lights up by
-/// adding its field here and a row there.
+/// gates one transform in the two transform tables.
+///
+/// What each pass does and where it sits is on its schedule row and in its own
+/// module; only the gating contract is stated here.
 #[derive(Debug, Clone, Default)]
 pub struct TransformsToggle {
-    // Phase A — scalar simplifications
     pub const_fold: bool,
     pub peephole: bool,
-
-    // Phase B — allocation & inlining
     /// The mandatory escape stamp — on at every level, and refused to any
     /// caller asking for it off.
     pub escape_analyse: bool,
     pub escape_promote: bool,
     pub inline_trivial: bool,
-
-    // Constructor inlining at the allocation site (`transforms::ctor_inline`).
-    // Splices an owned-container ctor body in at its `let p = new C(...)`
-    // site so the escape / arena passes can promote the owned children.
-    // Runs in `run_pre_check` before `escape_promote`.
     pub ctor_inline: bool,
-
-    // Factory inlining at the binding site (`transforms::factory_inline`).
-    // Splices a factory's returned allocation into its `let x = f(args)` site
-    // so `escape_promote` sees an allocation it can promote instead of a call
-    // it cannot look through. Runs in `run_pre_check` before `ctor_inline`.
     pub factory_inline: bool,
-
-    // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
-
-    // Intra-block common-subexpression elimination (`transforms::cse`).
-    // Materialises a repeated pure-arithmetic subexpression once into a
-    // temporary. Runs after `licm` and before `dce` (a temp that ends up
-    // single-use is then removed).
     pub cse: bool,
-
-    // Scalar loop-invariant code motion (`transforms::licm`). Lifts a
-    // loop body's top-level `let x = <invariant pure arithmetic>` into a
-    // pre-header so the value is computed once. Runs after
-    // `strength_reduce` (hoist its rewritten form) and before `dce` (a
-    // hoisted-then-dead value is cleaned up).
     pub licm: bool,
-
-    // Self-tail-recursion → loop (`transforms::self_tail_call`). Rewrites
-    // a direct self-recursive tail call into an in-place `while(true)`
-    // with a simultaneous parameter update, turning O(depth) stack frames
-    // into O(1). Runs in `run_post_check` after `inline_trivial` (so it
-    // sees the post-inline shape) and before `slot_class` (which then
-    // keeps the reassigned shadow locals as `Alloca`).
     pub self_tail_call: bool,
-
-    // Phase F — final annotations
     pub slot_class: bool,
-
-    // Allocation peephole — drop the calloc zero-fill when the
-    // following loop overwrites every element. See
-    // `transforms::uninit_alloc`. Runs after DCE so a bind that the
-    // optimizer would otherwise delete doesn't get gratuitously
-    // rewritten.
     pub uninit_alloc: bool,
-
-    // Auto-vectorise affine same-index element-wise loops into a
-    // SIMD main loop + scalar tail (`transforms::auto_vectorize`).
-    // Runs after the other restructuring passes (so it sees the final
-    // loop shapes) and before `slot_class` (which then keeps the
-    // induction `Alloca` once the main loop reassigns it).
     pub auto_vectorize: bool,
-
-    // Monotonic-flag → break early-exit transform on for-of bodies
-    // (`transforms::monotonic_break`). Targets fixed-trip loops whose body is
-    // wrapped in `if (!flag) { …; flag = true; … }`, rewriting to
-    // `if (flag) break;`. Runs after peephole / DCE / inline_trivial so the
-    // predicate has not been constant-folded out.
     pub monotonic_break: bool,
-
-    // `obj?.field` → `obj.field` narrowing on a proven-non-null receiver
-    // (`transforms::safe_field_narrow`). Rewrites a `SafeField` whose
-    // receiver type is one of Axle's non-null pointer wrappers into a
-    // plain `Field`, so codegen drops the dead null-check branch. Runs in
-    // `run_post_check` after `inline_trivial` (sees inlined receivers).
     pub safe_field_narrow: bool,
-
-    // Prepend a clamped lookahead prefetch to a loop body holding
-    // `table[index[i]]` (`transforms::gather_prefetch`). Runs last of the
-    // loop-shaping passes, so it sees the final shape. Whether the hint fires
-    // is not decided here: codegen guards it against the last-level cache.
     pub gather_prefetch: bool,
-
-    // Moves the heavy branch of a small function — a growth path's allocation
-    // and copy loop — into `<name>$tail`, kept out of line, so every caller
-    // folds the test and not the loop (`transforms::branch_outline`).
     pub branch_outline: bool,
-
-    // Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP
-    // (`transforms::ptr_offset`) so codegen emits `getelementptr inbounds i8`
-    // instead of a `ptrtoint`/`inttoptr` round trip that loses provenance. Runs
-    // in `run_post_check`: it only reshapes an address, and every check has
-    // already observed the authored cast chain.
     pub ptr_offset: bool,
 }
 
@@ -145,7 +72,7 @@ impl TransformsToggle {
     /// untouched. Text resolves through [`Transform::from_label`] first.
     pub fn try_disable(&mut self, t: Transform) -> Result<(), MandatoryTransform> {
         if t.is_mandatory() {
-            return Err(MandatoryTransform(t));
+            return Err(MandatoryTransform { transform: t });
         }
         self.disable(t);
         Ok(())
@@ -178,6 +105,18 @@ impl TransformsToggle {
             Transform::PtrOffset => &mut self.ptr_offset,
         }
     }
+
+    /// A table with exactly the transforms `selected` admits turned on.
+    fn selecting(selected: impl Fn(Transform) -> bool) -> Self {
+        let mut toggle = Self::default();
+        for transform in Transform::ALL {
+            if selected(transform) {
+                toggle.enable(transform);
+            }
+        }
+        toggle
+    }
+
     /// Every transform on — the set `-O1` and above run.
     ///
     /// There is no per-level gradation above the floor: the transforms are
@@ -185,28 +124,7 @@ impl TransformsToggle {
     /// rather than a subset of these. A caller wanting a subset names the
     /// passes to drop ([`Self::disable`]) instead of guessing a level.
     pub(crate) fn all() -> Self {
-        Self {
-            const_fold: true,
-            escape_analyse: true,
-            escape_promote: true,
-            inline_trivial: true,
-            ctor_inline: true,
-            factory_inline: true,
-            slot_class: true,
-            peephole: true,
-            strength_reduce: true,
-            dce: true,
-            uninit_alloc: true,
-            monotonic_break: true,
-            auto_vectorize: true,
-            self_tail_call: true,
-            licm: true,
-            cse: true,
-            safe_field_narrow: true,
-            gather_prefetch: true,
-            branch_outline: true,
-            ptr_offset: true,
-        }
+        Self::selecting(|_| true)
     }
 
     /// The floor: every transform something mandatory depends on, and not one
@@ -215,33 +133,41 @@ impl TransformsToggle {
     /// Not the empty table. A transform classified [`PassTier::Lower`] is not
     /// optional at all — `drop_insertion` reads the escape stamp
     /// `escape_analyse` writes, and a level that dropped it would have to
-    /// choose between a leak and a double free with nothing to choose on. The
-    /// floor is "nothing optional", which is a different set from "nothing",
-    /// and `Transform::tier` is what tells them apart.
+    /// choose between a leak and a double free with nothing to choose on.
     pub(crate) fn floor() -> Self {
-        let mut t = Self::default();
-        for transform in Transform::ALL {
-            if transform.tier() == PassTier::Lower {
-                t.enable(transform);
-            }
-        }
-        t
-    }
-
-    /// The preset for a level: [`Self::all`] unless this is the floor.
-    pub(crate) fn for_optional(enabled: bool) -> Self {
-        if enabled {
-            Self::all()
-        } else {
-            Self::floor()
-        }
+        Self::selecting(|transform| transform.tier() == PassTier::Lower)
     }
 }
 
+/// Transforms the editor's span index cannot follow: each replaces, moves or
+/// synthesises user nodes, so hover and go-to-definition on the original
+/// position would resolve to nothing or to a node the user never wrote. An
+/// editor never codegens, so the rewrite buys it nothing either.
+///
+/// `inline_trivial`, `ctor_inline` and `factory_inline` substitute a callee's
+/// body or allocation for the call; `self_tail_call` turns a body into a
+/// `while(true)` over shadow locals; `licm` lifts a `let` out of its loop;
+/// `gather_prefetch` and `branch_outline` mint nodes carrying a copied span;
+/// `ptr_offset` and `safe_field_narrow` replace the node the user wrote.
+const SPAN_REWRITING: &[Transform] = &[
+    Transform::InlineTrivial,
+    Transform::CtorInline,
+    Transform::FactoryInline,
+    Transform::Dce,
+    Transform::Peephole,
+    Transform::StrengthReduce,
+    Transform::AutoVectorize,
+    Transform::SelfTailCall,
+    Transform::Licm,
+    Transform::Cse,
+    Transform::SafeFieldNarrow,
+    Transform::GatherPrefetch,
+    Transform::BranchOutline,
+    Transform::PtrOffset,
+];
+
 /// Diagnostic toggle. LSP / hover paths skip warnings; CLI / build
-/// paths emit them. The LSP path also flips `inline_trivial` to
-/// `false` via `AnalyzeOptions::with_inline_trivial`; that signal is
-/// reproduced here so it can be read from one place.
+/// paths emit them.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DiagnosticToggle {
     #[default]
@@ -252,7 +178,7 @@ pub(crate) enum DiagnosticToggle {
 /// Top-level pipeline configuration consumed by [`run`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineConfig {
-    /// Per-pass on/off table. Pre-fill with `for_optional` then override
+    /// Per-pass on/off table. Pre-fill with `full` or `floor` then override
     /// individual flags as needed.
     pub transforms: TransformsToggle,
     /// Diagnostic verbosity.
@@ -271,11 +197,20 @@ pub(crate) struct PipelineConfig {
 }
 
 impl PipelineConfig {
-    /// Default for a CLI / codegen build, with the optional transforms on or off
-    /// per the requested level.
-    pub(crate) fn for_optional(enabled: bool) -> Self {
+    /// A CLI / codegen build with every transform on.
+    pub(crate) fn full() -> Self {
+        Self::with_transforms(TransformsToggle::all())
+    }
+
+    /// A CLI / codegen build at the `-O0` floor: only the transforms something
+    /// mandatory depends on.
+    pub(crate) fn floor() -> Self {
+        Self::with_transforms(TransformsToggle::floor())
+    }
+
+    fn with_transforms(transforms: TransformsToggle) -> Self {
         Self {
-            transforms: TransformsToggle::for_optional(enabled),
+            transforms,
             diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
             lets: LetPropagation::Substitute,
@@ -292,61 +227,18 @@ impl PipelineConfig {
         }
     }
 
-    /// Mirror of `AnalyzeOptions::with_inline_trivial(false)` for the
-    /// LSP / hover / signature-help path: keeps `Call` shapes intact
-    /// so the IDE queries don't see substituted bodies.
+    /// The editor preset: every transform in [`SPAN_REWRITING`] off, so `Call`
+    /// shapes and source spans survive for hover and signature help.
+    ///
+    /// `lets` becomes [`LetPropagation::ConstOnly`]: a `let` substituted for its
+    /// literal is an identifier the span index no longer holds, while a declared
+    /// `const` keeps folding because the user asked for it by name.
     pub(crate) fn for_lsp() -> Self {
-        let mut cfg = Self::for_optional(true);
-        cfg.transforms.inline_trivial = false;
-        // Ctor inlining splices a constructor body into the caller at the
-        // `new C(...)` site; the LSP span index would lose the original
-        // allocation shape hover / go-to-def rely on.
-        cfg.transforms.ctor_inline = false;
-        // Factory inlining replaces `f(args)` with the allocation `f` returns;
-        // hover on the call would then find a `new T(...)` the user never
-        // wrote at that position.
-        cfg.transforms.factory_inline = false;
-        // DCE / peephole / strength-reduce rewrite or remove user
-        // expressions; the span index would lose them and IDE
-        // queries (hover, go-to-def on `let x = 42` when `x` is
-        // unused) would return nothing.
-        cfg.transforms.dce = false;
-        cfg.transforms.peephole = false;
-        cfg.transforms.strength_reduce = false;
-        cfg.transforms.auto_vectorize = false;
-        // TRE rewrites the body into a `while(true)` and replaces param
-        // reads with shadow locals; the LSP span index would lose the
-        // original parameter / call shapes hover and signature-help need.
-        cfg.transforms.self_tail_call = false;
-        // LICM moves a `let` out of the loop body; the LSP span index
-        // would lose the statement at its source position.
-        cfg.transforms.licm = false;
-        // A `let` substituted for its literal is an identifier the span index no
-        // longer holds, so hover / go-to-definition on it would return nothing.
-        // A declared `const` keeps folding: the user asked for a constant by
-        // name, and the name is what they get back.
+        let mut cfg = Self::full();
+        for transform in SPAN_REWRITING {
+            cfg.transforms.disable(*transform);
+        }
         cfg.lets = LetPropagation::ConstOnly;
-        // CSE rewrites user expressions into synthesised temporaries —
-        // same span-index hazard as dce / peephole.
-        cfg.transforms.cse = false;
-        // Narrowing `obj?.field` → `obj.field` rewrites the access node's
-        // kind; the LSP wants the source-shaped `SafeField` for hover /
-        // semantic tokens, and never codegens, so keep the guard shape.
-        cfg.transforms.safe_field_narrow = false;
-        // The hint prepends a statement to a loop body, built out of copies of
-        // the table, the index array and the affine index — each carrying the
-        // *original's* span at a position the user never wrote. The LSP would
-        // then answer hover and go-to-definition from a synthesised node, and
-        // an editor never codegens, so the hint buys it nothing to offset that.
-        cfg.transforms.gather_prefetch = false;
-        // A split moves user statements into a synthesised function; hover on
-        // them would resolve inside a body the user never wrote.
-        cfg.transforms.branch_outline = false;
-        // Folding the pointer-offset round trip replaces the cast nodes the user
-        // wrote — hover on `(p as i64 + k) as ptr<T>` would find an `AddrOf` the
-        // span index never saw, and an editor never codegens, so the GEP buys it
-        // nothing.
-        cfg.transforms.ptr_offset = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -470,9 +362,8 @@ mod tests {
     #[test]
     fn run_on_empty_program_is_noop() {
         let mut program = HirProgram::new();
-        let cfg = PipelineConfig::for_optional(true);
+        let cfg = PipelineConfig::full();
         run(&mut program, &cfg);
-        // No panic, no mutation observable on an empty program.
         assert!(program.functions.is_empty());
     }
 
@@ -492,24 +383,6 @@ mod tests {
         // canonicalisation pass in `run_pre_check`).
         assert!(t.peephole, "array_idioms (pre-check) must be enabled");
         assert!(t.uninit_alloc, "uninit_alloc (post-check) must be enabled");
-    }
-
-    /// Running the full pipeline (pre-check + post-check) on a zero-fill
-    /// buffer fully overwritten by a non-zero constant loop must leave the
-    /// buffer's contents correct: `array_idioms` rewrites the loop to an
-    /// `ArrayFill`, and the dead-zero-fill peephole must NOT drop a
-    /// non-zero fill. The program stays well-formed (no panic, function
-    /// preserved) through both halves in canonical order.
-    #[test]
-    fn full_pipeline_preserves_nonzero_fill_program() {
-        let mut program = HirProgram::new();
-        let cfg = PipelineConfig::for_optional(true);
-        // An empty-bodied program is the lightest well-formed input; the
-        // ordering contract this test guards is exercised by the
-        // array_idioms / uninit_alloc unit tests on real fill shapes. Here
-        // we only assert the combined `run` is a stable no-crash composition.
-        run(&mut program, &cfg);
-        assert!(program.functions.is_empty());
     }
 
     /// The typed boundary: a label round-trips, and a typo does not resolve.
@@ -573,7 +446,7 @@ mod tests {
             let mut after = before.clone();
             assert_eq!(
                 after.try_disable(t),
-                Err(MandatoryTransform(t)),
+                Err(MandatoryTransform { transform: t }),
                 "`{}` is tier Lower, so the request must be refused",
                 t.label()
             );

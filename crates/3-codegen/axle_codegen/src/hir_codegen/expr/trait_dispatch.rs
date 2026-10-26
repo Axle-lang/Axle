@@ -1,32 +1,31 @@
 //! RTTI-backed trait method dispatch.
 //!
-//! Lowers a `HirCallTarget::TraitMethod { trait_id, method_index }`
-//! call. Sema typed the receiver as the trait and resolved the call to
-//! the `method_index`-th slot of the trait contract; the concrete body
-//! is selected here at runtime by the receiver's `__type_id`.
+//! Lowers a `HirCallTarget::TraitMethod { trait_id, method_index }` call. Sema
+//! typed the receiver as the trait and resolved the `method_index`-th slot of the
+//! trait contract; the concrete body is selected here at runtime by the
+//! receiver's `__type_id`.
 //!
-//! The receiver is a plain object pointer (no fat pointer, zero ABI
-//! change). A throwable class lays its exception header ahead of the
-//! `__type_id`, shifting the tag off offset 0; sema's E0609 gate
-//! (`hir_checks::trait_conformance`) forbids a throwable class from
-//! implementing a trait, so every implementer that can flow into a
-//! trait-typed slot is a normal class whose tag IS the leading header
-//! word at offset 0 (see `rtti_tag`). We load that word and `switch` on
-//! it to the concrete `FunctionId` for each implementing class, read
-//! from `program.trait_dispatch_rows[(trait, class)][method_index]` (filled
-//! by sema's `trait_dispatch_rows` analysis). Conformance refuses, at compile
-//! time, a concrete implementer with no body for a contract method, so the
-//! switch is exhaustive over the implementors; its default arm aborts through the
-//! canonical `axle_panic_msg` helper should the table ever drift from
-//! the live class set, rather than emitting LLVM `unreachable` UB.
+//! The receiver is a plain object pointer (no fat pointer). A throwable class
+//! lays its exception header ahead of the `__type_id`, shifting the tag off
+//! offset 0, but sema's E0609 gate (`hir_checks::trait_conformance`) forbids a
+//! throwable class from implementing a trait, so every implementer that can flow
+//! into a trait-typed slot is a normal class whose tag IS the leading header word
+//! (see `rtti_tag`). That word is loaded and `switch`ed on to the concrete
+//! `FunctionId` of each implementing class, read from
+//! `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
+//! `trait_dispatch_rows` analysis). Conformance refuses a concrete implementer
+//! with no body for a contract method, so the switch is exhaustive over the
+//! implementors; its default arm aborts through `axle_panic_msg` should the table
+//! drift from the live class set, rather than emit `unreachable` UB.
 
-use axle_hir::{CallEffect, HirExpr, HirType, TypeId};
+use axle_hir::{HirType, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
 
+use super::calls::CallOperands;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
@@ -34,9 +33,8 @@ use crate::hir_codegen::runtime::call_builder;
 use crate::hir_codegen::{exceptions, read};
 use crate::labels;
 
-/// Lower a trait method call. `args[0]` is the receiver (the object
-/// whose `__type_id` selects the body); the remaining args are the
-/// user-visible arguments, already in contract order.
+/// Lowers a trait method call. `args[0]` is the receiver, whose `__type_id`
+/// selects the body; the rest are the user-visible arguments in contract order.
 ///
 /// # Errors
 /// [`CodegenError`] when the dispatch table and the type checker disagree —
@@ -46,24 +44,24 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     trait_id: TypeId,
     method_index: u32,
-    args: &[HirExpr],
-    result_ty: &HirType,
-    effect: &CallEffect,
+    operands: CallOperands<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let CallOperands {
+        args,
+        result_ty,
+        effect,
+    } = operands;
     let receiver = args
         .first()
         .map(|arg| &arg.ty)
         .ok_or_else(|| internal_err(msg::TRAIT_DISPATCH_NO_RECEIVER))?;
     let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index, receiver)?;
     if rows.is_empty() {
-        // Sema accepts a trait call only when at least one concrete
-        // class implements it; an empty dispatch table means the
-        // `trait_dispatch_rows` analysis and the type checker drifted.
+        // Sema accepts a trait call only with at least one implementor.
         return Err(internal_err(msg::TRAIT_DISPATCH_NO_IMPLEMENTORS));
     }
 
-    // Lower the call args once (the receiver plus the user args); every
-    // case calls the same argument values, only the callee differs.
+    // Lowered once: every case calls the same arguments, only the callee differs.
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     let recv_ptr = receiver_ptr(&lowered)?;
 
@@ -73,9 +71,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         "an RTTI tag slot holds an integer",
     )?;
 
-    // The blocks, the per-case branch to the merge and the `switch` are the
-    // kernel's; the default arm is this site's, because what a tag outside the
-    // implementor set means is a decision only this dispatch can make.
+    // The kernel owns the blocks, the case branches and the `switch`; the default
+    // arm is this site's, since only this dispatch knows what a tag outside the
+    // implementor set means.
     let mut switch = TagSwitch::open(
         &cg.ir(),
         tag,
@@ -87,8 +85,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let default_bb = cg.ir().append(labels::LL_TRAIT_DISPATCH_DEFAULT)?;
     let merge_bb = switch.cont();
 
-    // A non-Unit result is funnelled through a slot the cases store into
-    // and the merge reads back, sidestepping a phi over the case blocks.
+    // A non-Unit result goes through a slot the cases store into and the merge
+    // reads back, instead of a φ over the case blocks.
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = match result_ty {
         HirType::Unit => None,
@@ -96,9 +94,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     };
 
     for (class_id, fid) in rows.iter() {
-        // Each case is keyed by the implementing class's runtime tag — the value
-        // its allocation stamped. `rtti_tag` owns it because a `TypeId` is an
-        // index into the unit that minted it, and the object may come from another.
+        // Keyed by the implementing class's runtime tag, the value its allocation
+        // stamped: a `TypeId` indexes the unit that minted it and the object may
+        // come from another.
         switch.arm(&cg.ir(), cg.rtti_tag_const(*class_id)?)?;
 
         let fn_val = cg.resolve_function(*fid)?;
@@ -107,22 +105,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             (Some(slot), Some(v)) => {
                 cg.ir().store_at(slot, v)?;
             }
-            // A Unit result funnels through no slot: the merge returns the
-            // placeholder and reads nothing back.
             (None, _) => {}
-            // The slot exists because `result_ty` is non-Unit, yet this case's
-            // body lowers to a void function. Storing nothing would leave the
-            // merge reading an uninitialised alloca; refuse as the direct-call
-            // path does (`calls::lower_llvm_call`).
+            // Non-Unit `result_ty` yet a void case body: storing nothing would
+            // leave the merge reading an uninitialised alloca; refused as the
+            // direct-call path does (`calls::call_result`).
             (Some(_), None) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
         }
     }
     switch.close(&cg.ir(), default_bb)?;
 
-    // Conformance makes the implementor set exhaustive, so no tag outside it can
-    // reach here. Should `trait_dispatch_rows` drift from the live class set,
-    // abort through `axle_panic_msg` rather than a bare `unreachable` (silent
-    // UB: `ud2` at -O0, poisoned control flow at -O2+).
+    // Conformance makes the implementor set exhaustive; should the table drift,
+    // `axle_panic_msg` replaces a bare `unreachable` (`ud2` at `-O0`, poisoned
+    // control flow above).
     cg.ir().position(default_bb);
     call_builder::emit_panic_msg(
         cg,
@@ -131,9 +125,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     )?;
 
     cg.ir().position(merge_bb);
-    // Any case body may have stashed an exception — poll once on the merged path
-    // so an enclosing `try` catches it. Skipped when no body can throw: the
-    // reachable callees are exactly `rows`, read through the same `may_throw` stamp.
+    // Any case body may have stashed an exception: polled once on the merged path
+    // so an enclosing `try` catches it, and skipped when no callee in `rows`,
+    // the reachable set, can throw.
     let any_case_throws = rows.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
     if any_case_throws {
         exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?;
@@ -144,14 +138,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// The object pointer the `__type_id` is read from — argument 0, the receiver
+/// The object pointer the `__type_id` is read from: argument 0, the receiver
 /// sema prepends.
 ///
 /// Two refusals rather than the kernel door's one, because they name different
-/// drifts: an absent receiver is sema failing to prepend it, a non-pointer one
-/// is an upstream arg wrap having reshaped it. The category is asked rather
-/// than assumed because the receiver is the argument a wrap is likeliest to
-/// have touched.
+/// drifts: an absent receiver is sema failing to prepend it, a non-pointer one an
+/// upstream arg wrap having reshaped it.
 ///
 /// # Errors
 /// [`CodegenError`] in both of those cases.

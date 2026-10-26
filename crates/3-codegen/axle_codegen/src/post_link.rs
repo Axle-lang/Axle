@@ -18,37 +18,16 @@ use crate::labels;
 use crate::units::{BodyRole, UnitPlan};
 use crate::TargetSpec;
 
-/// Demote every non-exported **defined** symbol — functions and
-/// module-scope globals — from `Linkage::External` to
-/// `Linkage::Internal`, so the following `globaldce` can delete the
-/// ones no reachable code references. With the stdlib bitcode just
-/// folded in via `link_in_module`, the pre-monomorphised stdlib
-/// bodies (HashMap × 12 instantiations, every prelude facade) and
-/// their data (vtables, RTTI / type-info, constant string pools) stay
-/// `External` at the link boundary — and `globaldce` won't drop an
-/// `External` def. After this pass it can delete the ones the user
-/// never reaches, functions and their backing globals alike.
+/// Demote every non-exported **defined** function and global from `External`
+/// to `Internal`, so the following `globaldce` can delete the ones no reachable
+/// code references. The folded-in stdlib bodies and their data (vtables, RTTI,
+/// string pools) are `External` at the link boundary, and `globaldce` never
+/// drops an `External` definition.
 ///
-/// Functions: `main` keeps `External` (the executable entry point);
-/// `declare`-only functions (`count_basic_blocks == 0`) are skipped —
-/// externs to `axle_runtime` / libc whose linkage lld needs at the
-/// object step; anything already non-`External` is left as codegen
-/// chose it (`Internal` / `Private` / `LinkOnce` — e.g.
-/// `@axle_hash_seed` or per-fn helper thunks).
-///
-/// Globals: a global with no initializer is a `declare`-only extern
-/// reference to data defined in another TU — internalizing it would
-/// leave an internal global with no definition (invalid IR) and break
-/// the link, so it is skipped. A global named in `exported` is skipped for the
-/// mirror reason: another module of the same binary resolves against this
-/// definition. As with functions, an already non-`External` global is left
-/// untouched.
-///
-/// Safe because every symbol another object of the same binary resolves
-/// against is in `exported` (`link_visible_symbols`): the unit's own owned
-/// definitions, the `extern "C"` exports, and the binary's shared module
-/// state. What is left is referenced by this module alone, and a
-/// single-module build exports nothing but `main` and the C exports.
+/// Left alone: `main` (the entry point); declarations and initializer-less
+/// globals (an internal global with no definition is invalid IR and breaks the
+/// link); anything in `exported`, which another object of the same binary
+/// resolves against (`link_visible_symbols`); anything already non-`External`.
 pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<String>) {
     for f in module.functions() {
         if f.block_count() == 0 {
@@ -88,20 +67,13 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
     }
 }
 
-/// Delete every `declare`-only LLVM function in `module` whose
-/// pointer has no remaining uses anywhere in the module. Eager
-/// prelude synthesis in `axle_sema` and the unconditional
-/// `link_extra_bitcodes` merge both pull external declares the
-/// user program never references, so most of the externs in a
-/// `--emit llvm -O0` output are dead (popcount32 / leadingZeros32 /
-/// the entire ascii / process / random / system facades…).
-/// Deleting them keeps the IR readable
-/// and shrinks the input the `-O0` emit has to walk.
+/// Delete every `declare`-only function nothing in `module` references.
 ///
-/// Safe at every optimisation level: external defines / used
-/// declares are kept — the erase refuses one anything still names — and the
-/// linker still resolves any genuine reference through
-/// `libaxle_stdlib.a` / `libaxle_runtime.a` at object link time.
+/// Eager prelude synthesis and the unconditional bitcode merge pull in
+/// externs the program never calls; erasing them keeps the IR readable and
+/// shortens the `-O0` walk. Safe at every level: the erase refuses a function
+/// anything still names, and the linker resolves genuine references through
+/// the staticlibs.
 pub(crate) fn prune_dead_externals(module: &Module<'_>) {
     // The deletion list is materialised before the first erasure: a walk over a
     // module's functions is invalidated by removing one of them.
@@ -114,31 +86,19 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
     }
 }
 
-/// Put every defined function in its own `.text.<name>` section — the
-/// manual equivalent of `-ffunction-sections`, which the kernel's
-/// `build_machine` does not expose. With each function isolated, the ELF
-/// linker's `--gc-sections` (passed by the linker driver) drops a
-/// function whose whole section is unreferenced, and `--icf` folds
-/// identical ones.
+/// Put every defined function in its own `.text.<name>` section — the manual
+/// equivalent of `-ffunction-sections`, which the kernel's `build_machine` does
+/// not expose — so ELF's `--gc-sections` can drop an unreferenced one and
+/// `--icf` fold identical ones.
 ///
-/// **Functions only, never globals.** Data-sections is deliberately not
-/// done: a global may be **thread-local** (`axle_arena_cursor` carries
-/// `SHF_TLS`), and naming its section `.data.<name>` keeps the TLS flag
-/// while placing it in a `.data.*` section — the linker then merges it
-/// into `.data` with incompatible flags (`0x403` vs `0x3`) and the link
-/// fails. Functions carry no such per-symbol flag surprise, so the
-/// `.text` split is the safe, standard part (rustc emits it by default);
-/// the marginal data-sections win is not worth the TLS / comdat hazard.
+/// **Functions only.** A global may be thread-local (`SHF_TLS`); naming its
+/// section `.data.<name>` keeps the flag in a section the linker merges into
+/// `.data` with incompatible flags, and the link fails.
 ///
-/// **ELF-only**: the pipeline invokes this only for a Linux target,
-/// where `--gc-sections` is passed. On COFF (Windows) the linker has no
-/// `--gc-sections`, and on Mach-O `-dead_strip` is already
-/// subsection-granular — the caller gates on `TargetSpec::is_linux`.
-///
-/// Skipped: declarations (bodyless functions — they carry no section)
-/// and any function that already chose a section (codegen picked it
-/// deliberately). The section suffix is the function's own mangled name,
-/// already deterministic, so the emitted object stays reproducible.
+/// **ELF only**: COFF has no `--gc-sections` and Mach-O's `-dead_strip` is
+/// already subsection-granular; the caller gates on `TargetSpec::is_linux`.
+/// Declarations and functions that already chose a section are skipped; the
+/// suffix is the mangled name, so the object stays reproducible.
 pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
     for f in module.functions() {
         if f.block_count() == 0 || f.section().is_some() {

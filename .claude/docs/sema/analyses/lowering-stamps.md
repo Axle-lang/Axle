@@ -73,13 +73,25 @@ dereference for an answer it discards.
 
 ## Who writes a fact, and how it is read
 
-- **One writer concludes it, and writes it directly.** Naming a door for a fact
-  one pass concludes buys a hop and a second name for one assignment.
-- **Several writers ⇒ a named door** (CONV-040). The field is written through
-  `set_<fact>` and nowhere else, so `git grep set_may_throw` names exactly who
-  concludes the fact. The field stays `pub`: Rust has no private-readonly, and
-  `..Default::default()` (CONV-026) needs every field visible at the literal's
-  site — so the door, not visibility, is what confines the write.
+- **A stamped fact is written through a named door** (CONV-040): `set_<fact>`
+  (or `clear_<fact>` when the pass only withdraws it), so `git grep set_may_throw`
+  names exactly who concludes the fact. One writer or several, the door is what
+  lets the lint confine the write. The field stays `pub`: Rust has no
+  private-readonly, and `..Default::default()` (CONV-026) needs every field
+  visible at the literal's site.
+- **A door carries the protocol between writers.** When two passes conclude one
+  fact, each has its own door and the rule that keeps them apart lives in the door,
+  not at the call sites: `HirCastExpr::settle_value_fit` (range) declines when the
+  relational pass owns the stamp, `refine_width_fit` (relational) only raises it.
+- **The doors of the analysis stamps on `HirFunction`, `HirLocal`, loop metas,
+  accesses and allocations sit in `program/model/analysis_doors.rs`.**
+- **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
+  id-table doors in `program/doors.rs`. A program fact several sites write
+  (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,
+  `impl_self_methods`) has a `record_*` / `add_*` door there; a program fact one
+  pass concludes (`cold_if_arms`, `subclass_closure`, `trait_dispatch_rows`) is
+  assigned by that pass, and only the lint-confined node structs
+  (`HirFunction`, `HirLocal`, `HirParameter`) have their doors enforced.
 - **Reading is always bare.** `f.may_throw`, never `f.may_throw()`. A read door
   over a `pub` field guards nothing: the field is reachable either way, and the
   accessor is one more name over one more line.
@@ -125,13 +137,13 @@ dereference for an answer it discards.
 | `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`; the call-site consumer is **Unverified** | `None` (call the native shim) |
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
-| `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::covered_aliases`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::handle_decl` (skips the dec) | `false` (both halves emitted) |
+| `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::covered_aliases`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
 | `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::idioms::upsert_idiom` | `None` (no idiom fusion) |
 | `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
 | `async_frame_drops` / `async_result_drop` | [coroutines](../transforms/async-exceptions.md) | `hir_passes::async_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
 | `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |
-| `HirJoinCreate::collected` | [join-all](../../concurrency/join-all.md) | `drop_insertion::join_ownership` — see [below](#join-element-release) | `hir_analyses::join_release` | `Borrowed` (a leak on a discarded value, never a release of an alias) |
+| `HirJoinCreate::collected` | [join-all](../../concurrency/join-all.md) | `drop_insertion::program::join_ownership` — see [below](#join-element-release) | `hir_analyses::join_release` | `Borrowed` (a leak on a discarded value, never a release of an alias) |
 | `HirSpawn::runtime` | [concurrency lowering](../../codegen/lowering/concurrency.md) | written at construction — `HirSpawn::task` for `spawn`, `HirSpawn::launch` for `Thread::run` / `Thread::create` (`hir_builder::expr::dispatch::calls::thread_call`) | codegen `concurrency::spawn` (`spawn_door`) | — (no node exists without it) |
 | `HirSpawn::result` | [concurrency lowering](../../codegen/lowering/concurrency.md) | two halves, two writers — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard`; sema `async_check` (E0729) | `Discarded(None)` for a thread (a leak, never a release of storage another owner still holds) |
 | `HirSpawn::unclaimed_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | `hir_analyses::thread_result_release` — see [below](#spawn-arguments-and-the-unconsumed-result) | codegen `concurrency::spawn` (`spawn_door`) | `None` (a leak of an abandoned value, never a release of an alias) |
@@ -160,7 +172,7 @@ dereference for an answer it discards.
   argument the frame takes over — an owned object parameter whose callee result
   cannot name it (`result_may_borrow_arguments` is false). An argument the
   result may alias stays with the caller, which releases it; the frame files
-  nothing for it, and `drop_insertion::moved_out` reads the same predicate to
+  nothing for it, and `drop_insertion::bindings::moved_out` reads the same predicate to
   withhold the caller's release only when the frame takes the argument over;
 - the result's kind is `AsyncDropKind::of_value` over the logical return type,
   kept only when the function hands its awaiter ownership of the value — a
@@ -181,7 +193,7 @@ kept only when `HirJoinCreate::collected` is `Owned` — a child whose target ma
 return an alias fills the collector with an object its holder still owns.
 
 `HirJoinCreate::collected` is written by `drop_insertion`
-(`drop_insertion::join_ownership`, through `HirJoinCreate::set_collected`) on
+(`drop_insertion::program::join_ownership`, through `HirJoinCreate::set_collected`) on
 the natural body: `Owned` when every child is a launch the function can see and
 whose target is proven to hand its value over
 (`hir_analyses::memory::launch_result`, `AwaitedValues::hands_over`),

@@ -1127,7 +1127,7 @@ de syntaxe `for` vs `while` (mot-clé `of`, parenthèses) que §15.5 laisse ouve
 `Destructure`), `crates/1-frontend/axle_parser/src/statements/loops.rs`
 (`finish_for_of`), `crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs`
 (`for_of`), `crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_array.rs`
-(`desugar`), `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
+(`desugar`), `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
 **Docs** : `.claude/docs/sema/checks/range-and-double-await.md` (E0517/E0518) ;
 `.claude/docs/errors/codes/ownership-and-bounds.md` (section *Iteration*).
 **Repro** : `tests/samples/compile_fail/loops/for_of_collection.axle` (E0517 sur
@@ -1431,7 +1431,7 @@ O3, mesurés :
 de convention ne se voit pas dans l'IR, il se voit en crash.
 
 **Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/unwind.rs`
-(`emit_failure_exit`, les deux transports), `crates/3-codegen/axle_codegen/src/labels.rs`
+(`emit_failure_exit`, les deux transports), `crates/3-codegen/axle_codegen/src/labels/`
 (le `i1` de `axle_has_exception`), `crates/4-runtime/axle_runtime/src/ffi/marshal/exception.rs`
 (la sonde par thread), `crates/5-stdlib/axle_stdlib/README.md` (les sites en sonde).
 **Docs** : `.claude/docs/errors/failure-transport.md` (§ *C frame*, ligne « Sites
@@ -2159,7 +2159,7 @@ collections drifting native is the regression to undo.
   - **Value-position block tail store** (`{ …; arr[i]=p }`) pops an empty scope
     in `finalize_block_tail` (`walker_ops`) — owning locals in a block-tail
     position are never flushed (pre-existing, any owning local).
-    - **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/block_tail.rs` (`finalize_block_tail`), `.../drop_insertion/walker.rs` (`rewrite_block`).
+    - **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/block_tail.rs` (`finalize_block_tail`), `.../drop_insertion/walk/walker.rs` (`rewrite_block`).
     - **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Value-position blocks »).
     - **Ce qui bloque** : la fermeture du bloc de queue ne remonte pas les locaux possédants (le nom `walker_ops` de l'entrée est périmé : la fonction vit dans `block_tail.rs`).
     - **Garde** : un `compile_pass` `{ …; arr[i] = p }` dont la fuite est visible par le compte de libérations.
@@ -2607,7 +2607,7 @@ The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
   hand-rolls its own forward-lattice + branch-`meet` + loop fixpoint, is the
   natural second consumer of `forward_dataflow` — migrating it consolidates
   sema's dataflow on the one kernel engine.
-- **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/field_plan.rs` (module `field_plan`, déclaré dans `mod.rs`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/local_reclaim.rs` (`eligible_reassigned_locals`) pour le côté local, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/`.
+- **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (module `field_plan`, déclaré dans `mod.rs`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`) pour le côté local, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/`.
 - **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Local reclaim > The floor »).
 - **Ce qui bloque** : la reprise flow-sensible des champs demande un CFG de programme entier ; le noyau `axle_sema_kernel::dataflow::forward_dataflow` existe déjà.
 - **Garde** : un `compile_pass` de réaffectation de champ `Shared` suivie d'un rebranchement conditionnel, avec compte de libérations.

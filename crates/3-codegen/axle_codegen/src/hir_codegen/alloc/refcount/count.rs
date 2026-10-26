@@ -1,16 +1,11 @@
-//! The strong-count slot itself: where it is, and the four shapes that move it.
+//! The strong-count slot itself and the four shapes that move it. It transcribes
+//! [`RefcountAtomicity`] and nothing else (no null guard, overflow abort or drop
+//! diamond), so the atomic and plain spelling of one operation sit side by side
+//! to be checked against `axle_runtime/src/mem/shared/refcount.rs` in one pass.
 //!
-//! Split from the inc / dec paths because this is the half that transcribes
-//! [`RefcountAtomicity`] and nothing else — no null guard, no overflow abort,
-//! no drop diamond. Keeping it alone is what makes the atomic and the plain
-//! spelling of one operation sit side by side, where a reader checks them
-//! against `axle_runtime/src/mem/shared/refcount.rs` in one pass instead of finding one of
-//! them inlined in a guard.
-//!
-//! Entry: a `shared<T>` **user** pointer — the address `axle_shared_alloc`
-//! handed back, not the header base. Exit: the count's pre-operation value, so
-//! the caller tests the value the operation observed rather than re-reading a
-//! slot another thread may already have moved.
+//! Entry: a `shared<T>` **user** pointer, not the header base. Exit: the count's
+//! pre-operation value, so the caller tests what the operation observed rather
+//! than re-reading a slot another thread may have moved.
 
 use axle_common::limits;
 use axle_hir::RefcountAtomicity;
@@ -25,38 +20,27 @@ use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Strong count the last-drop compares against — i.e. the **pre-decrement**
-/// value when the caller held the **last** strong reference and now owns the
-/// drop (the subtraction returns the value before it ran, so `1` means the
-/// count just reached zero). Sourced from the cross-crate protocol constant
-/// (`axle_common::limits`) the runtime's `axle_refcount_decrement` return
-/// encodes, so the drop sentinel cannot drift between the two.
+/// The pre-decrement value that means the caller held the **last** strong
+/// reference. Shared with the runtime's `axle_refcount_decrement` return, so the
+/// sentinel cannot drift between the two.
 pub(super) const REFCOUNT_LAST_DROP: u64 = limits::REFCOUNT_LAST_DROP as u64;
 
 /// The invariant the strong-count slot's width is read under.
 const COUNT_IS_AN_INT: &str = "the shared strong count is an integer field";
 
-/// The strong-count slot of a `shared<T>` header, and the integer width it
-/// holds — the pair every operation below needs, resolved once.
-///
-/// The width comes from the slot the constants are written to, not from a
-/// second naming of it here: `axle_common::limits` states it once, beside the
-/// offset it also decides, and the address carries it from there.
+/// The strong-count slot of a `shared<T>` header and its integer width, resolved
+/// once from the header layout rather than named a second time here.
 pub(super) struct StrongCount<'ctx> {
-    /// Address of the `strong` field (`user_ptr - SHARED_HEADER_SIZE`). Private
-    /// to this module: the guards outside it compare values, never addresses,
-    /// so nothing out there has a reason to hold the slot.
+    /// Address of the `strong` field (`user_ptr - SHARED_HEADER_SIZE`). Private,
+    /// since the guards compare values, never addresses.
     slot: Addr<'ctx>,
-    /// The slot's integer type, for the `1` / `0` / `u32::MAX` constants the
-    /// guards compare against.
+    /// The slot's integer type, for the constants the guards compare against.
     pub(super) repr: IntRepr<'ctx>,
 }
 
 impl<'ctx> StrongCount<'ctx> {
-    /// Resolve the slot behind `user_ptr`. Delegates the address to
-    /// [`ObjectHeaders::shared_strong_field`], the one door onto the
-    /// refcount-header field offsets — this family never hand-writes the header
-    /// arithmetic.
+    /// The slot behind `user_ptr`, through [`ObjectHeaders::shared_strong_field`],
+    /// the one door onto the header offsets.
     pub(super) fn of(
         cg: &mut ProgramCodegen<'ctx, '_>,
         user_ptr: Pointer<'ctx>,
@@ -81,8 +65,8 @@ impl<'ctx> StrongCount<'ctx> {
         }
     }
 
-    /// `-1`, returning the value the decrement observed — the operand of both
-    /// the underflow guard and the last-drop test.
+    /// `-1`, returning the value the decrement observed: the operand of both the
+    /// underflow guard and the last-drop test.
     pub(super) fn decrement(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,
@@ -95,12 +79,10 @@ impl<'ctx> StrongCount<'ctx> {
         }
     }
 
-    /// `atomicrmw add … monotonic` — the cross-thread-safe increment, a
-    /// faithful transcription of the runtime `axle_refcount_increment`.
-    /// `monotonic` is LLVM's spelling of the runtime's `Relaxed`: a
-    /// strong-count bump needs no ordering of its own — the caller already
-    /// holds a live strong reference, and the cross-thread happens-before is
-    /// carried by the decrement's `Release` + the last-drop `Acquire` fence.
+    /// `atomicrmw add … monotonic`, mirroring the runtime's
+    /// `axle_refcount_increment` (`Relaxed`). A bump needs no ordering of its
+    /// own: the caller already holds a strong reference, and happens-before is
+    /// carried by the decrement's `Release` and the last-drop `Acquire` fence.
     fn inc_atomic(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,
@@ -115,8 +97,8 @@ impl<'ctx> StrongCount<'ctx> {
         )?)
     }
 
-    /// Plain `load` + `add` + `store` — sound only for
-    /// [`RefcountAtomicity::Plain`] (a class proven to never cross a `spawn`).
+    /// Plain `load` + `add` + `store`; sound only for [`RefcountAtomicity::Plain`]
+    /// (a class proven never to cross a `spawn`).
     fn inc_plain(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,
@@ -128,10 +110,9 @@ impl<'ctx> StrongCount<'ctx> {
         Ok(cur)
     }
 
-    /// `atomicrmw sub … release` — the cross-thread-safe decrement, a
-    /// faithful transcription of the runtime `axle_refcount_decrement`.
-    /// `Release` publishes any writes prior to the drop; the matching
-    /// `Acquire` fence is emitted by the caller on the last-drop edge.
+    /// `atomicrmw sub … release`, mirroring the runtime's
+    /// `axle_refcount_decrement`. `Release` publishes prior writes; the matching
+    /// `Acquire` fence is the caller's, on the last-drop edge.
     fn dec_atomic(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,
@@ -146,8 +127,7 @@ impl<'ctx> StrongCount<'ctx> {
         )?)
     }
 
-    /// Plain `load` + `sub` + `store` — sound only for
-    /// [`RefcountAtomicity::Plain`].
+    /// Plain `load` + `sub` + `store`; sound only for [`RefcountAtomicity::Plain`].
     fn dec_plain(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,

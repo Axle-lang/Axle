@@ -23,15 +23,15 @@ use axle_sema_kernel::interval::Interval;
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{RangeCtx, RangeMode};
 
 /// Descend an assignment target: stamp nested index write sites and apply
 /// any embedded write in a `Field` / `Index` / `Deref` receiver path.
-pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, stamp: bool) {
+pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, mode: RangeMode) {
     match lv {
         HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => {
-            eval(ctx, env, receiver, stamp);
+            eval(ctx, env, receiver, mode);
         }
         HirLValue::Index {
             receiver,
@@ -40,14 +40,14 @@ pub(crate) fn stamp_lvalue(ctx: &RangeCtx, env: &mut Env, lv: &mut HirLValue, st
             len_source,
             ..
         } => {
-            eval(ctx, env, receiver, stamp);
-            let idx_iv = eval(ctx, env, idx, stamp);
-            if stamp {
+            eval(ctx, env, receiver, mode);
+            let idx_iv = eval(ctx, env, idx, mode);
+            if mode.stamps() {
                 maybe_elide(receiver, idx_iv, *len_source, check);
             }
         }
         HirLValue::Deref(inner) => {
-            eval(ctx, env, inner, stamp);
+            eval(ctx, env, inner, mode);
         }
     }
 }

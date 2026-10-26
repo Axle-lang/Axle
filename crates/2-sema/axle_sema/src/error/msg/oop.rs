@@ -333,3 +333,23 @@ impl SemanticError {
                 constructors different arities to separate them by count alone."
     );
 }
+
+/// Reason fragments of the `trait_default_not_carried` diagnostic, one per way a
+/// dependency trait's default body fails to carry into the implementing crate.
+pub mod carry_reason {
+    /// The trait has type parameters each implementer binds.
+    pub fn generic_trait() -> String {
+        "the trait is generic, and each implementer binds its type parameters".to_string()
+    }
+
+    /// The trait's resolved contract has no entry for the method.
+    pub fn contract_missing() -> String {
+        "the trait's contract has no such method".to_string()
+    }
+
+    /// The body uses a construct whose names the implementing crate would
+    /// resolve in its own namespace.
+    pub fn construct(what: &str) -> String {
+        format!("its body uses {what}, which this crate would read in its own namespace")
+    }
+}

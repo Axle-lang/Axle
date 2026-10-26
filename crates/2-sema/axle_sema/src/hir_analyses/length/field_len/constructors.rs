@@ -66,7 +66,7 @@ impl CtorSites {
         let mut used = UsedParams::default();
         used.visit_expr(expr);
         let mut values = HashMap::new();
-        for id in used.0 {
+        for id in used.params {
             let index = *self.param_arg.get(&id)?;
             values.insert(id, self.agreed(index)?);
         }
@@ -139,12 +139,14 @@ fn user_param_args(ctor: &HirFunction) -> HashMap<ParamId, usize> {
 
 /// The parameter ids an expression reads, at any depth.
 #[derive(Default)]
-struct UsedParams(Vec<ParamId>);
+struct UsedParams {
+    params: Vec<ParamId>,
+}
 
 impl HirVisit for UsedParams {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Param(id) = expr.kind {
-            self.0.push(id);
+            self.params.push(id);
         }
         walk_hir_expr(self, expr);
     }

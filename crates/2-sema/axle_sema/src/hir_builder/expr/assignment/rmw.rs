@@ -146,9 +146,8 @@ fn same_place(receiver: &HirExpr, idx: &HirExpr, expr: &HirExpr) -> bool {
 /// per-site policy, not value semantics, and the surviving node keeps the
 /// write site's own stamps.
 fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
-    // Same shape at a different width is a different computation (an `i8` add wraps where an
-    // `i32` one does not). Both spellings come from the same statement and typing rules, so
-    // this holds on every foldable shape; it is here so a future divergence declines the fold.
+    // Same shape at a different width is a different computation (an `i8` add
+    // wraps where an `i32` one does not); a type mismatch declines the fold.
     if a.ty != b.ty {
         return false;
     }

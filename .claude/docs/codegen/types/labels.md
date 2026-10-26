@@ -1,4 +1,4 @@
-# LLVM labels — `labels.rs`
+# LLVM labels — `labels/`
 
 **What.** The one table of every name codegen gives an LLVM basic block, global, or intrinsic.
 
@@ -6,7 +6,56 @@
 
 **How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
 
-`crates/3-codegen/axle_codegen/src/labels.rs` carries the LLVM label strings codegen uses. The kernel (`axle_codegen_kernel`) cannot reach this file, so it names its own labels with file-local `const`s; the `inline-symbol-literal` rule accepts that form and rejects a literal spelled inline at the call.
+`crates/3-codegen/axle_codegen/src/labels/` carries the LLVM label strings
+codegen uses. Its `mod.rs` only declares the family files and re-exports them
+flat, so every name is spelled `labels::LL_*` whichever file holds it. The
+kernel (`axle_codegen_kernel`) cannot reach this module, so it names its own
+labels with file-local `const`s; the `inline-symbol-literal` rule accepts that
+form and rejects a literal spelled inline at the call.
+
+## The family files
+
+A file is named for the construct whose lowering emits its names, mirroring the
+folders of `hir_codegen/`.
+
+| File | What it names |
+|---|---|
+| `access.rs` | indexing, locks, field and receiver reads and writes |
+| `aggregates.rs` | tuple, enum, range, array and struct construction and teardown |
+| `allocation.rs` | heap, arena and frame allocation, array-size and bounds guards |
+| `builtins.rs` | builtin call sites, FFI string cleanup, RTTI checks |
+| `concurrency.rs` | spawn, await, join, coroutines, atomics |
+| `control_flow.rs` | branches, loops, null-coalescing, printing, lvalue temporaries |
+| `exceptions.rs` | throw, the post-call unwind probe, failure transport, try/catch dispatch |
+| `factories.rs` | the indexed `ll_*` factories, one spelling per numbered name |
+| `functions.rs` | constructors, the entry block, profiler probes, function values, closures |
+| `guards.rs` | runtime division and remainder guards, one family per operand kind |
+| `intrinsics.rs` | `llvm.*` symbols, fixed-name and width- or lane-parametric |
+| `matching.rs` | `match`, trait dispatch, safe-field access |
+| `object_format.rs` | ELF section names and the producer identification |
+| `operators.rs` | arithmetic, comparison, bitwise, unary and cast instructions |
+| `ownership.rs` | reference counting and the `own` / `Shared` / `Weak` / `HeapOwned` transitions |
+| `simd.rs` | vector builtins and operators |
+| `strings.rs` | string concatenation and the inlined string clone |
+
+Two more files exist for tests only: `testing.rs` (names shared by the
+`#[cfg(test)]` harnesses that build IR through the kernel) and `tests.rs` (the
+exact spelling of the factories and the cross-family uniqueness guards).
+
+## Adding a label
+
+1. Pick the family file of the construct that emits it; a name that fits none is
+   a sign the construct wants its own file, not a catch-all.
+2. Declare `pub const LL_<CONTEXT>: &str` with a documented dotted value
+   (`"if.then"`), or an `ll_*` factory in `factories.rs` when the name carries an
+   index or an id.
+3. Give it a spelling no other label shares: LLVM renames the second of two equal
+   names, which turns an IR-shape guard that asserts on the dump into a
+   false negative.
+4. A factory gets an exact-spelling test in `tests.rs`, plus a distinctness test
+   against its near twins.
+5. No `mod.rs` edit is needed for a new constant; a new family file is declared
+   and re-exported there.
 
 ## Constants
 
@@ -120,7 +169,7 @@ lowering site:
   `BITREVERSE` / `BSWAP` / `FSHL` / `FSHR` hold the name **without** a width
   (`llvm.cttz`). The width belongs to the call site, and LLVM's mangling
   joins the two in one kernel function,
-  `axle_codegen_kernel::intrinsics::int_intrinsic_symbol(stem, bits)` →
+  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` →
   `llvm.cttz.i32`, so a symbol cannot be built at one width while its
   signature is built at another. `labels::tests` pins that no stem carries a
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay
@@ -131,7 +180,7 @@ lowering site:
   `llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
   per-lane mask to one `i1`). The lane tag belongs to the call site, and the
   `.v<lanes><lane>` mangling lives once, in
-  `axle_codegen_kernel::intrinsics::vector_intrinsic_symbol(stem, lanes, lane)`,
+  `axle_codegen_kernel::module::vector_intrinsic_symbol(stem, lanes, lane)`,
   which each factory delegates to — the vector twin of the integer rule above.
 - **Fixed-type and dual-type factories** — `ll_float_unary_intrinsic(op)` names
   a unary `f64` math intrinsic, `llvm.<op>.f64`, with `op` one of `sqrt`,
@@ -182,6 +231,6 @@ homes rather than inline, on the same anti-drift principle:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels.rs` | Accepted by the lint, not centralised | A kernel-side label table that `labels.rs` re-exports, in `axle_codegen_kernel/src/` |
-| The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels.rs` |
+| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels/` | Accepted by the lint, not centralised | A kernel-side label table that `labels/` re-exports, in `axle_codegen_kernel/src/` |
+| The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels/` |
 | Runtime-abort strings have two homes: the division messages in `hir_codegen::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |

@@ -103,7 +103,7 @@ pub(crate) fn build_array_concat(
     // into a `let` temp for the ordinary scope teardown to release — see
     // `materialise_fresh_owned_operands` for why only provably fresh rvalues
     // are lifted.
-    let temp_decls = materialise_fresh_owned_operands(ctx, &mut segments, copy_inc.is_some(), span);
+    let temp_decls = materialise_fresh_owned_operands(ctx, &mut segments, copy_inc, span);
 
     let concat = ctx.make_expr(
         span,
@@ -201,14 +201,14 @@ fn plain_element_is_fresh_owned(e: &HirExpr) -> bool {
 
 /// Replace each fresh-rvalue operand — a [`HirArraySegment::Spread`] source
 /// ([`spread_source_is_fresh_rvalue`]) or, when the element type co-owns
-/// (`co_owning_element`), a fresh plain [`HirArraySegment::One`] `Shared<U>`
+/// (`copy_inc` is `Some`), a fresh plain [`HirArraySegment::One`] `Shared<U>`
 /// element ([`plain_element_is_fresh_owned`]) — with a read of a synthesised
 /// `let` temp bound to it, returning the temp declarations (in segment order).
 /// An empty result means no operand needed lifting.
 fn materialise_fresh_owned_operands(
     ctx: &mut LowerCtx,
     segments: &mut [HirArraySegment],
-    co_owning_element: bool,
+    copy_inc: Option<TypeId>,
     span: Span,
 ) -> Vec<HirStmt> {
     let mut decls = Vec::new();
@@ -217,7 +217,7 @@ fn materialise_fresh_owned_operands(
         // force a lift/keep decision here instead of being silently kept.
         let src = match seg {
             HirArraySegment::Spread(s) if spread_source_is_fresh_rvalue(s) => s,
-            HirArraySegment::One(e) if co_owning_element && plain_element_is_fresh_owned(e) => e,
+            HirArraySegment::One(e) if copy_inc.is_some() && plain_element_is_fresh_owned(e) => e,
             HirArraySegment::Spread(_) | HirArraySegment::One(_) => continue,
         };
         let ty = src.ty.clone();

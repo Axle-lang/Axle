@@ -11,18 +11,20 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
-use super::helpers::{check_vec_operands, expect_arity, internal_dispatch_invariant, rec_err};
+use super::helpers::{
+    check_vec_operands, expect_arity, internal_dispatch_invariant, rec_err, VectorCall,
+};
 use super::{make_vec_call, LowerCtx, SemanticError};
 
 /// `recv.op(extra…)` for a lane-wise `op`.
-pub(super) fn build_lanewise(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    recv: HirExpr,
-    extra: Vec<HirExpr>,
-    span: Span,
-) -> HirExpr {
+pub(super) fn build_lanewise(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
+    let VectorCall {
+        shape,
+        op,
+        recv,
+        extra,
+        span,
+    } = call;
     // The receiver is one of the op's operands; the rest are arguments.
     let operands = op.lanewise_operands().map_or(0, |n| n - 1);
     if !expect_arity(ctx, shape, op, &extra, operands, span)

@@ -10,7 +10,7 @@
 
 use axle_hir::{HirExpr, HirType};
 
-use super::{is_covered_chain, thrown_chains, thrown_name_chain, ExceptionVisitor};
+use super::ExceptionVisitor;
 use crate::error::SemanticError;
 
 impl ExceptionVisitor<'_> {
@@ -23,7 +23,10 @@ impl ExceptionVisitor<'_> {
         for c in &tc.catches {
             for ty in &c.exception_types {
                 if !self.type_is_throwable(ty) {
-                    let name = thrown_name_chain(self.program, ty)
+                    let name = self
+                        .program
+                        .thrown_chain(ty)
+                        .names
                         .first()
                         .cloned()
                         .unwrap_or_default();
@@ -40,7 +43,7 @@ impl ExceptionVisitor<'_> {
     pub(super) fn check_throw(&mut self, e: &HirExpr) {
         // One walk yields both chains: the name-chain is the diagnostic's
         // display name, the id-chain (codegen-aligned) decides coverage.
-        let (id_chain, name_chain) = thrown_chains(self.program, &e.ty);
+        let chain = self.program.thrown_chain(&e.ty);
         // A throw site requires an ACTUAL throwable class: peel to a class id and
         // confirm it derives from a stdlib root. Stricter than the shared
         // `type_is_throwable` (whose `None => true` serves only the catch-target
@@ -50,13 +53,13 @@ impl ExceptionVisitor<'_> {
             e.ty.peel_class_id()
                 .is_some_and(|id| self.program.class_is_throwable(id));
         if !throwable {
-            let name = name_chain.first().cloned().unwrap_or_default();
+            let name = chain.names.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::throw_non_exception(&name, e.span));
             return;
         }
-        if !id_chain.is_empty() && !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
-            let name = name_chain.first().cloned().unwrap_or_default();
+        if !chain.ids.is_empty() && !chain.is_covered(self.own, &self.catch_stack) {
+            let name = chain.names.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::unhandled_thrown_checked(&name, e.span));
         }

@@ -62,7 +62,9 @@ mod tests {
     use axle_codegen_kernel::module::Module;
     use axle_codegen_kernel::widths::SignFill;
 
-    use crate::hir_codegen::ctx::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
+    use crate::hir_codegen::ctx::{
+        ArithCacheKey, CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape,
+    };
 
     use super::*;
     use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
@@ -132,8 +134,8 @@ mod tests {
                 base: id,
                 index: GepIndex::Field(0),
                 elem_ty: seed.elem_ty,
-                two_index: false,
-                hint: false,
+                shape: GepShape::Flat,
+                bounds: GepBounds::Inbounds,
             },
             seed.ptr,
         );

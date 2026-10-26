@@ -19,7 +19,7 @@
 # Two rules:
 #   1. Every metadata-node label factory (`ll_*_node`) takes a `&str`, not
 #      an integer.
-#   2. `TBAA_STRUCT_PREFIX` is spelled in `labels.rs` alone, so no second
+#   2. `TBAA_STRUCT_PREFIX` is spelled in `labels/` alone, so no second
 #      producer can mint a label the factory never saw.
 #
 # Rule 1 reads JOINED signatures (`lib/signatures.sh`) and not raw lines:
@@ -36,10 +36,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/signatures.sh"
 
 ROOT="${1:-$(pwd)}"
-LABELS="${ROOT}/crates/3-codegen/axle_codegen/src/labels.rs"
+LABELS="${ROOT}/crates/3-codegen/axle_codegen/src/labels"
 
-if [[ ! -f "$LABELS" ]]; then
-    echo "OK: no labels.rs under ${ROOT} to scan."
+if [[ ! -d "$LABELS" ]]; then
+    echo "OK: no labels/ under ${ROOT} to scan."
     exit 0
 fi
 
@@ -63,11 +63,11 @@ fi
 #    producer — it is what the producer reads.
 strays=$(grep -rn 'TBAA_STRUCT_PREFIX' "${ROOT}/crates" \
     --include='*.rs' 2>/dev/null \
-    | grep -v '/labels\.rs:' \
+    | grep -v '/labels/' \
     | grep -v '/abi/llvm_md\.rs:' \
     | grep -vE ':[0-9]+:[[:space:]]*(//|///|//!)' || true)
 if [[ -n "$strays" ]]; then
-    echo "TBAA_STRUCT_PREFIX is spelled outside labels.rs:"
+    echo "TBAA_STRUCT_PREFIX is spelled outside labels/:"
     printf '%s\n' "$strays" | sed -E "s|^${ROOT}/||" | sed -E 's/^/[FORBIDDEN] /'
     echo
     echo "Route the label through \`labels::ll_tbaa_struct_node\` so one"

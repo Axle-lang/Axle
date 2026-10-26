@@ -16,7 +16,9 @@ use super::keys::{ArrayKey, FieldSlot};
 /// Each class mapped to the root of its `base` chain: the one name every view
 /// of an inherited field agrees on.
 #[derive(Default)]
-pub(super) struct ClassFamilies(HashMap<TypeId, TypeId>);
+pub(super) struct ClassFamilies {
+    roots: HashMap<TypeId, TypeId>,
+}
 
 impl ClassFamilies {
     /// The root of every type's chain, read once per program.
@@ -29,13 +31,13 @@ impl ClassFamilies {
                 (root != *id).then_some((*id, root))
             })
             .collect();
-        Self(roots)
+        Self { roots }
     }
 
     /// `slot` named by its family rather than by the receiver's own class.
     fn storage(&self, slot: FieldSlot) -> FieldSlot {
         FieldSlot {
-            origin: self.0.get(&slot.origin).copied().unwrap_or(slot.origin),
+            origin: self.roots.get(&slot.origin).copied().unwrap_or(slot.origin),
             index: slot.index,
         }
     }
@@ -120,7 +122,9 @@ mod tests {
     /// A subclass view of a base's field is the same storage.
     #[test]
     fn test_mutated_store_through_a_subclass_view_reaches_the_base_slot() {
-        let families = ClassFamilies(HashMap::from([(TypeId::new(4), TypeId::new(3))]));
+        let families = ClassFamilies {
+            roots: HashMap::from([(TypeId::new(4), TypeId::new(3))]),
+        };
         let mut mutated = Mutated::new(&families);
         mutated.record_slot(slot(4, 0));
         assert!(mutated.stores_to(slot(3, 0)));

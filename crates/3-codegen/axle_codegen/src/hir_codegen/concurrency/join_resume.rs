@@ -29,12 +29,12 @@ use super::join_narrow::{narrow_children_into, NarrowWalk};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
-use crate::hir_codegen::mem::malloc_array_core;
+use crate::hir_codegen::mem::{malloc_array_core, DataInit};
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// The synthesised function and the frame it reads (CONV-014).
+/// The synthesised function and the frame it reads.
 struct ResumeFrame<'ctx> {
     /// The `internal i64 (*mut u8)` function being built.
     f: Function<'ctx>,
@@ -64,8 +64,12 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
         .load_ptr_at(collector_gep, labels::LL_JOIN_RESUME_COLLECTOR_LOAD)?;
     let (threw_bb, done_bb) = step_and_park_if_pending(cg, &frame, collector)?;
 
-    emit_threw_path(cg, &frame, threw_bb, collector)?;
-    emit_done_path(cg, &frame, done_bb, collector, elem_result)?;
+    let resume = Resume {
+        frame: &frame,
+        collector,
+    };
+    resume.emit_threw_path(cg, threw_bb)?;
+    resume.emit_done_path(cg, done_bb, elem_result)?;
 
     Ok(synth.close(&cg.ir()))
 }
@@ -95,7 +99,7 @@ fn open_resume_fn<'ctx>(
 
     let ptr = downcast::expect_ptr(
         calls::nth_param(f, 0)?,
-        "join-resume frame param is a pointer",
+        msg::JOIN_RESUME_FRAME_PARAM_IS_A_POINTER,
     )?;
     Ok((ResumeFrame { f, ty, ptr }, synth))
 }
@@ -155,81 +159,112 @@ fn step_and_park_if_pending<'ctx>(
     Ok((threw_bb, done_bb))
 }
 
-/// Reclaim the collector, mark the frame done and return 0. The scheduler's
-/// post-resume check is what captures the pending exception into this
-/// handle's `Done { exception }`.
-fn emit_threw_path<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    frame: &ResumeFrame<'ctx>,
-    threw_bb: Block<'ctx>,
+/// One resume's frame and the collector loaded from it, which both terminal
+/// paths reclaim.
+struct Resume<'a, 'ctx> {
+    frame: &'a ResumeFrame<'ctx>,
     collector: Pointer<'ctx>,
-) -> Result<(), CodegenError> {
-    cg.ir().position(threw_bb);
-    join_finish(cg, frame, collector)?;
-    store_done(cg, frame)?;
-    cg.ir()
-        .ret(Some(cg.types().int(IntBits::B64).const_zero().into()))?;
-    Ok(())
 }
 
-/// Narrow each raw child result to `T` into a fresh `T[]`, reclaim the
-/// collector, box the array pointer through the ordinary coroutine `Array`
-/// result convention, mark the frame done and return it.
-///
-/// The raw results are read in place and freed with the collector in
-/// [`join_finish`]. Asking for them hands the values on, so it comes after the
-/// destination is allocated.
-fn emit_done_path<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    frame: &ResumeFrame<'ctx>,
-    done_bb: Block<'ctx>,
-    collector: Pointer<'ctx>,
-    elem_result: &HirType,
-) -> Result<(), CodegenError> {
-    cg.ir().position(done_bb);
+impl<'ctx> Resume<'_, 'ctx> {
+    /// Reclaim the collector, mark the frame done and return 0. The scheduler's
+    /// post-resume check is what captures the pending exception into this
+    /// handle's `Done { exception }`.
+    fn emit_threw_path(
+        &self,
+        cg: &mut ProgramCodegen<'ctx, '_>,
+        threw_bb: Block<'ctx>,
+    ) -> Result<(), CodegenError> {
+        cg.ir().position(threw_bb);
+        join_finish(cg, self.frame, self.collector)?;
+        store_done(cg, self.frame)?;
+        cg.ir()
+            .ret(Some(cg.types().int(IntBits::B64).const_zero().into()))?;
+        Ok(())
+    }
 
-    let count_fn = cg.declare_runtime(symbol::JOIN_COUNT)?;
-    let count_site = cg.ir().call(
-        count_fn,
-        &CallArgs::new().and(collector),
-        labels::LL_JOIN_RESUME_COUNT_CALL,
-    )?;
-    let count = returned::of_call::<Int>(count_site, symbol::JOIN_COUNT)?;
+    /// Narrow each raw child result to `T` into a fresh `T[]`, reclaim the
+    /// collector, box the array pointer through the ordinary coroutine `Array`
+    /// result convention, mark the frame done and return it.
+    ///
+    /// The raw results are read in place and freed with the collector in
+    /// [`join_finish`]. Asking for them hands the values on, so it comes after
+    /// the destination is allocated.
+    fn emit_done_path(
+        &self,
+        cg: &mut ProgramCodegen<'ctx, '_>,
+        done_bb: Block<'ctx>,
+        elem_result: &HirType,
+    ) -> Result<(), CodegenError> {
+        let collector = self.collector;
+        cg.ir().position(done_bb);
 
-    let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
-    let result_val =
-        malloc_array_core(cg, elem_result, count, HirAllocStrategy::LibcMalloc, false)?;
-    let dst = result_val.expect_pointer("join result array")?;
+        let count_fn = cg.declare_runtime(symbol::JOIN_COUNT)?;
+        let count_site = cg.ir().call(
+            count_fn,
+            &CallArgs::new().and(collector),
+            labels::LL_JOIN_RESUME_COUNT_CALL,
+        )?;
+        let count = returned::of_call::<Int>(count_site, symbol::JOIN_COUNT)?;
 
-    let results_fn = cg.declare_runtime(symbol::JOIN_RESULTS)?;
-    let results_site = cg.ir().call(
-        results_fn,
-        &CallArgs::new().and(collector),
-        labels::LL_JOIN_RESUME_RESULTS_CALL,
-    )?;
-    let results = returned::of_call::<Pointer>(results_site, symbol::JOIN_RESULTS)?;
-
-    narrow_children_into(
-        cg,
-        NarrowWalk {
-            results,
-            dst,
+        let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
+        let result_val = malloc_array_core(
+            cg,
+            elem_result,
             count,
-            elem: elem_result,
-            elem_storage,
-        },
-    )?;
+            HirAllocStrategy::LibcMalloc,
+            DataInit::Uninitialised,
+        )?;
+        let dst = result_val.expect_pointer(msg::JOIN_RESULT_ARRAY)?;
 
-    join_finish(cg, frame, collector)?;
+        let results_fn = cg.declare_runtime(symbol::JOIN_RESULTS)?;
+        let results_site = cg.ir().call(
+            results_fn,
+            &CallArgs::new().and(collector),
+            labels::LL_JOIN_RESUME_RESULTS_CALL,
+        )?;
+        let results = returned::of_call::<Pointer>(results_site, symbol::JOIN_RESULTS)?;
 
-    let array_ty = HirType::Array {
-        elem: Box::new(elem_result.clone()),
-        size: ArraySize::Dynamic,
-    };
-    let boxed = widen_value_to_i64(cg, Some(result_val), &array_ty)?;
-    store_done(cg, frame)?;
-    cg.ir().ret(Some(boxed.into()))?;
-    Ok(())
+        narrow_children_into(
+            cg,
+            NarrowWalk {
+                results,
+                dst,
+                count,
+                elem: elem_result,
+                elem_storage,
+            },
+        )?;
+
+        join_finish(cg, self.frame, collector)?;
+
+        let boxed = JoinedArray { elem: elem_result }.widen_into_slot(cg, dst)?;
+        store_done(cg, self.frame)?;
+        cg.ir().ret(Some(boxed.into()))?;
+        Ok(())
+    }
+}
+
+/// The `T[]` a finished join hands its consumer.
+///
+/// It crosses the result slot exactly as an awaited `T[]` does, so the `await`
+/// that narrows it reads one encoding for both.
+struct JoinedArray<'a> {
+    elem: &'a HirType,
+}
+
+impl JoinedArray<'_> {
+    fn widen_into_slot<'ctx>(
+        &self,
+        cg: &mut ProgramCodegen<'ctx, '_>,
+        array: Pointer<'ctx>,
+    ) -> Result<Int<'ctx>, CodegenError> {
+        let ty = HirType::Array {
+            elem: Box::new(self.elem.clone()),
+            size: ArraySize::Dynamic,
+        };
+        widen_value_to_i64(cg, Some(array.into()), &ty)
+    }
 }
 
 /// The address of one of the join frame's slots.

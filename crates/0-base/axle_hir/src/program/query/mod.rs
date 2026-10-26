@@ -9,6 +9,7 @@ pub mod accessor;
 pub mod binding_queries;
 pub mod call_resolve;
 pub mod class_queries;
+pub mod function_scan;
 pub mod hierarchy;
 pub mod queries;
 pub mod spelled_names;

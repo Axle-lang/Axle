@@ -31,8 +31,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 323 | Le niveau par défaut `-O1` laisse 1,1× à 2,7× sur le code numérique | 🟡 | pipeline LLVM |
 | 324 | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | 🟡 | simd + runtime |
 | 325 | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | 🟢 | stdlib + sema |
-| 326 | Garde de division signée : la clause `INT_MIN / -1` survit à un opérande prouvé | 🟢 | codegen |
-| 327 | Graines de hachage rechargées à chaque opération | 🟢 | stdlib |
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
@@ -40,7 +38,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
 | 360 | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | 🟡 | sema bornes |
-| 361 | Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant | 🟡 | sema + codegen |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -56,7 +53,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 6.1 | Tier arène : promotion du graphe possédé à élargir | 🔴 | sema escape |
 | 6.1b | Tier arène : code ABI mort et deux curseurs sur les mêmes octets | 🟢 | runtime |
 | 6.11 | LTO inter-langage pour inliner le cache d'allocation | 🟡 | runtime + link |
-| 285 | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | 🟢 | runtime |
 | 6.4 | Opt. d'IR longue traîne : LSR, tableau sur pile, DSE, CSE, LICM, réduction | 🔴 | sema transforms |
 | 5.8 | Suites des optimiseurs scalaires : TRE, LICM, CSE, peephole | 🟡 | sema transforms |
 | 15.9 | Catalogue d'opportunités (audit sprint-02) | 🟡 | référence |
@@ -79,7 +75,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 199 | Flux bloquant réveille son ouvrier à chaque tranche au repos | 🟡 | réseau |
 | 187 | Taille du pool de porteurs ignore le quota `cpu.max` d'un cgroup | 🟡 | host |
 | 208 | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant | 🟡 | concurrence |
-| 240 | La boucle de round réalloue son `Vec` de coroutines à chaque passe | 🟢 | concurrence |
 | 95 | Aucune mesure de dérive du tas dans la durée | 🟢 | mesure |
 | 6.9 | Plancher d'un binaire : ce qui reste après le sevrage de `std` | 🟡 | runtime + link |
 
@@ -685,7 +680,9 @@ un indice relié à la taille du conteneur.
 **Ce qui existe déjà.** La moitié « intervalle » est faite : `range` écrit
 `NarrowingFit::SignedValue` (raison `OperandIntervalFitsTarget`) sur tout
 rétrécissement dont l'opérande tient dans la fenêtre de la cible, à chaque site où
-il évalue le `Cast`, pas seulement aux sites de garde.
+il évalue le `Cast`, pas seulement aux sites de garde. L'écriture passe par la porte
+`HirCastExpr::settle_value_fit` ; `width_stamp` ne fait que relever l'estampe par
+`HirCastExpr::refine_width_fit`.
 
 **Recensement (voxel, `-O3`, `shl i64 %x, 32` suivi de `ashr exact`).** Seize sites,
 aucun prouvable avec ce que le domaine sait :
@@ -896,7 +893,7 @@ stdlib compilée et dans le HIR). Le surcoût de compilation de `-O3` sur `-O0` 
 15 ms sur un programme court et de 30 à 70 ms sur un programme de hachage.
 Dans l'autre sens, `-O1` bat `-O3` sur `euler9` (6 %).
 
-**Où.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`, l. 215),
+**Où.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`),
 `.claude/docs/codegen/optimization/overview.md` (table des niveaux).
 
 **Docs.** `docs/src/toolchain/cli.md` (§ `-O`).
@@ -922,7 +919,7 @@ projets (smalt) avant de déplacer le défaut.
 **Coût** 🟡 (`simd_sort` : ≈ 10 % ; une falaise sur un CPU sans FMA, où `fma` de la libm
 est logiciel).
 
-**Le fait.** `has_runtime_kernel` ne couvre que `f32x4`, `f32x8`, `f64x2`, `f64x4`. Toute
+**Le fait.** `RuntimeKernel::of` ne couvre que `f32x4`, `f32x8`, `f64x2`, `f64x4`. Toute
 autre forme, `f64x8` comprise, émet `llvm.fma.v8f64`. La cible par défaut est `x86-64-v2`,
 sans FMA3 : `llc -O3` sur le module de `simd_sort` produit **huit `callq fma` par
 chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
@@ -930,8 +927,8 @@ chunk**, soit un million d'appels de libm pour 131 072 chunks. Avec
 (l'écart est faible parce que ce CPU a le FMA). Le commentaire du bench dit « lowers inline as
 `llvm.fma.v8f64`, single-rounded », ce qui est vrai de l'IR et faux de l'exécutable.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`
-(`has_runtime_kernel`, `fma_needs_runtime_kernel`) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/runtime_kernel.rs`
+(`RuntimeKernel::of`, `RuntimeKernel::for_fma`) et `…/fma.rs` (`lower_fma`, `emit_llvm_fma`) ;
 `crates/4-runtime/axle_runtime/src/simd_dispatch/fma.rs` (`define_fma_shape!`).
 
 **Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ « FMA dispatch »),
@@ -976,7 +973,7 @@ et `strmap_intensive`, il n'y a aucun `__axle_runtime_buffer_realloc` :
 utilisateur se replie (`buffer_realloc` présent). La garde n'exerce qu'un échantillon
 utilisateur, jamais la stdlib livrée.
 
-**Où.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`, l. 1096-1121) ;
+**Où.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`) ;
 `crates/5-stdlib/axle_stdlib/build.rs` (compilation du module) ;
 `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/` ;
 `crates/6-tools/axle_cli/tests/integration/realloc_idiom_ir.rs`.
@@ -1020,35 +1017,6 @@ par tampon (ou porté par les métadonnées de la stdlib), posé par sema.
 
 ---
 
-### 327. Les graines de hachage sont rechargées depuis des globales à chaque opération d'un `HashMap` 🟢
-
-**Coût** 🟢 (deux charges de L1 par `get` / `put` / `remove`).
-
-**Le fait.** `axle_hash_seed_lo` et `axle_hash_seed_hi` sont écrits une seule fois, au
-démarrage (`__axle_stdlib_random_nextI64`), puis relus à chaque appel dans les boucles de
-`lru_cache`, `lzw_compress`, `hashmap_*` : LLVM ne peut pas les hisser, la boucle contient
-un appel (`__rehashInto`) qui peut les écrire. Rien ne dit au module qu'elles sont
-constantes après l'initialisation.
-
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs`
-(`load_hash_key`, l. 165 : deux `load_at` sans métadonnée ; `emit_hash_seed_init`, l. 178 :
-l'unique écriture, dans le prologue de `main`) ; `crates/3-codegen/axle_codegen/src/labels.rs`
-(`LL_HASH_SEED_LO` / `_HI`). Les globales sont remplies par `__axle_stdlib_random_nextI64`.
-
-**Fait manquant.** Une marque « écrit une fois avant toute lecture » sur ces globales
-(`!invariant.load` sur chaque lecture après l'initialisation, ou une globale `constant`
-remplie par un constructeur de module).
-
-**Ce qui bloque.** Prouver que toute lecture suit l'écriture ; le seul writer est
-l'initialisation du programme.
-
-**Garde.** Un test d'IR : `lru_cache` à `-O3` ne contient plus qu'un chargement de
-`axle_hash_seed_lo` hors de la boucle.
-
-**Dépendances.** Aucune.
-
----
-
 ### 328. Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` 🟢
 
 **Coût** 🟢 (`exception_chain` : 44 ms contre 33 ms pour Rust, 625 000 lancers sur dix
@@ -1066,7 +1034,7 @@ l'appelant direct, sans que rien d'autre ne le voie.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/ctor_init.rs` (l. 68, le refus
 `has_base`) ; `…/memory/zero_init.rs` ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
-(`needs_zero_init`, l. 46) ; `…/alloc/heap.rs` (l. 195) ; libération :
+(`needs_zero_init`) ; `…/alloc/heap.rs` (`construct_into`) ; libération :
 `crates/4-runtime/axle_runtime/src/exception/free.rs`.
 
 **Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `zero_init`),
@@ -1107,7 +1075,7 @@ n'utilisent que `HashMap` / `StringBuilder` gardent la marque. Le choix est docu
 (« one grow anywhere costs every length load »), pas mesuré.
 
 **Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`
-(`array_header_is_write_once`, l. 74), `mem/index/length.rs`.
+(`array_header_is_write_once`), `mem/index/length.rs`.
 
 **Docs.** `.claude/docs/codegen/lowering/memory/addressing.md` (§ « Length source
 classification »).
@@ -1421,35 +1389,6 @@ l'autre, et un test d'IR sur l'absence d'`alias` ou de rechargement entre les de
 
 ---
 
-### 285. Chaque `FreeArray` prend un verrou global et parcourt un `Vec` 🟢
-
-Chaque `FreeArray` prend un verrou global et parcourt un `Vec`, même pour un bloc qui n'est pas un mapping.
-
-**Le fait.** Sous Linux, `__axle_runtime_huge_free` demande au `mmap_registry` si le
-bloc est un mapping : un `Mutex` process-global et un parcours linéaire, à chaque
-libération de tampon, mapping ou non. Le paramètre `size` est ignoré. Le teardown
-des `T[]` passe par cette entrée (`FreeArray`).
-
-**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs`
-(`__axle_runtime_huge_free`), `crates/4-runtime/axle_runtime/src/mem/heap/mmap_registry.rs`
-(`LIVE`, `take`).
-
-**Docs.** `.claude/docs/memory/tiers/huge-alloc.md` (section « mapping registry »),
-`.claude/docs/runtime/modules/memory.md`.
-
-**Fait manquant.** La taille recalculée à la libération est celle de l'allocation.
-Le teardown d'un `T[]` de taille dynamique ne le garantit pas, d'où le besoin de
-preuve avant de court-circuiter sous `HUGE_THRESHOLD`.
-
-**Ce qui bloque.** Cette preuve, ou une table de hachage sans pré-filtre.
-
-**Garde.** Un bench de libérations de petits tampons en fils concurrents, avant et
-après.
-
-**Coût** 🟢 (chaque libération d'un tampon de tableau).
-
----
-
 ### 6.11 Le LTO inter-langage : inliner le cache d'allocation dans le code utilisateur 🟡
 
 Le cache d'allocation `Shared` reste un appel hors ligne dans le code utilisateur, et le gain du microbench est un plafond, pas un gain moyen.
@@ -1457,7 +1396,9 @@ Le cache d'allocation `Shared` reste un appel hors ligne dans le code utilisateu
 **Le fait.** `axle_runtime/build.rs` porte `NATIVE_IR_LEAVES` : chaque entrée est un
 fichier Rust compilé seul en IR, que `axle_codegen` replie dans le module utilisateur
 en `available_externally`. C'est par fonction, sans couplage de version LLVM. Le gate
-est `-O ≥ 1` et cible hôte (`compiler/fold.rs::import_native_ir`).
+est `-O ≥ 2` (`runs_optimiser`), cible hôte et comptage d'allocations éteint
+(`compiler/fold.rs::import_native_ir`) : à `-O1`, `-O0`, en croisé ou sous
+`--alloc-stats`, les leaves restent des appels hors ligne.
 
 La frontière : le cache thread-local de blocs ne peut pas être un leaf. Un
 `thread_local!` de crate porte un symbole mangué avec le hash du crate, donc un leaf
@@ -1479,7 +1420,7 @@ ne touche aucun TLS et pourrait être un leaf, mais son corps est trivial sous W
 et le profil instrumenté pose ses crochets sur les fonctions Axle : un troc à
 l'aveugle, à ne pas faire sans mesure qui le chiffre.
 
-Ce qui est en place : `import_bitcode_as_available_externally`
+Ce qui est en place : `import_ir_as_available_externally`
 (`crates/3-codegen/axle_codegen_kernel/src/link.rs`) plie un blob bitcode entier en
 `available_externally`, globales comprises. Ce choix est délibéré : internaliser
 donnerait au module utilisateur sa propre copie de l'état du runtime (et du
@@ -1527,7 +1468,7 @@ sur la disposition de la base. Cela demande que `slots_for` prenne un préfixe i
 et que la base soit traitée avant ses dérivées (tri topologique sur `base`).
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (remplit
-`HirProgram::field_slots` et porte `slots_for`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (seul lecteur de la
+`HirProgram::field_slots`) et `…/field_layout/slots.rs` (`slots_for`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (seul lecteur de la
 table, gardé par `error/msg/invariants/types.rs`).
 
 **Garde.** `tests/samples/compile_pass/oop/inherited_field_write_survives_the_return.axle` :
@@ -1701,7 +1642,7 @@ suivi quand le travail sur le niveau `-O0` reprend.
 
 `build_by_trait` est re-dérivé à chaque appel, et trois sites le font par compilation.
 
-**Le fait.** `hir_checks/concurrency/async_check.rs` (l. 83) et
+**Le fait.** `hir_checks/concurrency/async_check.rs` (l. 67) et
 `hir_analyses/effects/may_throw.rs` (l. 69) appellent chacun `build_by_trait`. Un
 troisième site, `trait_dispatch_rows::run` (l. 36), refait la dérivation par paire
 trait × classe (`build_table`, l. 53) et l'écrit dans `program.trait_dispatch_rows`.
@@ -1709,7 +1650,7 @@ La fonction `build_by_trait` re-dérive donc `build_table` à chaque appel : la 
 « re-keyed by **trait** », elle ne dit pas « une fois ».
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`
-(`build_by_trait` l. 77) ; `hir_checks/concurrency/async_check.rs` (l. 83) ;
+(`build_by_trait` l. 83) ; `hir_checks/concurrency/async_check.rs` (l. 67) ;
 `hir_analyses/effects/may_throw.rs` (l. 69).
 
 **Docs.** `.claude/docs/sema/analyses/effects.md` (dérivation des `throws`),
@@ -1740,7 +1681,7 @@ de coût de LLVM, qui ne sait pas non plus qu'un constructeur de singleton tourn
 fois.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` (le
-seul canal de fréquence est `f.heat == Heat::Cold`, l. 102 et 180, posé par l'annotation
+seul canal de fréquence est `f.heat == Heat::Cold`, l. 103 et 181, posé par l'annotation
 `@heat(cold)` de la source : aucun fait « appelée une fois » n'est calculé).
 
 **Docs.** `.claude/docs/sema/analyses/tail-call-inline.md`.
@@ -2074,33 +2015,6 @@ asserte que `own_reclaim_in` ne touche qu'un nombre borné d'entrées (sur le mo
 
 ---
 
-### 240. La boucle de round réalloue son `Vec` de coroutines à chaque passe interne 🟢
-
-La boucle de round alloue un `Vec` de coroutines neuf à chaque passe interne, puis le détruit.
-
-**Le fait.** `run_one_round` (`concurrency/coro/round.rs`) boucle tant qu'une passe
-avance, et appelle `take_runnable_tasks` à chaque passe interne, qui rend un
-`Vec<RunnableCoro>` neuf puis le droppe. La table a été réécrite : la file se draine
-directement dans le lookup (`concurrency/task/table_write.rs`), il ne reste qu'une
-allocation par passe.
-
-**Où.** `crates/4-runtime/axle_runtime/src/concurrency/coro/round.rs` ;
-`concurrency/task/table_write.rs` (`take_runnable_tasks`).
-
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (section « A cancel that lands on
-a coroutine the round holds »).
-
-**Ce qui bloque.** Le remède : un scratch `RefCell<Vec<RunnableCoro>>` thread-local
-remis à zéro par passe. Sémantique identique. (Le poller `coro/io_poller.rs` n'utilise
-pas ce motif : ne pas le citer comme modèle.)
-
-**Garde.** Mesure à refaire sur un fan-out dense de coroutines avant de trancher. Le S4
-d'origine (les cellules TLS par resume) est marginal : ne pas toucher sans profil.
-
-**Coût** 🟢 (un `Vec` par passe interne, pas de chemin chaud avéré).
-
----
-
 ### 125. `Console::print*` paie un aller-retour natif par appel, et la moitié numérique ne flushe pas comme la moitié chaîne 🔴
 
 Chaque `Console::print` franchit la frontière native, et les deux moitiés (chaîne et numérique) ne flushent pas de la même façon.
@@ -2117,8 +2031,8 @@ Le coût est attribué à l'envers : le chemin numérique flushe à chaque appel
 le tampon de libc, sans dimensionnement que le programme nomme. Le débit dépend d'un
 réglage non écrit.
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print.rs` (builtin
-numérique) ; `crates/4-runtime/axle_runtime/axle/console.axle` ;
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/` (`lower.rs`,
+`stream.rs` ; builtin numérique) ; `crates/4-runtime/axle_runtime/axle/console.axle` ;
 `crates/4-runtime/axle_runtime/src/ffi/printf.rs` (`write_stream` : `fwrite` puis
 `fflush` pour stdout, sur tout appel `axle_printf_*`).
 
@@ -2399,8 +2313,8 @@ zéro à la première écriture : une table de 64 Mio dont on n'écrit qu'une pa
 de pages et de RSS, là où le `calloc` de libc (ou le `vec![0; n]` de Rust) ne paie que ce
 qui est touché.
 
-**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`apply_huge_hints`,
-`mmap_aligned`).
+**Où.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`mmap_aligned`) et
+`crates/4-runtime/axle_runtime/src/mem/heap/huge_pages.rs` (`apply_huge_hints`).
 
 **Docs.** `.claude/docs/memory/tiers/huge-alloc.md`.
 
@@ -2429,7 +2343,8 @@ Le plafond est celui que `T[N]` accepte déjà, mais un `malloc` écrit par l'au
 un bloc de tas.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
-(`frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
+(`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/malloc_array.rs`
+(`HirMallocArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
 
 **Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §« The frame-resident buffer ».
@@ -2503,50 +2418,126 @@ que `N` soit propagé comme constante dans la taille.
 
 **Dépendances.** §315, §273.
 
-### 361. Un appel `dyn` à beaucoup d'implémenteurs gonfle chaque site en `switch` géant 🟡
+### 368. Un trait appliqué ou générique garde son `switch` par site 🟡
 
-**Coût** 🟡 (taille de code et pression sur le cache d'instructions ; aucun effet sur la
-correction).
+Le dispatcher partagé couvre un trait **non appliqué** : `shared_trait_call`
+synthétise une fonction par `(trait, méthode)` et les sites l'appellent, donc le
+`switch` n'est émis qu'une fois. Restent deux formes, et un coût de forme :
 
-**Le fait.** Un appel `child.measure(...)` sur un `dyn Widget` n'a pas de vtable : le
-tag de classe est lu à l'offset 0 de l'objet et un `switch` à un cas par implémenteur
-appelle chaque corps en direct (`trait_dispatch::lower`). Avec deux ou trois
-implémenteurs c'est excellent ; avec la centaine de `Widget` de zaffre, chaque site
-d'appel devient un `switch` d'environ cent cas, et à partir de `-O2` LLVM inline les
-petits corps dans ces cas. Mesuré sur la galerie zaffre (`examples/gallery`, release
-`81948c6`) : `Flex_measure` pèse 5 865 lignes d'IR à `-O1` et 9 911 à `-O3`, avec 1 204
-labels `trait.case` pour ses six sites ; `Flex_arrange`, `Split_arrange`, `Table_arrange`
-dépassent 4 800 lignes chacune ; le module entier fait 240 877 lignes à `-O1` et 265 671
-à `-O3`. Un `switch` de cent cas coûte aussi plus qu'un appel indirect sur le chemin
-chaud du layout.
+- **Trait appliqué** (`Source<i32>`) et **trait générique employé nu** : le
+  dispatcher devrait être clé par les arguments, car la signature de chaque bras
+  dépend de l'instanciation ; ces sites gardent le `switch` inline, à l'appel
+  comme à la libération.
+- **Le `switch` lui-même** : une fois par couple, il compare le tag à un
+  implémenteur à la fois. Sur un trait à une centaine de classes (`Widget`), un
+  appel indirect par une table dense remplacerait ces comparaisons et leur code,
+  au-delà d'un seuil (`axle_common::limits`).
 
-**Pistes, non tranchées.** Rien n'est décidé ; ce sont des directions à comparer sur une
-mesure :
-- un dispatcher partagé par `(trait, méthode)`, appelé par tous les sites, que LLVM
-  inline ou non selon la chaleur ;
-- un appel indirect par une table d'index dense de classe au-delà d'un seuil
-  d'implémenteurs, le `switch` restant pour les petits ensembles ;
-- ne rien changer et plafonner l'inlining des corps déjà dans les cas.
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
 
-La première question est de savoir si le coût mesurable est la taille de code, le
-temps de compilation (265 000 lignes d'IR pour une galerie de 1 574 lignes) ou le
-débit du layout ; les trois pistes n'y répondent pas de la même façon.
+**Docs** : `.claude/docs/codegen/pipeline/dispatch/routing.md` (« One switch per
+`(trait, method)`, not per site »).
 
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`,
-`HirProgram::trait_dispatch_rows` (sema), `axle_common::limits` pour un éventuel seuil.
+**Garde** : à écrire — un test d'IR qui compte les labels `trait.case` d'une
+méthode appelée sur un trait appliqué (le `switch` doit rester unique par
+couple) et la taille du module sur netaudit ; un trait appliqué qui repasserait
+toutes ses méthodes en `switch` inline doit se lire dans `--emit=llvm`.
 
-**Docs.** `.claude/docs/codegen/pipeline/dispatch/routing.md` (section « expr::dispatcher », le `switch` par tag).
+**Coût** 🟡 (taille du module et temps de backend).
 
-**Repro.** `axle build -O 3 --emit=llvm` dans `zaffre/examples/gallery`, puis compter les
-lignes de `__axle_crate_zaffre_Flex_measure` et les labels `trait.case`.
+**Dépendances** : §6.8.
 
-**Ce qui bloque.** Une mesure de débit et de temps de compilation sur la galerie, avant
-de choisir entre les pistes ; le fait « nombre d'implémenteurs du trait » est déjà connu
-de sema.
+## Preuves et contexte
 
-**Garde.** À écrire — un test d'IR qui plafonne la taille de `Flex_measure` sur la
-galerie, ou un sample à 20 implémenteurs dont le site d'appel reste sous une taille
-fixée.
+*Relevé du 2026-10-24, sur `target/debug/axle.exe` reconstruit après la refonte de
+sema et de codegen. Les chemins et identifiants de chaque entrée ont été relus contre
+l'arbre ; une mesure de temps ou de taille citée plus haut est un relevé daté, non
+rejoué ici, sauf ligne contraire du tableau « Rejoué ».*
 
-**Dépendances.** Aucune.
+### Rejoué sur l'IR ou sur la spec
 
+| id | Commande | Résultat |
+|---|---|---|
+| `§323`, `§304` | `OptLevel::pass_pipeline_spec` (`config.rs:218`) | `-O1` = `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` ; test `pass_pipeline_spec_canonicalises_at_o1` présent |
+| `§310` | `OptLevel::pass_pipeline_tail` (`config.rs:237`) | `-O3` seul porte `REVECTORISE_TAIL` |
+| `§324` | `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm` | `llvm.fma.v8f64` présent (2 occurrences) : la forme large reste un `fma` générique |
+| `§325` | `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` | 0 occurrence de `buffer_realloc` |
+| `§328` | `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3 --emit=llvm` | `tail call … @calloc(i64 1, i64 16)` dans `leaf` |
+
+### Verdict par entrée
+
+Le verdict « confirmé dans le code » veut dire : le mécanisme décrit est lisible à
+l'endroit cité, les identifiants existent, et la garde nommée existe.
+
+| id | Verdict | Preuve |
+|---|---|---|
+| `§306` | ouvert | `range/remainder.rs`, `range/narrow.rs`, `range/callees.rs` présents ; les quatre échantillons `remainder_*` et leurs lecteurs `remainder_index_ir.rs`, `return_summary_ir.rs` existent ; `abs_idiom` est dans `hir_passes/numeric/` ; aucune réécriture `ashr` de `floorDiv`. |
+| `§304` | ouvert | `announce_arg_range` (`expr/args.rs:141`) émet les `assume` ; la spec `-O1` n'a ni InstCombine, ni CVP, ni GVN. |
+| `§212`, `§213` | ouverts | `field_edges` (`invariant_solve.rs:123`) interroge « chaque paire ordonnée de termes de champ » : ni constante, ni produit. `invariant/static_lengths.rs` couvre le tableau à longueur déclarée. |
+| `§6.8` | ouvert | Les blockers `NoRecognisedLengthAccessor`, `NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed` existent (`bounds_redundancy/miss.rs`, `bounds_dom/sig.rs`, `range/place.rs`) ; `length/len_source.rs` et `length/field_len/` présents. |
+| `§6.0` | ouvert | `ReturnAttrPlan` = `attrs` + `dereferenceable`, sans alignement (`attr_plan.rs:118-124`) ; `apply_param_align` et `apply_call_param_align` existent, pas `apply_return_align` ; les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
+| `§6.3` | ouvert | `optimization/metadata/dereferenceable_md.rs` ; `mem/field.rs::attach_dereferenceable`. |
+| `§6.2` | ouvert | `metadata/tbaa/plan.rs` ; `AliasTag::of` lit le verdict `AccessBytes` de sema (`tbaa/tree.rs:338`). |
+| `§308` | ouvert | `AccessBytes::Reinterpreted => AliasTag::None` (`tbaa/tree.rs`) ; `access_bytes` est dans `hir_analyses/layout/access_bytes.rs` ; `projected_from` renvoie `Reinterpreted` pour un récepteur pointeur brut. |
+| `§309` | ouvert, rétréci | `loop_bounds_hoist/stable_callees.rs`, `callee_stores.rs`, `run.rs::callee_of` ; échantillons `loop_hoist_method_call*.axle`, `loop_hoist_callee_stores.axle` et `loop_hoist_method_call_ir.rs` présents. Les cinq restes de la fiche tiennent. |
+| `§312` | ouvert | `float_to_int` (`expr/casts.rs:204`) émet `llvm.fptosi.sat.iN.fM` pour `floorToInt`, `truncToInt`, `ceilToInt`, `round`. |
+| `§315` | ouvert | `carry.rs::narrowing_fit` n'écrit `SignedValue` que si l'intervalle tient dans la fenêtre de la cible (`test_narrowing_fit_withdraws_its_own_stale_verdict`). |
+| `§316` | ouvert | Les paramètres agrégats arrivent en valeur de première classe (`functions/declare.rs`) ; `HirParameter` ne porte aucun fait d'écriture. |
+| `§317` | ouvert | `FpMode::Contract` ne pose que `contract` (`intrinsics/fast_math.rs:15-28`, doc de `flags_for`). |
+| `§319` | ouvert | Aucun stamp « libération pure » dans `axle_hir` ; `emit_valued_terminator` (`exit/clean.rs`) est l'unique sortie de `main`. |
+| `§322` | ouvert | `field_tag` : « le milieu est la feuille scalaire du champ, donc l'accès peut encore aliaser un accès scalaire du même type » (`tbaa/tree.rs:161-187`). |
+| `§324` | ouvert | `RuntimeKernel::of` (`vector_builtins/runtime_kernel.rs:28`) couvre quatre formes ; `lower_fma` appelle `RuntimeKernel::for_fma` (`fma.rs:72`). Mesure ci-dessus. |
+| `§325` | ouvert | Mesure ci-dessus ; `realloc_idiom/mod.rs:120` : `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
+| `§328` | ouvert | `ctor_init.rs:68` refuse `has_base` ; `read::class::needs_zero_init` (`policy.rs:37`) ; mesure ci-dessus. |
+| `§329` | ouvert | `array_header_is_write_once` (`read/program.rs:64`) ; `has_buffer_realloc` lu dans `mem/index/length.rs`. |
+| `§330` | ouvert | `simd_dispatch/cpu_features.rs` ne choisit que les noyaux explicites (`CpuLevel { Baseline, V2, V3, V4 }`) ; aucune multiversion de fonction. |
+| `§119` | ouvert | `RefcountAtomicity` (`axle_hir/src/expr/signedness.rs:158`) est lu pour les compteurs, pas pour le choix de l'allocateur ; échantillons `shared_rc_thread_local_no_spawn.axle` et `_spawn_escapes.axle`. |
+| `§185` | ouvert | `current_or_mint` mint « inconditionnellement au premier switch » (`mem/arena/slot.rs:191-205`) ; `slot_of` l. 217. |
+| `§6.1` | ouvert | `escape/owned_stack.rs` : un enfant à destructeur bloque la promotion (`test_non_leaf_child_blocks_promotion`). |
+| `§6.1b` | ouvert | `ARENA_RESET_TO_MARK` cité par le codegen, `axle_arena_reset` sans appel ; `legacy_cursor` dans `mem/arena/chunk.rs:55`, remis à zéro par `bump.rs:209,283`. |
+| `§271` | ouvert | Preuve par classe (`thread_locality/`). |
+| `§217` | ouvert | `shared_alloc_fold_keeps_noalias_ir.rs` existe ; `axle_shared_alloc` reste hors du fold. |
+| `§272` | ouvert | `hir_passes/memory/ptr_offset.rs` et `axle_codegen/tests/ptr_offset_ir.rs` présents. |
+| `§6.11` | ouvert, gate corrigé | Le fold natif est gardé par `-O ≥ 2` (`runs_optimiser`), cible hôte et comptage d'allocations éteint (`compiler/fold.rs:71-75`) ; `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs:114`). |
+| `§6.4` | ouvert | `limits.rs:205,210` : `STACK_ARRAY_MAX_COUNT = 64`, `STACK_ARRAY_BYTES_THRESHOLD = 512` ; `reduce.rs` ne reconnaît que `Add` ; `structural.md:35` : aucune passe DSE. |
+| `§5.8` | ouvert | `self_tail_call/`, `licm/`, `redundancy/cse/`, `numeric/peephole.rs` présents. |
+| `§15.9` | ouvert | Index sans garde, comme dit. |
+| `§6.5` | ouvert | `construct_into` (`alloc/heap.rs:153`), `stamp_type_id` (l. 265), `bind_enum_payload` (`expr/match_enum.rs:71`), `entry_slot` (`alloc/stack.rs:27`). |
+| `§6.10` | ouvert | `slots_for` (`field_layout/slots.rs:123`) ; test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared` ; échantillon `inherited_field_write_survives_the_return.axle`. |
+| `§186` | ouvert | `build_by_trait` : deux appelants (`async_check.rs:67`, `may_throw.rs:69`) ; `trait_dispatch_rows::run` (l. 36) refait `build_table` (l. 53). Aucun cache. |
+| `§269` | ouvert | `inline_decision.rs:103,181` : le seul canal de fréquence est `Heat::Cold`. |
+| `§125` | ouvert | `write_stream` fait `fwrite` puis `fflush` pour stdout (`ffi/printf.rs:251-272`) ; `console.axle` lie `puts`, `fputs`, `fflush`. |
+| `§145` | ouvert | `Injector { queues: Mutex<Queues>, queued: AtomicUsize }` (`injector/mod.rs:190-198`). |
+| `§146` | ouvert | `Completion::Broadcast` → `notify_all` ; `Pool::has_pending` lit `in_flight` (`offload/pool.rs:53-96,236`). |
+| `§148` | ouvert | `loan.rs::take_back` (l. 161) ; mesures non rejouées. |
+| `§149` | ouvert | `route.rs::reclaimable` (l. 135), `own_reclaim_in` (l. 243), `carrier_count` (`registry.rs:114`) ; test `test_reclaimable_waits_out_the_grace_and_names_the_owner_only`. |
+| `§168` | ouvert | `AtomicPhase::stop_waiting` (`deference.rs:156`), `note_taken` (`load.rs:29`) ; `task_crew_spread.rs`. |
+| `§179` | ouvert | `table_wake.rs`, `idle_park.rs`, `offload/` présents. |
+| `§180` | ouvert | `TaskTable::wake_at` ne fait que `push` dans `task_deadlines` (`table_wake.rs:25-28`) ; `park_until` (`side.rs:141`). |
+| `§181` | ouvert | `io_abandon.rs` : le `close()` poste à chaque boîte de fil. |
+| `§182`, `§199` | ouverts | `POLL_SLICE_MILLIS = 50` (`net/sys/mod.rs:179`) ; `BlockingWait` (`sys/blocking_wait.rs`). |
+| `§183`, `§184` | ouverts | `net/stream.rs`, `net/timeout.rs` présents. |
+| `§187` | ouvert | `host/cpu_count.rs:158` : « A cgroup's CPU bandwidth quota is not read ». |
+| `§208` | ouvert | `route.rs::own_reclaim_in` (l. 243), `reclaimable_in` (l. 278). |
+| `§95` | ouvert | `#[global_allocator]` (`lib.rs:86`) ; `tests/allocator_stability.rs` n'existe pas, comme dit. |
+| `§6.9` | ouvert | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` présents. |
+| `§356` | ouvert | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), qui enchaîne `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, préchargement manuel. |
+| `§358` | ouvert | `HirMallocArray::frame_region_bytes` (`axle_hir/src/expr/malloc_array.rs:24`) ; `stamp_frame_confinement`. |
+| `§359` | ouvert | `__growTo` (`arraylist.axle:138`) ; budget `graph_bfs_hashset` : 6 pièges à `-O1`, 7 à `-O2` (`ir_floor_table.rs:54`). |
+| `§360` | ouvert | `dijkstra_heap` dans `ir_floor_table.rs` ; mesure non rejouée. |
+| `§361` | ouvert | `trait_dispatch::lower` (`expr/trait_dispatch.rs:43`) construit un `TagSwitch` par site ; mesure non rejouée. |
+
+### Contexte des déplacements
+
+| Avant | Maintenant |
+|---|---|
+| `hir_codegen/builtins/print.rs` | `hir_codegen/builtins/print/` (`lower.rs`, `stream.rs`, `coerce.rs`) |
+| `axle_codegen/src/labels.rs` | `axle_codegen/src/labels/` (une famille par fichier ; `LL_HASH_SEED_LO` dans `labels/aggregates.rs`) |
+| `has_runtime_kernel`, `fma_needs_runtime_kernel` | `RuntimeKernel::of`, `RuntimeKernel::for_fma` (`vector_builtins/runtime_kernel.rs`) |
+| `import_bitcode_as_available_externally` | `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs`) |
+| `apply_huge_hints` dans `memory.rs` | `mem/heap/huge_pages.rs` |
+| `field_layout/mod.rs::slots_for` | `field_layout/slots.rs::slots_for` |
+| `HirCastExpr::set_narrowing_fit` (public) | portes `settle_value_fit` (`range`) et `refine_width_fit` (`width_stamp`) |
+
+La ligne d'index de `§326` n'avait plus de section : elle a été retirée.

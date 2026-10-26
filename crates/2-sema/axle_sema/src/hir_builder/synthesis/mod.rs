@@ -100,7 +100,9 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
     // Skip locally-declared names so the file's own declaration wins; without
     // it a stdlib module that declares `class Path` and references it in a
     // sibling signature would get the metadata-shape Path synthesised first,
-    // then trip an E0003 duplicate-declaration on its own definition.
+    // then trip an E0003 duplicate-declaration on its own definition. An enum
+    // or alias counts for the same reason: a metadata class of that name must
+    // not be synthesised over a declaration this file already owns.
     let mut local_names: HashSet<&str> = HashSet::new();
     for decl in declaration_visitor::non_synthetic_declarations(ast) {
         match &decl.kind {
@@ -116,7 +118,15 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             DeclarationKind::Trait(t) => {
                 local_names.insert(t.name.as_str());
             }
-            _ => {}
+            DeclarationKind::Enum(e) => {
+                local_names.insert(e.name.as_str());
+            }
+            DeclarationKind::TypeAlias(a) => {
+                local_names.insert(a.name.as_str());
+            }
+            DeclarationKind::Function(_)
+            | DeclarationKind::Variable(_)
+            | DeclarationKind::Use(_) => {}
         }
     }
 

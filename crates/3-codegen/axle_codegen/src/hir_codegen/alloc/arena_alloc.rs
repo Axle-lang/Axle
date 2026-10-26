@@ -7,7 +7,7 @@
 //! swaps a chunk and writes the five arena globals back. The mark/reset
 //! lifecycle that brackets these allocations lives in the sibling
 //! `arena_inline` module, which also owns the shared globals + cursor
-//! slot this path reads through `super::`.
+//! slot this path reads.
 //!
 //! # Entry / exit invariants
 //!
@@ -69,86 +69,56 @@ const ARENA_REFUSAL: Refusal = Refusal {
 };
 
 /// The two SSA values the bump-pointer prologue produces: the aligned offset
-/// the fast path addresses through, and the cursor it commits. The blocks are
-/// the region's.
+/// the fast path addresses through, and the cursor it commits.
 struct Bump<'ctx> {
     aligned: Int<'ctx>,
     new_cur: Int<'ctx>,
 }
 
-/// Emit the inlined arena fast-path + slow-path branch for one
-/// allocation. Returns the resulting `ptr` (phi merge of the two
-/// paths). `align` is the object's ABI alignment; the bump rounds the
-/// cursor up to it (clamped to `ARENA_ALIGN`, the maximum the chunk base
-/// guarantees) so a small leaf packs at its natural stride.
+/// The prologue's result: the open fits-branch and the values it computed.
+struct BumpCheck<'ctx> {
+    paths: CondBranch<'ctx>,
+    bump: Bump<'ctx>,
+}
+
+/// Pointer to `size_const` fresh arena bytes, the φ of the in-chunk and
+/// chunk-refill paths. The bump rounds the cursor up to `align` (clamped to
+/// `ARENA_ALIGN`, the most the chunk base guarantees) so a small leaf packs at
+/// its natural stride.
 pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size_const: Int<'ctx>,
     align: u32,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let globals = arena_globals(cg)?;
-    // `axle_arena_alloc_slow` writes the live chunk and big-allocation counts
-    // back, so the inlined mark/reset read them without a call.
+    // The slow call writes the chunk and big-allocation counts back, so the
+    // inlined mark/reset read them without a call.
     let slow_fn = cg.declare_runtime(symbol::ARENA_ALLOC_SLOW)?;
     let slot = cursor_slot(cg)?;
     // The chunk base is aligned to `ARENA_ALIGN`, so an offset aligned to
     // any power of two ≤ that yields a correctly-aligned pointer; clamp the
     // object's ABI alignment there and floor at 1.
     let align = (align as u64).clamp(1, symbol::ARENA_ALIGN);
-    let (paths, bump) = emit_bump_check(cg, size_const, align, slot)?;
+    let BumpCheck { paths, bump } = emit_bump_check(cg, size_const, align, slot)?;
     let fast_ptr = emit_fast_path(cg, &bump, slot)?;
     let paths = paths.otherwise(&cg.ir(), Some(fast_ptr.into()))?;
     let slow_ptr = emit_slow_path(cg, &globals, slow_fn, size_const, slot)?;
     seal_paths(cg, paths, slow_ptr)
 }
 
-/// Prologue: read cursor + chunk cap from their hot slots, compute
-/// `(aligned, new_cur)`, branch to fast/slow based on whether the allocation
-/// fits. Allocates the three basic blocks and leaves the builder positioned at
-/// the entry side of the conditional branch.
+/// Computes `(aligned, new_cur)` from the hot cursor and chunk-end slots and
+/// opens the fits-branch; the builder stays at its entry side.
 ///
-/// ## Why the `+ (align-1) & ~(align-1)` round-up stays
-///
-/// It looks redundant — every writer of the cursor leaves it a multiple of
-/// *some* site's alignment — and it is not, because `align` is **per site**:
-/// `emit_arena_alloc` takes `abi_alignment(st)` clamped to `ARENA_ALIGN`. After
-/// a `class P { var a : i32 }` the cursor is `4·k`, and a following `class Q`
-/// holding an `i64` needs this `and` or it hands back a misaligned slot.
-///
-/// The only sound elision would rest on a whole-module floor `min` over every
-/// arena site's clamped alignment — not a local fact (the reaching definitions
-/// of the cursor include the entry mark and the slow-path load, both opaque),
-/// not one codegen may derive (CONV-001), and not one sema can compute, since
-/// it is an LLVM-layout fact. Two instructions per allocation do not repay a
-/// whole-program analysis whose failure mode is a misaligned store. Always
-/// rounding the *size* up to `ARENA_ALIGN` instead is the packing this code
-/// deliberately gave up: a `{ i64 }` leaf packs at an 8-byte stride, and forcing
-/// 16 would cost a third of `arena_micro`'s 24-byte nodes.
-///
-/// ## Why both bumps carry `nsw nuw`
-///
-/// A no-wrap flag is a claim, and a wrong one yields `poison` the `fits`
-/// branch below would then read — immediate UB rather than a wrong number
-/// (`axle_codegen_kernel::widths::IntWrapFlags`). The claim here rests on the
-/// arena's own bounds, not on a local dataflow fact:
-///
-/// * every writer of `@axle_arena_cursor` leaves it in `[0, CHUNK_SIZE]` — the
-///   fast path stores `new_cur`, which the branch has just proven `<= end`,
-///   and the slow path stores the runtime's `aligned + size_us` under the same
-///   ceiling;
-/// * `align - 1` is at most `ARENA_ALIGN - 1`, and `size_const` is one object's
-///   LLVM `store_size`.
-///
-/// So both sums stay under `CHUNK_SIZE + ARENA_ALIGN + sizeof(T)`, which is
-/// non-negative and orders of magnitude below `i64::MAX` — signed and unsigned
-/// alike. Flagging them is what lets SCEV fold the round-up against a chunk's
-/// successive allocations instead of re-deriving the range at each one.
+/// The round-up to the site's alignment and the `nsw nuw` flags on both bumps
+/// rest on the arena's bounds: the cursor stays in `[0, CHUNK_SIZE]` and `align`
+/// is per site, so the mask cannot be elided (the arena tier page, "The bump
+/// arithmetic").
 fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size_const: Int<'ctx>,
     align: u64,
     slot: Addr<'ctx>,
-) -> Result<(CondBranch<'ctx>, Bump<'ctx>), CodegenError> {
+) -> Result<BumpCheck<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     // Cursor from the mem2reg-promoted slot, not the thread-local global.
     let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
@@ -193,11 +163,13 @@ fn emit_bump_check<'ctx, 'hir>(
     // the exhaustion profile lands inverted.
     branch_weights::attach_flipped(cg.md(), paths.branch(), BranchProfile::ArenaChunkExhausted)?;
 
-    Ok((paths, Bump { aligned, new_cur }))
+    Ok(BumpCheck {
+        paths,
+        bump: Bump { aligned, new_cur },
+    })
 }
 
-/// Fast path: chunk has room. Read the chunk base from its hot slot, commit the
-/// new cursor, materialise the returned pointer as `chunk_base + aligned`.
+/// In-chunk path: commits the new cursor and returns `chunk_base + aligned`.
 fn emit_fast_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     bump: &Bump<'ctx>,
@@ -229,10 +201,9 @@ fn emit_fast_path<'ctx, 'hir>(
     Ok(ptr)
 }
 
-/// Slow path: chunk full or uninitialised. Call into the Rust
-/// runtime which pops a freelist chunk (or allocates a new one)
-/// and writes back the updated cursor / base / end via the global
-/// addresses we pass through.
+/// Chunk-refill path, taken when the chunk is full or uninitialised: the
+/// runtime pops or allocates a chunk and writes cursor, base and end back
+/// through the addresses passed.
 ///
 /// The call goes through the checked-allocation door, so a refused chunk
 /// aborts here rather than handing the constructor a null — see the module
@@ -281,9 +252,8 @@ fn emit_slow_path<'ctx, 'hir>(
     Ok(ptr)
 }
 
-/// Close the region: φ the fast / slow pointer and leave the builder at the
-/// merge, so the surrounding pipeline (zero-init + ctor) emits on the joined
-/// path.
+/// φ of the two paths' pointers; the builder ends at the merge so zero-init and
+/// the constructor emit on the joined path.
 fn seal_paths<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     paths: CondBranchElse<'ctx>,

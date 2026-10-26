@@ -38,13 +38,19 @@ impl<'a> Copier<'a> {
     /// The original subtree is moved into the wrapper rather than cloned, so no
     /// node id is duplicated. The throwaway that stands in its place for one
     /// statement is never observed: the next line overwrites `*arg`.
+    ///
+    /// The clone keeps `arg`'s type. A `string | null` view is pointer-shaped
+    /// like the buffer it names, so retyping the copy `string` would claim a
+    /// non-null value the read never proved and make the surrounding slot lift
+    /// a value that is already in its shape.
     pub(super) fn wrap(&mut self, arg: &mut HirExpr) {
         let span = arg.span;
+        let ty = arg.ty.clone();
         let placeholder = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(0));
         let inner = mem::replace(arg, placeholder);
         *arg = self.build_expr(
             span,
-            HirType::String,
+            ty,
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Builtin(self.clone),
                 args: vec![inner],

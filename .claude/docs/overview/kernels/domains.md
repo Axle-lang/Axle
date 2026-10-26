@@ -210,4 +210,5 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| `relational::{instantiate_into, tighten_into, pin_pairs}`, `bounds::{nonneg_proof, upper_of}` | Built and tested; no reader in `axle_sema` or `axle_codegen`. | An interprocedural bounds analysis (the first pair), a store that anchors transitive bounds (`pin_pairs`), a consumer wanting a traced non-negativity or numeric upper bound (the last two). |
 | Negative cycles not routed through the query's source | Not detected. `query_diff_bound` reports `Infeasible` only from the two witnesses a single row can see, so a store that is unsatisfiable elsewhere can still yield a finite bound. | A whole-store feasibility check at the discharge site, `O(V · E)` per query; not built. |

@@ -129,29 +129,30 @@ impl<'a> AwaitedValues<'a> {
 
 /// The handle an `await` or a `.timeout(ms)` consumes.
 pub(super) fn awaited_future(value: &HirExpr) -> Option<&HirExpr> {
-    match &peel_transparent(value).kind {
-        HirExprKind::Await(awaited) => Some(&awaited.future),
-        HirExprKind::AwaitTimeout(awaited) => Some(&awaited.future),
-        _ => None,
+    let kind = &peel_transparent(value).kind;
+    if let HirExprKind::Await(awaited) = kind {
+        return Some(&awaited.future);
     }
+    if let HirExprKind::AwaitTimeout(awaited) = kind {
+        return Some(&awaited.future);
+    }
+    None
 }
 
 /// The futures array of the join `future` mints right here.
 fn joined(future: &HirExpr) -> Option<&HirExpr> {
-    match &peel_transparent(future).kind {
-        HirExprKind::JoinCreate(join) => Some(&join.futures),
-        _ => None,
-    }
+    let HirExprKind::JoinCreate(join) = &peel_transparent(future).kind else {
+        return None;
+    };
+    Some(&join.futures)
 }
 
 /// `true` for an array whose elements are handles, at any depth.
 fn is_handle_array(ty: &HirType) -> bool {
-    match ty.peel_nullable() {
-        HirType::Array { elem, .. } => {
-            matches!(elem.peel_nullable(), HirType::Future(_)) || is_handle_array(elem)
-        }
-        _ => false,
-    }
+    let HirType::Array { elem, .. } = ty.peel_nullable() else {
+        return false;
+    };
+    matches!(elem.peel_nullable(), HirType::Future(_)) || is_handle_array(elem)
 }
 
 /// Records every write into a local, and every local whose contents could
@@ -172,10 +173,10 @@ impl Writes<'_> {
 
     /// The handle array a bare read names, when it names one.
     fn handle_array(&self, expr: &HirExpr) -> Option<LocalId> {
-        match expr.kind {
-            HirExprKind::Local(local) if self.handle_arrays.contains(&local) => Some(local),
-            _ => None,
-        }
+        let HirExprKind::Local(local) = expr.kind else {
+            return None;
+        };
+        self.handle_arrays.contains(&local).then_some(local)
     }
 }
 
@@ -184,11 +185,14 @@ impl HirVisit for Writes<'_> {
     /// the shape an array literal lowers to — and its scope ends there, so
     /// the yield is not an exposure.
     fn visit_block(&mut self, block: &HirBlock) {
-        match block.result.as_deref() {
-            Some(tail) if self.handle_array(tail).is_some() => {
-                block.stmts.iter().for_each(|stmt| self.visit_stmt(stmt));
-            }
-            _ => walk_hir_block(self, block),
+        let yields_handle_array = block
+            .result
+            .as_deref()
+            .is_some_and(|tail| self.handle_array(tail).is_some());
+        if yields_handle_array {
+            block.stmts.iter().for_each(|stmt| self.visit_stmt(stmt));
+        } else {
+            walk_hir_block(self, block);
         }
     }
 
@@ -243,7 +247,71 @@ impl HirVisit for Writes<'_> {
                     }
                 }
             }
-            _ => {}
+            HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::Local(_)
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }

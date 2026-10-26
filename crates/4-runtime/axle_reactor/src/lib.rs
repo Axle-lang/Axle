@@ -1,6 +1,7 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: nothing in the workspace — a leaf over `polling`, which is what
-//! lets `axle_runtime` name no crate that reaches `std`.
+//! Depends on: nothing in the workspace at build time — a leaf over `polling`,
+//! which is what lets `axle_runtime` name no crate that reaches `std`. Its tests
+//! read `axle_common` to pin the exported spellings.
 //!
 //! The IO readiness reactor: the async event loop's "which pending IO is
 //! ready?" answered by the operating system's own event queue.
@@ -43,6 +44,7 @@
 //! [`REACTOR_UNWATCHED`], and the caller settles the future rather than
 //! parking it on a notification that cannot come.
 
+mod ids;
 mod platform;
 mod poller;
 mod queue;
@@ -51,12 +53,12 @@ mod waiters;
 
 use core::ffi::c_void;
 use core::ptr;
-use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
 use polling::Poller;
 
+use ids::{ReadyKey, SocketHandle};
 use queue::Watch;
 use waiters::Direction;
 
@@ -93,7 +95,11 @@ fn code_of(watch: Watch) -> i32 {
 /// Answers [`REACTOR_WATCHING`] or [`REACTOR_UNWATCHED`].
 #[no_mangle]
 pub extern "C" fn axle_reactor_arm(key: i64, socket: RawSocket, writable: i32) -> i32 {
-    code_of(queue::arm(key, socket, Direction::of_writable(writable)))
+    code_of(queue::arm(
+        ReadyKey(key),
+        SocketHandle(socket),
+        Direction::of_writable(writable),
+    ))
 }
 
 /// Re-point `socket`'s registration after a oneshot fired without completing
@@ -104,14 +110,14 @@ pub extern "C" fn axle_reactor_arm(key: i64, socket: RawSocket, writable: i32) -
 /// armed with.
 #[no_mangle]
 pub extern "C" fn axle_reactor_rearm(key: i64, socket: RawSocket, _writable: i32) -> i32 {
-    code_of(queue::rearm(key, socket))
+    code_of(queue::rearm(ReadyKey(key), SocketHandle(socket)))
 }
 
 /// Drop `socket`'s registration — every key armed on it — once the descriptor
 /// is abandoned as a whole. Idempotent.
 #[no_mangle]
 pub extern "C" fn axle_reactor_disarm(socket: RawSocket) {
-    queue::disarm(socket);
+    queue::disarm(SocketHandle(socket));
 }
 
 /// Drop **one** key's registration on `socket`: that operation settled or was
@@ -121,7 +127,7 @@ pub extern "C" fn axle_reactor_disarm(socket: RawSocket) {
 /// [`axle_reactor_disarm`], which abandons the whole set at once. Idempotent.
 #[no_mangle]
 pub extern "C" fn axle_reactor_disarm_key(key: i64, socket: RawSocket) {
-    queue::disarm_key(key, socket);
+    queue::disarm_key(ReadyKey(key), SocketHandle(socket));
 }
 
 /// Forget a registration the queue already dropped on its own, after a re-point
@@ -147,6 +153,7 @@ pub unsafe extern "C" fn axle_reactor_forget_dropped(
     out: *mut i64,
     cap: i64,
 ) -> i64 {
+    let socket = SocketHandle(socket);
     if out.is_null() {
         return i64::try_from(queue::keys_armed_on(socket)).unwrap_or(i64::MAX);
     }
@@ -155,7 +162,7 @@ pub unsafe extern "C" fn axle_reactor_forget_dropped(
     };
     // SAFETY: the caller's obligation above — `cap` writable, aligned `i64`s,
     // live for the call, and this borrow ends with it.
-    let buffer = unsafe { slice::from_raw_parts_mut(out, cap) };
+    let buffer = unsafe { ReadyKey::slice_from_c(out, cap) };
     i64::try_from(queue::forget_dropped_into(socket, buffer)).unwrap_or(i64::MAX)
 }
 
@@ -177,7 +184,7 @@ pub extern "C" fn axle_reactor_has_armed() -> i32 {
 /// parked again.
 #[no_mangle]
 pub extern "C" fn axle_reactor_is_armed(key: i64) -> i32 {
-    i32::from(queue::is_armed(key))
+    i32::from(queue::is_armed(ReadyKey(key)))
 }
 
 /// Block up to `timeout_nanos` for registered IO to become ready, writing each
@@ -203,7 +210,7 @@ pub unsafe extern "C" fn axle_reactor_wait(timeout_nanos: u64, out: *mut i64, ca
     }
     // SAFETY: the caller's obligation above — `cap` writable, aligned `i64`s,
     // live for the call, and this borrow ends with it.
-    let buffer = unsafe { slice::from_raw_parts_mut(out, cap) };
+    let buffer = unsafe { ReadyKey::slice_from_c(out, cap) };
     queue::wait(Duration::from_nanos(timeout_nanos), buffer) as i64
 }
 
@@ -264,7 +271,71 @@ pub extern "C" fn axle_reactor_teardown() {
 mod tests {
     use std::ptr;
 
+    use axle_common::abi::reactor_symbol;
+
     use super::*;
+
+    /// The exported spelling of an entry, taken from the function itself so a
+    /// rename of either the function or the shared constant breaks the build.
+    macro_rules! exported_name {
+        ($entry:ident) => {{
+            let _ = $entry;
+            stringify!($entry)
+        }};
+    }
+
+    #[test]
+    fn test_every_exported_entry_is_spelled_as_its_abi_constant() {
+        let exported = [
+            (exported_name!(axle_reactor_arm), reactor_symbol::ARM),
+            (exported_name!(axle_reactor_rearm), reactor_symbol::REARM),
+            (exported_name!(axle_reactor_disarm), reactor_symbol::DISARM),
+            (
+                exported_name!(axle_reactor_disarm_key),
+                reactor_symbol::DISARM_KEY,
+            ),
+            (
+                exported_name!(axle_reactor_forget_dropped),
+                reactor_symbol::FORGET_DROPPED,
+            ),
+            (
+                exported_name!(axle_reactor_is_armed),
+                reactor_symbol::IS_ARMED,
+            ),
+            (
+                exported_name!(axle_reactor_has_armed),
+                reactor_symbol::HAS_ARMED,
+            ),
+            (exported_name!(axle_reactor_wait), reactor_symbol::WAIT),
+            (
+                exported_name!(axle_reactor_teardown),
+                reactor_symbol::TEARDOWN,
+            ),
+            (
+                exported_name!(axle_reactor_notifier),
+                reactor_symbol::NOTIFIER,
+            ),
+            (exported_name!(axle_reactor_notify), reactor_symbol::NOTIFY),
+            (
+                exported_name!(axle_reactor_notifier_release),
+                reactor_symbol::NOTIFIER_RELEASE,
+            ),
+        ];
+        for (spelled, constant) in exported {
+            assert_eq!(spelled, constant);
+        }
+        let mut covered: Vec<&str> = exported.iter().map(|(_, constant)| *constant).collect();
+        covered.sort_unstable();
+        let mut all = reactor_symbol::ALL.to_vec();
+        all.sort_unstable();
+        assert_eq!(covered, all, "an entry is missing from the pinned set");
+    }
+
+    #[test]
+    fn test_watch_verdicts_equal_the_abi_codes() {
+        assert_eq!(REACTOR_WATCHING, reactor_symbol::WATCHING);
+        assert_eq!(REACTOR_UNWATCHED, reactor_symbol::UNWATCHED);
+    }
 
     /// The two verdicts are distinct and neither is a value the caller could
     /// mistake for a count — they cross as an `i32` and are read by equality.

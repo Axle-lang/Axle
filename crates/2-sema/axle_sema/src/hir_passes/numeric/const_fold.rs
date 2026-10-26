@@ -198,7 +198,7 @@ struct ConstFolder {
     /// substituted with the recorded literal so consumers see the
     /// constant directly. The map is reset per function so an id
     /// from a previous body can't bleed across.
-    constants: HashMap<u32, i128>,
+    constants: HashMap<LocalId, i128>,
     /// The value of every integer global, read once before the bodies are
     /// rewritten. Every global is a compile-time constant: `HirLValue` has no
     /// `Global` variant.
@@ -209,7 +209,7 @@ impl HirVisitMut for ConstFolder {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.constants.clear();
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(&function.body).0
+            collect_binding_writes(&function.body).locals
         } else {
             HashSet::new()
         };
@@ -224,7 +224,7 @@ impl HirVisitMut for ConstFolder {
         // A lambda body is its own scope, and its writes are its own: a capture
         // the enclosing function never writes may still be written here.
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(&lambda.body).0
+            collect_binding_writes(&lambda.body).locals
         } else {
             HashSet::new()
         };
@@ -288,7 +288,7 @@ impl HirVisitMut for ConstFolder {
 fn record_const_local_binding(
     stmt: &HirStmt,
     never_written: Option<&HashSet<LocalId>>,
-    out: &mut HashMap<u32, i128>,
+    out: &mut HashMap<LocalId, i128>,
 ) {
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return;
@@ -318,16 +318,16 @@ fn record_const_local_binding(
     if !int_eval::limits::fits(value, &d.ty) {
         return;
     }
-    out.insert(d.local.0, value);
+    out.insert(d.local, value);
 }
 
 /// Replace a `Local(id)` reference with its recorded literal when
 /// the binding was a `const`-folded constant. No-op otherwise.
-fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i128>) {
+fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<LocalId, i128>) {
     let HirExprKind::Local(id) = expr.kind else {
         return;
     };
-    let Some(&value) = constants.get(&id.0) else {
+    let Some(&value) = constants.get(&id) else {
         return;
     };
     if !expr.ty.is_integer() {
@@ -536,7 +536,7 @@ mod tests {
         // replaced by its literal is a name its span index no longer holds.
         let unwritten = HashSet::new();
         record_const_local_binding(&stmt, Some(&unwritten), &mut map);
-        assert_eq!(map.get(&3), Some(&16));
+        assert_eq!(map.get(&LocalId::new(3)), Some(&16));
     }
 
     /// A foldable init whose value overflows the binding's declared type is
@@ -579,7 +579,10 @@ mod tests {
         );
         let mut map = HashMap::new();
         record_const_local_binding(&stmt, None, &mut map);
-        assert!(!map.contains_key(&5), "out-of-range const must not record");
+        assert!(
+            !map.contains_key(&LocalId::new(5)),
+            "out-of-range const must not record"
+        );
     }
 
     #[test]
@@ -695,14 +698,14 @@ mod tests {
         // The admitting case: a `let` read but never written is exactly as
         // constant as a declared `const`, and must be propagated like one.
         assert!(collect_binding_writes(&block(vec![stmt_of(local_expr(0))]))
-            .0
+            .locals
             .is_empty());
     }
 
     #[test]
     fn test_collect_binding_writes_catches_a_plain_reassignment() {
         assert!(collect_binding_writes(&block(vec![assign_to(0)]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -721,7 +724,7 @@ mod tests {
             ))),
         );
         assert!(collect_binding_writes(&block(vec![stmt_of(nested)]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -737,7 +740,7 @@ mod tests {
             }),
         ));
         assert!(collect_binding_writes(&block(vec![inc]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
 
         let compound = stmt_of(HirExpr::new(
@@ -751,7 +754,7 @@ mod tests {
             }),
         ));
         assert!(collect_binding_writes(&block(vec![compound]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -766,7 +769,7 @@ mod tests {
             HirExprKind::AddrOf(Box::new(local_expr(0))),
         ));
         assert!(collect_binding_writes(&block(vec![addr]))
-            .0
+            .locals
             .contains(&LocalId::new(0)));
     }
 
@@ -780,7 +783,7 @@ mod tests {
         let unwritten: HashSet<LocalId> = HashSet::new();
         let mut out = HashMap::new();
         record_const_local_binding(&decl, Some(&unwritten), &mut out);
-        assert_eq!(out.get(&0), Some(&16));
+        assert_eq!(out.get(&LocalId::new(0)), Some(&16));
 
         let written: HashSet<LocalId> = HashSet::from([LocalId::new(0)]);
         let mut out = HashMap::new();

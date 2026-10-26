@@ -206,7 +206,7 @@ that is the shape the constructor rule above reads. The sample is
 
 That dependence is guarded. If the sample's constructor became splicable, the
 sample would still exit 0 while exercising none of the constructor rule, and the
-loss would be silent. The `ctor_arg_tests` in `drop_insertion::moved_out` assert
+loss would be silent. The `ctor_arg_tests` in `drop_insertion::bindings::moved_out` assert
 that the sample's `main` still carries an allocation node with its arguments
 attached. A regression then fails loudly.
 

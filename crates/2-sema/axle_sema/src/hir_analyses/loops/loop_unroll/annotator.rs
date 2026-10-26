@@ -36,12 +36,13 @@ impl LoopAnnotator {
     }
 
     fn stamp_while(w: &mut HirWhileStmt) {
-        w.meta.unroll_directive = decide_no_induction(&w.meta, &w.body).file(Some(w.condition.id));
+        let directive = decide_no_induction(&w.meta, &w.body).file(Some(w.condition.id));
+        w.meta.set_unroll_directive(directive);
     }
 
     fn stamp_do_while(dw: &mut HirDoWhileStmt) {
-        dw.meta.unroll_directive =
-            decide_no_induction(&dw.meta, &dw.body).file(Some(dw.condition.id));
+        let directive = decide_no_induction(&dw.meta, &dw.body).file(Some(dw.condition.id));
+        dw.meta.set_unroll_directive(directive);
     }
 
     /// A C-style `for` has no for-of induction local, so the random-access
@@ -56,7 +57,8 @@ impl LoopAnnotator {
             .as_ref()
             .map(|c| c.id)
             .or_else(|| fl.update.as_ref().map(|u| u.id));
-        fl.meta.unroll_directive = decide_no_induction(&fl.meta, &fl.body).file(node);
+        let directive = decide_no_induction(&fl.meta, &fl.body).file(node);
+        fl.meta.set_unroll_directive(directive);
     }
 
     /// Only a single-binding pattern names an induction local; a destructuring
@@ -66,9 +68,9 @@ impl LoopAnnotator {
             HirForPattern::Identifier(id) => Some(*id),
             HirForPattern::Destructure(_) => None,
         };
-        fo.meta.unroll_directive =
-            decide_for_with_induction(&fo.meta, &fo.iterable, &fo.body, induction)
-                .file(Some(fo.iterable.id));
+        let directive = decide_for_with_induction(&fo.meta, &fo.iterable, &fo.body, induction)
+            .file(Some(fo.iterable.id));
+        fo.meta.set_unroll_directive(directive);
     }
 }
 

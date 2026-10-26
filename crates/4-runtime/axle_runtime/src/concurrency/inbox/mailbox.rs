@@ -1,10 +1,13 @@
 //! The per-carrier inbox: where a completion owed to this carrier is delivered.
 //!
-//! A task that hands a blocking call to the pool parks, and the carrier that
-//! owns it has to be told when the work is done. It is told here, on an inbox
-//! of its own, rather than on the pool's process-wide completion condvar: that
-//! one wakes whoever is parked on it for **any** job in the process, and a
-//! carrier can only ever settle a handle filed in its own task table.
+//! This file holds the queues and the producers' and the carrier's doors on
+//! them; [`super::slot`] holds the thread's one inbox and [`super::notifier_wait`]
+//! the park that waits on it.
+//!
+//! A task that hands a blocking call to the pool parks, and its carrier is told
+//! the work is done here, on an inbox of its own: the pool's process-wide
+//! completion condvar wakes whoever is parked for **any** job, and a carrier can
+//! only settle a handle filed in its own task table.
 //!
 //! Entry: [`current_inbox`] mints this thread's inbox on the first handoff it
 //! submits, the first wait a plain frame makes or the first OS thread it files,
@@ -16,83 +19,70 @@
 //! carrier spawned by the registry adopts the inbox the registry built for it,
 //! so the worker's kick and the carrier's drain always address the same one.
 //!
-//! What the three queues have in common is that this thread is the only one that
-//! can act on them: a handoff's row and a lent task's row are in this carrier's
-//! table, and a carried wake names a task whose block is in it. Beside them sits
-//! one flag, [`CarrierInbox::nudge`]'s, for a wake that carries nothing: a
-//! publish that picked this carrier, a release a frame of this thread waits on,
-//! the end of an OS thread it filed.
+//! Only this thread can act on the three queues: a handoff's row and a lent
+//! task's row are in this carrier's table, and a carried wake names a task whose
+//! block is in it. Beside them sits one flag, [`CarrierInbox::nudge`]'s, for a
+//! wake that carries nothing: a publish that picked this carrier, a release a
+//! frame of this thread waits on, the end of an OS thread it filed.
 //!
-//! The inbox is also what a **plain frame** of this thread — `main`, a
-//! `Thread::run` body — parks on while it waits for a primitive: the frame
-//! registers the inbox as its waiter, and the release that can satisfy it
-//! [`nudges`](CarrierInbox::nudge) the inbox. A thread that is no carrier builds
-//! one on its first such wait.
+//! A **plain frame** (`main`, a `Thread::run` body) also parks here while it
+//! waits for a primitive, registering the inbox as its waiter for the release to
+//! [`nudge`](CarrierInbox::nudge). A thread that is no carrier builds one on its
+//! first such wait.
 //!
 //! # Publish, then kick
 //!
-//! A worker publishes the job's outcome into its slot and only then pushes the
-//! handle here and notifies — the order the pool's broadcast keeps too, and
-//! what lets a woken carrier read the outcome it was woken for. The push and
-//! the notify both happen under this inbox's own lock, so a wake cannot slip
-//! between a carrier finding the queue empty and its committing to the park.
+//! A worker publishes the outcome into its slot and only then pushes the handle
+//! here and notifies, so a woken carrier can read the outcome it was woken for.
+//! The push and the notify share this inbox's lock, so a wake cannot slip
+//! between a carrier finding the queue empty and committing to the park.
 //!
 //! # A wake is never lost
 //!
-//! A kick that arrives while the carrier is busy stays queued and the next
-//! round's drain takes it; one that arrives as the carrier goes to park is seen
-//! by the park's own emptiness test, which runs under the producers' lock. The
-//! drain is idempotent: a handle it finds no `Handoff` row for is dropped on the
-//! floor of the lookup. The [`MAX_PARK`](crate::coro_scheduler::idle_park::MAX_PARK)
+//! A kick that arrives while the carrier is busy stays queued for the next
+//! drain; one that arrives as it goes to park is seen by the park's emptiness
+//! test, which runs under the producers' lock. The drain is idempotent: a handle
+//! with no `Handoff` row is dropped at the lookup. The [`MAX_PARK`](crate::coro_scheduler::idle_park::MAX_PARK)
 //! ceiling bounds the waits whose wake has no such lock, not these.
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use core::time::Duration;
 use std::collections::VecDeque;
-use std::sync::Arc;
 
 use crate::io_poller::ReactorNotifier;
-use crate::lazy_slot::LazySlot;
 use crate::sync::{Condvar, Mutex};
 
 use super::messages::Loan;
-
-thread_local! {
-    /// This thread's inbox, built on first use. A [`LazySlot`] so the slot has
-    /// no drop glue — see [`crate::lazy_slot`].
-    static INBOX: LazySlot<Arc<CarrierInbox>> = const { LazySlot::new() };
-}
 
 /// Everything pushed on an inbox, under one lock.
 ///
 /// One mutex for every queue: a park tests the whole inbox for emptiness, and a
 /// queue behind its own lock could take a push between that test and the park
 /// — the lost wakeup [`CarrierInbox::wait`] exists to prevent.
-struct Queues {
+pub(super) struct Queues {
     /// Handles whose outcome is published and waiting to be filed. Kicked
     /// exactly once per handoff, which keeps `outstanding` exact: the drain
     /// counts one settle per entry.
-    kicked: Vec<i64>,
+    pub(super) kicked: Vec<i64>,
     /// Results of tasks a peer ran on this carrier's behalf, in the order they
     /// were posted. Taken whole by [`CarrierInbox::take_loans`].
-    loans: VecDeque<Loan>,
+    pub(super) loans: VecDeque<Loan>,
     /// Handles a peer was told to wake whose block is in this carrier's table.
     /// Taken whole by [`CarrierInbox::take_woken`]; a duplicate costs one lookup
     /// that finds the row already runnable.
-    woken: Vec<i64>,
+    pub(super) woken: Vec<i64>,
     /// A primitive a plain frame waits on was released, or a filed OS thread
     /// ended. A flag, not a queue: the thread re-tests everything on waking.
-    look_again: bool,
+    pub(super) look_again: bool,
     /// The way to end this thread's wait on its event queue, present only while
     /// [`CarrierInbox::park_in_reactor`] is inside that wait. A producer that
     /// finds it notifies it, since the condvar cannot reach a thread blocked in
     /// the kernel.
-    reactor: Option<ReactorNotifier>,
+    pub(super) reactor: Option<ReactorNotifier>,
 }
 
 impl Queues {
     /// Whether anything is waiting for the carrier, a nudge included.
-    fn has_arrived(&self) -> bool {
+    pub(super) fn has_arrived(&self) -> bool {
         self.look_again
             || !self.kicked.is_empty()
             || !self.loans.is_empty()
@@ -102,7 +92,7 @@ impl Queues {
     /// End the park this inbox's thread is in, whichever it is in: `parked` is
     /// the condvar it may be waiting on and [`Self::reactor`] the event queue.
     /// Called by every producer with the lock held.
-    fn signal(&self, parked: &Condvar) {
+    pub(super) fn signal(&self, parked: &Condvar) {
         parked.notify_one();
         if let Some(reactor) = &self.reactor {
             reactor.notify();
@@ -113,9 +103,9 @@ impl Queues {
 /// What has been pushed on one carrier's inbox, and the park that waits on it.
 pub(crate) struct CarrierInbox {
     /// The three queues and the nudge flag.
-    queues: Mutex<Queues>,
+    pub(super) queues: Mutex<Queues>,
     /// Notified by every producer with the queues' lock held.
-    arrived: Condvar,
+    pub(super) arrived: Condvar,
     /// A queue was pushed on since the carrier last asked
     /// ([`Self::take_posted`]), so an idle step can skip the lock. Raised under
     /// the lock before the notify and cleared **before** the drain, so no push
@@ -307,61 +297,6 @@ impl CarrierInbox {
         self.wake_pending.fetch_sub(woken.len(), Ordering::Relaxed);
         woken
     }
-
-    /// Whether something already arrived, consuming a nudge as [`Self::wait`]
-    /// does — the look a park that does not wait on this inbox takes first, so
-    /// what landed before it is not slept through.
-    pub(crate) fn take_arrival(&self) -> bool {
-        let mut queues = self.queues.lock();
-        let arrived = queues.has_arrived();
-        queues.look_again = false;
-        arrived
-    }
-
-    /// Park until something arrives or `timeout` elapses. Returns at once when
-    /// one already has, so an entry that landed before the park began costs
-    /// nothing beyond the check.
-    ///
-    /// The emptiness test and the park share the producers' lock, so a push
-    /// lands before the test or after the wait releases it. The test covers
-    /// every queue and the nudge, or the park would sleep with work in hand.
-    ///
-    /// A nudge is consumed by the park it ends: the frame it was for re-tests
-    /// its primitive next.
-    pub(crate) fn wait(&self, timeout: Duration) {
-        let mut queues = self.queues.lock();
-        if !queues.has_arrived() {
-            self.arrived.wait_for(&mut queues, timeout);
-        }
-        queues.look_again = false;
-    }
-
-    /// [`Self::wait`] for a thread whose park is `park`, a block on the event
-    /// queue: the same rule, with the wake carried across the kernel instead of
-    /// a condvar.
-    ///
-    /// The notifier is installed under the lock after the emptiness look, so a
-    /// producer either stops the park or finds the notifier, and a notify sent
-    /// before `park` blocks makes it return at once. It is dropped when the
-    /// park ends: held across parks, it could name a replaced queue. `park`
-    /// runs without the lock, which a producer needs to end it.
-    pub(crate) fn park_in_reactor(&self, park: impl FnOnce()) {
-        {
-            let mut queues = self.queues.lock();
-            if queues.has_arrived() {
-                queues.look_again = false;
-                return;
-            }
-            queues.reactor = ReactorNotifier::current();
-        }
-        park();
-        let spent = {
-            let mut queues = self.queues.lock();
-            queues.look_again = false;
-            queues.reactor.take()
-        };
-        drop(spent);
-    }
 }
 
 /// A wait registered on a primitive, counted on its thread's inbox for the
@@ -372,43 +307,4 @@ impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         self.0.waiting.fetch_sub(1, Ordering::Relaxed);
     }
-}
-
-/// This thread's inbox, built on first use.
-///
-/// The closure form rather than a returned `Arc`, so no caller clones one it
-/// does not need.
-fn with_inbox<R>(f: impl FnOnce(&Arc<CarrierInbox>) -> R) -> R {
-    INBOX.with(|slot| slot.with(|| Arc::new(CarrierInbox::new()), |inbox| f(&*inbox)))
-}
-
-/// This thread's inbox, cloning the `Arc` for whatever must reach the thread
-/// later: a handoff's job, a frame's waiter, the end of a thread it filed.
-pub(crate) fn current_inbox() -> Arc<CarrierInbox> {
-    with_inbox(Arc::clone)
-}
-
-/// Adopt `inbox` as this thread's, and return the one it is using.
-///
-/// The registry routes results to the inbox it names, so the thread must drain
-/// that one. A thread that already has an inbox keeps it and the argument is
-/// drained by nobody — why a peer installs before anything can build one.
-pub(crate) fn install(inbox: Arc<CarrierInbox>) -> Arc<CarrierInbox> {
-    INBOX.with(|slot| slot.with(|| Arc::clone(&inbox), |current| Arc::clone(&*current)))
-}
-
-/// Run `f` against this thread's inbox **if it has one**, without building it.
-/// `None` on a carrier that has never submitted a handoff, which is the answer
-/// [`crate::coro_scheduler::idle_park::park_with_cap`] needs: an inbox nobody submitted to
-/// has nothing to wake it.
-pub(crate) fn with_existing_inbox<R>(f: impl FnOnce(&Arc<CarrierInbox>) -> R) -> Option<R> {
-    INBOX.with(|slot| slot.with_existing(|inbox| f(&*inbox)))
-}
-
-/// Release this thread's inbox.
-///
-/// Called at the end of a thread the runtime spawned: a [`LazySlot`] releases
-/// nothing on its own. A job still running holds its own `Arc`.
-pub(crate) fn teardown() {
-    INBOX.with(|slot| slot.clear());
 }

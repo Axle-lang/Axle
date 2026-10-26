@@ -82,7 +82,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
                 f.set_escapes(ErrorMask::unnamed());
                 f.set_may_throw(true);
             }
-            program.may_throw = all;
+            program.set_may_throw_table(all);
             return;
         }
     };
@@ -197,7 +197,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
             set.insert(f.id);
         }
     }
-    program.may_throw = set;
+    program.set_may_throw_table(set);
 }
 
 /// Whether the signature is the only account of what `f` raises.
@@ -261,7 +261,12 @@ fn taints(edge: &CallEdge) -> bool {
         } => false,
         // The mirror of `lower_indirect_call`'s own gate on the poll.
         CallEdge::Opaque { fn_abi } => !fn_abi.is_some_and(|abi| abi.is_thin()),
-        _ => true,
+        CallEdge::Body(_)
+        | CallEdge::Ctor(_)
+        | CallEdge::UnresolvedBody
+        | CallEdge::UnresolvedCtor { .. }
+        | CallEdge::TraitSlot { .. }
+        | CallEdge::Intrinsic => true,
     }
 }
 

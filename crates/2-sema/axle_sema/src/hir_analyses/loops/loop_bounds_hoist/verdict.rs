@@ -24,22 +24,38 @@ use axle_hir::{HirExpr, HirNodeId, Reason};
 /// The pass's schedule label, and the name a journal row carries.
 const PASS: &str = "loop_bounds_hoist";
 
+/// Whether a preheader precheck covers an access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Coverage {
+    Covered,
+    Uncovered,
+}
+
+impl Coverage {
+    pub(super) fn of(covered: bool) -> Self {
+        if covered {
+            Coverage::Covered
+        } else {
+            Coverage::Uncovered
+        }
+    }
+}
+
 /// One access's verdict, as the journal reports it.
 ///
 /// A refusal here means the preheader precheck did not cover this access — the
 /// index is not the loop's induction variable, or the receiver was not among
 /// the arrays the precheck proved. Both are the same missing premise from the
 /// reader's side: nothing hoisted covers it.
-pub(super) fn access(node: HirNodeId, elided: bool) -> Decision {
+pub(super) fn access(node: HirNodeId, coverage: Coverage) -> Decision {
     Decision {
         pass: PASS,
         function: None,
         node: Some(node),
         subject: Subject::BoundsCheck,
-        outcome: if elided {
-            Outcome::Applied(Reason::HoistedPrecheck)
-        } else {
-            Outcome::Declined(Blocker::NoUpperRelation)
+        outcome: match coverage {
+            Coverage::Covered => Outcome::Applied(Reason::HoistedPrecheck),
+            Coverage::Uncovered => Outcome::Declined(Blocker::NoUpperRelation),
         },
         detail: "preheader precheck coverage".to_string(),
     }
@@ -89,7 +105,7 @@ mod tests {
     /// who finds the guard gone can name what removed it.
     #[test]
     fn test_access_elided_is_applied_under_the_hoist_rule() {
-        let d = access(HirNodeId(7), true);
+        let d = access(HirNodeId(7), Coverage::Covered);
         assert_eq!(d.outcome, Outcome::Applied(Reason::HoistedPrecheck));
         assert_eq!(d.node, Some(HirNodeId(7)));
     }
@@ -98,7 +114,7 @@ mod tests {
     #[test]
     fn test_access_not_covered_is_declined() {
         assert_eq!(
-            access(HirNodeId(7), false).outcome,
+            access(HirNodeId(7), Coverage::Uncovered).outcome,
             Outcome::Declined(Blocker::NoUpperRelation)
         );
     }
@@ -109,7 +125,10 @@ mod tests {
     /// drops it from every query that places a decision.
     #[test]
     fn test_access_at_node_zero_is_reported_like_any_other() {
-        assert_eq!(access(HirNodeId(0), true).node, Some(HirNodeId(0)));
+        assert_eq!(
+            access(HirNodeId(0), Coverage::Covered).node,
+            Some(HirNodeId(0))
+        );
     }
 
     /// The loop-level refusal reaches the journal, carrying the premise and the

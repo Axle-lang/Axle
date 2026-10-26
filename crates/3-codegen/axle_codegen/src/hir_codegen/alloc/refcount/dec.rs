@@ -12,7 +12,7 @@
 //! are documented once, in the parent module.
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
-use axle_hir::{HirExpr, HirExprKind, LastDrop, PointerNullability, RefcountAtomicity, TypeId};
+use axle_hir::{HirExpr, LastDrop, PointerNullability, RefcountAtomicity, TypeId};
 
 use axle_codegen_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
@@ -27,7 +27,7 @@ use crate::error::CodegenError;
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::runtime_call::{emit_runtime_guard, RuntimeCall};
+use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels, RuntimeCall};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
@@ -49,12 +49,9 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     // A `Borrows` param never received a co-ownership inc, so its matching dec
-    // is net-zero too — skip the count / drop diamond (pairs with the sema
-    // `refcount_balance` skip; sema decides, codegen reads).
-    if let HirExprKind::Param(pid) = &inner.kind {
-        if cg.param_is_borrows(*pid) {
-            return Ok(val);
-        }
+    // is net-zero too.
+    if read::place::is_borrowed_param(cg, inner) {
+        return Ok(val);
     }
     let ptr = val.expect_pointer("refcount_dec")?;
     // A co-owner released later in the same batch keeps the count above one
@@ -200,9 +197,11 @@ fn emit_underflow_abort<'ctx, 'hir>(
     emit_runtime_guard(
         cg,
         underflowed,
-        labels::LL_REFCOUNT_DEC_UF_PANIC,
-        labels::LL_REFCOUNT_DEC_UF_OK,
-        labels::LL_REFCOUNT_DEC_UF_ABORT,
+        GuardLabels {
+            panic: labels::LL_REFCOUNT_DEC_UF_PANIC,
+            ok: labels::LL_REFCOUNT_DEC_UF_OK,
+            abort: labels::LL_REFCOUNT_DEC_UF_ABORT,
+        },
         REFCOUNT_DEC_UNDERFLOW_MSG,
     )
 }

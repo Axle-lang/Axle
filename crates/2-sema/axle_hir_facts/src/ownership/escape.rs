@@ -10,7 +10,7 @@
 //!
 //! The other escape positions — a retained call argument, a `spawn` capture —
 //! are decided by the walkers that own the ownership facts
-//! (`escape::collector`, `escape::arena::escape`) and by the E0509
+//! (`escape::collector`, `escape::arena::frame_escape`) and by the E0509
 //! spawn-capture check; they are not classified here.
 //!
 //! The load-bearing subtlety this module owns is the value-`Block` **tail**.

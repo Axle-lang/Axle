@@ -106,6 +106,13 @@ pub use string_concat::axle_string_concat_n;
 mod string_clone;
 pub use string_clone::axle_string_clone;
 
+/// The `IllegalStateException` text when the allocator refuses a string buffer.
+const OUT_OF_MEMORY_MESSAGE: &str = "AxleString: out of memory";
+
+/// The `IllegalArgumentException` text for a payload holding a NUL byte, which
+/// would cut the C-string view short.
+const INTERIOR_NUL_MESSAGE: &str = "AxleString: interior NUL byte not permitted";
+
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 
@@ -127,7 +134,7 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
     if ptr.is_null() {
         // Surface OOM as a catchable Axle exception (matching the arena /
         // shared allocators) rather than returning garbage.
-        raise(exception_name::ILLEGAL_STATE, "AxleString: out of memory");
+        raise(exception_name::ILLEGAL_STATE, OUT_OF_MEMORY_MESSAGE);
     }
     ptr
 }
@@ -205,26 +212,16 @@ impl AxleString {
         Self::from_rust(String::new())
     }
 
-    /// Build an owned `AxleString` from a Rust `String` via
-    /// [`alloc_string`] (length header + bytes + NUL); ownership transfers
-    /// to the Axle runtime, which frees via [`axle_string_free`] (it
-    /// subtracts the header to recover the libc base — never call
-    /// `libc::free` on the data pointer directly).
+    /// Build an owned string from a Rust `String`; ownership transfers to the
+    /// runtime, which frees it with [`axle_string_free`] (never `libc::free` on
+    /// the data pointer, which misses the header).
     ///
-    /// Interior NUL bytes are rejected — they would silently truncate
-    /// the C-string view. Callers that need to store binary data must
-    /// use a different channel. If `s` contains a NUL byte this
-    /// raises `IllegalArgumentException` and returns an empty string.
+    /// An interior NUL would silently truncate the C-string view, so it raises
+    /// `IllegalArgumentException` and answers the null sentinel.
     pub fn from_rust(s: String) -> Self {
         if s.contains('\0') {
-            raise(
-                exception_name::ILLEGAL_ARGUMENT,
-                "AxleString: interior NUL byte not permitted",
-            );
-            // Return the null sentinel directly rather than routing through
-            // `empty()` (which allocates): a second OOM there would clobber
-            // the `IllegalArgumentException` the caller is about to catch —
-            // the same precaution `build` takes.
+            raise(exception_name::ILLEGAL_ARGUMENT, INTERIOR_NUL_MESSAGE);
+            // Null directly, as in `build`: `empty()` allocates.
             return Self { ptr: ptr::null() };
         }
         // SAFETY: `alloc_string` mallocs the header + bytes + NUL and hands
@@ -234,21 +231,12 @@ impl AxleString {
         }
     }
 
-    /// Build an owned `AxleString` directly from a byte slice with a
-    /// single allocation (malloc + memcpy + NUL) — no intermediate
-    /// `String`, no UTF-8 validation. The caller guarantees the bytes
-    /// are valid UTF-8; interior NUL is still rejected (it would
-    /// truncate the C-string view), matching [`from_rust`]. This is
-    /// the fast path for `StringBuilder.toString` and any read that
-    /// has already validated its bytes.
+    /// Build an owned string from bytes the caller guarantees are UTF-8, in one
+    /// allocation with no intermediate `String`. An interior NUL is rejected as
+    /// in [`from_rust`].
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.contains(&0) {
-            raise(
-                exception_name::ILLEGAL_ARGUMENT,
-                "AxleString: interior NUL byte not permitted",
-            );
-            // Null sentinel directly (see `from_rust`) — never re-allocate
-            // on the error path and risk clobbering the raised exception.
+            raise(exception_name::ILLEGAL_ARGUMENT, INTERIOR_NUL_MESSAGE);
             return Self { ptr: ptr::null() };
         }
         // SAFETY: `alloc_string` writes the header + bytes + NUL in one
@@ -258,13 +246,10 @@ impl AxleString {
         }
     }
 
-    /// Build an owned `AxleString` of exactly `len` payload bytes, filled in
-    /// place by `fill` — a single allocation and a single pass, with no
-    /// intermediate scratch buffer, no UTF-8 validation, and no NUL scan.
-    /// `fill` MUST write all `len` bytes and the caller guarantees they are
-    /// valid, NUL-free UTF-8 (e.g. repeating / joining strings that already
-    /// satisfy the invariant). This is the fast path for builders that would
-    /// otherwise fill a scratch `i8[]` and re-copy it through `from_bytes`.
+    /// Build an owned string of exactly `len` bytes filled in place by `fill`:
+    /// one allocation, no scratch buffer, no validation, no NUL scan. `fill`
+    /// must write all `len` bytes, and the caller guarantees they are valid,
+    /// NUL-free UTF-8.
     pub fn build(len: usize, fill: impl FnOnce(&mut [u8])) -> Self {
         if len == 0 {
             return Self::empty();
@@ -275,10 +260,9 @@ impl AxleString {
         unsafe {
             let data = alloc_string_uninit(len);
             if data.is_null() {
-                // Raise once and return the null sentinel directly — routing
-                // through `empty()` (which allocates) could fail and raise a
-                // second OOM, clobbering the exception the caller will catch.
-                raise(exception_name::ILLEGAL_STATE, "AxleString: out of memory");
+                // Null directly: `empty()` allocates and a second OOM would
+                // clobber the exception about to be caught.
+                raise(exception_name::ILLEGAL_STATE, OUT_OF_MEMORY_MESSAGE);
                 return Self { ptr: ptr::null() };
             }
             fill(slice::from_raw_parts_mut(data, len));
@@ -288,24 +272,14 @@ impl AxleString {
         }
     }
 
-    /// Borrowed view of the UTF-8 bytes. Returns `""` on a null
-    /// pointer and the replacement codepoint `"\u{FFFD}"` on invalid
-    /// UTF-8 so callers can distinguish "empty" from "corrupt".
-    /// Hand the string's pointer off as an `i64` — the widened
-    /// `Future<string>` payload an IO wait resolves to. Ownership
-    /// transfers to the consumer (the await side reads it as a
-    /// regular Axle string).
+    /// The string's pointer as an `i64` — the widened `Future<string>` payload
+    /// an IO wait resolves to. Ownership transfers to the awaiting side.
     pub fn into_raw_i64(self) -> i64 {
-        // No `Drop` impl exists on `AxleString` (the Axle side owns
-        // the buffer's lifecycle), so handing the pointer out is a
-        // plain read.
         self.ptr as i64
     }
 
-    /// Borrowed UTF-8 view of the `len` payload bytes. Returns `""` on a
-    /// null pointer. On invalid UTF-8 it returns the valid prefix (the
-    /// bytes up to the first ill-formed sequence) rather than discarding
-    /// the whole payload — corruption truncates the view, it does not
+    /// Borrowed UTF-8 view of the payload: `""` on a null pointer, and the valid
+    /// prefix on ill-formed bytes — corruption truncates the view, it does not
     /// erase it.
     pub fn as_str(&self) -> &str {
         if self.ptr.is_null() {
@@ -317,10 +291,6 @@ impl AxleString {
         let bytes = unsafe { slice::from_raw_parts(self.ptr as *const u8, len) };
         match str::from_utf8(bytes) {
             Ok(s) => s,
-            // On invalid UTF-8, return the valid prefix rather than one
-            // replacement char: `valid_up_to()` bytes are guaranteed
-            // well-formed, so the borrow is sound and preserves as much of
-            // the string as the corruption allows.
             Err(e) => {
                 let valid = e.valid_up_to();
                 // SAFETY: `bytes[..valid]` is valid UTF-8 by the contract
@@ -330,11 +300,9 @@ impl AxleString {
         }
     }
 
-    /// Borrowed raw payload bytes — an O(1) view of the `len` bytes after
-    /// `ptr`, with **no UTF-8 validation** (unlike [`as_str`], which scans
-    /// the whole payload). For consumers that move bytes verbatim and do
-    /// not interpret them as text — e.g. writing a string to a socket,
-    /// where a per-call validation of a large payload is pure waste.
+    /// Borrowed raw payload bytes, O(1) and **unvalidated** (unlike [`as_str`],
+    /// which scans the payload) — for consumers that move bytes verbatim, such
+    /// as a socket write.
     pub fn as_bytes(&self) -> &[u8] {
         if self.ptr.is_null() {
             return &[];
@@ -345,32 +313,26 @@ impl AxleString {
         unsafe { slice::from_raw_parts(self.ptr as *const u8, len) }
     }
 
-    /// Byte length (not codepoint count) — an O(1) `i64` load of the
-    /// length header at `ptr - 8`, not a `strlen` scan. Single-sourced
-    /// through [`string_len::axle_string_byte_len`] (also the inlinable
-    /// native-IR leaf), so the null-guard + header-mask + clamp live once.
+    /// Byte length (not codepoint count): a header load through
+    /// [`string_len::axle_string_byte_len`], the same body the native-IR leaf
+    /// inlines, so the null guard, tag mask and clamp live once.
     pub fn len(&self) -> usize {
         string_len::axle_string_byte_len(self.ptr) as usize
     }
 
+    /// Whether the payload has no bytes.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
-/// Zero-sized exception payload stub. See module-level doc for the
-/// ABI rationale.
+/// Zero-sized exception payload stub (ABI rationale in the module header).
 ///
-/// Every factory on this type is a *throw* — the moment a caller
-/// invokes [`AxleException::raise`], [`AxleException::io_exception`]
-/// or [`AxleException::file_not_found`], the payload routes through
-/// [`raise`] which (a) emits the diagnostic to stderr, (b) stashes
-/// the pair into the test-only thread-local accessible via
-/// [`AxleException::last_raised`], and (c) hands off to
-/// `axle_native_throw` so the codegen post-call check fires the
-/// catch dispatch. The returned `Self` is a ZST — there's no
-/// payload to inspect on the Rust side; the side effect *is* the
-/// raise.
+/// Every factory on this type is a *throw*: it routes through [`raise`], which
+/// writes the diagnostic, arms the thread's exception slot so the post-call
+/// check fires the catch dispatch, and in debug builds records the pair for
+/// [`AxleException::last_raised`]. The returned value carries nothing; the side
+/// effect is the raise.
 #[repr(C)]
 #[derive(Default)]
 pub struct AxleException;

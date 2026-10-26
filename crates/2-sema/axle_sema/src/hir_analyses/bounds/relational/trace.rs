@@ -161,8 +161,51 @@ pub(super) fn wp_survivor(fname: &str, c: &impl Debug) {
 /// opposite reasons — a base case missing means the fact is not true on entry
 /// (often a binding declared *inside* the loop), a step missing means the body
 /// does not re-establish it — and the pair is invisible in the survivor count.
-pub(super) fn wp_loop_check(fname: &str, header: usize, hi: u32, lo: u32, base: bool, step: bool) {
-    rel_trace!("loopchk `{fname}` @{header} k{hi}-k{lo}<=0 base={base} step={step}");
+pub(super) fn wp_loop_check(check: &LoopCheck<'_>) {
+    let LoopCheck {
+        function,
+        header,
+        hi,
+        lo,
+        base,
+        step,
+    } = check;
+    rel_trace!("loopchk `{function}` @{header} k{hi}-k{lo}<=0 base={base:?} step={step:?}");
+}
+
+/// One loop-invariant candidate's induction check: where it sits and how each half went.
+pub(super) struct LoopCheck<'a> {
+    pub(super) function: &'a str,
+    pub(super) header: usize,
+    pub(super) hi: u32,
+    pub(super) lo: u32,
+    /// The fact holds on first arrival at the header.
+    pub(super) base: Premise,
+    /// The body re-establishes the fact at the back edge.
+    pub(super) step: Premise,
+}
+
+/// Whether one half of an induction proof went through.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Premise {
+    Holds,
+    Missing,
+}
+
+impl Premise {
+    /// `Holds` exactly when `proved`.
+    pub(super) fn of(proved: bool) -> Self {
+        if proved {
+            Self::Holds
+        } else {
+            Self::Missing
+        }
+    }
+
+    /// Whether the half went through.
+    pub(super) fn holds(self) -> bool {
+        matches!(self, Self::Holds)
+    }
 }
 
 /// Trace one product transfer's outcome. It fails *silently* when a premise is
@@ -201,8 +244,26 @@ pub(super) fn wp_verified(n: usize, rounds: u32) {
 /// convergence. The round count is the compile-latency signal: a solve that only
 /// settles after the widening delay is one whose bounds loosen monotonically, and
 /// every round before the delay was spent reaching the same answer.
-pub(super) fn solve_shape(nodes: usize, keys: usize, iterations: u32, converged: bool) {
-    rel_trace!("solve n={nodes} keys={keys} iters={iterations} converged={converged}");
+pub(super) fn solve_shape(nodes: usize, keys: usize, iterations: u32, outcome: SolveOutcome) {
+    rel_trace!("solve n={nodes} keys={keys} iters={iterations} {outcome:?}");
+}
+
+/// How a per-function solve ended.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SolveOutcome {
+    Converged,
+    IterationCapReached,
+}
+
+impl SolveOutcome {
+    /// The outcome of a solve that did or did not reach its fixpoint.
+    pub(super) fn of(converged: bool) -> Self {
+        if converged {
+            Self::Converged
+        } else {
+            Self::IterationCapReached
+        }
+    }
 }
 
 /// Trace that a function's per-function relational solve did not converge (or the

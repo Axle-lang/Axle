@@ -185,48 +185,71 @@ impl Rewrite<'_, '_> {
     }
 }
 
+/// What the fusion did to a statement that might allocate one half of the pair.
+enum AllocationFate {
+    /// The value half's allocation: the pair is one array now, so it goes.
+    Dropped,
+    /// The key half's allocation, re-pointed at the entry array.
+    Repointed,
+    /// Not an allocation of either half.
+    Unrelated,
+}
+
+impl Rewrite<'_, '_> {
+    /// `self.<half> = malloc<…>(n)`. The key half is re-pointed and its element
+    /// type becomes the entry, which makes the stride the pair's.
+    fn fuse_allocation(&self, stmt: &mut HirStmt) -> AllocationFate {
+        let HirStmtKind::Expression(e) = &mut stmt.kind else {
+            return AllocationFate::Unrelated;
+        };
+        let HirExprKind::Assign(a) = &mut e.kind else {
+            return AllocationFate::Unrelated;
+        };
+        let HirLValue::Field {
+            receiver, index, ..
+        } = &mut a.target
+        else {
+            return AllocationFate::Unrelated;
+        };
+        if !matches!(receiver.kind, HirExprKind::SelfExpr) {
+            return AllocationFate::Unrelated;
+        }
+        if *index == self.plan.val_idx {
+            return AllocationFate::Dropped;
+        }
+        if *index != self.plan.key_idx {
+            return AllocationFate::Unrelated;
+        }
+        *index = self.plan.entry_idx;
+        if let HirExprKind::MallocArray(m) = &mut a.value.kind {
+            m.elem = HirType::User(self.plan.entry_ty);
+            // The node's type moves with its payload: both carry the element,
+            // and a node typed `K` whose payload allocates `Entry` answers the
+            // stride question two ways.
+            a.value.ty = self.entry_array();
+        }
+        AllocationFate::Repointed
+    }
+}
+
 impl HirVisitMut for Rewrite<'_, '_> {
     /// Statement level: drop the second allocation of the pair, and re-point the
     /// first — plus every whole-array bind — at the fused field.
     fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
         let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
         for mut stmt in mem::take(&mut block.stmts) {
-            // `self.<value half> = malloc<V>(n)` — the pair is one array now, so
-            // the second allocation goes. The first is re-pointed and its element
-            // type becomes the entry, which is what makes the stride the pair's.
-            if let HirStmtKind::Expression(e) = &mut stmt.kind {
-                if let HirExprKind::Assign(a) = &mut e.kind {
-                    if let HirLValue::Field {
-                        receiver, index, ..
-                    } = &mut a.target
-                    {
-                        if matches!(receiver.kind, HirExprKind::SelfExpr) {
-                            if *index == self.plan.val_idx {
-                                continue;
-                            }
-                            if *index == self.plan.key_idx {
-                                *index = self.plan.entry_idx;
-                                if let HirExprKind::MallocArray(m) = &mut a.value.kind {
-                                    m.elem = HirType::User(self.plan.entry_ty);
-                                    // The node's own type moves with its payload. Both carry the
-                                    // element, and a node whose type names `K` while its payload
-                                    // allocates `Entry` answers the stride question two different
-                                    // ways depending on which half a reader asks.
-                                    a.value.ty = self.entry_array();
-                                }
-                                out.push(stmt);
-                                continue;
-                            }
-                        }
-                    }
+            match self.fuse_allocation(&mut stmt) {
+                AllocationFate::Dropped => continue,
+                AllocationFate::Repointed => {
+                    out.push(stmt);
+                    continue;
                 }
+                AllocationFate::Unrelated => {}
             }
-            // The value half's scope-exit release. Both aliases point at one buffer now, so
-            // releasing both is a double free — reachable only after a rehash creates the
-            // second alias, which the single-`put` path never does.
-            // The key half's release survives and frees the fused buffer, so its
-            // operand takes the entry array's type: codegen sizes the release from
-            // that type, and the scalar one would free half of what was allocated.
+            // The value half's scope-exit release goes: both aliases share one
+            // buffer, so releasing both is a double free. The key half's release
+            // survives and frees the fused buffer, so its operand takes the entry
+            // array's type, from which codegen sizes the release.
             if let HirStmtKind::FreeArray { ptr, .. } = &mut stmt.kind {
                 if let HirExprKind::Local(l) = &ptr.kind {
                     match self.alias.get(&l.0) {

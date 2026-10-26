@@ -6,7 +6,7 @@
 //! annotated fields without re-deriving them.
 
 use axle_common::OwnershipKind;
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, SourceSpan, Span};
 
 use crate::ids::{LocalId, MethodId, ParamId};
 use crate::ty::HirType;
@@ -246,7 +246,7 @@ pub struct HirLocal {
     /// a pass re-materialises the node, and a lookup that misses reads exactly
     /// like a container that was never elided — a destructor that runs over
     /// stack children. Stamped by `hir_passes::escape::owned_stack`, read by
-    /// `drop_insertion::handle_decl`.
+    /// `drop_insertion::walk::for_function`.
     #[serde(default)]
     pub frame_reclaims_owned_graph: bool,
     /// `Some(N)` when the local was initialised by a `T[N]` /
@@ -290,26 +290,32 @@ pub struct HirLocal {
     /// declaration before it walks, so a set recomputed on each side would see
     /// two different bodies and come apart. Stamped by
     /// `hir_passes::refcount_balance`, read by it and by
-    /// `drop_insertion::handle_decl`.
+    /// `drop_insertion::walk::decl`.
     #[serde(default)]
     pub refcount_pair_is_net_zero: bool,
 }
 
-impl HirLocal {
-    /// Stamp [`Self::refcount_pair_is_net_zero`] — the fact's one write door
-    /// (CONV-040).
-    pub fn set_refcount_pair_is_net_zero(&mut self, net_zero: bool) {
-        self.refcount_pair_is_net_zero = net_zero;
-    }
-}
+/// Offset that marks a span as carrying no source position; `Span`'s display
+/// and `is_synthetic` read it as "synthetic".
+const UNANCHORED_OFFSET: u32 = u32::MAX;
 
+/// Span of a local built without a source anchor: a runtime-synthesised node
+/// whose position is the synthetic marker, so a diagnostic printing it says so
+/// instead of pointing at a byte.
+const UNANCHORED_LOCAL_SPAN: Span = Span::RuntimeSynth {
+    function: SourceSpan::new(SourceId::ANONYMOUS, UNANCHORED_OFFSET, UNANCHORED_OFFSET),
+};
+
+/// Base of a struct-update literal. `span` has no meaningful default, so a
+/// production literal names `span:` before `..HirLocal::default()`; a fixture
+/// that never reaches a diagnostic leaves the unanchored span.
 impl Default for HirLocal {
     fn default() -> Self {
         Self {
             id: LocalId::new(0),
             name: String::new(),
             ty: HirType::default(),
-            span: Span::dummy(),
+            span: UNANCHORED_LOCAL_SPAN,
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
             frame_reclaims_owned_graph: false,
@@ -398,4 +404,19 @@ pub struct MapUpsertOps {
     pub value_at: MethodId,
     /// The [`UpsertRole::SlotWrite`] method.
     pub set_value_at: MethodId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_local_span_is_synthetic_and_not_a_source_byte() {
+        let span = HirLocal::default().span;
+        assert!(
+            span.is_synthetic(),
+            "an unanchored local must read as synthetic"
+        );
+        assert!(!span.is_source(), "and must not point at a source byte");
+    }
 }

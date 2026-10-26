@@ -72,9 +72,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(Cond::assume(self.lower_int(expr)?))
     }
 
-    /// Lower `expr` and read it as an `Int`. Names the intent of the many
-    /// arithmetic / comparison / index sites whose operand is statically an
-    /// integer, sema having type-checked it.
+    /// Lower `expr` and read it as an `Int`, for the sites whose operand sema
+    /// typed as an integer.
     ///
     /// # Errors
     /// Propagates the lowering's, and the downcast's when the operand is not an
@@ -85,7 +84,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<Int<'ctx>, CodegenError> {
         Ok(downcast::expect_int(
             self.lower_expr(expr)?,
-            "lower_int: operand is statically an integer",
+            msg::LOWER_INT_OPERAND_IS_STATICALLY_AN_INTEGER,
         )?)
     }
 
@@ -98,7 +97,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<Pointer<'ctx>, CodegenError> {
         Ok(downcast::expect_ptr(
             self.lower_expr(expr)?,
-            "lower_ptr: operand is statically a pointer",
+            msg::LOWER_PTR_OPERAND_IS_STATICALLY_A_POINTER,
         )?)
     }
 
@@ -108,15 +107,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.types().pointer()
     }
 
-    /// `undef` of an LLVM return type, for the unwind path's `return undef`
-    /// propagation.
+    /// `undef` of an LLVM return type, for the unwind path's `return undef`.
     ///
-    /// A scalable-vector return (ARM SVE) is refused rather than answered: its
-    /// element count is not known until the program runs, so there is no
-    /// statically sized undefined value to return. No Axle function produces
-    /// one, and emitting an `undef` of it would make the unwind path depend on
-    /// a target this back end does not support — a loud refusal beats a silent
-    /// value.
+    /// A scalable-vector return (ARM SVE) is refused: its element count is only
+    /// known at run time, no Axle function produces one, and answering would tie
+    /// the unwind path to a target this back end does not support.
     pub(in crate::hir_codegen) fn undef_of(
         &self,
         ty: Repr<'ctx>,
@@ -133,14 +128,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.ir().const_byte(0).into()
     }
 
-    /// LLVM `i1` constant for a bool literal. Delegates to the kernel.
+    /// The `i1` constant of a `bool` literal.
     pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> Cond<'ctx> {
         self.ir().const_bool(b)
     }
 
-    /// Extract the basic value returned by a runtime / user call,
-    /// escalating to `CodegenError::Internal(msg)` when the callee
-    /// actually returned `void`.
+    /// The value a call returned; `CodegenError::Internal` when the callee
+    /// returned `void`.
     pub(in crate::hir_codegen) fn call_basic_value(
         &self,
         site: CallSite<'ctx>,
@@ -149,17 +143,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         downcast::call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
-    /// `memset` through a buffer, with the value caches it invalidates.
-    ///
-    /// The invalidation is here rather than at the call sites because it is a
-    /// property of the operation: a bulk write moves the contents behind every
-    /// load already cached through that memory. Left to the call sites it is a
-    /// duty each new writer has to remember; a wrapper cannot be forgotten the
-    /// way a duty can.
-    ///
-    /// `invalidate_loads_through_buffer` and not the full clear: the buffer's
-    /// SSA identity does not change, only its contents, so the *pointer*
-    /// caches stay live and a later `arr[i]` still skips reloading the slot.
+    /// `memset` through a buffer, with the value caches it invalidates. The
+    /// invalidation is a property of the operation (a bulk write moves the
+    /// contents behind every cached load), so it lives here, where no new writer
+    /// can forget it. Only `invalidate_loads_through_buffer`, not the full
+    /// clear: the buffer's identity is unchanged, so the pointer caches stay.
     pub(in crate::hir_codegen) fn memset_buffer(
         &mut self,
         ptr: Pointer<'ctx>,
@@ -201,32 +189,25 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.invalidate_loads_through_buffer();
         Ok(())
     }
-    /// `build_load(ty, ptr, label)` plus every piece of load metadata
-    /// the **HIR type alone** implies: `!tbaa`, `!noundef`, `!align`,
-    /// and the `!range` of a type whose storage is narrower than its
-    /// representation (`range_md::attach_for_hir_load`). Callers that
-    /// hold a *stamped* per-node fact rather than a type-level one
-    /// (`nonnull_md::attach_from_stamp`, `invariant_md`) chain it after
-    /// the returned value at the call site.
+    /// A load plus every piece of metadata the **HIR type alone** implies:
+    /// `!tbaa`, `!noundef`, `!align` and the `!range` of a type whose storage is
+    /// narrower than its representation (`range_md::attach_for_hir_load`).
+    /// Callers holding a *stamped* per-node fact (`nonnull_md::attach_from_stamp`,
+    /// `invariant_md`) chain it after the returned value.
     ///
-    /// The type-implied range lives here rather than at each reader so
-    /// a `Char` field, a `Char` array element and a `Char` read through
-    /// a trait object all state the same bound — the fact is a property
-    /// of how the language stores the type, not of which site read it.
+    /// The range lives here so a `Char` field, array element and trait-object
+    /// read state one bound: it is a property of how the language stores the
+    /// type, not of the reading site.
     ///
-    /// `!align` fires only when the **loaded value** is a pointer
-    /// whose kind proves an alignment (`HirType::loaded_pointer_alignment`) —
-    /// LLVM's verifier rejects `!align` on non-pointer loads
-    /// because the metadata describes the alignment of the loaded
-    /// pointer, not the load instruction itself. Stating it on the
-    /// load lets transitive GEP / loads see the alignment without
-    /// re-deriving from the original allocation site.
+    /// `!align` fires only when the **loaded value** is a pointer whose kind
+    /// proves an alignment (`HirType::loaded_pointer_alignment`); LLVM's
+    /// verifier rejects it on other loads, and stating it lets transitive
+    /// GEPs and loads see the alignment without the allocation site.
     ///
-    /// The width is the address's, never a second answer handed in beside it:
-    /// a pointer says nothing about its pointee, so a caller that restated the
-    /// type could restate it wrongly and read the wrong bytes with nothing
-    /// refused. `hir_ty` stays, and describes something else — which *Axle*
-    /// type the load carries, for the TBAA tag and the `!range` it implies.
+    /// The width is the address's, never a second answer beside it: a caller
+    /// restating the type could restate it wrongly and read the wrong bytes with
+    /// nothing refused. `hir_ty` describes the *Axle* type, for the TBAA tag and
+    /// the `!range`.
     pub(in crate::hir_codegen) fn typed_load(
         &mut self,
         addr: Addr<'ctx>,
@@ -237,20 +218,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// [`Self::typed_load`] under an explicit [`AliasTag`]. Under
-    /// [`AliasTag::None`] the type says how wide the value is and nothing
-    /// else: not that an access of another type cannot touch these bytes, not
-    /// that the address is naturally aligned, not that the bytes are
-    /// initialised, and not what range they hold. Every one of those is a
-    /// claim about storage the program reached through a raw pointer, which is
-    /// the one address it may point at anything — a `bool` read out of a
-    /// `malloc` buffer is a byte, not a `[0, 2)` the optimiser may fold
-    /// against. They are made together or not at all.
+    /// [`AliasTag::None`] the type says how wide the value is and nothing else:
+    /// not that another type cannot touch these bytes, nor the alignment, the
+    /// initialisation or the range. Each is a claim about storage a raw pointer
+    /// may point anywhere in (a `bool` read out of a `malloc` buffer is a byte,
+    /// not a `[0, 2)` to fold against), so they are made together or not at all.
     ///
-    /// [`AliasTag::Aligned`] is the one claim a raw access may still make, and
-    /// it is about the *address* rather than the bytes: the load states the
-    /// alignment sema proved and nothing else. The proof is narrowed once more
-    /// here, through [`ProvenAlignment::claim`], so a stamp cannot reach LLVM
-    /// as an alignment no allocator on these targets returns.
+    /// [`AliasTag::Aligned`] is the one claim a raw access may still make, about
+    /// the *address*: the load states the alignment sema proved and nothing
+    /// else, narrowed again through [`ProvenAlignment::claim`] so a stamp cannot
+    /// reach LLVM as an alignment no allocator returns.
     pub(in crate::hir_codegen) fn load_with(
         &mut self,
         addr: Addr<'ctx>,
@@ -291,9 +268,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(loaded)
     }
 
-    /// `build_store(ptr, value) + tbaa.attach_store(hir_ty)` in
-    /// one call. Returns the freshly-built `Instruction` so
-    /// callers can track it for DSE / post-store metadata as needed.
+    /// A store carrying the `!tbaa` tag `hir_ty` implies. The returned
+    /// instruction is for callers that attach further metadata.
     pub(in crate::hir_codegen) fn typed_store(
         &mut self,
         addr: Addr<'ctx>,

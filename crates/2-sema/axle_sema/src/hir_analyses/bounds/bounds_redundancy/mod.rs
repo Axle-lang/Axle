@@ -40,7 +40,7 @@
 //! covered keeps the conservative `Checked`. Rule 6 is what makes
 //! `a[v + 2]; v = 100000; a[v];` fail, checked where the access is recorded.
 //!
-//! **Rule 6 is redundant today, deliberately.** Rule 5 already rejects that shape:
+//! **Rule 6 is redundant, deliberately.** Rule 5 already rejects that shape:
 //! `nonneg_locals` drops any local the body writes, so removing rule 6 changes no
 //! emitted guard. What it buys is that the coverage argument no longer *depends* on
 //! that coincidence: a future refinement admitting a written-but-provably-positive
@@ -61,268 +61,27 @@
 //! access inside it ever reached a verdict.
 
 mod access;
+mod miss;
+mod run;
 mod scan;
 mod spine;
 
-use std::collections::HashSet;
-
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{collect_binding_writes, FunctionId, HirNodeId, HirProgram, LocalId, Reason};
-
-use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
-
-use access::Access;
-use scan::Scan;
-
-/// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated,
-/// covered index guard across the program's rewritable bodies.
-pub(crate) fn run(program: &mut HirProgram) {
-    for f in program.iter_rewritable_functions_mut() {
-        // The proof `index_signedness` already established and stamped — read,
-        // not recomputed. Its pass runs earlier in the same schedule, so the
-        // field is fresh here.
-        let nonneg = &f.nonneg_locals;
-        let (written_locals, written_params) = collect_binding_writes(&f.body);
-
-        let mut scan = Scan::new_build(&written_locals, &written_params);
-        scan.walk(&mut f.body);
-        if scan.bailed() {
-            // The structured walk refused a shape, so no access was considered
-            // and the per-access verdicts below never run. A reader asking why a
-            // guard survived in this body would otherwise hear nothing from this
-            // pass — the silence the journal exists to end. A body with no index
-            // access at all is left unreported: nothing was ever at stake.
-            if scan.saw_access() {
-                file_whole_body(f.id);
-            }
-            continue;
-        }
-
-        let dom = DomTree::from_preds(scan.preds(), BlockId(0));
-        let elide = compute_elide(scan.accesses(), &dom, nonneg);
-        if elide.is_empty() {
-            continue;
-        }
-        scan.begin_stamp(elide);
-        scan.walk(&mut f.body);
-    }
-}
-
-/// The set of access sequence numbers whose guard is redundant: each is a
-/// still-`Checked`, reachable access covered by a dominating earlier access.
-/// A first match settles an access. Every access considered files one verdict —
-/// the rule that covered it, or the closest premise that stopped one.
-fn compute_elide(
-    accesses: &[Option<Access>],
-    dom: &DomTree,
-    nonneg: &HashSet<LocalId>,
-) -> HashSet<usize> {
-    let mut elide = HashSet::new();
-    for (a_seq, a) in accesses.iter().enumerate() {
-        let Some(a) = a else { continue };
-        if !a.checked || !dom.reachable(BlockId(a.node as u32)) {
-            continue;
-        }
-        // The closest miss across every dominating candidate, so a refusal names
-        // the premise a reader can act on rather than the first one tested.
-        let mut miss: Option<CoverMiss> = None;
-        for (d_seq, d) in accesses.iter().enumerate() {
-            if d_seq == a_seq {
-                continue;
-            }
-            let Some(d) = d else { continue };
-            if !runs_first(d, d_seq, a, a_seq, dom) {
-                continue;
-            }
-            // An elided dominator emits no predicate: there is nothing for
-            // `a` to stand behind, and the stamp cannot say whether the guard
-            // went because sema proved the bound or because an `unsafe`
-            // waived it (rule 3).
-            if !d.checked {
-                if d.base == a.base && d.var == a.var {
-                    miss = Some(keep_closest(miss, CoverMiss::DominatingGuardWasElided));
-                }
-                continue;
-            }
-            match cover_gap(d, a, nonneg) {
-                None => {
-                    elide.insert(a_seq);
-                    break;
-                }
-                Some(gap) => miss = Some(keep_closest(miss, gap)),
-            }
-        }
-        file_access(a.node_id, elide.contains(&a_seq), miss);
-    }
-    elide
-}
-
-/// Keep the closer of two misses, so the verdict reports the premise the
-/// covering rule got furthest toward satisfying.
-fn keep_closest(current: Option<CoverMiss>, gap: CoverMiss) -> CoverMiss {
-    current.map_or(gap, |m| m.closest(gap))
-}
-
-/// The condition that stopped `d`'s guard from covering `a`'s bounds, or `None`
-/// when it covers them. Same array base and affine variable, `d`'s offset at
-/// least `a`'s (upper bound), and `a`'s index provably `>= 0` (lower bound). A
-/// `None` return is exactly the old `covers` verdict — the reporting half is
-/// split from the boolean so it cannot drift from it. See the module `//!`.
-fn cover_gap(d: &Access, a: &Access, nonneg: &HashSet<LocalId>) -> Option<CoverMiss> {
-    if d.base != a.base {
-        return Some(CoverMiss::DominatingGuardOnAnotherArray);
-    }
-    if d.var != a.var {
-        return Some(CoverMiss::DominatingIndexVariableDiffers);
-    }
-    if a.off < 0 {
-        return Some(CoverMiss::IndexOffsetNegative);
-    }
-    if d.off < a.off {
-        return Some(CoverMiss::DominatingOffsetTooNarrow);
-    }
-    if a.var.is_some_and(|v| !nonneg.contains(&v)) {
-        return Some(CoverMiss::IndexNotProvenNonNegative);
-    }
-    None
-}
-
-/// `true` when `d`'s guard covers `a`'s bounds — the boolean `cover_gap`
-/// states, kept for the tests that pin the coverage rule.
-#[cfg(test)]
-fn covers(d: &Access, a: &Access, nonneg: &HashSet<LocalId>) -> bool {
-    cover_gap(d, a, nonneg).is_none()
-}
-
-/// Why a dominating access did not cover this one — the premise a reader can
-/// supply, in place of the one word the stamp's default left.
-#[derive(Clone, Copy)]
-enum CoverMiss {
-    DominatingGuardOnAnotherArray,
-    DominatingIndexVariableDiffers,
-    DominatingGuardWasElided,
-    IndexOffsetNegative,
-    DominatingOffsetTooNarrow,
-    IndexNotProvenNonNegative,
-    NoDominator,
-}
-
-impl CoverMiss {
-    /// The blocker a reader queries this refusal under.
-    fn blocker(self) -> Blocker {
-        match self {
-            CoverMiss::DominatingGuardOnAnotherArray => Blocker::DominatingGuardOnAnotherArray,
-            CoverMiss::DominatingIndexVariableDiffers => Blocker::DominatingIndexVariableDiffers,
-            CoverMiss::DominatingGuardWasElided => Blocker::DominatingGuardWasElided,
-            CoverMiss::IndexOffsetNegative => Blocker::IndexOffsetNegative,
-            CoverMiss::DominatingOffsetTooNarrow => Blocker::DominatingOffsetTooNarrow,
-            CoverMiss::IndexNotProvenNonNegative => Blocker::IndexNotProvenNonNegative,
-            CoverMiss::NoDominator => Blocker::NoUpperRelation,
-        }
-    }
-
-    /// The obligation as it was posed, for the verdict's `detail`.
-    fn detail(self) -> &'static str {
-        match self {
-            CoverMiss::DominatingGuardOnAnotherArray => {
-                "a dominating guard exists but on a different array"
-            }
-            CoverMiss::DominatingIndexVariableDiffers => {
-                "a dominating guard on this array indexes a different variable"
-            }
-            CoverMiss::DominatingGuardWasElided => {
-                "the dominating access on this array and variable carries no guard of its own"
-            }
-            CoverMiss::IndexOffsetNegative => {
-                "the access's index offset is negative, so its lower bound is not established"
-            }
-            CoverMiss::DominatingOffsetTooNarrow => {
-                "the dominating guard on this array and variable covers a smaller offset"
-            }
-            CoverMiss::IndexNotProvenNonNegative => {
-                "the shared index variable is not proven non-negative"
-            }
-            CoverMiss::NoDominator => {
-                "no dominating access on this array guards the same index variable"
-            }
-        }
-    }
-
-    /// How close the miss came: a condition tested later in `cover_gap` is the
-    /// more specific premise, and the closest one is what a reader can act on.
-    fn rank(self) -> u8 {
-        match self {
-            CoverMiss::NoDominator => 0,
-            CoverMiss::DominatingGuardOnAnotherArray => 1,
-            CoverMiss::DominatingIndexVariableDiffers => 2,
-            CoverMiss::DominatingGuardWasElided => 3,
-            CoverMiss::IndexOffsetNegative => 4,
-            CoverMiss::DominatingOffsetTooNarrow => 5,
-            CoverMiss::IndexNotProvenNonNegative => 6,
-        }
-    }
-
-    fn closest(self, other: Self) -> Self {
-        if other.rank() > self.rank() {
-            other
-        } else {
-            self
-        }
-    }
-}
-
-/// File one access's verdict — the rule that covered it, or the premise that
-/// stopped a covering dominator.
-fn file_access(node: HirNodeId, elided: bool, miss: Option<CoverMiss>) {
-    let (outcome, detail) = if elided {
-        (
-            Outcome::Applied(Reason::DominatingGuard),
-            "a dominating guard on the same array and index variable covers this access",
-        )
-    } else {
-        let miss = miss.unwrap_or(CoverMiss::NoDominator);
-        (Outcome::Declined(miss.blocker()), miss.detail())
-    };
-    record(move || Decision {
-        pass: "bounds_redundancy",
-        function: None,
-        node: Some(node),
-        subject: Subject::BoundsCheck,
-        outcome,
-        detail: detail.to_string(),
-    });
-}
-
-/// File the refusal of a whole body the structured walk could not model,
-/// anchored on the function rather than a node — no access here reached a
-/// verdict, so naming the function is the reach a reader has.
-fn file_whole_body(function: FunctionId) {
-    record(move || Decision {
-        pass: "bounds_redundancy",
-        function: Some(function),
-        node: None,
-        subject: Subject::BoundsCheck,
-        outcome: Outcome::Declined(Blocker::ControlFlowNotModelled),
-        detail: "the body holds a construct the structured dominance walk does not model"
-            .to_string(),
-    });
-}
-
-/// `true` when `d` provably executes before `a`: earlier in the same basic
-/// block (sequence order = evaluation order within a straight-line node), or
-/// in a block that strictly dominates `a`'s.
-fn runs_first(d: &Access, d_seq: usize, a: &Access, a_seq: usize, dom: &DomTree) -> bool {
-    if d.node == a.node {
-        d_seq < a_seq
-    } else {
-        dom.dominates(BlockId(d.node as u32), BlockId(a.node as u32))
-    }
-}
+pub(crate) use run::run;
 
 #[cfg(test)]
 mod tests {
-    use super::access::Base;
-    use super::*;
+    use std::collections::HashSet;
+
+    use axle_hir::{HirNodeId, LocalId};
+
+    use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
+
+    use axle_hir::decision::{Blocker, Outcome};
+    use axle_hir::Reason;
+
+    use super::access::{Access, Base};
+    use super::miss::CoverMiss;
+    use super::run::{compute_elide, cover_gap, covers};
 
     /// An access on base local 0, index `var + off`, currently `Checked`, in
     /// the given CFG node.

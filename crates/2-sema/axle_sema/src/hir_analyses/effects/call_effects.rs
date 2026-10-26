@@ -25,7 +25,6 @@
 //! `rethrow` verdict.
 
 use std::collections::{HashMap, HashSet};
-use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
@@ -37,10 +36,6 @@ use axle_hir::{
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
 /// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Detach every read the visitor makes, so it can hold them as context
-    // while mutating `program.functions` through `&mut self`.
-    let sites = mem::take(&mut program.tail_call_sites);
-    let may_throw = mem::take(&mut program.may_throw);
     let callees: HashMap<FunctionId, ErrorMask> = program
         .functions
         .iter()
@@ -52,8 +47,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     let handle_ctors = handle_ctors(program);
     let errors = program.errors.clone();
     let mut pass = CallEffectPass {
-        tail_sites: &sites,
-        may_throw: &may_throw,
+        tail_sites: &program.tail_call_sites,
+        may_throw: &program.may_throw,
         callees: &callees,
         methods: &methods,
         ctors: &ctors,
@@ -65,8 +60,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         pass.visit_block(&mut f.body);
     }
-    program.tail_call_sites = sites;
-    program.may_throw = may_throw;
 }
 
 /// For every exception class the program numbered, the ranks a
@@ -216,7 +209,38 @@ impl CallEffectPass<'_> {
                 call.base_ctor
                     .map_or_else(ErrorMask::unnamed, |ctor| self.escapes_of(ctor)),
             ),
-            _ => None,
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill { .. }
+            | HirStmtKind::ArrayCopy { .. }
+            | HirStmtKind::ArrayMove { .. }
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
         }
     }
 
@@ -228,7 +252,73 @@ impl CallEffectPass<'_> {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) | HirExprKind::Spawn(_) => {
                 Some(ErrorMask::unnamed())
             }
-            _ => self.constructed(expr),
+            HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_) => self.constructed(expr),
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => None,
         }
     }
 
@@ -322,25 +412,17 @@ impl HirVisitMut for CallEffectPass<'_> {
 /// Whether the call cannot mutate caller-visible state codegen caches.
 ///
 /// Only a non-throwing `Function` whose args are all by-value scalars is
-/// alias-free (a pointer / heap / borrow / array / class arg could carry
-/// an alias to a caller local the callee writes through). Builtins lower
-/// to intrinsics / stdio FFI that don't touch the cached memory; vector
-/// builtins are pure unless the op has a side effect (`Store`). Methods,
-/// constructors, lambda and import targets are conservatively impure.
+/// alias-free: any pointer, heap, borrow, array or class arg could carry an
+/// alias the callee writes through. Builtins lower to intrinsics and stdio
+/// FFI that leave the cached memory alone; vector builtins are pure unless
+/// the op stores. Methods, constructors, lambda and import targets are
+/// conservatively impure.
 ///
-/// Soundness w.r.t. callee global writes: every cache this fact keeps
-/// alive is keyed on a frame-local handle — `heap_ptr_cache` /
-/// `heap_ptr_cache_fn` on `HeapPtrSlot::{Local, Param}`, `local_load_cache`
-/// on a caller `LocalId`, `gep_value_cache` on an SSA GEP derived from one
-/// of those frame bases. A callee can only clobber such memory if it holds
-/// an alias to it, and the only channel for an alias is an argument; the
-/// by-value-scalar gate means no pointer is handed to *this* call, so a
-/// callee that merely writes a global it independently reaches cannot
-/// reach the caller's cached frame storage. (A purity gate — restrict to
-/// callees with `MemoryEffect::None`/`ArgMem*` — is intentionally NOT
-/// added: `call_effects` runs before `purity` in `hir_analyses::run_all`,
-/// so `program.purity` is empty here and reading it would silently force
-/// every call to `false`, disabling the cache-keep with no safety gain.)
+/// Every cache this fact keeps alive is keyed on a frame-local handle, and the
+/// only channel for an alias to one is an argument, so a callee that merely
+/// writes a global cannot reach it. No purity gate is added: `call_effects`
+/// runs before `purity`, so `program.purity` is empty here and reading it
+/// would force every call to `false`.
 fn preserves_caller_locals(
     target: &HirCallTarget,
     args: &[HirExpr],
@@ -350,13 +432,15 @@ fn preserves_caller_locals(
         HirCallTarget::Function(id) => {
             !may_throw.contains(id) && args.iter().all(|a| a.ty.is_by_value_scalar())
         }
-        // Read the per-builtin effect off the SSOT table instead of trusting
-        // the `Builtin` spelling: the `BUILTINS` table is append-only, so a
-        // future builtin that writes caller memory must not be silently
-        // classed as preserving it (a stale-cache miscompile).
+        // The per-builtin effect comes from the SSOT table: a builtin that
+        // writes caller memory must not be classed as preserving it.
         HirCallTarget::Builtin(id) => !builtins::builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
-        _ => false,
+        HirCallTarget::Method { .. }
+        | HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Constructor(_)
+        | HirCallTarget::Import(_)
+        | HirCallTarget::Indirect(_) => false,
     }
 }
 

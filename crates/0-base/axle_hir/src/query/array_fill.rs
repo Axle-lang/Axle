@@ -11,7 +11,7 @@
 //! a literal codegen would later refuse, or codegen miscomputing
 //! a byte sema thought it had pre-validated — would break the
 //! array-fill fast path silently. Centralising the logic here
-//! kills the drift opportunity by construction; both sites now
+//! kills the drift opportunity by construction; both sites
 //! call `extract_fill_byte` and read either the `Option`'s
 //! `.is_some()` (sema) or its inner value (codegen).
 //!

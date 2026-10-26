@@ -133,7 +133,7 @@ builds `constructors`, `class_bases` and `class_by_name` for `new`,
 `functions::emit_body` runs for each function that carries a body. Pass 3 skips
 native declarations (`extern "C"` symbols implemented in Rust) and generic
 template bodies, which sema stamps with `is_template_body`
-(`should_skip_body_emission` → `units::emits_a_body`).
+(`units::emits_a_body`).
 
 1. Create the entry block and bind parameters (`bind_params`)
 2. Dispatch the body through the exhaustive `stmt::dispatcher` / `expr::dispatcher`
@@ -244,7 +244,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
 - **Ops**: the arithmetic / bitwise / shift / cast wrappers are generic
   over the kernel's `IntOperand` / `FloatOperand`, so one wrapper serves
   scalar and SIMD operands (`int_signed_div` / `int_unsigned_div`,
-  `int_nsw_add` for induction increments, …). Where one machine
+  `int_arith_flags` for an induction increment's `nsw`, …). Where one machine
   instruction is selected by signedness the door takes a `Signedness`
   rather than splitting in two: `right_shift`, `int_to_float`,
   `int_widen` and `int_resize` each name the operation and take the

@@ -3,211 +3,54 @@
 //! Codegen state is split into three subtypes so the borrow checker can
 //! enforce phase separation:
 //!
-//! * [`ModuleCg`] — the LLVM resources mutated during emission (module,
-//!   builder, type mapper, function table, string globals, thunk counter).
-//!   Grouping them states the write-once intent of [`ModuleCg::functions`]
-//!   at the type level rather than in a comment.
+//! * [`ModuleCg`] (in [`super::module_cg`]) — the LLVM resources mutated during
+//!   emission, grouped so the write-once function table is a type.
 //! * Program-wide read-mostly state — `context`, `hir`, `indices`,
 //!   `stdlib_meta` — direct fields on `ProgramCodegen`.
 //! * [`EmitState`] — per-function ephemeral state, in
 //!   [`super::emit_state`].
 
-use std::collections::HashMap;
-
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{FunctionId, HirProgram, RefcountAtomicity, TypeId, TypeIndices};
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::{Addr, Builder, Context, Function, Global, Value};
+use axle_codegen_kernel::ir::{Context, Value};
 use axle_codegen_kernel::module::{GlobalScope, Module};
 use axle_codegen_kernel::types::Types;
 
 use super::emit_state::EmitState;
+use super::module_cg::ModuleCg;
 use super::module_target;
 use crate::error::CodegenError;
 use crate::hir_codegen::builtins::{self, BuiltinRouter};
-use crate::hir_codegen::concurrency::{ArrayDropThunks, SpawnThunks};
-use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
-use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::{
     decl_types, dispatch_expr, functions, read, shared_state, types, CodegenOptions,
 };
 use crate::units;
 
-/// Lazy holder for the five thread-local globals backing the
-/// inlined arena fast-path. Populated by
-/// [`crate::hir_codegen::alloc::arena_inline::arena_globals`] on
-/// the first `ArenaAlloc` emission; consulted by every subsequent
-/// emission so all sites share the same module-level symbols.
-///
-/// Each field is an [`Addr`]: the type a slot holds is stated once, here, and
-/// every read and write takes it from there rather than restating it. A slot
-/// read at the wrong width is silent under opaque pointers, so a restatement
-/// that drifts from the definition has nothing to catch it.
-#[derive(Clone, Copy)]
-pub(crate) struct ArenaGlobals<'ctx> {
-    /// `@axle_arena_cursor : i64` — bytes used in the active chunk.
-    pub cursor: Addr<'ctx>,
-    /// `@axle_arena_chunk_base : ptr` — start of the active chunk.
-    pub chunk_base: Addr<'ctx>,
-    /// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`.
-    pub chunk_end: Addr<'ctx>,
-    /// `@axle_arena_chunks_len : i64` — live chunk count, kept in sync with
-    /// the runtime's `state.chunks.len()` by `axle_arena_alloc_slow` /
-    /// `axle_arena_reset_to_mark`. Read inline by the mark/reset fast paths so
-    /// they need no FFI call (the mark packs it; reset compares it).
-    pub chunks_len: Addr<'ctx>,
-    /// `@axle_arena_bigs_len : i64` — live big-allocation count, the
-    /// `big_allocs.len()` twin of `chunks_len`.
-    pub bigs_len: Addr<'ctx>,
-}
-
-/// LLVM resources mutated during emission. Bundled together so the
-/// "write-once" intent on [`Self::functions`] and the lazy nature
-/// of [`Self::string_globals`] live next to the unconditionally
-/// mutable [`Self::module`] / [`Self::builder`] pair.
-pub(crate) struct ModuleCg<'ctx> {
-    pub(crate) module: Module<'ctx>,
-    pub(crate) builder: Builder<'ctx>,
-    pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
-    /// LLVM-side **user-function** table indexed by `FunctionId.0`.
-    /// Written once during pass 2 (`functions::declare`) and read during
-    /// pass 3 (`functions::emit_body`).
-    ///
-    /// Private to this module so [`Self::declare_function`] is the **only**
-    /// writer and the `frozen` check it asserts is unreachable around: a
-    /// `pub(crate)` field would let any module push past the door's assert,
-    /// leaving the write-once contract a convention instead of a mechanism.
-    /// Reads go through [`Self::function`].
-    ///
-    /// The freeze protects the *index stability* of `FunctionId`, not the
-    /// absence of `add_function` calls in pass 3: runtime externs declared
-    /// lazily ([`Self::declare_runtime`]) and spawn thunks
-    /// ([`crate::hir_codegen::concurrency::thunk::build_thunk`]) are looked up
-    /// by symbol name or captured directly, never indexed here, so adding
-    /// them cannot shift a `FunctionId.0` already observed.
-    functions: Vec<Function<'ctx>>,
-    /// Set to `true` between pass 2 and pass 3 by
-    /// [`Self::freeze`]. Mirrors the `IdTable::frozen`
-    /// invariant in sema: a pass-3 push to
-    /// [`Self::functions`] would shift `FunctionId.0` indices
-    /// observed by callers already lowered, producing silent IR
-    /// corruption. Enforced at runtime in release builds — cost
-    /// is one bool check per declared function.
-    frozen: bool,
-    /// Lazily-allocated LLVM globals backing string literals,
-    /// indexed by `StringId.0`. The literal bodies themselves live on
-    /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
-    ///
-    /// Dense `Vec<Option<_>>` instead of a `HashMap` — `StringId.0`
-    /// values are monotonic and contiguous from sema's interning, so
-    /// O(1) index lookup beats the hash + probe path. `None` until
-    /// the literal is first materialised in
-    /// [`crate::hir_codegen::expr::leaves::string_literal::lower`].
-    pub(crate) string_globals: Vec<Option<Global<'ctx>>>,
-    /// Lazily-allocated arena fast-path thread-local globals
-    /// (cursor / chunk_base / chunk_end). Created on first arena
-    /// allocation via
-    /// [`crate::hir_codegen::alloc::arena_inline::arena_globals`].
-    /// Each is `internal thread_local global` zero-initialised;
-    /// the slow path writes through their addresses, the inlined
-    /// fast path loads/stores them directly, and
-    /// `ProgramCodegen::emit_arena_rewind_if_used` hands their
-    /// addresses to `axle_arena_reset_to_mark`, which restores them
-    /// to the position the frame's entry-block mark captured.
-    pub(crate) arena_globals: Option<ArenaGlobals<'ctx>>,
-    /// Monotonic counter for synthesising unique LLVM thunk names
-    /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
-    /// every time it emits a thunk.
-    pub(crate) thunk_counter: u32,
-    /// The spawn thunks built so far, so two launches of one shape share one
-    /// body ([`SpawnThunks`]).
-    pub(crate) spawn_thunks: SpawnThunks<'ctx>,
-    /// The functions releasing an owned `T[]` coroutine frame slot, one per
-    /// distinct release ([`ArrayDropThunks`]).
-    pub(crate) array_drop_thunks: ArrayDropThunks<'ctx>,
-    /// Monotonic counter for the read-only globals backing all-constant array
-    /// literals. Each is a distinct symbol even when two hold equal bytes —
-    /// `unnamed_addr` is what licenses the linker to fold them, and numbering is
-    /// what keeps two *unequal* runs from colliding on one name.
-    pub(crate) const_array_counter: u32,
-    /// Module-scoped C-string interning: every distinct text body reuses one
-    /// `i8*` global, so the format string of a repeated `println(int)` is a
-    /// single `@cstr.N` rather than one per call site. Interning at codegen
-    /// time collapses private globals LLVM's own global-merging would only
-    /// reach later, if at all.
-    pub(in crate::hir_codegen) cstring_cache: HashMap<String, CStringPtr<'ctx>>,
-    /// TBAA metadata cache. Lazily memoises root /
-    /// leaf / access-tag nodes so identical HIR types share the
-    /// same metadata identity across the module — LLVM's TBAA
-    /// semantics rely on pointer-equality of metadata nodes.
-    pub(crate) tbaa: TbaaTree<'ctx>,
-}
-
-impl<'ctx> ModuleCg<'ctx> {
-    /// The LLVM function registered for `id`, or `None` if the id is out of
-    /// range. The only read door to [`Self::functions`], so a call site
-    /// cannot index the vector directly and a future re-shape of the table
-    /// has one place to reach.
-    pub(in crate::hir_codegen) fn function(&self, id: FunctionId) -> Option<Function<'ctx>> {
-        self.functions.get(id.0 as usize).copied()
-    }
-
-    /// Append a freshly-declared LLVM function — the sole writer of
-    /// [`Self::functions`]. Asserts the function table has not been frozen
-    /// yet: pass 3 must not call this.
-    pub(in crate::hir_codegen) fn declare_function(&mut self, f: Function<'ctx>) {
-        assert!(
-            !self.frozen,
-            "ModuleCg::declare_function called after freeze \
-             (function table is write-once between pass 2 and pass 3)"
-        );
-        self.functions.push(f);
-    }
-
-    /// Lock the function table at the pass 2 / pass 3 boundary. Any
-    /// subsequent [`Self::declare_function`] call panics — body
-    /// emission cannot register new functions. Naming mirrors
-    /// `IdTable::freeze` on the sema side.
-    pub(in crate::hir_codegen) fn freeze(&mut self) {
-        self.frozen = true;
-    }
-}
-
 pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
-    /// LLVM-resource bundle — see [`ModuleCg`].
+    /// The LLVM-resource bundle.
     pub(crate) mcg: ModuleCg<'ctx>,
-    /// The `HirProgram` currently being lowered. Borrowed from the
-    /// caller so sub-emitters can query type / method / base-class
-    /// relationships directly instead of maintaining redundant
-    /// mirror maps.
-    ///
-    /// Crate-internal and narrowed to `hir_codegen`: that subtree is the whole
-    /// reading surface, and the lint `hir-read-outside-reading-surface`
-    /// refines the same bound by sub-tree, which a visibility cannot express.
+    /// The `HirProgram` being lowered, borrowed so sub-emitters query type,
+    /// method and base-class relationships directly rather than through mirror
+    /// maps. Narrowed to `hir_codegen`, the whole reading surface; the lint
+    /// `hir-read-outside-reading-surface` refines that by sub-tree, which a
+    /// visibility cannot express.
     pub(in crate::hir_codegen) hir: &'hir HirProgram,
-    /// Pre-computed indices over `hir` — ctor map, base-class
-    /// chain, name ↔ TypeId reverse index, plus the full
-    /// `TypeId → &HirTypeDef` map for O(1) method resolution.
-    /// Populated in `compile`; immutable afterwards.
+    /// Indices over `hir` (ctor map, base-class chain, name ↔ `TypeId`, the
+    /// `TypeId → &HirTypeDef` map), populated in `compile` and immutable after.
     pub(in crate::hir_codegen) indices: axle_hir::TypeIndices<'hir>,
-    /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
-    /// resolve internal roles to LLVM symbol names.
+    /// Read by [`crate::abi_resolver::AbiResolver`] to resolve internal roles to
+    /// symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
     /// Tunables propagated from [`crate::Compiler`].
     pub(crate) opts: CodegenOptions,
-    /// Per-function ephemeral state. Reset by
-    /// [`Self::reset_per_function_state`] at the start of every
-    /// `emit_body`.
+    /// Per-function state, reset by [`Self::reset_per_function_state`].
     pub(crate) state: EmitState<'ctx>,
-    /// Builtin-call dispatcher (id → arity + lowering fn), built **once**
-    /// per compilation by
-    /// [`crate::hir_codegen::builtins::build_builtin_dispatcher`] instead
-    /// of being rebuilt on every builtin call. `lower_builtin_call`
-    /// consults it through [`axle_codegen_kernel::dispatch::BuiltinDispatcher::lookup`],
-    /// which copies the `(Arity, fn)` entry out so the field's `&self`
-    /// borrow is released before the lowering re-borrows `self` mutably.
+    /// Builtin dispatcher (id → arity + lowering fn), built once per
+    /// compilation by [`crate::hir_codegen::builtins::build_builtin_dispatcher`].
+    /// `lookup` copies the entry out, releasing the `&self` borrow before the
+    /// lowering re-borrows `self` mutably.
     pub(crate) builtins: BuiltinRouter<'ctx, 'hir>,
 }
 
@@ -220,43 +63,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         opts: CodegenOptions,
     ) -> Result<Self, CodegenError> {
         let module = context.open_module(module_name);
-        // The triple AND data layout are pinned BEFORE any IR exists, from
-        // the *requested* target rather than the host — see
-        // `super::module_target` for why that ordering is the whole point.
+        // Triple and data layout are pinned BEFORE any IR exists, from the
+        // *requested* target (see `super::module_target`).
         module_target::pin(&module, &opts.target);
         let builder = context.open_builder();
         let mut type_mapper = types::HirTypeMapper::new(context.types());
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
         type_mapper.set_tagged_nullable_user_ids(hir.tagged_nullable_user_ids());
-        // Reference-type TypeIds (class, exception, trait) drive the pointer
-        // ABI for a bare `User(id)` parameter (see `param_abi_type`); the trait
-        // ids additionally lower a bare `User(trait)` to a pointer everywhere.
+        // Reference-type ids drive the pointer ABI of a bare `User(id)`
+        // parameter; trait ids also lower a bare `User(trait)` to a pointer.
         type_mapper.set_param_abi_pointer_types(&hir.types);
         type_mapper.set_trait_types(&hir.types);
         Ok(Self {
             context,
-            mcg: ModuleCg {
-                module,
-                builder,
-                type_mapper,
-                functions: Vec::new(),
-                frozen: false,
-                string_globals: Vec::new(),
-                arena_globals: None,
-                thunk_counter: 0,
-                spawn_thunks: SpawnThunks::default(),
-                array_drop_thunks: ArrayDropThunks::default(),
-                const_array_counter: 0,
-                cstring_cache: HashMap::new(),
-                tbaa: TbaaTree::new(MdBuilder::new(context)),
-            },
+            mcg: ModuleCg::new(context, module, builder, type_mapper),
             hir,
             indices: TypeIndices::default(),
             stdlib_meta,
             opts,
             state: EmitState::default(),
-            // Built once here (not per builtin call); a registry row that
-            // no longer matches the spec table is refused before any IR.
+            // A registry row disagreeing with the spec table is refused before
+            // any IR.
             builtins: builtins::build_builtin_dispatcher()?,
         })
     }
@@ -275,9 +102,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// node-less refcount emissions (a closure capture, an env-drop,
     /// `Shared::try_unwrap`) that carry no HIR `RefcountInc` / `RefcountDec`
     /// node to read a stamped `atomicity` off. Every other site reads the
-    /// node's own field instead of calling this (CONV-001: the fact is decided
-    /// once in sema and baked into the node; this is the fallback for the sites
-    /// with no node to bake it into).
+    /// node's own field instead: sema decides once, and this is the fallback for
+    /// the sites with no node to carry it.
     ///
     /// Reads [`read::memory::is_thread_local_shared`], whose `false` default
     /// keeps the atomic operation.
@@ -298,33 +124,22 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         read::function::may_throw(self, fid)
     }
 
-    /// Reset all per-function ("EmitState"-shape) fields to their
-    /// fresh-function defaults.
+    /// Give the next body a fresh [`EmitState`].
     ///
-    /// Pure reset, no asserts. Called by `EmitFnCtx::new` (after
-    /// the asserts in `assert_per_function_state_clean` have
-    /// already run) and by `EmitFnCtx::drop` (where panicking
-    /// would abort during unwind). The leak detection lives in
-    /// `assert_per_function_state_clean`; this routine just
-    /// restores the default per-function shape.
+    /// Asserts nothing, so `EmitFnCtx::drop` can call it while unwinding; the
+    /// leak check is `assert_per_function_state_clean`, which `EmitFnCtx::new`
+    /// runs first.
     pub(in crate::hir_codegen) fn reset_per_function_state(&mut self) {
         self.state = EmitState::default();
     }
 
-    /// Assert that no per-function state leaked across function
-    /// boundaries — `loop_stack`, `finally_stack`,
-    /// `try_catch_stack`, `cleanup_stack` must all be empty
-    /// between bodies. The check is live in release (CONV-027's
-    /// discipline for the id tables): a leaked frame is not a debug
-    /// inconvenience, it is the next body routing a `break` or an
+    /// Assert that no scope stack holds a frame between function bodies. Live
+    /// in release: a leaked frame is the next body routing a `break` or an
     /// unwind against a block of the previous function.
     ///
-    /// **Never call this from a Drop impl.** A leaked stack panics
-    /// here, and panicking inside `Drop` aborts the process when
-    /// the caller is already unwinding — masking the original
-    /// error. Use it instead from non-unwinding sites:
-    /// `EmitFnCtx::new` (pre-check before reset) and the success
-    /// tail of `functions::emit_body`.
+    /// Never call this from a `Drop` impl: it panics, which aborts the process
+    /// when the caller is already unwinding and masks the original error. Its
+    /// sites are `EmitFnCtx::new` and the success tail of `functions::emit_body`.
     pub(in crate::hir_codegen) fn assert_per_function_state_clean(&self) {
         self.state.scopes.assert_clean();
     }
@@ -350,22 +165,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         dispatch_expr::lower(self, expr)
     }
 
-    /// Three-pass compilation:
-    /// 1. declare user types.
-    /// 2. declare every function signature.
-    /// 3. emit bodies.
+    /// Declare every user type, declare every function signature, freeze the
+    /// function table, then emit the bodies.
     ///
-    /// **Error policy** — every pass accumulates rather than
-    /// short-circuiting on the first `decl_types` error, so a single
-    /// bad type declaration does not hide every other type /
-    /// function-signature error from the same compilation unit.
-    /// Symmetric accumulation across all three passes lets the user
-    /// see the full picture in one run.
+    /// The two declaration passes accumulate their errors instead of stopping at
+    /// the first, so one bad type does not hide the other signature errors.
     ///
-    /// On failure the partial LLVM module stays inside `self.mcg.module`
-    /// — callers that observe `Err` must not feed `into_module()`
-    /// downstream. The split is not type-system enforced; `mcg.frozen`
-    /// guards the write-once contract at runtime instead.
+    /// On `Err` the module is partial and must not be taken with `into_module`;
+    /// that is checked by the caller, not by the type system.
     pub(in crate::hir_codegen) fn compile(
         &mut self,
         hir: &'hir HirProgram,
@@ -386,28 +193,24 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             }
         }
 
-        // Bail before body emission on any declaration error: emitting against
-        // partial declarations only spawns follow-on errors. Type indices are
-        // computed only once both passes succeeded.
+        // Emitting against partial declarations only spawns follow-on errors.
         if !errors.is_empty() {
             return Err(errors);
         }
 
-        // Populate the derived TypeIndices in one shot. Only valid
-        // once `decl_types` and `functions::declare` have succeeded.
+        // Valid only once both declaration passes have succeeded.
         self.indices = TypeIndices::compute(hir);
 
-        // Lock the LLVM function table — pass 3 must read indices
-        // observed by callers, not push new ones. `declare_function`
-        // panics on any subsequent push.
+        // Pass 3 reads the table; it must not grow.
         self.mcg.freeze();
 
-        // Pass 3 — emit bodies, skipping the declarations that carry no
-        // emittable body (see `should_skip_body_emission`) and the bodies
-        // another codegen unit owns. Pass 2 declared every signature, so a call
-        // to one of those lowers against a `declare` the linker resolves.
+        // Pass 3 — emit bodies, except those `units::emits_a_body` declines (an
+        // extern declaration whose implementation links in, a generic template
+        // whose instances are the reachable bodies) and those another codegen
+        // unit owns. Pass 2 declared every signature, so a call to one of those
+        // lowers against a `declare` the linker resolves.
         for (i, f) in hir.functions.iter().enumerate() {
-            if should_skip_body_emission(f) || !self.opts.unit.bodies.emits(i) {
+            if !units::emits_a_body(f) || !self.opts.unit.bodies.emits(i) {
                 continue;
             }
             if let Err(e) = functions::emit_body(self, f) {
@@ -424,26 +227,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
         Ok(())
     }
-}
-
-/// Whether pass 3 emits no body for `f`.
-///
-/// Two declaration shapes carry no emittable body:
-///
-/// * `extern "C" fn` — an extern declaration whose real implementation
-///   ships as a Rust `#[axle_native]` symbol, matched at link time
-///   through the mangled name. Emitting a placeholder body here would
-///   either duplicate the symbol or shadow the FFI impl.
-/// * a generic-class template method — it carries unsubstituted
-///   `TypeParam(i)` types in its body and is never called directly.
-///   Sema's `try_instantiate` already cloned a fully-substituted
-///   instance per `Class<T1,…>` site; only the instance is reachable.
-///   The "is this a template body?" fact is stamped on the
-///   `HirFunction` by `hir_analyses::template_body`; codegen reads the
-///   field rather than re-deriving it from the class's `type_params` /
-///   `type_args` shape (CONV-001).
-fn should_skip_body_emission(f: &axle_hir::HirFunction) -> bool {
-    !units::emits_a_body(f)
 }
 
 #[cfg(test)]
@@ -547,7 +330,7 @@ mod tests {
 
     /// The function table is write-once between pass 2 and pass 3:
     /// `freeze()` locks it, and any subsequent `declare_function` must
-    /// panic by construction (CONV-027). A late push would shift
+    /// panic by construction. A late push would shift
     /// `FunctionId.0` indices already observed by lowered callers,
     /// silently corrupting the IR — so the guard is a hard `assert!`,
     /// not a recoverable error.
@@ -619,7 +402,7 @@ mod tests {
     /// not have a body emitted (it is an extern resolved at link time),
     /// while the regular function that follows it IS emitted with its
     /// body — and keeps its slot, so the skip never shifts the LLVM
-    /// function table relative to `hir.functions` (CONV-027).
+    /// function table relative to `hir.functions`.
     #[test]
     fn test_compile_skips_native_body_preserves_following_index() {
         use axle_diagnostics::Span;
@@ -671,7 +454,7 @@ mod tests {
 
     /// A method flagged `is_template_body` (an un-instantiated generic
     /// class template) is skipped at pass 3 — sema stamps the flag and
-    /// codegen reads it (CONV-001), so the template body carrying
+    /// codegen reads it, so the template body carrying
     /// unsubstituted `TypeParam` is never lowered.
     #[test]
     fn test_compile_skips_template_body() {

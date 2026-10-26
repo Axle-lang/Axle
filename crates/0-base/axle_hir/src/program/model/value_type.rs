@@ -232,8 +232,8 @@ impl HirProgram {
             }),
             // A reference type is not a value type, and `is_value_type`
             // above already refused it — enumerated rather than waved
-            // through so a future type-def variant has to be classified
-            // here before it can be called inert.
+            // through so a new type-def variant must be classified here
+            // before it can be called inert.
             HirTypeDef::Class { .. }
             | HirTypeDef::Exception { .. }
             | HirTypeDef::Trait { .. }
@@ -249,7 +249,7 @@ impl HirProgram {
         // Written as two guards rather than a `match` with a catch-all, so the
         // remaining question — does this field own a resource — is answered by
         // the one enumerated predicate for every other shape, not absorbed by a
-        // wildcard that would swallow a future `HirType`.
+        // wildcard that would swallow a new `HirType` variant.
         if let HirType::User(id) = ty {
             return self.value_type_is_inert(*id, visiting);
         }

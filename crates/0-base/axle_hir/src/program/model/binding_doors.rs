@@ -1,0 +1,55 @@
+//! Write doors (CONV-040) for the facts the memory passes stamp on locals and
+//! parameters.
+//!
+//! Each field stays `pub` so `..Default::default()` literals keep compiling;
+//! the door names its writer: `git grep set_<fact>` lists the pass that
+//! concludes it.
+
+use super::binding::{HirLocal, HirParameter, ParamRcConvention, SlotClass};
+use crate::verdict::PointerNullability;
+
+impl HirLocal {
+    /// Stamp [`Self::refcount_pair_is_net_zero`] — the fact's one write door
+    /// (CONV-040).
+    pub fn set_refcount_pair_is_net_zero(&mut self, net_zero: bool) {
+        self.refcount_pair_is_net_zero = net_zero;
+    }
+
+    /// Stamp [`Self::slot_class`] — the fact's one write door.
+    /// `hir_passes::slot_class` is the single pass that concludes it.
+    pub fn set_slot_class(&mut self, slot_class: SlotClass) {
+        self.slot_class = slot_class;
+    }
+
+    /// Stamp [`Self::nullability`] — the fact's one write door.
+    /// `hir_passes::local_nullability` is the single pass that concludes it.
+    pub fn set_nullability(&mut self, nullability: PointerNullability) {
+        self.nullability = nullability;
+    }
+
+    /// Stamp [`Self::frame_reclaims_owned_graph`] — the fact's one write door.
+    /// `hir_passes::escape::owned_stack` is the single pass that concludes it.
+    pub fn set_frame_reclaims_owned_graph(&mut self, reclaims: bool) {
+        self.frame_reclaims_owned_graph = reclaims;
+    }
+}
+
+impl HirParameter {
+    /// Stamp [`Self::slot_class`] — the fact's one write door.
+    /// `hir_passes::slot_class` is the single pass that concludes it.
+    pub fn set_slot_class(&mut self, slot_class: SlotClass) {
+        self.slot_class = slot_class;
+    }
+
+    /// Stamp [`Self::nullability`] — the fact's one write door.
+    /// `hir_passes::local_nullability` is the single pass that concludes it.
+    pub fn set_nullability(&mut self, nullability: PointerNullability) {
+        self.nullability = nullability;
+    }
+
+    /// Stamp [`Self::rc_convention`] — the fact's one write door.
+    /// `hir_passes::param_rc_convention` is the single pass that concludes it.
+    pub fn set_rc_convention(&mut self, rc_convention: ParamRcConvention) {
+        self.rc_convention = rc_convention;
+    }
+}

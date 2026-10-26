@@ -100,6 +100,35 @@ impl HirCallTarget {
         }
     }
 
+    /// The `(class, slot)` a method call names. A trait dispatch names no single
+    /// body, and every other target is not a method.
+    pub fn as_method(&self) -> Option<(TypeId, MethodId)> {
+        match self {
+            HirCallTarget::Method { class, method } => Some((*class, *method)),
+            HirCallTarget::Function(_)
+            | HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => None,
+        }
+    }
+
+    /// The callee expression of an indirect call.
+    pub fn indirect_callee(&self) -> Option<&HirExpr> {
+        match self {
+            HirCallTarget::Indirect(callee) => Some(callee),
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => None,
+        }
+    }
+
     /// `true` when this call is `__string_clone(..)` — a copy detached from its
     /// source, so whoever receives the result owns a buffer nobody else names.
     pub fn is_string_clone(&self) -> bool {

@@ -233,13 +233,9 @@ fn lower_class_members(
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
     for member in decl.members {
         match member {
-            // A `static` field is class-level storage: no instance slot, no GEP
-            // offset, so it contributes nothing here — but it is not dropped. Pass
-            // 1 registered it as a `Class::FIELD` global carrying its type,
-            // initialiser and diagnostics; this empty arm means that, not a
-            // discard. `diagnose_duplicate_fields` above still sees it, so a static
-            // and an instance field of one name collide — one member namespace per
-            // class.
+            // A `static` field has no instance slot; pass 1 registered it as a
+            // `Class::FIELD` global. `diagnose_duplicate_fields` above still
+            // sees it, so a static and an instance field of one name collide.
             ClassMember::Field(f) if f.is_static => {}
             ClassMember::Field(f) => {
                 let hir_field = lower_field(ctx, f, span);

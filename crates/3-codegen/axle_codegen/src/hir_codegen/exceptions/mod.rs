@@ -14,17 +14,12 @@
 //!   `finally` block that runs `F` then branches to the merge point; the rethrow
 //!   tail and every abrupt exit (`return` / `break` / `continue` / a `throw`
 //!   escaping a catch body) emit `F` inline via
-//!   `ProgramCodegen::emit_finallies`.
+//!   `ProgramCodegen::emit_finallies_above_depth`.
 //!
-//! Module map: [`throw`] lowers the `throw` statement;
-//! [`try_catch`] orchestrates `try / catch`; [`try_layout`] owns the
-//! `TryCatchLayout` allocas + BBs; [`finally`] the `finally` push / pop /
-//! lower protocol; [`dispatch`] the body / dispatch-chain / handler emission;
-//! [`unwind`] the unwind terminator, propagation and rethrow; [`exit_release`]
-//! the cleanups an exception leaving the frame owes after its `finally` bodies;
-//! [`post_call_check`] the failure check a site emits after a call that can
-//! raise.
+//! [`try_catch`] orchestrates a `try / catch`; each sibling's `//!` says what it
+//! owns.
 
+mod caught_object;
 pub(super) mod dispatch;
 mod exit_release;
 pub(super) mod finally;
@@ -33,15 +28,15 @@ pub(super) mod throw;
 pub(super) mod try_catch;
 pub(super) mod try_layout;
 pub(super) mod unwind;
+mod unwind_arm;
+mod unwind_route;
 
 #[cfg(test)]
 mod tests;
 
-// Public surface used by `expr::dispatcher::lower` / `stmt::dispatcher::lower` /
-// `calls::lower_call`.
+// Surface read by the expression and statement dispatchers and `calls::lower_call`.
 pub(in crate::hir_codegen) use post_call_check::emit_polled_unwind_check;
-pub(in crate::hir_codegen) use post_call_check::emit_post_call_unwind_check;
+pub(in crate::hir_codegen) use post_call_check::{emit_post_call_unwind_check, RaisedFailure};
 pub(in crate::hir_codegen) use throw::lower_throw;
 pub(in crate::hir_codegen) use try_catch::lower_try_catch;
-// `unwind::emit_unwind_terminator` is `pub(in crate::hir_codegen)` directly
-// from its defining module; no need to re-export it here.
+// `unwind::emit_unwind_terminator` is visible to `hir_codegen` from its own module.

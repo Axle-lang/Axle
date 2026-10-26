@@ -52,7 +52,7 @@ const REFUSED: &str = "optimize/gather_prefetch_leaves_an_affine_read_alone.axle
 /// The intrinsic the hint lowers to, and the runtime query its guard reads.
 const PREFETCH_CALL: &str = "@llvm.prefetch";
 const LLC_CALL: &str = "@__axle_llc_bytes";
-/// The block a passing size test branches into — named from `labels.rs`.
+/// The block a passing size test branches into — named from `labels/`.
 const HINT_BLOCK: &str = "%prefetch.hint";
 
 /// Reading the samples rather than an inline string is deliberate: the shapes

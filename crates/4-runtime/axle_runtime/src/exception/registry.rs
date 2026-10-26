@@ -3,8 +3,8 @@
 //! Codegen assigns each user-program class a `TypeId`; that integer
 //! drives every `catch` dispatcher's compare. Native FFI code in
 //! `axle_stdlib` doesn't know those ids — they vary per compilation — so
-//! codegen emits a `main` prologue registering `(class_name, class_id)`
-//! pairs here, and native callers look the id up by name when they throw.
+//! `main`'s prologue registers the program's `(class_name, class_id)` table
+//! here in one call, and native callers look the id up by name when they throw.
 //!
 //! Write-once for the lifetime of a binary (re-registration overwrites
 //! harmlessly — the same name always maps to the same id). `RwLock`
@@ -39,8 +39,8 @@ static EXCEPTION_REGISTRY: RwLock<ClassMap> =
     RwLock::new(HashMap::with_hasher(FxBuildHasher::new()));
 
 /// Bind `class_name` (a NUL-terminated `.rodata` string) to `class_id`
-/// (the compile-time `TypeId.0`). Codegen emits one call per
-/// user-visible class as the first thing `main` does.
+/// (the compile-time `TypeId.0`). Not emitted by codegen, which registers
+/// through [`axle_register_exception_classes`]; kept for Rust-side callers.
 ///
 /// # Safety
 /// `name_ptr` must be NUL-terminated UTF-8 (the codegen-emitted string
@@ -68,6 +68,18 @@ pub struct ExceptionClassEntry {
     /// The compile-time `TypeId.0` the name maps to.
     pub class_id: u32,
 }
+
+/// Byte offset of the class id in a row: one pointer word, then the `u32`.
+const CLASS_ID_OFFSET: usize = core::mem::size_of::<*const c_char>();
+
+// The array global codegen builds is `{ ptr, i32 }` with padded packing (see
+// `emit_class_registry`); a row is two words wide on the 64-bit targets this
+// runtime supports.
+const _: () = {
+    assert!(core::mem::offset_of!(ExceptionClassEntry, name) == 0);
+    assert!(core::mem::offset_of!(ExceptionClassEntry, class_id) == CLASS_ID_OFFSET);
+    assert!(core::mem::size_of::<ExceptionClassEntry>() == 2 * CLASS_ID_OFFSET);
+};
 
 /// Bind a whole table of `(name, id)` rows in one call — what `main`'s
 /// prologue uses, so a program pays one call and one array global for its

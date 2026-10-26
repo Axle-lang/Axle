@@ -1,11 +1,9 @@
 //! Locate the precompiled Axle staticlibs at link time.
 //!
-//! The set is the `ARCHIVES` table below, and that table is the only place
-//! it is written down: naming the members again in prose is how a page comes
-//! to claim a set the code stopped holding.
+//! The set is the `ARCHIVES` table below, the only place it is written down.
 //!
-//! Search is **relocatable**: nothing baked into the binary at build
-//! time, so unzipping a release archive anywhere on disk Just Works.
+//! The search is **relocatable**: no path is baked into the binary, so a
+//! release archive unzipped anywhere resolves.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -15,13 +13,9 @@ use axle_common::abi::libraries;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
 
-/// Search for a compiled Axle library by stem name.
-///
-/// # Arguments
-/// * `target` — picks `.lib` on Windows, `lib{stem}.a` elsewhere, so
-///   cross-compiling from Linux to Windows picks the right suffix.
-/// * `stem` — library stem (e.g., `"axle_stdlib"`).
-/// * `env_var_full` — full-path env var override (e.g., `"AXLE_STDLIB"`).
+/// The path of one compiled Axle library, by stem. `target` (not the host)
+/// picks the file name, so a cross-compile finds the right suffix;
+/// `env_var_full` is the archive's full-path override (e.g. `AXLE_STDLIB`).
 ///
 /// # Search order
 /// 1. `env_var_full` (explicit full-path override for this archive alone —
@@ -38,7 +32,7 @@ use crate::target::TargetSpec;
 ///
 /// The override comes first because it is the only entry a caller names on
 /// purpose: behind the relocatable layouts, a dev tree's `target/debug`
-/// archives beside `axle.exe` would shadow it and link them without a word.
+/// archives beside `axle.exe` would shadow it silently.
 fn find_axle_lib(
     target: &TargetSpec,
     stem: &str,
@@ -108,9 +102,8 @@ fn find_axle_lib(
 /// Every archive a binary links, in the order the linker takes them, each with
 /// the full-path override that names it on its own.
 ///
-/// One table rather than a list repeated per rule: the set rule, the
-/// whole-directory test and the per-archive search all read it, so a fifth
-/// archive is one row here and not three edits that can disagree.
+/// One table that the set rule, the whole-directory test and the per-archive
+/// search all read, so a new archive is one row.
 const ARCHIVES: [(&str, &str); ARCHIVE_COUNT] = [
     (libraries::STDLIB_STEM, libraries::STDLIB_PATH_ENV),
     (libraries::RUNTIME_STEM, libraries::RUNTIME_PATH_ENV),
@@ -118,45 +111,15 @@ const ARCHIVES: [(&str, &str); ARCHIVE_COUNT] = [
     (libraries::REACTOR_STEM, libraries::REACTOR_PATH_ENV),
 ];
 
-/// How many archives [`ARCHIVES`] names — the width of what
-/// [`runtime_lib_paths`] answers.
+/// How many archives [`ARCHIVES`] names: the width of what
+/// [`TargetSpec::runtime_lib_paths`] answers.
 pub const ARCHIVE_COUNT: usize = 4;
 
-/// The archives every binary is linked against, in `ARCHIVES` order.
-///
-/// **Resolved as a set.** The first directory holding all of them wins, which
-/// is what keeps one build from mixing two toolchains: resolved one at a time,
-/// a tree that predates the newest archive — any dev or install tree built
-/// before it was added — has the rest beside the executable and takes that one
-/// from `AXLE_LIB_DIR`, linking archives from two different builds against
-/// each other. Nothing downstream can tell.
-///
-/// Only when no directory holds the set does it fall back to the per-archive
-/// search, which is also what produces the diagnostic: a full-path override
-/// (`AXLE_STDLIB` and its siblings) is a deliberate mix and is honoured
-/// there, and a genuinely missing archive is named by
-/// [`CodegenError::RuntimeLibNotFound`] with every path it tried.
-///
-/// Public so a driver can fold the archives' identity into a build-cache key:
-/// `cargo build -p axle_runtime` rewrites one without relinking `axle`, so
-/// the executable's own identity cannot stand in for them, and a key that
-/// left them out would serve a binary linked against the previous archive.
-pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; ARCHIVE_COUNT], CodegenError> {
-    if let Some(set) = whole_set_in_one_directory(target) {
-        return Ok(set);
-    }
-    let mut found = ARCHIVES.map(|_| String::new());
-    for (slot, (stem, over)) in found.iter_mut().zip(ARCHIVES) {
-        *slot = find_axle_lib(target, stem, over)?;
-    }
-    Ok(found)
-}
-
 /// Every archive from the first search directory that holds all of them, in
-/// the order [`runtime_lib_paths`] answers.
+/// [`TargetSpec::runtime_lib_paths`] order.
 ///
-/// Skipped entirely when any full-path override is set: that names one archive
-/// on purpose, and a set rule would silently ignore it.
+/// `None` when any full-path override is set: it names one archive on purpose,
+/// which a set rule would silently ignore.
 fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; ARCHIVE_COUNT]> {
     if ARCHIVES.iter().any(|(_, over)| env::var_os(over).is_some()) {
         return None;
@@ -170,20 +133,17 @@ fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; ARCHIVE_CO
         })
 }
 
-/// Whether `dir` holds every archive for `target` — the question the set rule
-/// asks of each search directory in turn.
+/// Whether `dir` holds every archive for `target`.
 fn holds_whole_set(target: &TargetSpec, dir: &Path) -> bool {
     ARCHIVES
         .iter()
         .all(|(stem, _)| dir.join(lib_file_name(target, stem)).exists())
 }
 
-/// Every directory an archive is looked for in, in the order the per-archive
-/// search takes them: the four relocatable layouts around the executable,
-/// then `AXLE_LIB_DIR`.
-///
-/// One list, read by both the set rule and the per-archive search, so the two
-/// cannot disagree about where an archive may live.
+/// Every directory an archive is looked for in, in per-archive search order:
+/// the four relocatable layouts around the executable, then `AXLE_LIB_DIR`.
+/// Read by both the set rule and the per-archive search so they cannot
+/// disagree on where an archive may live.
 fn search_directories() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::with_capacity(5);
     if let Ok(exe) = env::current_exe() {
@@ -213,28 +173,53 @@ fn lib_file_name(target: &TargetSpec, stem: &str) -> String {
     }
 }
 
-/// Pre-flight check: verify the runtime libraries are reachable
-/// before any LLVM work runs. Called from
-/// [`crate::compiler::Compiler::compile_hir_to_binary`] so a missing
-/// staticlib surfaces as a typed `RuntimeLibNotFound` instead of
-/// `LLVM error: Failed to emit binary: …` from a doomed link step.
-pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), CodegenError> {
-    runtime_lib_paths(target).map(|_| ())
+impl TargetSpec {
+    /// The archives every binary is linked against, in `ARCHIVES` order.
+    ///
+    /// **Resolved as a set.** The first directory holding all of them wins,
+    /// which keeps one build from mixing two toolchains: resolved one at a
+    /// time, a tree missing the newest archive would take it from
+    /// `AXLE_LIB_DIR` and link archives from two builds against each other,
+    /// with nothing downstream able to tell.
+    ///
+    /// When no directory holds the set it falls back to the per-archive search,
+    /// which also produces the diagnostic: a full-path override (`AXLE_STDLIB`
+    /// and its siblings) is a deliberate mix and is honoured there, and a
+    /// missing archive is named by [`CodegenError::RuntimeLibNotFound`] with
+    /// every path tried.
+    ///
+    /// Public so a driver can fold the archives' identity into a build-cache
+    /// key: `cargo build -p axle_runtime` rewrites one without relinking
+    /// `axle`, so the executable's identity cannot stand in for them.
+    pub fn runtime_lib_paths(&self) -> Result<[String; ARCHIVE_COUNT], CodegenError> {
+        if let Some(set) = whole_set_in_one_directory(self) {
+            return Ok(set);
+        }
+        let mut found = ARCHIVES.map(|_| String::new());
+        for (slot, (stem, over)) in found.iter_mut().zip(ARCHIVES) {
+            *slot = find_axle_lib(self, stem, over)?;
+        }
+        Ok(found)
+    }
+
+    /// Fail with a typed `RuntimeLibNotFound` before any LLVM work when an
+    /// archive is missing, instead of an `LLVM error: Failed to emit binary`
+    /// from a doomed link; called by
+    /// [`crate::compiler::Compiler::compile_hir_to_binary`].
+    pub(crate) fn verify_runtime_libs_available(&self) -> Result<(), CodegenError> {
+        self.runtime_lib_paths().map(|_| ())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{fs, process};
 
-    /// The set rule is what keeps one build from mixing two toolchains, and the
-    /// question it asks of each search directory is all-or-nothing. A partial
-    /// tree is not hypothetical: it is the shape every checkout has the moment
-    /// an archive is added, and a directory that answered for the ones it had
-    /// would take the missing one from somewhere else.
+    /// A directory holds the set only when it holds every archive: a partial
+    /// tree (every checkout, the moment an archive is added) must not answer
+    /// for the ones it has and let the missing one come from elsewhere.
     ///
-    /// Driven off [`ARCHIVES`] rather than a list written here, so a fifth
-    /// archive is covered by this test the day it is declared — a test that
-    /// named the set itself would keep passing while the set grew past it.
+    /// Driven off [`ARCHIVES`], so a new archive is covered when declared.
     #[test]
     fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
         let dir = env::temp_dir().join(format!("axle_libset_{}", process::id()));
@@ -346,10 +331,9 @@ mod tests {
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
 
-        // Use a stem no real Axle staticlib uses, otherwise the
-        // `<exe_dir>/..` lookup would find the genuine
-        // `axle_stdlib.lib` in `target/{profile}/` and the test
-        // would no longer reach the failure branch.
+        // A stem no real staticlib uses: the `<exe_dir>/..` lookup would
+        // otherwise find the genuine `axle_stdlib.lib` in `target/{profile}/`
+        // and the failure branch would never run.
         let stem = "nonexistent_axle_stub_lib";
 
         let win_err = find_axle_lib(&windows, stem, libraries::STDLIB_PATH_ENV)

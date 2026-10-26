@@ -5,7 +5,7 @@
 
 use core::time::Duration;
 
-use super::READY;
+use super::reactor_advance::READY;
 use crate::coro::{offload, THREAD_POLL_TICK};
 use crate::os_time::Monotonic;
 use crate::thread::with_tasks;
@@ -93,17 +93,19 @@ impl ParkSignals {
     /// there is this thread's own work, where a completion only reaches the
     /// process-wide condvar, which is re-checked at the `MAX_PARK` cap anyway.
     fn door(self) -> ParkDoor {
-        match self {
-            Self { io_armed: true, .. } => ParkDoor::EventQueue,
-            Self {
-                inbox_work: true, ..
-            } => ParkDoor::Inbox,
-            Self { offload: true, .. } => ParkDoor::OffloadCompletion,
-            Self {
-                takes_work: true, ..
-            } => ParkDoor::Inbox,
-            _ => ParkDoor::PollTick,
+        if self.io_armed {
+            return ParkDoor::EventQueue;
         }
+        if self.inbox_work {
+            return ParkDoor::Inbox;
+        }
+        if self.offload {
+            return ParkDoor::OffloadCompletion;
+        }
+        if self.takes_work {
+            return ParkDoor::Inbox;
+        }
+        ParkDoor::PollTick
     }
 }
 

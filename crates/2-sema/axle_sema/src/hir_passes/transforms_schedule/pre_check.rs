@@ -1,16 +1,31 @@
 //! The pre-check table — canonicalisation, inlining and the escape verdict,
 //! all of it upstream of the blocking checks.
 //!
-//! Every row here declares [`PassTier::Lower`], and the tier is a statement
-//! about **position** before it is one about worth: this half runs ahead of the
-//! verifiers, and `check_order`'s first tier rule refuses an optional row there,
-//! because a diagnostic that depends on the optimisation level is a diagnostic
-//! nobody can read. Two rows earn the tier a second time on their own account —
+//! Every row here declares [`PassTier::Lower`], and for most of them the tier
+//! is a statement about **position** before it is one about worth: this half
+//! runs ahead of the verifiers, and `check_order`'s first tier rule refuses an
+//! optional row there, because a diagnostic that depends on the optimisation
+//! level is a diagnostic nobody can read.
+//!
+//! That makes the row tier and `Transform::tier` diverge on purpose for the
+//! four canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`):
+//! their toggles are `Optimise`, so the `-O0` floor skips them. What lets them
+//! sit upstream of a verifier anyway is that skipping them moves no
+//! diagnostic, a claim `axle_sema/tests/transform_independence.rs` holds. Only
 //! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
-//! and the drop passes read, which is why those two declare
-//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan).
+//! and the drop passes read, so they declare
+//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan); the other
+//! two carry no fact past themselves. The remaining four rows
+//! (`factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`) are
+//! `Lower` in both senses and stay on at the floor.
 
 use super::*;
+
+/// Publishes the proof `drop_insertion` reads. Hooked on the row so a gated-out
+/// run cannot leave the fact claimed.
+fn publish_escape_proof(program: &mut HirProgram) {
+    program.record_escape_analysis_ran();
+}
 
 /// Phase A + Phase B (allocation) — runs **before** the blocking checks.
 ///
@@ -24,106 +39,95 @@ pub(super) fn pre_check_schedule(
         // Declares the drop plan on a narrow verdict: `fold_program` answers
         // `Yes` only when a fold made an allocation's count or fill constant —
         // the one rewrite here `alloc_routing` reads.
-        xform_input(
-            "const_fold",
-            PassTier::Lower,
-            drops_plan(),
-            &[],
-            |t, _| t.const_fold,
-            |p, i| const_fold::fold_program(p, i.lets),
-        ),
+        Row {
+            label: "const_fold",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &[],
+            gate: |t, _| t.const_fold,
+            body: RowBody::WithInputs(|p, i| const_fold::fold_program(p, i.lets)),
+        }
+        .into_entry(),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
-        xform(
-            "peephole",
-            PassTier::Lower,
-            FactSet::NONE,
-            |t, _| t.peephole,
-            peephole::run,
-        ),
-        xform(
-            "abs_idiom",
-            PassTier::Lower,
-            FactSet::NONE,
-            |t, _| t.peephole,
-            abs_idiom::run,
-        ),
-        xform(
-            "array_idioms",
-            PassTier::Lower,
-            drops_plan(),
-            |t, _| t.peephole,
-            array_idioms::run,
-        ),
-        // Factory inlining runs before ctor inlining, which runs before
-        // `escape_promote`. The order is the pipeline it builds: splicing
-        // `let a = make(i)` into `let a = new Node(i)` produces exactly the
-        // site `ctor_inline` then opens in turn, and what both leave behind is
-        // the intra-function allocation the escape pass promotes.
-        //
-        // No `requires`: nothing here reads what an earlier row produced. The
-        // position is stated by the authored order, and spelling a position as
-        // a dependency is what the tier rules reject.
-        xform(
-            "factory_inline",
-            PassTier::Lower,
-            drops_plan(),
-            |t, _| t.factory_inline,
-            factory_inline::run,
-        ),
-        // Ctor inlining runs before `escape_promote`: the spliced
-        // `p.field = new Child(...)` stores (local receiver) are what the
-        // stack / arena promotion must see, turning an owned-object graph
-        // the arena cannot otherwise reach into the intra-function pattern
-        // it already promotes. (The trivial-call inliner stays in the
-        // post-check half; only ctor inlining must precede the checks.)
-        //
-        // No `requires`, and `array_idioms` in particular is not one: nothing
-        // here reads what it produced. "Runs after the canonicalisation passes"
-        // is a position, which the authored row order already states, and
-        // spelling a position as a dependency is what the tier rules reject —
-        // a mandatory row may not require an optional one.
-        xform(
-            "ctor_inline",
-            PassTier::Lower,
-            drops_plan(),
-            |t, _| t.ctor_inline,
-            ctor_inline::run,
-        ),
-        // The inliner itself moves to the post-check half so its
-        // substituted bodies don't bypass the ownership / flow checks.
-        //
-        // The escape work is two rows because it is two things. The stamp is
-        // the fact `drop_insertion` reads and runs at every level; the
-        // promotion acts on it and does not. Written as one row, the fact was
-        // only ever available when the optimisation ran.
+        Row {
+            label: "peephole",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |t, _| t.peephole,
+            body: RowBody::Rewrite(peephole::run),
+        }
+        .into_entry(),
+        Row {
+            label: "abs_idiom",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |t, _| t.peephole,
+            body: RowBody::Rewrite(abs_idiom::run),
+        }
+        .into_entry(),
+        Row {
+            label: "array_idioms",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &[],
+            gate: |t, _| t.peephole,
+            body: RowBody::Rewrite(array_idioms::run),
+        }
+        .into_entry(),
+        // Factory inlining, then ctor inlining, then `escape_promote`: splicing
+        // `let a = make(i)` into `let a = new Node(i)` produces the site
+        // `ctor_inline` opens in turn, and what both leave behind is the
+        // intra-function allocation the escape pass promotes. Each is a
+        // position, so none declares a `requires`: spelling a position as a
+        // dependency is what the tier rules reject.
+        Row {
+            label: "factory_inline",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &[],
+            gate: |t, _| t.factory_inline,
+            body: RowBody::Rewrite(factory_inline::run),
+        }
+        .into_entry(),
+        // Its spliced `p.field = new Child(...)` stores are what stack / arena
+        // promotion must see. The trivial-call inliner stays post-check, so its
+        // substituted bodies do not bypass the ownership and flow checks.
+        Row {
+            label: "ctor_inline",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &[],
+            gate: |t, _| t.ctor_inline,
+            body: RowBody::Rewrite(ctor_inline::run),
+        }
+        .into_entry(),
+        // The escape work is two rows because it is two things: the stamp is the
+        // fact `drop_insertion` reads and runs at every level; the promotion
+        // acts on it and does not. The edge belongs to the stamp, since a verdict
+        // taken before `ctor_inline` splices its stores is about another program.
         XformEntry {
-            // Publishes the proof `drop_insertion` reads. Through the row's hook
-            // so a gated-out run cannot leave the fact claimed.
-            on_ran: |p: &mut HirProgram| p.analyses_run.escape_analysis = true,
-            ..xform_req(
-                "escape_analyse",
-                PassTier::Lower,
-                drops_plan(),
-                // The edge belongs to the **stamp** rather than to the
-                // promotion below it: `ctor_inline` splices the
-                // `p.field = new Child(...)` stores, and a verdict taken before
-                // them is a verdict about a different program. Both rows are
-                // `Lower`, so the tier rules admit the dependency — and stating
-                // it is what lets `Pipeline::try_new` validate the position
-                // instead of it surviving as an order in a `Vec`.
-                &["ctor_inline"],
-                |t, _| t.escape_analyse,
-                escape::stamp_escapes,
-            )
+            on_ran: publish_escape_proof,
+            ..Row {
+                label: "escape_analyse",
+                tier: PassTier::Lower,
+                destroys: drops_plan(),
+                requires: &["ctor_inline"],
+                gate: |t, _| t.escape_analyse,
+                body: RowBody::Rewrite(escape::stamp_escapes),
+            }
+            .into_entry()
         },
-        xform_req(
-            "escape_promote",
-            PassTier::Lower,
-            drops_plan(),
-            &["escape_analyse"],
-            |t, _| t.escape_promote,
-            escape::promote_stack_allocations,
-        ),
+        Row {
+            label: "escape_promote",
+            tier: PassTier::Lower,
+            destroys: drops_plan(),
+            requires: &["escape_analyse"],
+            gate: |t, _| t.escape_promote,
+            body: RowBody::Rewrite(escape::promote_stack_allocations),
+        }
+        .into_entry(),
     ])
 }

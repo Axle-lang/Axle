@@ -11,7 +11,9 @@ use axle_hir::{CrateId, FunctionId, HirExprKind, HirFunction, HirStmtKind, HirTy
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
-use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode, HirProgram, SemanticError};
+use crate::{
+    analyze_workspace, AnalyzeOptions, CrateInput, EntryPoint, ErrorCode, HirProgram, SemanticError,
+};
 
 /// The dependency's crate id and the application's.
 const LIBRARY: u32 = 0;
@@ -43,7 +45,8 @@ fn analyze(library: &str, application: &str) -> Result<HirProgram, Vec<SemanticE
     ];
     analyze_workspace(
         &crates,
-        AnalyzeOptions::with_stdlib(super::stdlib_metadata()).with_require_main(false),
+        AnalyzeOptions::with_stdlib(super::stdlib_metadata())
+            .with_entry_point(EntryPoint::Optional),
     )
 }
 

@@ -187,6 +187,11 @@ impl<'a> Cfg<'a> {
         }
     }
 
+    /// Record that `edge` holds with upper bound `limit` on every path.
+    fn assume_edge(&mut self, edge: DiffKey, limit: i128) {
+        self.cur.assume.push((edge, MaxBound { limit }));
+    }
+
     /// Close the build: take the finished graph and give every record the id of
     /// the node it travelled with.
     fn finish(&mut self) {
@@ -375,8 +380,8 @@ impl<'a> Cfg<'a> {
                     ) {
                         match kind {
                             Selection::Min => {
-                                self.cur.assume.push((DiffKey::new(tk, ak), MaxBound(ao)));
-                                self.cur.assume.push((DiffKey::new(tk, bk), MaxBound(bo)));
+                                self.assume_edge(DiffKey::new(tk, ak), ao);
+                                self.assume_edge(DiffKey::new(tk, bk), bo);
                                 // The floor is `>= 0` only for a bare pair: an
                                 // offset would make it `>= min(ao, bo)`, a
                                 // different (and unneeded) fact.
@@ -389,8 +394,8 @@ impl<'a> Cfg<'a> {
                                 }
                             }
                             Selection::Max => {
-                                self.cur.assume.push((DiffKey::new(ak, tk), MaxBound(-ao)));
-                                self.cur.assume.push((DiffKey::new(bk, tk), MaxBound(-bo)));
+                                self.assume_edge(DiffKey::new(ak, tk), -ao);
+                                self.assume_edge(DiffKey::new(bk, tk), -bo);
                             }
                         }
                     }

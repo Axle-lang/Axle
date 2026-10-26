@@ -33,6 +33,7 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot, FreeDoor};
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
+use crate::hir_codegen::alloc::trait_drop;
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::ProgramCodegen;
@@ -89,6 +90,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // (null-safe), never a strong dtor/free — the pointed-to `U` a live
         // strong owner still holds must survive the overwrite.
         ArrayElementCleanup::WeakDec => emit_weak_dec_slot(cg, elem)?,
+        // A displaced `dyn Trait` slot: the object's class — and therefore its
+        // destructor — is a run-time fact, so the release is the tag dispatch.
+        ArrayElementCleanup::TraitObject(trait_id) => {
+            // The slot was null-checked above.
+            trait_drop::release(cg, *trait_id, elem, PointerNullability::NonNull)?
+        }
     }
     guard.close(&cg.ir())?;
     Ok(())

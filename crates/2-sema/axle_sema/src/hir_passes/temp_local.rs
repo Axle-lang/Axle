@@ -22,14 +22,14 @@ use axle_hir::{HirFunction, HirLocal, HirType, LocalId};
 /// [`HirFunction::next_local_id`] knows about the holes; this is the
 /// fallback for a hand-built function whose counter was never stamped.
 ///
-/// At the `u32` ceiling (4 billion locals in one function — unreachable
-/// for real programs) there is no free id left; rather than silently
-/// reuse the maximum (which would alias an existing `LocalId` and
-/// corrupt a GEP / alloca), the exhausted-space invariant is asserted.
+/// A maximum of `u32::MAX` would need a table of 2^32 `HirLocal`s in memory, so
+/// the increment cannot overflow; silently reusing the maximum instead would
+/// alias an existing `LocalId` and corrupt a GEP / alloca.
 pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
     locals.iter().map(|l| l.id.0).max().map_or(0, |m| {
-        m.checked_add(1)
-            .expect("LocalId u32 space exhausted while minting a pass temporary")
+        m.checked_add(1).expect(
+            "a function holds fewer than 2^32 locals, so its largest LocalId has a successor",
+        )
     })
 }
 

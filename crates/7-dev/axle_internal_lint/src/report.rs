@@ -103,7 +103,7 @@ pub enum Rule {
     /// An IR op emitted on inkwell's builder instead of the kernel's.
     RawBuilderInCodegen,
     /// CONV-005 / CONV-006 / CONV-008 — a `pub` entry of a codegen SSOT table
-    /// (`labels.rs` or `error/msg/`) that no call site reads.
+    /// (`labels/` or `error/msg/`) that no call site reads.
     DeadSsotEntry,
     /// A `willreturn` or `memory(none)` row of the runtime-attribute table
     /// whose runtime body denies it.

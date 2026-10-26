@@ -37,7 +37,7 @@ pub(super) fn lower_movemask<'ctx, 'hir>(
     }
     let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
-        "movemask: operand is an integer-lane vector",
+        msg::MOVEMASK_OPERAND_IS_AN_INTEGER_LANE_VECTOR,
     )?;
     let zero = v.repr().const_zero();
     let cmp = cg.ir().vector_int_compare(
@@ -71,8 +71,8 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let a = downcast::expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
-    let b = downcast::expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
+    let a = downcast::expect_vector(cg.lower_expr(&args[0])?, msg::EQ_MOVEMASK_LHS_IS_A_VECTOR)?;
+    let b = downcast::expect_vector(cg.lower_expr(&args[1])?, msg::EQ_MOVEMASK_RHS_IS_A_VECTOR)?;
     let cmp = cg
         .ir()
         .vector_int_compare(IntCmp::Eq, a, b, labels::LL_VEC_EQ_MOVEMASK)?;

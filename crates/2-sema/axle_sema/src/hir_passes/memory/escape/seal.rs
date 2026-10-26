@@ -8,7 +8,7 @@
 //! reassigned into it escapes, transitively through alias chains**.
 //!
 //! That reconciliation is one rule, and it lives here once. The stack stage
-//! ([`super::collector`]) and the arena stage ([`super::arena::escape`]) each
+//! ([`super::collector`]) and the arena stage ([`super::arena::frame_escape`]) each
 //! feed it their own seeds and edges and read the closed allocation set back.
 //!
 //! Entry invariant: the caller's walk is finished, so the edge list is
@@ -19,7 +19,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::HirNodeId;
+use axle_hir::{HirNodeId, LocalId};
 
 use axle_sema_kernel::dataflow::propagate_bounded;
 
@@ -32,7 +32,7 @@ pub(super) enum ReassignSource {
     Origin(HirNodeId),
     /// The RHS is an alias of another local (`q = p`) — escape flows
     /// transitively from `target` to this source slot.
-    Alias(u32),
+    Alias(LocalId),
 }
 
 /// The seeds and edges of one seal.
@@ -42,13 +42,13 @@ pub(super) enum ReassignSource {
 /// group rather than four positionals (CONV-014).
 pub(super) struct SealPlan<'a> {
     /// Local slots observed in an escaping read position — the seeds.
-    pub(super) escaped_locals: HashSet<u32>,
+    pub(super) escaped_locals: HashSet<LocalId>,
     /// Allocations already known to escape. They propagate nothing further
     /// (an allocation holds no slot), so they are carried straight into the
     /// result rather than walked.
     pub(super) escaped_allocs: HashSet<HirNodeId>,
     /// Every `(target_slot, source)` reassignment the walk recorded.
-    pub(super) reassigns: &'a [(u32, ReassignSource)],
+    pub(super) reassigns: &'a [(LocalId, ReassignSource)],
     /// The `let`-init origins, consulted to escape an alias source's own
     /// allocation alongside the source slot.
     pub(super) origins: &'a OriginMap,
@@ -115,8 +115,8 @@ pub(super) fn seal(plan: SealPlan<'_>) -> HashSet<HirNodeId> {
 /// A node of the propagation: the two id families the seal mixes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Node {
-    /// A local slot, by `LocalId.0`.
-    Slot(u32),
+    /// A local slot.
+    Slot(LocalId),
     /// An allocation site, by its `HirNodeId`.
     Alloc(HirNodeId),
 }
@@ -216,11 +216,11 @@ mod tests {
     #[test]
     fn test_seal_escapes_the_alias_source_origin_when_the_slot_was_already_marked() {
         let origins = origins_of(vec![decl(0, 10), decl(1, 11)]);
-        let reassigns = vec![(1u32, ReassignSource::Alias(0))];
+        let reassigns = vec![(LocalId::new(1), ReassignSource::Alias(LocalId::new(0)))];
         let escaped = seal(SealPlan {
             // Both slots already escape: `p` (slot 0) was read out somewhere
             // else before the alias edge is followed.
-            escaped_locals: HashSet::from([0, 1]),
+            escaped_locals: HashSet::from([LocalId::new(0), LocalId::new(1)]),
             escaped_allocs: HashSet::new(),
             reassigns: &reassigns,
             origins: &origins,
@@ -237,11 +237,11 @@ mod tests {
         // allocation two hops back.
         let origins = origins_of(vec![decl(0, 10), decl(1, 11), decl(2, 12)]);
         let reassigns = vec![
-            (1u32, ReassignSource::Alias(0)),
-            (2u32, ReassignSource::Alias(1)),
+            (LocalId::new(1), ReassignSource::Alias(LocalId::new(0))),
+            (LocalId::new(2), ReassignSource::Alias(LocalId::new(1))),
         ];
         let escaped = seal(SealPlan {
-            escaped_locals: HashSet::from([2]),
+            escaped_locals: HashSet::from([LocalId::new(2)]),
             escaped_allocs: HashSet::new(),
             reassigns: &reassigns,
             origins: &origins,
@@ -255,7 +255,7 @@ mod tests {
         // The error case: nothing was read out, so no reassignment edge may
         // fire and the allocation stays promotable.
         let origins = origins_of(vec![decl(0, 10), decl(1, 11)]);
-        let reassigns = vec![(1u32, ReassignSource::Origin(HirNodeId::new(20)))];
+        let reassigns = vec![(LocalId::new(1), ReassignSource::Origin(HirNodeId::new(20)))];
         let escaped = seal(SealPlan {
             escaped_locals: HashSet::new(),
             escaped_allocs: HashSet::new(),
@@ -272,16 +272,16 @@ mod tests {
         // result silently depended on.
         let origins = origins_of(vec![decl(0, 10), decl(1, 11)]);
         let forward = [
-            (1u32, ReassignSource::Alias(0)),
-            (0u32, ReassignSource::Alias(1)),
+            (LocalId::new(1), ReassignSource::Alias(LocalId::new(0))),
+            (LocalId::new(0), ReassignSource::Alias(LocalId::new(1))),
         ];
         let backward = [
-            (0u32, ReassignSource::Alias(1)),
-            (1u32, ReassignSource::Alias(0)),
+            (LocalId::new(0), ReassignSource::Alias(LocalId::new(1))),
+            (LocalId::new(1), ReassignSource::Alias(LocalId::new(0))),
         ];
-        let run = |edges: &[(u32, ReassignSource)]| {
+        let run = |edges: &[(LocalId, ReassignSource)]| {
             seal(SealPlan {
-                escaped_locals: HashSet::from([1]),
+                escaped_locals: HashSet::from([LocalId::new(1)]),
                 escaped_allocs: HashSet::new(),
                 reassigns: edges,
                 origins: &origins,

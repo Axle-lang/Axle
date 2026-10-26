@@ -70,7 +70,7 @@ impl OptLevel {
             0 => Self::O0,
             1 => Self::O1,
             2 => Self::O2,
-            _ => Self::O3,
+            3..=u8::MAX => Self::O3,
         }
     }
 

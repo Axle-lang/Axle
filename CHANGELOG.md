@@ -13,8 +13,96 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-10-25
+
+### Changed
+
+- **A `dyn Trait` call and release are emitted once per trait, not once per
+  site.** Each `dyn` method call used to expand into a `switch` over every
+  implementer, and every `dyn` release repeated the same switch in each
+  destructor: on a real GUI program whose widget trait has around a hundred
+  implementers, most of the module was dispatch arms. Both now live in a shared
+  function — one per `(trait, method)`, one per trait — and call sites call it.
+  On that program the emitted IR drops by 61% and the build by 30%, with the
+  same allocation balance. A trait **application** (`Source<i32>`) and a
+  generic trait used bare keep the inline switch, since their arms are
+  instantiation specific.
+
 ### Fixed
 
+- **A buffer stored into a value-less local on a branch is released.**
+  `let mut a : T[]; if (c) { a = make(); }` left the allocation to nobody: the
+  declaration carried no initialiser for the provenance question, so no
+  scope-exit release was registered. The declaration now starts at null and the
+  store files the release — the path that never stored frees nothing, the one
+  that did frees its buffer.
+- **A `T[]` a call hands back releases its elements.** The caller freed the
+  buffer and abandoned every object in it when the callee filled the slots: the
+  per-slot proof accepted only a buffer the caller allocated itself. A callee
+  whose every return is a fresh array whose live slots nobody else owns now
+  hands the caller a buffer its walk may release.
+- **`return f(buf, …)` no longer keeps `buf` alive.** An exit held every operand
+  of a call whose result might name one, so a buffer passed to a parse function
+  was never released. A result proven to be a fresh array whose slots the callee
+  owns names no operand, so the exit releases them.
+- **A `dyn Trait` value that owns an object is released.** A trait-typed local,
+  a returned value and an `own` parameter used to drop the object on the floor:
+  a `let c : Cell = m.make();` loop allocated the class and its fields with no
+  free. The release now dispatches on the object's runtime `__type_id`, runs the
+  concrete class's destructor, then frees it — the same tags the trait's method
+  calls use. An element of a local `dyn Trait[]` proven single-owner is released
+  the same way, and a `dyn Trait[]` field's elements are walked by the class's
+  synthesized destructor. A trait **application** (`Source<i32>`) the callee
+  returns is a single owner too, so its caller frees it instead of leaking it.
+  A bare trait-typed **field** is still refused (E0709).
+- **Overwriting an element of an owned-object array releases the object it
+  displaces.** A local or field buffer proven single-owner now runs the
+  element's destructor before the store; the old value used to leak on every
+  `arr[i] = v`.
+- **A copied task handle is no longer abandoned without a cancel.** `let h = g;`
+  settled both names, so the task behind the copy was never cancelled; a read of
+  any alias now settles the same owner.
+- **A message view that outlives its `catch` block is copied.** A view bound to a
+  `string | null` local or read through `e?.message` survived the handler and read
+  the freed message; both are now detached where they leave it.
+- **A task cancelled or finished mid-activation releases the loader's activation
+  frames (Windows).** Neither path reached a `DeactivateActCtx`, so the frames and
+  the blocks the loader cached on the task's stack stayed allocated; the stack
+  now hands them to `RtlFreeActivationContextStack` on both paths.
+- **A `class`, `struct`, `enum`, `trait` or `type` declared inside a function body
+  is refused with E0705.** It used to pass `axle check` and vanish. A `let` or `use`
+  in a position that takes one statement is refused the same way.
+- **`for ([a, b] of range|array)` is refused with E0754, and `for … of` over a range
+  held in a variable with E0517.** Both passed `axle check` and failed in the build
+  with an internal error that carried no position.
+- **Boxing distinct unsigned integers behind one trait no longer risks colliding
+  class and shim names.**
+- **A reassigned local that was also stored into a tuple, an array literal or a
+  concatenation slot is no longer reclaimed under the aggregate that holds it.**
+- **`/=` and `%=` on an unsigned variable divide as unsigned.** `let mut x : u32 =
+  4000000000; x /= 2;` read the value as negative and produced a wrong quotient;
+  the plain `x / 2` was already right. Compound division and remainder now follow
+  the variable's own signedness.
+- **A `dst[i] = src[i]` copy loop onto its own buffer still traps outside its
+  bounds.** The early exit for a copy that resolves to one buffer ran before the
+  bounds check, so an out-of-range span silently did nothing.
+- **`spawn new C()` no longer leaks the object when the constructor throws.** The
+  object was allocated, the constructor raised, and the task's `await` dropped a
+  handle that nothing could free. The raised edge now releases the object.
+- **A range pattern over an unsigned value compares it as unsigned.** `match b`
+  on a `u8` holding 200 with an arm `100..=255` fell through to the wildcard,
+  because the bounds were ordered as signed bytes; the same held for a `u32`
+  range whose bounds straddle 2^31. Range patterns now use the scrutinee's own
+  signedness.
+- **A bulk array copy, fill or move widens an unsigned range bound as unsigned.**
+  A `u32` or `u64` bound above 2^31 was sign-extended, so the byte offset it
+  produced came out negative; each bound now widens by its own signedness.
+- **A signed and an unsigned `/` `%` over the same bits no longer share one
+  result.** In one basic block, `a / b` on `i32` followed by
+  `(a as u32) / (b as u32)` reused the signed quotient for the unsigned one
+  (`-4 / 2` answered `4294967294` instead of `2147483646`). The block's
+  arithmetic reuse now covers only the wrapping `+` `-` `*`, whose result does
+  not depend on signedness.
 - **The generated standard-library reference describes every public method.** A
   `/** … */` comment written before `pub fn` inside a class was dropped, so the
   reference listed a method's signature with an empty description; about three

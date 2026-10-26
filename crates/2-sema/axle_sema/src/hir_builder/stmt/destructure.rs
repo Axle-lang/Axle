@@ -82,14 +82,17 @@ pub(crate) fn lower(ctx: &mut LowerCtx, decl: &AstDestructureDecl) -> Vec<HirStm
     let mut out = Vec::with_capacity(decl.bindings.len() + 1);
     // The temporary is `const`: it is written by this statement and read by
     // the ones after it, and nothing can reach it to write again.
-    out.push(let_stmt(
-        temp,
-        TEMP_NAME,
-        temp_ty.clone(),
-        Some(init),
-        Mutability::Immutable,
+    out.push(HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: temp,
+            name: TEMP_NAME.to_string(),
+            ty: temp_ty.clone(),
+            init: Some(init),
+            mutability: Mutability::Immutable,
+        }),
         span,
     ));
+    let parked = ParkedInitialiser { temp, ty: temp_ty };
 
     for (index, binding) in decl.bindings.iter().enumerate() {
         // A name past the tuple's arity has no element to read. The arity
@@ -97,39 +100,41 @@ pub(crate) fn lower(ctx: &mut LowerCtx, decl: &AstDestructureDecl) -> Vec<HirStm
         // reports nothing further — and the block below reads as written.
         let element = elems.as_ref().and_then(|s| s.get(index)).cloned();
         let elem_ty = element.clone().unwrap_or(HirType::Error);
-        let read = element
-            .map(|_| element_read(ctx, temp, &temp_ty, index, elem_ty.clone(), binding.span));
+        let read = element.map(|_| parked.element(ctx, index, elem_ty.clone(), binding.span));
         let local = declare(ctx, binding, elem_ty.clone(), &decl.mutability);
-        out.push(let_stmt(
-            local,
-            &binding.name,
-            elem_ty,
-            read,
-            decl.mutability.clone(),
+        out.push(HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: binding.name.clone(),
+                ty: elem_ty,
+                init: read,
+                mutability: decl.mutability.clone(),
+            }),
             binding.span,
         ));
     }
     out
 }
 
-/// `__destructured.<index>`, typed as that element.
-fn element_read(
-    ctx: &mut LowerCtx,
+/// The `__destructured` temporary the initialiser is parked in.
+struct ParkedInitialiser {
     temp: LocalId,
-    temp_ty: &HirType,
-    index: usize,
-    elem_ty: HirType,
-    span: Span,
-) -> HirExpr {
-    let base = ctx.make_expr(span, temp_ty.clone(), HirExprKind::Local(temp));
-    ctx.make_expr(
-        span,
-        elem_ty,
-        HirExprKind::TupleAccess {
-            base: Box::new(base),
-            index: index as u32,
-        },
-    )
+    ty: HirType,
+}
+
+impl ParkedInitialiser {
+    /// `__destructured.<index>`, typed as that element.
+    fn element(&self, ctx: &mut LowerCtx, index: usize, elem_ty: HirType, span: Span) -> HirExpr {
+        let base = ctx.make_expr(span, self.ty.clone(), HirExprKind::Local(self.temp));
+        ctx.make_expr(
+            span,
+            elem_ty,
+            HirExprKind::TupleAccess {
+                base: Box::new(base),
+                index: index as u32,
+            },
+        )
+    }
 }
 
 /// Allocate the binding's local and register it in the current scope, with
@@ -158,25 +163,4 @@ fn declare(
         },
     );
     local
-}
-
-/// `let <name> : <ty> = <init>;`
-fn let_stmt(
-    local: LocalId,
-    name: &str,
-    ty: HirType,
-    init: Option<HirExpr>,
-    mutability: Mutability,
-    span: Span,
-) -> HirStmt {
-    HirStmt::new(
-        HirStmtKind::VariableDecl(HirVariableDecl {
-            local,
-            name: name.to_string(),
-            ty,
-            init,
-            mutability,
-        }),
-        span,
-    )
 }

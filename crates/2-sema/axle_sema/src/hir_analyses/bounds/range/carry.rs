@@ -20,16 +20,14 @@
 //! re-deciding whether it is one.
 
 use axle_common::IntKind;
-use axle_hir::{
-    HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
-};
+use axle_hir::{HirArithBinary, HirCallExpr, HirCastExpr, PassId, ProvenRange, Reason, Stamped};
 
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::RangeCtx;
+use crate::hir_analyses::range::{RangeCtx, RangeMode};
 
 /// State what this round proved about a division's two operands.
 ///
@@ -93,7 +91,7 @@ pub(super) fn call_args(
     ctx: &RangeCtx,
     env: &mut Env,
     c: &mut HirCallExpr,
-    stamp: bool,
+    mode: RangeMode,
 ) -> Vec<Interval> {
     // A slot is minted for **every** argument, proven or not, because the list
     // is positional — a short list would shift a later argument's bound onto an
@@ -102,19 +100,19 @@ pub(super) fn call_args(
     let mut any = false;
     let mut int_args = Vec::new();
     for a in &mut c.args {
-        let iv = eval(ctx, env, a, stamp);
+        let iv = eval(ctx, env, a, mode);
         let kind = a.ty.int_kind();
         if kind.is_some() {
             int_args.push(iv);
         }
-        let proven = stamp && kind.is_some() && interval_proves_nonneg(iv, SRC_RANGE);
+        let proven = mode.stamps() && kind.is_some() && interval_proves_nonneg(iv, SRC_RANGE);
         if proven {
             ctx.mark_nonneg(a.id, iv);
             any = true;
         }
         slots.push(arg_slot(iv, proven.then_some(kind).flatten()));
     }
-    if stamp {
+    if mode.stamps() {
         if any {
             c.effect.site_mut().arg_ranges = slots;
         } else if let Some(site) = c.effect.site.as_mut() {
@@ -161,25 +159,16 @@ fn arg_slot(iv: Interval, proven_kind: Option<IntKind>) -> ProvenRange {
 /// re-runs the interpreter over a *subset* of bodies — so the answer would
 /// differ per function for no reason a reader could reconstruct.
 pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Option<Interval>) {
-    if !matches!(c.narrowing_fit.by, PassId::Lowering | PassId::Range) {
-        return;
-    }
     let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
-    c.set_narrowing_fit(if fits {
-        Stamped::new(
-            NarrowingFit::SignedValue,
-            PassId::Range,
-            Reason::OperandIntervalFitsTarget,
-        )
-    } else {
-        Stamped::default()
-    });
+    c.settle_value_fit(fits);
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{
+        ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, NarrowingFit, ScalarSignedness,
+    };
 
     use super::*;
 
@@ -364,11 +353,7 @@ mod tests {
     #[test]
     fn test_narrowing_fit_keeps_a_verdict_another_pass_proved() {
         let mut cast = truncation_to_i32();
-        cast.set_narrowing_fit(Stamped::new(
-            NarrowingFit::SignedValue,
-            PassId::Relational,
-            Reason::ContainerWidthBound,
-        ));
+        cast.refine_width_fit();
         narrowing_fit(&mut cast, Interval::top(), i32_window());
         assert_eq!(cast.narrowing_fit.value, NarrowingFit::SignedValue);
         assert_eq!(cast.narrowing_fit.by, PassId::Relational);

@@ -1254,7 +1254,7 @@ fn load(name: &str) -> String {
 }
 
 /// A label bound to a name is the prescribed fix, not the fault: the kernel is
-/// language-agnostic and cannot reach `labels.rs`, so a file-local `const` is
+/// language-agnostic and cannot reach `labels/`, so a file-local `const` is
 /// exactly what its own gate's message asks for.
 #[test]
 fn test_label_named_by_a_const_is_accepted() {
@@ -4054,7 +4054,7 @@ fn test_a_module_named_build_rs_under_src_is_not_a_build_script() {
 // ── a codegen SSOT table entry no call site reads ──────────────────────────
 
 const SSOT_MSG: &str = "crates/3-codegen/axle_codegen/src/error/msg/invariants.rs";
-const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen/src/labels.rs";
+const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen/src/labels/allocation.rs";
 const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/lower.rs";
 
 /// A message read by nothing outside the table — its only mention is the
@@ -4614,7 +4614,7 @@ mod tests {
 
 // ── the handle-slot list sweeps every classified variant ───────────────────
 
-const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify.rs";
+const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
 const SLOT_LIST_PATH: &str =
     "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs";
 
@@ -4822,7 +4822,7 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
     let t = tree_at(&[
         (
             SLOT_CLASSIFIER_PATH,
-            include_str!("../../../0-base/axle_hir/src/ty/classify.rs"),
+            include_str!("../../../0-base/axle_hir/src/ty/classify/storage.rs"),
         ),
         (
             SLOT_LIST_PATH,

@@ -236,7 +236,8 @@ fn released_table(kind: &HirStmtKind) -> Option<LocalId> {
         HirStmtKind::Free(operand)
         | HirStmtKind::FreeArray { ptr: operand, .. }
         | HirStmtKind::DropArray { ptr: operand, .. }
-        | HirStmtKind::DropOwnedObject { ptr: operand, .. } => operand,
+        | HirStmtKind::DropOwnedObject { ptr: operand, .. }
+        | HirStmtKind::DropTraitObject { ptr: operand, .. } => operand,
         HirStmtKind::VariableDecl(_)
         | HirStmtKind::Expression(_)
         | HirStmtKind::Return(_)

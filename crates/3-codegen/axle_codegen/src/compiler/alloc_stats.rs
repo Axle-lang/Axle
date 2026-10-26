@@ -19,7 +19,7 @@ use axle_codegen_kernel::module::Module;
 ///
 /// * **The exit**, swapped for one that writes the tally. Deciding at compile
 ///   time is what lets the linker discard the reporter, and the formatting and
-///   panic path behind it, from a build that did not ask to be measured.
+///   panic path behind it, from a build that does not count.
 /// * **The libc four**, `free` included: the gap between allocations and frees
 ///   is itself a reading.
 /// * **The huge tier and the buffer grow**, whose `libc::malloc` / `libc::free` /

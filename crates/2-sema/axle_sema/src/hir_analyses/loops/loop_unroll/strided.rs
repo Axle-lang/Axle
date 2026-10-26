@@ -15,13 +15,17 @@ enum IdxVar {
     Param(u32),
 }
 
+/// The statements of a strided scatter body: one indexed store and one index
+/// bump.
+const SCATTER_BODY_STATEMENTS: usize = 2;
+
 pub(super) fn is_strided_scatter(body: &HirBlock) -> bool {
     // A match consumes exactly one `IndexedStoreOfConst` and one
     // `IndexBumpByLocal` (two statements). Any third statement is an
     // `Other`, which `absorb` rejects — so only a body of exactly two
     // statements can match. A wider window would be dead.
     let total = body.stmts.len() + body.result.is_some() as usize;
-    if total != 2 {
+    if total != SCATTER_BODY_STATEMENTS {
         return false;
     }
     let mut indexed_store: Option<IdxVar> = None;

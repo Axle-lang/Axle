@@ -1,16 +1,14 @@
 //! Cleanup-stack flushing on function-exit terminators.
 //!
-//! `synchronized` mutex unlocks live on `state.scopes.cleanup_stack`,
-//! owned FFI string buffers on `state.scopes.owned_ffi_strings`. Both
-//! must drain before any function-exit terminator (`return` / `throw`)
-//! so resources are released in source order.
+//! `synchronized` unlocks live on `state.scopes.cleanup_stack` and owned FFI
+//! string buffers on `state.scopes.owned_ffi_strings`; both drain before any
+//! function-exit terminator so resources release in source order.
 //!
 //! Caught-exception objects ([`CaughtExceptionOwner`](super::CaughtExceptionOwner))
-//! are the exception to that "on every terminator": a rethrow re-stashes the
-//! pointer instead of releasing it, and a rethrow is the one throw edge with an
-//! owner on the stack — sema's `binding_owned` is `false`, so none is pushed.
-//! Every other throw edge sweeps them against a floor: `0` when the exception
-//! leaves the frame (through `cleanup::steps::emit`), or the target `try`'s
+//! are the exception: a rethrow re-stashes the pointer instead of releasing it
+//! (sema's `binding_owned` is `false` there, so no owner is pushed). Every other
+//! throw edge sweeps them against a floor: `0` when the exception leaves the
+//! frame (`cleanup::steps::emit`), or the target `try`'s
 //! `caught_exception_depth` when it routes to an enclosing scope.
 
 use axle_common::abi::symbol;
@@ -19,24 +17,22 @@ use axle_codegen_kernel::ir::{Addr, Block, Int};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{dispatch_stmt, LoopContext};
 use crate::labels;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Emit every pending [`Cleanup`] before a function-exit
-    /// terminator (`lower_return` / `lower_throw`). Walks the stack
-    /// top-to-bottom; frames stay in place so the owning
-    /// `lower_synchronized` can still pop on normal block exit (the
-    /// `current_block_is_terminated` guard there avoids double-emission).
+    /// Emit every pending [`Cleanup`] before a function-exit terminator, top to
+    /// bottom. Frames stay in place so `lower_synchronized` can still pop on a
+    /// normal exit; its `current_block_is_terminated` guard avoids a double
+    /// emission.
     pub(in crate::hir_codegen) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
         self.emit_cleanups_above_depth(0)
     }
 
-    /// Total number of [`Cleanup`] entries currently pending across
-    /// every frame on `cleanup_stack`. Snapshot at try-scope push
-    /// time so unwind paths can emit only the cleanups registered
-    /// *inside* the try body (`emit_cleanups_above_depth`).
+    /// The [`Cleanup`] entries pending across every frame, snapshotted at
+    /// try-scope push so unwind paths emit only those registered *inside* the
+    /// try body.
     pub(in crate::hir_codegen) fn current_cleanup_depth(&self) -> usize {
         self.state
             .scopes
@@ -46,13 +42,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .sum()
     }
 
-    /// Emit pending cleanups whose stack position is **strictly
-    /// above** `target_depth` — i.e. the ones registered after the
-    /// matching scope was pushed. Used on unwind paths that route
-    /// to a try-scope still englobed by an outer `synchronized`
-    /// (etc.): the englobing scope's cleanup will fire on its own
-    /// normal-fall-through or on a later, function-leaving unwind,
-    /// so emitting it here would cause a double-unlock.
+    /// Emit the pending cleanups **strictly above** `target_depth`, those
+    /// registered after the matching scope was pushed. An unwind routed to a
+    /// try-scope still inside an outer `synchronized` must leave that one: it
+    /// fires on its own fall-through or a later unwind, and emitting it here
+    /// double-unlocks.
     pub(in crate::hir_codegen) fn emit_cleanups_above_depth(
         &mut self,
         target_depth: usize,
@@ -61,10 +55,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if to_emit == 0 {
             return Ok(());
         }
-        // `Cleanup` is `Copy`; re-read each element from `cg.state` by
-        // index so we don't clone the whole `cleanup_stack` just to
-        // dodge the borrow held across `emit_cleanup(self, …)` (which
-        // needs `&mut self`).
+        // `Cleanup` is `Copy`: reading by index avoids cloning the stack to
+        // dodge the borrow `emit_cleanup(self, …)` would hold.
         let frame_count = self.state.scopes.cleanup_stack.len();
         for fi in (0..frame_count).rev() {
             let frame_len = self.state.scopes.cleanup_stack[fi].len();
@@ -80,17 +72,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
-    /// Free a single owned-`AxleString` slot: load the libc buffer from
-    /// `alloca`, hand it to the runtime free, then null the slot. The
-    /// null-store is the load-bearing half — once a slot is freed it must
-    /// never be freed again, and a single `owned_ffi_strings` entry is
-    /// visible to several exit paths (the function-exit sweep, an
-    /// enclosing loop's break/continue sweep). Nulling after every free
-    /// makes a second sweep of the same slot a no-op (the runtime free
-    /// reads null) regardless of how many paths reach it, so the
-    /// double-free guarantee holds without relying on the runtime free
-    /// being idempotent. A loop re-entry re-initialises the slot via the
-    /// decl's zero-init before the next assignment.
+    /// Free one owned-`AxleString` slot: load the buffer, hand it to the
+    /// runtime free, null the slot. The null-store is load-bearing: one
+    /// `owned_ffi_strings` entry is visible to several exit paths (the
+    /// function-exit sweep, an enclosing loop's break/continue sweep), and
+    /// nulling makes a second sweep a no-op without relying on the runtime free
+    /// being idempotent. A loop re-entry re-initialises the slot through the
+    /// declaration's zero-init.
     fn free_owned_ffi_slot(&mut self, alloca: Addr<'ctx>) -> Result<(), CodegenError> {
         let opaque_ptr_ty = self.pointer_type();
         let buf_ptr = self.ir().load_ptr_at(alloca, labels::LL_FFI_STR_PTR)?;
@@ -101,28 +89,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
-    /// Emit one `axle_string_free` per owned-`AxleString` local
-    /// registered by `lower_variable_decl`, innermost-first. Each slot
-    /// is freed and nulled by [`Self::free_owned_ffi_slot`], so a later
-    /// sweep of the same slot (another exit path, an enclosing loop)
-    /// re-reads null and no-ops.
-    /// Does not drain — the vec is read on every exit path; it's
-    /// emptied by [`crate::hir_codegen::EmitFnCtx`]'s reset between fns.
+    /// One `axle_string_free` per owned-`AxleString` local registered by
+    /// `lower_variable_decl`, innermost-first, each through
+    /// [`Self::free_owned_ffi_slot`]. Does not drain: every exit path reads the
+    /// vec, and [`crate::hir_codegen::EmitFnCtx`]'s reset empties it.
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees(
         &mut self,
     ) -> Result<(), CodegenError> {
         self.emit_owned_ffi_string_frees_above_depth(0)
     }
 
-    /// Emit `axle_string_free` for every owned `AxleString` registered
-    /// strictly above `floor`, innermost-first. Bounds the function-exit
-    /// sweep to the entries pushed inside an enclosing loop body (the
-    /// `break` / `continue` caller passes the loop's entry snapshot as
-    /// `floor`); the function-exit path passes `0`. Each freed slot is
-    /// nulled by [`Self::free_owned_ffi_slot`], so the entry stays in
-    /// `owned_ffi_strings` but a later sweep that re-reaches it (the
-    /// function-exit sweep after a loop body break, an outer loop's
-    /// break/continue) re-reads null and no-ops.
+    /// [`Self::emit_owned_ffi_string_frees`] for the entries strictly above
+    /// `floor`: `break` / `continue` pass the loop's entry snapshot, the
+    /// function exit `0`. A freed entry stays in the vec, nulled, so a later
+    /// sweep that reaches it again is a no-op.
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees_above_depth(
         &mut self,
         floor: usize,
@@ -138,27 +118,21 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
-    /// Number of `finally` frames currently active. Snapshotted at
-    /// loop / try-scope entry so abrupt-exit paths fire only the
-    /// `finally` bodies of the constructs actually being left.
+    /// The active `finally` frames, snapshotted at loop / try-scope entry so an
+    /// abrupt exit fires only the bodies of the constructs it leaves.
     pub(in crate::hir_codegen) fn current_finally_depth(&self) -> usize {
         self.state.scopes.finally_stack.len()
     }
 
-    /// Snapshot the cleanup / ffi-string / finally depths in one
-    /// place and push a [`LoopContext`] onto `loop_stack`. Both loop
-    /// engines (`HirLoopBuilder::build` and `range::for_of_range`) enter
-    /// a loop body through here so the floors that `break` /
-    /// `continue` unwind against are captured identically — a missed
-    /// field on one engine would silently skip that cleanup for a whole
-    /// loop family. Returns the `ffi_string_depth` snapshot, which the
-    /// caller reuses to free this iteration's owned strings before the
-    /// back-edge.
+    /// Snapshot the unwind depths and push a [`LoopContext`]. Both loop engines
+    /// (`HirLoopBuilder::build`, `range::for_of_range`) enter a body through
+    /// here so the floors `break` / `continue` unwind against are captured
+    /// identically. Returns the `ffi_string_depth`, which the caller reuses to
+    /// free the iteration's owned strings before the back-edge.
     ///
-    /// Every entry owes a matching pop, on the error path included — a frame
-    /// left behind by a body that failed to lower would make the *next*
-    /// function unwind against a loop that is not its own. The callers
-    /// therefore capture `lower_block`'s result, pop, and only then `?`.
+    /// Every entry owes a pop, the error path included: a frame left by a body
+    /// that failed to lower would make the *next* function unwind against a loop
+    /// not its own. Callers capture `lower_block`'s result, pop, then `?`.
     pub(in crate::hir_codegen) fn push_loop_context(
         &mut self,
         continue_block: Block<'ctx>,
@@ -183,23 +157,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ffi_string_depth
     }
 
-    /// Emit the `finally` body of every try-construct whose frame sits
-    /// strictly above `floor`, innermost-first, before an abrupt
-    /// control transfer (`return` / `break` / `continue` / `throw` out
-    /// of a catch body) leaves those constructs. The normal-completion and
-    /// rethrow paths each own a continuation of their own and lower the body
-    /// through `exceptions::finally::RunnableFinally` instead — this helper
-    /// covers only the paths that bypass those two.
+    /// Emit the `finally` body of every try-construct strictly above `floor`,
+    /// innermost-first, before an abrupt transfer (`return` / `break` /
+    /// `continue` / `throw` out of a catch body). The normal-completion and
+    /// rethrow paths lower the body through
+    /// `exceptions::finally::RunnableFinally` instead.
     ///
-    /// The frames are detached for the duration of the emission (and
-    /// re-attached after) so a `return` / `throw` *inside* a `finally`
-    /// body cannot re-enter the same frame — it sees only the
-    /// constructs below `floor`. This prevents unbounded recursion on
-    /// `try { return } finally { return }` and gives the documented
-    /// "a `finally` that exits abruptly supersedes the in-flight
-    /// transfer" semantics: once a finally body terminates the block,
-    /// the remaining (outer) finallies and the caller's own terminator
-    /// are skipped via the `current_block_is_terminated` guard.
+    /// The frames are detached during the emission, so a `return` / `throw`
+    /// *inside* a `finally` sees only the constructs below `floor`: no
+    /// unbounded recursion on `try { return } finally { return }`, and a
+    /// `finally` that exits abruptly supersedes the in-flight transfer, the
+    /// remaining finallies and the caller's terminator being skipped by the
+    /// `current_block_is_terminated` guard.
     pub(in crate::hir_codegen) fn emit_finallies_above_depth(
         &mut self,
         floor: usize,
@@ -277,12 +246,9 @@ mod tests {
         m.ir_text()
     }
 
-    /// Regression for the nulling asymmetry between the function-exit
-    /// sweep and the intra-loop sweep: the exit path must null the slot
-    /// after freeing it, exactly as the break/continue path does. With
-    /// both paths nulling, no slot reachable from two sweeps is ever
-    /// freed twice — the double-free guarantee no longer rests on the
-    /// runtime free happening to be null-idempotent.
+    /// The function-exit sweep nulls the slot after freeing it, as the
+    /// break/continue sweep does, so a slot reachable from two sweeps is never
+    /// freed twice whether or not the runtime free is idempotent.
     #[test]
     fn test_emit_owned_ffi_string_frees_exit_path_nulls_slot_after_free() {
         let ir = owned_ffi_string_exit_ir();
@@ -290,11 +256,8 @@ mod tests {
             ir.contains("axle_string_free"),
             "exit sweep must free the owned AxleString — IR was:\n{ir}"
         );
-        // Two `store ptr null` are expected: the entry-block zero-init of
-        // the slot (so an early exit frees a valid-or-null pointer) AND the
-        // exit-sweep null after the free. Before the asymmetry fix the exit
-        // sweep did NOT null, leaving exactly one (the zero-init). Counting
-        // distinguishes the fix from the pre-existing zero-init store.
+        // Two `store ptr null`: the entry-block zero-init (so an early exit
+        // frees a valid-or-null pointer) and the exit-sweep null after the free.
         let null_stores = ir.matches("store ptr null").count();
         assert!(
             null_stores >= 2,
@@ -305,9 +268,7 @@ mod tests {
     }
 
     /// The unbounded sweep delegates to `_above_depth(0)`: an empty
-    /// `owned_ffi_strings` emits no free and no null store. Guards the
-    /// `len <= floor` early-return that subsumes the former
-    /// `is_empty()` check.
+    /// `owned_ffi_strings` emits no free and no null store.
     #[test]
     fn test_emit_owned_ffi_string_frees_empty_emits_nothing() {
         let ret = HirStmt::new(HirStmtKind::Return(None), Span::dummy());

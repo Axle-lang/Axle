@@ -100,9 +100,10 @@ Both the while/do-while builder (`mod.rs`) and the range lowering
 (`ctx/cleanup_chain.rs`), so `break` / `continue` and the two per-iteration
 arena marks resolve the same way in both paths.
 
-Each entry owes a matching `pop_loop` on the error path too: both callers capture
-`lower_block`'s result, pop, and only then apply `?` (`loops/emit.rs`,
-`loops/range/body.rs`). A frame left behind by a failed body is the next
+Both paths push through one function, `loops/emit.rs::lower_iteration`, which
+owes the matching `pop_loop` on the error path too: it captures `lower_block`'s
+result, pops, and only then applies `?`. `loops/range/body.rs` is a thin caller
+that maps the plan's two arena flags onto it. A frame left behind by a failed body is the next
 function unwinding against a loop that is not its own.
 
 ## For-of-range induction — `nsw` / `nuw` step
@@ -115,9 +116,9 @@ promote. The post-increment
 sema-stamped `range.signedness`:
 
 - **`nsw` (no-signed-wrap)** — applied **unconditionally**, sound under
-  the `hi < TYPE_MAX` precondition (`hir_checks::range_check` rejects a
-  literal inclusive range reaching the type max; non-literal bounds are
-  the caller's contract).
+  the `hi < TYPE_MAX` precondition of the element type. `hir_checks::range_check`
+  does not enforce it for a literal inclusive range ending at the type max, so
+  the precondition is the program's contract.
 - **`nuw` (no-unsigned-wrap)** — applied **only** when sema stamped
   `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
   can start negative (`for i of -5..5`) steps through `-1 → 0`
@@ -126,9 +127,9 @@ sema-stamped `range.signedness`:
   `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
 The comparison predicate (`compare.rs::emit_range_compare`) reads the same
-stamp. `range/plan.rs` turns it into the two answers once each —
-`compare_signedness` (a `Signedness` carried on `RangeCompare`) and
-`induction_nuw` — and the compare is `IntCmp::ordered(rel, signedness)`,
+stamp. It is read into the two answers once each —
+`RangeCompare::reading_of` (a `Signedness` carried on `RangeCompare`) and
+`InductionNuw::of` — and the compare is `IntCmp::ordered(rel, signedness)`,
 the relation coming from the bound's inclusivity:
 
 | inclusive | `RangeSignedness` | predicate |

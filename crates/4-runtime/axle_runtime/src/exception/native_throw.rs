@@ -141,28 +141,21 @@ pub unsafe extern "C" fn axle_native_throw(
     message_ptr: *const c_char,
 ) {
     let class_id = if class_name_ptr.is_null() {
-        // The stash is cleared, never left alone: it describes the *pending*
-        // throw, and a null name has none to describe. Skipping the clear would
-        // let the terminal report for this throw print the class of an earlier
-        // one on the same thread — a name that belongs to a throw already gone.
+        // Cleared, never left alone: the stash describes the *pending* throw, and
+        // a stale name would print the class of an earlier one.
         set_unplaced_class("");
         NO_CLASS_ID
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => resolve_class_id(name),
             Err(_) => {
-                // Non-UTF-8 is unreachable through a codegen-written literal, so
-                // there is no name to report; the clean is the same obligation as
-                // the null path above.
+                // Unreachable through a codegen literal; clears like the null path.
                 set_unplaced_class("");
                 NO_CLASS_ID
             }
         }
     };
-    // Mirror the diagnostic on stderr only under the verbose gate. A caught
-    // throw stays silent; the unhandled path still
-    // prints unconditionally, so a genuinely-uncaught exception always
-    // surfaces.
+    // A caught throw stays silent unless verbose; the unhandled path always prints.
     if verbose::enabled() {
         let class = if class_name_ptr.is_null() {
             "<unknown>"
@@ -184,14 +177,9 @@ pub unsafe extern "C" fn axle_native_throw(
     stash_native_throw(class_id, msg_bytes);
 }
 
-/// Throw path for callers that already own `(class, message)` as Rust
-/// `&str`s — used by [`crate::marshal::raise`], the `#[axle_native]` shim
-/// bridge. Skips the CString round trip [`axle_native_throw`] needs for
-/// its C-ABI callers (codegen-emitted throws, whose class/message
-/// pointers already are NUL-terminated C strings): the class id resolves
-/// straight off the borrowed `&str`, and the message bytes go directly
-/// into [`stash_native_throw`] with no intermediate allocation or
-/// NUL-terminator scan.
+/// Throw path for callers that already own `(class, message)` as Rust `&str`s —
+/// [`crate::marshal::raise`], the `#[axle_native]` shim bridge. Skips the
+/// NUL-terminated round trip [`axle_native_throw`] needs for its C-ABI callers.
 ///
 /// # Safety
 /// Same contract as [`axle_native_throw`]: touches only this thread's
@@ -204,12 +192,9 @@ pub(crate) unsafe fn throw_native_str(class_name: &str, message: &str) {
     stash_native_throw(class_id, message.as_bytes());
 }
 
-/// Stash a `TimeoutException` in this thread's exception slot. The
-/// expiry edge of `t.timeout(ms)` calls it after cancelling the
-/// unfinished future; the codegen post-call poll that follows routes
-/// the throw into an enclosing `catch` or propagates it out of the
-/// machine. Timeout is the async world's single error channel —
-/// caught by the same `try`/`catch` as any other async throw.
+/// Stash a `TimeoutException` in this thread's exception slot. The expiry edge
+/// of `t.timeout(ms)` calls it after cancelling the unfinished future; the
+/// post-call poll routes it into an enclosing `catch` like any other async throw.
 ///
 /// # Safety
 ///
@@ -223,11 +208,10 @@ pub unsafe extern "C" fn axle_raise_timeout() {
 /// A pending native throw lifted off this thread's placeholder, together with
 /// the class name it was reported under.
 ///
-/// Both halves are copied for one reason: the placeholder and the name stash
-/// are single per-thread cells, and the next native throw on this thread
-/// overwrites what an earlier one left. An awaiter that resumed a machine
-/// several throws later would otherwise report the second throw's class
-/// against the first throw's message.
+/// Both halves are copied because the placeholder and the name stash are single
+/// per-thread cells the next native throw overwrites: an awaiter resuming a
+/// machine several throws later would otherwise pair the second throw's class
+/// with the first throw's message.
 pub(crate) struct NativeCapture {
     message: Vec<u8>,
     class_name: Option<String>,
@@ -251,8 +235,7 @@ pub(crate) unsafe fn capture_native() -> Option<NativeCapture> {
 /// buffer from the owned bytes, then restore the class name the capture took
 /// with it (no name→id lookup — the id is already known).
 ///
-/// Used by the awaiter when it consumes a machine that threw a native
-/// exception, so the catch reads the message *that* machine threw.
+/// Used by the awaiter that consumes a machine which threw a native exception.
 ///
 /// # Safety
 /// Touches this thread's exception slot, placeholder and message buffer.

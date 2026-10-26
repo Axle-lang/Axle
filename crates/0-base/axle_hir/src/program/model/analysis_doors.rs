@@ -1,0 +1,172 @@
+//! Write doors (CONV-040) for the facts `hir_analyses` stamps on functions,
+//! locals, loops, accesses and allocations.
+//!
+//! Each field stays `pub` so `..Default::default()` literals keep compiling;
+//! the door is what names its writer: `git grep set_<fact>` lists every pass
+//! that concludes it. A door states no rule beyond the assignment, the
+//! protocol between writers (when there is more than one) lives on the door
+//! that owns it.
+
+use crate::program::AnalysesRun;
+use crate::stmt::LoopUnrollDirective;
+use crate::{
+    BulkBounds, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirForOfStmt,
+    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirMallocArray,
+    HirProgram, HirTripCount, IndexSignedness, InlineHint, IntrinsicLowering,
+};
+
+impl HirFunction {
+    /// Stamp [`Self::uses_arena`]; `hir_analyses::arena_usage` alone concludes it.
+    pub fn set_uses_arena(&mut self, uses_arena: bool) {
+        self.uses_arena = uses_arena;
+    }
+
+    /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.
+    pub fn set_ctor_inits_all(&mut self, ctor_inits_all: bool) {
+        self.ctor_inits_all = ctor_inits_all;
+    }
+
+    /// Stamp [`Self::inline_hint`]; `hir_analyses::inline_decision` alone concludes it.
+    pub fn set_inline_hint(&mut self, inline_hint: InlineHint) {
+        self.inline_hint = inline_hint;
+    }
+
+    /// Stamp [`Self::tail_expr_returns`]; `hir_analyses::tail_expr` alone concludes it.
+    pub fn set_tail_expr_returns(&mut self, tail_expr_returns: bool) {
+        self.tail_expr_returns = tail_expr_returns;
+    }
+
+    /// Stamp [`Self::intrinsic`]; `hir_analyses::intrinsic_lowering` alone concludes it.
+    pub fn set_intrinsic(&mut self, intrinsic: Option<IntrinsicLowering>) {
+        self.intrinsic = intrinsic;
+    }
+
+    /// Stamp [`Self::is_template_body`]; `hir_analyses::template_body` alone concludes it.
+    pub fn set_is_template_body(&mut self, is_template_body: bool) {
+        self.is_template_body = is_template_body;
+    }
+}
+
+impl HirLocal {
+    /// Forget [`Self::static_buf_count`]: the local is rebound, so the count
+    /// describes its first buffer only. `hir_analyses::buf_count` alone clears it.
+    pub fn clear_static_buf_count(&mut self) {
+        self.static_buf_count = None;
+    }
+
+    /// Stamp [`Self::owns_ffi_string`]; `hir_analyses::ffi_string_ownership`
+    /// alone concludes it.
+    pub fn set_owns_ffi_string(&mut self, owns_ffi_string: bool) {
+        self.owns_ffi_string = owns_ffi_string;
+    }
+}
+
+impl HirLoopMeta {
+    /// Stamp [`Self::arena_per_iteration`]; `hir_analyses::loop_arena_scope`
+    /// alone concludes it.
+    pub fn set_arena_per_iteration(&mut self, arena_per_iteration: bool) {
+        self.arena_per_iteration = arena_per_iteration;
+    }
+
+    /// Stamp [`Self::trip_count`]; `hir_analyses::trip_count` alone concludes it.
+    pub fn set_trip_count(&mut self, trip_count: HirTripCount) {
+        self.trip_count = trip_count;
+    }
+
+    /// Stamp [`Self::unroll_directive`] from the heuristics; the one other
+    /// writer, [`Self::refine_inherited_to_no_vectorize`], only tightens it.
+    pub fn set_unroll_directive(&mut self, unroll_directive: LoopUnrollDirective) {
+        self.unroll_directive = unroll_directive;
+    }
+}
+
+impl HirForOfStmt {
+    /// Stamp [`Self::has_outer_continue`]; `hir_analyses::loop_shape` alone
+    /// concludes it.
+    pub fn set_has_outer_continue(&mut self, has_outer_continue: bool) {
+        self.has_outer_continue = has_outer_continue;
+    }
+}
+
+impl HirIndexExpr {
+    /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
+    pub fn set_len_source(&mut self, len_source: HirLenSource) {
+        self.len_source = len_source;
+    }
+
+    /// Stamp [`Self::idx_signedness`]; `hir_analyses::index_signedness` alone
+    /// concludes it.
+    pub fn set_idx_signedness(&mut self, idx_signedness: IndexSignedness) {
+        self.idx_signedness = idx_signedness;
+    }
+}
+
+impl HirArrayLen {
+    /// Stamp [`Self::len_source`] with the constant or header a pass proved.
+    pub fn set_len_source(&mut self, len_source: HirLenSource) {
+        self.len_source = len_source;
+    }
+}
+
+impl HirAllocation {
+    /// Stamp [`Self::strategy`]; `hir_analyses::alloc_routing` alone concludes it.
+    pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
+        self.strategy = strategy;
+    }
+}
+
+impl HirArenaAllocation {
+    /// Stamp [`Self::strategy`]; `hir_analyses::alloc_routing` alone concludes it.
+    pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
+        self.strategy = strategy;
+    }
+}
+
+impl HirMallocArray {
+    /// Stamp [`Self::strategy`]; `hir_analyses::alloc_routing` alone concludes it.
+    pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
+        self.strategy = strategy;
+    }
+}
+
+impl HirProgram {
+    /// Record that the analysis owning `bit` has run: the one write door of the
+    /// [`AnalysesRun`] mask, named at each call as `|ran| &mut ran.<analysis>`.
+    pub fn mark_analysis_ran(&mut self, bit: fn(&mut AnalysesRun) -> &mut bool) {
+        *bit(&mut self.analyses_run) = true;
+    }
+
+    /// Stamp [`Self::uses_hash_key`]; `hir_analyses::hash_key_usage` alone
+    /// concludes it.
+    pub fn set_uses_hash_key(&mut self, uses_hash_key: bool) {
+        self.uses_hash_key = uses_hash_key;
+    }
+}
+
+impl HirLValue {
+    /// Stamp the `len_source` of an index target; a no-op for any other target,
+    /// which carries none. `hir_analyses::len_source` completes it.
+    pub fn set_index_len_source(&mut self, found: HirLenSource) {
+        if let Self::Index { len_source, .. } = self {
+            *len_source = found;
+        }
+    }
+}
+
+impl BulkBounds {
+    /// Stamp the destination length source of a checked bulk copy; a no-op for
+    /// a proven one, which reads no length.
+    pub fn set_dst_len(&mut self, found: HirLenSource) {
+        if let Self::Checked { dst_len, .. } = self {
+            *dst_len = found;
+        }
+    }
+
+    /// Stamp the source length source of a checked bulk copy; a no-op for a
+    /// proven one.
+    pub fn set_src_len(&mut self, found: HirLenSource) {
+        if let Self::Checked { src_len, .. } = self {
+            *src_len = found;
+        }
+    }
+}

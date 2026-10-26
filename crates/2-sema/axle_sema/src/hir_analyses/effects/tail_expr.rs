@@ -38,7 +38,7 @@
 //! not a return value). Exit invariant: every function carries its
 //! final `tail_expr_returns`.
 
-use axle_hir::{control_flow, HirExpr, HirProgram, HirType};
+use axle_hir::{HirExpr, HirProgram, HirType};
 
 /// `true` when this tail hands nothing back — its type is `Unit` **and** every
 /// path through it exits the function.
@@ -51,19 +51,20 @@ use axle_hir::{control_flow, HirExpr, HirProgram, HirType};
 /// Divergence alone is not enough either: a tail that both diverges and is
 /// typed by a value arm has a value to route.
 fn yields_nothing(tail: &HirExpr) -> bool {
-    matches!(tail.ty, HirType::Unit) && control_flow::expr_diverges(tail)
+    matches!(tail.ty, HirType::Unit) && tail.diverges()
 }
 
 /// Stamp `tail_expr_returns` on every function in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
-        f.tail_expr_returns = f
+        let returns = f
             .body
             .result
             .as_ref()
             .is_some_and(|tail| !yields_nothing(tail))
             && !matches!(f.return_type, HirType::Unit)
             && !matches!(f.effective_return_type, HirType::Unit);
+        f.set_tail_expr_returns(returns);
     }
 }
 

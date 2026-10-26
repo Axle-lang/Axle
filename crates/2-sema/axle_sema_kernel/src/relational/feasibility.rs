@@ -24,7 +24,7 @@ impl Dbc {
     /// Weights add saturating, so an infinite edge never closes a cycle, and a
     /// zero-weight cycle (`x ≤ y ∧ y ≤ x`, an equality) stays satisfiable.
     pub fn is_unsatisfiable(&self, max_hops: u32) -> bool {
-        if self.iter().any(|(_, bound)| bound.0 == NEG_INF) {
+        if self.iter().any(|(_, bound)| bound.limit == NEG_INF) {
             return true;
         }
         let row = relax_from(self, SENTINEL_KEY, max_hops);
@@ -43,7 +43,7 @@ mod tests {
     fn dbc(edges: &[(u32, u32, i128)]) -> Dbc {
         let mut d = Dbc::new();
         for &(hi, lo, c) in edges {
-            d.set(DiffKey::new(hi, lo), MaxBound(c));
+            d.set(DiffKey::new(hi, lo), MaxBound { limit: c });
         }
         d
     }
@@ -109,7 +109,7 @@ mod tests {
     fn test_is_unsatisfiable_sees_a_cycle_closed_by_tightening() {
         let mut d = dbc(&[(1, 0, 10), (0, 1, -3)]);
         assert!(!d.is_unsatisfiable(HOPS));
-        tighten_all(&mut d, &[(DiffKey::new(1, 0), MaxBound(2))]);
+        tighten_all(&mut d, &[(DiffKey::new(1, 0), MaxBound { limit: 2 })]);
         assert!(d.is_unsatisfiable(HOPS), "t <= 2 and t >= 3");
     }
 

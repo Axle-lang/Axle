@@ -9,7 +9,7 @@
 //! with a stale id.
 //!
 //! Lives in `axle_hir` (L1) rather than in a back-end: it is a pure
-//! HIR-construction helper, usable by any HIR producer (sema today).
+//! HIR-construction helper, usable by any HIR producer (sema's lowering and its transforms).
 //!
 //! `HirStmt` carries no node id (`HirStmt::new(kind, span)` needs no
 //! allocator), so statement construction stays a plain call — there is

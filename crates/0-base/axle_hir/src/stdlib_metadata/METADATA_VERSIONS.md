@@ -1,7 +1,7 @@
 # `stdlib_meta.bin` — the schema version log
 
 One entry per bump of `CURRENT_SCHEMA_VERSION`
-(`crates/0-base/axle_hir/src/stdlib_metadata/types.rs`), newest last.
+(`crates/0-base/axle_hir/src/stdlib_metadata/types/mod.rs`), newest last.
 
 ## Why this log exists at all
 
@@ -1172,3 +1172,30 @@ gates is carried in the same body, so the two must travel together or not at all
 
 **Snapshot:** unmoved — a one-byte enum is absorbed by the padding of the widest `HirExprKind`
 variant, and the default `HirFunction` carries no `MallocArray`, so the encoded length is the same.
+
+## 74 — a `dyn Trait` value owes a teardown selected at run time
+
+**What changed:** a new `HirStmtKind::DropTraitObject { trait_id, ptr, nullable }`,
+placed after `DropOwnedObject`; and a new `ArrayElementCleanup::TraitObject(TypeId)`,
+appended after `WeakDec`. Together they let a binding or a local array whose element
+type is a bare trait release the concrete object behind it: the statement and the
+cleanup tag both carry the trait, and codegen dispatches on the object's
+`__type_id` over `HirProgram::trait_impl_closure`.
+
+**Why the bytes move:** bincode writes an enum **variant index**, and
+`DropTraitObject` is *inserted* into `HirStmtKind`, so every variant declared after
+`DropOwnedObject` moves one index. `ArrayElementCleanup::TraitObject` is appended, so
+its arrival alone moves no existing tag — but a carried body that names a
+`DropTraitObject` would still decode as whatever occupied that index under the
+previous version.
+
+**What the mis-decode would have cost:** a stdlib generic body decoded out of phase —
+a `DropOwnedObject` read as `DropTraitObject` (or the reverse) would free an object
+through the wrong sibling (a concrete destructor instead of a tag dispatch, or a
+`TypeId` read as an expression), and a `FreeArray` cleanup read as a different
+element release would dtor-and-free the wrong slot. `#[serde(default)]` does not save
+it: bincode is positional and reports no missing variant.
+
+**Snapshot:** unmoved — `DropTraitObject` carries the same `TypeId` + `HirExpr` +
+`bool` shape as `DropOwnedObject`, and `TraitObject(TypeId)` fits the payload of the
+widest `ArrayElementCleanup` variant.

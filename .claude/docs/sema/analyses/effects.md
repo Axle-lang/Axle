@@ -45,7 +45,8 @@ only shrinks the set.
 Two older carriers survive beside the mask and are written in the same loop, so
 they cannot disagree: `HirProgram::may_throw: HashSet<FunctionId>` (read
 through `HirProgram::may_throw_for`) and the per-node `HirFunction.may_throw:
-bool`. Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
+bool` (written by `HirFunction::set_may_throw`; the program set by
+`HirProgram::set_may_throw_table`). Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
 equality on a real program, which is what lets either be retired.
 
 Which body a call site enters is not resolved here. It comes from
@@ -138,7 +139,7 @@ imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
 
 Both halves of the seed read the body's own `catch` frames. The **call** half
-answers it through `caught_here` — a site written inside a `try` whose clauses
+answers it through `HirProgram::caught_here` — a site written inside a `try` whose clauses
 catch everything its callee can leave seeds nothing — and the **`throw`** half
 through the same frames, from the same walk: a `throw` no enclosing clause
 answers is the only one that seeds. So the mask is what can *leave* the body,
@@ -196,6 +197,9 @@ allocation or a `super(...)` runs, and `await` / `spawn` (unnamed). When the
 `rethrow` is `Never` exactly when nothing is left. A handler body and a `finally`
 are walked after the frame is popped, so what they raise goes to the `try`
 outside, as it does at run time.
+
+The classification names every `HirStmtKind` and `HirExprKind` variant (no
+wildcard), so a new construct has to state what it can raise.
 
 The mistake is asymmetric. A `try` wrongly stamped `Never` sends a class no
 clause names into the last handler, which then reads an object of another class
@@ -444,7 +448,7 @@ and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
 ## `hir_analyses/effects/termination/`
 
 A **whole-program** analysis — a caller returns only if its callees do —
-split into the driver + call-graph fixpoint (`mod.rs`) and the
+split into the driver + call-graph fixpoint (`compute.rs`) and the
 counted-`for` proof (`counted_for.rs`). Stamps two facts on each
 `TerminationInfo`:
 
@@ -595,13 +599,19 @@ Classifies which user functions transfer ownership of a freshly-built
 (before `materialize_temps` hoists such calls) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
-native `String` shim or an already-classified function, resolved
-through the shared `axle_hir_facts::ownership::strings` /
+native `String` shim, an already-classified function, or a `__string_clone` —
+resolved through the shared `axle_hir_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
 method are treated identically) — or a never-written `own : string`
 parameter, whose buffer the caller transferred in and gets back.
 `ffi_string_ownership` reads the same shared predicate, keeping "who
 owns this string" in lock-step between the two passes.
+
+The pass runs a **second time just after `string_acquire`**. That transform wraps
+a returning view of a message in `__string_clone`, a fresh buffer no other name
+owns; the clone is an owning producer, so the re-run marks the function
+`returns_owned_string` and the caller's release decision sees a buffer it owns.
+The first run is still what `string_acquire` itself consults.
 
 ## `hir_analyses/memory/ffi_string_ownership/`
 

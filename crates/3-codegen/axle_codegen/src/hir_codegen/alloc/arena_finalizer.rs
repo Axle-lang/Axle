@@ -1,27 +1,17 @@
-//! The arena's finalizer ABI, emitted — registration, watermark, and run.
-//!
-//! # Pipeline role
+//! The arena's finalizer ABI, emitted: registration, watermark, and run.
 //!
 //! An arena rewind reclaims chunks as raw bytes with no record of what lived in
-//! them. That is its whole performance claim, and the reason a class whose
-//! teardown does something could not be arena-resident: the reset would skip
-//! it. The runtime answers with a list of the objects that **asked**, and these
-//! three emitters are how a compiled program asks.
+//! them, which would skip the teardown of any class that has one. The runtime
+//! keeps a list of the objects that **asked**, and these three emitters are how a
+//! compiled program asks. Kept apart from [`super::arena_inline`] (where the next
+//! object goes) because this is about what leaving a scope owes: the two share
+//! the arena and no fast-path global.
 //!
-//! Kept apart from [`super::arena_inline`] — the bump / mark / rewind fast path
-//! — because they answer a different question. That module is about *where the
-//! next object goes*; this one is about *what leaving a scope owes*. They share
-//! the arena and nothing else: none of these three touches a fast-path global,
-//! and the fast path never registers anything.
-//!
-//! # Entry / exit invariants
-//!
-//! Entry: sema has stamped which allocations register
+//! Entry: sema stamped which allocations register
 //! ([`axle_hir::HirArenaAllocation::finalizer`]) and which functions contain one
-//! ([`axle_hir::HirFunction::uses_arena_finalizers`]). Exit: a scope that
-//! registers is bracketed by a watermark capture at its mark and a run before
-//! its rewind; a scope that does not emits none of the three, so a program of
-//! plain data pays neither a call nor a comparison.
+//! ([`axle_hir::HirFunction::uses_arena_finalizers`]). Exit: a registering scope
+//! is bracketed by a watermark capture at its mark and a run before its rewind;
+//! any other emits none of the three, so plain data pays no call or comparison.
 
 use axle_common::abi::symbol;
 use axle_hir::FunctionId;
@@ -58,13 +48,12 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
     Ok(())
 }
 
-/// Capture the arena's finalizer-registration count — this frame's watermark.
+/// The arena's finalizer-registration count: this frame's watermark.
 ///
-/// `i64 axle_arena_finalizers_len()`. A real call, not an inlined global load
-/// like the bump position: the count is read **once per arena scope**, on a path
-/// that already crosses the FFI boundary for the registrations themselves, so a
-/// thread-local global plus its write-back discipline would buy nothing and add
-/// a fourth invariant to the five the fast path already maintains.
+/// `i64 axle_arena_finalizers_len()`, a real call rather than an inlined global
+/// like the bump position: it is read once per arena scope, on a path that
+/// already crosses the FFI boundary for the registrations, so a thread-local
+/// global would buy nothing and add an invariant to the fast path's five.
 pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Int<'ctx>, CodegenError> {

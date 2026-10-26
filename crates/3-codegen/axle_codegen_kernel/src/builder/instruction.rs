@@ -25,7 +25,9 @@ use crate::attributes::ProvenAlignment;
 /// only has a value has to go and prove an instruction produced it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Instruction<'ctx>(InstructionValue<'ctx>);
+pub struct Instruction<'ctx> {
+    llvm: InstructionValue<'ctx>,
+}
 
 /// A call that is in the IR.
 ///
@@ -34,7 +36,9 @@ pub struct Instruction<'ctx>(InstructionValue<'ctx>);
 /// something at a site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct CallSite<'ctx>(CallSiteValue<'ctx>);
+pub struct CallSite<'ctx> {
+    llvm: CallSiteValue<'ctx>,
+}
 
 impl<'ctx> Instruction<'ctx> {
     /// The instruction after this one in its block, or `None` at the end.
@@ -44,14 +48,14 @@ impl<'ctx> Instruction<'ctx> {
     /// next one onwards.
     #[must_use]
     pub fn next(self) -> Option<Self> {
-        self.0.get_next_instruction().map(Self)
+        self.llvm.get_next_instruction().map(|llvm| Self { llvm })
     }
 
     /// The name LLVM gave the value this computes, or `None` when it computes
     /// none — a store, a branch — or was left unnamed.
     #[must_use]
     pub fn value_name(self) -> Option<String> {
-        self.0
+        self.llvm
             .get_name()
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
@@ -62,12 +66,11 @@ impl<'ctx> Instruction<'ctx> {
     /// Narrowing what LLVM inferred from the *type*, for the one shape where
     /// the type says more than the address does: a lane bundle loaded through
     /// an element-aligned pointer. The [`ProvenAlignment`] carries the operand's
-    /// domain — a non-zero power of two LLVM can encode — so that half can no
-    /// longer be an `align 0` or `align 3` reaching LLVM. `false` still names
-    /// the remaining refusal: an alignment asked of an instruction that is not
-    /// an alloca, load or store, which LLVM has no memory operand to align.
+    /// domain — a non-zero power of two LLVM can encode — so an `align 0` or
+    /// `align 3` cannot reach LLVM. `false` means the instruction is not an
+    /// alloca, load or store, which LLVM has no memory operand to align.
     pub fn set_alignment(self, proven: ProvenAlignment) -> bool {
-        self.0.set_alignment(proven.bytes()).is_ok()
+        self.llvm.set_alignment(proven.bytes()).is_ok()
     }
 
     /// Does this instruction move bytes it promises nothing about?
@@ -91,14 +94,14 @@ impl<'ctx> Instruction<'ctx> {
     /// aggregate carries an alias tag either, so the exclusion costs nothing.
     #[must_use]
     pub fn reinterprets_bytes(self) -> bool {
-        if self.0.get_alignment() != Ok(1) {
+        if self.llvm.get_alignment() != Ok(1) {
             return false;
         }
-        let moved = match self.0.get_opcode() {
-            InstructionOpcode::Load => Some(self.0.as_any_value_enum()),
+        let moved = match self.llvm.get_opcode() {
+            InstructionOpcode::Load => Some(self.llvm.as_any_value_enum()),
             // A store computes nothing; what it moves is its first operand.
             InstructionOpcode::Store => self
-                .0
+                .llvm
                 .get_operand(0)
                 .and_then(operand_value)
                 .map(|v| v.as_any_value_enum()),
@@ -111,7 +114,7 @@ impl<'ctx> Instruction<'ctx> {
     /// from one.
     #[must_use]
     pub fn block(self) -> Option<crate::ir::Block<'ctx>> {
-        self.0.get_parent().map(crate::ir::Block::wrap)
+        self.llvm.get_parent().map(crate::ir::Block::wrap)
     }
 
     /// This instruction as LLVM prints it — `%x = ashr i64 %a, %b`.
@@ -123,7 +126,7 @@ impl<'ctx> Instruction<'ctx> {
     /// the reader of a dump sees.
     #[must_use]
     pub fn text(self) -> String {
-        self.0.print_to_string().to_string()
+        self.llvm.print_to_string().to_string()
     }
 
     /// Remove this instruction when nothing reads what it computed; answer
@@ -135,10 +138,10 @@ impl<'ctx> Instruction<'ctx> {
     /// `verify()` rejects, one pass later, with nothing naming the site.
     /// Leaving it costs a dead instruction LLVM's own passes drop at `-O1`.
     pub fn erase_if_unused(self) -> bool {
-        if self.0.get_first_use().is_some() {
+        if self.llvm.get_first_use().is_some() {
             return false;
         }
-        self.0.erase_from_basic_block();
+        self.llvm.erase_from_basic_block();
         true
     }
 
@@ -152,7 +155,7 @@ impl<'ctx> Instruction<'ctx> {
     #[must_use]
     pub fn is_eh_pad(self) -> bool {
         matches!(
-            self.0.get_opcode(),
+            self.llvm.get_opcode(),
             InstructionOpcode::Invoke
                 | InstructionOpcode::LandingPad
                 | InstructionOpcode::CatchSwitch
@@ -172,7 +175,7 @@ impl<'ctx> Instruction<'ctx> {
     /// holding it could leave an instruction alive with no block to be in.
     #[cfg(test)]
     pub(crate) fn detach_from_block(self) {
-        self.0.remove_from_basic_block();
+        self.llvm.remove_from_basic_block();
     }
 }
 
@@ -183,7 +186,7 @@ impl<'ctx> CallSite<'ctx> {
     /// a diagnostic.
     #[must_use]
     pub fn call_convention(self) -> u32 {
-        self.0.get_call_convention()
+        self.llvm.get_call_convention()
     }
 
     /// The instruction this call site is.
@@ -195,7 +198,7 @@ impl<'ctx> CallSite<'ctx> {
     /// question about its own code.
     #[must_use]
     pub fn instruction(self) -> Option<Instruction<'ctx>> {
-        match self.0.try_as_basic_value() {
+        match self.llvm.try_as_basic_value() {
             ValueKind::Basic(value) => super::downcast::instruction_of(Value::wrap(value)),
             ValueKind::Instruction(inst) => Some(Instruction::wrap(inst)),
         }
@@ -206,7 +209,7 @@ impl<'ctx> CallSite<'ctx> {
     /// arguments point into the frame being released is undefined behaviour,
     /// and nothing in the IR says they do not.
     pub fn mark_tail_call(self) {
-        self.0.set_tail_call(true);
+        self.llvm.set_tail_call(true);
     }
 }
 
@@ -214,11 +217,11 @@ impl<'ctx> Wraps<'ctx> for Instruction<'ctx> {
     type Llvm = InstructionValue<'ctx>;
 
     fn wrap(inst: InstructionValue<'ctx>) -> Self {
-        Self(inst)
+        Self { llvm: inst }
     }
 
     fn llvm(self) -> InstructionValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -226,11 +229,11 @@ impl<'ctx> Wraps<'ctx> for CallSite<'ctx> {
     type Llvm = CallSiteValue<'ctx>;
 
     fn wrap(site: CallSiteValue<'ctx>) -> Self {
-        Self(site)
+        Self { llvm: site }
     }
 
     fn llvm(self) -> CallSiteValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -264,13 +267,13 @@ mod adopt_for_tests {
 
     impl<'ctx> From<InstructionValue<'ctx>> for Instruction<'ctx> {
         fn from(inst: InstructionValue<'ctx>) -> Self {
-            Self(inst)
+            Self { llvm: inst }
         }
     }
 
     impl<'ctx> From<CallSiteValue<'ctx>> for CallSite<'ctx> {
         fn from(site: CallSiteValue<'ctx>) -> Self {
-            Self(site)
+            Self { llvm: site }
         }
     }
 }

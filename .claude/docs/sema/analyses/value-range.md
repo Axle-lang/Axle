@@ -123,7 +123,7 @@ The edges that carry meaning:
 | Item | State | Where it would plug in |
 |---|---|---|
 | `loop_bounds_hoist` refuses a loop whose body calls a callee that is not stable | by design: a callee that loops, throws, recurses, frees, re-points an array or stores through a pointer may move what the precheck read | [`effects.md`](effects.md), [`relational/limits.md`](relational/limits.md) |
-| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `loops/loop_bounds_hoist/mod.rs` `run` |
+| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `loops/loop_bounds_hoist/run.rs` `run` |
 | Clause-by-clause proof of the hoist preconditions | unverified against the module | `loops/loop_bounds_hoist/mod.rs` `//!` section |
 
 ---

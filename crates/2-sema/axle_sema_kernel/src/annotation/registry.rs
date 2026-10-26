@@ -12,7 +12,10 @@ use super::spec::{Spec, ValueShape};
 
 /// A name [`Registry::register`] already holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AlreadyRegistered(pub &'static str);
+pub struct AlreadyRegistered {
+    /// The name already held.
+    pub name: &'static str,
+}
 
 /// What an unknown name most likely meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +53,7 @@ impl<S> Registry<S> {
     /// Adds `spec`, unless its name is taken.
     pub fn register(&mut self, spec: Spec<S>) -> Result<(), AlreadyRegistered> {
         if self.spec(spec.name).is_some() {
-            return Err(AlreadyRegistered(spec.name));
+            return Err(AlreadyRegistered { name: spec.name });
         }
         self.specs.push(spec);
         Ok(())
@@ -128,7 +131,10 @@ mod tests {
     #[test]
     fn test_register_taken_name_is_refused() {
         let mut registry = registry();
-        assert_eq!(registry.register(TABLE[0]), Err(AlreadyRegistered("float")));
+        assert_eq!(
+            registry.register(TABLE[0]),
+            Err(AlreadyRegistered { name: "float" })
+        );
         assert_eq!(registry.specs().count(), 2);
     }
 

@@ -1,6 +1,6 @@
 # Async lowering — `async fn` → coroutine state machine
 
-`hir_passes/concurrency/async_lowering/{mod,normalize,frame,rewrite,segments,extract,release_nulling}.rs`
+`hir_passes/concurrency/async_lowering/{mod,normalize,frame,frame_release,rewrite,extract,release_nulling}.rs` and `segments/`
 — the transform that turns an `async fn` into a coroutine state machine. An
 `async fn` must return to its caller at each `await` and resume later, so its
 locals cannot live on the native stack. This pass moves them into a heap frame
@@ -49,7 +49,9 @@ unwind edges, and the `__state = DONE` store that every return now performs.
   keeps and releases it: `drop_insertion` emits its scope-exit teardown
   and `async_lowering` files no descriptor entry for it. The predicate
   `launch_result::result_may_borrow_arguments` decides, and both passes
-  read it from the same call, so a field cannot be released twice. For
+  read it from the same call, so a field cannot be released twice
+  (`FrameLayout::moved_in_param_drops` files the entries of the arguments the
+  frame keeps). For
   the surrenderable arguments this is the async reading
   `OwnershipFacts::retains_arg_async` encodes; the escape pass and
   `moved_out::collect_moved_out` both take it.
@@ -293,8 +295,8 @@ async-awaits-async composes).
 A callee is named two ways and both are recognised. A free function
 names itself by `FunctionId`; a method — static or not — names itself
 positionally, by `(class, slot)`, which is why the walk carries a second
-index built from the classes' method tables before it takes `&mut` on
-the functions. Recognising only the id leaves a method call as a plain
+index (`AsyncFrames::by_method_slot`) built from the classes' method tables
+before it takes `&mut` on the functions. Recognising only the id leaves a method call as a plain
 `Call` to what is now `i64 resume(frame*)`, still carrying the user's
 arguments: IR that fails LLVM verification with *Call parameter type
 does not match function signature*

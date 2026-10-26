@@ -20,10 +20,16 @@ use super::local_uses::{
 };
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
+/// A freshly declared `T[N](0)` buffer: the local and its literal count `N`,
+/// which the fill loop's range is matched against.
+#[derive(Clone, Copy)]
+pub(super) struct ZeroFilledArray {
+    pub(super) local: LocalId,
+    pub(super) count: i128,
+}
+
 /// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
-/// Returns the local id and `N` so the caller can match it against
-/// the upcoming for-loop's range.
-pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i128)> {
+pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<ZeroFilledArray> {
     let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
         return None;
     };
@@ -60,13 +66,17 @@ pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i128)> {
     if !array_repeat_freed_when_uninit(value, count) {
         return None;
     }
-    Some((decl.local, n))
+    Some(ZeroFilledArray {
+        local: decl.local,
+        count: n,
+    })
 }
 
 /// `true` when `stmt` is `for (idx of 0..count) { … }` whose body
 /// covers every index of `local` exactly once and never reads
 /// `local`.
-pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i128) -> bool {
+pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: ZeroFilledArray) -> bool {
+    let ZeroFilledArray { local, count } = array;
     let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return false;
     };
@@ -168,11 +178,11 @@ fn stores_each_index_once(stmts: &[HirStmt], local: LocalId, idx_local: LocalId)
 /// index of `0..count`.
 pub(super) fn while_loop_writes_all(
     stmt: &HirStmt,
-    local: LocalId,
-    count: i128,
+    array: ZeroFilledArray,
     zeroed: &HashSet<LocalId>,
     addr_taken: &AddressTaken,
 ) -> bool {
+    let ZeroFilledArray { local, count } = array;
     let HirStmtKind::While(w) = &stmt.kind else {
         return false;
     };

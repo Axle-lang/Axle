@@ -34,11 +34,11 @@ pub fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         let params = param_nullability::params_of(f, &slots);
         for p in &mut f.params {
-            p.nullability = if params.contains(&p.id) {
+            p.set_nullability(if params.contains(&p.id) {
                 PointerNullability::NonNull
             } else {
                 PointerNullability::MaybeNull
-            };
+            });
         }
         stamp_function(f, &params);
     }
@@ -47,13 +47,13 @@ pub fn run(program: &mut HirProgram) {
 fn stamp_function(f: &mut HirFunction, params: &HashSet<ParamId>) {
     let proven = non_null_locals(&f.body, params);
     for local in &mut f.locals {
-        local.nullability = if proven.contains(&local.id) {
+        local.set_nullability(if proven.contains(&local.id) {
             PointerNullability::NonNull
         } else {
             PointerNullability::MaybeNull
-        };
+        });
     }
-    f.return_nullability = returned_nullability(&f.body, &proven, params);
+    f.set_return_nullability(returned_nullability(&f.body, &proven, params));
     CaptureStamp { proven: &proven }.visit_block(&mut f.body);
 }
 
@@ -293,14 +293,14 @@ impl HirVisitMut for CaptureStamp<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Closure(closure) = &mut expr.kind {
             for capture in &mut closure.captures {
-                capture.nullability = match capture.source {
+                capture.set_nullability(match capture.source {
                     CaptureSource::Local(id) if self.proven.contains(&id) => {
                         PointerNullability::NonNull
                     }
                     CaptureSource::Local(_) | CaptureSource::Param(_) | CaptureSource::SelfRecv => {
                         PointerNullability::MaybeNull
                     }
-                };
+                });
             }
         }
         walk_hir_expr_mut(self, expr);

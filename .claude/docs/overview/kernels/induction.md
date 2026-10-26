@@ -9,7 +9,7 @@ loops, arrays or traps: keys are the caller's own opaque values.
 |---|---|
 | `poly` | `Poly<K>` — a sparse integer polynomial over opaque keys, so two spellings of one invariant value compare equal. Checked `add` / `sub` / `scale` / `mul` / `shl`, capped in terms, degree and coefficient size. |
 | `recurrence` | `Recurrence<K>` — `invariant + Σ stride_l · j_l`, the value an induction, a cursor or any index built from them by `+`, `−`, a literal factor or shift takes on iteration `j` of each level. Strides are literal: a product of two moving values has no form. |
-| `span` | `covered_range` — the `(min, max)` a group reaches; `wrap_exact_limit` and `admit` — when a precheck over that span is exact in wrapping arithmetic, and the ceiling it must also hold; `span_width` — the narrowest `SpanWidth` the span stays exact in. |
+| `span` | `wrap_exact_limit` and `admit` — when a precheck over the span a group reaches is exact in wrapping arithmetic, and the ceiling it must also hold; `span_width` — the narrowest `SpanWidth` the span stays exact in. |
 
 ## The wrap argument
 
@@ -50,5 +50,5 @@ and the width travels as `axle_common::span_width::SpanWidth` on the precheck.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An index whose stride is itself a moving value (a product of two recurrences) | Refused by design. The covered range would be a product of two unknowns, which neither `covered_range` nor `wrap_exact_limit` bounds. | A coverage argument for a product range, before `Recurrence::mul` accepts it. |
+| An index whose stride is itself a moving value (a product of two recurrences) | Refused by design. The covered range would be a product of two unknowns, which `wrap_exact_limit` does not bound. | A coverage argument for a product range, before `Recurrence::mul` accepts it. |
 | Strides or windows past `STRIDE_BOUND` or `WINDOW_BOUND` | Refused with `SpanRefusal::Bound`. The `i128` headroom in `admit` depends on those bounds. | A new headroom argument in `span::admit`, before either bound is raised. |

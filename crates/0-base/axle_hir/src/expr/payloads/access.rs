@@ -1,0 +1,103 @@
+//! Place-access payloads: field, index and array-length reads.
+//!
+//! Each carries the access-width and bounds verdicts sema stamps.
+
+use crate::expr::{signedness, AccessBytes, HirExpr};
+use crate::ids::TypeId;
+
+/// Field access payload — `receiver.field` where `index` is the
+/// position of the field within the type identified by `origin`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirFieldExpr {
+    pub receiver: Box<HirExpr>,
+    pub index: u32,
+    pub origin: TypeId,
+    /// LLVM-attribute summary codegen attaches to the load
+    /// instruction that materialises the field's value. Stamped by
+    /// sema's `hir_analyses::load_abi_attrs::run` so codegen reads
+    /// `load_attrs.nonnull` / `load_attrs.dereferenceable` instead of
+    /// consulting `HirType::is_nonnull_pointer` at emit time. The
+    /// `noundef` slot is reserved for when the load site carries the
+    /// witness that attribute needs.
+    pub load_attrs: LoadAbiAttrs,
+    /// What the load may claim about the bytes it reads — stamped by
+    /// `axle_sema::hir_analyses::access_bytes`.
+    #[serde(default)]
+    pub bytes: AccessBytes,
+}
+
+impl HirFieldExpr {
+    /// A field access with real `(receiver, index, origin)` and `load_attrs`
+    /// at its `Default` — the shape sema builds before
+    /// `hir_analyses::load_abi_attrs::run` stamps the load attributes.
+    pub fn new(receiver: Box<HirExpr>, index: u32, origin: TypeId) -> Self {
+        Self {
+            receiver,
+            index,
+            origin,
+            load_attrs: LoadAbiAttrs::default(),
+            bytes: AccessBytes::default(),
+        }
+    }
+}
+
+/// LLVM attribute summary for a memory load that materialises a
+/// pointer-typed value. The fields mirror the LLVM `!nonnull` and
+/// `!dereferenceable` load metadata.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LoadAbiAttrs {
+    /// The loaded pointer is statically non-null (`HeapOwned` /
+    /// `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef`, never
+    /// `Nullable<T>`). Codegen stamps `!nonnull` when set.
+    pub nonnull: bool,
+    /// When `Some(class)`, the loaded pointer addresses a live,
+    /// statically-sized user class — an `own` / `shared` / `borrow` /
+    /// `arenaref` field (never `weak`, whose payload may be freed).
+    /// Codegen projects the class's `abi_size` off its own layout
+    /// oracle and stamps `!dereferenceable(N)`; the *size* stays in
+    /// codegen (the authoritative `TargetData`), so sema and codegen
+    /// cannot drift on an over-stated `N` (an over-stated N would be a
+    /// UB speculative read). `#[serde(default)]` keeps pre-field
+    /// `stdlib_meta.bin` blobs loadable.
+    #[serde(default)]
+    pub dereferenceable: Option<TypeId>,
+}
+
+/// Array / pointer index payload — `receiver[idx]`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirIndexExpr {
+    pub receiver: Box<HirExpr>,
+    pub idx: Box<HirExpr>,
+    /// Sema-stamped signedness for the i32→i64 widening codegen
+    /// emits before the GEP. Sema's
+    /// `hir_analyses::index_signedness` propagates known-nonneg via
+    /// the for-of induction set and IntLiteral ≥ 0 leaves.
+    pub idx_signedness: signedness::IndexSignedness,
+    /// Sema-stamped bounds-guard policy. Default `Checked`; set to
+    /// `Elided` by `bounds::check_index_access` when `0 ≤ idx < N`
+    /// is provable against the live `BoundsScope` at lowering.
+    pub check: signedness::BoundsCheckPolicy,
+    /// Where this receiver's element count comes from — see
+    /// [`signedness::HirLenSource`]. Stamped alongside `check`, from the same
+    /// receiver match, because that is the last point the receiver's type still
+    /// distinguishes a static array from a dynamic one.
+    #[serde(default)]
+    pub len_source: signedness::HirLenSource,
+    /// What the load may claim about the bytes it reads — stamped by
+    /// `axle_sema::hir_analyses::access_bytes`.
+    #[serde(default)]
+    pub bytes: AccessBytes,
+}
+
+/// `receiver.length` payload — the element count of an array place.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirArrayLen {
+    pub receiver: Box<HirExpr>,
+    /// Where the count is read from — see [`signedness::HirLenSource`]. Stamped
+    /// at lowering from the receiver's type, for the same reason the sibling
+    /// stamp on [`HirIndexExpr`] is: that is the last point the type still
+    /// distinguishes a static array from a dynamic one, and codegen must not
+    /// re-derive it (CONV-001).
+    #[serde(default)]
+    pub len_source: signedness::HirLenSource,
+}

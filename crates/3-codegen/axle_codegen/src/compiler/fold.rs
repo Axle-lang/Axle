@@ -3,8 +3,8 @@
 //!
 //! Entry: a module holding the program's own lowered bodies. Exit: the same
 //! module with every blob body it reaches, laid out as a whole fold lays them
-//! out, and — on a host
-//! target at `-O ≥ 2` — the native leaves folded in behind them for the inliner.
+//! out, and — on a host target at `-O ≥ 2` — the native leaves folded in
+//! behind them for the inliner.
 //!
 //! The two folds are one step because their order is part of the result: the
 //! blob symbols can be laid out only once the leaves are in.
@@ -36,8 +36,8 @@ impl Compiler {
         let fold = self.link_extra_bitcodes(module, context, visible)?;
         self.import_native_ir(module, context)?;
         runtime_attrs::restamp_folded(context.types(), module).map_err(|e| vec![e])?;
-        // Only now, with the leaves folded in behind the blobs, can the blob
-        // symbols be laid out where a whole fold puts them.
+        // The leaves must be in before the blob symbols are laid out where a
+        // whole fold puts them.
         if let Some(fold) = fold {
             fold.finish()
                 .map_err(|e| codegen_err_vec(module_link_error(EXTRA_BITCODE_LABEL, e)))?;
@@ -45,35 +45,29 @@ impl Compiler {
         Ok(())
     }
 
-    /// Fold every `native_ir` blob into `module` as `available_externally`,
-    /// so LLVM **inlines** these native hot leaves (`axle_shared_free`, …) at
-    /// the call site instead of calling across the opaque `libaxle_runtime.a`
-    /// boundary. The real definitions stay in the staticlib, so
-    /// `available_externally` emits no competing symbol and any non-inlined
+    /// Fold the native hot leaves (`axle_shared_free`, …) into `module` so
+    /// LLVM inlines them instead of calling across the opaque
+    /// `libaxle_runtime.a` boundary: `available_externally` for the inlinable
+    /// ones, `linkonce_odr` for the out-of-line ones. The real definitions stay
+    /// in the staticlib, so no competing symbol is emitted and a non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 2` on a **host** target, for the shape it assumes rather
-    /// than for any pass: the fold pays only under the machine `default<O…>`
-    /// pipeline that inlines and hoists these leaves, and the native IR carries
-    /// the host datalayout/triple (`build.rs` builds it for the host `TARGET`),
-    /// so a cross-target user module would mismatch. A cross or `-O0` / `-O1`
-    /// build keeps the calls out-of-line — a perf difference, never a
-    /// correctness one.
+    /// Gated to `-O ≥ 2` (`runs_optimiser`) on a **host** target: the fold pays
+    /// only under the `default<O…>` pipeline that inlines and hoists these
+    /// leaves, and the native IR carries the host datalayout and triple, which
+    /// a cross-target module would contradict. A cross, `-O0` or `-O1` build
+    /// keeps the calls out-of-line: a perf difference, never a correctness one.
     ///
-    /// Each imported definition is set to `available_externally` and has its
-    /// rustc-baked `target-cpu` / `target-features` string attributes
-    /// stripped: an empty feature set is a subset of every caller's, so the
-    /// leaf inlines regardless of the user function's host-CPU tuning (LLVM
-    /// refuses to inline a callee whose target-features the caller lacks).
+    /// The rustc-baked `target-cpu` / `target-features` attributes are
+    /// stripped: an empty feature set is a subset of every caller's, and LLVM
+    /// refuses to inline a callee whose features the caller lacks.
     fn import_native_ir<'ctx>(
         &self,
         module: &Module<'ctx>,
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
-        // The machine pipeline folds and hoists these leaves, and the IR
-        // carries the host layout. A measured build keeps them out of line: an
-        // allocation made inside an inlined leaf is a call the counting
-        // redirect never sees, while its release from compiled code is counted.
+        // Allocation counting needs the leaves out of line: an allocation inside
+        // an inlined leaf is invisible to the redirect, its release is not.
         if !self.opt_level.runs_optimiser()
             || self.effective_target() != TargetSpec::host()
             || self.alloc_stats()
@@ -95,16 +89,16 @@ impl Compiler {
         Ok(())
     }
 
-    /// Fold every `extra_bitcodes` blob into `module` so passes see
-    /// stdlib / runtime bodies (cross-module inlining, IPO) and lld
-    /// finds every Axle-defined non-extern "C" fn at link time.
+    /// Fold the `extra_bitcodes` blobs into `module` so passes see stdlib and
+    /// runtime bodies (cross-module inlining, IPO) and lld finds every
+    /// Axle-defined non-`extern "C"` fn at link time.
     ///
     /// By need: only the bodies `module` reaches — and the `visible` symbols
     /// the unit must keep whatever reaches them — are read out of the blobs,
     /// which is everything `internalize_post_link` + `globaldce` would leave of
     /// a whole fold. The returned fold is finished once the native leaves are
     /// in. A blob holding a symbol shape the fold by need could keep
-    /// differently is folded whole instead, and there is nothing to finish.
+    /// differently is folded whole, and there is nothing to finish.
     fn link_extra_bitcodes<'m, 'ctx>(
         &self,
         module: &'m Module<'ctx>,

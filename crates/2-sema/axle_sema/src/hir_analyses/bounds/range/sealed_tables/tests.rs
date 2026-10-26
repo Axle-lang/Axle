@@ -25,7 +25,7 @@ use axle_sema_kernel::interval::Interval;
 use super::element_ranges;
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
-use crate::hir_analyses::range::{self, RangeCtx};
+use crate::hir_analyses::range::{self, RangeCtx, RangeMode};
 
 const LEN: u64 = 8;
 
@@ -516,7 +516,7 @@ fn read_through_eval(elements: HashMap<LocalId, Interval>, elem_ty: HirType) -> 
         ..RangeCtx::for_test(Default::default())
     };
     let mut read = cell(table(), elem_ty, LEN, lit(HirType::I64, 0));
-    eval(&ctx, &mut Env::new(), &mut read, false)
+    eval(&ctx, &mut Env::new(), &mut read, RangeMode::Measure)
 }
 
 #[test]

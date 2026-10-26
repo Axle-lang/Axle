@@ -34,19 +34,38 @@ const BOOL_STORAGE_WIDTH: u32 = 8;
 const CHAR_STORAGE_WIDTH: u32 = 32;
 /// Exclusive upper bound for `Bool` payload (`0` or `1`).
 const BOOL_RANGE_HI_EXCLUSIVE: u64 = 2;
-/// Exclusive upper bound for a Unicode scalar value. The surrogate
-/// gap `[U+D800..U+E000)` cannot be expressed as a single contiguous
-/// range — this is the tightest one-range superset the language
-/// semantics allow.
+/// Exclusive upper bound for a Unicode scalar value: the surrogate gap
+/// `[U+D800..U+E000)` is not one contiguous range, so this is the tightest
+/// single range.
 const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 
-/// Build the `!{ i<N> lo, i<N> hi }` range node and stamp it on
-/// `inst`.
+/// The half-open range a load of a given storage width is known to stay in.
+#[derive(Clone, Copy)]
+struct LoadRange {
+    /// Storage width of the load the range applies to.
+    storage_bits: u32,
+    lo: u64,
+    hi_exclusive: u64,
+}
+
+impl LoadRange {
+    const BOOL: Self = Self {
+        storage_bits: BOOL_STORAGE_WIDTH,
+        lo: 0,
+        hi_exclusive: BOOL_RANGE_HI_EXCLUSIVE,
+    };
+    const CHAR: Self = Self {
+        storage_bits: CHAR_STORAGE_WIDTH,
+        lo: 0,
+        hi_exclusive: CHAR_RANGE_HI_EXCLUSIVE,
+    };
+}
+
+/// Build the `!{ i<N> lo, i<N> hi }` node and stamp it on `inst`.
 ///
-/// The single owner of `!range` well-formedness: a pair this function
-/// cannot express as a non-empty forward interval in `bit_width` bits is
-/// dropped to a no-op rather than transcribed. Callers therefore hand
-/// over the bound they proved and need no guard of their own.
+/// The single owner of `!range` well-formedness: a pair not expressible as a
+/// non-empty forward interval in `bit_width` bits is dropped to a no-op, so
+/// callers hand over the bound they proved and need no guard.
 pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     md: MdBuilder<'ctx>,
     inst: Instruction<'ctx>,
@@ -54,30 +73,28 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     lo: u64,
     hi_exclusive: u64,
 ) -> Result<(), CodegenError> {
-    // A zero width names no integer. The width is sema-pinned at the call site
-    // (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so this arm is unreachable
-    // in practice; it is a no-op attach rather than a panic.
+    // A zero width names no integer; only `i1` to `i64` reach here, so this is
+    // a no-op rather than a panic.
     let Some(nz_bits) = NonZeroU32::new(bit_width) else {
         return Ok(());
     };
     // `const_int` silently truncates an out-of-width endpoint, stating an
-    // interval nobody proved. Below 64 bits both endpoints must be *strictly*
-    // under `2^bit_width`; a full range constrains nothing, so dropping it is free.
+    // interval nobody proved, so both must be *strictly* under `2^bit_width`;
+    // a full range constrains nothing and is dropped.
     if bit_width < 64 {
         let representable = 1u64 << bit_width;
         if lo >= representable || hi_exclusive >= representable {
             return Ok(());
         }
     }
-    // `[lo, hi)` must be a non-empty forward interval: `lo == hi` is the empty
-    // set LLVM reads as poison and folds every dependent path to `unreachable`.
-    // An inverted pair is LLVM's wrapping form, not what a caller means.
+    // `lo == hi` is the empty set, which LLVM reads as poison and folds every
+    // dependent path to `unreachable`; an inverted pair is its wrapping form,
+    // not what a caller means.
     if lo >= hi_exclusive {
         return Ok(());
     }
-    // Both endpoints are read at the loaded value's width, so both are minted
-    // from the same `nz_bits`; one LLVM does not hold costs the hint, not the
-    // build — the module ruled that width out above.
+    // Both endpoints are minted at the loaded value's width; one LLVM does not
+    // hold costs the hint, not the build.
     let (Some(lo_md), Some(hi_md)) = (
         md.int_operand_of_width(nz_bits, lo),
         md.int_operand_of_width(nz_bits, hi_exclusive),
@@ -88,57 +105,69 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     Ok(())
 }
 
-/// Attach the `!range` metadata implied by `hir_ty` to the load that
-/// produced `value`. Single dispatch point for all language-fixed
-/// integer ranges, so call sites just hand over the HIR type and the
-/// loaded value — no per-type branching at the use site.
-///
-/// Currently dispatches on `Bool` (i8 `[0, 2)`) and `Char`
-/// (i32 `[0, 0x110000)`). Other HIR types are a no-op. The bounds
-/// for each variant are pinned in module-level constants
-/// (`BOOL_RANGE_HI_EXCLUSIVE`, `CHAR_RANGE_HI_EXCLUSIVE`) — change
-/// the language semantics once, here.
-///
-/// No-op when `value` isn't a Load instruction at the expected
-/// storage width (constants, already-narrowed values, etc.).
+/// Attach the `!range` the language fixes for `hir_ty` to the load that
+/// produced `value`: `Bool` (i8 `[0, 2)`) and `Char` (i32 `[0, 0x110000)`),
+/// every other type a no-op. A no-op as well when `value` is not a load at the
+/// expected storage width (a constant, an already-narrowed value).
 pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,
     hir_ty: &HirType,
 ) -> Result<(), CodegenError> {
     match hir_ty {
-        HirType::Bool => {
-            attach_fixed_range(md, value, BOOL_STORAGE_WIDTH, 0, BOOL_RANGE_HI_EXCLUSIVE)
-        }
-        HirType::Char => {
-            attach_fixed_range(md, value, CHAR_STORAGE_WIDTH, 0, CHAR_RANGE_HI_EXCLUSIVE)
-        }
-        _ => Ok(()),
+        HirType::Bool => attach_fixed_range(md, value, LoadRange::BOOL),
+        HirType::Char => attach_fixed_range(md, value, LoadRange::CHAR),
+        // Only `bool` and `char` have a value range narrower than their storage.
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::HeapWeak(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => Ok(()),
     }
 }
 
-/// Stamp `!range !{ iN lo, iN hi }` on the underlying Load
-/// instruction of `value`, only when the load's bit width matches
-/// `expected_bits`. Guard against constants, narrowed values, and
-/// non-load instructions where the metadata would be either
-/// meaningless or misattached.
+/// Stamp `range` on the load defining `value`, only when that load has the
+/// range's storage width: a constant, a narrowed value or a non-load would
+/// carry the metadata meaninglessly or misattached.
 fn attach_fixed_range<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,
-    expected_bits: u32,
-    lo: u64,
-    hi_exclusive: u64,
+    range: LoadRange,
 ) -> Result<(), CodegenError> {
     let Some(iv) = value.as_int() else {
         return Ok(());
     };
-    if iv.bits() != expected_bits {
+    if iv.bits() != range.storage_bits {
         return Ok(());
     }
     let Some(inst) = value.defining_load() else {
         return Ok(());
     };
-    attach_int_range(md, inst, expected_bits, lo, hi_exclusive)
+    attach_int_range(md, inst, range.storage_bits, range.lo, range.hi_exclusive)
 }
 
 #[cfg(test)]

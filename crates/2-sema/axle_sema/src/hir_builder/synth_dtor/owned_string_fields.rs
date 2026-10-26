@@ -218,6 +218,8 @@ impl Scan<'_> {
         match &value.kind {
             HirExprKind::Local(id) => Wrote::Local(id.0),
             HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnedParam(id.0),
+            // Any other shape is refused ownership: the leak-safe direction
+            // named in the module doc.
             _ => Wrote::Borrowed,
         }
     }
@@ -284,7 +286,11 @@ impl HirVisit for Scan<'_> {
                 }
                 // A field value written into any other place is a second
                 // holder of the same buffer.
-                _ => self.note_escape(&a.value),
+                HirLValue::Local(_)
+                | HirLValue::Param(_)
+                | HirLValue::Index { .. }
+                | HirLValue::Deref(_)
+                | HirLValue::Error => self.note_escape(&a.value),
             },
             // A struct literal writes its fields without an assignment: the
             // value never passes through an lvalue, so a scan watching only

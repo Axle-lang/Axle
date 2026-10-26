@@ -44,7 +44,7 @@ impl IndexOnlyLocals {
     pub fn of(body: &HirBlock) -> Self {
         let mut walk = NamedLocals::default();
         walk.visit_block(body);
-        let (rebound, _) = collect_binding_writes(body);
+        let rebound = collect_binding_writes(body).locals;
         Self {
             named: walk.named,
             rebound,

@@ -9,8 +9,10 @@
 //!
 //! A consumption is reported once per binding and site, however many times
 //! the walk passes over the site. The loops, `try` and the short-circuit
-//! operators are walked in `control`.
+//! operators are walked in `control`; the writes to a tracked binding — a
+//! declaration, an assignment, a copy — in `alias`.
 
+mod alias;
 mod control;
 
 use std::collections::HashSet;
@@ -19,7 +21,7 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirArraySegment, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirStmt, HirStmtKind,
+    HirStmt, HirStmtKind,
 };
 
 use super::flow::{meet, Binding, Flow, Target};
@@ -171,45 +173,6 @@ impl<'a> DoubleConsume<'a> {
             }
         }
     }
-
-    fn rebind(&mut self, b: Binding, value: Option<&HirExpr>) {
-        if !self.handles.tracks(b) {
-            return;
-        }
-        self.rebound.insert(b);
-        let copy_of = value.and_then(|v| self.handles.binding(v));
-        let minted = copy_of.is_none()
-            && value.is_some_and(|v| self.marks_launch.is_some_and(|marks| marks(v)));
-        if let Some(flow) = self.state.as_mut() {
-            flow.rebind(b, copy_of);
-            if minted {
-                flow.mint(b);
-            } else {
-                flow.settle(b);
-            }
-        }
-    }
-
-    fn assign(&mut self, target: &HirLValue, value: &HirExpr) {
-        match target {
-            HirLValue::Local(id) => self.rebind(Binding::Local(*id), Some(value)),
-            HirLValue::Param(id) => self.rebind(Binding::Param(*id), Some(value)),
-            HirLValue::Index { receiver, idx, .. } => {
-                let Some(b) = self.handles.binding(receiver) else {
-                    return;
-                };
-                let at = if let HirExprKind::IntLiteral(i) = idx.kind {
-                    Some(i)
-                } else {
-                    None
-                };
-                if let Some(flow) = self.state.as_mut() {
-                    flow.refill(b, at);
-                }
-            }
-            HirLValue::Field { .. } | HirLValue::Deref(_) | HirLValue::Error => {}
-        }
-    }
 }
 
 /// The expression whose elements a join drains. `build_join_create`
@@ -257,11 +220,9 @@ impl HirVisit for DoubleConsume<'_> {
             HirStmtKind::ForOf(fo) => self.walk_for_of(fo),
             HirStmtKind::TryCatch(tc) => self.walk_try(tc),
             // A declaration binds a fresh handle, so a loop's second pass does
-            // not read it as the first pass's.
-            HirStmtKind::VariableDecl(v) => {
-                walk_hir_stmt(self, stmt);
-                self.rebind(Binding::Local(v.local), v.init.as_ref());
-            }
+            // not read it as the first pass's. An initialiser naming another
+            // tracked binding is a copy, walked in `alias`.
+            HirStmtKind::VariableDecl(v) => self.walk_declaration(v.local, v.init.as_ref()),
             HirStmtKind::Return(_) => {
                 walk_hir_stmt(self, stmt);
                 self.returns = meet(self.returns.take(), self.state.take());
@@ -306,6 +267,7 @@ impl HirVisit for DoubleConsume<'_> {
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }
@@ -340,10 +302,9 @@ impl HirVisit for DoubleConsume<'_> {
                 walk_hir_expr(self, expr);
                 self.drain_handed(c, expr);
             }
-            HirExprKind::Assign(a) => {
-                walk_hir_expr(self, expr);
-                self.assign(&a.target, &a.value);
-            }
+            // An assignment to a local is a write like a declaration; what a
+            // copy does to the release reservation is walked in `alias`.
+            HirExprKind::Assign(a) => self.walk_assignment(expr, a),
             HirExprKind::Local(id) => self.read(Binding::Local(*id)),
             HirExprKind::Ternary(c) => {
                 self.visit_expr(&c.cond);

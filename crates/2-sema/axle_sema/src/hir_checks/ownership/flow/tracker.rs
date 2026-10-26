@@ -24,7 +24,6 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::state::{BindingKey, State};
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::projection::declared_field_name;
 
 pub(super) struct Tracker<'a> {
     pub(super) facts: &'a OwnershipFacts,
@@ -66,7 +65,9 @@ impl<'a> Tracker<'a> {
                 .unwrap_or_else(|| naming::fallback_param_label(id)),
             BindingKey::Field { root, chain } => {
                 chain.steps().fold(self.name_of(root.key()), |place, step| {
-                    let field = declared_field_name(self.program, step.owner, step.index)
+                    let field = self
+                        .program
+                        .declared_field_name(step.owner, step.index)
                         .map(str::to_owned)
                         .unwrap_or_else(|| naming::fallback_field_label(step.index));
                     format!("{place}.{field}")

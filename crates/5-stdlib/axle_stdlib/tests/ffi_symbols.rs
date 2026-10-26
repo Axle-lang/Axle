@@ -207,7 +207,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // `spawn f(args)` in a stdlib body: codegen packs the arguments
         // into an untyped block, hands the pair and the release an
         // unclaimed result is owed to the runtime's task entry, and frees
-        // the block on the far side. Defined in `axle_runtime::concurrency`.
+        // the block on the far side. Defined in the runtime's carrier and thread modules.
         symbol::SPAWN_ARGS_ALLOC,
         symbol::TASK_SPAWN_RELEASING,
         symbol::SPAWN_ARGS_FREE,
@@ -544,7 +544,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 73;
+    const PINNED_SCHEMA_VERSION: u32 = 74;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

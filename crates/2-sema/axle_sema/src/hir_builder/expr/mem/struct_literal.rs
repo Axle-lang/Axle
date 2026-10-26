@@ -193,12 +193,10 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
             let index = layout
                 .as_ref()
                 .and_then(|l| l.iter().position(|entry| entry.name == f.name));
-            // The field's declared type is the slot the value is written into, so
-            // it reaches the value *before* lowering — the rule an annotated `let`
-            // follows, through the same function. Without it an `i8` field is
-            // handed an `i32` and the program reads something else. A name matching
-            // no field has no slot; the value is still lowered so its own
-            // subexpressions keep their diagnostics.
+            // The field's declared type reaches the value *before* lowering, as
+            // for an annotated `let`; else an `i8` field is handed an `i32`. A
+            // name matching no field has no slot, and the value is still lowered
+            // so its subexpressions keep their diagnostics.
             let slot_ty = index.and_then(|idx| layout.as_ref().map(|l| l[idx].ty.clone()));
             let mut value = coerce::into_slot::lower_into_slot(
                 ctx,

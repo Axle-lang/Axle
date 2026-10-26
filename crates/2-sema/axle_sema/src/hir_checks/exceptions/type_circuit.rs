@@ -1,40 +1,30 @@
 //! Circuit separation between classes and exceptions — `E0001`.
 //!
-//! Axle models a throwable as its own kind of type
-//! ([`HirTypeDef::Exception`]), not as a class that happens to descend
-//! from one. The two circuits differ in the only place it cannot be
-//! negotiated: an exception keeps its `__type_id` tag in the *trailing*
-//! slot so `message` stays physical field 0 — the layout the native
-//! `ExceptionPayload` writes and the throw path reads with a bare load —
-//! while a class carries a *leading* tag that shifts every user field by
-//! one.
+//! A throwable is its own kind of type ([`HirTypeDef::Exception`]), not a class
+//! descending from one. An exception keeps its `__type_id` tag in the *trailing*
+//! slot so `message` stays physical field 0 (the layout the native
+//! `ExceptionPayload` writes and the throw path loads bare), while a class carries
+//! a *leading* tag shifting every user field by one.
 //!
-//! A `base` edge that crosses between them therefore produces an object
-//! whose fields are addressed one way by its own methods and the other
-//! way by its base's, with no diagnostic anywhere. This pass rejects the
-//! crossing in both directions:
+//! A `base` edge crossing the two yields an object whose fields its own methods
+//! and its base's address differently, silently. Rejected both ways:
 //!
-//! - a `class` whose base chain reaches a throwable — declare it
-//!   `exception X { … }` instead;
-//! - an `exception` whose base is a plain class — the throwable circuit
-//!   is rooted at `Exception`, which derives nothing.
+//! - a `class` whose base chain reaches a throwable (declare an `exception`);
+//! - an `exception` whose base is a plain class (the circuit is rooted at
+//!   `Exception`).
 //!
-//! The same layout contract has a third face: whatever a throwable declares,
-//! its physical field 0 is read as the `message` string by the throw path and
-//! released as one when the object is freed. An `exception` whose first field
-//! is anything else (`code : i32` declared before `message`) is rejected.
+//! The same contract has a third face: a throwable's field 0 is read and released
+//! as the `message` string, so an `exception` whose first field is anything else is
+//! rejected.
 //!
-//! It reads the stamped variant
-//! ([`HirProgram::class_is_throwable`]), never a name, so it sees a base
-//! synthesised from `stdlib_meta.bin` exactly as it sees one declared in
-//! the unit being compiled. The AST-level pass
-//! (`hir_builder::passes::inheritance_check`) rejects a base *cycle*
-//! before lowering; this one owns the circuit question, because only the
-//! lowered program knows which circuit a cross-crate base belongs to.
+//! It reads the stamped variant ([`HirProgram::class_is_throwable`]), never a name,
+//! so a stdlib-synthesised base is seen like a declared one.
+//! `hir_builder::passes::inheritance_check` rejects a base *cycle* earlier; this
+//! owns the circuit question, since only the lowered program knows which circuit
+//! a cross-crate base belongs to.
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
-use axle_common::limits::MAX_INHERITANCE_DEPTH;
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::pretty;
@@ -46,10 +36,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         check_message_slot(program, def, errors);
         match def {
             HirTypeDef::Class { name, span, .. } => {
-                // The whole chain, not just the immediate base: `class A : B`
-                // with `class B : Exception` smuggles A into the hierarchy
-                // just as directly.
-                if chain_reaches_throwable(program, *id) {
+                // The whole chain: `class A : B` with `class B : Exception` crosses too.
+                if program.base_chain_reaches_throwable(*id) {
                     errors.push(SemanticError::class_extends_exception_forbidden(
                         name, *span,
                     ));
@@ -64,12 +52,16 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
                 if !program.class_is_throwable(*base) {
                     errors.push(SemanticError::exception_extends_class_forbidden(
                         name,
-                        type_name_of(program, *base),
+                        program.type_def(*base).name(),
                         *span,
                     ));
                 }
             }
-            _ => {}
+            HirTypeDef::Exception { base: None, .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => {}
         }
     }
 }
@@ -92,35 +84,10 @@ fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<S
     }
 }
 
-/// `true` when any base of `start` (excluding `start` itself) is a
-/// throwable. Depth-capped like every other base walk, so a cycle the
-/// AST pass has already reported cannot spin here.
-fn chain_reaches_throwable(program: &HirProgram, start: TypeId) -> bool {
-    program
-        .base_chain(start)
-        .skip(1)
-        .take(MAX_INHERITANCE_DEPTH)
-        .any(|id| program.class_is_throwable(id))
-}
-
-/// Display name of `id` for the diagnostic, or a placeholder when the id
-/// resolves to no named type — the message is about the crossing, and a
-/// missing name must not cost the diagnostic.
-fn type_name_of(program: &HirProgram, id: TypeId) -> &str {
-    match program.type_def(id) {
-        HirTypeDef::Class { name, .. }
-        | HirTypeDef::Exception { name, .. }
-        | HirTypeDef::Struct { name, .. }
-        | HirTypeDef::Enum { name, .. }
-        | HirTypeDef::Trait { name, .. } => name,
-        _ => "its base",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirType, Visibility};
+    use axle_hir::{HirField, HirType, TypeId, Visibility};
 
     use super::*;
 

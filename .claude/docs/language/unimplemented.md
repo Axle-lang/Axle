@@ -30,7 +30,7 @@ capture as an `async` lambda, so both stay gated by E0700 and E0701.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `async (params) => body` lambda | Not produced by the parser: every lambda it builds is non-async, so the form has no producer. Sema still has an async-lambda path. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the async path of `expr/ctrl/lambda.rs`. |
+| `async (params) => body` lambda | Not produced by the parser: every lambda it builds is non-async, so the form has no producer. Sema refuses an async lambda with E0700 should the AST ever carry one. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `is_async` arm of `expr/mod.rs`. |
 | `async { … }` expression block | Rejected with E0701. | The same capture as the async lambda above. |
 | Nested `class` / `struct` / `enum` / `trait` in a function body | Rejected with E0705. Only a nested `fn` is lifted. | Sema's nested-item lifting, in `stmt/mod.rs`. |
 | `spawn` of a native function, of a stdlib handle-class method, of `new` on a handle class, or of a non-call target | Rejected with E0710, E0711, E0712 and E0713. | The spawn thunk in codegen's concurrency lowerers, which builds one shape of call. |

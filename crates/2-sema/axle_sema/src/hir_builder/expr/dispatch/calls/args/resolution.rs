@@ -61,7 +61,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn resolve_method(
 /// excluding the implicit receiver — uniform for both static and instance
 /// methods), preferring an exact match over one reached by numeric
 /// widening. When several overloads tie on score we pick the first (no
-/// ambiguity detection yet); when none accept the args the caller falls
+/// ambiguity detection); when none accept the args the caller falls
 /// back to [`resolve_method`] for a generic "method not found" diagnostic.
 ///
 /// The most-derived class in the chain that declares *any* accepting

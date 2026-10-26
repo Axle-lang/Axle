@@ -28,6 +28,7 @@
 //!   * [`stamp`] — the second walk that writes the variants.
 
 mod nonneg;
+mod run;
 mod stamp;
 
 /// The per-function non-negative-local set, shared with the
@@ -35,33 +36,4 @@ mod stamp;
 /// two with a proven-non-negative dividend can drop to a logical shift /
 /// mask. Re-exported here rather than duplicated: one proof, one producer.
 pub(crate) use nonneg::compute_nonneg_locals;
-
-use axle_hir::{HirExpr, HirProgram};
-
-use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
-
-/// Entry point — run the per-function two-pass analysis.
-///
-/// The non-negative-local set is **stamped** on the function
-/// ([`axle_hir::HirFunction::nonneg_locals`]) as well as consumed here: three
-/// later passes need the same proof, and re-walking each body to rebuild it is
-/// the same answer computed four times. Later consumers read the field.
-pub(crate) fn run(program: &mut HirProgram) {
-    for f in program.functions.iter_mut() {
-        let nonneg_set = nonneg::compute_nonneg_locals(&f.body);
-        stamp::stamp_block(&mut f.body, &nonneg_set);
-        f.nonneg_locals = nonneg_set;
-    }
-}
-
-/// `true` when `expr` is a literal integer ≥ 0. The `nonneg`
-/// collector consults it to seed the non-negative-local set from init
-/// shapes; `stamp` answers a range bound through `is_nonneg`, which subsumes
-/// this literal check with the unsigned type and the proven `nonneg` set.
-///
-/// The verdict is the one reader's ([`literal_proves_nonneg`]), not a
-/// comparison written here: a literal is the narrowest deposit there is, and it
-/// is read off the same store as every wider one.
-fn literal_nonneg(expr: &HirExpr) -> bool {
-    literal_proves_nonneg(expr).is_some()
-}
+pub(crate) use run::run;

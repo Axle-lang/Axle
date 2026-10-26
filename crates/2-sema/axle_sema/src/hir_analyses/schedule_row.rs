@@ -66,7 +66,7 @@ macro_rules! analysis {
     };
     (@req $req:expr) => { $req };
     (@req) => { &[] };
-    (@flip $flip:ident) => { |p: &mut HirProgram| p.analyses_run.$flip = true };
+    (@flip $flip:ident) => { |p: &mut HirProgram| p.mark_analysis_ran(|ran| &mut ran.$flip) };
     (@flip) => { no_hook };
 }
 

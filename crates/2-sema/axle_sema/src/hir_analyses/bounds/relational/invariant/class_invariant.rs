@@ -39,7 +39,7 @@ pub(crate) fn publish_class_invariants(
         }
     }
     program.set_class_invariants(published);
-    program.analyses_run.class_invariants = true;
+    program.mark_analysis_ran(|ran| &mut ran.class_invariants);
     (derived, preconditions)
 }
 

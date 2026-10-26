@@ -34,11 +34,17 @@ Module paths in the tables below are relative to
 
 ## Pre-check transforms (before safety walkers)
 
-Every row here is `PassTier::Lower`: it runs ahead of the verifiers, so its
-effect cannot depend on the optimisation level. On the compile path a row is
-mandatory by position, whatever its toggle says. The one exception is the LSP
-preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
-intact for the span index and switches off `inline_trivial`, `ctor_inline`,
+Every row here declares `PassTier::Lower`, and the declaration is a statement
+about position: `check_order` refuses an optional row ahead of a verifier,
+because a diagnostic that moved with the optimisation level could not be
+explained. It is not always a statement about removability. The four
+canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
+by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
+upstream of a verifier is that skipping them moves no diagnostic, which
+`axle_sema/tests/transform_independence.rs` holds. `factory_inline`,
+`ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
+and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
+intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
 `factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
 list is in [`../pipeline/config.md`](../pipeline/config.md)).
 
@@ -50,7 +56,7 @@ list is in [`../pipeline/config.md`](../pipeline/config.md)).
 | 4 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
 | 5 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
 | 6 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
-| 7 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing |
+| 7 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
 | 8 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
@@ -107,11 +113,16 @@ exhausts the stack, so it runs at `-O0` too.
 
 Per-row constraints beyond the table:
 
-- `cse` requires `licm`; `dce` requires `licm` and `cse`;
-  `branch_outline` requires `dce`; `uninit_alloc` requires `dce`;
-  `monotonic_break` requires `inline_trivial` and `dce`;
-  `gather_prefetch` and `strength_reduce` require `auto_vectorize`;
-  `slot_class` requires `self_tail_call` and `auto_vectorize`.
+- Pre-check: `escape_analyse` requires `ctor_inline` (a verdict taken before the
+  constructor's stores are spliced in is about another program), `escape_promote`
+  requires `escape_analyse`.
+- Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
+  `peephole_cleanup` requires `const_fold_cleanup`; `licm` requires
+  `peephole_cleanup`; `cse` requires `licm`; `dce` requires `licm` and `cse`;
+  `branch_outline` and `uninit_alloc` require `dce`; `monotonic_break` requires
+  `inline_trivial` and `dce`; `auto_vectorize` requires `dce` and
+  `monotonic_break`; `gather_prefetch` and `strength_reduce` require
+  `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
 - Some positions are authored order with no `requires` edge, because a
   mandatory row may not require an optional one: `self_tail_call` runs after
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
@@ -164,7 +175,7 @@ annotation runs after the post-inline rows.
 ## Transforms that are not in either schedule
 
 Six transforms run directly from `SemaPipeline`
-(`hir_builder/pipeline/orchestrate.rs`). Two run before the pre-check half
+(`hir_builder/pipeline/clean_program.rs`). Two run before the pre-check half
 (`synth-destructors`, `prim-bound-dispatch`). Four run after it and before the
 blocking checks: `returns-owned-string`, `upsert-idiom`, `string-acquire`,
 `materialize-temps`. A seventh, `ffi_string_ownership::compute_array_elems`, runs
@@ -183,7 +194,7 @@ half. The last three are the clearest case:
   temporaries to names. Reversing the pair would mean finding a clone, moving it
   into a branch, and keeping its release in step.
 
-The six that run in `orchestrate.rs` go through `pass::watch::run_step`, which
+The six that run in `clean_program.rs` go through `pass::watch::run_step`, which
 files the same ran / gated / inert verdict that the schedule loop files. So "not
 observed" never reads as "changed nothing". Their order and justification are in
 [`../pipeline/overview.md`](../pipeline/overview.md).
@@ -200,4 +211,4 @@ observed" never reads as "changed nothing". Their order and justification are in
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ffi_string_ownership::compute_array_elems` | Runs outside both schedules and is not routed through `pass::watch::run_step`, so the decision journal does not report it | `run_owned_string_elems` in `hir_builder/pipeline/orchestrate.rs` |
+| `ffi_string_ownership::compute_array_elems` | Runs outside both schedules and is not routed through `pass::watch::run_step`, so the decision journal does not report it | `run_owned_string_elems` in `hir_builder/pipeline/clean_program.rs` |

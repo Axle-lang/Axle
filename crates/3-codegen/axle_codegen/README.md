@@ -70,7 +70,7 @@ fold them by need (`compiler/pipeline.rs`), and `post_link.rs` internalises
 and `globaldce`s what the merge left unreferenced.
 `binary/` emits the object and drives `lld`. `target.rs` picks the triple,
 `abi_resolver.rs` resolves runtime symbols through `axle_common::abi`, and
-`labels.rs` is the one place an LLVM label is spelled (CONV-006).
+`labels/` is the one place an LLVM label is spelled (CONV-006).
 `units.rs` partitions a program into several objects, `timings.rs` and
 `attribution.rs` account for where the time and the debug locations went.
 

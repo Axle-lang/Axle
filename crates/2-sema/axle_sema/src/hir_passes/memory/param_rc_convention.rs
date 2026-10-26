@@ -67,7 +67,7 @@ pub fn run(program: &mut HirProgram) {
                 && !captured.contains(&p.id.0)
                 && dominance.is_dominated(fid, i);
             if borrows {
-                p.rc_convention = ParamRcConvention::Borrows;
+                p.set_rc_convention(ParamRcConvention::Borrows);
             }
         }
     }

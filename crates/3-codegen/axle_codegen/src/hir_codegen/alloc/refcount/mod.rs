@@ -1,26 +1,22 @@
-//! `RefcountInc` / `RefcountDec` lowering — increment / decrement the
-//! strong count of a `shared<T>` heap pointer.
+//! `RefcountInc` / `RefcountDec` lowering: increment or decrement the strong
+//! count of a `shared<T>` heap pointer.
 //!
-//! The strong count lives in the 16-byte header
+//! The count is the `i32` at offset 0 of the 16-byte header
 //! ([`SHARED_HEADER_SIZE`](axle_common::limits::SHARED_HEADER_SIZE)) that
-//! `axle_shared_alloc` places immediately **before** the user pointer:
-//! `[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]`. The `strong`
-//! field is at offset 0, so `user_ptr - SHARED_HEADER_SIZE` is the address
-//! of the `i32` strong count. Every node stamps a
-//! [`RefcountAtomicity`](axle_hir::RefcountAtomicity) — sema's
-//! `hir_analyses::thread_locality` decides, this family only transcribes
-//! (CONV-001):
+//! `axle_shared_alloc` places before the user pointer:
+//! `[ strong | weak | size ]`. Each node stamps a
+//! [`RefcountAtomicity`](axle_hir::RefcountAtomicity) from sema's
+//! `hir_analyses::thread_locality`, which this family only transcribes:
 //!
-//! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`, reproducing
-//!   the runtime orderings (`axle_runtime/src/mem/shared/refcount.rs`): increment
-//!   `atomicrmw add … monotonic` (Relaxed); decrement `atomicrmw sub … release`
-//!   (Release), with a last-drop `fence(Acquire)` before the destructor.
-//! * [`RefcountAtomicity::Plain`] — a class proven never to cross a `spawn`:
-//!   plain `load` + `add`/`sub` + `store`, no last-drop fence (no other thread
-//!   can observe or race the count).
+//! * `Atomic` — inline guarded `atomicrmw` with the runtime's orderings
+//!   (`axle_runtime/src/mem/shared/refcount.rs`): increment `add monotonic`,
+//!   decrement `sub release` with a last-drop `fence(Acquire)` before the
+//!   destructor.
+//! * `Plain` — a class proven never to cross a `spawn`: `load` + `add`/`sub` +
+//!   `store`, no fence, since no other thread can race the count.
 //!
-//! Both shapes keep the same null no-op / overflow-underflow-abort guards
-//! and the same last-drop diamond, whose hot path is one compare:
+//! Both keep the null no-op and overflow/underflow-abort guards and the same
+//! last-drop diamond, whose hot path is one compare:
 //!
 //! ```text
 //!     %prev = <atomicrmw sub … release | load+sub+store> ptr %strong, i32 1
@@ -33,19 +29,13 @@
 //!     call void @axle_shared_free(ptr %p)
 //!     br label %rc.end
 //! rc.end:
-//!     ; control resumes here
 //! ```
 //!
-//! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
-//! the inline path is the only one codegen emits.
-//!
-//! # The three pieces
-//!
-//! [`count`] owns the slot and the four atomicity spellings; [`inc`] and
-//! [`dec`] each own their guards. The split is along what a reader checks
-//! separately: the orderings against the runtime, and the control flow against
-//! the diamond above. The `pub(in crate::hir_codegen)` surface is re-exported
-//! here, so every consumer still names `alloc::refcount::<entry>`.
+//! The `axle_refcount_*` runtime symbols are the cold cross-FFI fallback; codegen
+//! emits only the inline path. [`count`] owns the slot and its four atomicity
+//! spellings, [`inc`] and [`dec`] their guards, split along what a reader checks
+//! separately: the orderings against the runtime, the control flow against the
+//! diamond.
 
 pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 

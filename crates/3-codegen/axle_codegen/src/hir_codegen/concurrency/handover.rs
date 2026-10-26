@@ -21,7 +21,7 @@ use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::types::Repr;
 
 use super::discard;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::lower_free_array_ptr;
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::alloc::refcount::{
@@ -30,14 +30,6 @@ use crate::hir_codegen::alloc::refcount::{
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-
-/// The site a co-owned argument's pointer read names, on both halves.
-const CO_OWNED_ARG: &str = "spawn co-owned argument";
-
-/// The sites a transferred argument's pointer read names, one per release shape.
-const HANDED_STRING_ARG: &str = "spawn handed string";
-const HANDED_OBJECT_ARG: &str = "spawn handed object";
-const HANDED_ARRAY_ARG: &str = "spawn handed array";
 
 /// One argument as both halves see it: its handover, its value, and the two
 /// shapes a release may need.
@@ -65,7 +57,7 @@ pub(super) fn raise_co_owned<'ctx, 'hir>(
             ..
         } = arg.handover
         {
-            let ptr = arg.value.expect_pointer(CO_OWNED_ARG)?;
+            let ptr = arg.value.expect_pointer(msg::SPAWN_CO_OWNED_ARG)?;
             emit_refcount_inc_ptr(
                 cg,
                 RefcountAtomicity::Atomic,
@@ -86,7 +78,7 @@ pub(super) fn release_handed<'ctx, 'hir>(
         match arg.handover {
             ArgHandover::Lent | ArgHandover::Abandoned => {}
             ArgHandover::CoOwned { class, .. } => {
-                let ptr = arg.value.expect_pointer(CO_OWNED_ARG)?;
+                let ptr = arg.value.expect_pointer(msg::SPAWN_CO_OWNED_ARG)?;
                 emit_refcount_dec_with_drop(
                     cg,
                     ptr,
@@ -115,13 +107,15 @@ pub(super) fn release_one<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match release {
         HandedRelease::String => {
-            discard::free_string(cg, arg.value.expect_pointer(HANDED_STRING_ARG)?)
+            discard::free_string(cg, arg.value.expect_pointer(msg::SPAWN_HANDED_STRING_ARG)?)
         }
-        HandedRelease::Object(class) => {
-            discard::drop_owned(cg, *class, arg.value.expect_pointer(HANDED_OBJECT_ARG)?)
-        }
+        HandedRelease::Object(class) => discard::drop_owned(
+            cg,
+            *class,
+            arg.value.expect_pointer(msg::SPAWN_HANDED_OBJECT_ARG)?,
+        ),
         HandedRelease::Array(cleanup) => {
-            let ptr = arg.value.expect_pointer(HANDED_ARRAY_ARG)?;
+            let ptr = arg.value.expect_pointer(msg::SPAWN_HANDED_ARRAY_ARG)?;
             lower_free_array_ptr(cg, ptr, arg.ty, cleanup)
         }
         HandedRelease::Struct(id) => {

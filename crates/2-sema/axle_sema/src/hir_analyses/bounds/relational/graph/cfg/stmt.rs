@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::query::BindingWrites;
 use axle_hir::{
     HirElse, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind, LocalId, ParamId,
 };
@@ -17,7 +18,7 @@ use axle_hir::{
 use axle_sema_kernel::graph::build::{Frontier, Jump, LoopPlan, Shape};
 
 use super::Cfg;
-use crate::hir_analyses::relational::domain::decompose::{operand_affine, to_edge};
+use crate::hir_analyses::relational::domain::decompose::{operand_affine, to_edge, GuardOutcome};
 use crate::hir_analyses::relational::domain::terms::{Rel, Term};
 use crate::hir_analyses::relational::graph::cfg_types::Payload;
 
@@ -80,11 +81,11 @@ impl Cfg<'_> {
                 self.note_writes(&ifs.condition);
                 let cond = self.take_payload();
                 let (then_at, else_at) = self.open_branch(&entry, cond);
-                let payload = self.assume_payload(&ifs.condition, true);
+                let payload = self.assume_payload(&ifs.condition, GuardOutcome::Holds);
                 let then_entry = self.wire(&then_at, Shape::Leaf { payload });
                 let mut exits =
                     vec![self.build_block(&mut ifs.then_block, then_entry, update.as_deref_mut())];
-                let payload = self.assume_payload(&ifs.condition, false);
+                let payload = self.assume_payload(&ifs.condition, GuardOutcome::Fails);
                 let else_entry = self.wire(&else_at, Shape::Leaf { payload });
                 // With no `else`, the guard-false assumption *is* the arm: the
                 // fall-through path is the one that proved the negation.
@@ -106,8 +107,8 @@ impl Cfg<'_> {
                 // The ordinary exit carries the guard-false seed into a separate join
                 // node `break` edges also target. Keeping it distinct is the soundness
                 // of `break`: a `break` leaves with the guard still *true*.
-                let guard_false = self.assume_payload(&ws.condition, false);
-                let guard_true = self.assume_payload(&ws.condition, true);
+                let guard_false = self.assume_payload(&ws.condition, GuardOutcome::Fails);
+                let guard_true = self.assume_payload(&ws.condition, GuardOutcome::Holds);
                 let plan = LoopPlan {
                     header,
                     guard_true,
@@ -150,8 +151,8 @@ impl Cfg<'_> {
                 let header = self.take_payload();
                 let (guard_true, guard_false) = match f.condition.as_ref() {
                     Some(cond) => {
-                        let on_true = self.assume_payload(cond, true);
-                        let on_false = self.assume_payload(cond, false);
+                        let on_true = self.assume_payload(cond, GuardOutcome::Holds);
+                        let on_false = self.assume_payload(cond, GuardOutcome::Fails);
                         (on_true, on_false)
                     }
                     // `for (;;)` — no test to prove on either edge.
@@ -235,8 +236,8 @@ impl Cfg<'_> {
                 self.spine(&mut dw.condition);
                 self.note_writes(&dw.condition);
                 let header = self.take_payload();
-                let guard_true = self.assume_payload(&dw.condition, true);
-                let guard_false = self.assume_payload(&dw.condition, false);
+                let guard_true = self.assume_payload(&dw.condition, GuardOutcome::Holds);
+                let guard_false = self.assume_payload(&dw.condition, GuardOutcome::Fails);
                 let plan = LoopPlan {
                     header,
                     guard_true,
@@ -289,6 +290,7 @@ impl Cfg<'_> {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. } => entry,
@@ -357,7 +359,10 @@ impl Cfg<'_> {
         let HirExprKind::RangeBinary(range) = &fs.iterable.kind else {
             return Payload::default();
         };
-        let (written_locals, written_params) = axle_hir::collect_binding_writes(&fs.body);
+        let BindingWrites {
+            locals: written_locals,
+            params: written_params,
+        } = axle_hir::collect_binding_writes(&fs.body);
         if written_locals.contains(v) {
             return Payload::default();
         }

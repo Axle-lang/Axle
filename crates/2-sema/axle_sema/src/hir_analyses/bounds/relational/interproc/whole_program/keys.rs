@@ -101,7 +101,7 @@ pub(super) fn exit_summary(unit: &Unit, out: &[NodeFacts]) -> Dbc {
         else {
             continue;
         };
-        tighten(&mut summary, DiffKey::new(hi, lo), bound.0);
+        tighten(&mut summary, DiffKey::new(hi, lo), bound.limit);
     }
     summary
 }

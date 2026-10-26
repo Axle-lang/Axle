@@ -18,25 +18,25 @@
 //!
 //! ## Subsystem order
 //!
-//! `driver` owns both phases; `walker` threads the per-function state through the
-//! mutable one. The siblings group as:
+//! `driver` owns both phases; `walk` threads the per-function state through the
+//! mutable one. The rest group by what they answer:
 //!
-//! - **the shared-borrow fact tables** — `program_tables` (what a body reads),
-//!   `collectors` (the program-level collectors), `exit_retention`,
-//!   `owned_object`, `closure_env`, `field_plan` / `field_store`, `own_params`,
-//!   `returns_fresh` / `parked_locals` (the names a returned value is parked
-//!   under) / `transferred`, `moved_out`, `elem_ownership`, `join_ownership`,
-//!   `borrow_alias`, `net_zero_alias`, `withheld`, `unwind_reach` /
-//!   `terminates`, `realias`;
-//! - **the per-function walk** — `walker` (built by `for_function`) plus the
-//!   `impl Walker` steps: `handle_stmt`, `handle_decl`, `handle_return`,
-//!   `handle_store` / `future_handle` (a launch handle's hand-over),
-//!   `walker_ops`, `unwind_withheld`, `block_tail`, `scope`, `emit_dec`, `first_store`,
-//!   `local_cfg` / `local_flow`, `local_reclaim`, `string_reclaim`,
-//!   `shared_reclaim`, `explicit_free`, `sole_use_temps`, `acquisition`,
-//!   `classify`, `reclaimable_ty`;
-//! - **`release`**, the vocabulary: which names reach storage, what a release
-//!   is, and why one is withheld.
+//! - `program` — the shared-borrow fact tables: destructor registry, callee
+//!   argument ownership, fresh-returning functions, closure environments, owning
+//!   enums, the program tables a body reads;
+//! - `bindings` — per-binding facts: borrow and net-zero aliases, moved-out and
+//!   transferred names, parked names, hand-written frees, the cleanup-shape
+//!   classification;
+//! - `ledger` — the release vocabulary (`release`, `withheld`), the batch order,
+//!   the open-set audit, the origin table and the cleanup frame (`scope`);
+//! - `walk` — the walker and its per-statement, per-declaration, per-return and
+//!   block-tail steps, `emit_dec`, and what an exit retains;
+//! - `reclaim` — releasing the value a reassignment supersedes;
+//! - `fields` — releasing the value a field store displaces;
+//! - `handles` — `Future<T>` launch handles;
+//! - `elements` — objects held in `T[]` slots;
+//! - `unwind` — which `try` receives a raised class and the cleanups each raising
+//!   site replays.
 //!
 //! ## The release ledger
 //!
@@ -58,75 +58,25 @@
 //! `RefcountDec`, matched by the `RefcountInc` `hir_passes::refcount_balance`
 //! prepends — so it registers directly and the ledger never sees it.
 
-mod acquisition;
+mod bindings;
+mod driver;
+mod elements;
+mod fields;
+mod handles;
+mod ledger;
+pub(in crate::hir_passes) mod program;
+mod reclaim;
+mod unwind;
+mod walk;
+
 #[cfg(test)]
 mod awaited_tests;
-mod block_tail;
-mod borrow_alias;
-mod classify;
-mod closure_env;
-mod collectors;
-mod driver;
-mod elem_ownership;
-mod emit_dec;
-mod exit_retention;
 #[cfg(test)]
 mod exit_scene;
-mod explicit_free;
-mod field_plan;
-mod field_store;
-mod first_store;
-mod for_function;
-mod fresh_arrays;
-mod future_handle;
-mod handle_decl;
-mod handle_return;
-mod handle_stmt;
-mod handle_store;
-mod join_ownership;
-mod local_cfg;
-mod local_flow;
-mod local_reclaim;
-mod moved_out;
-mod net_zero_alias;
-mod own_params;
-mod owned_object;
-mod parked_locals;
-mod program_facts;
-mod program_tables;
-mod realias;
-mod reclaimable_ty;
-mod release;
-mod release_audit;
-mod release_order;
-pub(in crate::hir_passes) mod returns_fresh;
-mod scope;
-mod shared_reclaim;
-mod sole_use_temps;
-mod string_reclaim;
-mod terminates;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
-mod transferred;
-mod unwind_reach;
-mod unwind_stamp;
-mod unwind_withheld;
-mod walker;
-mod walker_ops;
-mod withheld;
 
 /// The pass entry point: insert every scope-exit cleanup this program owes.
 pub use driver::run;
-
-// The names a sibling reaches through `super::`. Re-exported here rather than
-// imported per file so the pass has one place that says where each vocabulary
-// item lives, and so moving one between submodules stays a one-line change.
-use closure_env::ClosureEnvDrop;
-use collectors::collect_locals;
-use owned_object::{drop_owned_object_nullable, is_drop_owned_object};
-use scope::{CleanupEntry, CleanupScope, ScopeSerial};
-use walker::Walker;
-
-use crate::hir_analyses::alloc_routing::classify_array_buffer_init;

@@ -110,8 +110,10 @@ freeing a stack address corrupts the allocator.
 | `string` — any other plain user `string[]` | safe | safe **against a double free**, and it leaks the payloads | The array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` — a collection's stamped backing `string[]` | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }`; owned elements freed once, no leak |
 | `Shared<MyClass>` (`HeapShared<T>`) | `RefcountInc(new)` on every store (co-own); a displaced live referent is not dec'd — a fresh slot is null (`zero_data`), an overwrite in user code conservatively leaks it, and a collection mutator reclaims it via `ReclaimSlot` | walk decrements each non-null slot; on the last-strong drop it runs U's destructor (when U has one registered) then `axle_shared_free(slot)`, before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec(class) }`; no leak at teardown |
-| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is not dropped at the store (conservative leak, memory-safe) | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
+| `User<MyClass>` (`new`-allocated, not `shared`) with a `drop()`, in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`), and conservatively leaked otherwise | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }`; no leak at teardown |
 | `User<MyClass>` with a `drop()`, in any other buffer | safe | safe **against a double free**, and it leaks the objects | The buffer is not proven the objects' only route, so no per-slot cleanup — see §"Element cleanup walk" |
+| `dyn Trait` (`User<trait>`), in a buffer this scope alone owns the objects of | copy of the incoming handle; a displaced slot is released at the store once the buffer is proven **written-only** (`element_reclaim`) | walk dispatches on each non-null slot's `__type_id`: the implementer's destructor (when it has one) then `libc::free(slot)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::TraitObject(trait) }`; a `dyn Trait[]` **field** is walked by the class's synthesized destructor, and a generic container's move-in store is stamped `Consumes` |
+| `dyn Trait` in any other buffer | safe | safe **against a double free**, and it leaks the objects | No proof the slots are the objects' only route |
 | Pointer / `ptr<T>` / opaque handles | safe | safe | The array owns the handle bytes, not what they point at |
 
 ### How a `string[]` owns its payloads
@@ -223,7 +225,8 @@ For element types that carry ownership, cleanup is
 | `HeapShared<U>` | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
 | `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
 | User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
-| User class with `drop()` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| `dyn Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the implementer's `__dtor()` (if registered), then `libc::free` |
+| User class with `drop()`, or `dyn Trait` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
 | `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | Everything else | — | `None` | No per-slot work |
@@ -232,8 +235,8 @@ For element types that carry ownership, cleanup is
 
 The first two rows are **arithmetic**, not releases: a decrement balances a
 count the store itself incremented, so running one on a slot two arrays share
-costs nothing. The `DtorThenFree` and `FreeString` rows **release storage**, and
-running either on a slot another owner still holds is a double free.
+costs nothing. The `DtorThenFree`, `TraitObject` and `FreeString` rows **release
+storage**, and running one on a slot another owner still holds is a double free.
 
 That release passes through no ledger:
 
@@ -252,16 +255,18 @@ Where each caller's answer comes from:
 
 | Caller | `strings` | `objects` |
 |---|---|---|
-| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elem_ownership`, per binding |
+| `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding |
 | `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned` — a field is filled only by an `own` / `new` value (a borrow is E0513), so the parent's destructor is its sole releaser |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
 
 #### `elem_ownership` is deny-by-default
 
-`drop_insertion::elem_ownership` grants `Owned` only when all of these hold:
+`drop_insertion::elements::elem_ownership` grants `Owned` only when all of these hold:
 
-- the binding's initialiser is a buffer this scope allocated;
+- the binding's initialiser is a buffer this scope allocated, or a call to a
+  callee `elements/owned_array_producers` proved hands back a fresh array whose
+  live slots nobody else owns;
 - every store moves in an object nothing else owns;
 - every appearance of the buffer is one of a short list: the store,
   `arr.length`, a field read through a slot, a slot handed to a parameter the
@@ -270,6 +275,18 @@ Where each caller's answer comes from:
 `ArrayRepeat` and `ArrayConcat` are not accepted initialisers even though each
 mints a buffer: the first writes one object into every slot, the second copies
 element pointers out of two source arrays, and both make the slots aliases.
+
+#### The producer verdict
+
+`elements/owned_array_producers` is the per-callee fixpoint behind the call
+case: it is `true` when every return path of a function yields a buffer the
+function's own `sole_object_owners` proved, a direct allocation (whose unset
+slots are null), or a call to another proven producer. It is also the third
+producer fact an exit reads: a result that is one cannot name the storage of any
+operand, so `walk::exit_retention` releases them (`return parse(table, …)`
+frees `table`). A callee that builds its result from an operand, parks a local
+anywhere, or fills a slot with a projection is not in the set — a leak, never a
+double free.
 
 #### Why the walk is null-safe
 
@@ -313,6 +330,28 @@ displaced element.
   the full array walk — one iteration: load, null-skip, apply cleanup, no loop.
 - Codegen lowers it in `hir_codegen::mem::reclaim_slot`.
 - The disposition is stamped by sema (CONV-001), never re-derived.
+
+### Element store reclaim (user code)
+
+A store the user writes — `k[0] = new Big()` on a local `malloc<T>(n)` buffer, or
+`self.cells[i] = new Big()` on a `T[]` field — gets the same `ReclaimSlot`
+through `drop_insertion`'s `walk/element_store.rs`, under a proof stricter than
+the teardown walk's.
+
+- **Why stricter.** The teardown walk runs at scope exit, when every read of a
+  slot has already happened. A release at the store runs mid-scope, so anything
+  that still names the displaced object would dangle from that statement on.
+- **The fact.** `elements/element_reclaim.rs` admits a buffer only when its slots
+  are **written, never read**: `arr.length`, scalar field reads, writes through
+  a slot, statement-position stores of fresh unique owners, and (for a field) a
+  whole-field store of a fresh slot-owning buffer. A `let k = arr[i]`, an element
+  passed or returned, or a storage-naming field read refuses the place. Two sets
+  carry it: `LocalElementOwners` (refining the body's teardown proof) and
+  `FieldElementOwners` (a standalone class's field, proved program-wide).
+- **Order.** The store's value is materialised into a pass temporary first, so a
+  throwing constructor unwinds while the slot still owns what it holds.
+- **Refused shapes leak.** A refused buffer keeps its teardown walk and abandons
+  whatever a store overwrites — never a second release.
 
 ## Refcount on element assignment
 
@@ -640,7 +679,7 @@ keeps that type.
 
 An inline `T[N]` constructor is the case that needs routing, because it carries
 no header of its own — *until a `T[]` slot asks it to*. The slot is what
-decides, and it decides once, in `collections::array_repeat_impl`:
+decides, and it decides once, in `array_repeat::array_repeat_impl`:
 
 | The constructor reaches… | Result |
 |---|---|
@@ -667,7 +706,7 @@ to the place's own N elements — an `ArrayInit`, exactly the shape `[v, v, …]
 has always built for such a place, at any N.
 
 Which slot a constructor reached is decided once, in
-`collections::array_repeat_impl`, from `coerce::into_slot::SlotKind`:
+`array_repeat::array_repeat_impl`, from `coerce::into_slot::SlotKind`:
 
 | Reached | `SlotKind` | Consequence |
 |---|---|---|
@@ -748,7 +787,7 @@ pops). Freeing such a buffer as if headered (`ptr - 16`) corrupts the heap.
 So `hir_builder` stamps `HirExprKind::ArrayRepeat.headered = true` when the
 constructor flows into a dynamic `T[]` slot
 (`hir_builder::expr::assignment::lower_rhs_for_slot` →
-`collections::array_repeat_impl` → codegen's `array_repeat_headered`). A
+`array_repeat::array_repeat_impl` → codegen's `array_repeat_headered`). A
 `headered` `ArrayRepeat`:
 
 - skips stack promotion in `hir_builder` (always heap);

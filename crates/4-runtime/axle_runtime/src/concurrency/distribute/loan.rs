@@ -37,7 +37,7 @@
 //!
 //! A loan whose owner has no serving row is dropped rather than guessed at: a
 //! wrong owner frees a payload a live frame may still read. A dropped loan
-//! releases its own result ([`discard_releasing`]), so nothing leaks; the price is
+//! releases its own result ([`Loan::discard`]), so nothing leaks; the price is
 //! liveness: the owner's `OnLoan` row is never settled, so an `await` on that
 //! handle does not return.
 
@@ -140,7 +140,7 @@ pub(crate) fn is_lent_by_a_thread(handle: i64) -> bool {
 /// Called on the borrowing carrier, which holds no row of the owner's table and
 /// touches none: what it leaves is one entry on the owner's inbox. An owner
 /// that can no longer be posted to has the loan discarded here, its result
-/// released ([`discard_releasing`]).
+/// released ([`Loan::discard`]).
 pub(crate) fn post_completed(owner: HandleOwner, loan: Loan) {
     let home = match owner {
         HandleOwner::Carrier(id) => crate::carrier_registry::inbox_of(id),
@@ -148,7 +148,7 @@ pub(crate) fn post_completed(owner: HandleOwner, loan: Loan) {
     };
     match home {
         Some(owner_inbox) => owner_inbox.post_loan(loan),
-        None => discard_releasing(loan),
+        None => loan.discard(),
     }
 }
 
@@ -210,30 +210,69 @@ pub(crate) fn settle_round() -> bool {
 ///
 /// Called by the thread's teardown, after its table is gone: the rows these
 /// results were owed to went with it, and nobody awaits them any more. Each is
-/// discarded releasing its result ([`discard_releasing`]), and a result that
+/// discarded releasing its result ([`Loan::discard`]), and a result that
 /// raised carries a capture only this drop can free.
 pub(crate) fn discard_unsettled() {
     let Some(loans) = inbox::with_existing_inbox(|own| own.take_loans()) else {
         return;
     };
-    loans.into_iter().for_each(discard_releasing);
+    loans.into_iter().for_each(Loan::discard);
 }
 
-/// Discard `loan` after releasing the owned result it carries.
-///
-/// The release pair travels with the loan for this case — nobody awaits the
-/// result — and its decoding belongs to the coroutine engine, so the release is
-/// here, above both, rather than in `Loan::discard`, which the inbox itself
-/// calls when it is dropped and may not name the engine. A loan the inbox
-/// discards on its own drop therefore still leaks its result; that is a thread
-/// whose inbox outlived its teardown drain, and no row exists to say otherwise.
-fn discard_releasing(loan: Loan) {
-    let Loan::Completed {
-        result, release, ..
-    } = &loan;
-    // SAFETY: `result` is the value the task returned, this loan is its only
-    // holder and is discarded here, so this is the one release it will see; the
-    // release is null-safe for a task that threw before its `return`.
-    unsafe { ResultDrop::of_task(*release).release(*result) };
-    loan.discard();
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use crate::task::tcb::ResultRelease;
+
+    use super::*;
+
+    thread_local! {
+        static DESTRUCTED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    extern "C" fn count_destruction(_object: *mut u8) {
+        DESTRUCTED.with(|count| count.set(count.get() + 1));
+    }
+
+    fn loan_owning_a_heap_object() -> Loan {
+        // SAFETY: a plain allocation handed to `ResultDrop::Owned`, which frees it.
+        let object = unsafe { libc::malloc(8) } as i64;
+        Loan::Completed {
+            handle: 1,
+            result: object,
+            exception: None,
+            release: ResultRelease {
+                kind: axle_common::abi::ASYNC_DROP_OWNED,
+                dtor: Some(count_destruction),
+            },
+        }
+    }
+
+    /// A discarded loan runs the result's destructor once, and a loan with no
+    /// owned result runs none.
+    #[test]
+    fn test_discard_runs_the_result_destructor_once() {
+        let before = DESTRUCTED.with(Cell::get);
+        loan_owning_a_heap_object().discard();
+        assert_eq!(DESTRUCTED.with(Cell::get), before + 1);
+
+        Loan::Completed {
+            handle: 2,
+            result: 0,
+            exception: None,
+            release: ResultRelease::NONE,
+        }
+        .discard();
+        assert_eq!(DESTRUCTED.with(Cell::get), before + 1);
+    }
+
+    /// The teardown drain releases every posted result.
+    #[test]
+    fn test_discard_unsettled_releases_posted_results() {
+        let before = DESTRUCTED.with(Cell::get);
+        inbox::current_inbox().post_loan(loan_owning_a_heap_object());
+        discard_unsettled();
+        assert_eq!(DESTRUCTED.with(Cell::get), before + 1);
+    }
 }

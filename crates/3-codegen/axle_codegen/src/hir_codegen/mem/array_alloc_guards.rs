@@ -36,7 +36,7 @@ use axle_codegen_kernel::heap::{self, AllocLabels, AllocRequest};
 use axle_codegen_kernel::ir::{Function, Int, Pointer};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime_call::emit_runtime_guard;
+use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -59,9 +59,11 @@ pub(super) fn emit_count_guard<'ctx, 'hir>(
     emit_runtime_guard(
         cg,
         bad,
-        labels::LL_ARR_SIZE_PANIC,
-        labels::LL_ARR_SIZE_OK,
-        labels::LL_ARR_SIZE_ABORT,
+        GuardLabels {
+            panic: labels::LL_ARR_SIZE_PANIC,
+            ok: labels::LL_ARR_SIZE_OK,
+            abort: labels::LL_ARR_SIZE_ABORT,
+        },
         abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG,
     )
 }

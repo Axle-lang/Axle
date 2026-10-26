@@ -6,7 +6,7 @@
 //! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
 //! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
 //! `CloseStdlibHandle`, `CancelFutureHandle`, `DropOwnedObject`,
-//! `DropEnumPayload` — synthesised by the
+//! `DropTraitObject`, `DropEnumPayload` — synthesised by the
 //! drop-insertion passes; these have no source equivalent. Decoration
 //! like `span` stays on every node for diagnostics.
 //!
@@ -42,7 +42,7 @@ pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
 
-use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
+use crate::expr::{EnvTier, HirExpr, HirExprKind, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 
@@ -74,6 +74,22 @@ impl HirStmt {
     /// Wrap a statement `kind` with its source `span`.
     pub fn new(kind: HirStmtKind, span: Span) -> Self {
         Self { span, kind }
+    }
+
+    /// Stamp `uninit_ok` on the array a `let` statement allocates — the fact's
+    /// one write door, shared by the two passes that prove the zero-fill dead
+    /// (`uninit_alloc` and the calloc elision of `array_idioms`). A statement
+    /// that declares no `T[N]` carries no such fact and is left untouched.
+    pub fn set_declared_array_uninit_ok(&mut self) {
+        let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
+            return;
+        };
+        let Some(init) = decl.init.as_mut() else {
+            return;
+        };
+        if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
+            *uninit_ok = true;
+        }
     }
 }
 
@@ -156,8 +172,9 @@ pub enum HirStmtKind {
     /// `cleanup` to release the displaced element. Reuses the same
     /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
     /// emits (`FreeString` frees an owned `string`, `RefcountDec` decs a
-    /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class), so
-    /// there is no reclaim-specific runtime call.
+    /// co-owned `Shared<U>`, `DtorThenFree` tears down an owned class,
+    /// `TraitObject` dispatches on a `dyn Trait` slot's `__type_id`), so there
+    /// is no reclaim-specific runtime call.
     ///
     /// Inserted by `axle_sema`'s per-instantiation reclaim rewrite (sibling
     /// of the element store-inc) only in a **public collection mutator**,
@@ -265,6 +282,28 @@ pub enum HirStmtKind {
         nullable: bool,
     },
 
+    /// Compiler-inserted teardown of a **trait-typed owned binding** at scope
+    /// exit. A `dyn Trait` value is a bare object pointer whose concrete class
+    /// is known only at run time, so no single destructor can be named: codegen
+    /// loads the object's `__type_id` and dispatches over the trait's
+    /// implementers (`HirProgram::trait_impl_closure`), running each class's
+    /// destructor (when it has one) before releasing the
+    /// object.
+    ///
+    /// The emitted statement carries only the trait; the implementer set and
+    /// each class's destructor are facts sema already published. Inserted only
+    /// for a binding the release ledger proved this scope solely owns — a fresh
+    /// allocation, a call proven to hand its result over, or an `own`
+    /// parameter — never for a `dyn` value read out of a field or an array,
+    /// which is a second name for an object its container releases. The trait's
+    /// one shared release function (`HirProgram::trait_destroy_fns`) carries one
+    /// with `nullable: true`; every other release site calls it.
+    DropTraitObject {
+        trait_id: TypeId,
+        ptr: HirExpr,
+        nullable: bool,
+    },
+
     /// Compiler-inserted teardown of a payload-bearing enum **local** at
     /// scope exit: load the tag, switch on the discriminant, and free the
     /// active variant's owning fields (a `string` is `axle_string_free`d).
@@ -351,17 +390,16 @@ pub enum HirStmtKind {
     /// direction invariant that makes this rewrite sound.
     ArrayMove(HirArrayMoveStmt),
 
-    /// A nested declaration (`fn`, `class`, `struct`, …) appearing
-    /// inside a function body. Stored by its HirProgram index so the
-    /// statement list stays shallow.
+    /// A nested `fn` appearing inside a function body. Stored by its
+    /// HirProgram index so the statement list stays shallow.
     ///
     /// **Closure-capture is unsupported**: a nested `fn` lowered to
     /// a top-level [`crate::HirFunction`] cannot reach the enclosing
     /// function's locals. Sema emits E0002 (`undefined_variable`)
-    /// when the body refers to an outer binding. The
-    /// [`NestedItemRef::Type`] variant is rejected by codegen with
-    /// `Unsupported(UNSUPPORTED_NESTED_TYPE)` — only nested
-    /// functions reach a real lowering.
+    /// when the body refers to an outer binding. A nested type is refused
+    /// at lowering with E0705, and the [`NestedItemRef::Type`] variant is a
+    /// hand-built-HIR backstop codegen rejects as an internal error
+    /// (`NESTED_TYPE_LEAKED_PAST_SEMA`).
     NestedItem(NestedItemRef),
 
     /// Sema emitted a diagnostic on this statement but kept the block

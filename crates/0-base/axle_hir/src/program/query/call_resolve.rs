@@ -28,39 +28,13 @@ impl HirProgram {
         target.named_function(|class, method| self.resolve_method(class, method).map(|f| f.id))
     }
 
-    /// Resolve a class's constructor to its [`FunctionId`] by name
-    /// ([`crate::naming::ctor_of`]) — a linear scan over `functions`, since a
-    /// `Constructor` target carries no positional method slot the canonical
-    /// [`Self::resolve_call_fid`] indexes. `None` for a non-class type or an
-    /// unregistered ctor.
-    ///
-    /// O(F) per call — right for a per-site resolution (a diagnostic). A
-    /// consumer resolving *every* class's ctor takes
-    /// [`Self::ctor_fid_by_class`] instead, which pays the name index once.
-    pub fn resolve_ctor_fid(&self, class: TypeId) -> Option<FunctionId> {
-        let (HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }) =
-            self.type_def(class)
-        else {
-            return None;
-        };
-        let qualified = naming::ctor_of(name);
-        self.functions
-            .iter()
-            .find(|f| f.name == qualified)
-            .map(|f| f.id)
-    }
-
     /// Every class's constructor, as `TypeId → FunctionId`.
     ///
-    /// The batch form of [`Self::resolve_ctor_fid`]: one pass over `functions`
-    /// to index by name, then one over `types`, so resolving every class costs
-    /// O(F + T) rather than the O(F·T) that per-class scanning would.
-    ///
-    /// Batch and per-site answer the same question, so they live together —
-    /// three analyses (`call_graph`, `may_throw`, `nofree`) each held a private
-    /// copy of this map, and each copy was a place the ctor-naming convention
-    /// could be updated in isolation. The comment above each said it mirrored
-    /// the others, which documents a duplication rather than removing one.
+    /// Resolves by constructor name, so a class declaring several constructors
+    /// maps to the first. One pass over `functions` indexes by name and one over
+    /// `types` resolves, O(F + T) rather than O(F·T). Held here once so the
+    /// ctor-naming convention has a single copy for `call_graph`, `may_throw`
+    /// and `nofree` alike.
     pub fn ctor_fid_by_class(&self) -> HashMap<TypeId, FunctionId> {
         let by_name = self.fn_id_by_name();
         self.types
@@ -79,14 +53,10 @@ impl HirProgram {
 
     /// Every top-level function by its (qualified) name, in one pass.
     ///
-    /// The index behind every "resolve these names" batch. A consumer that
-    /// resolves one name calls [`Self::resolve_ctor_fid`] and pays O(F) once;
-    /// a consumer resolving one per *type* must not pay it per type, and this
-    /// is what turns that O(T·F) into O(T + F).
-    ///
-    /// Names are borrowed from the program, so the map lives no longer than
-    /// the borrow — the right lifetime for it: an index built before more
-    /// functions are pushed would answer for a program that no longer exists.
+    /// The index behind every "resolve these names" batch: one pass instead of
+    /// a scan per type, O(T + F) rather than O(T·F). Names are borrowed from the
+    /// program, so the map cannot outlive a program that more pushes would
+    /// change.
     pub fn fn_id_by_name(&self) -> HashMap<&str, FunctionId> {
         self.functions
             .iter()

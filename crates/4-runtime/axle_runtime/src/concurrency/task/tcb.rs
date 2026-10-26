@@ -234,6 +234,12 @@ impl TaskControlBlock {
         let stack = unsafe {
             let block: &mut TaskControlBlock = &mut *this;
             block.release_arena();
+            // The block owns its activation-context stack, and the field's
+            // destructor does not run below. A task that activated a context
+            // and returned never reached a deactivation, so the loader's frames
+            // are released here, on the path that still holds the block.
+            #[cfg(target_family = "windows")]
+            block.activation.release();
             // The last switch out of the task saved the platform's view of how
             // far the stack grew; the pool's reset needs it on the platform
             // that grows stacks behind the runtime's back.
@@ -245,8 +251,9 @@ impl TaskControlBlock {
             if let Some(stashed) = block.outcome.take() {
                 stashed.discard();
             }
-            // Every field left behind is trivial, so no destructor runs over the
-            // bitwise copy.
+            // The stack is read out below and the activation stack released
+            // above; every field left behind is trivial, so no destructor runs
+            // over the bitwise copy.
             core::ptr::read(core::ptr::addr_of!(block.stack))
         };
         // SAFETY: `MaybeUninit<TaskControlBlock>` has the block's own size and

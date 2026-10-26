@@ -59,19 +59,21 @@ fn parameter_count(globals: &[HirGlobal], sites: &CtorSites, count_expr: &HirExp
     // restate its operator table. The copy is a count expression, evaluated
     // once and discarded.
     let mut substituted = count_expr.clone();
-    Substituted(&values).visit_expr(&mut substituted);
+    Substituted { values: &values }.visit_expr(&mut substituted);
     const_int(globals, &substituted)
 }
 
 /// Replaces each `Param` with the constant its construction sites agree on.
 /// A parameter left unreplaced is one no site pinned, and `const_int` then
 /// declines the whole tree — the conservative answer.
-struct Substituted<'a>(&'a HashMap<ParamId, i128>);
+struct Substituted<'a> {
+    values: &'a HashMap<ParamId, i128>,
+}
 
 impl HirVisitMut for Substituted<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Param(id) = expr.kind {
-            if let Some(&value) = self.0.get(&id) {
+            if let Some(&value) = self.values.get(&id) {
                 expr.kind = HirExprKind::IntLiteral(value);
             }
         }

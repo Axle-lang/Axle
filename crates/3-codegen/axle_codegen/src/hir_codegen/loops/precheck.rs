@@ -1,23 +1,22 @@
-//! Hoisted loop bounds prechecks — the once-per-nest trap emitted in a loop's
+//! Hoisted loop bounds prechecks: the once-per-nest trap emitted in a loop's
 //! preheader, shared by the `for-of` range engine and the `while` / `for`
 //! builder.
 //!
 //! Sema (`hir_analyses::loop_bounds_hoist`, `hir_passes::auto_vectorize`) has
 //! proved every access a [`HirBoundsPrecheck`] speaks for covered by it and
-//! flipped those guards to `Elided`. This transcribes the check (CONV-001):
-//! the span the group covers over the nest, then its three obligations —
-//! `min ≥ 0`, `max + extent ≤ length`, and `max + 1 ≤ index_limit` when sema
-//! stamped a limit.
+//! flipped those guards to `Elided`. This transcribes the check: the span the
+//! group covers over the nest, then its three obligations, `min ≥ 0`,
+//! `max + extent ≤ length`, and `max + 1 ≤ index_limit` when sema stamped a
+//! limit.
 //!
 //! The span is formed in the width sema stamped (`HirBoundsPrecheck::width`):
-//! 64 bits when the operands are narrow enough that no sum can pass `2^63`,
-//! else 128, where sema's bounds on the strides and the nest depth
-//! (`axle_sema_kernel::induction::span`) keep every sum exact. Either way the
-//! checks compare the integers the argument is about, not their residues. All
-//! of it sits behind the loops' own first tests, one per level and nested as
-//! the loops are — when any level runs no iteration, the group's accesses
-//! never run, and neither the precheck nor any bound of a level inside it is
-//! evaluated.
+//! 64 bits when the operands are narrow enough that no sum can pass `2^63`, else
+//! 128, where sema's bounds on the strides and the nest depth
+//! (`axle_sema_kernel::induction::span`) keep every sum exact. The checks thus
+//! compare the integers the argument is about, not their residues. All of it
+//! sits behind the loops' own first tests, one per level and nested as the
+//! loops are: when any level runs no iteration, neither the precheck nor any
+//! bound of a level inside it is evaluated.
 
 use axle_hir::{HirBoundsPrecheck, HirExpr, HirPrecheckLevel};
 
@@ -34,9 +33,9 @@ use crate::hir_codegen::mem;
 use crate::hir_codegen::mem::IndexGuard;
 use crate::labels;
 
-/// Emit each stamped precheck, in the current (preheader) block. Each guard
-/// positions the builder on its continuation block, so the last one is where
-/// the caller then branches into the loop header.
+/// Emits each stamped precheck in the preheader. Each guard leaves the builder on
+/// its continuation block, so the last one is where the caller branches into the
+/// loop header.
 pub(in crate::hir_codegen) fn emit_bounds_prechecks<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     prechecks: &[HirBoundsPrecheck],
@@ -55,6 +54,7 @@ struct WideLevel<'ctx> {
     stride: i64,
 }
 
+/// Emits one precheck behind a guard per level of its nest.
 fn emit_precheck<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pc: &HirBoundsPrecheck,
@@ -63,9 +63,9 @@ fn emit_precheck<'ctx, 'hir>(
     if pc.levels.is_empty() {
         return Err(internal_err(msg::PRECHECK_WITHOUT_LEVEL));
     }
-    // One guard per level, each level's bounds lowered inside the guards of the
-    // levels around it: a bound that can trap (a division by zero when the nest
-    // is empty) must not run on an iteration the program never reaches.
+    // Each level's bounds are lowered inside the guards of the levels around it:
+    // a bound that can trap (a division by zero in an empty nest) must not run
+    // where the program never reaches.
     let mut levels = Vec::with_capacity(pc.levels.len());
     let mut guards = Vec::with_capacity(pc.levels.len());
     for level in &pc.levels {
@@ -89,25 +89,44 @@ fn emit_precheck<'ctx, 'hir>(
     }
 
     let base = widen(cg, wide, &pc.base)?;
-    let (min, max) = span(cg, wide, base, &levels, pc)?;
+    let (min, max) = span(
+        cg,
+        NestSpan {
+            base,
+            levels: &levels,
+            pc,
+        },
+    )?;
     let len = mem::stamped_array_len(cg, &pc.receiver, pc.len_source)?;
     let wide_len = cg.ir().int_s_extend(len, wide, labels::LL_SEXT)?;
 
     let zero = constant(wide, 0);
-    trap_when(cg, IntCmp::signed(OrderRel::Lt), min, zero, len)?;
+    let below_zero = BoundsTrap {
+        cmp: IntCmp::signed(OrderRel::Lt),
+        lhs: min,
+        rhs: zero,
+        len,
+    };
+    trap_when(cg, below_zero)?;
     let reach = cg
         .ir()
         .int_add(max, constant(wide, i64::from(pc.extent)), labels::LL_ADD)?;
-    trap_when(cg, IntCmp::signed(OrderRel::Gt), reach, wide_len, len)?;
+    let past_length = BoundsTrap {
+        cmp: IntCmp::signed(OrderRel::Gt),
+        lhs: reach,
+        rhs: wide_len,
+        len,
+    };
+    trap_when(cg, past_length)?;
     if let Some(limit) = pc.index_limit {
         let past = cg.ir().int_add(max, constant(wide, 1), labels::LL_ADD)?;
-        trap_when(
-            cg,
-            IntCmp::signed(OrderRel::Gt),
-            past,
-            constant(wide, limit),
+        let past_limit = BoundsTrap {
+            cmp: IntCmp::signed(OrderRel::Gt),
+            lhs: past,
+            rhs: constant(wide, limit),
             len,
-        )?;
+        };
+        trap_when(cg, past_limit)?;
     }
 
     for guard in guards.into_iter().rev() {
@@ -129,8 +148,8 @@ fn constant(repr: IntRepr<'_>, value: i64) -> Int<'_> {
     repr.const_bits(value as u64, SignFill::of_signed(i128::from(value)))
 }
 
-/// Lower `expr` and extend it to the span width by its own signedness — the
-/// integer it denotes, whatever its type.
+/// Lowers `expr` and extends it to the span width by its own signedness, which
+/// yields the integer it denotes whatever its type.
 fn widen<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     wide: IntRepr<'ctx>,
@@ -154,16 +173,23 @@ fn widen_level<'ctx, 'hir>(
     })
 }
 
+/// The widened base of the access and each level's widened bounds, the nest a
+/// group's span is formed over.
+struct NestSpan<'a, 'ctx> {
+    base: Int<'ctx>,
+    levels: &'a [WideLevel<'ctx>],
+    pc: &'a HirBoundsPrecheck,
+}
+
 /// `(min, max)` of the group over the nest:
 /// `base + window + Σ stride · (T − 1)`, the negative strides lowering the
 /// minimum and the positive ones raising the maximum.
 fn span<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    wide: IntRepr<'ctx>,
-    base: Int<'ctx>,
-    levels: &[WideLevel<'ctx>],
-    pc: &HirBoundsPrecheck,
+    nest: NestSpan<'_, 'ctx>,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
+    let NestSpan { base, levels, pc } = nest;
+    let wide = base.repr();
     let mut min = cg
         .ir()
         .int_add(base, constant(wide, pc.window.lo), labels::LL_IDX_SPAN_MIN)?;
@@ -174,7 +200,7 @@ fn span<'ctx>(
         if level.stride == 0 {
             continue;
         }
-        let last = last_iteration(cg, wide, level)?;
+        let last = last_iteration(cg, level)?;
         let reach = cg
             .ir()
             .int_mul(last, constant(wide, level.stride), labels::LL_MUL)?;
@@ -192,9 +218,9 @@ fn span<'ctx>(
 /// non-negative and the division unsigned.
 fn last_iteration<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    wide: IntRepr<'ctx>,
     level: &WideLevel<'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
+    let wide = level.limit.repr();
     let distance = cg.ir().int_sub(level.limit, level.first, labels::LL_SUB)?;
     let before_last = cg
         .ir()
@@ -209,15 +235,21 @@ fn last_iteration<'ctx>(
     )?)
 }
 
-/// Trap when `lhs <cmp> rhs`. The report carries the array's length; the index
-/// it names is the span's extreme, truncated to the runtime's width.
-fn trap_when<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
+/// A comparison that traps when it holds, and the array length the report names.
+struct BoundsTrap<'ctx> {
     cmp: IntCmp,
     lhs: Int<'ctx>,
     rhs: Int<'ctx>,
     len: Int<'ctx>,
+}
+
+/// Trap when `lhs <cmp> rhs`. The report carries the array's length; the index
+/// it names is the span's extreme, truncated to the runtime's width.
+fn trap_when<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    trap: BoundsTrap<'ctx>,
 ) -> Result<(), CodegenError> {
+    let BoundsTrap { cmp, lhs, rhs, len } = trap;
     let bad = cg
         .ir()
         .int_compare(cmp, lhs, rhs, labels::LL_IDX_BOUNDS_CMP)?;

@@ -60,7 +60,7 @@ pub(crate) fn catch_expr(
 ) -> HirExpr {
     // Consumer side of the exception class registry — same gate as the
     // `try`/`throw` lowerings.
-    ctx.program.uses_exceptions = true;
+    ctx.program.record_uses_exceptions();
 
     // 1. Lower the protected expression; its HIR type is the result type.
     let body_hir = convert_expression(ctx, body);
@@ -192,13 +192,11 @@ fn finalize_handler(
     span: Span,
 ) -> HirBlock {
     if let Some(result) = hb.result.take() {
-        // A `void` tail yields no value — `exit(101)`, a `void` call — and such
-        // a handler is well-formed only because it does not return (`__catch_tmp`
-        // is never read on that path); the same tail without that property is
-        // ill-formed, and the two look identical to a checker. So
-        // `never_returns_call` asks it, reading the one `axle_common::abi` list
-        // that also stamps LLVM's `noreturn` — `exit` is known without a second
-        // list. Any other `void` tail leaves the binding unwritten.
+        // A `void` tail (`exit(101)`) is well-formed only because the handler
+        // does not return, and a checker cannot tell it from a `void` call that
+        // does. `never_returns_call` asks, reading the `axle_common::abi` list
+        // that also stamps LLVM's `noreturn`. Any other `void` tail leaves the
+        // binding unwritten.
         let yields_nothing = matches!(result.ty, HirType::Unit);
         if yields_nothing && !never_returns_call(ctx, &result) {
             ctx.err(SemanticError::catch_expr_no_value(span));

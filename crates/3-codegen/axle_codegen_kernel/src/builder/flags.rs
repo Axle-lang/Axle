@@ -20,7 +20,7 @@
 //! is told; the proof that the addition cannot wrap is the caller's.
 
 // The crate is `deny(unsafe_code)`; this module is one of its audited
-// exemptions (the crate root lists them and says why `deny` rather than
+// exemptions (the crate README lists them and says why `deny` rather than
 // `forbid`). It exists so the flag patch is written once here instead of at
 // every back-end site that needs a both-flags `add`.
 #![allow(unsafe_code)]
@@ -186,20 +186,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             .build_int_truncate(value.llvm(), to.llvm(), name)?;
         set_wrap_flags(narrowed, InstructionOpcode::Trunc, flags, NOT_A_TRUNC)?;
         Ok(Int::wrap(narrowed))
-    }
-
-    /// `lhs + rhs` with `nsw` alone: signed overflow is poison, so an
-    /// induction variable proven in-range keeps the canonical shape SCEV /
-    /// IndVarSimplify expect.
-    ///
-    /// A projection of [`Self::int_arith_flags`], not a second path to the same
-    /// flag: two builders that both attach `nsw` are two places to change
-    /// when the flag's contract does, and one of them will be missed.
-    ///
-    /// # Errors
-    /// See [`Self::int_arith_flags`].
-    pub fn int_nsw_add(&self, lhs: Int<'ctx>, rhs: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
-        self.int_arith_flags(FlaggedOp::Add, lhs, rhs, IntWrapFlags::NSW, name)
     }
 }
 

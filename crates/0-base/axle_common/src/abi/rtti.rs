@@ -25,12 +25,11 @@
 //! nodes are built from for exactly this reason. Two units that name one class
 //! compute one tag, whatever order either registered its types in.
 //!
-//! A **throwable** class is the exception, and does not come through here: its
-//! identity already crosses by name through the runtime's exception-class
-//! registry (`axle_register_exception_class`), which the entry point fills
-//! with the ids of the unit that owns `main`, and the payload the runtime
-//! builds carries that id. Two bridges over one identity would have to be kept
-//! in step; there is one, and it is the registry's.
+//! A **throwable** class does not take its tag from here. Its slot holds its
+//! `TypeId` in the unit that owns `main`, the id the runtime's exception-class
+//! registry (`axle_register_exception_class`) binds to the class name and the
+//! payload the runtime builds carries. That number is per unit: it identifies
+//! the class where the registry was filled, not across blobs.
 
 use crate::IntKind;
 

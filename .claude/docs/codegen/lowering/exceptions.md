@@ -268,7 +268,7 @@ the dispatch chain, never re-walked in the backend.
 ### Unwind-edge cleanups
 
 The unwind branch of the post-call check
-(`exceptions/post_call_check.rs`) has three shapes:
+(`exceptions/post_call_check.rs`, routing in `exceptions/unwind_route.rs`) has three shapes:
 
 ```
                      axle_has_exception() == true
@@ -305,7 +305,7 @@ terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::steps` (no
 `synchronized` unlock, no owned-FFI-string, no caught-exception object, no
 arena mark).
-`is_bare_unwind_edge` tests exactly
+`is_bare_unwind_edge` (`exceptions/unwind_arm.rs`) tests exactly
 those four plus one about the failure itself — it must already sit where this
 frame's caller looks (the slot for a frame the caller polls, the record for a
 tagged frame) — and the block collapses to the terminator alone: the exception
@@ -339,7 +339,9 @@ and spuriously unwind. They then diverge:
   then re-emit the owned-local cleanups sema stamped on the raising
   node's own unwind edge (`emit_call_site_unwind_cleanups` re-lowers
   the statements the node carries, in LIFO drop order), then
-  `emit_unwind_propagation`, which
+  `emit_unwind_propagation` (also used by `rethrow_exception` when no outer
+  scope exists, whose out-of-frame arm is the failure hand-off
+  `emit_failure_exit`, not a runtime abort), which
   re-stashes the SSA `(ptr, class)` via `__axle_throw` and runs the
   return-undef chain (or `axle_unhandled_exception` in `main`). The
   re-emission is sound against double-free: this edge propagates out
@@ -463,7 +465,7 @@ is leaving.
 
 The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
 (async, where the per-invocation alloca does not survive a suspension), the
-same storage `bind_caught_exception` wrote. `axle_exception_free` skips the
+same storage `bind_caught_exception` (`exceptions/caught_object.rs`) wrote. `axle_exception_free` skips the
 per-thread native placeholder, so a cross-call stdlib exception (whose
 `value_slot` holds the placeholder, not a heap object) is a no-op.
 
@@ -490,9 +492,25 @@ field and the constructor parameters that reach it):
 - a **view** of the field dies with the object, so a view that outlives the
   handler is copied: returned (`getMessage()` is `return self.message`, so its
   caller owns a copy), assigned, or passed to a parameter or constructor that
-  keeps it. A local initialised from a read is a view too, and is copied where
-  it leaves. The copy is made at each leaf of the leaving value, so a view in a
-  ternary branch, a block tail or an array element is found as well.
+  keeps it. A local initialised from a read is a view too — a `string | null`
+  binding as much as a `string` one, the nullable lift changing the slot's
+  shape rather than where the buffer came from — and is copied where it leaves.
+  The copy is made at each leaf of the leaving value, so a view in a ternary
+  branch, a block tail or an array element is found as well.
+- the field is named by two read shapes, and both are views: `e.message`, and
+  `e?.message`, the same read behind the null guard. The guarded read is copied
+  only where the receiver cannot be null, because the clone maps a null source
+  to the empty string rather than to `null`; on a nullable receiver the guard's
+  `null` has to survive, so that read is left alone.
+
+Two positions a reader asks about have no copy to make. A **closure capture**
+cannot hold a view: capturing a `string`, a nullable one or an exception is
+E0731, so the capture set never reaches this decision. An **array element** is
+not a separate position either — a `string[]` literal lowers to one
+header-bearing heap buffer plus one `arr[i] = e` store per element
+(`crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_buf_binding.rs`), and
+those stores are assignments, which the rule above covers. A `super(e.message)`
+is a message position of the base constructor, so it takes the `new E(..)` rule.
 
 A native (placeholder) exception is the other owner of its message: the
 thread's `MsgBuf` recycles it, and the free skips the placeholder as a whole.
@@ -550,7 +568,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
 **What is withheld.**
 
 - A raising site releases the owned locals `drop_insertion` stamped on its
-  unwind edge, bounded at the floor `drop_insertion::unwind_reach` gives it.
+  unwind edge, bounded at the floor `drop_insertion::unwind::unwind_reach` gives it.
 - A `try` carrying a `finally` receives **every** class: the `finally` runs on
   the way out and may read a binding declared before the `try`. The site's
   floor is that `try` body's first scope, so the owned locals declared
@@ -711,7 +729,7 @@ store, each a function of the statement or the binding it names. The unsafe
 direction is a keeping edit that reached one site and not its twins; the cleanup
 count the arm records catches a length divergence and nothing else.
 
-**The frame around the cleanups must be the same.** `frame_allows_shared_arm` requires no
+**The frame around the cleanups must be the same.** `frame_allows_shared_arm` (`exceptions/unwind_arm.rs`) requires no
 enclosing `try` (its dispatch chain carries that scope's floors), no active
 `finally` (arbitrary user code), and an empty `cleanup::steps` chain — the
 `synchronized` unlocks, owned FFI strings, caught objects and arena rewind are

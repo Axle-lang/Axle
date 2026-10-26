@@ -1,0 +1,110 @@
+//! Control-flow payloads: conditionals, `match`, `match type`, null coalescing and shared unwrap.
+
+use axle_diagnostics::Span;
+
+use crate::expr::HirExpr;
+use crate::pattern::HirPattern;
+use crate::ty::HirType;
+
+/// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
+/// of `lhs` (the result feeds both the null check and the
+/// non-null path).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirNullCoalesce {
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+    /// Sema-stamped: when `true`, `rhs` is provably side-effect-free and
+    /// non-trapping, so codegen emits a branchless `select present, lhs,
+    /// rhs` instead of a `cond-br` + phi diamond. Stamped by
+    /// `hir_passes::peephole`; codegen reads it, never re-derives it
+    /// (CONV-001). `#[serde(default)]` keeps prebuilt stdlib metadata
+    /// blobs (written before the field existed) loadable.
+    #[serde(default)]
+    pub branchless: bool,
+}
+
+/// Payload of a `Ternary` expression — a condition plus two equal-typed
+/// branches. An `if` in value position lowers to `Ternary`, so this is
+/// the single carrier of every conditional value.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirConditional {
+    pub cond: Box<HirExpr>,
+    pub then_expr: Box<HirExpr>,
+    pub else_expr: Box<HirExpr>,
+}
+
+/// `match scrutinee { arms… }` payload.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatch {
+    pub scrutinee: Box<HirExpr>,
+    pub arms: Vec<HirMatchArm>,
+}
+
+/// `match type <scrutinee> { Pattern => body, … }` payload — a
+/// compile-time type switch. Resolved entirely by sema and **never**
+/// reaches codegen: where the scrutinee is concrete it folds to the
+/// chosen arm at lowering; in a generic body it survives as this node
+/// until instantiation, where `BodySubstituter` substitutes
+/// `scrutinee_ty`, selects the matching arm, and replaces the node with
+/// that arm's body.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatchType {
+    pub scrutinee_ty: HirType,
+    pub arms: Vec<HirMatchTypeArm>,
+}
+
+/// One arm of a [`HirMatchType`]. When `unsupported` is `Some(msg)` the
+/// arm is an `unsupported "msg"` branch: selecting it (concretely or at a
+/// generic instantiation) is a compile-time rejection carrying `msg`, and
+/// `body` is an `HirExprKind::Error` placeholder.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatchTypeArm {
+    pub pattern: HirMatchTypePattern,
+    pub body: HirExpr,
+    /// `Some(msg)` ⇔ this is an `unsupported "msg"` arm. `#[serde(default)]`
+    /// keeps older `stdlib_meta.bin` blobs (which predate the field)
+    /// deserialisable.
+    #[serde(default)]
+    pub unsupported: Option<String>,
+}
+
+/// Left side of a `match type` arm.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum HirMatchTypePattern {
+    /// Exact type — matches when the (substituted) scrutinee equals it.
+    Exact(HirType),
+    /// A `|`-separated alternation (`i8 | i16 | i32`), two or more types.
+    AnyOf(Vec<HirType>),
+    /// `_` — the catch-all.
+    Wildcard,
+}
+
+/// One arm of a `match` expression. The `pattern` field uses
+/// [`crate::pattern::HirPattern`] — the AST pattern is already
+/// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
+/// so codegen never touches `axle_ast::Pattern`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirMatchArm {
+    pub pattern: HirPattern,
+    pub guard: Option<HirExpr>,
+    pub body: HirExpr,
+    pub span: Span,
+}
+
+/// `Shared::try_unwrap(s)` — the speculative payload recovery.
+///
+/// The decrement it performs is a real refcount decrement, so it owes the same
+/// question every `RefcountDec` owes: does this pointer need its null guard.
+/// The answer is not the operand's type alone — a value read out of a
+/// container holds a null a non-nullable element type denies, because the slot
+/// was zeroed before the program wrote it — so it reads the operand's
+/// **shape**, which is a fact sema states and codegen may not re-derive
+/// (CONV-001). Stamped where the node is built, read at the emit site.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirTryUnwrap {
+    /// The `Shared<T>` handle whose payload is being recovered.
+    pub inner: Box<HirExpr>,
+    /// Whether the decrement keeps its null guard.
+    #[serde(default)]
+    pub nullability: crate::PointerNullability,
+}

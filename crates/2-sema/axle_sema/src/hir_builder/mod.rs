@@ -17,12 +17,11 @@
 //!
 //! [`api`] is this root's own surface — [`AnalyzeOptions`] and the three doors
 //! that start a run, re-exported so their public paths keep their spelling.
-//! Four more sit at this root with no sibling family: [`declaration_visitor`],
+//! Three more sit at this root with no sibling family: [`declaration_visitor`],
 //! the walker [`passes`] and [`synthesis`] both ride; [`module_key`], the
 //! `(crate, file)` pair a visibility check compares; [`rebound`], whether a body
 //! re-binds a name, asked once because the declaration has already picked its
-//! slot shape by the time the body is walked; and [`util`], the cross-pass
-//! helpers with no other home.
+//! slot shape by the time the body is walked.
 
 pub mod annotation;
 mod api;
@@ -45,13 +44,13 @@ mod synthesis;
 pub mod tables;
 pub mod type_def;
 pub mod types;
-pub(crate) mod util;
 pub(crate) mod visibility;
 
 pub use api::{
     build_hir_recovering_with_opts, build_hir_with_opts, build_workspace_with_opts, AnalyzeOptions,
     CrateInput,
 };
+pub use ctx::{EntryPoint, OptionalPasses, TrivialInlining};
 pub use narrowing::{null_propagate, null_scope, type_propagate, type_scope};
 pub use passes::declared_bindings::{declared_bindings, DeclaredBindings};
 pub use tables::exports;

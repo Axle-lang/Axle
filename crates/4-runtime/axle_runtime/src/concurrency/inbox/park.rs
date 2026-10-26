@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::os_sleep;
 
-use super::mailbox::with_existing_inbox;
+use super::slot::with_existing_inbox;
 
 /// Whether anything was pushed on this thread's inbox since the last call — the
 /// gate a carrier step reads before it takes the inbox's lock for each of its
@@ -42,6 +42,11 @@ pub(crate) fn park_in_reactor(park: impl FnOnce()) {
     }
 }
 
+/// The scheduler tick a timed condvar wait is rounded up to on Windows, whose
+/// default timer period it is.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const COARSE_TICK: Duration = Duration::from_millis(16);
+
 /// How late a timed wait on the inbox's condition variable may come back: the
 /// platform serves its timeout at the scheduler's tick rather than at the
 /// clock's resolution.
@@ -49,7 +54,7 @@ pub(crate) fn park_in_reactor(park: impl FnOnce()) {
 /// A design bound — Windows' default timer period, rounded up — and zero where
 /// a timed wait is already served at the clock's resolution.
 #[cfg(windows)]
-const COARSE_WAIT: Duration = Duration::from_millis(16);
+const COARSE_WAIT: Duration = COARSE_TICK;
 #[cfg(not(windows))]
 const COARSE_WAIT: Duration = Duration::ZERO;
 
@@ -110,7 +115,7 @@ pub(crate) fn park_on_inbox(timeout: Duration) {
 mod tests {
     use super::*;
 
-    const TICK: Duration = Duration::from_millis(16);
+    const TICK: Duration = COARSE_TICK;
 
     /// A deadline within one coarse tick is slept precisely: on the inbox's
     /// wait it would come back up to a whole tick late.

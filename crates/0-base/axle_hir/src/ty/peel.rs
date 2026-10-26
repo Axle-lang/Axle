@@ -88,6 +88,13 @@ impl HirType {
         }
     }
 
+    /// `true` when the type is the `string` buffer or its `string | null` lift —
+    /// the two shapes a message view can take. The lift changes the slot's shape,
+    /// not where the buffer came from.
+    pub fn carries_string(&self) -> bool {
+        self.peel_nullable().is_string()
+    }
+
     /// The type arguments a **trait application** wrote for `trait_id` —
     /// `Source<i32>` yields `[i32]` for `Source` — or `None` for a bare trait
     /// reference (which wrote none), for another trait, and for every non-trait
@@ -370,6 +377,21 @@ impl HirType {
         } else {
             None
         }
+    }
+
+    /// The type a `for … of` variable over a value of this type binds at.
+    ///
+    /// A `Range<T>` yields its bound type; everything else answers through
+    /// [`Self::peel_indexable`], the projection that types `arr[i]`, so
+    /// `for (v of arr)` binds `v` to exactly what `arr[i]` reads. A value with
+    /// no element answers `Error`: the loop's own check refuses it, and an
+    /// element typed `void` would first raise an unrelated diagnostic at every
+    /// use of the variable in the body.
+    pub fn iteration_element(&self) -> HirType {
+        if let Some(elem) = self.range_elem() {
+            return elem.clone();
+        }
+        self.peel_indexable().cloned().unwrap_or(HirType::Error)
     }
 }
 

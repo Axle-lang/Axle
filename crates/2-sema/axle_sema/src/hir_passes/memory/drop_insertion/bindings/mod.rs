@@ -1,0 +1,16 @@
+//! Per-binding ownership facts: which local names storage another name owns,
+//! which a body gives away, and which cleanup shape a binding needs.
+//!
+//! Entry: one body, read-only. Exit: name sets and classifications the walker reads
+//! when it registers or withholds a release.
+
+pub(super) mod borrow_alias;
+pub(super) mod classify;
+pub(super) mod explicit_free;
+pub(super) mod moved_out;
+pub(super) mod net_zero_alias;
+pub(super) mod own_params;
+pub(super) mod parked_locals;
+pub(super) mod reclaimable_ty;
+pub(super) mod sole_use_temps;
+pub(super) mod transferred;

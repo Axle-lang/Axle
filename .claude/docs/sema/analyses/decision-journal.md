@@ -219,8 +219,9 @@ a lowering phase.
 
 The leaves that the orchestrator drives directly (`synth-destructors`,
 `prim-bound-dispatch`, `upsert-idiom`, `returns-owned-string`,
-`string-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
-which takes the label once and uses it for both the timing and the verdict.
+`string-acquire`, `returns-owned-string-after-acquire`, `materialize-temps`)
+go through `pass::watch::run_step`, which takes the label once and uses it for
+both the timing and the verdict.
 A phase that *contains* an observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.
 

@@ -199,6 +199,14 @@ it with the declaring local's `HirLocal::static_buf_count`, which **wins** over
 `Header`: the two describe the same buffer and a compile-time length is what
 lets SCEV drop the guard where a loaded one cannot.
 
+The three readers differ on `Unknown` by design. An indexed access emits no
+guard for it. `arr.length` (`mem::index::length::array_len`) loads the header,
+because nodes sema synthesises after lowering (idiom rewrites, async frame
+release) carry the default stamp on a buffer that has one. A hoisted precheck
+(`stamped_array_len`) refuses it with an internal error: the hoist only takes
+accesses whose length it could read, so an unstamped source there means the
+stamp and the hoist gate drifted.
+
 Codegen matches the enum rather than deriving the bound from `receiver.ty`; the
 receiver type remains the input to the *addressing-shape* decision below, which
 is a separate question from how long the buffer is.

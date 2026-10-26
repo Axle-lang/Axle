@@ -146,3 +146,33 @@ pub struct HirClosure {
     #[serde(skip)]
     pub escape: AllocEscape,
 }
+
+impl Capture {
+    /// Stamp [`Self::nullability`] — the fact's one write door.
+    /// `hir_passes::local_nullability` is the single pass that concludes it.
+    pub fn set_nullability(&mut self, nullability: PointerNullability) {
+        self.nullability = nullability;
+    }
+
+    /// Stamp [`Self::refcount_on_capture`] — the fact's one write door.
+    /// `hir_passes::escape`'s promotion concludes it once the environment tier is
+    /// known.
+    pub fn set_refcount_on_capture(&mut self, refcount_on_capture: bool) {
+        self.refcount_on_capture = refcount_on_capture;
+    }
+}
+
+impl HirClosure {
+    /// Stamp [`Self::env_tier`] — the fact's one write door.
+    /// `hir_passes::escape`'s promotion is the single pass that downgrades it.
+    pub fn set_env_tier(&mut self, env_tier: EnvTier) {
+        self.env_tier = env_tier;
+    }
+
+    /// Stamp [`Self::escape`] — the fact's one write door.
+    /// `hir_passes::escape`'s mandatory analysis is the single pass that
+    /// concludes it.
+    pub fn set_escape(&mut self, escape: AllocEscape) {
+        self.escape = escape;
+    }
+}

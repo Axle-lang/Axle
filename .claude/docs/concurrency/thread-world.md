@@ -97,7 +97,7 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
 ```
 
 The thunk's body depends on the stamped `SpawnKind`: a plain
-`Function` call, a `Constructor` (`emit_ctor_alloc_call` — malloc +
+`Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc +
 memset + ctor), or an `AsyncCoroutine`. The last is `spawn` of an
 `async fn`: the thunk builds and registers the coroutine frame **on the
 task's own stack** (so the carrier's task table and reactor are the ones
@@ -126,14 +126,13 @@ back the widened `i64`.
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.
 
-**Limitation — `spawn new Class()` leaks `self_ptr` when the ctor throws.**
-When the spawn target is a constructor (`spawn new Class(…)`), the thunk's
-`emit_ctor_alloc_call` (`hir_codegen/concurrency/thunk.rs`) mallocs the receiver
-`self_ptr` and calls the ctor. If that ctor **throws**, the `HeapOwned(User)`
-result is widened to the `i64` slot with no exception poll on that path, so the
-malloc'd `self_ptr` leaks. Closing it means freeing `self_ptr` on
-`axle_has_exception()` right after the ctor call — a branch whose double-free
-risk the compile-and-run corpus has to clear.
+**A throwing constructor frees its object.** When the spawn target is a
+constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
+(`hir_codegen/concurrency/thunk.rs`) mallocs the receiver `self_ptr` and calls
+the ctor. A ctor that may throw is followed by an exception poll whose raised
+edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
+plain pointer, the consumer's poll drops the handle unread, and nothing else
+reaches the object.
 
 ---
 
@@ -253,7 +252,7 @@ the task and hands its carrier to the next one; a plain frame drives its loop.
 |---|---|
 | `axle_mutex_lock(lock_ptr)` | acquire, keyed by treating `lock_ptr` as an opaque `usize` |
 | `axle_mutex_unlock(lock_ptr)` | release |
-| `axle_mutex_destroy(lock_ptr)` | the idempotent registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock) |
+| `axle_mutex_destroy(lock_ptr)` | the registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock). It removes an entry only when no acquisition is outstanding, so it can never strip a held lock |
 
 **No single-thread elision.** Every `axle_mutex_lock` registers (and every
 `axle_mutex_unlock` resolves) a real per-key entry, so the mutex always
@@ -283,13 +282,12 @@ are those of a single map.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+- `crates/4-runtime/axle_runtime/src/concurrency/synchronized/` — `entries.rs` (`axle_mutex_lock`/`_unlock`/`_destroy`) and `registry.rs` (the sharded registry)
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `spawn new Class()` whose constructor throws | The receiver `self_ptr` is malloc'd by `emit_ctor_alloc_call` and widened into the handle with no exception poll on that path, so it leaks. | A `free` of `self_ptr` gated on `axle_has_exception()` right after the constructor call in `hir_codegen/concurrency/thunk.rs`. |
 | Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
 | `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `hir_codegen/runtime/synchronized.rs`. |
 

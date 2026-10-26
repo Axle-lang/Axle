@@ -58,12 +58,12 @@ mod tests;
 
 use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    visitor, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen,
-    HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirForPattern,
-    HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness,
-    LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness,
+    refresh_subtree_ids, visitor, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp,
+    HirArithBinary, HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr,
+    HirExprKind, HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind,
+    HirType, IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness,
 };
 
 use recognise::Gather;
@@ -135,7 +135,7 @@ impl Prefetcher<'_> {
     ///
     /// The first gather only. A second one over the same table would prefetch a
     /// line the first already asked for, and one over a different table would
-    /// double the hint traffic for a second win nothing has measured.
+    /// double the hint traffic for a second, unproven win.
     fn hint_loop(&mut self, body: &mut HirBlock, induction: LocalId, anchor: axle_hir::HirNodeId) {
         match self.first_gather_hint(body, induction) {
             Ok(hint) => {
@@ -316,15 +316,8 @@ impl Prefetcher<'_> {
     /// oracle rejects, and the aliasing that makes a node-keyed table answer for
     /// the wrong node.
     fn copy(&mut self, src: &HirExpr) -> HirExpr {
-        struct Renumber<'a>(&'a mut NodeIdAllocator);
-        impl HirVisitMut for Renumber<'_> {
-            fn visit_expr(&mut self, e: &mut HirExpr) {
-                e.id = self.0.fresh();
-                walk_hir_expr_mut(self, e);
-            }
-        }
         let mut out = src.clone();
-        Renumber(self.ids).visit_expr(&mut out);
+        refresh_subtree_ids(&mut out, self.ids);
         out
     }
 }

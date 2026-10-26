@@ -1,10 +1,8 @@
 //! Fused multiply-add lowering — float-only by the sema E0718 check.
 //!
 //! Two paths:
-//! - When the shape has a multi-versioned runtime kernel registered
-//!   in `axle_runtime::simd_dispatch::fma` (currently
-//!   f32x4/f32x8/f64x2/f64x4) **and the compiled target has no FMA**,
-//!   emit a `call` to the pointer-ABI trampoline
+//! - When the shape has a runtime kernel ([`RuntimeKernel`]) **and the
+//!   compiled target has no FMA**, emit a `call` to the pointer-ABI trampoline
 //!   `__axle_simd_fma_<elem>x<lanes>` so the runtime CPU-feature probe
 //!   picks the hardware kernel on a CPU that has it.
 //! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — one fused
@@ -20,15 +18,16 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Value, Vector};
 use axle_codegen_kernel::types::VectorRepr;
 
-use super::{call_intrinsic, fma_needs_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use super::runtime_kernel::RuntimeKernel;
+use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
 
 /// FMA operand bundle — every per-op `emit_*_fma` consumes the same
 /// `(shape, llvm vector type, three operand SSA values)` quintuple.
-/// Wrapping kills the 6-positional-arg signature and lets both
-/// emission paths share one constructor.
+/// One value instead of five positional arguments, shared by both emission
+/// paths.
 struct FmaInputs<'ctx> {
     shape: VectorShape,
     vec_ty: VectorRepr<'ctx>,
@@ -53,15 +52,15 @@ pub(super) fn lower_fma<'ctx, 'hir>(
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let a = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
-        "fma multiplicand operand lowers to a float vector",
+        msg::FMA_MULTIPLICAND_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let b = downcast::expect_vector(
         cg.lower_expr(&args[1])?,
-        "fma multiplier operand lowers to a float vector",
+        msg::FMA_MULTIPLIER_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let c = downcast::expect_vector(
         cg.lower_expr(&args[2])?,
-        "fma addend operand lowers to a float vector",
+        msg::FMA_ADDEND_OPERAND_LOWERS_TO_A_FLOAT_VECTOR,
     )?;
     let inputs = FmaInputs {
         shape,
@@ -70,7 +69,7 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         b,
         c,
     };
-    if fma_needs_runtime_kernel(cg, shape) {
+    if RuntimeKernel::for_fma(cg, shape).is_some() {
         emit_runtime_fma(cg, &inputs)
     } else {
         emit_llvm_fma(cg, &inputs)

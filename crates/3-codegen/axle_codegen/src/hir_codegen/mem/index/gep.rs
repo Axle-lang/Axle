@@ -22,7 +22,7 @@ use axle_codegen_kernel::{downcast, types};
 use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepCacheKey, GepIndex};
+use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -55,15 +55,12 @@ impl<'a> IndexAccess<'a> {
     /// intrinsic is unchecked by contract.
     ///
     /// A vector builtin addresses its buffer through a call argument, not an
-    /// [`axle_hir::HirIndexExpr`], so there is no per-access `len_source` stamp
-    /// to read. The one still-authoritative source is the declaring local's
-    /// [`axle_hir::HirLocal::static_buf_count`] — the same sema stamp
-    /// `hir_analyses::len_source` folds into an ordinary access's field, and one
-    /// `hir_analyses::buf_count` has already cleared for every local the body
-    /// re-binds, so a surviving count names a single-assignment buffer. Resolving
-    /// it here keeps [`compute_index_gep`] reading exactly one field for both the
-    /// guard and the GEP shape; `check` is [`axle_hir::BoundsCheckPolicy::Elided`]
-    /// by the builtin's contract, so no guard can disagree with it.
+    /// [`axle_hir::HirIndexExpr`], so no per-access `len_source` stamp exists.
+    /// The declaring local's [`axle_hir::HirLocal::static_buf_count`] is the
+    /// same stamp `hir_analyses::len_source` folds into an ordinary access, and
+    /// is already cleared for every re-bound local, so a surviving count names a
+    /// single-assignment buffer. `check` is `Elided` by the builtin's contract,
+    /// so no guard can disagree with the length resolved here.
     pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
         let len_source = match &receiver.kind {
             HirExprKind::Local(id) => read::local::static_buffer_count(cg, *id)
@@ -84,12 +81,8 @@ impl<'a> IndexAccess<'a> {
     /// cache and hands the same field here so the GEP shape is picked from it
     /// too.
     ///
-    /// Separate from [`Self::unchecked`] rather than a parameter on it: the
-    /// vector builtins that call that one address an intrinsic's raw buffer,
-    /// which carries no stamp at all, and resolving a count from the declaring
-    /// local is the best answer available *there*. Here a stamp exists, and
-    /// re-deriving a second opinion beside it is the drift channel
-    /// [`compute_index_gep`] spends a paragraph refusing to open.
+    /// Separate from [`Self::unchecked`] because a stamp exists here; resolving
+    /// a count from the declaring local beside it would be a second opinion.
     pub fn hinted(
         receiver: &'a HirExpr,
         idx: &'a HirExpr,
@@ -193,7 +186,7 @@ fn widen_index<'ctx, 'hir>(
             CastOp::SignExtend
         },
         src: idx_raw.ssa_id(),
-        dst_width: 64,
+        dst_width: IntBits::B64.bits(),
     };
     if let Some(cached) = cg.cached_cast(cast_key) {
         return Ok(downcast::expect_int(
@@ -354,11 +347,19 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
         base: ptr.ssa_id(),
         index: GepIndex::Value(idx_val.ssa_id()),
         elem_ty: shape.pointee().llvm_type_id(),
-        two_index: shape.is_inline(),
+        shape: if shape.is_inline() {
+            GepShape::Inline
+        } else {
+            GepShape::Flat
+        },
         // A hint's GEP carries no `inbounds`, so the two are different values
         // for the same base and index. Sharing one would hand a hint the
         // stronger claim it deliberately does not make.
-        hint: matches!(plan.addressing, Addressing::Hint),
+        bounds: if matches!(plan.addressing, Addressing::Hint) {
+            GepBounds::Hint
+        } else {
+            GepBounds::Inbounds
+        },
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(Addr::assume(cached, shape.element_type()));

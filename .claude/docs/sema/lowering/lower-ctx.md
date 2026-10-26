@@ -42,10 +42,10 @@ missed on one of them and silently take its default there. A field added to
 |---|---|
 | `is_stdlib_module: bool` | relaxations for stdlib `.axle` source, the annotation vocabulary among them (`LoweringOptions::annotations` derives it rather than storing a copy, so the two cannot disagree). Not the predicate for the *isolation* ones — see below |
 | `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
-| `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
+| `trivial_inlining: TrivialInlining` | gate for the post-check `inline_trivial` transform |
 | `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
-| `run_optional_passes: bool` | whether the optional passes run at all — `false` is the `-O0` floor |
-| `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
+| `optional_passes: OptionalPasses` | whether the optional passes run at all — `Floor` is the `-O0` floor |
+| `entry_point: EntryPoint` | gate for `E0001` (main-present check) — `Required` for the CLI, `Optional` for the LSP |
 | `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
 | `target_facts: TargetFacts` | what this build compiles for; the same value `@target(…)` filtered declarations with |
 
@@ -200,7 +200,7 @@ impl FunctionCtx {
 does not call them by hand: `LowerFnCtx` (`hir_builder/ctx/snapshot.rs`) is a
 `Drop` guard that takes the snapshot when it is built and restores it when it
 is dropped, so an early return from the nested body still restores the parent.
-`hir_builder/stmt/mod.rs` constructs it around each nested function.
+`hir_builder/stmt/nested.rs` constructs it around each nested function.
 
 Any new per-fn field added to `FunctionCtx` is captured by the swap
 without touching the snapshot site — the bug class is closed
@@ -230,7 +230,7 @@ constructors on `LowerCtx`:
   `type_scope`, run `f`, pop all four in reverse order. The single push/pop
   point for every nested-scope lowering site (block, if, while, for-loop,
   try-resources, lambda, match-arm, catch).
-- `with_narrowed_guard(cond, negated, f)` — push the three *narrowing* frames
+- `with_narrowed_guard(cond, guard, f)` (`Guard::Holds` / `Guard::Fails`) — push the three *narrowing* frames
   only, propagate `cond` (or its negation) into them, run `f`, pop. The
   lexical `scope` frame is left to the inner block, which opens its own.
 - `with_proven_non_null(key, f)` — the single-binding sibling: records a proof

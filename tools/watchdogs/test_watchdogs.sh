@@ -113,11 +113,14 @@ expect_gate fail check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/bad_lowering_writer" \
     "uses_hash_key flipped from an AST-lowering site is rejected"
 expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_lowering_writer_setter" \
+    "uses_hash_key flipped from a lowering site through the setter is rejected"
+expect_gate fail check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/bad_unscheduled" \
     "the hash_key_usage analysis missing from the schedule is rejected"
 expect_gate pass check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
-    "the whole-program hir_analyses writer is accepted"
+    "the whole-program hir_analyses writer is accepted, direct or through the setter"
 
 # check_release_filed_through_one_door — the ledger grants a release only
 # against a backing somebody vouched for, and one function does the vouching.

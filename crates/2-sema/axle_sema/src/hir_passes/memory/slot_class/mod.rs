@@ -66,11 +66,11 @@ fn annotate_lambda(l: &mut HirLambda) {
 
 fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
     for p in params {
-        p.slot_class = if mutated.contains(&p.id.0) {
+        p.set_slot_class(if mutated.contains(&p.id.0) {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
-        };
+        });
     }
 }
 
@@ -80,11 +80,11 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
         // as one SSA value with no addressable storage. Aggregates
         // (`Array<T, N>`, structs, embedded classes) need an alloca because
         // `arr[i]`, `obj.field` lower to GEPs requiring a base pointer.
-        l.slot_class = if mutated.contains(&l.id.0) || !l.ty.fits_in_ssa_value() {
+        l.set_slot_class(if mutated.contains(&l.id.0) || !l.ty.fits_in_ssa_value() {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
-        };
+        });
     }
 }
 

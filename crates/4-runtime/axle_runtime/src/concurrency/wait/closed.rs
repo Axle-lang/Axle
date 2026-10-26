@@ -15,13 +15,21 @@ use super::Poll;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Closed;
 
+/// Whether a primitive still accepts waits that can be satisfied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Openness {
+    Open,
+    /// Released by the program: no later release will satisfy a waiter.
+    Shut,
+}
+
 /// A primitive's predicate result, read on a primitive that may be closed:
 /// the value if the wait is satisfied, [`Closed`] if it is not and never will
 /// be, pending otherwise.
-pub(super) fn or_closed<T>(taken: Poll<T>, closed: bool) -> Poll<Result<T, Closed>> {
+pub(super) fn or_closed<T>(taken: Poll<T>, openness: Openness) -> Poll<Result<T, Closed>> {
     match taken {
         Poll::Ready(value) => Poll::Ready(Ok(value)),
-        Poll::Pending if closed => Poll::Ready(Err(Closed)),
+        Poll::Pending if openness == Openness::Shut => Poll::Ready(Err(Closed)),
         Poll::Pending => Poll::Pending,
     }
 }
@@ -33,7 +41,7 @@ mod tests {
     #[test]
     fn test_or_closed_prefers_the_value_over_the_closure() {
         assert!(matches!(
-            or_closed(Poll::Ready(3), true),
+            or_closed(Poll::Ready(3), Openness::Shut),
             Poll::Ready(Ok(3))
         ));
     }
@@ -41,11 +49,11 @@ mod tests {
     #[test]
     fn test_or_closed_answers_closed_only_for_an_unsatisfied_wait() {
         assert!(matches!(
-            or_closed::<()>(Poll::Pending, true),
+            or_closed::<()>(Poll::Pending, Openness::Shut),
             Poll::Ready(Err(Closed))
         ));
         assert!(matches!(
-            or_closed::<()>(Poll::Pending, false),
+            or_closed::<()>(Poll::Pending, Openness::Open),
             Poll::Pending
         ));
     }

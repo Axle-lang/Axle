@@ -74,6 +74,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) {
     let mut marks: Vec<u32> = Vec::new();
     {
@@ -81,6 +82,7 @@ pub(super) fn insert_reclaim_and_mark_moves(
             ids,
             owned_string_fields,
             needs_teardown,
+            trait_ids,
             marks: &mut marks,
         };
         walker.rewrite_block(&mut new_fn.body);
@@ -112,11 +114,13 @@ pub(super) fn resolve_slot_releases(
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
     needs_teardown: &HashSet<TypeId>,
+    trait_ids: &HashSet<TypeId>,
 ) {
     let mut walker = ResolveWalker {
         ids,
         owned_string_fields,
         needs_teardown,
+        trait_ids,
     };
     walker.rewrite_block(&mut new_fn.body);
 }
@@ -125,6 +129,7 @@ struct ResolveWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
     needs_teardown: &'a HashSet<TypeId>,
+    trait_ids: &'a HashSet<TypeId>,
 }
 
 impl NodeBuilder for ResolveWalker<'_> {
@@ -156,6 +161,7 @@ impl HirStmtRewrite for ResolveWalker<'_> {
             receiver,
             self.owned_string_fields,
             self.needs_teardown,
+            self.trait_ids,
         ) else {
             return;
         };
@@ -263,6 +269,7 @@ struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
     needs_teardown: &'a HashSet<TypeId>,
+    trait_ids: &'a HashSet<TypeId>,
     marks: &'a mut Vec<u32>,
 }
 
@@ -299,16 +306,17 @@ impl ReclaimWalker<'_> {
             receiver,
             self.owned_string_fields,
             self.needs_teardown,
+            self.trait_ids,
         );
         let (cleanup, acquire) = match ownership {
             SlotOwnership::Unowned => return None,
             // `insert_element_incs` already inc'd the source, so nothing is owed
             // here beyond releasing what the store displaces.
             SlotOwnership::CoOwned(cleanup) => (Some(cleanup), Acquire::CoOwned),
-            // The container takes the payload it was handed. Sole ownership is the caller's
-            // guarantee — `hir_passes::memory::string_acquire` clones the argument whenever its source
-            // survives the call — not an assumption made here. The consume stamp is also read by
-            // the escape pass to keep a moved-in `new Class()` heap-resident.
+            // The container takes the payload it was handed; sole ownership is
+            // `string_acquire`'s guarantee, which clones whenever the source
+            // survives the call. The escape pass also reads the consume stamp to
+            // keep a moved-in `new Class()` heap-resident.
             SlotOwnership::Moved(cleanup) => (cleanup, Acquire::Move),
         };
         Some(StoreDisposition {

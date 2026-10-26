@@ -14,9 +14,9 @@
 //! uninitialised memory to the program. Submodules: [`detect`] (the matcher),
 //! [`local_uses`] (the unaliased-buffer check).
 //!
-//! `uninit_ok` is a stamp on the `ArrayRepeat` the allocator reads, set here and
-//! nowhere else, so the zero-fill decision has one writer and codegen never
-//! re-derives it. Switching `calloc` to `malloc` also drops the zeroing the runtime
+//! `uninit_ok` is a stamp on the `ArrayRepeat` the allocator reads, written
+//! through `HirStmt::set_declared_array_uninit_ok` by this pass and by the calloc
+//! elision of `array_idioms`, so codegen never re-derives the zero-fill decision. Switching `calloc` to `malloc` also drops the zeroing the runtime
 //! otherwise gets for free, so the proof must be exact: every element written
 //! before any read, on every path the loop can take.
 
@@ -26,12 +26,12 @@ mod local_uses;
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, LocalId};
 
 use axle_hir_facts::loops::counted::writes_to;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
-use detect::{decl_array_zero_count, for_loop_writes_all, while_loop_writes_all};
+use detect::{decl_array_zero_count, for_loop_writes_all, while_loop_writes_all, ZeroFilledArray};
 use local_uses::{stmt_can_divert, stmt_references_local};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
@@ -66,16 +66,16 @@ fn scan_block(block: &mut HirBlock) {
     // collection over it answers for all candidates, and only if one exists.
     let mut addr_taken: Option<AddressTaken> = None;
     for i in 0..n - 1 {
-        let Some((local, count)) = decl_array_zero_count(&block.stmts[i]) else {
+        let Some(array) = decl_array_zero_count(&block.stmts[i]) else {
             continue;
         };
         let addr_taken = addr_taken.get_or_insert_with(|| addr_taken::collect(block));
-        if fill_loop_follows(&block.stmts[i + 1..], local, count, addr_taken) {
+        if fill_loop_follows(&block.stmts[i + 1..], array, addr_taken) {
             to_mark.push(i);
         }
     }
     for i in to_mark {
-        flip_uninit_ok(&mut block.stmts[i]);
+        block.stmts[i].set_declared_array_uninit_ok();
     }
 }
 
@@ -95,16 +95,12 @@ fn scan_block(block: &mut HirBlock) {
 ///
 /// A `while` needs where its counter starts, so the scan keeps the locals seen
 /// declared as `0` and not written since ([`zero_inductions`]).
-fn fill_loop_follows(
-    rest: &[HirStmt],
-    local: LocalId,
-    count: i128,
-    addr_taken: &AddressTaken,
-) -> bool {
+fn fill_loop_follows(rest: &[HirStmt], array: ZeroFilledArray, addr_taken: &AddressTaken) -> bool {
+    let local = array.local;
     let mut zeroed: HashSet<LocalId> = HashSet::new();
     for stmt in rest {
-        if for_loop_writes_all(stmt, local, count)
-            || while_loop_writes_all(stmt, local, count, &zeroed, addr_taken)
+        if for_loop_writes_all(stmt, array)
+            || while_loop_writes_all(stmt, array, &zeroed, addr_taken)
         {
             return true;
         }
@@ -129,18 +125,6 @@ fn zero_inductions(zeroed: &mut HashSet<LocalId>, stmt: &HirStmt) {
         .is_some_and(|init| init.as_int_literal() == Some(0))
     {
         zeroed.insert(decl.local);
-    }
-}
-
-fn flip_uninit_ok(stmt: &mut HirStmt) {
-    let HirStmtKind::VariableDecl(decl) = &mut stmt.kind else {
-        return;
-    };
-    let Some(init) = decl.init.as_mut() else {
-        return;
-    };
-    if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
-        *uninit_ok = true;
     }
 }
 

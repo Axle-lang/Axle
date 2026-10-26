@@ -1,12 +1,12 @@
-//! Bitwise and shift operators over `<lanes x iN>` SIMD vectors — the `Vec`
-//! half of [`super::bit`] and [`super::unary`]'s `~`, and of the compound
-//! `v &= w` / `v >>= n`.
+//! Bitwise and shift operators over `<lanes x iN>` SIMD vectors: the `Vec` half
+//! of [`super::bit`], of [`super::unary`]'s `~`, and of the compound `v &= w` /
+//! `v >>= n`.
 //!
 //! Entry invariant: both operands are the same integer-lane vector type. Sema
 //! admits nothing else and broadcasts a scalar shift count into a `Splat` of the
-//! left operand's shape, so the width reconciliation the scalar path performs
-//! has no counterpart here. The one choice left — `ashr` against `lshr` for
-//! `>>` — is the signedness sema stamped, passed in by the caller.
+//! left operand's shape, so the scalar path's width reconciliation has no
+//! counterpart here. The one choice left, `ashr` against `lshr` for `>>`, is the
+//! signedness sema stamped, passed in by the caller.
 
 use axle_hir::BitOp;
 
@@ -18,15 +18,22 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Lane-wise `l op r`. `>>` reads `reading`; `>>>` is logical on every lane
-/// type, exactly as on a scalar.
+/// A bitwise operator applied to two lowered vector operands.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct VectorBitOperands<'ctx> {
+    pub op: BitOp,
+    pub lhs: Value<'ctx>,
+    pub rhs: Value<'ctx>,
+}
+
+/// Lane-wise `lhs op rhs`. `>>` follows `reading`; `>>>` is logical on every
+/// lane type, as on a scalar.
 pub(in crate::hir_codegen) fn bit_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: BitOp,
-    l: Value<'ctx>,
-    r: Value<'ctx>,
+    operands: VectorBitOperands<'ctx>,
     reading: Signedness,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let VectorBitOperands { op, lhs: l, rhs: r } = operands;
     let lv = integer_lanes(
         l,
         "a Vec-typed bitwise result lowers its left operand to a vector",
@@ -63,9 +70,9 @@ pub(in crate::hir_codegen) fn complement_vector<'ctx, 'hir>(
     Ok(cg.ir().not(lanes, labels::LL_BNOT)?.into())
 }
 
-/// `value` as a vector with integer lanes. The kernel's integer doors accept
-/// any `Vector`, so a float-lane one that slipped past sema would build `and` /
-/// `shl` over floats — invalid IR, reported far from here.
+/// `value` as a vector with integer lanes. The kernel's integer doors accept any
+/// `Vector`, so a float-lane one past sema would build `and` / `shl` over floats,
+/// invalid IR reported far from here.
 fn integer_lanes<'ctx>(
     value: Value<'ctx>,
     invariant: &'static str,

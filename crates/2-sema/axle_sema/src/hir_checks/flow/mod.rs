@@ -1,22 +1,18 @@
-//! Control-flow validity + reachability checks — one file per rule, each
-//! naming its own `E0xxx`.
+//! Control-flow validity checks (reachability, definite assignment, loop
+//! exits, branch conditions) — one file per rule, each naming its own `E0xxx`.
 
 pub mod bare_return;
 pub mod bool_condition;
 pub mod break_continue;
 pub mod definite_assignment;
-pub mod range_check;
 pub mod reachable_return;
-pub mod return_type;
 
 use axle_hir::{HirProgram, HirType};
 
 use super::harness;
 use crate::error::SemanticError;
 
-/// Run every control-flow rule against `program`. Mirrors the
-/// loop in `return_type::check`; called alongside it from
-/// `build_with_ctx`.
+/// Run every control-flow rule against `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
         if is_non_unit(&f.return_type) {

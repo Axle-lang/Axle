@@ -151,7 +151,7 @@ fn reserve_default_grafts(
     for method_name in method_names {
         let placeholder = HirFunction::placeholder(naming::qualify(decl.name, &method_name), span);
         let function = ctx.program.push_function(placeholder);
-        ctx.program.trait_default_impls.push(TraitDefaultImpl {
+        ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id: type_id,
             method_name,
             function,
@@ -198,19 +198,17 @@ fn fill_default_bodies(
         let lowered = match visible {
             VisibleTrait::Local(_) => {
                 let key = naming::qualify(decl.name, &m.name);
-                Some(match receiver {
-                    DefaultReceiver::Pointer => {
-                        function::convert_default_method(ctx, &key, type_id, m, default_body, span)
-                    }
-                    DefaultReceiver::Value => function::convert_default_method_value(
-                        ctx,
-                        &key,
-                        type_id,
-                        m,
-                        default_body,
-                        span,
-                    ),
-                })
+                Some(function::convert_default_method(
+                    ctx,
+                    function::LocalDefault {
+                        key: &key,
+                        owner: type_id,
+                        receiver,
+                        method: m,
+                        body: default_body,
+                    },
+                    span,
+                ))
             }
             VisibleTrait::Dependency { id, .. } => DependencyGraft {
                 owner_name: decl.name,

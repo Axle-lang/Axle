@@ -19,6 +19,15 @@ impl SemanticError {
     );
 
     def_error!(
+        for_of_destructure_needs_protocol(found: &str) = E0754,
+        "a name list in `for … of` needs an iterator that returns tuples, and \
+         `{found}` is walked element by element",
+        hint = "A range or an array binds one value per pass. Use a single name \
+                and take the tuple apart in the body (`let (a, b) = pair;`), or \
+                iterate a class that declares `hasNext()` / `next() : (A, B)`."
+    );
+
+    def_error!(
         tuple_label_not_found(name: &str, available: &str) = E0016,
         "this tuple has no element named `{name}` — the names it was \
          declared with are {available}",

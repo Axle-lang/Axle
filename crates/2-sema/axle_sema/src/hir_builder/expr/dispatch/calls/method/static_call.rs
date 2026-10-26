@@ -7,8 +7,6 @@
 //! differ — so the shared code stays in `method.rs` and this module only owns
 //! the static-receiver detection and desugar.
 
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
 use axle_hir::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir::{builtins, HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
@@ -22,7 +20,7 @@ use crate::hir_builder::expr::dispatch::calls::method::{
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
 use crate::hir_builder::expr::dispatch::calls::{
-    async_call, shared_call, thread_call, vector_builtins, weak_call,
+    async_call, shared_call, thread_call, vector_builtins, weak_call, CalledMethod,
 };
 use crate::hir_builder::expr::dispatch::concurrency::is_stdlib_thread;
 
@@ -47,11 +45,14 @@ pub(crate) fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
 pub(crate) fn static_identifier_call(
     ctx: &mut LowerCtx,
     name: &str,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    call: CalledMethod<'_>,
 ) -> Option<HirExpr> {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = call;
     // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler intrinsics
     // that move ownership across the `own ↔ Shared<T>` boundary. They
     // lower to dedicated HIR variants — codegen turns them into
@@ -101,12 +102,9 @@ pub(crate) fn static_identifier_call(
     if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
         if let Some(id) = builtins::id_for_method(method) {
             let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-            // Same arity/type guard the free-function path applies to a
-            // `HirCallTarget::Builtin` — a builtin reached via a builtin
-            // class (`Console::println(…)`) must not escape the check the
-            // bare-call form runs. A no-op for the variadic `__print` /
-            // `__println` entries; uniform for any future non-variadic
-            // builtin made addressable this way.
+            // A builtin reached through a builtin class (`Console::println(…)`)
+            // gets the guard the bare-call form runs; a no-op for the variadic
+            // `__print` / `__println`.
             check_builtin_signature(ctx, id, &hir_args, span);
             // Type the call by the builtin's real return shape — a flat
             // `Unit` corrupts typechecks on value-returning builtins.
@@ -123,14 +121,7 @@ pub(crate) fn static_identifier_call(
     // A user class (`Math`, `Path`, `F64`, …): resolve `method` on its
     // table via the static-method path.
     if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
-        return Some(static_method_call(
-            ctx,
-            class_id,
-            method,
-            method_span,
-            args,
-            span,
-        ));
+        return Some(static_method_call(ctx, class_id, call));
     }
     None
 }
@@ -163,11 +154,14 @@ fn uninstantiated_type_params(ctx: &LowerCtx, class_id: TypeId) -> Option<String
 pub(crate) fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
-    method: &str,
-    method_span: Span,
-    args: &[AstExpression],
-    span: Span,
+    call: CalledMethod<'_>,
 ) -> HirExpr {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = call;
     // Convert user args first — they are the same in both the
     // static and the instance dispatch shapes. Receiver synthesis
     // only happens once we know the resolved method is an instance

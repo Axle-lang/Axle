@@ -15,10 +15,54 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, HirVisit, HirVisitMut};
-use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirType};
+use axle_hir::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirType, LocalId, ParamId,
+};
 
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::function_ctx::FunctionCtx;
 use crate::hir_builder::ctx::LowerCtx;
+
+/// Whether a lambda is written inside another lambda's body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LambdaNesting {
+    Outermost,
+    /// A capturing closure nested in another is refused (E0700).
+    Nested,
+}
+
+/// Where a lambda's own parameter and local ids begin.
+///
+/// Every id the lambda mints is at or above these marks, so a referenced
+/// `Param` / `Local` below one belongs to an enclosing scope: a capture.
+#[derive(Clone, Copy)]
+pub(super) struct OuterBindings {
+    first_param: ParamId,
+    first_local: LocalId,
+}
+
+impl OuterBindings {
+    /// The marks as they stand before the lambda mints anything.
+    pub(super) fn before_lambda(fn_ctx: &FunctionCtx) -> Self {
+        Self {
+            first_param: ParamId::from(fn_ctx.next_param_id.high_water()),
+            first_local: LocalId::from(fn_ctx.next_local_id.high_water()),
+        }
+    }
+
+    /// `true` when `id` was minted by the lambda, not by an enclosing scope.
+    pub(super) fn owns_local(self, id: LocalId) -> bool {
+        id >= self.first_local
+    }
+
+    fn encloses_param(self, id: ParamId) -> bool {
+        id < self.first_param
+    }
+
+    fn encloses_local(self, id: LocalId) -> bool {
+        id < self.first_local
+    }
+}
 
 /// One captured enclosing binding: its source and the type of the value
 /// read (which becomes the environment field type).
@@ -40,10 +84,9 @@ pub(super) struct CaptureScanResult {
 /// `Param` whose id is below the pre-lambda high-water mark belongs to an
 /// enclosing scope. A nested lambda is a leaf (`FnValue` / `Closure` /
 /// `Lambda`), so this scan never descends into another lambda's body.
-pub(super) fn scan_captures(body: &HirBlock, param_lo: u32, local_lo: u32) -> CaptureScanResult {
+pub(super) fn scan_captures(body: &HirBlock, outer: OuterBindings) -> CaptureScanResult {
     let mut scan = CaptureScan {
-        param_lo,
-        local_lo,
+        outer,
         captures: Vec::new(),
         seen: HashSet::new(),
         captures_self: false,
@@ -67,10 +110,10 @@ pub(super) fn scan_captures(body: &HirBlock, param_lo: u32, local_lo: u32) -> Ca
 pub(super) fn reject_capture(
     ctx: &mut LowerCtx,
     scan: &CaptureScanResult,
-    is_nested: bool,
+    nesting: LambdaNesting,
     span: Span,
 ) -> Option<HirExpr> {
-    if scan.captures_self || is_nested {
+    if scan.captures_self || nesting == LambdaNesting::Nested {
         ctx.err(SemanticError::lambda_not_implemented(span));
         return Some(ctx.make_error(span, HirType::Unit));
     }
@@ -101,20 +144,14 @@ pub(super) fn reject_capture(
 pub(super) fn rewrite_body_captures(
     body: &mut HirBlock,
     index_of: &HashMap<CaptureSource, u32>,
-    param_lo: u32,
-    local_lo: u32,
+    outer: OuterBindings,
 ) {
-    let mut rw = CaptureRewrite {
-        index_of,
-        param_lo,
-        local_lo,
-    };
+    let mut rw = CaptureRewrite { index_of, outer };
     rw.visit_block(body);
 }
 
 struct CaptureScan {
-    param_lo: u32,
-    local_lo: u32,
+    outer: OuterBindings,
     captures: Vec<CaptureInfo>,
     seen: HashSet<CaptureSource>,
     captures_self: bool,
@@ -135,10 +172,10 @@ impl HirVisit for CaptureScan {
         match &expr.kind {
             // A read of an enclosing binding is a capture; the read node's
             // type is the captured value's type (the env field type).
-            HirExprKind::Param(id) if id.0 < self.param_lo => {
+            HirExprKind::Param(id) if self.outer.encloses_param(*id) => {
                 self.record(CaptureSource::Param(*id), expr.ty.clone());
             }
-            HirExprKind::Local(id) if id.0 < self.local_lo => {
+            HirExprKind::Local(id) if self.outer.encloses_local(*id) => {
                 self.record(CaptureSource::Local(*id), expr.ty.clone());
             }
             HirExprKind::SelfExpr => self.captures_self = true,
@@ -151,8 +188,8 @@ impl HirVisit for CaptureScan {
         // A write whose lvalue is an enclosing binding assigns to a capture —
         // impossible under by-value capture (E0733), so flag it.
         match lvalue {
-            HirLValue::Param(id) if id.0 < self.param_lo => self.writes_capture = true,
-            HirLValue::Local(id) if id.0 < self.local_lo => self.writes_capture = true,
+            HirLValue::Param(id) if self.outer.encloses_param(*id) => self.writes_capture = true,
+            HirLValue::Local(id) if self.outer.encloses_local(*id) => self.writes_capture = true,
             _ => {}
         }
         walk_hir_lvalue(self, lvalue);
@@ -161,17 +198,16 @@ impl HirVisit for CaptureScan {
 
 struct CaptureRewrite<'a> {
     index_of: &'a HashMap<CaptureSource, u32>,
-    param_lo: u32,
-    local_lo: u32,
+    outer: OuterBindings,
 }
 
 impl HirVisitMut for CaptureRewrite<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         let replacement = match &expr.kind {
-            HirExprKind::Param(id) if id.0 < self.param_lo => {
+            HirExprKind::Param(id) if self.outer.encloses_param(*id) => {
                 self.index_of.get(&CaptureSource::Param(*id)).copied()
             }
-            HirExprKind::Local(id) if id.0 < self.local_lo => {
+            HirExprKind::Local(id) if self.outer.encloses_local(*id) => {
                 self.index_of.get(&CaptureSource::Local(*id)).copied()
             }
             _ => None,

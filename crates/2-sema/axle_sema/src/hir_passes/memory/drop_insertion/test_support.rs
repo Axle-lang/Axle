@@ -16,14 +16,17 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use super::closure_env::ClosureEnvDrop;
-use super::exit_retention::ExitRetention;
-use super::field_plan::FieldPlan;
-use super::fresh_arrays::FreshArrayProducers;
-use super::program_tables::ProgramTables;
-use super::returns_fresh::ReturnedStorage;
-use super::unwind_reach::Raised;
-use super::Walker;
+use super::elements::element_reclaim::FieldElementOwners;
+use super::elements::fresh_arrays::FreshArrayProducers;
+use super::elements::owned_array_producers::OwnedArrayProducers;
+use super::fields::field_plan::FieldPlan;
+use super::program::closure_env::ClosureEnvDrop;
+use super::program::program_tables::ProgramTables;
+use super::program::returns_fresh::ReturnedStorage;
+use super::unwind::unwind_reach::Raised;
+use super::walk::exit_retention::ExitRetention;
+use super::walk::for_function::WalkSinks;
+use super::walk::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
@@ -35,10 +38,13 @@ pub(super) struct Fixture {
     pub(super) unwind_stamps: HashMap<HirNodeId, UnwindCleanups>,
     /// The fields the walker is told are single-owner.
     pub(super) field_plan: FieldPlan,
+    /// The fields the walker is told own their element slots.
+    element_fields: FieldElementOwners,
     ids: NodeIdAllocator,
     destructors: HashSet<TypeId>,
     owning_enums: HashSet<TypeId>,
     struct_values: HashSet<TypeId>,
+    trait_ids: HashSet<TypeId>,
     facts: OwnershipFacts,
     returns_owned_fresh: Vec<ReturnedStorage>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
@@ -51,6 +57,7 @@ pub(super) struct Fixture {
     types: Vec<(TypeId, HirTypeDef)>,
     strings: OwnedStringProducers,
     fresh_arrays: FreshArrayProducers,
+    owned_arrays: OwnedArrayProducers,
     callees: CalleeVerdicts,
 }
 
@@ -61,10 +68,12 @@ impl Fixture {
             errors: Vec::new(),
             unwind_stamps: HashMap::new(),
             field_plan: FieldPlan::default(),
+            element_fields: FieldElementOwners::default(),
             ids: NodeIdAllocator::new(0),
             destructors: HashSet::new(),
             owning_enums: HashSet::new(),
             struct_values: HashSet::new(),
+            trait_ids: HashSet::new(),
             facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
             returns_owned_fresh: Vec::new(),
             returns_owned_closure: Vec::new(),
@@ -76,6 +85,7 @@ impl Fixture {
             types: Vec::new(),
             strings: OwnedStringProducers::build(&HirProgram::new()),
             fresh_arrays: FreshArrayProducers::default(),
+            owned_arrays: OwnedArrayProducers::default(),
             callees: CalleeVerdicts::new(&HirProgram::new(), HashSet::new()),
         }
     }
@@ -94,14 +104,18 @@ impl Fixture {
     pub(super) fn walker_for(&mut self, f: &HirFunction) -> Walker<'_> {
         let tables = ProgramTables {
             field_plan: &self.field_plan,
+            element_fields: &self.element_fields,
             destructors: &self.destructors,
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,
+            trait_ids: &self.trait_ids,
             exit_retention: ExitRetention {
                 facts: &self.facts,
                 strings: &self.strings,
                 fresh_arrays: &self.fresh_arrays,
+                owned_arrays: &self.owned_arrays,
             },
+            owned_arrays: &self.owned_arrays,
             returns_owned_fresh: &self.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
@@ -119,9 +133,11 @@ impl Fixture {
         Walker::for_function(
             f,
             tables,
-            &mut self.ids,
-            &mut self.errors,
-            &mut self.unwind_stamps,
+            WalkSinks {
+                ids: &mut self.ids,
+                errors: &mut self.errors,
+                unwind_stamps: &mut self.unwind_stamps,
+            },
         )
     }
 }

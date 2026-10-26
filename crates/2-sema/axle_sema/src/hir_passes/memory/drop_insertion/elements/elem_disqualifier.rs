@@ -1,0 +1,318 @@
+//! The appearance walk behind [`super::elem_ownership`]: every way a candidate
+//! buffer's objects can acquire a second owner.
+//!
+//! Deny by default: every appearance of a candidate disqualifies it unless it is
+//! a statement-position `arr[i] = <fresh object>` store, an `arr.length` read, an
+//! `arr[i]` field-receiver, or an `arr[i]` argument of a proven non-retaining
+//! parameter (a `let k = arr[i]` is a second *name*, never a second owner).
+//! Enumerating the leaking positions instead fails open on the position nobody
+//! thought of, silently; asked this way round, a `return arr[i]`, an
+//! `obj.f = arr[i]`, a `spawn take(arr)`, a future variant's shape are all just
+//! appearances not in the allowlist. The statement-position qualifier matters:
+//! `arr[0] = new Node()` as a block tail hands that object to whatever consumes
+//! the block while the slot keeps it.
+//!
+//! Entry: the candidate set the ownership proof named, and the function body as
+//! the author wrote it. Exit: the candidates disqualified — the complement is
+//! the set whose slots this teardown alone releases.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::visitor::{
+    walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
+};
+use axle_hir::{
+    HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId,
+};
+
+use axle_hir_facts::ownership::reclaim::{arg_is_moved, clean_move_in_locals};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias::peel_transparent;
+
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+
+use super::elem_ownership::{stores_fresh_object_shape, ElementFacts};
+
+/// What a `return <local>` means to this walk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum Returns {
+    /// An appearance like any other: a scope-exit walk is not the buffer's only
+    /// releaser.
+    Keep,
+    /// The buffer and its slots are handed to the caller together, and the
+    /// caller's own walk is what the element proof is asked about.
+    HandOver,
+}
+
+/// Every candidate `f`'s body disqualifies.
+pub(in super::super) fn disqualify(
+    candidates: &HashSet<LocalId>,
+    facts: &ElementFacts<'_, '_>,
+    f: &HirFunction,
+    returns: Returns,
+) -> HashSet<LocalId> {
+    let mut d = Disqualifier {
+        candidates,
+        facts: facts.facts,
+        returns_fresh: facts.returns_fresh,
+        clean_temps: clean_move_in_locals(f, facts.facts),
+        returns,
+        out: HashSet::new(),
+        elem_alias: HashMap::new(),
+    };
+    walk_hir_function(&mut d, f);
+    d.out
+}
+
+struct Disqualifier<'a> {
+    candidates: &'a HashSet<LocalId>,
+    facts: &'a OwnershipFacts,
+    returns_fresh: &'a [ReturnedStorage],
+    /// Locals holding a value this body allocated, that nothing else reads and
+    /// that owes no release of its own — [`clean_move_in_locals`], the same
+    /// verdict `field_plan` uses to decide whether a store into an owned
+    /// field takes over a unique owner.
+    clean_temps: HashSet<u32>,
+    returns: Returns,
+    out: HashSet<LocalId>,
+    /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
+    /// array whose object they name. A second name, never a second owner: every
+    /// appearance of the alias is judged by the same rows as `arr[i]` itself.
+    elem_alias: HashMap<LocalId, LocalId>,
+}
+
+impl Disqualifier<'_> {
+    fn is_candidate(&self, id: LocalId) -> bool {
+        self.candidates.contains(&id)
+    }
+
+    /// The candidate a bare `Local` names, if any.
+    fn bare_candidate(&self, e: &HirExpr) -> Option<LocalId> {
+        match peel_transparent(e).kind {
+            HirExprKind::Local(id) if self.is_candidate(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// `Some((array, index))` when `e` reads one element of a candidate.
+    fn element_read<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirExpr)> {
+        let HirExprKind::Index(i) = &e.kind else {
+            return None;
+        };
+        match i.receiver.kind {
+            HirExprKind::Local(id) if self.is_candidate(id) => Some((id, &i.idx)),
+            _ => None,
+        }
+    }
+
+    /// The candidate a bare `Local` names an *object* of, through a laundering
+    /// binding registered by [`HirVisit::visit_stmt`].
+    fn alias_array(&self, e: &HirExpr) -> Option<LocalId> {
+        match e.kind {
+            HirExprKind::Local(id) => self.elem_alias.get(&id).copied(),
+            _ => None,
+        }
+    }
+
+    /// `Some((candidate, assign))` when `e` stores into one of this array's
+    /// slots.
+    fn element_store<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirAssignExpr)> {
+        let HirExprKind::Assign(a) = &e.kind else {
+            return None;
+        };
+        let HirLValue::Index { receiver, .. } = &a.target else {
+            return None;
+        };
+        self.bare_candidate(receiver).map(|id| (id, a))
+    }
+
+    /// Condition 1: the object moved into the slot must be one nothing else
+    /// owns — an allocation made here, a `null`, or a call whose every return
+    /// path leaves the caller the sole owner (the same
+    /// [`ReturnedStorage::caller_solely_owns`] verdict a `let` binding of that
+    /// call is registered against).
+    fn stores_fresh_object(&self, value: &HirExpr) -> bool {
+        let v = peel_transparent(value);
+        if stores_fresh_object_shape(v) {
+            return true;
+        }
+        // `let t = new Guard(); arr[i] = t;` — lowering parks a producer in a
+        // name before the place that takes it over, so the store reads a
+        // `Local` and no longer says the object was fresh. A clean temp — one
+        // definition, an allocation, read nowhere but here — says it; `let t =
+        // obj.field` is refused.
+        if let HirExprKind::Local(id) = v.kind {
+            return self.clean_temps.contains(&id.0);
+        }
+        let HirExprKind::Call(call) = &v.kind else {
+            return false;
+        };
+        self.facts
+            .resolve(&call.target)
+            .and_then(|fid| self.returns_fresh.get(fid as usize))
+            .is_some_and(|s: &ReturnedStorage| s.caller_solely_owns())
+    }
+
+    /// A store whose own value goes nowhere: check condition 1, then walk the
+    /// index and the value so a candidate read inside either is still seen.
+    fn note_discarded_store(&mut self, id: LocalId, a: &HirAssignExpr) {
+        if !self.stores_fresh_object(&a.value) {
+            self.out.insert(id);
+        }
+        if let HirLValue::Index { idx, .. } = &a.target {
+            self.visit_expr(idx);
+        }
+        self.visit_expr(&a.value);
+    }
+
+    /// An element read the walk has cleared: only its index is examined, since
+    /// the index may itself read another candidate (`a[b[0]]`).
+    fn accept_borrowed_element(&mut self, idx: &HirExpr) {
+        self.visit_expr(idx);
+    }
+}
+
+impl HirVisit for Disqualifier<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // A `return <candidate>` hands the walk's subject to the caller whole:
+        // the buffer and the slots it holds leave together, and the caller's
+        // own proof is what the producer verdict asks about. Every other return
+        // expression is walked, so an element handed out through it still
+        // disqualifies.
+        if self.returns == Returns::HandOver {
+            if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+                if self.bare_candidate(value).is_some() {
+                    return;
+                }
+            }
+        }
+        match &stmt.kind {
+            // A store in **statement** position discards its own value, so the
+            // object it moves into the slot reaches nothing but the slot — the
+            // only shape condition 1 clears. A store in value position hands the
+            // pointer to a second consumer.
+            HirStmtKind::Expression(e) => match self.element_store(e) {
+                Some((id, a)) => self.note_discarded_store(id, a),
+                None => self.visit_expr(e),
+            },
+            // `let k = arr[i]` — register the object's second name and examine
+            // only the index. The binding is not an exposure; what `k` is then
+            // used for is, and every such use goes through the same rows.
+            HirStmtKind::VariableDecl(d) => {
+                match d.init.as_ref().and_then(|i| self.element_read(i)) {
+                    Some((arr, idx)) => {
+                        self.elem_alias.insert(d.local, arr);
+                        self.visit_expr(idx);
+                    }
+                    None => walk_hir_stmt(self, stmt),
+                }
+            }
+            _ => walk_hir_stmt(self, stmt),
+        }
+    }
+
+    /// A write target `arr[i] = …` is the store, not an exposure: the receiver
+    /// is skipped and the index still walked. Condition 1 is checked on the
+    /// `Assign` / `Compound` expression.
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        if let HirLValue::Index { receiver, idx, .. } = lvalue {
+            if self.bare_candidate(receiver).is_some() {
+                self.visit_expr(idx);
+                return;
+            }
+        }
+        // Re-binding the array itself, or a laundering alias, makes the name
+        // stand for storage this walk never examined. Checked on the lvalue
+        // rather than per assignment form, so every present and future
+        // assignment spelling is covered by construction.
+        if let HirLValue::Local(id) = lvalue {
+            if self.is_candidate(*id) {
+                self.out.insert(*id);
+            }
+            if let Some(arr) = self.elem_alias.get(id).copied() {
+                self.out.insert(arr);
+            }
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        // The buffer itself leaving the scope, by whichever form of bare
+        // appearance — argument, cast operand, field, returned value. Only a
+        // position the table clears below can take that back.
+        if let Some(id) = self.bare_candidate(expr) {
+            self.out.insert(id);
+            return;
+        }
+        // An element read in a position the table does not clear hands the
+        // object somewhere this walk cannot follow.
+        if let Some((arr, idx)) = self.element_read(expr) {
+            self.out.insert(arr);
+            self.visit_expr(idx);
+            return;
+        }
+        // Same verdict for the object's second name.
+        if let Some(arr) = self.alias_array(expr) {
+            self.out.insert(arr);
+            return;
+        }
+        match &expr.kind {
+            // `arr.length` reads the header, never a slot.
+            HirExprKind::ArrayLen(l) if self.bare_candidate(&l.receiver).is_some() => {}
+            // `arr[i].f` / `k.f` — the object stays in its slot and one field is
+            // read. A projection is not a hand-over: an owned field value
+            // belongs to the *object*, released by its destructor when the
+            // per-slot walk runs it.
+            HirExprKind::Field(fe) => match self.element_read(&fe.receiver) {
+                Some((_, idx)) => self.accept_borrowed_element(idx),
+                None if self.alias_array(&fe.receiver).is_some() => {}
+                _ => walk_hir_expr(self, expr),
+            },
+            HirExprKind::SafeField(fe) => match self.element_read(&fe.receiver) {
+                Some((_, idx)) => self.accept_borrowed_element(idx),
+                None if self.alias_array(&fe.receiver).is_some() => {}
+                _ => walk_hir_expr(self, expr),
+            },
+            HirExprKind::Call(call) => {
+                for (i, arg) in call.args.iter().enumerate() {
+                    match self.element_read(arg) {
+                        // The cleared position: the callee's parameter is
+                        // proven non-retaining, so it borrows the object for
+                        // the call. This keeps `arr[i].play()` and
+                        // `println(arr[i].name)` from disqualifying every real
+                        // program — a method call's receiver is argument 0.
+                        Some((_, idx)) if !arg_is_moved(self.facts, &call.target, i) => {
+                            self.accept_borrowed_element(idx)
+                        }
+                        None if self.alias_array(arg).is_some()
+                            && !arg_is_moved(self.facts, &call.target, i) => {}
+                        _ => self.visit_expr(arg),
+                    }
+                }
+            }
+            // A store reached *here* sits in value position — a block tail, a
+            // `return`, an operand — and an assignment's value is the pointer it
+            // just parked in the slot, so whatever consumes it is a second
+            // owner. The statement-position store was cleared in `visit_stmt`.
+            //
+            // A `Compound` (`arr[i] += x`) *reads* the old slot before storing,
+            // an element read in an unexamined position however the result is
+            // used.
+            HirExprKind::Assign(_) => {
+                if let Some((id, _)) = self.element_store(expr) {
+                    self.out.insert(id);
+                }
+                walk_hir_expr(self, expr);
+            }
+            HirExprKind::Compound(c) => {
+                if let HirLValue::Index { receiver, .. } = &c.target {
+                    if let Some(id) = self.bare_candidate(receiver) {
+                        self.out.insert(id);
+                    }
+                }
+                walk_hir_expr(self, expr);
+            }
+            _ => walk_hir_expr(self, expr),
+        }
+    }
+}

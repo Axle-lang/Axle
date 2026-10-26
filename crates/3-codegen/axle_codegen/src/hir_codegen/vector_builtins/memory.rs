@@ -8,37 +8,30 @@
 //!
 //! ### Alignment — the element's, not the vector's
 //!
-//! The access states `align gcd(align(base), sizeof(elem))`, not the vector
-//! width. A `<4 x i32>` loaded at `&buf[i]` addresses element `i`, so the only
-//! alignment the address is guaranteed is the element's own; claiming the
-//! 16-byte vector alignment would be a promise the index arithmetic does not
-//! keep once `i` is odd. An `i8x16` load over the SwissTable's `i8[]` control
-//! bytes therefore still reads `align 1` — by the formula, not by a carve-out.
+//! The access states `align gcd(align(base), sizeof(elem))`. A `<4 x i32>` at
+//! `&buf[i]` addresses element `i`, so only the element's alignment is
+//! guaranteed; claiming the 16-byte vector alignment would break once `i` is
+//! odd. An `i8x16` load over the SwissTable's `i8[]` control bytes therefore
+//! reads `align 1`, by the formula and not a carve-out.
 //!
-//! Both ops write it through `Instruction::set_alignment`, the kernel's door
-//! that takes a [`ProvenAlignment`]: a site may lower the alignment a load
-//! carries, never raise it past what the address proves, and cannot hand it a
-//! value that is no alignment at all. The element alignment comes from
-//! `elem_alignment`, the element's ABI alignment capped at what every
-//! allocating tier guarantees, so the access and its buffer agree.
+//! Both ops write it through `Instruction::set_alignment`, which takes a
+//! [`ProvenAlignment`]: a site may lower the alignment, never raise it past what
+//! the address proves. The element alignment comes from `elem_alignment`, the
+//! ABI alignment capped at what every allocating tier guarantees.
 //!
-//! The `load` / `store` also carry the `!tbaa` tag taken from the element type
-//! (`AliasTag`); `storeCompressed` lowers to an intrinsic call, which carries no
-//! tag. The alignment formula and the tag are developed in the optimisation
-//! metadata page.
+//! `load` / `store` also carry the element type's `!tbaa` tag (`AliasTag`);
+//! `storeCompressed` is an intrinsic call and carries none. The formula and the
+//! tag are developed in the optimisation metadata page.
 //!
-//! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
+//! ## Unchecked-access contract
 //!
-//! The three ops pass `BoundsCheckPolicy::Elided` to `compute_index_gep`, so
-//! no `axle_panic_oob` guard is emitted — a single-element check against `i`
-//! would anyway not cover lanes `i+1..i+L`. The absence of a guard is **not**
-//! a codegen shape decision (that would breach CONV-001): a user-written
-//! `load` / `store` / `storeCompressed` is unchecked at the language level, and
-//! the `auto_vectorize` pass rewrites a scalar store into one only once its
-//! `dst_bounds_proven_safe` predicate proved the access in-bounds, leaving any
-//! loop whose runtime guard it cannot prove redundant scalar. Reading `Elided`
-//! therefore transcribes the caller's verified precondition, not a decision of
-//! its own.
+//! The ops address the buffer through `IndexAccess::unchecked`, whose policy is
+//! `BoundsCheckPolicy::Elided`: a single-element check against `i` would not
+//! cover lanes `i+1..i+L` anyway. The missing guard is not a codegen shape
+//! decision. A user-written `load` / `store` / `storeCompressed` is unchecked at
+//! the language level, and `auto_vectorize` keeps every guard its scalar loop
+//! carried (`hir_passes::loops::auto_vectorize::bounds`), so `Elided`
+//! transcribes the caller's verified precondition.
 
 use axle_hir::{AccessBytes, HirExpr, VectorShape};
 
@@ -95,9 +88,8 @@ pub(super) fn lower_load<'ctx, 'hir>(
     }
     let buf = &args[0];
     let idx = &args[1];
-    // `f32x8.load(buf, i)` reads L lanes from `i`; a single-element
-    // bounds guard would be wrong, and the intrinsic is explicitly
-    // unchecked. Always elide.
+    // `load(buf, i)` reads L lanes from `i`: a single-element guard would be
+    // wrong and the intrinsic is unchecked.
     let access = IndexAccess::unchecked(cg, buf, idx);
     let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     // The bare pointer, and the type is restated on purpose: a lane load reads
@@ -157,14 +149,14 @@ pub(super) fn lower_store_compressed<'ctx, 'hir>(
     let access = IndexAccess::unchecked(cg, buf, idx);
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     let gep = compute_index_gep(cg, access, plan)?.ptr();
-    let mask = downcast::expect_vector(cg.lower_expr(mask)?, "compress mask is a vector")?;
+    let mask = downcast::expect_vector(cg.lower_expr(mask)?, msg::COMPRESS_MASK_IS_A_VECTOR)?;
     let selected = cg.ir().vector_int_compare(
         IntCmp::Ne,
         mask,
         mask.repr().const_zero(),
         labels::LL_VEC_STORE_COMPRESSED_MASK,
     )?;
-    let lanes = downcast::expect_vector(cg.lower_expr(val)?, "compressed value is a vector")?;
+    let lanes = downcast::expect_vector(cg.lower_expr(val)?, msg::COMPRESSED_VALUE_IS_A_VECTOR)?;
     let name = module::vector_intrinsic_symbol(
         labels::LL_INTR_COMPRESS_STORE,
         shape.lanes,

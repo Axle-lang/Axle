@@ -19,6 +19,9 @@
 //! length-accessor index is the shared recognition in
 //! [`crate::hir_analyses::relational::interproc::size_effect`], re-exported here
 //! so the retarget names it `LenAccessor`.
+//!
+//! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
+//! dispatches over all expression kinds, so none can hide a new one.
 
 use std::collections::HashMap;
 

@@ -176,6 +176,10 @@ fn prim_tag(ty: &HirType) -> &'static str {
         HirType::I16 => "i16",
         HirType::I32 => "i32",
         HirType::I64 => "i64",
+        HirType::U8 => "u8",
+        HirType::U16 => "u16",
+        HirType::U32 => "u32",
+        HirType::U64 => "u64",
         HirType::F32 => "f32",
         HirType::F64 => "f64",
         HirType::Bool => "bool",
@@ -325,6 +329,30 @@ mod tests {
         ] {
             assert!(!ty.is_value_primitive(), "{ty:?} must not be boxable");
         }
+    }
+
+    /// Two widths boxed for one trait must not share a box-class name: the
+    /// unbox shims are named after it, so a shared tag makes their symbols
+    /// collide.
+    #[test]
+    fn test_prim_tag_names_every_boxable_primitive_apart() {
+        let primitives = [
+            HirType::I8,
+            HirType::I16,
+            HirType::I32,
+            HirType::I64,
+            HirType::U8,
+            HirType::U16,
+            HirType::U32,
+            HirType::U64,
+            HirType::F32,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+        ];
+        let tags: std::collections::HashSet<&str> = primitives.iter().map(prim_tag).collect();
+        assert_eq!(tags.len(), primitives.len());
+        assert!(!tags.contains("prim"));
     }
 
     #[test]

@@ -12,7 +12,7 @@
 //! dispatcher stays a routing table and the lowerer that acts on the answer is
 //! the one that asks the question.
 
-use axle_hir::{HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, TypeId};
 
 use super::class;
 use crate::hir_codegen::ProgramCodegen;
@@ -31,6 +31,26 @@ pub(in crate::hir_codegen) fn inlined_field(
     match &expr.kind {
         HirExprKind::Field(f) => class::inlined_child(cg, f.origin, f.index),
         _ => None,
+    }
+}
+
+/// The indexed access `expr` is, or `None` when it is any other shape.
+pub(in crate::hir_codegen) fn indexed_element(expr: &HirExpr) -> Option<&HirIndexExpr> {
+    match &expr.kind {
+        HirExprKind::Index(ix) => Some(ix),
+        _ => None,
+    }
+}
+
+/// Whether `expr` names a parameter sema proved `Borrows`: it never received a
+/// co-ownership bump, so a count operation on it is net zero and is skipped.
+pub(in crate::hir_codegen) fn is_borrowed_param(
+    cg: &ProgramCodegen<'_, '_>,
+    expr: &HirExpr,
+) -> bool {
+    match &expr.kind {
+        HirExprKind::Param(id) => cg.param_is_borrows(*id),
+        _ => false,
     }
 }
 

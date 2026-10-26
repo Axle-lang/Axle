@@ -9,21 +9,19 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
-    ClassDecl, ClassMember, EnumDecl, ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl,
-    TraitDecl, TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
+    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl,
+    TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
 };
 use axle_diagnostics::Span;
-use axle_hir::{naming, DeclaredKind, FunctionId, GlobalId, HirFunction, TypeId};
+use axle_hir::{naming, DeclaredKind, GlobalId};
 
 use super::global_const_eval::eval_global_const;
+use super::preregister_reserve::MemberOwner;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
-use super::{
-    class_statics, classify_use_bindings, reg_fn, reg_type, register_import_binding, xcrate,
-    SymbolImport,
-};
+use super::{classify_use_bindings, reg_fn, register_import_binding, xcrate, SymbolImport};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::{declaration_visitor, function, type_def};
+use crate::hir_builder::{declaration_visitor, type_def};
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
 /// slot as it walks the AST. The slot is allocated up-front (not a bumped
@@ -39,151 +37,6 @@ use crate::hir_builder::{declaration_visitor, function, type_def};
 pub(super) struct RegisterVisitor<'a> {
     pub(super) traits: HashMap<&'a str, &'a TraitDecl>,
     pub(super) classes: HashMap<&'a str, &'a ClassDecl>,
-}
-
-impl RegisterVisitor<'_> {
-    /// Reserve the `TypeId` of a declaration with a class body and bind its
-    /// name. `kind` is what puts the name on the class circuit or the
-    /// throwable one, and it is settled here because a later pass reads the
-    /// answer for a type declared below its use.
-    fn reserve_body_type(
-        &mut self,
-        ctx: &mut LowerCtx,
-        kind: DeclaredKind,
-        name: &str,
-        span: Span,
-    ) -> Option<TypeId> {
-        let id = ctx.reserve_declared_type(kind, name, span)?;
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            name.to_string(),
-            id,
-            span,
-        );
-        // Flag it a reference type now so a later signature sees
-        // `HeapOwned<User>` even for a forward-referenced return type.
-        ctx.naming.sigs.class_type_ids.insert(id);
-        Some(id)
-    }
-
-    /// Reserve the ids a single member needs. The bodies live as top-level
-    /// functions, so each one takes a `FunctionId` here and the lowering pass
-    /// fills exactly the slot reserved.
-    fn reserve_member(
-        &mut self,
-        ctx: &mut LowerCtx,
-        owner: &str,
-        id: TypeId,
-        member: &ClassMember,
-        span: Span,
-        ctor_index: &mut usize,
-    ) {
-        match member {
-            ClassMember::Method(meth) => {
-                let qualified = naming::qualify(owner, &meth.name);
-                let fid = self.take_fn(ctx, &qualified, span);
-                // Methods can overload: the IdTable maps `owner::method` to one
-                // fid (last write wins), but the dispatch source of truth is
-                // `class_method_decl_fids`, which keeps each overload's own
-                // per-declaration-position fid.
-                ctx.naming.ids.insert_function(qualified, fid);
-                ctx.naming
-                    .sigs
-                    .class_method_decl_fids
-                    .entry(id)
-                    .or_default()
-                    .push(fid);
-            }
-            ClassMember::Constructor(_) => {
-                // A class may declare several constructors, so each is reserved
-                // under its own declaration-indexed key — the canonical
-                // `Class::__ctor` for the first, a suffixed one for the rest.
-                // The IdTable would otherwise reject the second on the first
-                // key as a duplicate (E0003). They still group under
-                // `naming::CTOR_NAME` in the method table, which the call-site
-                // resolution reads.
-                let key = naming::ctor_of_indexed(owner, *ctor_index);
-                *ctor_index += 1;
-                let fid = self.take_fn(ctx, &key, span);
-                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, key, fid, span);
-                ctx.naming
-                    .sigs
-                    .class_ctor_decl_fids
-                    .entry(id)
-                    .or_default()
-                    .push(fid);
-            }
-            ClassMember::Destructor(_) => {
-                let dtor = naming::dtor_of(owner);
-                let fid = self.take_fn(ctx, &dtor, span);
-                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
-            }
-            ClassMember::Field(f) if f.is_static => {
-                class_statics::register(ctx, owner, f);
-            }
-            ClassMember::Field(_) => {}
-        }
-    }
-
-    /// The constructor a declaration with a defaulted field and none of its own
-    /// gets, so the initialiser has a body to run in. Reserved here because ids
-    /// are write-once and frozen before the lowering pass, which asks the same
-    /// predicate and fills this slot.
-    fn reserve_synthetic_ctor(
-        &mut self,
-        ctx: &mut LowerCtx,
-        owner: &str,
-        members: &[ClassMember],
-        span: Span,
-    ) {
-        if !function::needs_synthetic_constructor(members) {
-            return;
-        }
-        let ctor = naming::ctor_of(owner);
-        let fid = self.take_fn(ctx, &ctor, span);
-        reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
-    }
-
-    /// Reserve a `TypeId` and bind the name — shared pre-registration of
-    /// the simple type declarations (enum / trait / type-alias).
-    fn register_type_name(
-        &mut self,
-        ctx: &mut LowerCtx,
-        kind: DeclaredKind,
-        name: &str,
-        span: Span,
-    ) -> Option<TypeId> {
-        let id = ctx.reserve_declared_type(kind, name, span)?;
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            name.to_string(),
-            id,
-            span,
-        );
-        if matches!(kind, DeclaredKind::Trait) {
-            // Flag it a trait now, so a later signature knows the name denotes
-            // one: an application (`Source<i32>`) resolves to the declaration's
-            // own id, and the resolver has to recognise the kind to build it.
-            ctx.naming.sigs.trait_type_ids.insert(id);
-        }
-        Some(id)
-    }
-
-    /// Reserve a `FunctionId` by pushing a placeholder `HirFunction` onto
-    /// `program.functions`, overwritten by `LowerDeclarationsVisitor` (via
-    /// `set_function`) once the real body is ready. The slot is allocated
-    /// up-front, not as a deferred counter bump: otherwise a nested-fn push
-    /// during the outer body walk would land at the outer's reserved slot
-    /// and swap the two (a real miscompile — `outer()` and `another()` got
-    /// each other's bodies).
-    fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
-        // `id` is left at its `Default`; `push_function` assigns the real
-        // id (the vector length at push time), so a placeholder would mislead.
-        let placeholder = HirFunction::placeholder(name.to_string(), span);
-        ctx.program.push_function(placeholder)
-    }
 }
 
 impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
@@ -245,9 +98,14 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         let Some(id) = self.reserve_body_type(ctx, DeclaredKind::Class, &c.name, span) else {
             return;
         };
-        let mut ctor_index = 0usize;
+        let mut owner = MemberOwner {
+            name: &c.name,
+            id,
+            span,
+            ctor_count: 0,
+        };
         for m in &c.members {
-            self.reserve_member(ctx, &c.name, id, m, span, &mut ctor_index);
+            self.reserve_member(ctx, &mut owner, m);
         }
         self.reserve_synthetic_ctor(ctx, &c.name, &c.members, span);
         type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
@@ -266,9 +124,14 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         let Some(id) = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span) else {
             return;
         };
-        let mut ctor_index = 0usize;
+        let mut owner = MemberOwner {
+            name: &e.name,
+            id,
+            span,
+            ctor_count: 0,
+        };
         for m in &e.members {
-            self.reserve_member(ctx, &e.name, id, m, span, &mut ctor_index);
+            self.reserve_member(ctx, &mut owner, m);
         }
         self.reserve_synthetic_ctor(ctx, &e.name, &e.members, span);
     }

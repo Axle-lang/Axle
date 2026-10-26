@@ -2,43 +2,30 @@
 //!
 //! # Pipeline role
 //!
-//! A read-only check over the lowered HIR. `malloc<T>(count)` becomes one
-//! request for `header + count * sizeof(T)` bytes, and when the count is a
-//! compile-time constant that request is a *number* the compiler computes
-//! rather than observes: codegen folds it to a single literal — LLVM rejects
-//! `mul` / `add` constant expressions in bitcode — so a count the arithmetic
-//! cannot carry has nowhere to decline to. It reaches
-//! [`array_total_bytes`] and the internal invariant fires: an internal error
-//! where the user should read a diagnostic.
+//! A read-only check over the lowered HIR. `malloc<T>(count)` requests
+//! `header + count * sizeof(T)` bytes; for a constant count that is a *number*
+//! codegen folds to one literal (LLVM rejects `mul` / `add` constant expressions
+//! in bitcode), so a count the arithmetic cannot carry has nowhere to decline to
+//! and reaches [`array_total_bytes`] as an internal error.
 //!
-//! # Entry / exit invariants
-//!
-//! Entry: the type table is final, so an element type's storage size is
-//! resolvable. Exit: the program is unchanged; one E0762 per refused count.
-//! Codegen may then treat a total it cannot compute as the internal invariant
-//! breach it is.
+//! Entry: the type table is final, so an element's storage size resolves. Exit:
+//! unchanged program; one E0762 per refused count.
 //!
 //! # Which way it errs
 //!
-//! Only a **provable** count is refused, and the facts are read off the two
-//! things codegen itself reads — the fold over the count node, and the
-//! element's [`HirType::storage_size_bytes`] — so a refusal here is a fold
-//! that would have overflowed there and nothing else. A count the fold cannot
-//! name, or an element whose size needs the LLVM data layout (a `User`, an
-//! array, a `string`), declines and is left to the runtime: codegen emits a
-//! genuine instruction for those and its trap covers them. The check is
-//! therefore narrower than the hazard, deliberately — a count it cannot read
-//! is not a count it may invent a verdict for.
+//! Only a **provable** count is refused, from what codegen itself reads (the fold
+//! over the count node and [`HirType::storage_size_bytes`]), so a refusal is a
+//! fold that would have overflowed there. A count the fold cannot name, or an
+//! element whose size needs the LLVM data layout (a `User`, an array, a `string`),
+//! declines to the runtime trap. The check is narrower than the hazard on purpose.
 //!
-//! # What is deliberately still accepted
+//! # Still accepted
 //!
-//! A count of `0`, which folds to the header alone — a valid empty buffer. A
-//! *dynamic* count, however negative it can be at run time: sema carries
-//! [`MallocRuntimeCheck::RequireNonNegative`] for exactly that case, and the
-//! guard aborts ahead of the allocation. And every other allocation node: an
-//! `ArrayRepeat` count is a literal sema already refused if negative
-//! (`array_repeat_non_const`), and a heap array literal's count is its own
-//! element list, which fits by construction.
+//! A count of `0` (the header alone, a valid empty buffer); a *dynamic* count,
+//! however negative at run time ([`MallocRuntimeCheck::RequireNonNegative`]
+//! aborts ahead of the allocation); and every other allocation node (an
+//! `ArrayRepeat` count is already refused if negative, a heap array literal's
+//! count is its own element list).
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -85,9 +72,7 @@ impl AllocationCount<'_> {
                 .push(SemanticError::allocation_count_negative(n, count.span));
             return;
         }
-        // Measured on the element's HIR storage size, which is the number
-        // codegen folds with — a composite element has none, and its request
-        // is a runtime instruction that traps on its own.
+        // The HIR storage size is what codegen folds with; a composite element has none.
         let Some(elem_size) = elem.storage_size_bytes() else {
             return;
         };

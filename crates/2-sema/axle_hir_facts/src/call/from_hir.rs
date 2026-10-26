@@ -53,7 +53,6 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::query::exception_coverage::caught_here;
 use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -65,8 +64,8 @@ use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
 use super::resolve::{
-    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex,
-    DtorIndex, FunctionIndex,
+    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
+    resolve_target, CtorIndex, DtorIndex, FunctionIndex,
 };
 pub use super::sites::{shares_caller_frame, CallSites, EdgeSemantics, TraitPolicy};
 
@@ -319,7 +318,7 @@ impl EdgeScan<'_> {
         let covered = self
             .program
             .try_function(fid)
-            .is_some_and(|f| caught_here(self.program, &f.throws, &self.frames));
+            .is_some_and(|f| self.program.caught_here(&f.throws, &self.frames));
         self.callees.insert(fid);
         if covered {
             self.covered.insert(fid);
@@ -383,6 +382,9 @@ impl HirVisit for EdgeScan<'_> {
             if let Some(fid) = resolve_cleanup_stmt(self.dtors, &s.kind) {
                 self.file(CallEdge::Body(fid));
             }
+            for fid in resolve_dispatch_cleanup_stmts(self.program, self.dtors, &s.kind) {
+                self.file(CallEdge::Body(fid));
+            }
         }
         walk_hir_stmt(self, s);
     }
@@ -441,6 +443,16 @@ mod tests {
             .iter()
             .position(|f| f.name == name)
             .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
+    }
+
+    /// The synthesized dispatcher holding the program's one `TraitMethod` node:
+    /// the shared-dispatch pass rewrites the call sites to it, so the slot the
+    /// graph reasons about lives here.
+    fn dispatcher_node(hir: &HirProgram) -> usize {
+        hir.functions
+            .iter()
+            .position(|f| f.name.contains("trait_call$"))
+            .expect("the shared dispatcher is synthesized")
     }
 
     /// Both directions come off one table: `succ` answers "what does this
@@ -587,13 +599,13 @@ fn ask(s : Speaker) : i64 {
 }
 ";
         let (hir, sites) = build_opaque(src);
-        let ask = node(&hir, "ask");
+        let slot = dispatcher_node(&hir);
         assert!(
-            sites.unresolved[ask]
+            sites.unresolved[slot]
                 .iter()
                 .any(|e| matches!(e, CallEdge::TraitSlot { .. })),
             "the vtable slot is reported: {:?}",
-            sites.unresolved[ask]
+            sites.unresolved[slot]
         );
     }
 
@@ -636,13 +648,13 @@ fn ask(s : Speaker) : i64 {
         let sites = build(&hir, EdgeSemantics::EverySite, TraitPolicy::Expand(&rows))
             .expect("the graph must build");
 
-        let ask = node(&hir, "ask");
+        let slot = dispatcher_node(&hir);
         assert!(
-            sites.graph.succ()[ask].contains(&speak),
+            sites.graph.succ()[slot].contains(&speak),
             "the slot expands to the one body it can reach"
         );
         assert!(
-            !sites.unresolved[ask]
+            !sites.unresolved[slot]
                 .iter()
                 .any(|e| matches!(e, CallEdge::TraitSlot { .. })),
             "an expanded slot must leave no TraitSlot unresolved"

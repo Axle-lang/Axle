@@ -25,10 +25,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         if !f.is_native {
             continue;
         }
-        f.intrinsic = f
+        let intrinsic = f
             .link_symbol
             .as_deref()
             .and_then(IntrinsicLowering::for_symbol);
+        f.set_intrinsic(intrinsic);
     }
 }
 

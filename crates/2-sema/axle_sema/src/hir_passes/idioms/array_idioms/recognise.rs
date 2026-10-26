@@ -24,62 +24,115 @@ use axle_hir::{
 use super::alias::peel_local;
 use super::{array_move, BodyFacts};
 
-/// Extract the body's single statement and delegate to [`recognise_assign`] —
-/// the entry the `for-of` and C-style forms reach once they have normalised.
-pub(super) fn recognise_fill_or_copy(
-    induction: LocalId,
-    range: &HirRangeBinary,
-    body: &HirBlock,
-    span: Span,
-    facts: &BodyFacts<'_>,
-) -> Option<HirStmt> {
-    let assign = body.single_assign()?;
-    recognise_assign(induction, range, assign, span, facts)
-}
-
-/// Recognise a single `arr[i] = <fill>` or `dst[i] = src[i]` assignment over the
-/// loop's `(induction, range)` couple and return the corresponding `ArrayFill` /
-/// `ArrayCopy`, or `None` when the assignment is any other shape.
+/// A loop normalised to the `(induction, range)` couple every matcher reads,
+/// with the span of the statement the rewrite replaces.
 ///
 /// `range` is the (hoistable, unit-ascending) loop range — the for-of
 /// iterable's `RangeBinary`, or the C-style header lowered to one by
-/// [`super::for_loop`]. `span` is the synthesised stmt's span.
-pub(super) fn recognise_assign(
-    induction: LocalId,
-    range: &HirRangeBinary,
-    assign: &HirAssignExpr,
-    span: Span,
-    facts: &BodyFacts<'_>,
-) -> Option<HirStmt> {
-    let (receiver, idx, dst_len) = match &assign.target {
-        HirLValue::Index {
+/// [`super::for_loop`].
+#[derive(Clone, Copy)]
+pub(super) struct NormalisedLoop<'a> {
+    pub(super) induction: LocalId,
+    pub(super) range: &'a HirRangeBinary,
+    pub(super) span: Span,
+}
+
+impl NormalisedLoop<'_> {
+    /// The same loop, for a rewrite spanning `span`.
+    pub(super) fn with_span(self, span: Span) -> Self {
+        Self { span, ..self }
+    }
+
+    /// Assemble an `ArrayFill` stmt from the matched pieces. The store's value
+    /// stays the original assignment RHS (so the HIR walkers descend into it);
+    /// `fill_byte` is the settled memset-byte source codegen reads.
+    fn array_fill(
+        self,
+        store: &IndexedStore<'_>,
+        elem_ty: HirType,
+        fill_byte: FillByte,
+    ) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ArrayFill(HirArrayFillStmt {
+                dst: store.receiver.clone(),
+                elem_ty,
+                range: clone_range(self.range),
+                value: store.value.clone(),
+                fill_byte,
+            }),
+            self.span,
+        )
+    }
+}
+
+/// The destination of `receiver[idx] = value`, with the length source the
+/// replaced bounds guard read.
+#[derive(Clone, Copy)]
+pub(super) struct IndexedStore<'a> {
+    pub(super) receiver: &'a HirExpr,
+    pub(super) idx: &'a HirExpr,
+    pub(super) len_source: HirLenSource,
+    pub(super) value: &'a HirExpr,
+}
+
+impl<'a> IndexedStore<'a> {
+    /// The indexed store `assign` performs, or `None` for any other target.
+    pub(super) fn of(assign: &'a HirAssignExpr) -> Option<Self> {
+        let HirLValue::Index {
             receiver,
             idx,
             len_source,
             ..
-        } => (receiver.as_ref(), idx.as_ref(), *len_source),
-        _ => return None,
-    };
+        } = &assign.target
+        else {
+            return None;
+        };
+        Some(Self {
+            receiver,
+            idx,
+            len_source: *len_source,
+            value: &assign.value,
+        })
+    }
+}
+
+/// Extract the body's single statement and delegate to [`recognise_assign`] —
+/// the entry the `for-of` and C-style forms reach once they have normalised.
+pub(super) fn recognise_fill_or_copy(
+    lp: NormalisedLoop<'_>,
+    body: &HirBlock,
+    facts: &BodyFacts<'_>,
+) -> Option<HirStmt> {
+    let assign = body.single_assign()?;
+    recognise_assign(lp, assign, facts)
+}
+
+/// Recognise a single `arr[i] = <fill>` or `dst[i] = src[i]` assignment over the
+/// loop's `(induction, range)` couple and return the corresponding `ArrayFill` /
+/// `ArrayCopy`, or `None` when the assignment is any other shape. `lp.span` is
+/// the synthesised stmt's span.
+pub(super) fn recognise_assign(
+    lp: NormalisedLoop<'_>,
+    assign: &HirAssignExpr,
+    facts: &BodyFacts<'_>,
+) -> Option<HirStmt> {
+    let store = IndexedStore::of(assign)?;
+    let NormalisedLoop {
+        induction, range, ..
+    } = lp;
+    let receiver = store.receiver;
 
     // A same-array affine shift (`a[i + d] = a[i + s]`, `d < s`) does not
     // require `idx` to sit exactly on the induction variable the way the
     // fill/copy fast paths below do, so it is tried first; a `d >= s` (or
     // non-affine) shape simply falls through to them.
-    if let Some(mv) = array_move::try_rewrite_array_move(
-        induction,
-        range,
-        receiver,
-        idx,
-        &assign.value,
-        span,
-        facts.buf_counts,
-    ) {
+    if let Some(mv) = array_move::try_rewrite_array_move(lp, &store, facts.buf_counts) {
         return Some(mv);
     }
-    if !is_local_with_id(idx, induction) {
+    if !is_local_with_id(store.idx, induction) {
         return None;
     }
-    if let Some(copy) = recognise_copy(induction, range, receiver, dst_len, assign, span, facts) {
+    if let Some(copy) = recognise_copy(lp, &store, facts) {
         return Some(copy);
     }
     if !receiver.ty.is_pointer_like() {
@@ -96,29 +149,15 @@ pub(super) fn recognise_assign(
     }
 
     // Constant-byte memset fast path.
-    if let Some(byte) = array_fill::extract_fill_byte(&assign.value, &elem_ty) {
-        return Some(make_array_fill(
-            receiver,
-            elem_ty,
-            range,
-            &assign.value,
-            FillByte::Const(byte),
-            span,
-        ));
+    if let Some(byte) = array_fill::extract_fill_byte(store.value, &elem_ty) {
+        return Some(lp.array_fill(&store, elem_ty, FillByte::Const(byte)));
     }
 
     // Runtime single-byte memset path: a non-constant but loop-invariant
     // value over a one-byte element (`i8` / `bool`). Codegen feeds the
     // value (evaluated once) as the runtime `i8` memset operand.
-    if runtime_fill_admissible(&assign.value, &elem_ty, induction) {
-        return Some(make_array_fill(
-            receiver,
-            elem_ty,
-            range,
-            &assign.value,
-            FillByte::Runtime((*assign.value).clone()),
-            span,
-        ));
+    if runtime_fill_admissible(store.value, &elem_ty, induction) {
+        return Some(lp.array_fill(&store, elem_ty, FillByte::Runtime(store.value.clone())));
     }
 
     None
@@ -137,15 +176,17 @@ pub(super) fn recognise_assign(
 /// the lowering-time stamps, completed later by `hir_analyses::len_source` by
 /// the rule the guards' are; a side that ends `Unknown` had no guard to replace.
 fn recognise_copy(
-    induction: LocalId,
-    range: &HirRangeBinary,
-    receiver: &HirExpr,
-    dst_len: HirLenSource,
-    assign: &HirAssignExpr,
-    span: Span,
+    lp: NormalisedLoop<'_>,
+    store: &IndexedStore<'_>,
     facts: &BodyFacts<'_>,
 ) -> Option<HirStmt> {
-    let HirExprKind::Index(read) = &assign.value.kind else {
+    let NormalisedLoop {
+        induction,
+        range,
+        span,
+    } = lp;
+    let receiver = store.receiver;
+    let HirExprKind::Index(read) = &store.value.kind else {
         return None;
     };
     if !is_local_with_id(&read.idx, induction) {
@@ -168,7 +209,7 @@ fn recognise_copy(
             BulkBounds::Proven
         } else {
             BulkBounds::Checked {
-                dst_len,
+                dst_len: store.len_source,
                 src_len: read.len_source,
             }
         };
@@ -191,29 +232,6 @@ fn recognise_copy(
 /// buffer (see [`proven_buffer_count`]).
 fn statically_within(receiver: &HirExpr, range: &HirRangeBinary, facts: &BodyFacts<'_>) -> bool {
     proven_buffer_count(receiver, facts.buf_counts).is_some_and(|n| range_within_buffer(range, n))
-}
-
-/// Assemble an `ArrayFill` stmt from the matched pieces. `value` keeps
-/// the original assignment RHS (so the HIR walkers descend into it);
-/// `fill_byte` is the settled memset-byte source codegen reads.
-fn make_array_fill(
-    receiver: &HirExpr,
-    elem_ty: HirType,
-    range: &HirRangeBinary,
-    value: &HirExpr,
-    fill_byte: FillByte,
-    span: Span,
-) -> HirStmt {
-    HirStmt::new(
-        HirStmtKind::ArrayFill(HirArrayFillStmt {
-            dst: receiver.clone(),
-            elem_ty,
-            range: clone_range(range),
-            value: value.clone(),
-            fill_byte,
-        }),
-        span,
-    )
 }
 
 /// A runtime (non-constant) fill byte is admissible only when
@@ -252,11 +270,11 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'
     let Some(d) = peel_local(dst) else {
         return false;
     };
-    if peel_local(src).is_some_and(|s| facts.aliases.provably_distinct(d.0, s.0)) {
+    if peel_local(src).is_some_and(|s| facts.aliases.provably_distinct(d, s)) {
         return true;
     }
     facts.earlier_decls.contains(&d)
-        && facts.aliases.unshared_until_escape(d.0)
+        && facts.aliases.unshared_until_escape(d)
         && !super::references_local(src, d)
 }
 

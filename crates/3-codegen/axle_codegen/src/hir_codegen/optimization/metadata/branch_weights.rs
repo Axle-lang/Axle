@@ -1,22 +1,16 @@
 //! Static `!prof` branch-weight profiles attached to cold-path
 //! conditional branches.
 //!
-//! Each profile maps a [`BranchProfile`] variant to a
-//! `(taken, not_taken)` weight pair encoded in an LLVM metadata
-//! node and stamped onto the matching `br` instruction. LLVM's CFG
-//! layout pass uses the weights to push the cold blocks out of the
-//! hot path and to seed `cold` / `hot` codegen decisions on the
-//! surrounding region.
+//! A [`BranchProfile`] maps to a `(taken, not_taken)` weight pair stamped on a
+//! `br` as `!prof`, which LLVM's layout pass uses to push cold blocks off the
+//! hot path.
 //!
-//! `NullCheck` encodes "branch tested as `p != null`, true path is
-//! hot". Sites whose physical branch is built on `is_null` (true =
-//! null = cold) attach via [`attach_flipped`].
+//! `NullCheck` encodes "tested as `p != null`, true path hot"; a site whose
+//! branch is built on `is_null` attaches via [`attach_flipped`].
 //!
-//! Two profiles carry a sema-stamped payload rather than a fixed pair:
-//! `UserColdArm` is selected by `HirProgram::cold_if_arms`, and
-//! `LoopContinuation` is *parameterised* by `HirLoopMeta::trip_count`.
-//! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
-//! turns it into a ratio.
+//! `UserColdArm` is selected by `HirProgram::cold_if_arms` and
+//! `LoopContinuation` is parameterised by `HirLoopMeta::trip_count`: codegen
+//! bounds no loop of its own, it turns the stamped bound into a ratio.
 
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
@@ -26,82 +20,63 @@ use axle_codegen_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 
-/// Back-edge weight for a loop whose iteration count sema could not
-/// bound. It is a **heuristic default, not a claim**: nothing here has
-/// established that the continue path dominates the exit, only that
-/// weighting the back-edge hot is the better guess for an unclassified
-/// loop. A proven-short loop never reaches it — it is weighted by its
-/// own bound (see `loop_backedge_weight`).
-///
-/// Codegen-local, so it is not an `axle_common::limits` entry (CONV-007
-/// covers thresholds sema and codegen must *share*; sema never reads
-/// this one — it stamps the count, not the weight).
+/// Back-edge weight for a loop whose iteration count sema could not bound: a
+/// **heuristic, not a claim**, that a hot back-edge is the better guess for an
+/// unclassified loop. A proven-short loop is weighted by its own bound. Not in
+/// `axle_common::limits`: sema stamps the count, never the weight.
 const UNKNOWN_LOOP_BACKEDGE_WEIGHT: u32 = 1024;
+
+/// Against a weight of 1, the post-call exception poll's taken edge.
+const EXCEPTION_UNWIND_WEIGHT: u32 = 2000;
+
+/// Against a weight of 1, an edge that is rare in well-typed code: runtime
+/// guards, an always-cold user arm, an exhausted arena chunk.
+const RARE_EDGE_WEIGHT: u32 = 1000;
+
+/// A non-null narrowed branch's hot weight, against 1.
+const NULL_CHECK_HOT_WEIGHT: u32 = 256;
 
 /// Per-profile branch weight pair. `(true_taken, false_taken)` matches the
 /// operand order of `cond_br`, which is the order a region's `branch()` hands
 /// back — so a profile attached to a region weights the edge its labels name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
-    /// Post-call `axle_has_exception` poll: the throw path is
-    /// extremely cold under normal execution. (1 / 2000).
+    /// Post-call `axle_has_exception` poll: the throw path is extremely cold.
     ExceptionUnwind,
-    /// Runtime guards for sdiv/srem INT_MIN / -1, division-by-zero,
-    /// `malloc_array` count > 0 — all rare in well-typed code.
-    /// (1 / 1000).
+    /// Runtime guards: `INT_MIN / -1`, division by zero, `malloc_array` count.
     RuntimeErrorGuard,
-    /// `while` / `do-while` / `for` back-edge, weighted by what sema
-    /// proved about the loop's iteration count
-    /// (`hir_analyses::trip_count`, stamped on
-    /// `HirLoopMeta::trip_count`). A bounded loop is weighted
-    /// `(bound / 1)` — for a literal-bounded range that ratio is the
-    /// exact profile, since a loop of `n` iterations visits its header
-    /// `n + 1` times and leaves on the last. An unbounded one falls back
-    /// to `UNKNOWN_LOOP_BACKEDGE_WEIGHT`. See `loop_backedge_weight`.
+    /// A loop back-edge, weighted by `HirLoopMeta::trip_count`: `(bound / 1)`
+    /// for a bounded loop, `UNKNOWN_LOOP_BACKEDGE_WEIGHT` otherwise. See
+    /// `loop_backedge_weight`.
     LoopContinuation(HirTripCount),
-    /// `if (p != null) { … }` after a successful narrowing — the
-    /// non-null branch is the common case in idiomatic code.
-    /// (256 / 1).
+    /// `if (p != null) { … }` after a narrowing: the common case.
     NullCheck,
-    /// A user `if` / `else` arm sema proved always-cold — it leaves via
-    /// `throw`, or unconditionally calls a `cold` function, on every path
-    /// (`hir_analyses::cold_fn`). The true edge is the cold one; a site
-    /// whose *else* arm is the cold one attaches via [`attach_flipped`].
-    /// (1 / 1000).
+    /// A user `if` / `else` arm sema proved always-cold (it throws, or calls a
+    /// `cold` function, on every path). The true edge is the cold one; a site
+    /// whose *else* arm is cold attaches via [`attach_flipped`].
     UserColdArm,
-    /// The inlined arena bump pointer overran the active chunk, so the
-    /// allocation must call out to the runtime's chunk-swap slow path
-    /// (`alloc::arena_inline`). Exhaustion costs one call per chunk's
-    /// worth of allocations, and a scope-marked arena rewinds the cursor
-    /// on exit rather than consuming a fresh chunk — so on a bump-heavy
-    /// loop this is the coldest edge in the function. The true edge is
-    /// the exhausted (cold) one; the emission site branches on the
-    /// inverse `fits` predicate and attaches via [`attach_flipped`].
-    /// (1 / 1000).
+    /// The inlined arena bump overran the chunk, calling out to the runtime
+    /// chunk swap (`alloc::arena_inline`): one call per chunk of allocations,
+    /// so the coldest edge of a bump-heavy loop. The emission site branches on
+    /// the inverse `fits` predicate and attaches via [`attach_flipped`].
     ArenaChunkExhausted,
     /// The release arm of a strong-count decrement. A uniquely owned object
-    /// releases every time, so no direction is claimed. (1 / 1).
+    /// releases every time, so no direction is claimed.
     LastStrongRelease,
 }
 
 impl BranchProfile {
-    /// `(taken_when_true, taken_when_false)` weights. The tabulated
-    /// values are picked to be one-shot informative for the LLVM
-    /// branch-prob analysis: ratios well above 1000:1 saturate the
-    /// "always cold" classification, which is what we want for
-    /// exception/error paths.
-    ///
-    /// `LoopContinuation` is the one profile whose weight is computed
-    /// rather than tabulated — it is a function of the trip-count bound
-    /// sema stamped on the loop (see `loop_backedge_weight`).
+    /// `(taken_when_true, taken_when_false)`. Ratios of 1000:1 and above
+    /// saturate LLVM's "always cold" classification; `LoopContinuation` alone
+    /// is computed (`loop_backedge_weight`).
     pub const fn weights(self) -> (u32, u32) {
         match self {
-            BranchProfile::ExceptionUnwind => (1, 2000),
-            BranchProfile::RuntimeErrorGuard => (1, 1000),
+            BranchProfile::ExceptionUnwind => (1, EXCEPTION_UNWIND_WEIGHT),
+            BranchProfile::RuntimeErrorGuard
+            | BranchProfile::UserColdArm
+            | BranchProfile::ArenaChunkExhausted => (1, RARE_EDGE_WEIGHT),
             BranchProfile::LoopContinuation(trip) => (loop_backedge_weight(trip), 1),
-            BranchProfile::NullCheck => (256, 1),
-            BranchProfile::UserColdArm => (1, 1000),
-            BranchProfile::ArenaChunkExhausted => (1, 1000),
+            BranchProfile::NullCheck => (NULL_CHECK_HOT_WEIGHT, 1),
             BranchProfile::LastStrongRelease => (1, 1),
         }
     }
@@ -109,17 +84,11 @@ impl BranchProfile {
 
 /// How hot a loop's back-edge is, against a not-taken weight of 1.
 ///
-/// A loop that runs `n` times visits its header `n + 1` times and takes
-/// the exit edge on the last, so `(n, 1)` is that loop's profile. Sema
-/// proves an *upper* bound on `n`, which makes `(n, 1)` an upper bound
-/// on how hot the back-edge can be — the strongest statement the stamp
-/// supports, and never more than it supports.
-///
-/// A bound at or above `UNKNOWN_LOOP_BACKEDGE_WEIGHT` saturates there,
-/// so a proven-long loop is never weighted *hotter* than an unclassified
-/// one. That keeps the whole mechanism a one-directional refinement:
-/// every loop is weighted either exactly as it was before the stamp
-/// existed, or strictly less hot because a bound was proven.
+/// A loop of `n` iterations visits its header `n + 1` times and leaves on the
+/// last, so `(n, 1)` is its profile; sema proves an *upper* bound on `n`, so
+/// this is the strongest claim the stamp supports. A bound at or above
+/// `UNKNOWN_LOOP_BACKEDGE_WEIGHT` saturates there: a proven-long loop is never
+/// weighted hotter than an unclassified one, so a bound only ever cools.
 const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
     match trip {
         HirTripCount::Unknown => UNKNOWN_LOOP_BACKEDGE_WEIGHT,
@@ -134,8 +103,6 @@ const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
     }
 }
 
-/// Attach the `!prof` metadata node corresponding to `profile` onto
-/// `branch_inst` (a conditional `br`).
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
     branch_inst: Instruction<'ctx>,
@@ -145,9 +112,8 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
     stamp(md, branch_inst, taken, not_taken)
 }
 
-/// Like [`attach`] but with the (true, false) weights swapped. Used
-/// at sites whose conditional was built on the inverse predicate
-/// (e.g. `is_null` where `cond=true` is the cold null path).
+/// [`attach`] with the weights swapped, for a conditional built on the inverse
+/// predicate (`is_null`, where `true` is the cold path).
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
     md: MdBuilder<'ctx>,
     branch_inst: Instruction<'ctx>,

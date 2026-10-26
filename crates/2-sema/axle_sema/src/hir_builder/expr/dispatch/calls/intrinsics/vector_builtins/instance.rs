@@ -14,7 +14,7 @@ use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
 
 use super::helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
-    rec_err,
+    rec_err, VectorCall,
 };
 use super::{
     convert, lane, lanewise, make_vec_call, mask, memory, method_to_op, shuffle, LowerCtx,
@@ -52,7 +52,16 @@ pub(crate) fn dispatch_vec_instance(
         return needs_type_receiver(ctx, shape, method, args, span);
     }
     let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    route(ctx, shape, op, recv, extra, span)
+    route(
+        ctx,
+        VectorCall {
+            shape,
+            op,
+            recv,
+            extra,
+            span,
+        },
+    )
 }
 
 fn needs_type_receiver(
@@ -73,14 +82,14 @@ fn needs_type_receiver(
 
 /// The routing table: one arm per `VectorOp`, each building its call from
 /// the lowered receiver and trailing arguments.
-fn route(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    recv: HirExpr,
-    extra: Vec<HirExpr>,
-    span: Span,
-) -> HirExpr {
+fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
+    let VectorCall {
+        shape,
+        op,
+        recv,
+        extra,
+        span,
+    } = call;
     match op {
         VectorOp::Extract => {
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
@@ -95,12 +104,26 @@ fn route(
             let (k, x) = extra_into_2(extra);
             lane::build_lane_insert(ctx, shape, recv, k, x, span)
         }
-        VectorOp::Sum | VectorOp::Max | VectorOp::Min => {
-            build_reduction(ctx, shape, op, recv, extra, span)
-        }
-        VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => {
-            build_compare(ctx, shape, op, recv, extra, span)
-        }
+        VectorOp::Sum | VectorOp::Max | VectorOp::Min => build_reduction(
+            ctx,
+            VectorCall {
+                shape,
+                op,
+                recv,
+                extra,
+                span,
+            },
+        ),
+        VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => build_compare(
+            ctx,
+            VectorCall {
+                shape,
+                op,
+                recv,
+                extra,
+                span,
+            },
+        ),
         VectorOp::Fma => build_fma(ctx, shape, recv, extra, span),
         VectorOp::Movemask => mask::build_movemask(ctx, shape, recv, extra, span),
         VectorOp::Store => memory::build_store(ctx, shape, recv, extra, span),
@@ -114,7 +137,16 @@ fn route(
         | VectorOp::MulHigh
         | VectorOp::DotPairs
         | VectorOp::LeadingZeros
-        | VectorOp::PopCount => lanewise::build_lanewise(ctx, shape, op, recv, extra, span),
+        | VectorOp::PopCount => lanewise::build_lanewise(
+            ctx,
+            VectorCall {
+                shape,
+                op,
+                recv,
+                extra,
+                span,
+            },
+        ),
         // No method name maps to these — the dispatcher's own guards and the
         // peephole that fuses `EqMovemask` are their only makers — and the
         // type-form ops were refused before routing.
@@ -134,14 +166,14 @@ fn route(
 }
 
 /// `v.sum()` / `v.max()` / `v.min()` — the receiver alone.
-fn build_reduction(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    recv: HirExpr,
-    extra: Vec<HirExpr>,
-    span: Span,
-) -> HirExpr {
+fn build_reduction(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
+    let VectorCall {
+        shape,
+        op,
+        recv,
+        extra,
+        span,
+    } = call;
     if !expect_arity(ctx, shape, op, &extra, 0, span) {
         return rec_err(ctx, shape, op, span);
     }
@@ -150,14 +182,14 @@ fn build_reduction(
 
 /// `a.eq(b)` / `a.lt(b)` / `a.gt(b)` — one more vector of the receiver's
 /// exact shape, signedness included.
-fn build_compare(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    op: VectorOp,
-    recv: HirExpr,
-    extra: Vec<HirExpr>,
-    span: Span,
-) -> HirExpr {
+fn build_compare(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
+    let VectorCall {
+        shape,
+        op,
+        recv,
+        extra,
+        span,
+    } = call;
     if !expect_arity(ctx, shape, op, &extra, 1, span)
         || !check_vec_operands(ctx, shape, op, &extra, span)
     {

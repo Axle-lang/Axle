@@ -20,7 +20,7 @@ use crate::ir::Block;
 /// The hot path ended in no block, so there is nothing to sink the fallback
 /// behind. Unreachable through the region — `open` needs a positioned builder
 /// and `require` leaves one — and refused rather than silently skipped, so a
-/// future path to it names itself.
+/// path that does reach it names itself.
 const NO_HOT_BLOCK: &str = "FastPath::otherwise: the hot path ended in no block";
 
 /// LLVM refused to sink the fallback behind the hot path, which it does only

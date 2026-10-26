@@ -78,8 +78,7 @@ fn lower_stmts_with_dead_code_check(
 
 /// `true` iff `stmt` unconditionally exits its enclosing block —
 /// the same set of shapes the codegen treats as terminators.
-/// Lifted into its own function so a future "and-also-an-`if`-with-
-/// both-branches-terminating" extension can land in one place.
+/// One function so the set of terminating shapes is spelled once.
 fn is_ast_terminator(stmt: &AstStatement) -> bool {
     matches!(
         stmt.kind,

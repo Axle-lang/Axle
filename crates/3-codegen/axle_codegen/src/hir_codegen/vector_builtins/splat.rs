@@ -62,7 +62,7 @@ pub(super) fn lower_literal_construct<'ctx, 'hir>(
         let val = cg.lower_expr(arg)?;
         let idx = cg.ir().const_bits(i32_ty, i as u64, SignFill::Zeroed);
         let next = cg.ir().insert_element(
-            downcast::expect_vector(cur, "vector literal accumulator is a vector")?,
+            downcast::expect_vector(cur, msg::VECTOR_LITERAL_ACCUMULATOR_IS_A_VECTOR)?,
             val,
             idx,
             labels::LL_VEC_SPLAT,

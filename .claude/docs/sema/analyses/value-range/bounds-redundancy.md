@@ -78,7 +78,7 @@ must carry strictly fewer `axle_panic_oob` traps. `bounds_redundancy_stencil.axl
 exercises the affine `i + k` shape over a `for`-of range induction and runs
 (`EXPECTED_EXIT: 21`). Rule 6's stability is pinned by
 `bounds_redundancy_rebound_index.axle`. The recognisers are pinned by the unit
-tests in `bounds_redundancy/mod.rs` and `bounds_redundancy/access.rs` — the
+tests in `bounds_redundancy/mod.rs` (the pass body is `run.rs`) and `bounds_redundancy/access.rs` — the
 latter's `test_affine_of_rejects_a_reassigned_index_variable` is rule 6.
 
 ## See also

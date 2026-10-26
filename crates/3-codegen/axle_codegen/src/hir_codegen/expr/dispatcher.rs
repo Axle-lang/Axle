@@ -1,9 +1,7 @@
-//! HIR expression dispatcher — pure `match HirExprKind` router.
+//! HIR expression dispatcher: a pure `match HirExprKind` router.
 //!
-//! Every variant routes to a focused lowerer in a sibling
-//! module (`ops`, `mem`, `aggregates`, `casts`, …) or, for
-//! leaves, to `expr::leaves`. The dispatcher itself emits no
-//! IR.
+//! Every variant routes to a focused lowerer in a sibling module (`ops`, `mem`,
+//! `aggregates`, `casts`, …) or, for leaves, to `expr::leaves`. It emits no IR.
 
 use axle_hir::{HirExpr, HirExprKind};
 
@@ -11,21 +9,20 @@ use axle_codegen_kernel::ir::Value;
 
 use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
-    leaves, logic, match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
-    ProgramCodegen,
+    leaves, logic, match_expr, mem, ops, payload_lowerers, range_value, refcount, rtti, strings,
+    stubs, ProgramCodegen,
 };
 use crate::attribution::{mark, note, recording};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
 use crate::hir_codegen::closures;
 
-/// Lower a `HirExpr` into an LLVM value.
+/// Lowers a `HirExpr` into an LLVM value.
 ///
-/// Observed when — and only when — an [`attribution`](crate::attribution)
-/// recorder is live on this thread, so the node that produced each emitted SSA
-/// value can be named afterwards. The observation reads the builder's position
-/// and emits nothing: a module built with the recorder on is byte-identical to
-/// one built without it, which is a test rather than a claim.
+/// Observed when, and only when, an [`attribution`](crate::attribution) recorder
+/// is live on this thread, so the node that produced each emitted SSA value can
+/// be named afterwards. The observation reads the builder's position and emits
+/// nothing: the module is byte-identical with the recorder on.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -39,8 +36,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     Ok(value)
 }
 
-/// The routing table itself — one arm per `HirExprKind`, no wildcard, emits no
-/// IR of its own (CONV-002/003).
+/// The routing table: one arm per `HirExprKind`, no wildcard, so a new variant
+/// breaks the build here.
 fn lower_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -52,35 +49,38 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::FloatLiteral(v) => leaves::literals::lower_float(cg, *v, &expr.ty),
         HirExprKind::BoolLiteral(b) => leaves::literals::lower_bool(cg, *b),
         HirExprKind::CharLiteral(c) => leaves::literals::lower_char(cg, *c),
-        HirExprKind::StringLiteral(id) => leaves::string_literal::lower(cg, id.0),
+        HirExprKind::StringLiteral(id) => leaves::string_literal::lower(cg, *id),
         HirExprKind::NullLiteral => leaves::literals::lower_null(cg),
 
-        HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0),
-        HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0),
-        // Top-level `let`/`const` globals are compile-time constants;
-        // sema stamped the value on the `HirGlobal`, so the read
-        // materialises that constant inline (no module storage).
-        HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
+        HirExprKind::Local(id) => leaves::locals::load_local(cg, *id),
+        HirExprKind::Param(id) => leaves::locals::load_param(cg, *id),
+        // Top-level `let`/`const` globals are compile-time constants stamped on
+        // the `HirGlobal`; a read materialises the constant inline.
+        HirExprKind::Global(id) => leaves::globals::load_global(cg, *id),
 
         HirExprKind::ArithBinary(b) => ops::arith(cg, b, &expr.ty),
-        HirExprKind::CmpBinary(b) => {
-            ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
-        }
+        HirExprKind::CmpBinary(b) => ops::cmp(cg, b),
         HirExprKind::BitBinary(b) => ops::bit(cg, b, &expr.ty),
-        HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
-        HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::Unary(u) => ops::unary(cg, u, &expr.ty),
+        HirExprKind::LogicBinary(b) => logic::logic(cg, b),
 
-        HirExprKind::Call(c) => calls::lower_call(cg, &c.target, &c.args, &expr.ty, &c.effect),
+        HirExprKind::Call(c) => calls::lower_call(
+            cg,
+            &c.target,
+            calls::CallOperands {
+                args: &c.args,
+                result_ty: &expr.ty,
+                effect: &c.effect,
+            },
+        ),
 
-        HirExprKind::Assign(a) => assignment::assign(cg, &a.target, &a.value, &expr.ty),
-        HirExprKind::Compound(c) => assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty),
-        HirExprKind::IncDec(d) => assignment::inc_dec(cg, &d.target, d.op, &expr.ty),
+        HirExprKind::Assign(a) => assignment::assign(cg, a, &expr.ty),
+        HirExprKind::Compound(c) => assignment::compound(cg, c, &expr.ty),
+        HirExprKind::IncDec(d) => assignment::inc_dec(cg, d, &expr.ty),
         HirExprKind::AddrOf(inner) => assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => assignment::deref(cg, inner, &expr.ty),
 
-        HirExprKind::Ternary(c) => {
-            control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
-        }
+        HirExprKind::Ternary(c) => control::lower_diamond(cg, c, &expr.ty),
         HirExprKind::Block(b) => control::block_expr(cg, b, &expr.ty),
 
         HirExprKind::Cast(c) => casts::lower(cg, c),
@@ -134,42 +134,16 @@ fn lower_kind<'ctx, 'hir>(
         ),
 
         HirExprKind::Field(f) => mem::field(cg, f, &expr.ty),
-        // `?.` emits a real null-guard diamond — null → null, else
-        // GEP + load. See `mem::safe_field`.
+        // `?.` is a null-guard diamond: null yields null, else GEP + load.
         HirExprKind::SafeField(f) => mem::safe_field(cg, f, &expr.ty),
-        HirExprKind::Index(i) => mem::index(
-            cg,
-            mem::IndexAccess {
-                receiver: &i.receiver,
-                idx: &i.idx,
-                idx_signedness: i.idx_signedness,
-                check: i.check,
-                len_source: i.len_source,
-            },
-            i.bytes,
-            &expr.ty,
-        ),
+        HirExprKind::Index(i) => payload_lowerers::index(cg, i, &expr.ty),
         HirExprKind::ArrayLen(l) => mem::array_len(cg, l),
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, allocation::AllocSite::new(a)),
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, allocation::AllocSite::new(a)),
-        // `HirArenaAllocation` carries no splice disposition: `ctor_inline`
-        // never rewrites an arena site, so its constructor is always invoked.
-        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(
-            cg,
-            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay(), a.ctor_fid)
-                .with_finalizer(a.finalizer),
-        ),
+        HirExprKind::ArenaAlloc(a) => payload_lowerers::arena_alloc(cg, a),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, allocation::AllocSite::new(a)),
-        HirExprKind::MallocArray(m) => mem::malloc_array(
-            cg,
-            &m.elem,
-            &m.count,
-            m.strategy,
-            m.runtime_check,
-            m.zero_data,
-            m.supersedes.as_deref(),
-        ),
+        HirExprKind::MallocArray(m) => payload_lowerers::malloc_array(cg, m),
 
         HirExprKind::RefcountInc {
             atomicity,
@@ -190,9 +164,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::UpgradeWeak(inner) => transitions::emit_upgrade(cg, inner),
         HirExprKind::WeakDec(inner) => transitions::emit_weak_dec(cg, inner),
 
-        HirExprKind::RangeBinary(r) => {
-            range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, &expr.ty)
-        }
+        HirExprKind::RangeBinary(r) => range_value::range_binary(cg, r, &expr.ty),
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
         HirExprKind::Spawn(spawn) => concurrency::spawn_expr(cg, spawn),
@@ -210,25 +182,22 @@ fn lower_kind<'ctx, 'hir>(
 
         HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against),
 
-        HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
+        HirExprKind::Match(m) => match_expr::match_expr(cg, m, &expr.ty),
 
-        // `match type` is resolved entirely by sema; a residual one here
-        // means resolution was skipped — an internal error, never user-facing.
+        // Sema resolves `match type` entirely; a residual one means resolution
+        // was skipped.
         HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
 
-        // A non-capturing lambda is hoisted to a top-level function by sema
-        // and rewritten to `FnValue`; a surviving `Lambda` is a
-        // capturing/rejected one and must never reach codegen.
+        // Sema hoists a non-capturing lambda to a top-level function and rewrites
+        // it to `FnValue`; a surviving `Lambda` was rejected.
         HirExprKind::Lambda(_) => stubs::lambda(cg),
-        // A first-class function value: the fat `{ code, null_env }`
-        // struct (`fn_value` builds the env-leading code pointer, adding
-        // an adapter for a bare named fn).
+        // The fat `{ code, null_env }` struct; `fn_value` builds the env-leading
+        // code pointer, with an adapter for a bare named fn.
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),
-        // A capturing closure: build the environment (each capture read in
-        // this frame) and assemble the fat `{ code, env }` value.
+        // A capturing closure: the environment (each capture read in this frame)
+        // and the fat `{ code, env }` value.
         HirExprKind::Closure(c) => closures::lower_closure(cg, c),
-        // Inside a hoisted body: read the i-th capture out of the trailing
-        // env parameter.
+        // Inside a hoisted body: the i-th capture out of the trailing env parameter.
         HirExprKind::EnvCapture(i) => closures::lower_env_capture(cg, *i),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
@@ -285,8 +254,8 @@ mod tests {
         );
     }
 
-    /// `Lambda` is rejected by sema (E0700); the codegen stub fires only
-    /// if that check is bypassed. Lock its `internal_err` contract.
+    /// `Lambda` is rejected by sema (E0700); the codegen stub fires only if that
+    /// check is bypassed.
     #[test]
     fn test_dispatch_lambda_node_returns_internal_err() {
         let lambda = HirExpr::new(
@@ -304,8 +273,8 @@ mod tests {
         );
     }
 
-    /// `AsyncBlock` is rejected by sema (E0701); the codegen stub fires
-    /// only if that check is bypassed. Lock its `internal_err` contract.
+    /// `AsyncBlock` is rejected by sema (E0701); the codegen stub fires only if
+    /// that check is bypassed.
     #[test]
     fn test_dispatch_async_block_node_returns_internal_err() {
         let async_block = HirExpr::new(

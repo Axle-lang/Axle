@@ -30,7 +30,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Function;
 use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
 
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::lower_free_array_ptr;
 use crate::hir_codegen::alloc::free::lower_drop_array_ptr;
 use crate::hir_codegen::ProgramCodegen;
@@ -94,7 +94,7 @@ impl<'ctx> ArrayDropThunks<'ctx> {
         )?;
         let array = downcast::expect_ptr(
             calls::nth_param(synth.function(), 0)?,
-            "the array release takes the slot's pointer",
+            msg::THE_ARRAY_RELEASE_TAKES_THE_SLOT_S_POINTER,
         )?;
         match release {
             ArrayRelease::Walked {

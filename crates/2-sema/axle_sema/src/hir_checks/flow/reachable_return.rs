@@ -1,18 +1,19 @@
-//! **E0001 missing return statement** — every path through a non-Unit
+//! **E0009 missing return statement** — every path through a non-Unit
 //! function must end on a `return`, `throw`, or tail expression.
 //!
 //! The structural termination walk lives in
-//! [`axle_hir::control_flow::block_terminates`] (shared with
-//! `hir_passes::memory::drop_insertion`, which calls it with `tail_is_exit =
-//! false`). Here `tail_is_exit = true`: a block's tail expression is the
+//! `HirBlock::terminates` (shared with
+//! `hir_passes::memory::drop_insertion`, which calls it with
+//! `TailExpression::FallsThrough`). Here `TailExpression::Exits`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
-use axle_hir::{control_flow, HirFunction, HirTypeDef, TypeId};
+use axle_hir::control_flow::TailExpression;
+use axle_hir::{HirFunction, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
 
-/// Emit `E0001 missing return statement` if the function body
+/// Emit `E0009 missing return statement` if the function body
 /// doesn't terminate on every path.
 pub(super) fn check_function(
     f: &HirFunction,
@@ -23,7 +24,7 @@ pub(super) fn check_function(
     // `hir_passes::memory::drop_insertion` via `axle_hir::control_flow`; here a
     // tail expression IS the function's implicit return, so
     // `tail_is_exit = true`.
-    if !control_flow::block_terminates(&f.body, true) {
+    if !f.body.terminates(TailExpression::Exits) {
         errors.push(SemanticError::missing_return(
             &f.name,
             &pretty_type(types, &f.return_type),
@@ -151,7 +152,7 @@ mod tests {
 
     /// `while (true) {}` with no break diverges — the function
     /// "returns" in the never-falls-through sense. Without the While
-    /// arm in `stmt_terminates` this would falsely report E0001.
+    /// arm in `HirStmt::terminates` this would falsely report E0001.
     #[test]
     fn while_true_without_break_terminates() {
         let cond = HirExpr::new(
@@ -176,7 +177,7 @@ mod tests {
 
     /// `while (true) { let _ = { break; 0 }; }` — the break is buried
     /// inside an Expression-statement carrying a Block expr, but
-    /// `body_can_break` must still observe it.
+    /// `HirBlock::can_break` must still observe it.
     #[test]
     fn while_true_with_break_inside_block_expr_does_not_terminate() {
         let cond = HirExpr::new(

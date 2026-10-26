@@ -110,17 +110,20 @@ fn never_returns_a_value(f: &HirFunction) -> bool {
     if f.body.result.is_some() {
         return false;
     }
-    let mut scan = ValuedReturn(false);
+    let mut scan = ValuedReturn::default();
     scan.visit_block(&f.body);
-    !scan.0
+    !scan.found
 }
 
 /// Finds a `return` that carries a value.
-struct ValuedReturn(bool);
+#[derive(Default)]
+struct ValuedReturn {
+    found: bool,
+}
 
 impl HirVisit for ValuedReturn {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.0 |= matches!(stmt.kind, HirStmtKind::Return(Some(_)));
+        self.found |= matches!(stmt.kind, HirStmtKind::Return(Some(_)));
         walk_hir_stmt(self, stmt);
     }
 }
@@ -216,7 +219,67 @@ impl ResultProofs<'_> {
             HirExprKind::MallocArray(_) => {}
             // A handle from anywhere else — a parameter, a field, a call that
             // returns one — names no launch this function can see.
-            _ => out.launches_proven = false,
+            HirExprKind::Prefetch(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::SelfExpr
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::Unary(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Global(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::Block(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. } => out.launches_proven = false,
         }
     }
 }

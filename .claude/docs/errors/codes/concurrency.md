@@ -54,7 +54,7 @@ samples `tests/samples/compile_fail/concurrency/await_consumed_future.axle` and
 ### E0729 — handle portability
 
 The launch thunk widens the result to an `i64` and the consuming verb narrows
-it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify.rs`) is the
+it back. `HirType::is_handle_portable` (in `axle_hir`, `ty/classify/storage.rs`) is the
 single list of types that round-trip:
 
 | Round-trips | Has no defined transport |
@@ -122,8 +122,8 @@ The check reads the launch's handover stamp, not a release statement:
 name it escapes the function, so an abandoned handle leaks rather than frees
 under a live task. Keying on a release statement would silence the check exactly
 where it is needed. The handles are traced through locals, elements, branches and
-joins by the walk `exceptions::handle_origins` uses
-(`hir_checks/exceptions/exception_check.rs`), flow-insensitively: a local that once
+joins by the walk `concurrency::handle_origins` runs
+(`hir_checks/concurrency/handle_origins.rs`), flow-insensitively: a local that once
 held such a handle and is returned holding another is refused too. One diagnostic
 per leaving site and lent local, at the leaving value.
 
@@ -279,7 +279,7 @@ alone.
   another module, parks too.
 
 The metadata layout that carries `HirFunctionExport::wait` is versioned by
-`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types.rs`; a change to
+`CURRENT_SCHEMA_VERSION` in `axle_hir/src/stdlib_metadata/types/mod.rs`; a change to
 the field bumps it.
 
 #### Further rules

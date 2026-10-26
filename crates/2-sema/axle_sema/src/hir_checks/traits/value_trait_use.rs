@@ -69,48 +69,12 @@ fn consider(
     if !matches!(program.type_def(id), HirTypeDef::Trait { .. }) {
         return;
     }
-    if has_implementor(program, id) {
+    if program.trait_has_implementor(id) {
         return;
     }
     if !flagged.insert(id) {
         return;
     }
-    let name = trait_name(program, id);
+    let name = program.type_def(id).name().to_owned();
     errors.push(SemanticError::trait_no_implementors(&name, span));
-}
-
-/// `true` when at least one class, primitive (`impl Self`), boxed value, or
-/// value type (struct / enum) implements `trait_id`. A class carries a
-/// `trait_dispatch_rows` row; a primitive an `impl_self_methods` entry; a
-/// declared value a `trait_box_rows` entry — a box is minted for every
-/// declared `(trait, value)` pair, not only where a coercion site asks, so the
-/// pair's row exists whatever the coercion's reachability. The declaration is
-/// read too, because it is the only surface that reaches a value type no box
-/// can wrap — a template, which has no concrete layout to hold.
-fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
-    program
-        .trait_dispatch_rows
-        .keys()
-        .any(|(t, _)| *t == trait_id)
-        || program
-            .impl_self_methods
-            .iter()
-            .any(|m| m.trait_id == trait_id)
-        || program
-            .trait_box_rows
-            .iter()
-            .any(|r| r.trait_id == trait_id)
-        || program.types.iter().any(|(id, def)| {
-            matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
-                && program.value_type_trait_closure(*id).contains(&trait_id)
-        })
-}
-
-/// The declared name of `trait_id`, or a placeholder for the (unreachable)
-/// non-trait case so the diagnostic never panics.
-fn trait_name(program: &HirProgram, trait_id: TypeId) -> String {
-    match program.type_def(trait_id) {
-        HirTypeDef::Trait { name, .. } => name.clone(),
-        _ => format!("Type{}", trait_id.0),
-    }
 }

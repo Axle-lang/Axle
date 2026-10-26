@@ -44,7 +44,7 @@ pub fn trusted_buf_counts(body: &HirBlock, locals: &[HirLocal]) -> HashMap<Local
     if locals.iter().all(|l| l.static_buf_count.is_none()) {
         return HashMap::new();
     }
-    let (written, _) = collect_binding_writes(body);
+    let written = collect_binding_writes(body).locals;
     locals
         .iter()
         .filter(|l| !written.contains(&l.id))

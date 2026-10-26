@@ -11,7 +11,7 @@ use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{naming, FunctionId, MethodId, TypeId};
 
 use super::generic_template::synthesise_generic_template_fn;
-use super::native_fn::synthesise_native_fn;
+use super::native_fn::{synthesise_native_fn, NativeMethod};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::from_export;
@@ -85,10 +85,12 @@ pub(super) fn register_methods(
         } else {
             synthesise_native_fn(
                 ctx,
-                class_id,
-                module_path,
-                class_name,
-                method_name,
+                &NativeMethod {
+                    class_id,
+                    module_path,
+                    class_name,
+                    method_name,
+                },
                 &export_fn,
                 span,
             )

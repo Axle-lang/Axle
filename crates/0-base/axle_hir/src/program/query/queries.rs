@@ -282,6 +282,11 @@ impl HirProgram {
     /// `trait_id` applied to `args` — its own clause bound the same arguments,
     /// or it is a coercion box (which writes no clause and proves the contract
     /// by its dispatch row). A struct or enum has no clause to compare.
+    ///
+    /// Errs **permissive**: a value type, or an id that names nothing, answers
+    /// `true`, because the rule rejects a clause binding other arguments and
+    /// such a type binds none. A class that lists the trait with different
+    /// arguments, or none, answers `false`.
     pub fn serves_trait_application(
         &self,
         class: TypeId,
@@ -296,10 +301,16 @@ impl HirProgram {
             return true;
         }
         match self.types.get(class.0 as usize).map(|(_, def)| def) {
-            Some(HirTypeDef::Class { .. }) | Some(HirTypeDef::Exception { .. }) => {
+            Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
                 self.edge_args_of(class, trait_id) == Some(args)
             }
-            _ => true,
+            Some(
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. },
+            )
+            | None => true,
         }
     }
 

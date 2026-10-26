@@ -12,6 +12,9 @@
 //!
 //! A bound on the argument is a bound on every copy of it ([`ParamAliases`]), so
 //! `let m = n; if (m < 5)` consumes `n` exactly as `if (n < 5)` does.
+//!
+//! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
+//! dispatches over all expression kinds, so none can hide a new one.
 
 use std::collections::{HashMap, HashSet};
 

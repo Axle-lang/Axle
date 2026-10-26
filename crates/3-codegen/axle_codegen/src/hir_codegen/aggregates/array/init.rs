@@ -1,9 +1,8 @@
 //! `[a, b, c]` literal lowering.
 //!
-//! Two shapes, decided on the lowered values rather than on the HIR: a
-//! literal whose elements all lower to LLVM constants **is** an LLVM
-//! constant array and needs no storage at all; anything else is built in
-//! an alloca, slot by slot, and loaded back as the aggregate value.
+//! Two shapes, decided on the lowered values: a literal whose elements all lower
+//! to LLVM constants **is** a constant array and needs no storage; anything else
+//! is built in an alloca slot by slot and loaded back as the aggregate.
 
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirType};
@@ -16,20 +15,16 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
-/// Lower an `[a, b, c]` array literal to its `[N x T]` aggregate value.
-/// `Bool` elements widen to their `i8` storage shape first.
+/// Lowers an `[a, b, c]` literal to its `[N x T]` aggregate value; `Bool`
+/// elements widen to their `i8` storage shape first.
 ///
-/// When every element folds to an LLVM constant the whole literal is one —
-/// no alloca, no per-slot store, no load-back. `let c : i32[16] = i32[16];`
-/// is the common case: sema expands the default initialiser to sixteen zero
-/// literals, and the unrolled form spent 16 GEPs, 16 stores, an aggregate
-/// load and an aggregate store on a value spelled `zeroinitializer`.
+/// When every element folds to an LLVM constant the literal is one: no alloca,
+/// store or load-back. `let c : i32[16] = i32[16];` is the common case, sema
+/// expanding the default initialiser to zero literals that the unrolled form
+/// would spend GEPs and stores on for a `zeroinitializer`.
 ///
-/// The test is on the **lowered values**, not on the HIR: codegen reads
-/// only what it just built, so there is no fact here for sema to stamp and
-/// none to drift from (CONV-001). Elements are lowered in source order
-/// either way, so a literal that turns out non-constant has evaluated its
-/// side effects in the same order the slot-by-slot form would have.
+/// The test reads the **lowered values**, which codegen just built, so there is
+/// no fact for sema to stamp. Elements lower in source order either way.
 pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
@@ -38,10 +33,8 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
     let arr_ty =
         downcast::expect_array_type(llvm_ty, "an array literal lowers to an [N x T] array")?;
-    // Sema derives an `[a, b, c]` literal's `Static(N)` from its element
-    // count, so `array_ty`'s stamped `N` equals `elements.len()`. The store
-    // loop below does not rest on that equality: it discharges each index
-    // against the stamped `N` itself, in every build profile.
+    // Sema derives `Static(N)` from the element count, but the store loop does
+    // not rest on that: it discharges each index against the stamped `N`.
     let slots = u64::from(arr_ty.len());
     let elem_hir = array_ty.array_element();
 
@@ -54,9 +47,8 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         });
     }
 
-    // A literal whose every element is already a constant is one constant, and
-    // needs no storage at all. The fold is an optimisation rather than a
-    // correctness gate, so a refusal falls through to the alloca below.
+    // The fold is an optimisation, not a correctness gate: a refusal falls
+    // through to the alloca.
     if let Some(folded) = cg.ir().const_array(arr_ty.element(), &values) {
         return Ok(folded.into());
     }
@@ -65,9 +57,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let i32_ty = cg.types().int(IntBits::B32);
     for (i, v) in values.into_iter().enumerate() {
         let idx_i = cg.ir().const_exact(i32_ty, i as i128)?;
-        // `slots` is the stamped `[N x T]`'s own length, so the index is
-        // discharged against the type the alloca actually has rather than
-        // against the count it was built from.
+        // Discharged against the alloca's own type, not the count it was built from.
         let inside = InBounds::from_const_bound(idx_i, slots).ok_or_else(|| {
             internal_err(msg::literal_slot_not_in_its_own_buffer(i, slots as usize))
         })?;

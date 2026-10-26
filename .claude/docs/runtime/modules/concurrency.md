@@ -44,13 +44,13 @@ async fn   ──▶ axle_coro_create ───────────▶ state
 | `concurrency/task/table_abandon.rs` | a task whose awaiter stopped waiting: hidden from every verb, its outcome released rather than filed | `abandon`, `row`, `take_released_later` |
 | `concurrency/channel/` | the kernel channel a task waits on | `state.rs`, `recv.rs`, `send.rs` |
 | `concurrency/coro/` | the coroutine backing | `axle_coro_create`, `_cancel`, timers, offload, join |
-| `concurrency/coro/scheduler.rs` | the reactor step, and through its child `idle_park.rs` the park | `advance_io_round`, `settle_io`, `park_idle`, `MAX_PARK` |
+| `concurrency/coro/scheduler.rs` (wiring) and `scheduler/` | the reactor step (`reactor_advance.rs`), completion capture (`capture.rs`), registration of a ready future (`registration.rs`), the budgeted reactor look (`look_budget.rs`), the IO raise wording (`messages.rs`), and through `idle_park.rs` the park | `advance_io_round`, `settle_io`, `park_idle`, `MAX_PARK` |
 | `concurrency/coro/round.rs` | the coroutine resume engine | `run_one_round` |
 | `concurrency/coro/io_poller.rs` | the reactor's `extern "C"` surface into `axle_reactor`, and the two C entries the stdlib socket seam reaches instead | `arm` / `rearm` / `disarm_key` / `wait_ready`, `axle_io_release_socket`, `axle_io_abandon_socket` |
 | `concurrency/coro/io_abandon.rs` (child of `io_poller`) | a socket closed on another thread: per-thread mailboxes, the keys each thread armed by socket, the closed marks a thread's first mailbox reads, and the purge that keeps a notice or a mark from outliving its descriptor | `post_abandoned`, `take_abandoned_keys`, `purge_retired` |
 | `concurrency/blocker/` | handing a blocking call to a worker — the handoff door alone (`handoff.rs`) | `submit`, `hand_off_blocking` |
-| `concurrency/inbox/` | the per-carrier inbox every post lands on (`mailbox.rs`), the messages it carries besides a bare handle (`messages.rs`), and what a thread asks of it before it parks (`park.rs`) — below everything that posts or drains | `CarrierInbox`, `current_inbox`, `Loan`, `take_posted`, `has_outstanding`, `park_in_reactor`, `park_on_inbox` |
-| `concurrency/refusal.rs` | every `IllegalStateException` the concurrency runtime raises, worded once as `<door>: <reason>`, the door being the construct the program wrote (`await`, `.join()`, `spawn`…) and never the runtime symbol behind it — a leaf above `marshal` | `refusal::raise`, `refusal::message`, `Door`, `Refusal` |
+| `concurrency/inbox/` | the per-carrier inbox every post lands on (`mailbox.rs`), this thread's slot holding it (`slot.rs`), the waits on it (`notifier_wait.rs`), the messages it carries besides a bare handle (`messages.rs`), and what a thread asks of it before it parks (`park.rs`) — below everything that posts or drains | `CarrierInbox`, `current_inbox`, `Loan`, `take_posted`, `has_outstanding`, `park_in_reactor`, `park_on_inbox` |
+| `concurrency/refusal.rs` | every refusal a program's own call earns as an `IllegalStateException` (a wait, join, spawn or lock the runtime cannot honour), worded once as `<door>: <reason>`, the door being the construct the program wrote (`await`, `.join()`, `spawn`…) and never the runtime symbol behind it — a leaf above `marshal` | `refusal::raise`, `refusal::message`, `Door`, `Refusal` |
 | `concurrency/resume_cells.rs` | the scheduler's `RESUMING` / `PARK_DEP` cells — a leaf, so the task block that trades them names no coroutine module | `RESUMING`, `PARK_DEP` |
 | `concurrency/wait/` | the wait every blocking primitive is built on: a task parks on a `WaitList`, a plain frame registers its inbox there and drives its loop | `wait_until`, `Holder`, `TaskLock`, `TaskSemaphore`, `TaskLatch`, `TaskRwLock` |
 | `concurrency/thread/` | the OS thread behind `Thread::run` / `Thread::create` (`os_pair.rs`), `TASKS` (`tasks.rs`), the single-threaded latch (`spawn_latch.rs`) | `axle_thread_spawn`, `axle_thread_create`, `axle_thread_await`, `start_created_thread`, `with_tasks`, `mark_threads_spawned` |
@@ -58,7 +58,7 @@ async fn   ──▶ axle_coro_create ───────────▶ state
 | `concurrency/thread/finish.rs` (`thread_finish`) | an OS thread as the task table files it: the join handle plus what its end owes a waiting frame and the thread that filed it | `ThreadHandle` |
 | `concurrency/thread/wake.rs` | where a wake goes when this thread's table could not apply it | `wake_task_homed` |
 | `concurrency/thread/spawn_args.rs` | the block that crosses the boundary | `axle_spawn_args_alloc` / `_free` |
-| `concurrency/synchronized.rs` | the `synchronized` registry: one task-owned `TaskLock` per object | `axle_mutex_lock` / `_unlock` / `_destroy` |
+| `concurrency/synchronized.rs` + `synchronized/{registry,entries}.rs` | the `synchronized` registry (shards, spares, debug balance counters) and its three C entries: one task-owned `TaskLock` per object | `axle_mutex_lock` / `_unlock` / `_destroy` |
 | `concurrency/sync/` | the platform locks the runtime's own state is guarded by, the one-shot, and the first-use gate | `Mutex`, `RwLock`, `Condvar`, `oneshot`, `PublishOnce` |
 | `exception/context.rs` | the exception state a switch parks with the leaving context | `ContextExceptions`, `swap` |
 
@@ -249,7 +249,7 @@ thread:
 | State | Where | Why it travels |
 |---|---|---|
 | exception state | `exception/context.rs` — the pending slot and the saved payload | a raise armed in one task is never what a sibling's post-call poll finds |
-| profiler frames | `profile/mod.rs` — the profiler's shadow stack of open frames (`ContextFrames`, `profile::swap_frames`) | a frame a task opened is closed by that task, never by the sibling that runs next on the thread |
+| profiler frames | `profile/tree.rs` / `profile/registry.rs` — the profiler's shadow stack of open frames (`ContextFrames`, `profile::swap_frames`) | a frame a task opened is closed by that task, never by the sibling that runs next on the thread |
 | coroutine scheduler state | `task/context_state.rs` — the scheduler half of `ContextState`: the machine a resume in flight belongs to and the dependency that resume found pending | a task parked with a resume of its own on its stack comes back under its own id rather than the carrier's |
 
 All three are one struct with one `ContextState::trade`, which both switch
@@ -421,11 +421,34 @@ rather than a silent fallback.
   pointer in place; a saved word, zero included, is written back exactly, so a
   carrier always resumes under the pointer it left. The stack is hand-built:
   cookie numbering starts at one and each attached stack takes a distinct
-  non-zero id, as the loader's own stacks do. The loader's deallocation never
-  runs over a task's stack, so a task cancelled mid-activation leaks its frames
-  and the frame-list blocks the loader cached on it. The guarding tests are in
-  `stack/switch/tests.rs` (the switch, `enter`, the two-task interleave and the
-  offset) and `task/tcb.rs` (`prepare` names the block's own stack).
+  non-zero id, as the loader's own stacks do.
+
+  **The frames the loader pushes on it are the loader's to release.** An
+  activation pushes a frame the loader allocated, and a deactivation only caches
+  it again; a task that leaves without one — cancelled, or finished and taken
+  apart by `into_stack` — never calls `DeactivateActCtx`, so its block's
+  teardown is the last place its `ACTIVATION_CONTEXT` reference is dropped and
+  the cached blocks are freed. `ActivationContextStack::release`
+  (`stack/switch/activation_stack.rs`) hands the stack to
+  `ntdll!RtlFreeActivationContextStack`, looked up at run time
+  (`stack/switch/activation_release.rs`) so that no `ntdll` import joins the link
+  line of a program that activates nothing; a host whose `ntdll` does not export
+  the routine keeps its frames rather than freeing them on a guess. The routine
+  is handed a copy of the structure on the process heap, never the block a task
+  owns: the only block it may free is one it could have allocated itself. A stack
+  nothing was pushed on reaches none of this — the release is a null test and a
+  list test. `Drop` is what calls it, so a cancelled or abandoned task, and a
+  thread ending with a task parked, are covered.
+
+  A task that **finishes** hands its block back through
+  `TaskControlBlock::into_stack`, which takes the block apart by hand and so runs
+  no field destructor: the blocks cached on a finished task's stack are still not
+  freed.
+
+  The guarding tests are in `stack/switch/tests/` (the switch, `enter`, the
+  two-task interleave, the offset, and the release of a cancelled task's frames,
+  with one `arm_<arch>_<family>.rs` of register probes per ABI) and `task/tcb.rs`
+  (`prepare` names the block's own stack).
 
 ## `concurrency/carrier/` — the loop and its two `extern "C"` entries
 
@@ -480,7 +503,8 @@ It raises `IllegalStateException` and answers `0` on four refusals:
 Codegen polls the exception slot right after the call, so the raise lands on
 the `catch` around the `spawn`.
 
-Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the
+The handle is minted once the stack is in hand, so a refused spawn spends no
+sequence number. Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the
 platform refused to reserve a stack` — as every refusal of this runtime is:
 `concurrency/refusal.rs` holds one sentence per reason and one spelling per
 construct, so `await`, `await all`, `.timeout()`, `.join()` and the rest report
@@ -865,6 +889,10 @@ teardown. `Retired` is final; without it the row would read as the least loaded
 idle carrier for ever, and every loaded peer would defer to a thread that takes
 nothing.
 
+The phase is one atomic byte decoded over named tags; a word no tag names reads
+as `Retired` (`CarrierPhase::UNKNOWN_BITS_READ_AS`), the phase that attracts no
+deference and takes no publish, so a corrupt word can strand nothing.
+
 **A takeable task is always taken by somebody**: the least loaded waiting
 carrier never defers, and the owner of a task is never picked for it.
 
@@ -884,7 +912,7 @@ The exception travels because it must: it was captured on the borrower's thread,
 whose slot dies before the owner can read it. The release travels because the
 block it was stamped on stays with the borrower, and the owner may have
 abandoned the handle meanwhile. A loan whose owner cannot be found is discarded
-rather than guessed at: the discard releases the result through that release
+rather than guessed at: the loan's own `discard` releases the result through that release
 pair, where a misdelivered one could be a use-after-free.
 
 **The owner's inbox** is found two ways. A carrier's comes from the registry,
@@ -1316,7 +1344,7 @@ not, which is the whole of what separates the two kinds — see
 
 ## The coroutine backing
 
-Files: `concurrency/coro/`, `concurrency/coro/scheduler.rs`,
+Files: `concurrency/coro/`, `concurrency/coro/scheduler.rs` and `scheduler/`,
 `concurrency/coro/idle_park.rs`, `concurrency/coro/round.rs`,
 `concurrency/coro/io_poller.rs`.
 
@@ -1324,7 +1352,8 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 
 | Module | Holds |
 |---|---|
-| `coro/types.rs` | `CoroTask` (resume fn + owned frame), `ResultDrop` (how a discarded value is released — a resolved handle's result, a join's element) and `SlotDrop` (how a frame slot is released at teardown: a value, or a join's collector), `THREAD_POLL_TICK`; it re-exports `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/types.rs` | `CoroTask` (resume fn + owned frame) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
 | `coro/io.rs` | `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops) |
 | `coro/offload/outcome.rs` | `OffloadOutcome` and the write-once `OffloadSlot` a worker publishes into |
 | `coro/offload/pool.rs` | the **elastic** pool draining one job queue, libuv-style: `OFFLOAD_POOL_SIZE` workers kept for good, one more started when a job finds none idle, up to `OFFLOAD_POOL_MAX`, and a grown worker idle for `IDLE_RETIRE` leaving. A worker is reused across jobs and drains its exception slot around each one — and it names no process-wide state, so a test drives its own instance |
@@ -1332,6 +1361,7 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 | `coro/offload/mod.rs` | `register_offload`, `submit_handoff` (the second submit door), `has_pending`, `wait_for_completion` |
 | `coro/consume.rs` | what a wait asks of a handle — `consume_or_raise`, `try_consume` / `try_consume_raw` — and `axle_coro_cancel` (runs the handle's `ResultDrop`, or abandons a live task). The waits themselves are the carrier's: `wait_consumed` (a task parks, a frame with no task drives this thread's carrier step until `handle` resolves), behind `axle_coro_await`, and `axle_coro_wait_for` (behind `.timeout`: a task parks on the handle and the deadline, a frame drives the same step deadline-bounded; only an OS-thread handle raises) live in `carrier/drive.rs` |
 | `coro/join.rs` | the `await all` collector over a set of child tasks (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`; wait-for-ALL, raise-first-by-array-order) |
+| `wait/sleep.rs` | `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
 | `coro/create.rs` | `axle_coro_create(resume, frame, size, frame_drops, frame_drop_count, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_coro_is_done` (non-driving peek; an absent handle — unknown, consumed, abandoned, the running task's own, or no table — answers ready so the consume raises; records a `PARK_DEP` when seen not ready during a resume) |
 
 ### A cancel that lands on a coroutine the round holds
@@ -1393,7 +1423,7 @@ settles it as a raise instead of parking on it.
 
 ### `coro/scheduler.rs` — the reactor step and the park
 
-Owns `advance_io_round` and `settle_io`. The park — `park_idle` /
+`scheduler.rs` is wiring over `scheduler/`: `reactor_advance.rs` owns `advance_io_round` and the orphan settlement, `capture.rs` owns `settle_io` and `capture_pending`, `registration.rs` `register_ready`, `look_budget.rs` the budgeted look, and `messages.rs` the wording of the three IO raises. The park — `park_idle` /
 `park_idle_until`, capped by `MAX_PARK` = 50 ms — is its child
 `coro/idle_park.rs`, re-exported from it. The coroutine resume engine
 (`run_one_round`) lives in `coro/round.rs`.
@@ -1550,7 +1580,9 @@ and counted as settled all the same.
 
 | File | Holds |
 |---|---|
-| `mailbox.rs` | `CarrierInbox`, this thread's slot holding it, and the `install` a spawned carrier takes |
+| `mailbox.rs` | `CarrierInbox`: the queues, the counters and the producers' and carrier's doors on them |
+| `slot.rs` | this thread's one inbox, and the `install` a spawned carrier takes |
+| `notifier_wait.rs` | the two waits on an inbox: its condvar, and the event queue's notifier |
 | `messages.rs` | what a peer posts beside a bare handle — `Loan`, which the loan round reads and does not define |
 | `park.rs` | `take_posted`, `has_outstanding`, `park_in_reactor`, `park_on_inbox`, `park_on_inbox_until` (a deadline park, its last coarse tick slept precisely) — what a thread asks of its own inbox before it parks |
 
@@ -1635,8 +1667,8 @@ exactly as `await` is:
 
 | File | What it is |
 |---|---|
-| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait; `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
-| `closed.rs` | `Closed`, the answer of a wait whose primitive was released, and `or_closed`, the one rule that a satisfied wait outranks the closure |
+| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait |
+| `closed.rs` | `Closed`, the answer of a wait whose primitive was released, `Openness`, a primitive's open/shut state, and `or_closed`, the one rule that a satisfied wait outranks the closure |
 | `holder.rs` | `Holder`: who holds or waits — a task by its handle, a plain frame by its thread |
 | `list.rs` | `WaitList` and the `wake` / `wake_all` that release it after the lock is dropped |
 | `lock.rs` | `TaskLock` — re-entrant, task-owned; what `synchronized` and `ReentrantLock` are |
@@ -1762,6 +1794,15 @@ takes, so an uncontended `synchronized` neither allocates on entry nor frees on
 exit, while the registry stays bounded by the locks held concurrently.
 
 The C entries are `axle_mutex_lock`, `axle_mutex_unlock` and `axle_mutex_destroy`.
+They live in `synchronized/entries.rs`; the shards, spares and debug counters in
+`synchronized/registry.rs`; `synchronized.rs` is the `//!` and the wiring.
+
+**`axle_mutex_destroy` never removes an acquired entry.** An entry is evicted by
+its last unlock, so one still present has an outstanding acquisition; removing
+it would make the holder's unlock raise `UnknownLock` and let the next acquirer
+of a reused address walk past the exclusion. Destroy removes an entry only at a
+zero count and is otherwise a no-op, which no codegen path reaches today (no sema
+pass synthesises `MutexDestroy`).
 
 ## `concurrency/sync/` — the locks the runtime and the stdlib are built on
 
@@ -2061,7 +2102,7 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. A task cancelled mid-activation leaks its frames, and frame-list blocks the loader cached on the stack are not freed at teardown. | `concurrency/stack/switch/activation_stack.rs`, if the loader's deallocation were run over a retired stack. |
+| Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. Both a cancelled block's teardown and a finished task's `into_stack` hand the frames and the loader's cached blocks to `RtlFreeActivationContextStack`, resolved from `ntdll` at the first stack that holds frames. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
 | Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 | Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |

@@ -8,7 +8,7 @@
 //! The shape and the orderings are documented once, in the parent module.
 
 use axle_common::abi::REFCOUNT_INC_OVERFLOW_MSG;
-use axle_hir::{HirExpr, HirExprKind, PointerNullability, RefcountAtomicity};
+use axle_hir::{HirExpr, PointerNullability, RefcountAtomicity};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::ir::{Pointer, Value};
@@ -17,8 +17,8 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use super::count::StrongCount;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
-use crate::hir_codegen::runtime_call::emit_runtime_guard;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
 /// `RefcountInc { inner, atomicity, .. }` — bump the strong count inline,
@@ -38,13 +38,10 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` param (proven non-retaining + caller-dominated by
-    // `param_rc_convention`) has a net-zero co-ownership inc — read the stamped
-    // convention and skip the count bump (sema decides, codegen reads).
-    if let HirExprKind::Param(pid) = &inner.kind {
-        if cg.param_is_borrows(*pid) {
-            return Ok(val);
-        }
+    // A `Borrows` param (proven non-retaining and caller-dominated) has a
+    // net-zero co-ownership inc.
+    if read::place::is_borrowed_param(cg, inner) {
+        return Ok(val);
     }
     let ptr = val.expect_pointer("refcount_inc")?;
     emit_refcount_inc_ptr(cg, atomicity, ptr, nullability)?;
@@ -95,9 +92,11 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     emit_runtime_guard(
         cg,
         ovf,
-        labels::LL_REFCOUNT_INC_OVF_PANIC,
-        labels::LL_REFCOUNT_INC_OVF_OK,
-        labels::LL_REFCOUNT_INC_OVF_ABORT,
+        GuardLabels {
+            panic: labels::LL_REFCOUNT_INC_OVF_PANIC,
+            ok: labels::LL_REFCOUNT_INC_OVF_OK,
+            abort: labels::LL_REFCOUNT_INC_OVF_ABORT,
+        },
         REFCOUNT_INC_OVERFLOW_MSG,
     )?;
     if let Some(guard) = guard {

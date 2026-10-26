@@ -56,7 +56,7 @@ A top-level `let x = e` in a loop body is hoistable iff:
   variable.
 
 A hoistable **sub-expression** buried inside a larger, still-variant statement is
-extracted on its own (`extract_subexprs`). In the example below, `w * h` is
+extracted on its own (`SubexprExtractor`). In the example below, `w * h` is
 computed once and `i` is still added each iteration:
 
 ```text
@@ -81,7 +81,7 @@ candidate for this step; that is the whole-`let` hoist's job.
 parameters, plus the locals it declares. For a `for-of`, the induction pattern is
 folded into the mutated set. `drain_hoistable` partitions the top-level statements
 of the body into hoistable and residual, and emits the hoistable ones into the
-pre-header. `extract_subexprs` then pulls any qualifying buried sub-expression out
+pre-header. `SubexprExtractor` then pulls any qualifying buried sub-expression out
 of what is left. The driver visits bottom-up (`walk_stmt_rewrite`), so a nested
 loop hoists into its own pre-header first, and a chain of invariants settles over
 the nesting.
@@ -162,7 +162,7 @@ its source position in the span index.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Non-scalar types (arrays, heap objects) | Not hoisted, by design: a non-scalar's drop is scheduled by `drop_insertion` | `is_hoistable_init` and `operands_all_external` in `hir_passes/loops/licm/invariance.rs` |
-| Sub-expression buried inside a ternary, a short-circuit operand, a nested `if` or block, a `Match` arm, a `Call` argument, or a `Field` / `Index` receiver | Not reached: the search never crosses the trivial-leaf boundary | `extract_subexprs` (`hir_passes/loops/licm/invariance.rs`) and `HirExpr::trivial_leaf_children_mut` (`crates/0-base/axle_hir/src/expr/predicates.rs`) |
+| Sub-expression buried inside a ternary, a short-circuit operand, a nested `if` or block, a `Match` arm, a `Call` argument, or a `Field` / `Index` receiver | Not reached: the search never crosses the trivial-leaf boundary | `SubexprExtractor` (`hir_passes/loops/licm/invariance.rs`) and `HirExpr::trivial_leaf_children_mut` (`crates/0-base/axle_hir/src/expr/predicates.rs`) |
 | Invariant loads out of a body that writes memory | Not hoisted: Axle has no alias analysis, so `body_writes_memory` vetoes every load | A points-to or alias fact feeding `body_writes_memory` |
 | A C-style `for` whose `init` declares no fresh local (`for (; cond; )`) | Left untouched: no counter local, so the header slots cannot be excluded soundly | `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |
 | The loop condition, the `for-of` iterable, and the C-style `for` header slots | `init` and `update` are analysed, but nothing is hoisted out of them | `hoist` and `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |

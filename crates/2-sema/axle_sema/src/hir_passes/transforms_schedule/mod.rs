@@ -14,16 +14,8 @@
 //!
 //! A row's [`PassTier`] says what it may do **at this position**;
 //! `Transform::tier` says whether the pass is **removable**. Post-check the two
-//! must agree, because nothing verifies after it: with no position to defend, a
-//! row's tier is exactly its removability. Pre-check they diverge by design:
-//! every row is `Lower` whatever its toggle says, since `check_order`'s first tier
-//! rule refuses an optional row upstream of a verifier — a diagnostic that moved
-//! with the optimisation level would be one no report could explain. Position is
-//! the whole argument for `peephole` / `abs_idiom`, which carry no fact past
-//! themselves; it is not for `const_fold` and `array_idioms`, which rewrite the
-//! allocation shape `alloc_routing` and the drop passes read, so they declare
-//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) and the
-//! divergence is enforced rather than remembered.
+//! must agree, because nothing verifies after it. Pre-check they diverge by
+//! design for the four canonicalisers, and `pre_check` states why.
 
 mod post_check;
 mod pre_check;
@@ -33,7 +25,7 @@ use axle_hir::HirProgram;
 
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
-    no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
+    no_hook, Changed, Drive, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
     ScheduledPass,
 };
 
@@ -53,7 +45,7 @@ use pre_check::pre_check_schedule;
 
 /// Target facts a transform needs beyond the HIR itself. Threaded as the
 /// schedule's sink because the kernel hands `run` the unit and the sink
-/// but not the gating context; nothing here is ever written back.
+/// but not the gating context; nothing here is written back.
 pub(crate) struct XformInputs {
     /// What the machine compiling the program executes natively — read by
     /// `auto_vectorize` to pick a lane count.
@@ -73,82 +65,53 @@ fn drops_plan() -> FactSet {
     FactSet::of(&[SemaFact::DropPlan])
 }
 
-/// One transform row with no ordering dependency: its label, the toggle
-/// field that gates it, and the rewrite entry point. No `on_ran` hook.
-fn xform(
-    label: &'static str,
-    tier: PassTier,
-    destroys: FactSet,
-    gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    run: fn(&mut HirProgram),
-) -> XformEntry {
-    xform_req(label, tier, destroys, &[], gate, run)
+/// What a row runs, which decides whether it can answer [`Changed`] itself.
+enum RowBody {
+    /// A plain rewrite of the program; the kernel treats it as having changed
+    /// whatever it `destroys`.
+    Rewrite(fn(&mut HirProgram)),
+    /// A rewrite that reads the target facts in [`XformInputs`] and reports
+    /// whether it changed anything.
+    WithInputs(fn(&mut HirProgram, &mut XformInputs) -> Changed),
 }
 
-/// A transform row that declares ordering `requires` — labels that must
-/// run earlier in the **same** half. The dependencies documented in
-/// [`super::pipeline`] as prose ("cse runs after licm", …) are encoded
-/// here so [`Pipeline::try_new`] rejects a reorder that violates them in
-/// every build profile, instead of only reddening the pinned-label test.
-fn xform_req(
-    label: &'static str,
-    tier: PassTier,
-    destroys: FactSet,
-    requires: &'static [&'static str],
-    gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    run: fn(&mut HirProgram),
-) -> XformEntry {
-    with_pass(
-        label,
-        tier,
-        requires,
-        gate,
-        Box::new(RewritePass::new(run, destroys)),
-    )
-}
-
-/// A transform row whose body needs the target facts in [`XformInputs`], so it
-/// reads the sink and cannot be a plain [`RewritePass`]. Three rows do.
-fn xform_input(
+/// One authored row of a transform table, before it becomes a
+/// [`PipelineEntry`].
+///
+/// `requires` carries the ordering dependencies the kernel's `Pipeline::try_new`
+/// validates in every build profile; a position that is not a dependency is
+/// stated by the authored row order alone.
+struct Row {
     label: &'static str,
     tier: PassTier,
     destroys: FactSet,
     requires: &'static [&'static str],
     gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    run: fn(&mut HirProgram, &mut XformInputs) -> Changed,
-) -> XformEntry {
-    with_pass(
-        label,
-        tier,
-        requires,
-        gate,
-        Box::new(FnPass::new(run, destroys)),
-    )
+    body: RowBody,
 }
 
-/// The shared row skeleton: no re-exported labels, no negative edge, no
-/// post-run hook.
-fn with_pass(
-    label: &'static str,
-    tier: PassTier,
-    requires: &'static [&'static str],
-    gate: fn(&TransformsToggle, &XformInputs) -> bool,
-    pass: Box<dyn ScheduledPass<HirProgram, XformInputs, FactSet>>,
-) -> XformEntry {
-    PipelineEntry {
-        label,
-        tier,
-        requires,
-        provides: &[],
-        forbids: &[],
-        gate,
-        pass,
-        on_ran: no_hook,
+impl Row {
+    /// The kernel entry for this row, with no re-exported labels, no negative
+    /// edge and no post-run hook.
+    fn into_entry(self) -> XformEntry {
+        let pass: Box<dyn ScheduledPass<HirProgram, XformInputs, FactSet>> = match self.body {
+            RowBody::Rewrite(run) => Box::new(RewritePass::new(run, self.destroys)),
+            RowBody::WithInputs(run) => Box::new(FnPass::new(run, self.destroys)),
+        };
+        PipelineEntry {
+            label: self.label,
+            tier: self.tier,
+            requires: self.requires,
+            provides: &[],
+            forbids: &[],
+            gate: self.gate,
+            pass,
+            on_ran: no_hook,
+        }
     }
 }
 
-/// Build a transform table. No row declares an invalidation yet, so the driver's
-/// hook has nothing to apply.
+/// Build a transform table from authored rows.
 ///
 /// # Errors
 /// A [`KernelError`] schedule variant when the authored rows violate their own
@@ -173,10 +136,12 @@ pub(crate) fn run_pre_check(
         Ok(mut table) => {
             table.run_observed(
                 program,
-                &mut config.inputs(),
-                &config.transforms,
-                prof,
-                watch::observer(),
+                Drive {
+                    sink: &mut config.inputs(),
+                    ctx: &config.transforms,
+                    prof,
+                    observer: watch::observer(),
+                },
             );
         }
         Err(e) => report_schedule_error(errors, &e),
@@ -196,10 +161,12 @@ pub(crate) fn run_post_check(
         Ok(mut table) => {
             table.run_observed(
                 program,
-                &mut config.inputs(),
-                &config.transforms,
-                prof,
-                watch::observer(),
+                Drive {
+                    sink: &mut config.inputs(),
+                    ctx: &config.transforms,
+                    prof,
+                    observer: watch::observer(),
+                },
             );
         }
         Err(e) => report_schedule_error(errors, &e),
@@ -338,7 +305,7 @@ mod tests {
             ..Default::default()
         });
 
-        let config = PipelineConfig::for_optional(true);
+        let config = PipelineConfig::full();
         let mut errors = Vec::new();
         run_post_check(&mut program, &config, None, &mut errors);
 

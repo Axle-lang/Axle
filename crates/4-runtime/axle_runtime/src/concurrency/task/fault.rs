@@ -39,7 +39,7 @@ pub(crate) fn resolve_task_fault(report: FaultReport) -> FaultDisposition {
         // Dispatched on the overflowing stack: the bound task is the one spent
         // only if its reservation holds this handler's own frame.
         FaultReport::StackOverflow => {
-            let Some(task) = owner_of(handler_frame_address()) else {
+            let Some(task) = bound_task_whose_stack_holds(handler_frame_address()) else {
                 return FaultDisposition::Unhandled;
             };
             // SAFETY: `task` is this thread's bound block, and the borrow ends in
@@ -48,7 +48,7 @@ pub(crate) fn resolve_task_fault(report: FaultReport) -> FaultDisposition {
             spent(identity, stack)
         }
     };
-    let Some(task) = owner_of(addr) else {
+    let Some(task) = bound_task_whose_stack_holds(addr) else {
         return FaultDisposition::Unhandled;
     };
     // SAFETY: `task` is this thread's bound block, and the borrow ends before
@@ -70,7 +70,7 @@ pub(crate) fn resolve_task_fault(report: FaultReport) -> FaultDisposition {
 }
 
 /// The bound block, when its reservation holds `addr`.
-fn owner_of(addr: usize) -> Option<*mut TaskControlBlock> {
+fn bound_task_whose_stack_holds(addr: usize) -> Option<*mut TaskControlBlock> {
     current_task().filter(|&task| {
         // SAFETY: `task` is this thread's bound block, and the borrow ends with
         // this closure.

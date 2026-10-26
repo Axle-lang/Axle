@@ -51,6 +51,10 @@ SCAN_DIRS=(
 # enumerated (no wildcard), so a new HirStmtKind still breaks their
 # build.
 ALLOWLIST=(
+    # Dominance elision: threads the set of proofs seen on the way down;
+    # a control construct is a barrier that clears it, so the match is a
+    # per-kind classifier of what keeps the set alive, not a descent.
+    'crates/2-sema/axle_sema/src/hir_analyses/bounds/bounds_dom.rs'
     # Reachability: "does this statement fall through?" — needs
     # position-aware control flow, not a uniform node visit.
     'crates/2-sema/axle_sema/src/hir_checks/flow/reachable_return.rs'

@@ -131,12 +131,9 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         // pointee type". User↔User shapes have already been classified
         // via the hierarchy-aware path in `cast()`.
         _ if is_reinterpretable_ptr(from) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
-        // Pointer ↔ i64 — needed by user `unsafe` code that does
-        // explicit pointer arithmetic (`(p as i64 + i * 4) as ptr<T>`).
-        // Codegen lowers via LLVM `ptrtoint` / `inttoptr`. Only `i64`
-        // is accepted as the integer side so a portable pointer width
-        // is the only knob — `i32 as ptr` would silently truncate on
-        // a 64-bit host.
+        // Pointer ↔ i64, for `unsafe` pointer arithmetic
+        // (`(p as i64 + i * 4) as ptr<T>`). Only `i64` is accepted as the
+        // integer side: `i32 as ptr` would silently truncate on a 64-bit host.
         _ if is_reinterpretable_ptr(from) && matches!(to, I64) => CastKind::Reinterpret,
         _ if matches!(from, I64) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
         _ => return None,

@@ -61,7 +61,6 @@ const FACTS: [&str; 6] = ["bool", "Option", "u64", "u32", "usize", "String"];
 /// and naming the fields is what keeps the exemption checkable: a body that
 /// starts walking stops matching its own justification.
 const ALLOWLIST: &[(&str, &str)] = &[
-    ("should_skip_body_emission", "is_native, is_template_body"),
     ("is_replicated", "inline_hint, c_export, is_program_entry"),
     ("emits_a_body", "is_native, is_template_body"),
     (

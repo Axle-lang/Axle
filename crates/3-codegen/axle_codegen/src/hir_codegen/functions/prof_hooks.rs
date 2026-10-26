@@ -10,9 +10,8 @@
 //! At `-O2` and above most functions have been folded into their callers and
 //! have no symbol left, and this compiler emits no DWARF — a release binary is
 //! not the place to carry a profiler's needs. So the name is taken where it is
-//! still known: here, before a single pass has run. An inlined body carries
-//! the calls that were emitted into it, and they still say which function they
-//! came from.
+//! known: here, before a single pass has run. An inlined body carries the calls
+//! emitted into it, and they say which function they came from.
 //!
 //! # The depth token
 //!
@@ -56,9 +55,8 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
     let depth = RuntimeCall::new(cg, symbol::PROF_ENTER)
         .arg(id)
         .build(LL_PROF_ENTER)?;
-    // The slot is written with the depth the call answered, in the entry
-    // block, so `mem2reg` can sink it back into a register once the optimiser
-    // sees that every exit reads exactly what the entry wrote.
+    // Written in the entry block so `mem2reg` can sink it to a register once
+    // every exit is seen to read exactly what the entry wrote.
     let Some(value) = depth else {
         return Ok(None);
     };
@@ -68,9 +66,8 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
 
 /// Emit `__axle_prof_exit(depth)` on a clean exit.
 ///
-/// Placed as late as the chain allows — after the cleanups and the arena
-/// rewind — because those are the function's cost too, and a hook that ran
-/// before them would credit them to the caller.
+/// Placed after the cleanups and the arena rewind, which are the function's cost
+/// too; earlier, the hook would credit them to the caller.
 pub(in crate::hir_codegen) fn emit_exit(
     cg: &mut ProgramCodegen<'_, '_>,
 ) -> Result<(), CodegenError> {
@@ -81,10 +78,8 @@ pub(in crate::hir_codegen) fn emit_exit(
         return Ok(());
     };
     let loaded = cg.ir().load_at(slot, LL_PROF_DEPTH_SLOT)?;
-    // The slot was written with the `i64` the entry hook answered, so this
-    // is an integer by construction — asked fallibly all the same, because a
-    // panicking downcast in codegen aborts the compiler instead of reporting
-    // (`axle_internal_lint`'s `panicking-downcast`).
+    // An integer by construction (the entry hook's `i64`), downcast fallibly so
+    // a mismatch is reported rather than aborting the compiler.
     let depth = downcast::expect_int(
         loaded,
         "the profiler's depth slot holds the i64 the entry hook returned",

@@ -9,18 +9,19 @@
 //! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 //!
-//! This module owns the builder struct + configuration surface; the
-//! lowering / pass machinery lives in [`pipeline`], the entry points
-//! in [`emit`]. Bitcode linking + multi-bitcode merge live in
-//! `super::linker`.
+//! This module owns the builder struct and its configuration surface; the
+//! lowering and pass machinery lives in `pipeline`, the file-writing entry
+//! points in `emit`, and the two bitcode entry points in `crate::bitcode_link`.
 
 mod alloc_stats;
 mod codegen_options;
 mod emit;
 mod fold;
+mod intent;
 mod parallel;
 mod pipeline;
 
+pub use intent::{AllocStats, DefaultLinkage, FinalArtifact, NativeTuning, Profiling};
 pub(crate) use pipeline::module_link_error;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -38,196 +39,170 @@ use crate::target::TargetSpec;
 pub struct Compiler {
     pub(crate) module_name: String,
     target: Option<TargetSpec>,
-    /// Optional override for `StdlibMetadata`. `None` = use
-    /// `StdlibMetadata::with_defaults()`. Lets forks that override
-    /// `InternalRole::StringConcat` or ship custom stdlib modules
-    /// feed their own metadata in without skipping `Compiler`.
+    /// Overrides `StdlibMetadata::with_defaults()` for forks that ship their
+    /// own stdlib modules or `InternalRole::StringConcat`.
     stdlib_meta: Option<StdlibMetadata>,
     opt_level: OptLevel,
-    /// Off by default. Must stay off for the stdlib bitcode build —
-    /// `link_in_module` renames Internal symbols and breaks the
-    /// post-link user-side resolution against stdlib bodies.
-    internal_linkage_default: bool,
-    /// LLVM bitcode blobs to link into the user module before emit
-    /// in `compile_hir_to_binary`. Used by the CLI to inject
-    /// `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE`
-    /// so Axle-defined stdlib / runtime functions resolve at link
-    /// time. Empty by default — keeps the stdlib self-compile
-    /// pipeline unaffected.
+    /// Must stay `External` for the stdlib bitcode build: `link_in_module`
+    /// renames Internal symbols, which breaks the user side's post-link
+    /// resolution against stdlib bodies.
+    internal_linkage_default: DefaultLinkage,
+    /// Bitcode blobs folded into the user module before emit (the CLI injects
+    /// `axle_stdlib::STDLIB_BITCODE` and `axle_runtime::RUNTIME_BITCODE`), so
+    /// Axle-defined stdlib and runtime functions resolve at link time. Empty
+    /// for the stdlib's own build.
     extra_bitcodes: Vec<&'static [u8]>,
-    /// Named textual-LLVM-IR leaves of **native** (Rust) hot bodies whose
-    /// symbols are **also** defined in the linked staticlibs (e.g.
-    /// `axle_runtime::RUNTIME_NATIVE_IR`). Unlike `extra_bitcodes` (Axle-defined
-    /// bodies merged verbatim), each leaf is imported as `available_externally`
-    /// (target-features stripped) so LLVM inlines it at the call site while
-    /// the real definition stays in the `.a` — no competing symbol is
-    /// emitted. Folded in only at `-O ≥ 2` on a host target (the IR carries
-    /// the host datalayout). An empty leaf (registered by
-    /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
-    /// fold mechanism itself — lives in `axle_codegen_kernel::module::NativeIrRegistry`.
+    /// Textual-IR leaves of **native** (Rust) hot bodies also defined in the
+    /// linked staticlibs (`axle_runtime::RUNTIME_NATIVE_IR`). Unlike
+    /// `extra_bitcodes` (Axle bodies merged verbatim), each leaf is imported
+    /// `available_externally` with target-features stripped, so LLVM inlines
+    /// it while the real definition stays in the `.a` and no competing symbol
+    /// is emitted. Folded only at `-O ≥ 2` on a host target (the IR carries the
+    /// host datalayout); an empty leaf keeps its call out-of-line. The fold
+    /// mechanism is `axle_codegen_kernel::module::NativeIrRegistry`.
     native_ir: NativeIrRegistry,
-    /// Native (Rust) leaves that must be folded **out-of-line** as
-    /// `linkonce_odr` rather than `available_externally` (e.g.
-    /// `axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their whole
-    /// value is a single LICM-hoistable call, so `available_externally`
-    /// (which needs the call to *inline*) is wrong: the body carries a bounded
-    /// loop that must stay out of the caller's hot loop. `linkonce_odr` emits
-    /// the definition in-module — satisfying the reference so the monolithic
-    /// `libaxle_runtime.a` object is never pulled — and `globaldce` drops it
-    /// when unused. Folded at the same `-O ≥ 2` host gate as `native_ir`.
+    /// Native leaves folded **out-of-line** as `linkonce_odr`
+    /// (`axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their value
+    /// is one LICM-hoistable call, and the body carries a bounded loop that
+    /// must stay out of the caller's hot loop, so `available_externally`
+    /// (which needs the call to inline) is wrong. The in-module definition
+    /// satisfies the reference, so the monolithic `libaxle_runtime.a` object is
+    /// never pulled, and `globaldce` drops it when unused. Same `-O ≥ 2` host
+    /// gate as `native_ir`.
     linkonce_ir: NativeIrRegistry,
-    /// External libraries (and their search directories) to link
-    /// beyond the runtime/system set — filled from the CLI
-    /// `--link-lib` / `--lib-path` flags and the project manifest's
-    /// `[link]` table. Empty by default. See [`binary::LinkConfig`].
+    /// External libraries and search directories linked beyond the
+    /// runtime/system set: the CLI `--link-lib` / `--lib-path` flags and the
+    /// manifest's `[link]` table. See [`LinkConfig`].
     link_libs: Vec<String>,
     lib_paths: Vec<String>,
-    /// Explicit relocation-model override from [`Compiler::with_reloc_mode`].
-    /// `None` (the default) hands the choice to the intent-driven policy
-    /// in [`Compiler::reloc_mode`]; `Some(_)` pins the model and always
-    /// wins over that policy (the `--pie` escape hatch rides this). Read
-    /// only through [`Compiler::reloc_mode`] so one decision governs the
-    /// pass, generic, and object-emit machines.
+    /// Override from [`Compiler::with_reloc_mode`]; always wins over the
+    /// intent-driven policy (the `--pie` escape hatch rides it). Read only
+    /// through [`Compiler::reloc_mode`] so one decision governs the pass,
+    /// generic and object-emit machines.
     reloc_override: Option<Reloc>,
-    /// Intent bit: this compile produces a final, self-linked executable
-    /// (as opposed to a relocatable object / bitcode blob the user links
-    /// later). Routed — not a shape read off the HIR — so the linked-exe
-    /// policy (a static-reloc, non-PIE ELF) is a decision the driver
-    /// stamps once and [`Compiler::reloc_mode`] transcribes. Off by
-    /// default; the emit paths that produce a relocatable artefact leave
-    /// it off so they stay PIC.
-    final_exe: bool,
-    /// Explicit `"target-cpu"` override from `--target-cpu`. When
-    /// `Some`, it names the CPU axis and wins over the default at every emit
-    /// path (stamped as a per-fn attribute and handed to the pass machine).
-    /// `None` keeps the default — the effective target's portable baseline, or
-    /// the host CPU under [`Compiler::with_native_tuning`].
+    /// Whether this compile produces a self-linked executable rather than a
+    /// relocatable artefact. The driver states it once and
+    /// [`Compiler::reloc_mode`] transcribes the linked-exe policy (static
+    /// reloc, non-PIE ELF); relocatable emit paths leave it `Object` so they
+    /// stay PIC.
+    final_exe: FinalArtifact,
+    /// `--target-cpu`: names the CPU axis and wins over the default at every
+    /// emit path (per-fn attribute and pass machine). `None` keeps the
+    /// effective target's portable baseline, or the host CPU under
+    /// [`Compiler::with_native_tuning`].
     target_cpu: Option<String>,
-    /// Explicit `"target-features"` override from `--target-features`,
-    /// paired with [`Compiler::target_cpu`].
+    /// `--target-features`: the feature axis paired with `target_cpu`.
     target_features: Option<String>,
-    /// Intent bit: this build asked, explicitly, to tune for the machine it is
-    /// running on (`--target-cpu native`). Off by default, so an ordinary build
-    /// gets the effective target's portable baseline
-    /// ([`axle_codegen_kernel::machine::baseline_cpu`]) rather than the host
-    /// CPU. Read through [`Compiler::host_tuning`]; a cross-compile target
-    /// still refuses it, because the host's features are not the target's.
-    native_tuning: bool,
-    /// Intent bit: this build counts its allocations. Redirects the linked
-    /// module's allocator declarations onto the runtime's counting stand-ins
-    /// (see `alloc_stats`), which then
-    /// report at exit. Off by default, and off is byte-identical to a build
-    /// that has never heard of the flag — the redirect is the whole mechanism,
-    /// so there is nothing to pay for when it does not run.
-    alloc_stats: bool,
-    /// Intent bit: this build carries the profiler's entry / exit hooks, and
-    /// its allocations are charged to the call path that made them.
+    /// `--target-cpu native`. Portable by default, so an ordinary build gets
+    /// the target's baseline ([`axle_codegen_kernel::machine::baseline_cpu`])
+    /// rather than the host CPU. Read through `host_tuning`, which refuses it
+    /// for a cross-compile target: the host's features are not the target's.
+    native_tuning: NativeTuning,
+    /// Redirects the linked module's allocator declarations onto the runtime's
+    /// counting stand-ins (see `alloc_stats`), which report at exit. Off is
+    /// byte-identical to a build without the feature: the redirect is the whole
+    /// mechanism.
+    alloc_stats: AllocStats,
+    /// Carries the profiler's entry / exit hooks and charges allocations to
+    /// the call path that made them.
     ///
     /// Implies the allocator redirect: the memory half of a profile is read
-    /// through the same counting shims `alloc_stats` installs, so asking for
-    /// one asks for the other. Off by default, and off leaves the emitted IR
-    /// byte-identical — the hooks are the whole mechanism.
-    profile: bool,
-    /// How many object files the binary path emits, when the caller pinned a
-    /// number. `None` — the default — lets [`Compiler::unit_plans`] size the
-    /// split from the program's own weight and the machine's parallelism, and
-    /// a small program stays at one unit either way.
+    /// through the counting shims `alloc_stats` installs. Off leaves the
+    /// emitted IR byte-identical.
+    profile: Profiling,
+    /// Object files the binary path emits, when the caller pinned a number.
+    /// `None` sizes the split from the program's weight and the machine's
+    /// parallelism; a small program stays at one unit either way.
     ///
-    /// `Some(1)` is not merely "one unit": it is the pre-split path, the same
-    /// single module and the same code every non-binary emit takes.
+    /// `Some(1)` is the single-module path, the same code every non-binary
+    /// emit takes.
     codegen_units: Option<usize>,
 }
 
 impl Compiler {
+    /// A compiler for the module `module_name`, every intent at its default:
+    /// host target, portable CPU, external linkage, no extra bitcode, no
+    /// allocation counting, no profiling.
     pub fn new(module_name: impl Into<String>) -> Self {
         Self {
             module_name: module_name.into(),
             target: None,
             stdlib_meta: None,
-            // The enum's own default rather than a second opinion. Below `-O2`
-            // the levels are indistinguishable to codegen — same pipeline spec,
-            // machine tier and IR passes — so name the ladder's default.
+            // The enum's own default, not a second opinion held here.
             opt_level: OptLevel::default(),
-            internal_linkage_default: false,
+            internal_linkage_default: DefaultLinkage::External,
             extra_bitcodes: Vec::new(),
             native_ir: NativeIrRegistry::new(),
             linkonce_ir: NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
-            final_exe: false,
+            final_exe: FinalArtifact::Object,
             target_cpu: None,
             target_features: None,
-            native_tuning: false,
-            alloc_stats: false,
-            profile: false,
+            native_tuning: NativeTuning::Portable,
+            alloc_stats: AllocStats::Off,
+            profile: Profiling::Off,
             codegen_units: None,
         }
     }
 
     /// Count this build's allocations and report them at exit.
     ///
-    /// A diagnostic build: the shims add a call and two atomics per allocation,
-    /// so its *counts* are exact and its *duration* is not the program's. Time
-    /// is measured with this off.
-    pub fn with_alloc_stats(mut self, on: bool) -> Self {
-        self.alloc_stats = on;
+    /// A diagnostic build: the shims add a call and atomics per allocation, so
+    /// its counts are exact and its duration is not the program's.
+    pub fn with_alloc_stats(mut self, stats: AllocStats) -> Self {
+        self.alloc_stats = stats;
         self
     }
 
-    /// Whether the allocator redirect runs on the linked module.
-    ///
-    /// True for a profiling build too: the memory half of a profile is read
-    /// through the same shims, so the two intents share one mechanism rather
-    /// than installing a second set of stand-ins beside the first.
+    /// Whether the allocator redirect runs on the linked module: true for a
+    /// profiling build too, which shares the one set of stand-ins.
     pub(crate) fn alloc_stats(&self) -> bool {
-        self.alloc_stats || self.profile
+        self.alloc_stats.is_on() || self.profile.is_on()
     }
 
     /// Emit the profiler's entry / exit hooks into every function this build
     /// lowers, and charge its allocations to the call path.
     ///
-    /// A diagnostic build, and a heavier one than `--alloc-stats`: two clock
-    /// reads and a lock per call. What it buys is the one thing a sampler
-    /// cannot get here — a name for every frame, including the ones the
-    /// optimiser inlined, because the hooks are emitted before it runs.
-    pub fn with_profile(mut self, on: bool) -> Self {
-        self.profile = on;
+    /// A heavier diagnostic build than `--alloc-stats`: clock reads and a lock
+    /// per call. It names every frame, including the ones the optimiser
+    /// inlines, because the hooks are emitted before it runs.
+    pub fn with_profile(mut self, profile: Profiling) -> Self {
+        self.profile = profile;
         self
     }
 
     /// Whether the profiler's hooks are emitted.
     pub(crate) fn profile(&self) -> bool {
-        self.profile
+        self.profile.is_on()
     }
 
     /// Pin the number of codegen units the binary path emits.
     ///
     /// `Some(1)` forces the single-module build; `None` restores the size- and
-    /// parallelism-derived default. Only the binary path splits — every other
-    /// emit (`llvm`, `asm`, `object`, `bitcode`) is one module by definition,
-    /// because its artefact is one file.
+    /// parallelism-derived default. Only the binary path splits: every other
+    /// emit (`llvm`, `asm`, `object`, `bitcode`) produces one file.
     pub fn with_codegen_units(mut self, units: Option<usize>) -> Self {
         self.codegen_units = units;
         self
     }
 
-    /// Add an external library to link (e.g. `SDL2`), decorated per
-    /// platform at link time (`/DEFAULTLIB:` / `-l`).
+    /// Link an external library (e.g. `SDL2`), spelled per platform
+    /// (`/DEFAULTLIB:` / `-l`).
     pub fn with_link_lib(mut self, lib: impl Into<String>) -> Self {
         self.link_libs.push(lib.into());
         self
     }
 
-    /// Add a directory to search for external libraries (`/LIBPATH:` /
-    /// `-L`).
+    /// Search `dir` for external libraries (`/LIBPATH:` / `-L`).
     pub fn with_lib_path(mut self, dir: impl Into<String>) -> Self {
         self.lib_paths.push(dir.into());
         self
     }
 
-    /// The external-library link configuration assembled from
-    /// `with_link_lib` / `with_lib_path`.
+    /// The libraries and search paths gathered by `with_link_lib` and
+    /// `with_lib_path`.
     fn link_config(&self) -> LinkConfig {
         LinkConfig {
             libs: self.link_libs.clone(),
@@ -235,13 +210,10 @@ impl Compiler {
         }
     }
 
-    /// Add a bitcode blob to link into the user module just before
-    /// `compile_hir_to_binary` emits the object file. Used by the
-    /// CLI to fold in `axle_stdlib::STDLIB_BITCODE` /
-    /// `axle_runtime::RUNTIME_BITCODE` so Axle-defined stdlib
-    /// bodies are visible to lld. `link_with_stdlib` already covers
-    /// the test-only single-blob path; this setter is the
-    /// production form. Empty blobs are no-ops at link time.
+    /// Fold a bitcode blob into the user module before the object is emitted,
+    /// so Axle-defined stdlib and runtime bodies are visible to lld. The
+    /// production form of `link_with_stdlib`'s test-only single-blob path.
+    /// An empty blob is ignored.
     pub fn with_extra_bitcode(mut self, bc: &'static [u8]) -> Self {
         if !bc.is_empty() {
             self.extra_bitcodes.push(bc);
@@ -249,17 +221,12 @@ impl Compiler {
         self
     }
 
-    /// Register a batch of named native hot leaves (e.g.
-    /// `axle_runtime::RUNTIME_NATIVE_IR`, a `&[(&str, &[u8])]` pairing each
-    /// leaf's name with its textual LLVM IR) for `available_externally`
-    /// import, so LLVM inlines each one into the caller instead of crossing
-    /// the staticlib boundary. Their real definitions stay in the `.a`. An
-    /// empty blob (rustc unavailable at the source crate's build) is a
-    /// documented no-op per entry — that leaf's calls stay out-of-line, a
-    /// perf difference only. Each `name` surfaces only in LLVM's own
-    /// diagnostics and a fold-failure message (CONV-008 stays here, not in
-    /// the kernel). The merge is gated to `-O ≥ 2` on a host target in
-    /// `prepare_user_module`.
+    /// Register native hot leaves (`axle_runtime::RUNTIME_NATIVE_IR`, each a
+    /// name paired with its textual LLVM IR) for `available_externally` import,
+    /// so LLVM inlines them instead of crossing the staticlib boundary. An
+    /// empty blob (rustc unavailable when the source crate was built) is
+    /// skipped: that leaf's calls stay out-of-line, a perf difference only. The
+    /// fold is gated to `-O ≥ 2` on a host target (`fold_foreign_code`).
     pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
             self.native_ir.register(NativeIrLeaf::new(name, ir));
@@ -268,11 +235,10 @@ impl Compiler {
     }
 
     /// Register native-IR leaves folded **out-of-line** as `linkonce_odr`
-    /// (e.g. `axle_runtime::RUNTIME_LINKONCE_IR`). Unlike
-    /// [`Self::with_native_ir_leaves`], these keep their call — LLVM's LICM
-    /// hoists it; the body (paired with `#[inline(never)]` in its source) is
-    /// never inlined into the caller's loop. Same `-O ≥ 2` host gate and same
-    /// empty-blob-is-a-no-op contract. See the `linkonce_ir` field doc.
+    /// (`axle_runtime::RUNTIME_LINKONCE_IR`). Unlike
+    /// [`Self::with_native_ir_leaves`], the call is kept so LICM can hoist it,
+    /// and the body (`#[inline(never)]` in its source) never lands in the
+    /// caller's loop. Same `-O ≥ 2` host gate and empty-blob rule.
     pub fn with_linkonce_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
             self.linkonce_ir.register(NativeIrLeaf::new(name, ir));
@@ -280,6 +246,7 @@ impl Compiler {
         self
     }
 
+    /// Compile for `target` instead of the host.
     pub fn with_target(mut self, target: TargetSpec) -> Self {
         self.target = Some(target);
         self
@@ -292,97 +259,84 @@ impl Compiler {
         self
     }
 
-    /// Set the IR optimization level. The default is `O1`: every HIR
-    /// transform, and the canonicalisation set rather than an LLVM pipeline.
-    /// `O2` is the first level that runs `default<O…>`.
+    /// Set the IR optimization level. The default is `O1`: the canonicalisation
+    /// spec and the cost-model inliner. `O2` is the first level that runs
+    /// `default<O…>`.
     pub fn with_opt_level(mut self, level: OptLevel) -> Self {
         self.opt_level = level;
         self
     }
 
-    /// Read back the configured opt level — used by the codegen
-    /// pass pipeline.
+    /// The configured optimisation level.
     pub fn opt_level(&self) -> OptLevel {
         self.opt_level
     }
 
-    /// Stamp `Linkage::Internal` on every emitted user fn except
-    /// `main` and `is_native` declarations. Off by default — the
-    /// stdlib bitcode build must leave it off so `link_in_module`'s
-    /// post-link resolution still binds user calls to the stdlib
-    /// bodies. The CLI flips it on for end-user compiles.
-    pub fn with_internal_linkage_default(mut self, on: bool) -> Self {
-        self.internal_linkage_default = on;
+    /// Make every emitted user fn internal except `main` and native
+    /// declarations. The stdlib bitcode build leaves it `External` so
+    /// `link_in_module`'s post-link resolution still binds user calls to
+    /// stdlib bodies; the CLI sets it for end-user compiles.
+    pub fn with_internal_linkage_default(mut self, linkage: DefaultLinkage) -> Self {
+        self.internal_linkage_default = linkage;
         self
     }
 
-    /// Pin the relocation model explicitly, overriding the intent-driven
-    /// policy. Pass [`Reloc::Static`] for a fully static build, or
-    /// [`Reloc::Pic`] to force position-independence back on (the
-    /// `--pie` escape hatch on a hardened distro). An explicit override
-    /// always wins over [`Compiler::with_final_exe`]; governs every
-    /// `Machine` the compiler constructs.
+    /// Pin the relocation model, overriding the [`Compiler::with_final_exe`]
+    /// policy: [`Reloc::Static`] for a fully static build, [`Reloc::Pic`] to
+    /// force position-independence back on (`--pie` on a hardened distro).
+    /// Governs every `Machine` the compiler constructs.
     pub fn with_reloc_mode(mut self, reloc: Reloc) -> Self {
         self.reloc_override = Some(reloc);
         self
     }
 
-    /// Declare that this compile produces a final, self-linked
-    /// executable. When set (and no explicit [`Compiler::with_reloc_mode`]
-    /// override is present), an ELF/Linux target switches to
-    /// [`Reloc::Static`] so the linker can emit a non-PIE binary
-    /// (`-no-pie`), trading ASLR for smaller/faster relocations. macOS,
-    /// Windows, and every relocatable-artefact path leave it off and stay
-    /// PIC. Off by default.
-    pub fn with_final_exe(mut self, on: bool) -> Self {
-        self.final_exe = on;
+    /// Declare that this compile produces a self-linked executable. Absent a
+    /// [`Compiler::with_reloc_mode`] override, an ELF/Linux target then takes
+    /// [`Reloc::Static`] so the linker can emit a non-PIE binary (`-no-pie`),
+    /// trading ASLR for smaller relocations. macOS, Windows and every
+    /// relocatable-artefact path stay PIC.
+    pub fn with_final_exe(mut self, artifact: FinalArtifact) -> Self {
+        self.final_exe = artifact;
         self
     }
 
-    /// Set the explicit `"target-cpu"` / `"target-features"` overrides —
-    /// the `--target-cpu` / `--target-features` passthrough. Each axis
-    /// is independent: an explicit `--target-cpu` wins the CPU axis
-    /// outright, and an explicit `--target-features` wins the feature
-    /// axis, each falling back to the build's default
-    /// ([`Compiler::with_native_tuning`]) on the axis it does not name.
-    /// Both `None` (the default) leaves the whole pair to that default.
+    /// Set the `--target-cpu` / `--target-features` overrides. Each axis wins
+    /// outright when named and falls back to the build's default
+    /// ([`Compiler::with_native_tuning`]) when not.
     pub fn with_target_cpu_attrs(mut self, cpu: Option<String>, features: Option<String>) -> Self {
         self.target_cpu = cpu;
         self.target_features = features;
         self
     }
 
-    /// Tune this build for the machine the compiler is running on — the
-    /// `--target-cpu native` request, resolved by the CLI.
+    /// Tune this build for the machine the compiler runs on (`--target-cpu
+    /// native`, resolved by the CLI).
     ///
-    /// Off by default: an ordinary build gets the effective target's portable
-    /// baseline ([`axle_codegen_kernel::machine::baseline_cpu`]) at every
-    /// optimisation level, so a binary built at `-O2` on one machine still runs
-    /// on another. On, [`Compiler::effective_cpu_attrs`] answers the host CPU +
-    /// feature pair on a host target, and the baseline on a cross-compile
-    /// target where the host's features do not apply.
-    pub fn with_native_tuning(mut self, on: bool) -> Self {
-        self.native_tuning = on;
+    /// Without it a build gets the target's portable baseline
+    /// ([`axle_codegen_kernel::machine::baseline_cpu`]) at every optimisation
+    /// level, so a binary built at `-O2` on one machine runs on another. With
+    /// it, `effective_cpu_attrs` answers the host CPU and features on a host
+    /// target and still the baseline on a cross-compile target.
+    pub fn with_native_tuning(mut self, tuning: NativeTuning) -> Self {
+        self.native_tuning = tuning;
         self
     }
 
-    /// Effective target — `with_target` override, host fallback.
+    /// The `with_target` target, else the host.
     fn effective_target(&self) -> TargetSpec {
         self.target.clone().unwrap_or_else(TargetSpec::host)
     }
 
-    /// Relocation model for every machine this compiler builds — the
-    /// single decision point the pass / generic / object-emit machines
-    /// all read. Precedence: an explicit [`Compiler::with_reloc_mode`]
-    /// override always wins; otherwise a final ELF/Linux executable
-    /// ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and every
-    /// other case keeps the position-independent default
-    /// ([`axle_codegen_kernel::machine::DEFAULT_RELOC`], `PIC`).
+    /// Relocation model every machine this compiler builds reads. An explicit
+    /// [`Compiler::with_reloc_mode`] wins; otherwise a final ELF/Linux
+    /// executable ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and
+    /// everything else keeps [`axle_codegen_kernel::machine::DEFAULT_RELOC`]
+    /// (`PIC`).
     pub(crate) fn reloc_mode(&self) -> Reloc {
         if let Some(reloc) = self.reloc_override {
             return reloc;
         }
-        if self.final_exe && self.effective_target().is_linux() {
+        if self.final_exe == FinalArtifact::Executable && self.effective_target().is_linux() {
             return Reloc::Static;
         }
         machine::DEFAULT_RELOC
@@ -402,7 +356,7 @@ mod tests {
     /// emit a non-PIE binary (`-no-pie`).
     #[test]
     fn test_reloc_mode_final_exe_linux_is_static() {
-        let compiler = compiler_for(Platform::Linux).with_final_exe(true);
+        let compiler = compiler_for(Platform::Linux).with_final_exe(FinalArtifact::Executable);
         assert_eq!(compiler.reloc_mode(), Reloc::Static);
     }
 
@@ -418,14 +372,14 @@ mod tests {
     /// (`-no-pie` is a GNU-ld spelling ld64 rejects).
     #[test]
     fn test_reloc_mode_final_exe_macos_stays_pic() {
-        let compiler = compiler_for(Platform::MacOs).with_final_exe(true);
+        let compiler = compiler_for(Platform::MacOs).with_final_exe(FinalArtifact::Executable);
         assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// Windows (COFF) is untouched by the ELF static policy.
     #[test]
     fn test_reloc_mode_final_exe_windows_stays_pic() {
-        let compiler = compiler_for(Platform::Windows).with_final_exe(true);
+        let compiler = compiler_for(Platform::Windows).with_final_exe(FinalArtifact::Executable);
         assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
@@ -434,7 +388,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_pic_override_wins_over_final_exe_linux() {
         let compiler = compiler_for(Platform::Linux)
-            .with_final_exe(true)
+            .with_final_exe(FinalArtifact::Executable)
             .with_reloc_mode(Reloc::Pic);
         assert_eq!(compiler.reloc_mode(), Reloc::Pic);
     }

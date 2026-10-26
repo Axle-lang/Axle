@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::dataflow;
-use crate::dataflow::{forward_dataflow_widened, grow_fixpoint};
+use crate::dataflow::{forward_dataflow_widened, grow_fixpoint, WidenedSolve};
 use crate::graph::build::{Frontier, LoopPlan, Shape, StructuredBuilder};
 
 /// A bounded counter lattice: ⊥ = 0, ⊤ = [`CAP`], join = max, height = `CAP`.
@@ -330,21 +330,21 @@ fn prop_worklist_and_round_based_solvers_agree_on_the_same_graph() {
                 spec: spec(CAP, None),
             };
             let worklist = solve_forward(&g, &plan).trusted().expect("converges");
-            let rounds = forward_dataflow_widened(
-                g.preds(),
-                Count(entry),
-                Count::bottom(),
-                &g.widen_at(),
-                1000,
-                |_, pairs: &[(usize, &Count)]| {
+            let rounds = forward_dataflow_widened(WidenedSolve {
+                preds: g.preds(),
+                entry: Count(entry),
+                init: Count::bottom(),
+                widen_at: &g.widen_at(),
+                widen_delay: 1000,
+                meet: |_, pairs: &[(usize, &Count)]| {
                     pairs
                         .iter()
                         .fold(Count::bottom(), |acc, &(_, s)| acc.join(s))
                 },
-                widen_to_top,
-                |node, s: Count| step(node, &s),
-                1000,
-            );
+                widen: widen_to_top,
+                transfer: |node, s: Count| step(node, &s),
+                max_iters: 1000,
+            });
             assert!(rounds.converged, "the reference solve must converge too");
             assert_eq!(worklist, rounds.state, "len={len} entry={entry}");
             compared += 1;

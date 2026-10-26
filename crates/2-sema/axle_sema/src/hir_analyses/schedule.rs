@@ -34,13 +34,9 @@ use crate::pass::facts::{self, FactSet};
 
 /// Build the analyses table.
 ///
-/// A row carries `flips` when the schedule raises its bit through `on_ran` once
-/// the pass returns. A row without it is one of two things, and its own comment
-/// says which: either its absent stamp is already the conservative answer and no
-/// bit is owed, or the pass raises its bit from inside its own body because the
-/// bit says something the schedule cannot see (`accessor_shape` and
-/// `class_invariants` are stamped that way). Grep the pass before concluding it
-/// has no bit.
+/// A row without `flips` either owes no bit (its absent stamp is already the
+/// conservative answer) or raises its own from inside its body, because the bit
+/// says something the schedule cannot see (`accessor_shape`, `class_invariants`).
 pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
 {
     let mut rows: Vec<Row> = vec![

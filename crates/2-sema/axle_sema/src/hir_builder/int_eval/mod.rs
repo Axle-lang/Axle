@@ -18,8 +18,7 @@
 //!
 //! The pieces are kept separate (one walks expressions, the others are
 //! a pure type→range table and its value-in-range wrapper) so each can
-//! be tested in isolation and reused independently when a future pass
-//! needs any of them.
+//! be tested and reused independently.
 
 pub mod limits;
 

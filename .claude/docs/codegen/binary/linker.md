@@ -128,6 +128,10 @@ segfault. Command anatomy, in order:
      `.symtab` for profilable names) when `AXLE_DEBUG_INFO` is set
    - `-Wl,--icf=safe -Wl,-O2`
 
+The strip choice is a `SymbolRetention` (`binary/linker/flags.rs`): `Strip` is the
+release default, `Keep` is read from `AXLE_DEBUG_INFO` and selects
+`--strip-debug` on ELF so the profiler can resolve names.
+
    RELR relative relocations (`-z pack-relative-relocs`) are
    deliberately not emitted — they need a glibc ≥ 2.36 loader on the
    target, below Axle's supported floor.
@@ -155,7 +159,7 @@ from `Compiler::reloc_mode()` through `link_to_executable`, since a built
 the ELF branch when it is `Reloc::Static`. The decision chain:
 
 - **Final ELF/Linux executable** — the driver stamps
-  `Compiler::with_final_exe(true)` (CLI `axle build --emit=binary` /
+  `Compiler::with_final_exe(FinalArtifact::Executable)` (CLI `axle build --emit=binary` /
   project `axle run`; the MCP `binary` build / run), so `reloc_mode()`
   resolves to `Static` and the link adds `-no-pie` (position-dependent,
   smaller/faster relocations, no ASLR).

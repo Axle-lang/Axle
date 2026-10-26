@@ -1,0 +1,135 @@
+//! Names of the locals, fields and functions the compiler mints: lifted
+//! temporaries, coroutine frame parts, outlined tails and the fallback labels a
+//! diagnostic prints when a source name was never recorded.
+//!
+//! Each convention lives here once so the pass that mints a name and the pass
+//! that recognises it cannot drift. A `$` in a produced name cannot appear in a
+//! source identifier.
+
+use crate::LocalId;
+
+/// Name of the local that carries an owned rvalue argument lifted ahead of the
+/// call it was passed to, so a release can be filed against it. The `$` cannot
+/// appear in a user identifier, so it never collides with a real local.
+///
+/// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
+pub fn own_argument_temp(local: LocalId) -> String {
+    format!("own$arg${}", local.0)
+}
+
+/// Name of the local that carries a block's value once its tail call's
+/// arguments needed statements ahead of it. Same `$` reasoning as
+/// [`own_argument_temp`].
+///
+/// Example: `own_tail_temp(LocalId::new(4))` → `"own$tail$4"`.
+pub fn own_tail_temp(local: LocalId) -> String {
+    format!("own$tail${}", local.0)
+}
+
+/// The function a heavy branch of `parent` is moved into so `parent` folds
+/// small (`axle_sema::hir_passes::branch_outline`). The `$` cannot appear in a
+/// source identifier, so the name never collides with user code.
+pub fn outlined_tail(parent: &str) -> String {
+    format!("{parent}$tail")
+}
+
+/// Synthetic class name for the coroutine frame of an `async fn` —
+/// the heap struct holding `__state` (word 0), the moved-in params,
+/// the frame-resident locals and the pending-handle slots. The `$`
+/// can't appear in a source identifier, so frame classes can never
+/// collide with (or be named by) user code.
+pub fn async_frame_name(fn_name: &str) -> String {
+    format!("__AsyncFrame${}", fn_name)
+}
+
+/// Field 0 of every coroutine frame — the state word the runtime
+/// pump reads. The name is shared by the frame synthesiser and any
+/// diagnostic that renders the frame layout.
+pub const ASYNC_STATE_FIELD: &str = "__state";
+
+/// Frame-field index of [`ASYNC_STATE_FIELD`]. The state word is always
+/// the first field, so the synthesiser (which pushes it first), the
+/// state-store rewrite, and the dispatch's `__state == k` read all key
+/// off this one constant — if the layout ever prefixes another word,
+/// the three sites move together.
+pub const ASYNC_STATE_FIELD_INDEX: u32 = 0;
+
+/// The rewritten resume function's sole parameter (the frame
+/// pointer).
+pub const ASYNC_FRAME_PARAM_NAME: &str = "__frame";
+
+/// Pending-handle slot appended to a frame per await site.
+pub fn async_pend_field_name(index: u32) -> String {
+    format!("__pend_{}", index)
+}
+
+/// Temporary minted by await normalisation
+/// (`let __awN = await fut;`).
+pub fn async_await_temp_name(id: u32) -> String {
+    format!("__aw_{}", id)
+}
+
+/// Temporary minted by async lowering to hold a frame field a `throw` hands
+/// to its exception (`let __thwN = __frame.field; throw E(__thwN);`).
+///
+/// The read is hoisted so the frame slot can be cleared before the exception
+/// leaves: the frame's teardown descriptor still frees the field on the paths
+/// that do not throw.
+pub fn async_throw_temp_name(id: u32) -> String {
+    format!("__thw_{}", id)
+}
+
+/// Temporary minted by the materialize-temps pass to hoist an owned
+/// string subexpression into its own local (`let __strtmpN = …;`).
+pub fn string_temp_name(id: u32) -> String {
+    format!("__strtmp{}", id)
+}
+
+/// Entry binding minted by drop-insertion for an `own` parameter this scope is
+/// the sole owner of (`let __owned_xs = xs;`).
+///
+/// `own` transfers the storage, and a scope releases what it holds through a
+/// *declaration* — the release is filed against one and the emission order is
+/// keyed by one. The binding is what an author writes to obtain the release;
+/// the pass writes the same thing, under a name minted here so the convention
+/// has one home rather than a `format!` in the pass.
+pub fn owned_param_binding_name(param: &str) -> String {
+    format!("__owned_{}", param)
+}
+
+/// Temporary minted by drop-insertion to hold a return value across the
+/// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
+pub fn return_temp_name(id: u32) -> String {
+    format!("__ret{}", id)
+}
+
+/// Fallback display label for a local whose source name was never
+/// recorded — e.g. compiler-synthesised temporaries surfacing in a
+/// diagnostic. Format: `local#{id}`.
+pub fn fallback_local_label(id: u32) -> String {
+    format!("local#{}", id)
+}
+
+/// Fallback display label for a parameter whose source name was
+/// never recorded. Format: `param#{id}`.
+pub fn fallback_param_label(id: u32) -> String {
+    format!("param#{}", id)
+}
+
+/// Display label for a borrowed address that is not a named binding, in a
+/// diagnostic about the caller's storage.
+pub const ADDRESS_EXPRESSION_LABEL: &str = "<address-expression>";
+
+/// Fallback display label for a class field whose declaring type
+/// declares no field at that index — the identity the HIR carries
+/// when the type table cannot name it. Format: `field#{index}`.
+pub fn fallback_field_label(index: u32) -> String {
+    format!("field#{}", index)
+}
+
+/// Synthetic name for the `i`-th positional parameter when the
+/// frontend has no source name to attach (stdlib native bindings,
+/// generated thunks, etc.). Format: `arg{i}`.
+pub fn synthetic_arg_name(i: usize) -> String {
+    format!("arg{}", i)
+}

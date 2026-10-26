@@ -33,14 +33,14 @@ sub-emitters.
 
 ## `ModuleCg<'ctx>`
 
-LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
+LLVM resources mutated during emission, in `hir_codegen/ctx/module_cg.rs`. Reached as `cg.mcg.<field>`.
 
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
 | `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
-| `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `program_codegen`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
+| `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `module_cg`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
 | `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
@@ -253,9 +253,10 @@ the seeding in the tests fills exactly what the registration carries.
 - `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
   asked once per function.
 - `gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>` — GEP CSE.
-  The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, two_index, hint }`:
-  `GepIndex` separates a struct field ordinal from an SSA index, and `hint`
-  keeps a no-`inbounds` address from being served where the claim was made.
+  The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, shape: GepShape, bounds: GepBounds }`:
+  `GepIndex` separates a struct field ordinal from an SSA index, `GepShape`
+  the flat `[i]` from the inline `[0, i]` form, and `GepBounds::Hint` keeps a
+  no-`inbounds` address from being served where the claim was made.
 - `gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` — GEP
   store-forwarding, and the two recorders differ by what they invalidate. A
   **store** may numerically alias every other SSA GEP, so `record_gep_value`
@@ -269,7 +270,10 @@ the seeding in the tests fills exactly what the registration carries.
   storage-typed one.
 - `arith_cache: BlockScoped<HashMap<ArithCacheKey, Value<'ctx>>>` —
   arithmetic CSE, keyed on the operator's discriminant and the two operand
-  SSA identities.
+  SSA identities. The key holds no signedness, wrap flag or guard plan, so
+  `ops::arith` consults it only for a node whose instruction those cannot
+  change: a wrapping `+` `-` and `*`. A `/` `%` (`sdiv` against `udiv` over the
+  same bits) and a flagged `+` `-` never read or write it.
 - `cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>` — CSE for
   single-operand casts, keyed `{ op: CastOp, src: SsaId, dst_width }`.
   `CastOp` names the widening (`SignExtend` / `ZeroExtend`) rather than a tag

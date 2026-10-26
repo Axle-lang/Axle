@@ -12,7 +12,7 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 | Pass | Writes | Read by |
 |---|---|---|
 | `hir_analyses/layout/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
-| `hir_analyses/layout/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
+| `hir_analyses/layout/field_layout/` (`slots` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
 | `hir_builder/type_def/layout_decl.rs` | `HirProgram::layout_repr: HashMap<TypeId, LayoutRepr>` | both passes above, and `read::class::layout_repr` (codegen) |
 
 The order is fixed by the schedule. `rtti_layout` runs first and stamps
@@ -202,7 +202,9 @@ belongs to `AbiLayout`, on the other side of the pipeline. It does not need to
 be exact: codegen emits whatever order the slots say and *every* access maps
 through the same table, so a mis-ranked field produces a layout that is merely
 less dense. **No ranking makes a program wrong, only fatter.** That asymmetry
-is what lets sema decide this without owning the target's ABI.
+is what lets sema decide this without owning the target's ABI. The match still
+names every `HirType` variant, so a new type is ranked on purpose rather than
+falling into the pointer-sized default.
 
 ### Exclusions
 

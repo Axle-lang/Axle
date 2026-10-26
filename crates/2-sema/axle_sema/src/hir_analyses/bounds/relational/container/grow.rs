@@ -221,7 +221,7 @@ pub(crate) fn grow_edges(
                 && !fact.excluded.contains(&t)
                 && query_diff(d, t, fact.cap, limits::REL_MAX_HOPS) <= 0
             {
-                edges.push((DiffKey::new(t, fact.cap), MaxBound(-1)));
+                edges.push((DiffKey::new(t, fact.cap), MaxBound { limit: -1 }));
             }
         }
     }

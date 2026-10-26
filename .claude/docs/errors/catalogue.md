@@ -22,8 +22,12 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | Status | Meaning |
 |---|---|
 | **live** | a factory mints it; a user program can trigger it |
-| **reserved** | the slot exists in the enum, no factory mints it — safe to claim for its stated purpose |
-| **retired** | the slot exists and is deliberately never minted; the number stays allocated so the wire spelling is stable |
+| **reserved** | no factory mints it — safe to claim for its stated purpose |
+| **retired** | deliberately never minted again; the number stays allocated so no two compiler versions disagree on what it says |
+
+A retired or reserved slot carries a variant only when something still names it
+(a test, a sample); otherwise it is listed in the module header of `error/code.rs`
+and keeps no variant.
 
 ## Codes by family
 
@@ -61,9 +65,9 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0019` | Division by zero (literal RHS) | live | `error/msg/arith.rs` |
 | `E0021` | Unreachable code after a terminator | live | `error/msg/flow.rs` |
 | `E0022` | retired — was: instantiate abstract class (the `abstract` keyword was removed) | retired | — |
-| `E0023` | retired — was: abstract method in a non-abstract class | retired | — |
-| `E0024` | retired — was: non-abstract class leaves an inherited abstract method unimplemented | retired | — |
-| `E0025` | retired — was: call statically resolves to an abstract method | retired | — |
+| `E0023` | retired — was: abstract method in a non-abstract class | retired | `error/code.rs` header |
+| `E0024` | retired — was: non-abstract class leaves an inherited abstract method unimplemented | retired | `error/code.rs` header |
+| `E0025` | retired — was: call statically resolves to an abstract method | retired | `error/code.rs` header |
 | `E0026` | Class implements a trait but is missing one of its methods | live | `error/msg/oop.rs` |
 | `E0027` | Static member reached with `.` instead of `::` | live | `error/msg/oop.rs` |
 | `E0028` | Cross-crate item exists but is not `pub` | live | `error/msg/name.rs` |
@@ -80,7 +84,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0040` | `super(...)` in a class that declares no base class — the call reaches the class above this one, and there is none | live | `error/msg/flow.rs` |
 | `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
-| `E0282` | Refcount operation on non-refcounted type | reserved | — |
+| `E0282` | Refcount operation on non-refcounted type | reserved | `error/code.rs` header |
 | `E0283` | A read-only `self` receiver is mutated: a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` (not `mut self`). Raised by… | live | `error/msg/ownership.rs` |
 | `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
@@ -110,7 +114,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
 | `E0700` | A lambda the closure lowering does not cover — `async (params) => body`, one referencing `self`, or a nested capturing closure — is rejected at sema time with a span. Every other lambda lowers (non-capturing to `HirExprKind::FnValue`, capturing to `HirExprKind::Closure`). | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and awaiting the `Future<T>` it mints are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
-| `E0705` | Nested type declaration (`class` / `struct` / `trait` inside a function body) not yet implemented — only nested `fn` is lifted to a top-level item. | live | `error/msg/unsupported.rs` |
+| `E0705` | A type declaration (`class` / `exception` / `struct` / `enum` / `trait` / type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one — only nested `fn` is lifted to a top-level item. | live | `error/msg/unsupported.rs` |
 | `E0707` | Raw-pointer operation outside an `unsafe { … }` block — dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines the unchecked surface so it is grep-exhaustive in `unsafe`. | live | `error/msg/memory.rs` |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …) — a bounds-guard-skipping access — used outside an `unsafe { … }` block. Keeps the unchecked-index surface confined to `unsafe`, like E0707. | live | `error/msg/memory.rs` |
 | `E0709` | A trait-typed field (`source : Trait`, incl. `own` / `shared` spellings) whose trait has a genuine (non-box) class implementer. The field storage lowers to a plain object… | live | `error/msg/unsupported.rs` |
@@ -136,7 +140,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0729` | A launch handed a `Future<T>` (in its operand, at any depth), or `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a value whose result type cannot ride the uniform `i64` handle ABI — the launch thunk widens the target's return to `i64` and the consuming verb narrows it back; a synchronous `Thread` entry's result is released on the worker, never carried, so it is not gated; an `async fn` entry's crosses its coroutine's handle and is… | live | `error/msg/concurrency.rs` |
 | `E0730` | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …`… | live | `error/msg/unsupported.rs` |
 | `E0731` | A lambda captures an owning / non-scalar value by value (Stage 1 captures only by-value scalars). Hint: pass it as a parameter. | live | `error/msg/unsupported.rs` |
-| `E0732` | Reserved (retired). Held against a lambda capturing a `Shared<T>` value; such a capture is co-owned into the closure environment (its refcount balanced by escape /… | reserved | — |
+| `E0732` | Reserved (retired). Held against a lambda capturing a `Shared<T>` value; such a capture is co-owned into the closure environment (its refcount balanced by escape /… | reserved | `error/code.rs` header |
 | `E0733` | An assignment writes to a captured variable — captures are by value, so the write would not be visible outside the lambda. | live | `error/msg/unsupported.rs` |
 | `E0734` | A capturing closure flows into `spawn` (directly, or in a field of a value handed to it) or is held live across `await` — its environment could outlive the creating frame. | live | `error/msg/unsupported.rs` |
 | `E0735` | A `...expr` spread element appears outside an array literal (not an element of `[ … ]`, a `+` operand, or a `.concat` argument). Hint: wrap it in `[ … ]`, or drop the `...`. | live | `error/msg/types.rs` |
@@ -150,7 +154,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0743` | `Name { … }` brace literal omits one or more of the struct's fields — an omitted slot keeps its zero value, which reads as **null** for a `string`, an array or an object reference and faults on the first read | live | `error/msg/oop.rs` |
 | `E0744` | `Name { f: a, f: b }` names the same field twice — both writes reach one slot, so which value survives depends on emission order | live | `error/msg/oop.rs` |
 | `E0745` | An argument label that does not annotate its own position: a name written in front of a different parameter, one that matches no parameter at all, or one at a call whose declared parameters are not reachable (a variadic builtin) | live | `error/msg/access.rs` |
-| `E0746` | retired — was: a class field declaring a default. A class field's `= expr` runs as the constructor's prologue, so the form it refused is the form it describes | retired | — |
+| `E0746` | retired — was: a class field declaring a default. A class field's `= expr` runs as the constructor's prologue, so the form it refused is the form it describes | retired | `error/code.rs` header |
 | `E0747` | `Name { … , ..base }` where `base` is not a `Name` — the spread reads each unsupplied field out of the base *by index* | live | `error/msg/oop.rs` |
 | `E0748` | A function value cannot become a C function pointer. Four messages, because the fix differs: it **captures**, it **can throw**, it is **`async`**, or it is not a **named** function this program declares (a binding or field that merely holds one) | live | `error/msg/layout.rs` |
 | `E0749` | A field of an `extern "C"` record has a type the other side has no declaration for — a `string` (`{ ptr, len }`), a class reference, a `Shared<T>` handle, a trait object | live | `error/msg/layout.rs` |
@@ -158,7 +162,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0751` | `@layout(packed)` on a record carrying no `extern "<abi>"` marker — padding is only observable to something outside the program, and without the marker nothing outside is promised anything | live | `error/msg/layout.rs` |
 | `E0752` | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised — an ordinary type is packed by a heuristic free to improve, so its size and offsets are a decision, not a contract | live | `error/msg/layout.rs` |
 | `E0753` | An exported `extern "C" fn` names, in a parameter or its return, a type only the Axle runtime can interpret | live | `error/msg/layout.rs` |
-| `E0754` | `let (a, b) = e;` where `e` is not a tuple — destructuring reads elements by position, and only a tuple has them | live | `error/msg/tuple.rs` |
+| `E0754` | `let (a, b) = e;` where `e` is not a tuple — destructuring reads elements by position, and only a tuple has them; also a name list in `for … of` over a range or an array, which bind one value per pass | live | `error/msg/tuple.rs` |
 | `E0755` | `let (a, b) = e;` where the name list and the tuple have different lengths — refused rather than filled or truncated | live | `error/msg/tuple.rs` |
 | `E0756` | `use std::a::b::name;` where neither `std/a/b` nor any module below it exports `name`. Two messages: the symbol's real home when it has one, a spelling hint when nothing declares it anywhere | live | `error/msg/name.rs` |
 | `E0757` | A `@target(…)` predicate that cannot be read — an unknown axis, a value that axis does not have, a positional argument, or a `feature` gate | live | `error/msg/target.rs` |

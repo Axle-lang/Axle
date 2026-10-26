@@ -1,10 +1,8 @@
 //! `Local` and `Param` reads.
 //!
-//! Both dispatch through their respective slot carrier
-//! (`LocalSlot` / `ParamSlot`). The `Direct` arm short-circuits
-//! before the per-block load cache because the cache only
-//! caches alloca-backed loads — Direct slots return their SSA
-//! value verbatim with no IR emitted.
+//! Both dispatch through their slot carrier (`LocalSlot` / `ParamSlot`). A
+//! `Direct` slot returns its SSA value with no IR, ahead of the per-block load
+//! cache, which only caches alloca-backed loads.
 
 use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 
@@ -18,19 +16,21 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::slot;
 use crate::labels;
 
+/// Reads a local: its SSA value when `Direct`, else the cached load of this
+/// block or a fresh `load` carrying the `!nonnull` sema stamped.
 pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    id: u32,
+    id: LocalId,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let slot = cg.resolve_local(LocalId(id), ctx_hint::LOAD)?;
+    let slot = cg.resolve_local(id, ctx_hint::LOAD)?;
     match slot {
         slot::LocalSlot::Direct(v) => Ok(v),
         slot::LocalSlot::Alloca(addr) => {
-            if let Some(cached) = cg.cached_local_load(id) {
+            if let Some(cached) = cg.cached_local_load(id.0) {
                 return Ok(cached);
             }
-            let value = cg.ir().load_at(addr, &labels::ll_load_local(id))?;
-            let nonnull = read::local::load_is_nonnull(cg, LocalId(id));
+            let value = cg.ir().load_at(addr, &labels::ll_load_local(id.0))?;
+            let nonnull = read::local::load_is_nonnull(cg, id);
             nonnull_md::attach_from_stamp(
                 cg.md(),
                 value,
@@ -39,17 +39,18 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                     ..Default::default()
                 },
             )?;
-            cg.record_local_load(id, value);
-            cg.drop_pending_local_store(id);
+            cg.record_local_load(id.0, value);
+            cg.drop_pending_local_store(id.0);
             Ok(value)
         }
     }
 }
 
+/// Reads a parameter through its slot.
 pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    id: u32,
+    id: ParamId,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let slot = cg.resolve_param(ParamId(id), ctx_hint::LOAD)?;
-    slot.read(cg.ir(), &labels::ll_load_param(id))
+    let slot = cg.resolve_param(id, ctx_hint::LOAD)?;
+    slot.read(cg.ir(), &labels::ll_load_param(id.0))
 }

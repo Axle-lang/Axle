@@ -5,8 +5,9 @@
 //! recursion not a loop" would arrive buried under every function that never
 //! asked the question.
 
+use axle_hir::control_flow::TailExpression;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{control_flow, HirFunction, HirFunctionKind};
+use axle_hir::{HirFunction, HirFunctionKind};
 
 use super::eligibility::is_tre_shadowable;
 
@@ -52,7 +53,7 @@ pub(super) fn refusal(f: &HirFunction) -> (Blocker, String) {
             format!("parameter `{}` takes ownership of its argument", p.name),
         );
     }
-    if !control_flow::block_terminates(&f.body, true) {
+    if !f.body.terminates(TailExpression::Exits) {
         return (
             Blocker::NotEveryPathReturns,
             "a path out of the body falls through, and a `while(true)` is left only by a `return`"

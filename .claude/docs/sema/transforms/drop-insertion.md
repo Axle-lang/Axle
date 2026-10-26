@@ -33,22 +33,38 @@ of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each
 | `MutexDestroy` | a mutex |
 | `StackDtor` | a stack object's destructor |
 | `DropOwnedObject` | an owned heap object: dtor, then `libc::free`, with the `try_unwrap` recovery |
+| `DropTraitObject` | a `dyn Trait` value: a run-time dispatch on `__type_id` over the trait's implementers, each arm running the concrete class's dtor (when it has one) then the object's release |
+| `ReclaimSlot` | the object an element store displaces, through the per-slot shape `ArrayElementCleanup` names; see [Element reclaim](#element-reclaim) |
 | `DropEnumPayload` | the payload of an enum local that owns one |
 | `CloseStdlibHandle` | a stdlib handle, closed once at scope exit |
 | `DropClosureEnv` | the heap environment of a closure |
 | `WeakDec` (an expression) | a `Weak<T>` slot |
 | `CancelFutureHandle` | an abandoned `Future<T>` handle; see [Off-ledger releases](#off-ledger-releases) |
 
-## The walker
+## Layout
 
-- `driver.rs` — the pass driver. Program-level facts are computed once under a
-  shared borrow. Then one mutable pass rewrites the bodies.
-- `walker.rs` — the per-function state that the pass threads, and the block walk
-  that keeps the scope stack balanced.
-- The steps, and the question each one asks, are the submodules listed in the `//!`
-  of `drop_insertion/mod.rs`.
-- Two of them carry the reclaim: `field_store.rs` with `field_plan.rs` for owned
-  **fields**, and `local_reclaim.rs` for owned **locals**.
+`hir_passes/memory/drop_insertion/` groups by what a file answers. `mod.rs` is wiring
+and the `//!` that states the mutation window; `driver.rs` is the entry.
+
+| Folder | Answers | Files |
+|---|---|---|
+| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `closure_env`, `join_ownership`, `owned_object` |
+| `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
+| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan`, `Withheld`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
+| `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
+| `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
+| `fields/` | the value a field store displaces | `field_plan`, `field_store` |
+| `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
+
+- `driver.rs` computes the program-level facts under a shared borrow, then makes one
+  mutable pass over the bodies.
+- `walk/walker.rs` holds the per-function state the pass threads, and the block walk
+  that keeps the scope stack balanced; `walk/for_function.rs` builds it.
+- Two folders carry the reclaim: `fields/` for owned **fields**, `reclaim/` for owned
+  **locals**.
+- `elements/` carries the third: the object an **element store** displaces.
 
 ## One backing, one release
 
@@ -60,7 +76,7 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
   filing against that storage is **refused** rather than created.
 - Aliases of one backing collapse onto it (`ReleaseLedger::alias`), so the
   release is filed once for every name that reaches the storage.
-- What a backing owes is a `ReleasePlan` (`drop_insertion/release.rs`), decided
+- What a backing owes is a `ReleasePlan` (`drop_insertion/ledger/release.rs`), decided
   where the allocation is declared:
 
 | `ReleasePlan` | Storage | Release |
@@ -68,9 +84,9 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 | `Buffer` | a headerless heap array (`malloc<T>(n)`) | `DropArray`, at the tier and offset the allocation chose |
 | `ClosureEnv` | a heap closure environment | `DropClosureEnv` |
 | `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
-| `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject` |
+| `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject`, `DropTraitObject` |
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
-| `DisplacedFieldValue` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
+| `BeforeFieldStore` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
 A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
 `alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
@@ -78,6 +94,21 @@ A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
 or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
 answer the escape stamp that placed it there was given too.
+
+### `dyn Trait` values
+
+A trait-typed value is a bare object pointer: the class, and therefore the
+destructor, is known only at run time. `program/owned_object.rs` classifies
+`User(trait)` and `TraitObject` as an owned object through the program's trait
+set, and `emit_dec` turns that into `DropTraitObject`; the same classifier
+answers the `own`-parameter gate. Only a fresh allocation, a call proven to hand
+its result over, or an `own` parameter's entry binding registers, so a `dyn`
+read out of a field or an array is never released as a second owner. A local
+`dyn Trait[]` takes the same dispatch as its per-slot cleanup when
+`elements/elem_ownership.rs` proves every slot sole-owned, and a `dyn Trait[]`
+**field** is walked by the class's synthesized destructor
+(`synth_dtor/field_cleanup.rs`). A bare trait-typed field is still refused
+(E0709).
 
 ### Reassignment
 
@@ -97,11 +128,22 @@ machine terms.
 A strong `Shared<T>` target is outside all of this: it files no release, and its
 scope entry releases the *final* value of the name, which a reassignment does not
 change. The entry stays. What the store displaces is released by
-`shared_reclaim`, when the new value arrives with a count of its own (a fresh
+`reclaim::shared_reclaim`, when the new value arrives with a count of its own (a fresh
 allocation, a call, `null`) — `let old = p; p = v; dec(old);`, the same
 snapshot-then-release shape a `string` accumulator uses. An aliasing store
 (`p = q`) is already paired by `refcount_balance`; a right-hand side that may be
 either (a conditional) is left alone and leaks rather than double-frees.
+
+### A value-less declaration
+
+`let a : T[];` has no initialiser, so no provenance question has an answer where
+the declaration sits. `walk/first_store.rs` folds the value into the declaration
+when the binding's first mention is a plain store in the same statement list. A
+store inside a branch is not folded: `walk/decl.rs` starts the declaration at
+null, and the store itself files the release
+(`Walker::claim_store_release`) in the block that owns the binding. Every path
+that exits before the store releases the null, which frees nothing; the path
+that stored releases what it acquired.
 
 ### Origin
 
@@ -114,7 +156,7 @@ not release it.
 ## Withholdings
 
 Six reasons a binding can fail to own what it names are recorded **before** the
-walk. Each one carries its reason (`Withheld` in `release.rs`):
+walk. Each one carries its reason (`Withheld` in `ledger/release.rs`):
 
 1. **moved out**: passed as an `own` argument, stored into a longer-lived place,
    or spawned. The new holder releases it;
@@ -141,7 +183,13 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
 
 - **Selected:** a handle that a launch (`spawn` or a direct `async fn` call) minted,
   and that **no path leaving the body reads**, plus the handles only a store reads
-  (below). `future_handle::abandoned_future_handles` computes the first set.
+  (below). `handles::abandoned::abandoned_future_handles` computes the first set.
+  A local **copy** (`let h = g;`) names the same one-shot handle and does not read
+  it away: the reservation follows the handle's owner, one cancel is emitted on
+  that owner, and a reading through either name settles the whole alias set. Only
+  a **declared** copy is released — its target dies no later than the source.
+  An assignment copy (`h = g;`) is left alone, because the two names' lifetimes
+  are unordered there and a cancel under a surviving name is a double release.
 - **Why the must-polarity:** this set is the *must* dual of the set E0769 reads. A
   refusal may rest on one path that abandons a borrow. A release may not, because it
   is emitted at every exit.
@@ -150,7 +198,7 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
   settled result is released, or releases a settled one outright.
 - **Handed over by a store:** a launch-minted handle whose only reads are
   statement-position stores into a place joins the set
-  (`future_handle::HandleStoreScan::stores_by_handle`).
+  (`handles::abandoned::HandleStoreScan::stores_by_handle`).
   - Each store is followed by `x = NO_TASK_HANDLE` (`axle_common::abi`, the value the
     runtime never mints), so the exit cancel reaches only a handle still owned here.
   - A relaunch (`x = spawn …`) cancels the old handle first.
@@ -167,13 +215,17 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
     declaration, a store in a `defer`, an async block or a value-position block, a
     store into another local.
 - **Left alone:** a handle that any other path reads (awaited, returned, passed,
-  copied) is absent from the set and left to that owner. It leaks where a path
+  stored) is absent from the set and left to that owner. It leaks where a path
   abandons it, instead of being cancelled under a surviving owner.
+- **Outside the set:** a handle held in a `Future<T>[]` element. The release is
+  registered per scalar local and the walk cannot name one element of a buffer,
+  so a partly-drained array leaks its unread elements rather than cancelling a
+  handle an index may still read.
 
 ## Field reclaim
 
 A store into a field ends one generation of the place and begins the next.
-`field_store` decides the generation it ends, on the function's one ledger, in
+`fields::field_store` decides the generation it ends, on the function's one ledger, in
 this order:
 
 1. A local that still reads the old value (`let old = self.buf`) is offered the
@@ -204,13 +256,16 @@ A `DropArray`, for example, reads the header and the tier and does not use a bar
 
 ### The floor
 
-`local_reclaim::eligible_reassigned_locals` is flow-insensitive. A local qualifies
+`reclaim::local_reclaim::eligible_reassigned_locals` is flow-insensitive. A local qualifies
 when all of these hold:
 
 - it has a reclaimable owned type;
 - its initialiser is a fresh allocation;
 - it is reassigned at least once;
-- no move or alias takes its value out, and no reassignment reads the local itself;
+- no move or alias takes its value out — a store, a moved argument, an aggregate
+  operand (struct, array, tuple, enum payload, concat slot) or a retaining
+  constructor argument, stated once in `reclaim/aliasing.rs` and read by both
+  stages — and no reassignment reads the local itself;
 - every assigned value is a direct fresh allocation of a tier the free matches.
 
 The move predicates are shared with `field_plan` through
@@ -239,10 +294,50 @@ never removes one that the floor found.
 - **Positions:** a statement-position store (`s = V;`) and a tail-position store
   (`if { s = V }`) are both reclaimed.
 
+## Element reclaim
+
+A store into an element of an owned-object array ends one object's lifetime in
+the slot and begins the next. `walk/element_store.rs` prepends a `ReclaimSlot`
+before the store — the same statement the collection mutators use — so the
+displaced object is released through the `ArrayElementCleanup` shape the
+teardown walk would use.
+
+The evidence is stricter than the teardown walk's, because the release runs
+**mid-scope**. `elements/elem_ownership.rs` answers at scope exit, when every read
+of a slot has already happened and an alias parked in a local is harmless. A
+release at the store would leave anything that still names the object dangling,
+so `elements/element_reclaim.rs` admits a buffer only when its slots are
+**written, never read**:
+
+- `arr.length`;
+- a scalar field of a slot's object (`arr[i].v`);
+- a write of one of its fields through the slot (`arr[i].v = …`);
+- a statement-position `arr[i] = <fresh unique owner>`;
+- for a field, a whole-field store of a fresh, slot-owning buffer (`malloc<T>(n)`,
+  or a literal every element of which is fresh).
+
+Every other appearance refuses the place: `let k = arr[i]`, an element passed or
+returned, a field that names storage (a borrowed view), or an element store whose
+value may be an alias. A refused place keeps the teardown walk and leaks what a
+store overwrites — never a second release.
+
+`element_reclaim` states that rule once and computes two sets from it:
+`LocalElementOwners` refines a body's `sole_object_owners`, and
+`FieldElementOwners` proves a standalone class's `T[]` field once for the whole
+program (an element read in any body refuses it). Both are frozen before the
+first body is rewritten.
+
+The store's value is first materialised into a pass temporary, so every raising
+evaluation (`new Big()`) runs **before** the release: a constructor throw then
+unwinds with the slot still owning what it holds. The `ReclaimSlot` that follows
+null-skips the slot, and the store itself is a pointer write and cannot raise.
+`ReclaimSlot` re-evaluates the index, so the index must be a literal, a local or
+a parameter; an effectful index is refused.
+
 ## String accumulators
 
 A `string` is off the reclaim path above, because its superseded value may be read by
-the store itself (`s = s + s`). It has its own reclaim, in `string_reclaim.rs`.
+the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_reclaim.rs`.
 
 - **Qualifies:** a **string accumulator**. The predicate
   `hir_analyses::memory::string_accumulator` states the rule once
@@ -260,7 +355,7 @@ the store itself (`s = s + s`). It has its own reclaim, in `string_reclaim.rs`.
 
 ## Unwind edges
 
-`stamp_throwing_calls` (in `walker_ops`) stamps each raising site with the owned
+`stamp_throwing_calls` (in `walk/walker_ops.rs`) stamps each raising site with the owned
 locals that are live there. The raising nodes are:
 
 - every throwing `Call`;
@@ -310,7 +405,7 @@ so an owning binding declared inside it is cleaned up.
 
 A block is a value only where something reads it. The braced arms of a `match` or
 `match type` whose value is dropped are walked in statement position
-(`block_tail::reach_discarded_expr`). Two places drop it: an expression statement, and
+(`walk::block_tail::reach_discarded_expr`). Two places drop it: an expression statement, and
 the tail of a block that is itself in statement position (a loop, `if` or `try` body,
 the body of a function that returns `Unit`).
 
@@ -322,7 +417,7 @@ the body of a function that returns `Unit`).
 - A block whose value is read (`let r = match …`, a function that returns a value)
   keeps its arms as values.
 
-The same rules govern the `Return` path (`handle_return.rs`, which names
+The same rules govern the `Return` path (`walk/return_exit.rs`, which names
 `block_tail` as its mirror). Which tails run first is decided by
 `block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
 released binding, a `Unit` tail when the frame owes releases, or a primitive tail
@@ -335,6 +430,7 @@ that reads through a released local.
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
-| A launch-minted handle that some path reads, or a handle whose registry index was read as a number | Not cancelled. It leaks where a path abandons it, because the owner or the withholding decides. | `future_handle::abandoned_future_handles` (the must-polarity walk) |
+| An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
+| A launch-minted handle that some path reads, or a handle whose registry index was read as a number | Not cancelled. It leaks where a path abandons it, because the owner or the withholding decides. | `handles::abandoned::abandoned_future_handles` (the must-polarity walk) |
 | A value read out of a parked name by index or field (`self.buf = b[0]`-shaped reads, `self.f = b.f`) | Not counted as parking the name: the read is the value, not the name | `parked_locals` |
-| Unwind release of a `Future<T>` handle that is cancelled only on the normal exit | Unverified: whether `CancelFutureHandle` is replayed on the unwind edge. | `stamp_throwing_calls` and the cleanup batch in `release_order.rs` |
+| Unwind release of a `Future<T>` handle that is cancelled only on the normal exit | Unverified: whether `CancelFutureHandle` is replayed on the unwind edge. | `stamp_throwing_calls` and the cleanup batch in `ledger/release_order.rs` |

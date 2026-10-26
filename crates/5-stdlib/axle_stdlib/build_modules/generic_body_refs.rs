@@ -125,7 +125,7 @@ impl<'a> BodyRefCollector<'a> {
         use axle_hir::stmt::ArrayElementCleanup as A;
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
-            A::DtorThenFree(t) => self.note_tid(*t),
+            A::DtorThenFree(t) | A::TraitObject(t) => self.note_tid(*t),
             // `FreeString` (a bare `string`) and `WeakDec` (a non-owning weak
             // decrement) reference no class id.
             A::None | A::FreeString | A::WeakDec => {}
@@ -308,6 +308,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             S::VariableDecl(d) => self.note_type(&d.ty),
             S::StackDtor { class, .. } => self.note_tid(*class),
             S::DropOwnedObject { class_id, .. } => self.note_tid_opt(*class_id),
+            S::DropTraitObject { trait_id, .. } => self.note_tid(*trait_id),
             S::DropEnumPayload { enum_ty, .. } => self.note_tid(*enum_ty),
             S::FreeArray {
                 element_cleanup, ..

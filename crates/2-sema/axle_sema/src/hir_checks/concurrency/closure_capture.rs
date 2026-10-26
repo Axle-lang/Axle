@@ -1,29 +1,22 @@
 //! Concurrency restriction on capturing closures (**E0734**).
 //!
-//! A capturing closure ([`HirExprKind::Closure`]) owns an environment
-//! allocated in — and released by — its creating frame. Letting one cross
-//! a `spawn` (a new thread reads the environment past the frame) or live
-//! inside an `async` body (the coroutine frame suspends and resumes across
-//! the environment's scope-exit teardown) could leave the environment
-//! dangling. Both are rejected conservatively rather than risk a
-//! use-after-free: any function value that may carry an environment is
-//! refused inside a `spawn` subtree or an `async` body.
+//! A capturing closure ([`HirExprKind::Closure`]) owns an environment allocated
+//! in, and released by, its creating frame. Crossing a `spawn` (a thread reads it
+//! past the frame) or living inside an `async` body (the coroutine suspends across
+//! the environment's scope-exit teardown) could leave it dangling, so any function
+//! value that may carry an environment is refused inside a `spawn` subtree or an
+//! `async` body.
 //!
-//! A value carries no environment when it is a bare `FnValue` (a named
-//! function, or a lambda that captures nothing — hoisted to one), or a local
-//! every write of which stores such a value. Everything else of a function
-//! type may: a literal `Closure`, a parameter, a call result, a field read,
-//! a local written from any of them.
+//! A value carries none when it is a bare `FnValue` (a named function, or a
+//! lambda capturing nothing, hoisted to one) or a local every write of which
+//! stores such a value. Anything else of a function type may: a literal
+//! `Closure`, a parameter, a call result, a field read, a local written from them.
 //!
-//! A launch hands its operands to the task whole, so a class, struct, tuple
-//! or array operand that may hold a function value anywhere inside it is
-//! refused too: the closure would cross inside the value.
+//! A launch hands its operands over whole, so a class, struct, tuple or array
+//! operand holding a function value anywhere inside is refused too.
 //!
-//! Read-only: it walks the lowered HIR and only appends diagnostics. The
-//! per-lambda capture-set restrictions (by-value scalars or a co-owned
-//! `Shared<T>`, no `self`, no nested capture, no writes — E0700 / E0731 /
-//! E0733) are enforced earlier, at lambda lowering; this pass owns only the
-//! concurrency gate.
+//! Read-only. The per-lambda capture-set restrictions (E0700 / E0731 / E0733) are
+//! enforced at lambda lowering; this pass owns only the concurrency gate.
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,7 +26,7 @@ use axle_hir::{
     HirType, LocalId,
 };
 
-use super::type_reach;
+use super::type_reach::TypeReach;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 use crate::pretty;
@@ -78,9 +71,9 @@ fn stored_value(e: &HirExpr) -> StoredValue {
     StoredValue::MayCarryEnvironment
 }
 
-/// Records every write into a local, and which locals a `let` declares —
-/// a local bound some other way (a `for … of` element, a pattern) has writes
-/// this walk does not see, so it is never counted environment-free.
+/// Every write into a local, and which locals a `let` declares; a local bound
+/// otherwise (a `for … of` element, a pattern) has unseen writes and is never
+/// counted environment-free.
 #[derive(Default)]
 struct LocalWrites {
     declared: HashSet<LocalId>,
@@ -114,11 +107,9 @@ impl HirVisit for LocalWrites {
     }
 }
 
-/// The function-typed locals that never hold an environment: declared by a
-/// `let`, and only ever written a bare function value or the value of
-/// another such local. A greatest fixpoint — every candidate starts free and
-/// loses the title on a write that may carry an environment, so a cycle of
-/// copies with no other source stays free, which it is.
+/// The function-typed locals that never hold an environment: `let`-declared and
+/// only written a bare function value or another such local. A greatest fixpoint,
+/// so a cycle of copies with no other source stays free, correctly.
 fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
     let mut seen = LocalWrites::default();
     seen.visit_block(&f.body);
@@ -130,8 +121,7 @@ fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
         .collect();
     loop {
         let before = free.len();
-        // `retain` cannot read the set it is shrinking: each round judges the
-        // copies against the previous round's verdict.
+        // `retain` cannot read the set it shrinks: judge against the previous round.
         let snapshot = free.clone();
         free.retain(|id| {
             seen.writes.get(id).is_none_or(|stores| {
@@ -151,8 +141,8 @@ fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
 struct ClosureConcurrencyWalk<'a> {
     program: &'a HirProgram,
     env_free_locals: &'a HashSet<LocalId>,
-    /// Whether the enclosing function is `async` — any environment in it is
-    /// conservatively rejected (it could be live across a suspension).
+    /// Whether the enclosing function is `async`: any environment in it may be
+    /// live across a suspension.
     in_async_fn: bool,
     /// Nesting depth of `spawn` subtrees currently being walked.
     spawn_depth: u32,
@@ -171,13 +161,12 @@ impl ClosureConcurrencyWalk<'_> {
         !env_free
     }
 
-    /// Refuse each operand a launch hands over that holds a function value
-    /// inside an aggregate. A function-typed operand itself is the
-    /// expression rule's, reached by the walk.
+    /// Refuse each launch operand holding a function value inside an aggregate;
+    /// a function-typed operand itself is the expression rule's.
     fn refuse_aggregate_operands(&mut self, spawn: &HirSpawn) {
         for operand in spawn.launch_args() {
             if !matches!(operand.ty, HirType::Function(_))
-                && type_reach::holds_function_value(self.program, &operand.ty)
+                && TypeReach::over(self.program).holds_function_value(&operand.ty)
             {
                 let found = pretty::pretty_type(&self.program.types, &operand.ty);
                 self.errors
@@ -193,9 +182,7 @@ impl ClosureConcurrencyWalk<'_> {
 impl HirVisit for ClosureConcurrencyWalk<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
-            // Everything reachable from the spawned expression crosses the
-            // thread boundary. Walking `spawn.call` here covers the whole
-            // subtree, so return instead of falling through to a second walk.
+            // Walking `spawn.call` covers the whole subtree that crosses the thread boundary.
             self.spawn_depth += 1;
             self.refuse_aggregate_operands(spawn);
             self.visit_expr(&spawn.call);

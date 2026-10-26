@@ -1,16 +1,11 @@
 //! Lowering for [`axle_hir::HirCallTarget::VectorBuiltin`].
 //!
 //! Sema's `vector_builtins` dispatch resolves the surface forms
-//! `f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`,
-//! `f64x4.load(buf, i)`, etc. into one HIR call carrying a
-//! [`axle_hir::VectorShape`] + a [`axle_hir::VectorOp`]. This module
-//! consumes that pair and emits the matching LLVM vector IR through the
-//! kernel's SIMD doors.
-//!
-//! # Layout
-//!
-//! One file per op family, so adding an op (e.g. `gather`) lands in a single
-//! small file rather than reopening a shared dispatcher.
+//! (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f64x4.load(buf, i)`, …)
+//! into one HIR call carrying a [`axle_hir::VectorShape`] and a
+//! [`axle_hir::VectorOp`]; this module emits the matching LLVM vector IR
+//! through the kernel's SIMD doors, one file per op family so a new op lands in
+//! one small file.
 //!
 //! # Mapping
 //!
@@ -25,6 +20,8 @@
 //! | `Shuffle` | `shufflevector` (mask must be a const vector — sema enforces) |
 //! | `LiteralConstruct` | `insertelement` chain (one per lane) |
 //! | `Eq` / `Lt` / `Gt` | `icmp eq` / `{s,u}lt` / `{s,u}gt` or `fcmp oeq` / `olt` / `ogt`, then `sext` to the integer mask |
+//! | `Movemask` / `EqMovemask` | `icmp slt v, 0` (or the fused `icmp eq`) → bitcast `<N x i1>` to `iN` → `zext` to the mask word |
+//! | `Extract` / `Insert` | `extractelement` / `insertelement` at a const lane |
 //! | `Convert` / `Saturate` / `Reinterpret` | `sext` / `zext` / `trunc`; `{s,u}max`+`{s,u}min` then `trunc`; `bitcast` |
 //! | `Permute` | two-source `shufflevector` whose mask length is the result's lane count |
 //! | `LaneMin` … `PopCount` | `llvm.{s,u}{min,max}`, `llvm.abs`, `llvm.{s,u}{add,sub}.sat`, `llvm.ctlz`, `llvm.ctpop` |
@@ -33,18 +30,13 @@
 //!
 //! # Conventions
 //!
-//! - LLVM SSA labels go through [`crate::labels::LL_VEC_*`] — never
-//!   hand-typed strings, mirroring the `inline-symbol-literal`
-//!   watchdog.
-//! - Intrinsic names go through `ll_*_intrinsic` factories at
-//!   [`crate::labels`].
-//! - The lane LLVM type is obtained via
-//!   [`crate::hir_codegen::types::HirTypeMapper::map`] on the
-//!   `HirType::Vec` shape — no hand-rolled `vec_type(lanes)` inside
-//!   this module either.
-//! - Lane scalar name (`"f32"`, `"i64"`, …) comes from
-//!   [`axle_hir::VectorElem::name`] / `VectorShape::name` — never
-//!   re-derived locally.
+//! - SSA labels go through `crate::labels::LL_VEC_*` and intrinsic names
+//!   through the `ll_*_intrinsic` factories, never hand-typed strings.
+//! - The lane LLVM type comes from
+//!   [`crate::hir_codegen::types::HirTypeMapper::map`] on the `HirType::Vec`
+//!   shape, with no hand-rolled `vec_type(lanes)`.
+//! - The lane scalar name (`"f32"`, `"i64"`, …) comes from
+//!   [`axle_hir::VectorElem::name`] / `VectorShape::name`, never re-derived.
 
 mod blend;
 mod cmp;
@@ -56,9 +48,9 @@ mod lanewise;
 mod mask;
 mod memory;
 mod reduce;
+mod runtime_kernel;
 mod splat;
 
-use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{AccessBytes, HirExpr, VectorOp, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
@@ -70,8 +62,7 @@ use self::lanewise::LaneIntrinsic;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Dispatch entry consumed by `super::expr::calls::lower_call`. Each per-op
-/// lowering derives the result LLVM type from `shape` + `op`; `buffer_bytes`
+/// Dispatch entry consumed by `super::expr::calls::lower_call`. `buffer_bytes`
 /// is the call's stamped verdict on the buffer a `load` / `store` addresses.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -123,41 +114,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// `(elem, lanes)` shapes whose FMA + reduction kernels live in
-/// `axle_runtime::simd_dispatch`. For these we route through the
-/// CPU-dispatched runtime trampoline; for any other shape we keep
-/// emitting the inline LLVM intrinsic (LLVM legalises it per the
-/// host's compile-time `target-features`).
-///
-/// The set is the single canonical list `axle_common::limits::SIMD_DISPATCH_SHAPES`
-/// so that codegen and `axle_runtime`'s `define_fma_shape!` /
-/// `define_reduce_shape!` registrations stay in lock-step. A shape
-/// present here but absent from the runtime causes a link error; a shape
-/// absent here but present in the runtime means the kernel is never
-/// called — both are caught by keeping the list in one place.
-pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
-    SIMD_DISPATCH_SHAPES
-        .iter()
-        .any(|(tag, lanes)| shape.elem.name() == *tag && shape.lanes == *lanes)
-}
-
-/// Whether a fused multiply-add on `shape` goes through the runtime-dispatched
-/// kernel rather than inline.
-///
-/// Only when the shape has a kernel **and** the compiled target lacks FMA: with
-/// FMA in the target, `llvm.fma` is one instruction per vector and the kernel
-/// would add a spill of three operands, an indirect call and a reload for the
-/// same answer. Both are single-rounding, so the choice never changes a result.
-pub(super) fn fma_needs_runtime_kernel(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> bool {
-    has_runtime_kernel(shape) && !cg.opts.simd.has_fma
-}
-
-/// Declare the `llvm.*` intrinsic `intrinsic` at the signature its arguments
-/// and `answers` imply, and call it.
-///
-/// Shared by the FMA and reduction lowerings: the steps between naming an
-/// intrinsic and calling it are the same at each, and written out per site they
-/// are one place per site for the declared return to drift off the lane type.
+/// Declare the `llvm.*` intrinsic at the signature its arguments and `answers`
+/// imply, and call it. Shared by the FMA and reduction lowerings so the
+/// declared return cannot drift off the lane type at one site.
 fn call_intrinsic<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     intrinsic: &str,
@@ -169,14 +128,13 @@ fn call_intrinsic<'ctx>(
     Ok(cg.ir().call(func, args, label)?)
 }
 
-/// Materialise the `<lanes x elem>` LLVM type via the canonical
-/// `HirTypeMapper` route — keeps every `Vec` going through one
-/// lowering rule.
+/// The `<lanes x elem>` LLVM type, through the one `HirTypeMapper` rule every
+/// `Vec` takes.
 pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
 ) -> Result<VectorRepr<'ctx>, CodegenError> {
     let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
-    downcast::expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
+    downcast::expect_vector_type(mapped, msg::VEC_BUILTIN_SHAPE_MAPS_TO_AN_LLVM_VECTOR_TYPE)
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }

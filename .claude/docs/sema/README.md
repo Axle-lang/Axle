@@ -32,15 +32,15 @@ pub fn analyze_workspace(
 ) -> Result<HirProgram, Vec<SemanticError>>;
 ```
 
-`AnalyzeOptions` constructors: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, `for_lsp_stdlib(meta)`; builder-style toggles `with_inline_trivial(bool)`, `with_require_main(bool)`, `in_module(&str)`, `with_profiler(&Profiler)`. The struct carries `stdlib_meta`, `is_stdlib_module`, `module_path`, `inline_trivial`, `run_optional_passes` (the `-O0` floor: the optional `Optimise` transforms are skipped when it is false), `simd_capabilities: Option<SimdCapabilities>` (populated by the CLI from the codegen-side host scrape, `None` in tests), `require_main`, and a borrowed `profiler: Option<&Profiler>` (set only on `axle build --verbose`).
+`AnalyzeOptions` constructors: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, `for_lsp_stdlib(meta)`; builder-style choices `with_trivial_inlining(TrivialInlining)`, `with_entry_point(EntryPoint)`, `in_module(&str)`, `with_profiler(&Profiler)`. The struct carries `stdlib_meta`, `is_stdlib_module`, `module_path`, `trivial_inlining`, `optional_passes` (the `-O0` floor: the optional `Optimise` transforms are skipped at `OptionalPasses::Floor`), `simd_capabilities: Option<SimdCapabilities>` (populated by the CLI from the codegen-side host scrape, `None` in tests), `entry_point`, and a borrowed `profiler: Option<&Profiler>` (set only on `axle build --verbose`).
 
-Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_lsp(meta)` — the named preset that sets `inline_trivial = false` (preserving original Call shapes hover / signature-help / goto-def need) and `require_main = false` (so `main`-less snippets don't flood diagnostics). The `inline_trivial = false` signal routes the orchestrator to `PipelineConfig::for_lsp()`.
+Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_lsp(meta)` — the named preset that sets `TrivialInlining::Disabled` (preserving original Call shapes hover / signature-help / goto-def need) and `EntryPoint::Optional` (so `main`-less snippets don't flood diagnostics). The `TrivialInlining::Disabled` signal routes the orchestrator to `PipelineConfig::for_lsp()`.
 
 ## Navigation
 
 | Directory | Covers |
 |---|---|
-| [`pipeline/`](pipeline/) | 6-stage orchestration, pre-passes, configuration |
+| [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
 | [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order |
@@ -87,14 +87,18 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
 - `mod.rs` — module wiring and re-exports.
 - `api.rs` — `AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`.
 - `pipeline/`
-  - `orchestrate.rs` — `SemaPipeline`, the named-stage driver for the late phases.
-  - `front.rs` — the per-crate lowering half: synthesis, name registration, exports, body lowering, crate-symbol mangling.
+  - `orchestrate.rs` — `SemaPipeline`, the driver: lower, freeze, gate.
+  - `clean_program.rs` — the late phases that run on a clean program, as a second `impl SemaPipeline`.
+  - `front.rs` — the per-crate lowering half: synthesis, name registration, body lowering.
+  - `exports.rs` — export recording for a workspace and crate-symbol mangling.
   - `checks_schedule.rs` — the blocking-check schedule table.
-- `passes/` — pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_decls`.
+  - `support.rs` — the per-crate input record and the deterministic diagnostic sort.
+  - `whole_order.rs` — the tier-rule check across all four schedule tables at once.
+- `passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
 - Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`.
-- Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `synth_dtor/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`, `util/`.
+- Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `synth_dtor/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`.
 
 #### `hir_checks/`
 
@@ -104,18 +108,18 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 |---|---|
 | `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local without `close()`) |
 | `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation; an exception whose first field is not a `string`) |
-| `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734 |
+| `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
-| `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr` |
+| `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr`; `return_type`; `range_check` E0517/E0518 |
 | `ffi/` | `extern_layout`, `catalogued_import` |
-| `flow/` | reachability + non-bool condition, `return_type`, `range_check` |
+| `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
 | root | `allocation_count` E0762, `unsupported_features`, `main_present` |
 
 Detail on the less obvious rows:
 
 - **E0767** — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_hir_facts::call::suspending`.
-- **E0769** — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `exceptions/handle_origins`.
+- **E0769** — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `concurrency/handle_origins`.
 - **E0761** — `==` on a value compared as a whole (a `struct`, a tuple, a `T[N]`, a vector). Late for the same reason `extern_layout` is: "is this operand a struct" reads another type's definition.
 - **E0775** — a `print` argument with no rendering; late so a `for … of` over an integer reports the loop head, not the print.
 - **E0762** — an `malloc<T>(count)` whose count is a compile-time constant describing no buffer: negative, or a `header + count * sizeof(elem)` total leaving `u64`. A constant count is read while compiling, so no runtime guard can stand in front of it — the refusal has to be a diagnostic.
@@ -128,7 +132,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 - **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
 - **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
-- **Check-interleaved:** `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion/`, `return_widening` are rows of the `checks_schedule.rs` table.
+- **Check-interleaved:** `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
 - **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
 
 #### `hir_analyses/`
@@ -137,9 +141,9 @@ Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_anal
 
 **Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `call_effects_post_fault`, `positive_range`, `float_divisor`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `malloc_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `monitor_exclusion`, `hash_key_usage`.
 
-**Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/orchestrate.rs` because they need a pre-rewrite HIR shape.
+**Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/clean_program.rs` because they need a pre-rewrite HIR shape. `returns_owned_string` runs twice: before `string_acquire`, which consults it, and again after it, so a view the transform wrapped in `__string_clone` is seen as the caller's to free.
 
-**`analyses_run` bits.** Each row flips its bit on `HirProgram::analyses_run` via the schedule's `on_ran` hook, so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program.
+**`analyses_run` bits.** Each row flips its bit through `HirProgram::mark_analysis_ran`, the mask's one write door, via the schedule's `on_ran` hook, so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program.
 
 Rows with no `flips` entry are the ones whose stamp is default-safe, most of them:
 
@@ -159,7 +163,7 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 
 Other cases:
 
-- **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — grepping for `on_ran` will not find them; read the pass before concluding it has none.
+- **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — they call `mark_analysis_ran` themselves, so grepping for `on_ran` will not find them; read the pass before concluding it has none.
 - **`buf_count`** is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read. What holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit.
 - **Mechanisms, not rows.** Nine modules in `hir_analyses/shared/`: `call_graph`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
 
@@ -186,10 +190,10 @@ what holds it: nothing in that layer can reach back up into a pass family.
 
 Entry-point flavours of `AnalyzeOptions`:
 - `for_user` — standard, no stdlib metadata wired (tests / early bring-up).
-- `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; flips `require_main` off.
+- `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; makes the entry point optional.
 - `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
 - `for_stdlib_with(meta)` — stdlib `.axle` source compiled against externally-supplied metadata (e.g. when stdlib classes extend types declared in `axle_runtime/axle/lang.axle`).
-- `for_lsp(meta)` — editor preset: `with_stdlib(meta)` with `inline_trivial` and `require_main` off, so the orchestrator selects `PipelineConfig::for_lsp()` and IDE queries see the user's original expression shapes.
+- `for_lsp(meta)` — editor preset: `with_stdlib(meta)` with trivial inlining disabled and the entry point optional, so the orchestrator selects `PipelineConfig::for_lsp()` and IDE queries see the user's original expression shapes.
 - `for_lsp_stdlib(meta)` — `for_lsp(meta)` with `is_stdlib_module` on, for a document inside the stdlib's own source tree: it is held to the stdlib's rules, its annotation vocabulary (`@wait`) included.
 
 ## Read-only analyses

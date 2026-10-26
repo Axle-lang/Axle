@@ -212,7 +212,10 @@ impl HirVisitMut for RefRewriter<'_> {
         let index = match lv {
             HirLValue::Local(id) => self.layout.locals.get(id).copied(),
             HirLValue::Param(id) => self.layout.params.get(id).copied(),
-            _ => None,
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
         };
         if let Some(index) = index {
             *lv = HirLValue::Field {

@@ -9,13 +9,13 @@
 //!
 //! # Why a release needs evidence and a decrement does not
 //!
-//! The four verdicts are not equally dangerous. `RefcountDec` and `WeakDec`
-//! balance a count the store itself incremented, so running one on a slot two
-//! arrays share is arithmetic, not a free. `FreeString` and `DtorThenFree`
-//! **release storage**: run either on a slot another owner still holds and the
-//! second release is a double free — a crash in a program with no `unsafe` in
-//! it. So exactly those two arms are gated, and the gate is a parameter the
-//! caller cannot omit.
+//! The verdicts are not equally dangerous. `RefcountDec` and `WeakDec` balance
+//! a count the store itself incremented, so running one on a slot two arrays
+//! share is arithmetic, not a free. `FreeString`, `DtorThenFree` and
+//! `TraitObject` **release storage**: run one on a slot another owner still
+//! holds and the second release is a double free — a crash in a program with no
+//! `unsafe` in it. So exactly those arms are gated, and the gate is a parameter
+//! the caller cannot omit.
 //!
 //! # Which way conservative runs
 //!
@@ -72,6 +72,13 @@ pub enum ArrayElementCleanup {
     /// owner still holds. No class id / atomicity (mirror of the scalar-field
     /// [`crate::HirExprKind::WeakDec`]).
     WeakDec,
+    /// A `dyn Trait` element — the slot holds a class or a value box whose
+    /// concrete destructor is selected at run time from the object's
+    /// `__type_id`. Codegen emits the same tag dispatch a trait-typed owned
+    /// binding takes: the implementer's destructor (when it has one) then the
+    /// release of the object. Carries the trait whose implementer closure is
+    /// the tag set.
+    TraitObject(TypeId),
 }
 
 /// Whether an array's slots of one element kind are the array's own to
@@ -166,6 +173,24 @@ impl ArrayElementCleanup {
         has_dtor: impl Fn(TypeId) -> bool,
         owns: ElementOwnership,
     ) -> Self {
+        Self::classify_with(elem, has_dtor, |_| false, owns)
+    }
+
+    /// [`Self::classify`] for a caller that can also tell a trait from a
+    /// concrete class.
+    ///
+    /// The trait answer needs the program's type table, which `classify`
+    /// deliberately does not carry: a `dyn Trait` slot releases its element
+    /// through a run-time dispatch, so naming that cleanup without knowing the
+    /// id is a trait would hand the release a concrete-class teardown. A caller
+    /// that cannot answer passes `|_| false` through [`Self::classify`] and the
+    /// element is left alone — the leak side, as everywhere here.
+    pub fn classify_with(
+        elem: &HirType,
+        has_dtor: impl Fn(TypeId) -> bool,
+        is_trait: impl Fn(TypeId) -> bool,
+        owns: ElementOwnership,
+    ) -> Self {
         if matches!(elem, HirType::HeapShared(_)) {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
@@ -186,6 +211,9 @@ impl ArrayElementCleanup {
             if let Some(class) = elem.peel_class_id() {
                 if has_dtor(class) {
                     return Self::DtorThenFree(class);
+                }
+                if is_trait(class) {
+                    return Self::TraitObject(class);
                 }
             }
         }
@@ -356,6 +384,25 @@ mod tests {
         let got =
             ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
         assert_eq!(got, ArrayElementCleanup::WeakDec);
+    }
+
+    /// A `dyn Trait` element is a run-time dispatch, not a concrete class's
+    /// destructor, and only a caller that can name the trait may ask for it.
+    #[test]
+    fn test_classify_with_trait_element_is_a_dispatch_only_when_owned() {
+        let trait_id = TypeId::new(11);
+        let elem = HirType::User(trait_id);
+        let owned = ElementOwnership::owns_objects();
+        assert_eq!(
+            ArrayElementCleanup::classify_with(&elem, |_| false, |c| c == trait_id, owned),
+            ArrayElementCleanup::TraitObject(trait_id)
+        );
+        // Without the ownership evidence the slot is somebody else's; naming a
+        // release here would free an object a second owner still holds.
+        assert_eq!(
+            ArrayElementCleanup::classify(&elem, |_| false, owned),
+            ArrayElementCleanup::None
+        );
     }
 
     /// The gate, stated as a test: an owned class with a destructor is a

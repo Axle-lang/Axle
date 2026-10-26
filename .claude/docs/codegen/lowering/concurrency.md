@@ -190,7 +190,7 @@ before the common `axle_spawn_args_free` + `ret` tail:
 | `SpawnKind` | Body |
 |---|---|
 | `Function(target)` | plain `call` |
-| `Constructor { ctor, struct_ty, class_id }` | `emit_ctor_alloc_call` (malloc + memset + ctor) |
+| `Constructor(ConstructorLaunch)` | `ConstructorLaunch::emit` (malloc + memset + tag + ctor, then the failed-constructor release) |
 | `AsyncCoroutine { resume, frame_type }` | `coro_create::build_coro_frame_and_register` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
 
 The `AsyncCoroutine` value needs no second widening: the `await` that
@@ -277,7 +277,7 @@ wrong primitive.
 args are evaluated in the caller, packed, and the thunk built by
 `thunk::build_thunk` for the identical `SpawnKind`. Only step 3's entry differs
 — `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and
-`spawn_door` reads which one off the stamp, together with whether the door
+`SpawnDoor::of` reads which one off the stamp, together with whether the door
 takes a result's release pair (`DoorRelease`); the node's shape does not say,
 and must not be asked (CONV-001). A `Thread` launch also carries
 `SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread
@@ -289,7 +289,7 @@ two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds
 only the release pair, so a site that reached the wrong one could compile, link
 and run; a `Thread::run` launched onto
 the pooled task carrier is a silent loss of a genuine OS thread. The match is
-therefore exhaustive, and the symbol and the call-site label leave `spawn_door`
+therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::of`
 together so an IR dump can say which backing a handle came from.
 
 Every door goes through `RuntimeCall` and is followed by the post-call unwind
@@ -344,7 +344,9 @@ the result may alias stays with the caller and gets no entry.
   and the join alike. Its `SlotRelease` is the one place an entry's kind is
   spelled: `Value(AsyncDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
   for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
-  re-derives a kind — see `axle_runtime::coro::types::SlotDrop`.
+  re-derives a kind — see `axle_runtime::coro::types::SlotDrop`. The builder
+  checks the entry type it lays out against `ASYNC_FRAME_DROP_STRIDE` and the
+  three field offsets, and refuses to emit on a mismatch.
 - **An owned `T[]` is `ASYNC_DROP_ARRAY`, and its destructor word is a function
   codegen emits** (`concurrency/array_drop.rs`, named by
   `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:
@@ -524,15 +526,26 @@ slot held. The protocol,
 the parking discipline and the raise-first order are
 [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
-## Known limitation — `spawn new Class()` with a throwing ctor
+## `spawn new Class()` with a throwing ctor
 
-A `spawn new Class()` whose constructor throws leaks the libc-malloc'd
-`self_ptr`. The spawn result is `HeapOwned(User(id))`, which widens
-through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception
-poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
-throwing ctor never frees the allocation. A correct fix gates a
-`symbol::FREE` on `axle_has_exception()` immediately after the ctor call
-(a CFG-diamond change carrying a double-free risk). The leak is recorded under Limits / Uncabled.
+The spawn result is `HeapOwned(User(id))`, which encodes as a plain pointer:
+no box, no poll on the result path, so the handle reaches the consumer with the
+exception armed and the consumer's poll drops it unread. Nothing else holds the
+object, so `ConstructorLaunch::emit` frees it in the thunk. In order:
+
+1. Allocate the class struct, zero it and stamp the RTTI tag, so `self is T`
+   inside the constructor reads the real class.
+2. Call the constructor with `self` and the unpacked arguments.
+3. Only when the constructor `may_throw`, `poll_raised` the exception flag and
+   open a `CondGuard` whose work block is `thunk.ctor.failed`.
+4. On that raised edge alone, run `emit_dtor_then_free(None, self, Detached)`:
+   no destructor, since the constructor did not finish, then the free. The
+   handle is dead there.
+5. Return `self` for the caller to widen into the handle.
+
+A non-throwing constructor keeps the thunk free of the poll. A discarded result
+(`Thread`) already selects null on the raised path, so it never frees the same
+object twice.
 
 ## See also
 
@@ -549,4 +562,3 @@ throwing ctor never frees the allocation. A correct fix gates a
 
 | item | state | where it would plug in |
 |---|---|---|
-| `spawn new Class()` whose constructor throws: the libc-allocated `self_ptr` leaks, because no exception poll follows the constructor call | not fixed; `widen_value_to_i64` returns the pointer with no poll | `thunk.rs::emit_ctor_alloc_call`: a `FREE` gated on `axle_has_exception()` straight after the constructor call. The change is a CFG diamond and carries a double-free risk, so it needs the constructor's ownership proven first |

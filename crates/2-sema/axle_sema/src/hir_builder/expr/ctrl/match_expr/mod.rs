@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{control_flow, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -74,7 +74,7 @@ pub(crate) fn check(
     // The result type is the first arm that both **yields** and is not already
     // diagnosed: a diverging arm contributes no type, and an `Error` first arm
     // must not poison the match with cascaded mismatches.
-    let yields = |a: &HirMatchArm| !control_flow::expr_diverges(&a.body);
+    let yields = |a: &HirMatchArm| !a.body.diverges();
     let first_ty = hir_arms
         .iter()
         .filter(|a| yields(a))
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn unsupported_patterns_surface_clearly() {
         let mut ctx = LowerCtx::new();
-        // Variant patterns are not lowered yet. Pin the contract:
+        // Variant patterns are not lowered. Pin the contract:
         // every unimplemented pattern shape must land as
         // `HirPattern::Unsupported(_)` rather than panic, so the
         // diagnostic surfaces cleanly through the match check.

@@ -31,7 +31,7 @@ pub mod pipeline;
 
 pub use contract::{Changed, FnPass, RewritePass, ScheduledPass, StampPass, VerifyPass};
 pub use order::{check_order, OrderError, OrderSpec, PassTier};
-pub use pipeline::{ApplyInvalidation, Pipeline, PipelineEntry};
+pub use pipeline::{ApplyInvalidation, Drive, Pipeline, PipelineEntry};
 
 /// A `gate` that always runs the pass.
 pub fn always<C, S>(_ctx: &C, _sink: &S) -> bool {
@@ -198,7 +198,15 @@ mod tests {
         .expect("a three-row table with no edges is well ordered");
         let mut unit = Unit::default();
         let obs = Recorder::default();
-        pipe.run_observed(&mut unit, &mut (), &false, None, Some(&obs));
+        pipe.run_observed(
+            &mut unit,
+            Drive {
+                sink: &mut (),
+                ctx: &false,
+                prof: None,
+                observer: Some(&obs),
+            },
+        );
         assert_eq!(
             *obs.events.borrow(),
             vec![
@@ -222,14 +230,30 @@ mod tests {
 
         let mut u1 = Unit::default();
         let obs1 = Recorder::default();
-        sharp.run_observed(&mut u1, &mut (), &true, None, Some(&obs1));
+        sharp.run_observed(
+            &mut u1,
+            Drive {
+                sink: &mut (),
+                ctx: &true,
+                prof: None,
+                observer: Some(&obs1),
+            },
+        );
 
         let mut u2 = Unit::default();
         let obs2 = Recorder {
             coarse: true,
             ..Default::default()
         };
-        blunt.run_observed(&mut u2, &mut (), &true, None, Some(&obs2));
+        blunt.run_observed(
+            &mut u2,
+            Drive {
+                sink: &mut (),
+                ctx: &true,
+                prof: None,
+                observer: Some(&obs2),
+            },
+        );
 
         // The drive does not depend on the observer: what the pipeline recorded
         // about the two units is identical whatever the fingerprints said.
@@ -260,7 +284,15 @@ mod tests {
             Pipeline::try_new(vec![entry("a", always, 3)], Box::new(apply)).expect("well ordered");
         let mut unit = Unit::default();
         let obs = Recorder::default();
-        pipe.run_observed(&mut unit, &mut (), &true, None, None);
+        pipe.run_observed(
+            &mut unit,
+            Drive {
+                sink: &mut (),
+                ctx: &true,
+                prof: None,
+                observer: None,
+            },
+        );
         assert!(obs.fingerprints.borrow().is_empty());
         assert!(obs.events.borrow().is_empty());
         assert_eq!(unit.version, 1, "the pass still ran without an observer");

@@ -13,7 +13,7 @@
 //! body or is not a bounded read, a call with no receiver, a non-scalar result, an
 //! arity or index mismatch, an operand not safe to evaluate twice, or a guard of
 //! the wrong shape. The verdict is filed where `Rewrite::opened` concludes, so
-//! the refusals the walk used to collapse into one silent `None` are told apart.
+//! each refusal is told apart from the others.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -238,8 +238,8 @@ mod tests {
 
     /// One `??` the pass opens (the `ArrayList.get` bounded read) beside one it
     /// refuses (a `??` over a nullable parameter, whose operand is a bare local).
-    /// Both are sites it considered, so both must file — the refusal the walk
-    /// used to collapse into a bare `None` is the whole point.
+    /// Both are sites it considered, so both must file; a refusal filing nothing
+    /// would read as a site never visited.
     const FIXTURE: &str = "use std::collections::ArrayList;\n\
                            @inline(never)\n\
                            fn probe(h : ArrayList<i64>, k : i32) : i64 { return h.get(k) ?? 7; }\n\

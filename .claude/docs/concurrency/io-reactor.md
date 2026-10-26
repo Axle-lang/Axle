@@ -298,7 +298,7 @@ straight back to the platform's own type.
 
 ### Scheduler round
 
-Each round, `coro_scheduler::advance_io_round` (`coro/scheduler.rs`) drains the thread-local `READY`
+Each round, `coro_scheduler::advance_io_round` (`coro/scheduler/reactor_advance.rs`) drains the thread-local `READY`
 set the last park filled (empty ⇒ no-op, the common case during a progress
 burst) and, for each ready handle:
 1. `remove_io(id)` from the table (one `with_tasks` borrow; a stale id —

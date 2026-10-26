@@ -44,10 +44,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         f: &FunctionDecl,
         span: Span,
     ) {
-        // Overwrite the placeholder slot reserved by `RegisterVisitor`: `push_function`
-        // here would append a fresh slot past any nested fns pushed during the body walk.
-        // A missing registration is a compiler bug, but it is emitted as a diagnostic and
-        // the body skipped rather than panicking.
+        // Overwrite the slot `RegisterVisitor` reserved: a `push_function` here
+        // would append past any nested fns pushed during the body walk. A missing
+        // reservation is reported and the body skipped.
         let Some(reserved) = ctx.naming.ids.lookup_function(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &pre_pass_label::function(&f.name),
@@ -113,10 +112,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
                 // off the class's own method table so it is reachable only through an instantiation
                 // that satisfies the bound. Runs after the members so a gated method never shadows one.
                 type_def::lower_when_methods(ctx, c, id, span);
-                // Fill the body of every defaulted trait method the class omits,
-                // into the `FunctionId` pass 1 reserved for it. Runs after the
-                // class's own members are lowered so `self.<member>` resolves;
-                // the decision (which to graft) was taken in pass 1.
+                // Fills the `FunctionId` pass 1 reserved for each defaulted trait
+                // method the class omits, after the members so `self.<member>`
+                // resolves.
                 type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
             });
         });
@@ -150,19 +148,17 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let Some(id) = ctx.declared_type_id(&t.name, DeclaredKind::Trait, span) else {
             return;
         };
-        // Push the trait's type-parameter scope before lowering any signature, as
-        // `on_class` does. A `trait List<T>` states its contract in terms of `T`,
-        // so without the scope each `T` resolves to E0014 in user code and to a
-        // silent `Unit` in a stdlib source, typing the contract `void`.
+        // The type-parameter scope comes first, as in `on_class`: a
+        // `trait List<T>` states its contract in terms of `T`, which would
+        // otherwise resolve to E0014 (or a silent `Unit` in a stdlib source).
         let type_params = t.generic_param_names();
         let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);
-        // Record the exact types the trait's `impl Self` table covers, so a primitive
-        // (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to single-method traits,
-        // symmetric with `lower_impl_self_bodies`: only there does the flat table yield a
-        // dispatchable body, so a clean E0601 at the bound site beats a codegen ICE later.
-        // On any other trait the table is dropped, which the declaration says out loud.
+        // Record the exact types the `impl Self` table covers, so a primitive
+        // (`i32`) can satisfy a `<K: ThisTrait>` bound. Single-method traits only,
+        // as in `lower_impl_self_bodies`: only there does the flat table yield a
+        // dispatchable body. Any other trait drops the table, which is reported.
         if let Some(first) = t.impl_self.first().filter(|_| t.methods.len() != 1) {
             ctx.err(SemanticError::impl_self_on_multi_method_trait(
                 &t.name,

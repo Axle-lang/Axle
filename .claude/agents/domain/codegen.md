@@ -39,7 +39,7 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | **the only door to the HIR** — `function.rs`, `layout.rs`, `memory.rs`, `place.rs`, `program.rs`, `class/` |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{expr,stmt,ops,aggregates,loops}/` | the lowerers, by language construct |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{mem,alloc}/` | allocation, indexing, GEPs, refcount |
-| `crates/3-codegen/axle_codegen/src/labels.rs` | every LLVM label, global and intrinsic name |
+| `crates/3-codegen/axle_codegen/src/labels/` | every LLVM label, global and intrinsic name |
 | `crates/3-codegen/axle_codegen_kernel/` | the raw plumbing: inkwell, target data, the ABI layout |
 
 ## The facts you alone write

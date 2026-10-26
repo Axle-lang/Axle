@@ -1,37 +1,39 @@
-//! Loop-invariant runtime-divisor `/` `%` strength reduction — replace the
+//! Loop-invariant runtime-divisor `/` `%` strength reduction: replaces the
 //! in-loop hardware `idiv` on a divisor sema proved loop-invariant (the node's
-//! own [`axle_hir::DivGuard`], read through
+//! [`axle_hir::DivGuard`], read through
 //! [`axle_hir::DivGuard::uses_magic_multiply`]) with a magic-multiply whose
-//! `(M, shift, add)` are produced **once** by the pure runtime helper
-//! `axle_sdiv_magic(d)` and — being `memory(none)` (see the `SDIV_MAGIC` row
-//! in `optimization::attrs::runtime_attrs`) — lifted out of the loop by LLVM's
-//! LICM. LLVM never strength-reduces a *runtime* divisor on its own (only
-//! constants), so this fills that gap for the one shape where it pays: a
-//! divisor that does not change across the loop.
+//! `(M, shift, add)` come from the pure runtime helper `axle_sdiv_magic(d)`.
+//! Being `memory(none)`, that call is lifted out of the loop by LLVM's LICM.
+//! LLVM never strength-reduces a *runtime* divisor on its own, so this fills the
+//! gap for the one shape where it pays: a divisor that does not change across
+//! the loop.
 //!
 //! # Shape
 //!
 //! `axle_sdiv_magic` returns the magic constants only for `|d| ≥ 2`; for
 //! `d ∈ {−1, 0, 1}` no magic exists (identity / negation / trap). So the site
-//! is emitted as a divisor-value unswitch — a branch LLVM's loop-unswitching
-//! hoists, since `d` is loop-invariant:
+//! is emitted as a divisor-value unswitch, a branch LLVM's loop-unswitching
+//! hoists since `d` is loop-invariant:
 //!
 //! ```text
 //!   if |d| ≥ 2  → magic-multiply (UB-guard-free: d ≠ 0 and d ≠ −1 here)
 //!   else        → the ordinary guarded hardware idiv (handles 0 / ±1)
 //! ```
 //!
-//! # Why this is only ever a speed change, never a correctness one
+//! # A speed change, never a correctness one
 //!
-//! The magic path reproduces `sdiv`/`srem` bit-for-bit for every `i64`
-//! dividend (proven in `axle_runtime::strength_reduce`'s test and the
-//! kernel's `signed_magic_64` tests), and the small-divisor arm is the exact
-//! pre-existing guarded lowering. If sema mis-stamped a divisor that in fact
-//! varies, the magic prep simply fails to hoist (recomputed per iteration) —
-//! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
-//! LICM, so the prep would be a per-iteration division-bearing call.
+//! The magic path reproduces `sdiv`/`srem` bit-for-bit for every `i64` dividend
+//! (tested in `axle_runtime::strength_reduce` and for `signed_magic_64` in
+//! `axle_common::strength_reduce`), and the small-divisor arm is the ordinary
+//! guarded lowering. If sema mis-stamped a divisor that in fact varies, the
+//! magic prep fails to hoist (recomputed per iteration): slower, never wrong.
+//! Gated by `OptLevel::wants_runtime_div_magic` to the levels that run LICM;
+//! without it the prep would be a per-iteration division-bearing call.
 
 use axle_common::abi::symbol;
+use axle_common::strength_reduce::{
+    SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
+};
 use axle_common::IntBits;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
@@ -42,37 +44,55 @@ use axle_codegen_kernel::ir::Int;
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_codegen_kernel::widths::SignFill;
 
-use super::arith::arith_int;
+use super::arith::{arith_int, ArithOperands};
 use super::const_div::{magic_remainder, shift_and_signbit};
-use super::div_guard::{self, DivGuardClauses};
-use crate::error::CodegenError;
+use super::div_guard::{self, DivGuardClauses, DivPlan};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Decide whether the `b.lhs op b.rhs` division should lower to the
-/// loop-invariant magic-multiply (`Some(result)`) or keep the hardware `idiv`
-/// (`None`). The magic applies only to a signed `i64` `/` `%` whose:
+/// Mask selecting one packed `aux` field. The field width, its offset and the
+/// bias are shared with the runtime through `axle_common::strength_reduce`.
+const AUX_FIELD_MASK: u64 = (1 << SDIV_AUX_FIELD_BITS) - 1;
+
+/// An integer arithmetic node together with its lowered operands.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct IntArithNode<'a, 'ctx> {
+    /// The HIR node carrying sema's facts.
+    pub node: &'a HirArithBinary,
+    /// The type the node yields.
+    pub result_ty: &'a HirType,
+    /// The operator and operands, already coerced to `result_ty`.
+    pub operands: ArithOperands<Int<'ctx>>,
+}
+
+/// Lowers `b.lhs op b.rhs` to the loop-invariant magic-multiply (`Some`) or
+/// keeps the hardware `idiv` (`None`). The magic applies only to a signed `i64`
+/// `/` `%` whose:
 ///
 /// * node carries a [`axle_hir::DivGuard`] that `uses_magic_multiply` (the
 ///   divisor is invariant in its loop);
 /// * divisor is *not* a compile-time constant (a constant lowers better, at
 ///   every opt level, through `const_int_div_strength_reduce`);
-/// * dividend is not proven `>= 0` (that array-index case prefers the
-///   `udiv`/`urem` path with its guard elision, whose `assume(idx >= 0)` the
-///   magic branch would break);
+/// * operands are not both proven `>= 0`: [`div_guard::plan`] lowers that
+///   array-index case to `udiv`/`urem` with its guard elision, whose
+///   `assume(idx >= 0)` the magic branch would break. A dividend proven
+///   `>= 0` over an unproven divisor stays signed and is eligible;
 /// * opt level hoists the pure magic prep (`wants_runtime_div_magic`); and
 /// * the target both folds the leaf and returns `{i64,i64}` in registers
-///   (`CodegenOptions::runtime_div_magic_ok` — host, non-Win64). Elsewhere the
-///   call would pull the monolithic `libaxle_runtime.a` (cross) or hit an
-///   `sret` ABI mismatch (Win64); keep the hardware `idiv` there.
+///   (`CodegenOptions::runtime_div_magic_ok`: host, non-Win64). Elsewhere the
+///   call would pull the monolithic `libaxle_runtime.a` (cross) or hit an `sret`
+///   ABI mismatch (Win64), so the hardware `idiv` stays.
 pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    b: &HirArithBinary,
-    result_ty: &HirType,
-    li: Int<'ctx>,
-    ri: Int<'ctx>,
+    node: IntArithNode<'_, 'ctx>,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
+    let IntArithNode {
+        node: b,
+        result_ty,
+        operands,
+    } = node;
     let facts = b.div_facts();
     let eligible = matches!(b.op, ArithOp::Div | ArithOp::Mod)
         && matches!(result_ty, HirType::I64)
@@ -80,25 +100,23 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
         && cg.opts.runtime_div_magic_ok
         && cg.opts.opt_level.wants_runtime_div_magic()
         && (*facts.guard).uses_magic_multiply()
-        && ri.sign_extended().is_none();
+        && operands.rhs.sign_extended().is_none();
     if !eligible {
         return Ok(None);
     }
-    Ok(Some(runtime_magic_div(cg, b.op, li, ri)?))
+    Ok(Some(runtime_magic_div(cg, operands)?))
 }
 
-/// Emit a signed `i64` `l op r` where `r` is a loop-invariant divisor, as the
-/// magic-multiply / small-divisor unswitch described in the module docs. `op`
-/// is `Div` or `Mod`; `l` and `r` are `i64` SSA values.
+/// Emits a signed `i64` `l op r` with a loop-invariant divisor `r` as the
+/// magic-multiply / small-divisor unswitch of the module docs; `op` is `Div` or
+/// `Mod`.
 pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: ArithOp,
-    l: Int<'ctx>,
-    r: Int<'ctx>,
+    operands: ArithOperands<Int<'ctx>>,
 ) -> Result<Int<'ctx>, CodegenError> {
+    let r = operands.rhs;
     let i64_ty = cg.types().int(IntBits::B64);
-    // `|r| ≥ 2` ⇔ `r < −1 ∨ r > 1` — the magic-eligible range (rules out the
-    // 0 / ±1 cases the runtime helper returns no magic for).
+    // `|r| ≥ 2` ⇔ `r < −1 ∨ r > 1`: the cases the helper has no magic for are out.
     let neg_one = i64_ty.const_all_ones();
     let one = cg.ir().const_exact(i64_ty, 1)?;
     let below = cg.ir().int_compare(
@@ -126,21 +144,17 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     )?;
 
     // Magic path: `|r| ≥ 2`, so no UB guard is needed.
-    let magic_res = emit_magic(cg, op, l, r)?;
+    let magic_res = emit_magic(cg, operands)?;
     let region = region.otherwise(&cg.ir(), Some(magic_res.into()))?;
 
-    // Small path: `r ∈ {−1, 0, 1}` takes the ordinary guarded `idiv`. That
-    // guard appends blocks of its own, so the edge reaching the φ is not the
-    // arm's entry block — which is why the value is sealed from wherever the
-    // builder ends up rather than from a block captured on the way in.
-    let small_res = arith_int(
-        cg,
-        op,
-        l,
-        r,
-        ScalarSignedness::Signed,
-        DivGuardClauses::Full,
-    )?;
+    // Small path: `r ∈ {−1, 0, 1}` takes the ordinary guarded `idiv`. The guard
+    // appends blocks, so the φ edge is not the arm's entry block; the value is
+    // sealed from wherever the builder ends up.
+    let small_plan = DivPlan {
+        clauses: DivGuardClauses::Full,
+        signedness: ScalarSignedness::Signed,
+    };
+    let small_res = arith_int(cg, operands, small_plan)?;
     let phi = region.seal(
         &cg.ir(),
         i64_ty.into(),
@@ -152,15 +166,14 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
         .map_err(CodegenError::from)
 }
 
-/// The magic-multiply itself: call `axle_sdiv_magic(r)`, unpack `(M, shift,
-/// add)`, and assemble the quotient (Div) or remainder (Mod) through the same
-/// `mulhi_signed` + `shift_and_signbit` helpers the constant path uses.
+/// Calls `axle_sdiv_magic(r)`, unpacks `(M, shift, add)`, and assembles the
+/// quotient or remainder through the `mulhi_signed` + `shift_and_signbit`
+/// helpers of the constant path.
 fn emit_magic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: ArithOp,
-    l: Int<'ctx>,
-    r: Int<'ctx>,
+    operands: ArithOperands<Int<'ctx>>,
 ) -> Result<Int<'ctx>, CodegenError> {
+    let ArithOperands { op, lhs: l, rhs: r } = operands;
     let i64_ty = cg.types().int(IntBits::B64);
     let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, ShapedReturn::WordPair)
         .arg(r)
@@ -171,17 +184,20 @@ fn emit_magic<'ctx, 'hir>(
     let magic = downcast::expect_int(magic, "axle_sdiv_magic field 0 is i64 magic")?;
     let aux = downcast::expect_int(aux, "axle_sdiv_magic field 1 is i64 aux")?;
 
-    // `aux` packs `shift` in byte 0 and `add + 1` in byte 1 (so `add ∈ {−1,0,1}`
-    // survives as an unsigned byte). Unpack both.
-    let byte_mask = i64_ty.const_bits(0xff, SignFill::Zeroed);
+    // `aux` packs `shift` in byte 0 and `add + 1` in byte 1.
+    let byte_mask = i64_ty.const_bits(AUX_FIELD_MASK, SignFill::Zeroed);
     let shift = cg.ir().and(aux, byte_mask, labels::LL_MAGIC_SHIFT)?;
-    let eight = cg.ir().const_exact(i64_ty, 8)?;
-    let add_hi = cg
+    let add_offset = cg
         .ir()
-        .right_shift(aux, eight, Signedness::Unsigned, labels::LL_MAGIC_ADD)?;
+        .const_exact(i64_ty, i128::from(SDIV_AUX_ADD_OFFSET_BITS))?;
+    let add_hi =
+        cg.ir()
+            .right_shift(aux, add_offset, Signedness::Unsigned, labels::LL_MAGIC_ADD)?;
     let add_biased = cg.ir().and(add_hi, byte_mask, labels::LL_MAGIC_ADD)?;
-    let one = cg.ir().const_exact(i64_ty, 1)?;
-    let add = cg.ir().int_sub(add_biased, one, labels::LL_MAGIC_ADD)?;
+    let add_bias = cg.ir().const_exact(i64_ty, SDIV_AUX_ADD_BIAS)?;
+    let add = cg
+        .ir()
+        .int_sub(add_biased, add_bias, labels::LL_MAGIC_ADD)?;
 
     // q = mulhiₛ(l, M) + add·l, then the shared shift + sign-bit tail.
     let hi = cg.ir().mulhi_signed(l, magic, labels::LL_MAGIC_MULHI)?;
@@ -191,7 +207,8 @@ fn emit_magic<'ctx, 'hir>(
     match op {
         ArithOp::Div => Ok(quotient),
         ArithOp::Mod => magic_remainder(cg, l, quotient, r),
-        // The caller only routes `Div`/`Mod` here.
-        _ => Ok(quotient),
+        ArithOp::Add | ArithOp::Sub | ArithOp::Mul => {
+            Err(internal_err(msg::MAGIC_DIVISION_FOR_NON_DIVISION))
+        }
     }
 }

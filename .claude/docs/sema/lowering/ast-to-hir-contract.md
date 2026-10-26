@@ -21,7 +21,7 @@ settled before the handover.
 2. **All id references are resolved.** Every `TypeId` or `FunctionId` in the HIR points to a populated slot. `assert_well_formed` validates in debug.
 3. **`IdTable` is frozen.** No mutation possible after pre-passes.
 4. **All types are resolved.** No ambiguous `HirType`. An `AxleType::Named { "T" }` that resolves to nothing is reported as E0014 and becomes `HirType::Error`, never a silent `Unit`. The one exception is a stdlib exception root named from a stdlib source that cannot see its sibling module (`UnknownExceptionPolicy::Degrade`), which resolves to `Unit` without a diagnostic. See [`type-resolution.md`](type-resolution.md).
-5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, nested type declarations (`NestedItemRef::Type`), and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`hir_codegen/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
+5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock` and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). A type declared in a function body (`class`, `exception`, `struct`, `enum`, `trait`, type alias) is refused by the lowering itself with E0705 at the statement's span (`hir_builder/stmt/nested.rs`), as are a `use` or a bare variable declaration in statement position; the statement becomes an `Error` placeholder so the block is still walked, and the pipeline stops before codegen. Only a nested `fn` survives: it is lifted to a top-level function and leaves a `NestedItem(Function)` marker. A name list in `for … of` over a range or an array (`for ([a, b] of 0..4)`) is E0754: the destructuring form binds the tuple an iterator class returns, and the range and array loops bind one value per pass. A range held in a variable is E0517, because the range loop counts between the bounds written in its header. `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`hir_codegen/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|TraitMethod|Builtin|Constructor|VectorBuiltin|Indirect|Import}` exhaustively covers call sites.
@@ -70,9 +70,9 @@ settled before the handover.
     author would have written by hand, which is why the sugar cannot open an
     ownership or drop hole that `t.0` does not already have. Splicing one
     statement into several is why the three positions that lower a *list* of
-    statements go through `stmt::convert_statement_seq`; the one
-    single-statement position a statement can reach (a `defer` body) is
-    refused by the parser.
+    statements go through `stmt::convert_statement_seq`. A destructuring
+    binding in a single-statement position (a `for` initialiser) is refused
+    with E0705; a `defer` body is refused by the parser.
 
 14. **A tuple's element names are not part of its type.**
     `HirType::Tuple` carries a `TupleShape { elems, labels }`, and
@@ -203,6 +203,14 @@ Three properties hold the tables to their word:
     A miss falls through to `E0015 method not found`, which is why a mistyped
     symbol in a row reads to the author as "this method does not exist" about a
     method that does.
+
+17. **A derived constructor always runs a base constructor.** A body that does
+    not open with `super(...)` gets a zero-argument `super()` prepended
+    (`hir_builder/function/implicit_super.rs`) when the nearest ancestor that
+    declares constructors has one; the call then takes the resolution and
+    diagnostics of a written one. When it has none the author must write the
+    call, since an object is allocated zeroed and only the base constructor
+    writes the inherited half.
 
 ## What codegen can take for granted
 

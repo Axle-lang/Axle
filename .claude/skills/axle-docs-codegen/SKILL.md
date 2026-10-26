@@ -43,7 +43,7 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 
 - @.claude/docs/codegen/types/type-mapping.md — the single place `HirType` becomes the kernel's LLVM type.
 - @.claude/docs/codegen/types/naming.md — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`; names are never hand-mangled.
-- @.claude/docs/codegen/types/labels.md — `labels.rs` carries every LLVM label string; no labelled literal lives outside it.
+- @.claude/docs/codegen/types/labels.md — `labels/` carries every LLVM label string; no labelled literal lives outside it.
 
 ## Runtime interface
 

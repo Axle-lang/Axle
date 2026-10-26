@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `dyn Trait` value is a bare object pointer: the concrete class, and
+// therefore the destructor to run, is known only from the object's runtime
+// `__type_id`. A binding that owns one — a returned value, an object allocated
+// in place, an `own` parameter's entry, or an element of a local
+// `dyn Trait[]` — is released through a dispatch over the trait's
+// implementers: the concrete destructor (when it has one), then the object.
+// A leak leaves the exit code unchanged, which is why the marker is the guard.
+
+trait Cell {
+    fn size(self) : i32;
+}
+
+class Big : Cell {
+    pad : i64[];
+
+    constructor(n : i32) {
+        self.pad = malloc<i64>(n as i64);
+        self.pad[0] = 1;
+    }
+
+    pub fn size(self) : i32 {
+        return self.pad[0] as i32;
+    }
+}
+
+class Maker {
+    pub fn make(self, n : i32) : Cell {
+        return new Big(n);
+    }
+}
+
+fn dispose(own c : Cell) : i32 {
+    return c.size();
+}
+
+fn main() : i32 {
+    let m : Maker = new Maker();
+    let mut total : i32 = 0;
+
+    // A returned trait value: the caller owns it and releases it at exit.
+    let a : Cell = m.make(4);
+    total = total + a.size();
+
+    // A trait value allocated in place.
+    let b : Cell = new Big(4);
+    total = total + b.size();
+
+    // An `own` parameter: the callee owns it and releases it at its exit.
+    total = total + dispose(new Big(4));
+
+    // A local `dyn Trait[]`: every slot is written with a fresh object and read
+    // only through a borrowed receiver, so the per-slot walk owns each one.
+    let mut cells : Cell[] = malloc<Cell>(2);
+    cells[0] = new Big(4);
+    cells[1] = new Big(4);
+    total = total + cells[0].size() + cells[1].size();
+
+    return total - 5;
+}

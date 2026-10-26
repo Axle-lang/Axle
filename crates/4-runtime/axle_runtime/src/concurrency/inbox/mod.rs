@@ -17,18 +17,25 @@
 //! notifier it parks on. The drains that turn what arrived into table rows are
 //! the carrier's, and the route that finds a peer's inbox is the registry's.
 //!
-//! - [`mailbox`] — [`CarrierInbox`], this thread's slot holding it, and the
-//!   adopt door a spawned carrier takes.
+//! - [`mailbox`] — [`CarrierInbox`]: the queues, the counters, the producers'
+//!   and the carrier's doors on them.
+//! - [`slot`] — this thread's one inbox, and the adopt door a spawned carrier
+//!   takes.
+//! - [`notifier_wait`] — the two waits on a [`CarrierInbox`], on its condvar and
+//!   through the event queue's notifier.
 //! - [`messages`] — what a peer posts beside a bare handle ([`Loan`]).
 //! - [`park`] — what a thread asks of its own inbox before it parks, and the
 //!   parks a post ends.
 
 mod mailbox;
 mod messages;
+mod notifier_wait;
 mod park;
+mod slot;
 
-pub(crate) use mailbox::{current_inbox, install, teardown, with_existing_inbox, CarrierInbox};
+pub(crate) use mailbox::CarrierInbox;
 pub(crate) use messages::Loan;
 pub(crate) use park::{
     has_outstanding, park_in_reactor, park_on_inbox, park_on_inbox_until, take_posted,
 };
+pub(crate) use slot::{current_inbox, install, teardown, with_existing_inbox};

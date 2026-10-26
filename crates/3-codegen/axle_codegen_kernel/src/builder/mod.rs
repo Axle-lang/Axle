@@ -143,8 +143,7 @@ pub(crate) use downcast::{expect_aggregate_struct, operand_value};
 pub use error::{IrError, IrResult};
 pub use fat_ptr::fat_pointer_type;
 pub use flags::{FlaggedOp, IntWrapFlags};
-pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
-pub use gep::global_byte_offset;
+pub use fp_flags::FastMath;
 pub use instruction::{CallSite, Instruction};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
@@ -171,10 +170,10 @@ pub use word::{ByteSwap, WordLoad, WordShape, WordSpan};
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit through LLVM and answer in the kernel's vocabulary.
     ///
-    /// The one place an LLVM answer becomes a kernel value. Every door below
-    /// is `self.emit(|b| b.build_…(…))` and nothing else, so the crossing is
-    /// written once rather than at each of them — and a door that forgot to
-    /// make it would not compile.
+    /// The one place an LLVM answer becomes a kernel value. A door is
+    /// `self.emit(|b| b.build_…(…))` or one of the two variants below, so the
+    /// crossing is written once rather than at each door — and a door that
+    /// forgot to make it would not compile.
     pub(crate) fn emit<R: sealed::Wraps<'ctx>>(
         &self,
         instruction: impl FnOnce(&'a Builder<'ctx>) -> Result<R::Llvm, BuilderError>,
@@ -265,12 +264,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.builder.get_insert_block().map(Block::wrap)
     }
 
-    /// `true` when the current block already has a terminator (so a
-    /// fall-through branch would be rejected by LLVM). Also `false` when
-    /// no block is positioned at all — "nothing to terminate" and "not
-    /// yet terminated" read the same to a caller deciding whether to
-    /// bridge; an emission on an unpositioned builder still fails with
-    /// its own `UnsetPosition` error.
+    /// `true` when the current block already has a terminator, so a
+    /// fall-through branch would be rejected by LLVM. Also `false` when no
+    /// block is positioned at all: "nothing to terminate" and "not yet
+    /// terminated" read the same to a caller deciding whether to bridge, and an
+    /// emission on an unpositioned builder fails with its own error.
     pub fn is_terminated(&self) -> bool {
         self.builder
             .get_insert_block()

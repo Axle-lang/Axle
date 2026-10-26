@@ -80,6 +80,36 @@ impl ArenaState {
     }
 }
 
+impl ArenaState {
+    /// Write the live chunk / big-allocation counts back to the codegen-emitted
+    /// `@axle_arena_chunks_len` / `@axle_arena_bigs_len` thread-local globals so
+    /// the inlined `mark` (which packs them) and `reset_to_mark` (which compares
+    /// them) stay in lock-step with the Rust chunk table. Null pointers are
+    /// skipped: Rust-side callers that do not drive the inlined fast path read
+    /// the counts off the state directly.
+    ///
+    /// # Safety
+    /// Each non-null pointer must be a valid, aligned, writable `i64`.
+    pub(super) unsafe fn write_back_counts(
+        &self,
+        out_chunks_len: *mut i64,
+        out_bigs_len: *mut i64,
+    ) {
+        if !out_chunks_len.is_null() {
+            // SAFETY: caller contract — valid aligned writable i64.
+            unsafe {
+                *out_chunks_len = self.chunks.len() as i64;
+            }
+        }
+        if !out_bigs_len.is_null() {
+            // SAFETY: caller contract — valid aligned writable i64.
+            unsafe {
+                *out_bigs_len = self.big_allocs.len() as i64;
+            }
+        }
+    }
+}
+
 thread_local! {
     /// The running context's arena bookkeeping.
     ///

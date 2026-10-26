@@ -10,5 +10,4 @@ mod access_align;
 pub(crate) mod access_bytes;
 pub(crate) mod field_inline;
 pub(crate) mod field_layout;
-pub(crate) mod hash_key_usage;
 pub(crate) mod rtti_layout;

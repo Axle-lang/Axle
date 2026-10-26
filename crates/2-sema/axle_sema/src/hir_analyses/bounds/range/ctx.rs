@@ -9,7 +9,7 @@
 //!
 //! Entry invariant: the collectors in [`super::collect`] have run over the body.
 //! Exit invariant: the interior-mutable maps hold the converged stamping
-//! round's verdicts — only the `stamp == true` pass writes, so a mid-widening
+//! round's verdicts — only the `RangeMode::Stamp` round writes, so a mid-widening
 //! round never reaches them.
 
 use std::cell::RefCell;
@@ -22,6 +22,23 @@ use axle_sema_kernel::interval::Interval;
 
 use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;
+
+/// Whether an evaluation round may write verdicts onto the HIR and into the
+/// recording channels, or only measures intervals for the fixpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RangeMode {
+    /// A dry round: intervals only, nothing recorded and nothing elided.
+    Measure,
+    /// The converged round over the final loop-head invariants.
+    Stamp,
+}
+
+impl RangeMode {
+    /// Whether this round records verdicts.
+    pub(crate) fn stamps(self) -> bool {
+        self == RangeMode::Stamp
+    }
+}
 
 /// Read-only per-function context: the alias-poisoned locals (always ⊤) and
 /// each integer local's declared-type value range (the two's-complement wrap

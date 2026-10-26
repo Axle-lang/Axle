@@ -2,9 +2,8 @@
 //! as opposed to [the domain itself](super) (the edges, and the query that
 //! composes them).
 //!
-//! Every operation here is stated once, in key-opaque form, so `axle_sema`
-//! sequences them rather than re-deriving the graph algebra at each call site
-//! (L0, R-09). They fall into three groups:
+//! Each operation is stated once, key-opaque, so `axle_sema` sequences them
+//! instead of re-deriving the algebra (L0, R-09). Three groups:
 //!
 //! - **narrow** — [`tighten`] (one edge) and [`tighten_all`] (a batch): absorb a
 //!   proven difference, keeping the tighter bound. Never loosens.
@@ -16,22 +15,20 @@
 //!   [`lower_edges`] (the half of a variable's relations that survives a
 //!   monotone change), both read from the pre-kill state and re-applied after.
 //!
-//! [`pin_pairs`] sits slightly apart: it materialises transitively-provable
-//! bounds as **stored** edges, so they survive the sparse domain's *syntactic*
-//! merge. That is a precision operation, not a semantic one — it changes what a
-//! capped query can reach, never what the state means.
+//! [`pin_pairs`] sits apart: it materialises transitively provable bounds as
+//! **stored** edges so they survive the sparse domain's *syntactic* merge. A
+//! precision operation: it changes what a capped query reaches, never what the
+//! state means.
 //!
-//! [`scale_bound`] is the one transfer that can *fail*: an affine scaling
-//! `target := base · k + c` is order-preserving only over a range of `base`, so
-//! it discharges its own premises against the state and reports whether it
-//! applied.
+//! [`scale_bound`] is the one transfer that can *fail*: `target := base · k + c` is
+//! order-preserving only over a range of `base`, so it discharges its own premises
+//! and reports whether it applied.
 //!
-//! **Soundness direction, once, for all of them.** A must-analysis reading this
-//! domain elides a check only on a proven bound, so *loosening* is always safe
-//! and *tightening* is what must be justified. `forget_keys` / `lower_edges`
-//! only loosen. `tighten` / `tighten_all` narrow only toward a bound the caller
-//! proved. `eliminate_key` / `pin_pairs` add only bounds the graph already
-//! entails. None of them can invent a bound the seeds do not support.
+//! **Soundness direction.** A must-analysis elides a check only on a proven bound,
+//! so *loosening* is always safe and *tightening* must be justified.
+//! `forget_keys` / `lower_edges` only loosen; `tighten` / `tighten_all` narrow
+//! toward a bound the caller proved; `eliminate_key` / `pin_pairs` add only bounds
+//! the graph entails. None invents a bound the seeds do not support.
 
 use std::borrow::Borrow;
 
@@ -40,41 +37,32 @@ use crate::dataflow::meet_all;
 use crate::interval::POS_INF;
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY};
 
-/// Narrow the bound on `dk` toward `c`, keeping the **tighter** (smaller) of the
-/// current and new bound — the domain's single-edge meet. Every seed / assumed
-/// guard / re-injected summary adds a proven difference through this, so a looser
-/// bound can never clobber a tighter one already established.
+/// Narrow the bound on `dk` toward `c`, keeping the **tighter** of the current and
+/// new bound: the single-edge meet every seed, guard and summary goes through, so
+/// a looser bound never clobbers a tighter one.
 ///
 /// Answers whether the bound narrowed.
 pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) -> bool {
-    let narrows = c < dbc.get(&dk).0;
+    let narrows = c < dbc.get(&dk).limit;
     if narrows {
-        dbc.set(dk, MaxBound(c));
+        dbc.set(dk, MaxBound { limit: c });
     }
     narrows
 }
 
-/// [`tighten`] over a batch of edges — absorb a whole seed / invariant /
-/// re-injection set in one call, each edge keeping the tighter of its current
-/// and new bound.
-///
-/// The batch form exists because the per-edge alternative invites a real bug: a
-/// plain `Dbc::set` loop lets two edges over the **same** [`DiffKey`] clobber one
-/// another by arrival order, so a looser `mask ≤ cap` can silently overwrite a
-/// tighter `mask ≤ cap − 1` and weaken every downstream query. Folding through
-/// `tighten` makes the result order-independent — the minimum over the batch —
-/// which is the only correct reading of "these are all proven".
+/// [`tighten`] over a batch of edges. A plain `Dbc::set` loop lets two edges over
+/// the **same** [`DiffKey`] clobber each other by arrival order (a looser
+/// `mask ≤ cap` overwriting `mask ≤ cap − 1`); folding through `tighten` takes the
+/// minimum, the only correct reading of "these are all proven".
 pub fn tighten_all(dbc: &mut Dbc, edges: &[(DiffKey, MaxBound)]) {
     for &(dk, mb) in edges {
-        tighten(dbc, dk, mb.0);
+        tighten(dbc, dk, mb.limit);
     }
 }
 
-/// Project out (forget) every key in `keys`: drop each edge naming one as either
-/// endpoint by resetting it to ⊤ ([`POS_INF`]), the canonical-absent bound. The
-/// standard zone "forget variables" transfer — a reassigned / killed variable's
-/// old relations no longer hold. Forgetting only ever **loosens**: no surviving
-/// query can tighten, so it is always sound.
+/// Forget every key in `keys`: reset each edge naming one to ⊤ ([`POS_INF`]), the
+/// canonical-absent bound. The standard zone transfer for a reassigned variable;
+/// it only **loosens**, so it is always sound.
 pub fn forget_keys(dbc: &mut Dbc, keys: &[u32]) {
     if keys.is_empty() {
         return;
@@ -85,45 +73,35 @@ pub fn forget_keys(dbc: &mut Dbc, keys: &[u32]) {
         .map(|(k, _)| *k)
         .collect();
     for k in doomed {
-        dbc.set(k, MaxBound(POS_INF));
+        dbc.set(k, MaxBound { limit: POS_INF });
     }
 }
 
-/// Existentially project out (eliminate) `key`, preserving every implied
-/// difference constraint that does **not** mention `key`. Before dropping it,
-/// compose each incoming edge `x →(a) key` with each outgoing edge
-/// `key →(b) y` into the direct edge `x →(a+b) y` (saturating) — the
-/// single-variable Fourier–Motzkin / zone "project one clock" step — so a bound
-/// that held only *transitively through* `key` survives as an explicit edge.
-/// Then [`forget_keys`] removes `key`.
+/// Existentially eliminate `key`, preserving every implied constraint that does
+/// **not** mention it: each incoming edge `x →(a) key` composes with each outgoing
+/// `key →(b) y` into `x →(a+b) y` (saturating), the single-variable
+/// Fourier–Motzkin step, then [`forget_keys`] removes `key`.
 ///
-/// Contrast [`forget_keys`], which merely drops `key`'s edges and thereby loses
-/// every transitive bound routed through it. Elimination is exact for one
-/// variable in a system without a negative cycle: `query_diff(a, b, ·)` is
-/// unchanged for every surviving `a, b`. It only ever adds a **true** composed
-/// bound, so a must-analysis reading the result stays sound. The motivating use
-/// is a rebind `key := other`: the old value's transitive relations
-/// (`parent ≤ key ≤ len`) are materialised as direct edges (`parent ≤ len`)
-/// before the write kills `key`, so the sparse per-edge merge downstream can
-/// still keep them.
+/// Unlike [`forget_keys`], which loses every bound routed through `key`, this is
+/// exact for one variable in a system without a negative cycle
+/// (`query_diff(a, b, ·)` is unchanged for surviving `a, b`) and only adds **true**
+/// bounds. Its use is a rebind `key := other`: `parent ≤ key ≤ len` becomes
+/// `parent ≤ len` before the write kills `key`, so the sparse merge keeps it.
 pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
-    // Snapshot before mutating: edges into `key` (`key − x ≤ a`, the path edge
-    // `x →(a) key`) and out of `key` (`y − key ≤ b`, the edge `key →(b) y`),
-    // excluding any self-edge on `key`.
+    // Snapshot edges into and out of `key` (not its self-edge) before mutating.
     let incoming: Vec<(u32, i128)> = dbc
         .iter()
         .filter(|(k, _)| k.hi == key && k.lo != key)
-        .map(|(k, v)| (k.lo, v.0))
+        .map(|(k, v)| (k.lo, v.limit))
         .collect();
     let outgoing: Vec<(u32, i128)> = dbc
         .iter()
         .filter(|(k, _)| k.lo == key && k.hi != key)
-        .map(|(k, v)| (k.hi, v.0))
+        .map(|(k, v)| (k.hi, v.limit))
         .collect();
     for &(x, a) in &incoming {
         for &(y, b) in &outgoing {
-            // `x →(a) key →(b) y`  ⟹  `y − x ≤ a + b`. A trivial `x == y` cycle
-            // proves nothing new and could plant a spurious self-edge — skip it.
+            // `y − x ≤ a + b`; skip `x == y`, which proves nothing and would plant a self-edge.
             if x != y {
                 tighten(dbc, DiffKey::new(y, x), a.saturating_add(b));
             }
@@ -132,42 +110,44 @@ pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
     forget_keys(dbc, &[key]);
 }
 
-/// The edges a self-referential assignment `key := key + delta` produces, read
-/// from the current (pre-update) state and returned for the caller to re-assert
-/// **after** forgetting `key`: the update kills `key`'s old relations, then these
-/// reinstate them shifted. An edge `key − Y ≤ b` becomes `key − Y ≤ b + delta`; a
-/// `Y − key ≤ b` becomes `Y − key ≤ b − delta` (saturating). The textbook zone
-/// `x := x + c` transfer, generic over keys.
+/// The edges `key := key + delta` produces, read from the pre-update state for the
+/// caller to re-assert **after** forgetting `key`: `key − Y ≤ b` becomes
+/// `b + delta`, `Y − key ≤ b` becomes `b − delta` (saturating). The textbook zone
+/// transfer.
 ///
-/// The sum is taken in unbounded integers: exact for a quantity that cannot
-/// wrap (a container's logical size), **false for a fixed-width variable**,
-/// whose step goes through [`super::shifted_wrapping_edges`] instead.
+/// Computed in unbounded integers: exact for a quantity that cannot wrap (a
+/// container's size), **false for a fixed-width variable**, which takes
+/// [`super::shifted_wrapping_edges`].
 pub fn shifted_edges(dbc: &Dbc, key: u32, delta: i128) -> Vec<(DiffKey, MaxBound)> {
     let mut out = Vec::new();
     for (dk, mb) in dbc.iter() {
         if dk.hi == key && dk.lo != key {
-            out.push((*dk, MaxBound(mb.0.saturating_add(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_add(delta),
+                },
+            ));
         } else if dk.lo == key && dk.hi != key {
-            out.push((*dk, MaxBound(mb.0.saturating_sub(delta))));
+            out.push((
+                *dk,
+                MaxBound {
+                    limit: mb.limit.saturating_sub(delta),
+                },
+            ));
         }
     }
     out
 }
 
-/// The edges naming `key` as the **subtrahend** — every `x − key ≤ c` — read from
-/// the current state for the caller to re-assert after a kill.
+/// The edges naming `key` as the **subtrahend** (every `x − key ≤ c`), for the
+/// caller to re-assert after a kill: the half of `key`'s relations surviving a
+/// change known only to move it **upward**. `x ≤ key_old ≤ key_new` keeps a lower
+/// edge; an *upper* edge `key − y ≤ c` may no longer hold and is not returned.
+/// Used for a call that is "monotone but unquantified": forget the key, re-assert
+/// these.
 ///
-/// This is the half of `key`'s relations that survives a change known only to
-/// move `key` **upward** by an unknown amount. `x ≤ key_old` and
-/// `key_new ≥ key_old` give `x ≤ key_new`, so a lower edge stays true; an *upper*
-/// edge `key − y ≤ c` does not (`key` may have grown past `y`) and is
-/// deliberately not returned. The motivating use is a call whose effect on a
-/// tracked quantity is "monotone but unquantified": forget the key wholesale,
-/// then re-assert exactly these.
-///
-/// Sound because it only ever re-asserts a subset of what already held: dropping
-/// the upper edges loosens, and keeping the lower ones is justified by the
-/// caller's monotonicity claim — which is the caller's to establish.
+/// Sound as a subset of what held, given the caller's monotonicity claim.
 pub fn lower_edges(dbc: &Dbc, key: u32) -> Vec<(DiffKey, MaxBound)> {
     dbc.iter()
         .filter(|(k, _)| k.lo == key && k.hi != key)
@@ -175,9 +155,8 @@ pub fn lower_edges(dbc: &Dbc, key: u32) -> Vec<(DiffKey, MaxBound)> {
         .collect()
 }
 
-/// The premises [`scale_bound`] discharged, or the one that refused it — the
-/// answer a caller traces, since a silent refusal and a scaling that was never
-/// recognised look identical from the state alone.
+/// The premises [`scale_bound`] discharged, or the one that refused it; traced,
+/// since a silent refusal and an unrecognised scaling look alike from the state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ScaleOutcome {
     /// Both premises held; the bounds are now stored.
@@ -201,36 +180,29 @@ pub enum ScaleOutcome {
 /// Record what an affine scaling `target := base · k + c` (`k ≥ 1`, `c ≥ 0`)
 /// proves about `target`: `target ≥ base + c`, and hence `target ≥ c ≥ 0`.
 ///
-/// The obvious upper companion (`target ≤ base · k + c`) is **not** a difference
-/// bound — it needs the product itself — so only the lower half is expressible
-/// here, and that is the half a bounds proof is short of.
+/// The upper companion (`target ≤ base · k + c`) needs the product itself and is
+/// not a difference bound, so only the lower half is expressible: the half a
+/// bounds proof is short of.
 ///
-/// # Both premises are checked against `dbc`, and neither is optional
+/// # Both premises are checked against `dbc`
 ///
-/// * **`base ≥ 0`.** For a negative base the scaling reverses (`base · k ≤ base`)
-///   and every edge below is false.
-/// * **`base · k + c` does not overflow.** Multiplication wraps, and it wraps to
-///   a *negative* — precisely the opposite of what this asserts. Nothing
-///   downstream can catch that: a wrapped `target` satisfies any `target < len`
-///   upper bound it is later paired with, because it is hugely negative. So the
-///   state must prove a **constant** ceiling on `base` small enough that the
-///   result stays in range, and `ceiling_hops` is given separately because that
-///   chain runs out to κ0 rather than stopping at a neighbouring term.
+/// * **`base ≥ 0`.** For a negative base the scaling reverses and every edge is false.
+/// * **`base · k + c` does not overflow.** A wrapped product is *negative*, the
+///   opposite of what this asserts, and satisfies any `target < len` later paired
+///   with it. The state must prove a **constant** ceiling on `base` keeping the
+///   result in range; `ceiling_hops` is separate because that chain runs out to
+///   κ0.
 ///
-/// Either premise unproven ⟹ nothing is stored and the caller keeps whatever
-/// check it was hoping to drop.
+/// Either unproven ⟹ nothing is stored and the caller keeps its check.
 ///
 /// # Soundness
-/// Both stored edges are entailed by the premises alone (`k ≥ 1 ∧ c ≥ 0 ∧
-/// base ≥ 0 ∧ no overflow ⟹ base · k + c ≥ base + c ≥ c ≥ 0`), so like every
-/// other transfer here this adds only bounds the state already supports.
+/// Both edges follow from the premises alone (`base · k + c ≥ base + c ≥ c ≥ 0`).
 ///
-/// # Refusal on a range this proves nothing about
-/// `k < 1` or `c < 0` yields [`ScaleOutcome::InvalidScaling`] and stores
-/// nothing: outside that range the relation inverts, and admitting it would make
-/// the domain state a falsehood. The check is a *value*, not an assertion —
-/// `k == 0` also divides the headroom computation below, and a `debug_assert`
-/// is compiled out of exactly the build where that division would run.
+/// # Refusal
+/// `k < 1` or `c < 0` yields [`ScaleOutcome::InvalidScaling`] and stores nothing:
+/// the relation inverts there. It is a *value*, not an assertion, since `k == 0`
+/// also divides the headroom computation and a `debug_assert` is compiled out of
+/// exactly the build where that division would run.
 pub fn scale_bound(
     dbc: &mut Dbc,
     target: u32,
@@ -240,8 +212,7 @@ pub fn scale_bound(
     max_hops: u32,
     ceiling_hops: u32,
 ) -> ScaleOutcome {
-    // The premises the two stored edges are entailed by, and the divisor of the
-    // headroom below: both are decided here, before anything is read or written.
+    // Decided before anything is read or written: the premises and the headroom divisor.
     if k < 1 || c < 0 {
         return ScaleOutcome::InvalidScaling { k, c };
     }
@@ -262,30 +233,24 @@ pub fn scale_bound(
 }
 
 /// Materialise, as **stored** edges, every `hi − lo ≤ 0` the state proves
-/// transitively for `hi ∈ his`, `lo ∈ los` — a targeted closure of one
-/// rectangle of the difference matrix.
+/// transitively for `hi ∈ his`, `lo ∈ los`: a targeted closure of one rectangle.
 ///
-/// # Why a stored edge is not the same as a provable one
-/// The domain is sparse and its merge is *syntactic*: [`crate::MapLattice::join`]
-/// compares stored keys. A relation held **directly** on one path and only
-/// **transitively** on another (routed through κ0, a counter chain, a bridging
-/// term) has two different spellings, so the join finds no common key and drops
-/// it — even though both paths genuinely prove it. Pinning the relation as an
-/// explicit one-hop edge on each incoming state *before* the merge makes the
-/// join see it. This is what carries a loop-carried `idx < len` across a header.
+/// # Why stored is not the same as provable
+/// The merge is *syntactic* ([`crate::MapLattice::join`] compares stored keys). A
+/// relation held directly on one path and transitively on another (via κ0, a
+/// counter chain, a bridging term) has two spellings, so the join drops it though
+/// both paths prove it. Pinning it as a one-hop edge on each incoming state
+/// *before* the merge makes the join see it; this carries a loop-carried
+/// `idx < len` across a header.
 ///
 /// # Cost
-/// One [`relax_from`] per `lo`, not one per pair: `O(|los| · max_hops · E)`
-/// rather than `O(|his| · |los| · max_hops · E)`. Confined to the caller's chosen
+/// One [`relax_from`] per `lo`: `O(|los| · max_hops · E)`, confined to the chosen
 /// rectangle, so a function with no index/bound pair pays nothing.
 ///
 /// # Soundness
-/// Only a **proven** bound is pinned (`q ≤ 0`); an unproven pair stays absent.
-/// Every pinned edge is a [`relax_from`] answer, itself a sound upper bound, so
-/// this only ever makes explicit what the seeds already entail. Contrast
-/// [`super::close_over`], which pins *every* bound among a key set at its exact
-/// value; `pin_pairs` is the cheap directed form for the one rectangle that
-/// matters.
+/// Only a **proven** bound (`q ≤ 0`) is pinned, from a sound [`relax_from`] answer.
+/// Contrast [`super::close_over`], which pins every bound among a key set at its
+/// exact value; this is the cheap directed form.
 pub fn pin_pairs(dbc: &mut Dbc, his: &[u32], los: &[u32], max_hops: u32) {
     if his.is_empty() || los.is_empty() {
         return;
@@ -294,14 +259,12 @@ pub fn pin_pairs(dbc: &mut Dbc, his: &[u32], los: &[u32], max_hops: u32) {
     pin_pairs_on(dbc, &mut graph, his, los, max_hops);
 }
 
-/// [`pin_pairs`] over a graph already laid out for `dbc`, which it keeps in
-/// step with every edge it pins — so a caller pinning several rectangles in a
-/// row lays the graph out once.
+/// [`pin_pairs`] over a graph already laid out for `dbc`, kept in step with every
+/// pinned edge, so several rectangles lay it out once.
 fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_hops: u32) {
-    // Each row reads the store as the rows before it left it, so every
-    // tightening is mirrored into the graph the next row walks.
+    // Each row reads the store as earlier rows left it; tightenings mirror into the graph.
     for &lo in los {
-        // One relaxation yields `hi − lo` for every `hi` at once.
+        // One relaxation yields `hi − lo` for every `hi`.
         let (row, _) = graph.relax(lo, max_hops);
         let mut stale = false;
         for &hi in his {
@@ -323,19 +286,12 @@ fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_
 /// Meet a set of lifted states after pinning each one's `his × los` rectangle —
 /// [`pin_pairs`] on every reached input, then the lattice meet.
 ///
-/// The order is the whole point. [`crate::MapLattice::join`] compares **stored**
-/// keys, so a relation held directly on one path and only transitively on
-/// another has two spellings and the merge drops it. Pinning first gives both
-/// paths the same one-hop spelling, so the meet keeps what both genuinely prove.
-/// Meeting first and pinning after would pin a rectangle the merge has already
-/// emptied.
+/// The order matters: [`crate::MapLattice::join`] compares **stored** keys, so
+/// pinning first gives both paths the same one-hop spelling and the meet keeps
+/// what both prove; pinning after would pin a rectangle the merge already emptied.
 ///
-/// Degrades to a plain [`meet_all`] when fewer than two inputs are reached or
-/// either side of the rectangle is empty — a single-predecessor node and a
-/// bound-free function pay nothing.
-///
-/// Sound: [`pin_pairs`] only materialises bounds the state already entails, so
-/// this cannot make a merge keep a relation neither path proved.
+/// Degrades to a plain [`meet_all`] with fewer than two reached inputs or an empty
+/// rectangle side. Sound: [`pin_pairs`] adds only entailed bounds.
 pub fn meet_pinned<B: Borrow<Lifted<Dbc>>>(
     states: &[B],
     his: &[u32],
@@ -356,10 +312,8 @@ pub fn meet_pinned<B: Borrow<Lifted<Dbc>>>(
                 let mut d = d.clone();
                 let mut graph = Graph::of(&d);
                 pin_pairs_on(&mut d, &mut graph, his, los, max_hops);
-                // The matching **lower** half, `κ0 − hi`. An access needs both
-                // bounds and the join loses this one for the same reason: on one
-                // path the fact is stored against a rebound name and reachable
-                // only through the equality, on the other it is stored directly.
+                // The matching **lower** half, `κ0 − hi`: an access needs both, and the
+                // join loses it for the same stored-versus-reachable reason.
                 pin_pairs_on(&mut d, &mut graph, &[SENTINEL_KEY], his, max_hops);
                 Lifted::Facts(d)
             }
@@ -372,16 +326,14 @@ pub fn meet_pinned<B: Borrow<Lifted<Dbc>>>(
 /// Widen two lifted states, then re-assert `pinned` — the widening a caller
 /// needs when it injects separately-verified facts at the widening node.
 ///
-/// A key-wise widen compares against the previous round and drops whatever is
-/// absent there. A co-inductive assumption is by construction absent from the
-/// round before it was injected, so the very fact the header exists to carry
-/// would be the first casualty — and permanently, since widening is never
-/// undone. Re-asserting it afterwards is what keeps it.
+/// A key-wise widen drops whatever the previous round lacked, and a co-inductive
+/// assumption is absent from the round before it was injected, so the fact the
+/// header exists to carry would be the first, permanent, casualty. Re-asserting it
+/// keeps it.
 ///
-/// Terminating: `pinned` states constant bounds, which cannot drift, so every
-/// other key still widens normally and the ascending chain still stabilises.
-/// Sound only insofar as `pinned` is *discharged elsewhere* — this re-asserts,
-/// it does not prove. An empty `pinned` is exactly [`Lattice::widen`].
+/// Terminating: `pinned` states constant bounds that cannot drift, so every other
+/// key still widens. Sound only if `pinned` is *discharged elsewhere*; this
+/// re-asserts, it does not prove. Empty `pinned` is exactly [`Lattice::widen`].
 pub fn widen_pinned(
     prev: &Lifted<Dbc>,
     cand: &Lifted<Dbc>,
@@ -406,7 +358,7 @@ mod tests {
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     #[test]
@@ -415,12 +367,12 @@ mod tests {
         // looser `mask <= cap` clobber the tighter `mask <= cap - 1` by arrival
         // order, silently weakening every downstream query. Both orders must land
         // on the tighter bound.
-        let loose = (DiffKey::new(1, 2), MaxBound(0));
-        let tight = (DiffKey::new(1, 2), MaxBound(-1));
+        let loose = (DiffKey::new(1, 2), MaxBound { limit: 0 });
+        let tight = (DiffKey::new(1, 2), MaxBound { limit: -1 });
         for batch in [[loose, tight], [tight, loose]] {
             let mut d = Dbc::new();
             tighten_all(&mut d, &batch);
-            assert_eq!(d.get(&DiffKey::new(1, 2)).0, -1, "batch={batch:?}");
+            assert_eq!(d.get(&DiffKey::new(1, 2)).limit, -1, "batch={batch:?}");
         }
     }
 
@@ -428,11 +380,15 @@ mod tests {
     fn test_tighten_all_never_loosens_an_existing_bound() {
         let mut d = Dbc::new();
         edge(&mut d, 1, 2, -5);
-        tighten_all(&mut d, &[(DiffKey::new(1, 2), MaxBound(100))]);
-        assert_eq!(d.get(&DiffKey::new(1, 2)).0, -5, "a looser edge is ignored");
+        tighten_all(&mut d, &[(DiffKey::new(1, 2), MaxBound { limit: 100 })]);
+        assert_eq!(
+            d.get(&DiffKey::new(1, 2)).limit,
+            -5,
+            "a looser edge is ignored"
+        );
         // …and an unrelated edge is still absorbed.
-        tighten_all(&mut d, &[(DiffKey::new(3, 4), MaxBound(7))]);
-        assert_eq!(d.get(&DiffKey::new(3, 4)).0, 7);
+        tighten_all(&mut d, &[(DiffKey::new(3, 4), MaxBound { limit: 7 })]);
+        assert_eq!(d.get(&DiffKey::new(3, 4)).limit, 7);
     }
 
     #[test]
@@ -457,8 +413,8 @@ mod tests {
         let kept = lower_edges(&d, 5);
         assert_eq!(kept.len(), 2, "only the two lower edges: {kept:?}");
         assert!(kept.iter().all(|(k, _)| k.lo == 5));
-        assert!(kept.contains(&(DiffKey::new(1, 5), MaxBound(-2))));
-        assert!(kept.contains(&(DiffKey::new(2, 5), MaxBound(0))));
+        assert!(kept.contains(&(DiffKey::new(1, 5), MaxBound { limit: -2 })));
+        assert!(kept.contains(&(DiffKey::new(2, 5), MaxBound { limit: 0 })));
     }
 
     #[test]
@@ -649,12 +605,12 @@ mod tests {
         edge(&mut d, 0, 1, 5); // provable, but positive
         pin_pairs(&mut d, &[0, 9], &[1], 4);
         assert_eq!(
-            d.get(&DiffKey::new(0, 1)).0,
+            d.get(&DiffKey::new(0, 1)).limit,
             5,
             "left at its original value"
         );
         assert_eq!(
-            d.get(&DiffKey::new(9, 1)).0,
+            d.get(&DiffKey::new(9, 1)).limit,
             POS_INF,
             "an unproven pair is never invented"
         );
@@ -758,17 +714,17 @@ mod tests {
             panic!("reached")
         };
         assert_eq!(
-            plain.get(&DiffKey::new(1, 2)).0,
+            plain.get(&DiffKey::new(1, 2)).limit,
             POS_INF,
             "the plain widen discards it"
         );
 
-        let assumed = [(DiffKey::new(1, 2), MaxBound(0))];
+        let assumed = [(DiffKey::new(1, 2), MaxBound { limit: 0 })];
         let Lifted::Facts(kept) = widen_pinned(&prev, &cand, &assumed) else {
             panic!("reached")
         };
         assert_eq!(
-            kept.get(&DiffKey::new(1, 2)).0,
+            kept.get(&DiffKey::new(1, 2)).limit,
             0,
             "re-asserted after widening"
         );
@@ -787,7 +743,7 @@ mod tests {
             widen_pinned(
                 &Lifted::Unreached,
                 &Lifted::Unreached,
-                &[(DiffKey::new(1, 2), MaxBound(0))]
+                &[(DiffKey::new(1, 2), MaxBound { limit: 0 })]
             ),
             Lifted::Unreached
         );

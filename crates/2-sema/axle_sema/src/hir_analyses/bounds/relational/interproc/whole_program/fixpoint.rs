@@ -23,7 +23,7 @@ use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::interproc::sealed_callees::SealedCallees;
 use crate::hir_analyses::relational::invariant;
 use crate::hir_analyses::relational::methods::MethodTable;
-use crate::hir_analyses::relational::trace;
+use crate::hir_analyses::relational::trace::{self, LoopCheck, Premise};
 
 /// Whether a unit's callers are all recorded — the gate an entry fact is
 /// concluded behind.
@@ -137,7 +137,9 @@ fn assumptions_for(
                     continue;
                 };
                 if h != l {
-                    out[unit].entry.push((DiffKey::new(h, l), MaxBound(0)));
+                    out[unit]
+                        .entry
+                        .push((DiffKey::new(h, l), MaxBound { limit: 0 }));
                 }
             }
             Candidate::Loop {
@@ -145,7 +147,7 @@ fn assumptions_for(
                 header,
                 hi,
                 lo,
-            } => out[unit].headers[header].push((DiffKey::new(hi, lo), MaxBound(0))),
+            } => out[unit].headers[header].push((DiffKey::new(hi, lo), MaxBound { limit: 0 })),
         }
     }
     add_granted(&mut out, granted);
@@ -286,16 +288,23 @@ fn holds(units: &[Unit], round: &Round, c: &Candidate) -> bool {
             let Some((entry, states)) = &round.states[unit] else {
                 return false;
             };
-            let base_holds = matches!(
+            let base = Premise::of(matches!(
                 entry_path_state(&units[unit], states, entry, header),
                 Lifted::Facts(ref d) if query_diff(d, hi, lo, limits::REL_MAX_HOPS) <= 0
-            );
-            let step_holds = matches!(
+            ));
+            let step = Premise::of(matches!(
                 back_edge_state(&units[unit], states, header),
                 Lifted::Facts(ref d) if query_diff(d, hi, lo, limits::REL_MAX_HOPS) <= 0
-            );
-            trace::wp_loop_check(&units[unit].name, header, hi, lo, base_holds, step_holds);
-            base_holds && step_holds
+            ));
+            trace::wp_loop_check(&LoopCheck {
+                function: &units[unit].name,
+                header,
+                hi,
+                lo,
+                base,
+                step,
+            });
+            base.holds() && step.holds()
         }
     }
 }

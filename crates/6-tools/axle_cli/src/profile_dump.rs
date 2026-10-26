@@ -25,11 +25,10 @@
 use std::path::Path;
 use std::{env, fs};
 
+use axle_common::abi::profile_format;
+
 use crate::profile_map::MappedFn;
 use crate::project;
-
-/// Format marker the runtime writes.
-const HEADER: &str = "# axle-profile 1";
 
 /// One call path, with what it cost.
 #[derive(Debug, Clone)]
@@ -81,7 +80,7 @@ impl Profile {
 pub fn read(path: &Path) -> Option<Profile> {
     let text = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    if lines.next()? != HEADER {
+    if lines.next()? != profile_format::HEADER {
         return None;
     }
     let mut paths = Vec::new();

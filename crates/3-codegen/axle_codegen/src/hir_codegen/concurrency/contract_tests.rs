@@ -6,7 +6,7 @@
 //! the door picking the runtime entry per backing. Each corrupts a value across
 //! a thread boundary far from its cause, so each is asserted here.
 //!
-//! `HirType::is_handle_portable` is the exhaustive `match` (in `classify.rs`)
+//! `HirType::is_handle_portable` is the exhaustive `match` (in `classify/storage.rs`)
 //! that sema's E0729 gate and [`abi64_map`](super::abi64_map) both read, and
 //! [`every_hir_type_variant`] lists one representative per variant to drive
 //! through it. Both halves are needed: the match makes a new variant a compile
@@ -35,7 +35,7 @@ use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
 use super::spawn::lower_arg_types;
 use super::spawn_args_layout::SpawnArgsLayout;
-use super::spawn_door::spawn_door;
+use super::spawn_door::SpawnDoor;
 use super::thunk::widen_value_to_i64;
 use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 use crate::labels;
@@ -101,7 +101,7 @@ fn probe_cg_with_user_class<'ctx, 'hir>(
     let mut cg = probe_cg(context, hir);
     let st = cg.types().named_struct("Point");
     st.set_body(&[cg.types().int(IntBits::B32).into()], Packing::Padded);
-    cg.mcg.type_mapper.register_user_type(user.0, st);
+    cg.mcg.type_mapper.register_user_type(user, st);
     cg
 }
 
@@ -124,7 +124,7 @@ fn class_def(name: &str) -> HirTypeDef {
 /// A program declaring one non-handle class, and the id it was registered under.
 ///
 /// A dummy takes slot 0, so the class is never [`TypeId`]'s unresolved
-/// sentinel (CONV-025).
+/// sentinel.
 fn hir_with_user_class() -> (HirProgram, TypeId) {
     let mut hir = HirProgram::new();
     hir.add_type(class_def("Dummy"));
@@ -803,7 +803,7 @@ fn test_spawn_args_plan_maps_a_mixed_hir_arg_list_in_order() {
 /// own IR label: the three are ABI-identical, so a wrong one would still run.
 #[test]
 fn test_spawn_door_routes_each_runtime_to_its_own_entry_and_label() {
-    let task = spawn_door(SpawnRuntime::Task);
+    let task = SpawnDoor::of(SpawnRuntime::Task);
     assert_eq!(
         task.symbol,
         symbol::TASK_SPAWN_RELEASING,
@@ -811,7 +811,7 @@ fn test_spawn_door_routes_each_runtime_to_its_own_entry_and_label() {
     );
     assert_eq!(task.label, labels::LL_TASK_SPAWN_CALL);
 
-    let thread = spawn_door(SpawnRuntime::OsThread);
+    let thread = SpawnDoor::of(SpawnRuntime::OsThread);
     assert_eq!(
         thread.symbol,
         symbol::THREAD_SPAWN,
@@ -824,7 +824,7 @@ fn test_spawn_door_routes_each_runtime_to_its_own_entry_and_label() {
         "the two backings must not resolve to the same runtime entry"
     );
 
-    let created = spawn_door(SpawnRuntime::OsThreadCreated);
+    let created = SpawnDoor::of(SpawnRuntime::OsThreadCreated);
     assert_eq!(
         created.symbol,
         symbol::THREAD_CREATE,

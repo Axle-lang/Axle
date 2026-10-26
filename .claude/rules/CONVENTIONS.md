@@ -140,7 +140,7 @@ by `axle_common::abi`.
 ### CONV-006 — LLVM labels → `axle_codegen::labels`
 
 **Rule**: every label / global / intrinsic name handed to inkwell goes through a
-`const LL_*` or an `ll_*(…)` factory in `labels.rs`; no inline
+`const LL_*` or an `ll_*(…)` factory in `labels/`; no inline
 `format!("some.label.{}", …)`.
 
 **Why**: a convention scattered across `format!` calls contradicts itself at the
@@ -446,7 +446,7 @@ definition to learn what it holds; the name costs nothing and is read at every u
 
 - The constant's doc says what it measures: a byte offset, a width, a tag, a count.
 - It lives beside the thing it describes: an ABI offset next to the struct, an LLVM
-  label in `labels.rs` (CONV-006), a shared threshold in `axle_common::limits`
+  label in `labels/` (CONV-006), a shared threshold in `axle_common::limits`
   (CONV-007), a wire symbol in `axle_common::abi` (CONV-005).
 - Assembly takes its offsets as `const` operands computed with `offset_of!`, never
   as digits inside the string.
@@ -565,7 +565,7 @@ the panic unreachable. No vague message.
 **Why**: the message documents why the case cannot happen; a hollow message
 (`"should work"`) is no better than `unwrap`.
 
-**✅**: `hir_passes/memory/drop_insertion/walker_ops.rs`
+**✅**: `hir_passes/memory/drop_insertion/walk/walker_ops.rs`
 `.expect("a call with a live owned binding must be stamped")` — the message names
 the stamp that makes the `None` unreachable.
 

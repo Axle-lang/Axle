@@ -193,7 +193,8 @@ Split into six sub-modules:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask`, `ResultDrop` (how a discarded value is released — a resolved handle's result, a join's element) and `SlotDrop` (how a frame slot is released at teardown: a value, or a join's collector), `THREAD_POLL_TICK`; re-exports `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `coro/types.rs` | `CoroTask` and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
@@ -221,8 +222,8 @@ consuming verb shares:
    `RESUMING` / `PARK_DEP` with the task's block, so the task runs under its own
    scheduler state — zero until it drives a resume of its own — and cannot
    record a park dependency for the machine that drove it.
-2. `coro/scheduler.rs` owns the IO reactor step, and its child
-   `coro/idle_park.rs` the park: `advance_io_round` settles the handles the OS
+2. `coro/scheduler/reactor_advance.rs` owns the IO reactor step, and its
+   sibling `coro/idle_park.rs` the park: `advance_io_round` settles the handles the OS
    event queue already reported ready, and when a whole round makes no
    progress `park_idle` / `park_idle_until` block — on `io_poller::wait_ready`
    when any fd is armed; otherwise on the thread's inbox when something owed
@@ -253,7 +254,7 @@ frame cleanup: it runs on every exit path, so an owned value built inside an
 It is freed on both the nominal completion path and the throw/unwind path, by
 two mechanisms:
 
-- **The completion path.** `drop_insertion::handle_decl::register_owned_object_cleanup`
+- **The completion path.** `drop_insertion::walk::decl::register_owned_object_cleanup`
   registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
   inside an `is_async` body. Escape's stack-promotion, whose absence that shape
   would normally signal as "already escaped", never runs there at all — see
@@ -501,4 +502,5 @@ deliberately never spells it.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Release of a `T[]` field in a coroutine frame when the coroutine is cancelled | Not released. The release kind is read off the release statement, and a `T[]` buffer carries a `[capacity\|length]` header that none of the three frame-teardown primitives accounts for, so the buffer leaks on cancel. Completion and exception paths release it. | A teardown primitive for the array header, selected by the descriptor entry that `axle_coro_create` receives. |
+| Release of a `dyn Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
 | Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |

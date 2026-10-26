@@ -38,7 +38,9 @@ use super::{
 /// the result of any expression.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Value<'ctx>(BasicValueEnum<'ctx>);
+pub struct Value<'ctx> {
+    llvm: BasicValueEnum<'ctx>,
+}
 
 /// A machine integer — and, LLVM making no distinction, a boolean.
 ///
@@ -46,7 +48,9 @@ pub struct Value<'ctx>(BasicValueEnum<'ctx>);
 /// its bit came from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Int<'ctx>(IntValue<'ctx>);
+pub struct Int<'ctx> {
+    llvm: IntValue<'ctx>,
+}
 
 /// An address whose pointee type is not stated.
 ///
@@ -56,23 +60,31 @@ pub struct Int<'ctx>(IntValue<'ctx>);
 /// carried here or nowhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Pointer<'ctx>(PointerValue<'ctx>);
+pub struct Pointer<'ctx> {
+    llvm: PointerValue<'ctx>,
+}
 
 /// A floating-point value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Float<'ctx>(FloatValue<'ctx>);
+pub struct Float<'ctx> {
+    llvm: FloatValue<'ctx>,
+}
 
 /// Several values of one kind, computed together — one lane each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Vector<'ctx>(VectorValue<'ctx>);
+pub struct Vector<'ctx> {
+    llvm: VectorValue<'ctx>,
+}
 
 /// An aggregate held in registers: a tagged union's payload, a fat pointer, a
 /// tuple returned by value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Struct<'ctx>(StructValue<'ctx>);
+pub struct Struct<'ctx> {
+    llvm: StructValue<'ctx>,
+}
 
 /// A fixed run of values of one type, as a single value.
 ///
@@ -80,13 +92,15 @@ pub struct Struct<'ctx>(StructValue<'ctx>);
 /// is lanes an instruction operates on together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Array<'ctx>(ArrayValue<'ctx>);
+pub struct Array<'ctx> {
+    llvm: ArrayValue<'ctx>,
+}
 
 /// A kind a [`Value`] narrows back to.
 ///
 /// The generic half of [`Value::as_int`] and its siblings, for a door that
-/// answers at the type it was given: `load(int_repr)` comes back an [`Int`]
-/// because the representation said so. Sealed to the kinds LLVM has, which is
+/// answers at the type it was given: a load at an integer representation
+/// comes back an [`Int`] because the representation said so. Sealed to the kinds LLVM has, which is
 /// a fact about LLVM and not an extension point.
 pub trait FromValue<'ctx>: Sized + sealed::Sealed {
     /// `value` at this kind, or `None` when it is another.
@@ -132,17 +146,17 @@ macro_rules! value_kind {
             type Llvm = $inner<'ctx>;
 
             fn wrap(value: $inner<'ctx>) -> Self {
-                Self(value)
+                Self { llvm: value }
             }
 
             fn llvm(self) -> $inner<'ctx> {
-                self.0
+                self.llvm
             }
         }
 
         impl<'ctx> From<$name<'ctx>> for Value<'ctx> {
             fn from(v: $name<'ctx>) -> Self {
-                Value(v.0.into())
+                Value { llvm: v.llvm.into() }
             }
         }
 
@@ -150,8 +164,8 @@ macro_rules! value_kind {
 
         impl<'ctx> FromValue<'ctx> for $name<'ctx> {
             fn from_value(value: Value<'ctx>) -> Option<Self> {
-                match value.0 {
-                    BasicValueEnum::$inner(v) => Some($name(v)),
+                match value.llvm {
+                    BasicValueEnum::$inner(v) => Some($name { llvm: v }),
                     _ => None,
                 }
             }
@@ -191,11 +205,11 @@ impl<'ctx> Wraps<'ctx> for Value<'ctx> {
     type Llvm = BasicValueEnum<'ctx>;
 
     fn wrap(value: BasicValueEnum<'ctx>) -> Self {
-        Self(value)
+        Self { llvm: value }
     }
 
     fn llvm(self) -> BasicValueEnum<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -212,7 +226,7 @@ impl<'ctx> Value<'ctx> {
     /// The machine representation this value has.
     #[must_use]
     pub fn repr(self) -> Repr<'ctx> {
-        Repr::wrap(self.0.get_type())
+        Repr::wrap(self.llvm.get_type())
     }
 
     /// The instruction that produced this value, or `None` when none did — a
@@ -243,13 +257,13 @@ impl<'ctx> Int<'ctx> {
     /// How wide this integer is.
     #[must_use]
     pub fn bits(self) -> u32 {
-        self.0.get_type().get_bit_width()
+        self.llvm.get_type().get_bit_width()
     }
 
     /// The machine representation this integer has, width included.
     #[must_use]
     pub fn repr(self) -> IntRepr<'ctx> {
-        IntRepr::wrap(self.0.get_type())
+        IntRepr::wrap(self.llvm.get_type())
     }
 
     /// `true` when this integer is known at build time.
@@ -259,7 +273,7 @@ impl<'ctx> Int<'ctx> {
     /// be asked of a constant wider than 64 bits.
     #[must_use]
     pub fn is_const(self) -> bool {
-        self.0.is_const()
+        self.llvm.is_const()
     }
 
     /// This constant as LLVM's `u64`, high bits zero-filled — `None` when it
@@ -270,14 +284,14 @@ impl<'ctx> Int<'ctx> {
     /// and a flag is the place that knowledge gets lost.
     #[must_use]
     pub fn zero_extended(self) -> Option<u64> {
-        self.0.get_zero_extended_constant()
+        self.llvm.get_zero_extended_constant()
     }
 
     /// This constant as LLVM's `i64`, high bits sign-filled. See
     /// [`Self::zero_extended`].
     #[must_use]
     pub fn sign_extended(self) -> Option<i64> {
-        self.0.get_sign_extended_constant()
+        self.llvm.get_sign_extended_constant()
     }
 
     /// The wider integer this one was truncated from, when it was.
@@ -288,13 +302,13 @@ impl<'ctx> Int<'ctx> {
     /// site would name LLVM's opcode enum to compare against one member.
     #[must_use]
     pub fn defining_truncation(self) -> Option<Int<'ctx>> {
-        let inst = self.0.as_instruction()?;
+        let inst = self.llvm.as_instruction()?;
         if inst.get_opcode() != InstructionOpcode::Trunc {
             return None;
         }
         let operand = super::operand_value(inst.get_operand(0)?)?;
         match operand {
-            BasicValueEnum::IntValue(v) => Some(Int(v)),
+            BasicValueEnum::IntValue(v) => Some(Int { llvm: v }),
             _ => None,
         }
     }
@@ -305,13 +319,13 @@ impl<'ctx> Float<'ctx> {
     /// [`Int::is_const`].
     #[must_use]
     pub fn is_const(self) -> bool {
-        self.0.is_const()
+        self.llvm.is_const()
     }
 
     /// The machine representation this float has, width included.
     #[must_use]
     pub fn repr(self) -> FloatRepr<'ctx> {
-        FloatRepr::wrap(self.0.get_type())
+        FloatRepr::wrap(self.llvm.get_type())
     }
 
     /// This constant's value, or `None` when it is not a constant.
@@ -322,19 +336,7 @@ impl<'ctx> Float<'ctx> {
     /// comparison that a lossy read could change is one no caller makes.
     #[must_use]
     pub fn constant(self) -> Option<f64> {
-        self.0.get_constant().map(|(v, _lossy)| v)
-    }
-}
-
-impl<'ctx> Pointer<'ctx> {
-    /// `true` when this is the constant null address.
-    ///
-    /// A question about the value, not an emitted compare: what
-    /// [`FnBuilder::is_null`](super::FnBuilder::is_null) answers is a runtime
-    /// predicate, and this is whether the address is known null at build time.
-    #[must_use]
-    pub fn is_const_null(self) -> bool {
-        self.0.is_null()
+        self.llvm.get_constant().map(|(v, _lossy)| v)
     }
 }
 
@@ -342,13 +344,13 @@ impl<'ctx> Struct<'ctx> {
     /// The machine representation this aggregate has, field list included.
     #[must_use]
     pub fn repr(self) -> StructRepr<'ctx> {
-        StructRepr::wrap(self.0.get_type())
+        StructRepr::wrap(self.llvm.get_type())
     }
 
     /// `true` when every field is known at build time. See [`Int::is_const`].
     #[must_use]
     pub fn is_const(self) -> bool {
-        self.0.is_const()
+        self.llvm.is_const()
     }
 }
 
@@ -356,13 +358,15 @@ impl<'ctx> Vector<'ctx> {
     /// The machine representation this bundle has, lane count included.
     #[must_use]
     pub fn repr(self) -> VectorRepr<'ctx> {
-        VectorRepr::wrap(self.0.get_type())
+        VectorRepr::wrap(self.llvm.get_type())
     }
 }
 
 impl<'ctx> From<Cond<'ctx>> for Value<'ctx> {
     fn from(c: Cond<'ctx>) -> Self {
-        Value(c.as_int().0.into())
+        Value {
+            llvm: c.as_int().llvm.into(),
+        }
     }
 }
 
@@ -374,7 +378,7 @@ impl<'ctx> From<Cond<'ctx>> for Int<'ctx> {
 
 /// A test fabricates its own inputs with LLVM, which is the one adoption that
 /// is not an emission and still legitimate: the test *is* the producer. Under
-/// `cfg(test)` so a production site cannot reach it, which would put back the
+/// `cfg(test)` so a production site cannot reach it: that would be the
 /// laundering the vocabulary exists to stop.
 #[cfg(test)]
 mod adopt_for_tests {
@@ -388,7 +392,7 @@ mod adopt_for_tests {
         ($($name:ident from $inner:ident),* $(,)?) => {$(
             impl<'ctx> From<$inner<'ctx>> for $name<'ctx> {
                 fn from(v: $inner<'ctx>) -> Self {
-                    Self(v)
+                    Self { llvm: v }
                 }
             }
         )*};
@@ -408,7 +412,7 @@ mod adopt_for_tests {
         ($($inner:ident),* $(,)?) => {$(
             impl<'ctx> From<$inner<'ctx>> for Value<'ctx> {
                 fn from(v: $inner<'ctx>) -> Self {
-                    Value(v.into())
+                    Value { llvm: v.into() }
                 }
             }
         )*};

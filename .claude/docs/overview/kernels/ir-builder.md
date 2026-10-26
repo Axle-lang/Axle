@@ -225,7 +225,7 @@ and only the site that wrote the constant knows which it wrote.
 
 | door | takes | a width that does not hold it |
 |---|---|---|
-| `const_exact(repr, value)` / `const_int(bits, value)` / `const_like(of, value)` | an `i128` value | refused as a typed `Shape` error |
+| `const_exact(repr, value)` / `const_int(bits, value)` | an `i128` value | refused as a typed `Shape` error |
 | `const_bits(repr, v, fill)` / `const_of_kind(kind, value)` | a `u64` pattern | truncates, as the pattern intended |
 
 The checked door admits **either reading** of the width — `0xFF` and `-1` are
@@ -245,10 +245,7 @@ and `::from_signed` are the bridges for a site that *computes* the answer rather
 than writing it: a negative literal's own sign, or an `IntKind::is_signed`
 already in hand.
 
-The `_like` family — `const_like`, `zero_like`, `ones_like` — reads its width
-off a value already held. That is the question a site actually asks when it
-writes "a one, as wide as this", and taking the width from the operand is what
-keeps a mask and the value it masks from drifting apart.
+A site that needs "a one, as wide as this" asks `const_exact(value.repr(), 1)`: taking the width from the operand keeps a mask and the value it masks from drifting apart.
 
 ### Position scoping
 
@@ -561,7 +558,8 @@ itself would import inkwell's type enums to do it.
 
 ## `builder::fp_flags` — the fast-math bundle
 
-`FastMath` is LLVM's bitset, `stamp_fast_math` puts it on an instruction that
+`FastMath` is LLVM's bitset, `Instruction::stamp_fast_math` (and `Value::stamp_fast_math`,
+which is silent on a constant) puts it on an instruction that
 accepts one. Which bundle a source-level floating-point mode has *earned* is
 policy and stays in `axle_codegen`. Every refusal here resolves to fewer flags:
 a missing flag costs a fold, while a flag the program has not earned lets LLVM

@@ -9,8 +9,8 @@ presets that build them.
 ```text
   caller                       preset                          effect on the table
   ─────────────────────────    ─────────────────────────────   ────────────────────────
-  build at -O1 and above    →  PipelineConfig::for_optional(true)   every transform
-  build at -O0             →  PipelineConfig::for_optional(false)  Lower-tier only
+  build at -O1 and above    →  PipelineConfig::full()               every transform
+  build at -O0             →  PipelineConfig::floor()              Lower-tier only
   LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 14,
                                                                     ConstOnly lets,
                                                                     ErrorsOnly
@@ -23,11 +23,12 @@ transform; its presets and raw setters are `pub(crate)`. Callers shape the
 pipeline through
 [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
 directly. The editor preset has a named constructor —
-`AnalyzeOptions::for_lsp(meta)` — which sets `inline_trivial = false`
-(and `require_main = false`); the orchestrator reads that signal and
+`AnalyzeOptions::for_lsp(meta)` — which sets `TrivialInlining::Disabled`
+(and `EntryPoint::Optional`); the orchestrator reads that signal and
 selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 `AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
-`inline_trivial = true` → `PipelineConfig::for_optional(level runs them)`.
+`TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level
+runs no optional transform.
 
 ## `TransformsToggle`
 
@@ -101,6 +102,10 @@ the field table, so `enable` / `disable` cannot disagree about which field
 a transform owns); and the row in `hir_passes/transforms_schedule/`. The
 `Transform` enum's own doc states why it is typed — a caller cannot spell
 a transform wrong, and adding one breaks the build until it is classified.
+The row is a `Row { label, tier, destroys, requires, gate, body }` literal
+(`transforms_schedule/mod.rs`): a rewrite takes `RowBody::Rewrite`, one that also
+reads the let-propagation inputs takes `RowBody::WithInputs`. `all()` and `floor()`
+are both built by one `selecting()` over `Transform::ALL`, so neither lists a field.
 
 ## `DiagnosticToggle`
 
@@ -136,16 +141,16 @@ pub(crate) struct PipelineConfig {
 ```
 
 The level is not stored on the config; it arrives as the one bit the config needs
-from it — *do the optional transforms run* — via
-`PipelineConfig::for_optional(enabled)`, which pre-fills `transforms` with
-`TransformsToggle::for_optional(enabled)`. The CLI derives that bit from
+from it — *do the optional transforms run* — and picks `PipelineConfig::full()` or
+`PipelineConfig::floor()`, which pre-fill `transforms` with `TransformsToggle::all()`
+or `TransformsToggle::floor()`. The CLI derives that bit from
 `OptLevel::enables_hir_transforms()`, threaded through
-`AnalyzeOptions::run_optional_passes` → `LowerCtx`.
+`AnalyzeOptions::optional_passes` → `LowerCtx`.
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `ptr_offset`, `slot_class`). `diagnostics = All`. `-O1` and above. |
-| `PipelineConfig::for_optional(false)` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
+| `PipelineConfig::full()` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `ptr_offset`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
 | `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
 The floor is *not* the empty table, and the distinction is load-bearing: a
@@ -175,7 +180,8 @@ every allocation carries a verdict and `assert_analyses_ran` hold it.
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns these fourteen off:
+`for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list
+(`hir_passes/pipeline.rs`):
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
@@ -214,5 +220,5 @@ would clutter an editor's "problems" view during incremental edits.
 
 - [`overview.md`](overview.md) — full pipeline
 - [`../transforms/overview.md`](../transforms/overview.md) — each transform detail
-- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_inline_trivial(false)`
+- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_trivial_inlining(TrivialInlining::Disabled)`
 - `crates/6-tools/axle_lsp/README.md` — module map

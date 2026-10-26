@@ -1,0 +1,66 @@
+//! Questions a check asks of the type table: who declares a field, what a base
+//! chain reaches, which traits a type satisfies.
+//!
+//! Read-only derivations over `HirProgram::types` and the trait rows stamped
+//! on it; each answers from stamped variants and rows, never from a name.
+
+use axle_common::limits::MAX_INHERITANCE_DEPTH;
+
+use crate::{HirProgram, HirTypeDef, TypeId};
+
+impl HirProgram {
+    /// The name `owner` declares for the field at `index` — a field expression
+    /// carries the index, the type table holds the name.
+    ///
+    /// `None` for an index the type does not declare: no path is better than an
+    /// invented one in a diagnostic, and a caller that must name the field
+    /// anyway has a fallback label for exactly that case.
+    pub fn declared_field_name(&self, owner: TypeId, index: u32) -> Option<&str> {
+        self.type_def(owner)
+            .declared_fields()
+            .get(index as usize)
+            .map(|field| field.name.as_str())
+    }
+
+    /// `true` when any base of `start` (excluding `start` itself) is a
+    /// throwable. Depth-capped like every other base walk, so a cycle the AST
+    /// pass has already reported cannot spin here.
+    pub fn base_chain_reaches_throwable(&self, start: TypeId) -> bool {
+        self.base_chain(start)
+            .skip(1)
+            .take(MAX_INHERITANCE_DEPTH)
+            .any(|id| self.class_is_throwable(id))
+    }
+
+    /// `true` when `class_id` is a class sema synthesised from the stdlib
+    /// metadata rather than one declared in the unit being compiled. The
+    /// origin is stamped on the class: a synthesised class keeps its source
+    /// method names and carries the FFI symbol in `link_symbol`, so nothing
+    /// about a name tells it from a locally declared one.
+    pub fn is_stdlib_synthesized_class(&self, class_id: TypeId) -> bool {
+        self.type_def(class_id)
+            .class_facts()
+            .is_some_and(|facts| facts.origin.is_stdlib_synthesized())
+    }
+
+    /// `true` when some type implements `trait_id`: a dispatch row, an
+    /// `impl`-self method, a trait-box row, or — for a value type no box can
+    /// wrap, such as a template — the declaration itself, which is the only
+    /// surface that reaches it.
+    ///
+    /// A box is minted for every declared `(trait, value)` pair, not only where
+    /// a coercion site asks, so the pair's row exists whatever the coercion's
+    /// reachability.
+    pub fn trait_has_implementor(&self, trait_id: TypeId) -> bool {
+        self.trait_dispatch_rows.keys().any(|(t, _)| *t == trait_id)
+            || self
+                .impl_self_methods
+                .iter()
+                .any(|m| m.trait_id == trait_id)
+            || self.trait_box_rows.iter().any(|r| r.trait_id == trait_id)
+            || self.types.iter().any(|(id, def)| {
+                matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
+                    && self.value_type_trait_closure(*id).contains(&trait_id)
+            })
+    }
+}

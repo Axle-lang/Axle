@@ -36,16 +36,23 @@ use axle_hir_facts::place::addr_taken;
 ///   (a call, a field, a parameter), or reassigned anywhere in the
 ///   body. Treated as possibly aliasing every other buffer.
 pub(super) struct AliasMap {
-    origins: HashMap<u32, Origin>,
+    origins: HashMap<LocalId, Origin>,
     /// The fresh locals named only as an indexed receiver (or for their
     /// length) until one escape, and not at all after it.
-    unshared: HashSet<u32>,
+    unshared: HashSet<LocalId>,
+}
+
+/// Which fresh allocation of the body a buffer is: two locals backed by buffers
+/// with different numbers are distinct allocations.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FreshBuffer {
+    number: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
-    Fresh(u32),
-    AliasOf(u32),
+    Fresh(FreshBuffer),
+    AliasOf(LocalId),
     Unknown,
 }
 
@@ -69,7 +76,7 @@ impl AliasMap {
         // Collapsing is conservative: an unproven origin declines the idiom, a
         // stale `Fresh` admits a memcpy overlap.
         for local in addr_taken::collect(body).locals {
-            b.origins.insert(local.0, Origin::Unknown);
+            b.origins.insert(local, Origin::Unknown);
         }
         let mut order = UseOrder::default();
         order.visit_block(body);
@@ -92,7 +99,7 @@ impl AliasMap {
     /// named only as an indexed receiver or for its length until at most one
     /// other use — its escape — after which it is named no more. Until that
     /// escape no other binding, field or argument holds its buffer.
-    pub(super) fn unshared_until_escape(&self, local: u32) -> bool {
+    pub(super) fn unshared_until_escape(&self, local: LocalId) -> bool {
         self.unshared.contains(&local)
     }
 
@@ -100,9 +107,9 @@ impl AliasMap {
     /// `AliasOf` rebinds. Returns `None` when the local has no proven
     /// fresh origin (unknown or reassigned), in which case it must be
     /// assumed to alias.
-    fn root_fresh(&self, local: u32) -> Option<u32> {
+    fn root_fresh(&self, local: LocalId) -> Option<FreshBuffer> {
         match self.origins.get(&local)? {
-            Origin::Fresh(id) => Some(*id),
+            Origin::Fresh(buffer) => Some(*buffer),
             Origin::AliasOf(parent) => self.root_fresh(*parent),
             Origin::Unknown => None,
         }
@@ -111,7 +118,7 @@ impl AliasMap {
     /// `true` when `a` and `b` are provably backed by distinct
     /// allocations — both root to a `Fresh` origin and those roots
     /// differ. Any unproven side returns `false` (assume aliasing).
-    pub(super) fn provably_distinct(&self, a: u32, b: u32) -> bool {
+    pub(super) fn provably_distinct(&self, a: LocalId, b: LocalId) -> bool {
         match (self.root_fresh(a), self.root_fresh(b)) {
             (Some(ra), Some(rb)) => ra != rb,
             _ => false,
@@ -121,8 +128,8 @@ impl AliasMap {
 
 /// Walks the body once to seed [`AliasMap`].
 struct AliasBuilder {
-    origins: HashMap<u32, Origin>,
-    reassigned: Vec<u32>,
+    origins: HashMap<LocalId, Origin>,
+    reassigned: Vec<LocalId>,
     next_fresh: u32,
 }
 
@@ -131,17 +138,19 @@ impl HirVisit for AliasBuilder {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             let origin = match decl.init.as_ref() {
                 Some(init) if is_fresh_array_alloc(init) => {
-                    let id = self.next_fresh;
+                    let buffer = FreshBuffer {
+                        number: self.next_fresh,
+                    };
                     self.next_fresh += 1;
-                    Origin::Fresh(id)
+                    Origin::Fresh(buffer)
                 }
                 Some(init) => match peel_local(init) {
-                    Some(parent) => Origin::AliasOf(parent.0),
+                    Some(parent) => Origin::AliasOf(parent),
                     None => Origin::Unknown,
                 },
                 None => Origin::Unknown,
             };
-            self.origins.insert(decl.local.0, origin);
+            self.origins.insert(decl.local, origin);
         }
         walk_hir_stmt(self, stmt);
     }
@@ -153,7 +162,7 @@ impl HirVisit for AliasBuilder {
         // site. A statement-only scan would keep a stale `Fresh` and admit an
         // overlap.
         if let Some(HirLValue::Local(dst)) = expr.lvalue_write_target() {
-            self.reassigned.push(dst.0);
+            self.reassigned.push(*dst);
         }
         walk_hir_expr(self, expr);
     }
@@ -173,24 +182,24 @@ enum UseState {
 /// Walks the body in order and classifies every use of every local.
 #[derive(Default)]
 struct UseOrder {
-    state: HashMap<u32, UseState>,
+    state: HashMap<LocalId, UseState>,
 }
 
 impl UseOrder {
     fn accessed(&mut self, local: LocalId) {
-        let next = match self.state.get(&local.0) {
+        let next = match self.state.get(&local) {
             None | Some(UseState::Accessed) => UseState::Accessed,
             Some(UseState::Escaped | UseState::Disqualified) => UseState::Disqualified,
         };
-        self.state.insert(local.0, next);
+        self.state.insert(local, next);
     }
 
     fn escaped(&mut self, local: LocalId) {
-        let next = match self.state.get(&local.0) {
+        let next = match self.state.get(&local) {
             None | Some(UseState::Accessed) => UseState::Escaped,
             Some(UseState::Escaped | UseState::Disqualified) => UseState::Disqualified,
         };
-        self.state.insert(local.0, next);
+        self.state.insert(local, next);
     }
 }
 
@@ -313,7 +322,7 @@ mod tests {
             sp(),
         );
         let m = AliasMap::build(&body);
-        assert!(m.provably_distinct(0, 1));
+        assert!(m.provably_distinct(LocalId::new(0), LocalId::new(1)));
     }
 
     /// `let b = a` makes `b` alias `a`'s buffer — never provably
@@ -325,9 +334,9 @@ mod tests {
             sp(),
         );
         let m = AliasMap::build(&body);
-        assert!(!m.provably_distinct(0, 1));
+        assert!(!m.provably_distinct(LocalId::new(0), LocalId::new(1)));
         // A buffer is never distinct from itself either.
-        assert!(!m.provably_distinct(0, 0));
+        assert!(!m.provably_distinct(LocalId::new(0), LocalId::new(0)));
     }
 
     /// A local reassigned anywhere in the body collapses to Unknown:
@@ -354,7 +363,7 @@ mod tests {
             sp(),
         );
         let m = AliasMap::build(&body);
-        assert!(!m.provably_distinct(0, 1));
+        assert!(!m.provably_distinct(LocalId::new(0), LocalId::new(1)));
     }
 
     /// A rebind nested in a sub-expression (`a = (b = c)`) must still
@@ -390,7 +399,7 @@ mod tests {
         );
         let m = AliasMap::build(&body);
         // `1` was rebound inside a sub-expression → Unknown → not distinct.
-        assert!(!m.provably_distinct(1, 2));
+        assert!(!m.provably_distinct(LocalId::new(1), LocalId::new(2)));
     }
 
     /// `&a` hands out a channel that can rebind `a` with no assignment
@@ -421,7 +430,7 @@ mod tests {
         );
         let m = AliasMap::build(&body);
         assert!(
-            !m.provably_distinct(0, 1),
+            !m.provably_distinct(LocalId::new(0), LocalId::new(1)),
             "a local whose address is handed out has no provable origin"
         );
     }
@@ -448,6 +457,6 @@ mod tests {
             sp(),
         );
         let m = AliasMap::build(&body);
-        assert!(m.provably_distinct(0, 1));
+        assert!(m.provably_distinct(LocalId::new(0), LocalId::new(1)));
     }
 }

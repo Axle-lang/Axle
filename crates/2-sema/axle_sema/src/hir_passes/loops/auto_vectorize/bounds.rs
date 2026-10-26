@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use axle_common::span_width::SpanWidth;
 use axle_hir::{
     BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLenSource, HirPrecheckLevel,
-    HirPrecheckWindow, LocalId,
+    HirPrecheckWindow, HirRangeBinary, LocalId,
 };
 
 use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
@@ -49,6 +49,17 @@ pub(super) struct LaneSpan<'e> {
     pub(super) lo: &'e HirExpr,
     pub(super) hi: &'e HirExpr,
     pub(super) inclusive: bool,
+}
+
+impl<'e> LaneSpan<'e> {
+    /// The span a `lo..hi` / `lo..=hi` range expression covers.
+    pub(super) fn of_range(range: &'e HirRangeBinary) -> Self {
+        Self {
+            lo: &range.lo,
+            hi: &range.hi,
+            inclusive: range.inclusive,
+        }
+    }
 }
 
 /// A buffer whose guard the vector main loop must restate as a precheck; the

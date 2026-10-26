@@ -12,7 +12,6 @@ use axle_hir::{HirThrowStmt, TypeId};
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
-use super::post_call_check::take_exception_into_ssa;
 use super::unwind::{emit_failure_exit, emit_unwind_terminator};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::steps;
@@ -28,6 +27,8 @@ use crate::labels;
 // `offset_of!(ExceptionPayload, message) == 0`.
 const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
 
+/// Lowers `throw expr;` into the nearest `try`'s dispatch, or out of the frame
+/// when none encloses it.
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     throw: &HirThrowStmt,
@@ -44,8 +45,17 @@ struct Thrown<'ctx> {
     object: Pointer<'ctx>,
     /// The class sema resolved; `None` for a non-class throw.
     class_id: Option<TypeId>,
-    /// The frame owns the instance, so it may release it where it hands none on.
-    owned: bool,
+    /// Whether the frame may release the instance where it hands none on.
+    ownership: InstanceOwnership,
+}
+
+/// Who owns a thrown instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InstanceOwnership {
+    /// The frame owns it.
+    Owned,
+    /// Someone else does, or it escapes: releasing it here would double-free.
+    Borrowed,
 }
 
 impl<'ctx> Thrown<'ctx> {
@@ -60,31 +70,33 @@ impl<'ctx> Thrown<'ctx> {
         Ok(Self {
             object,
             class_id: throw.thrown_class,
-            owned: throw.value_owned,
+            ownership: if throw.value_owned {
+                InstanceOwnership::Owned
+            } else {
+                InstanceOwnership::Borrowed
+            },
         })
     }
 
-    /// The class id at the width [`EXCEPTION_CLASS_ID_KIND`] declares, so every
-    /// site passing it agrees with the slot `try_layout` allocates for it —
-    /// [`NO_CLASS_ID`] when sema resolved none.
+    /// The class id at the width [`EXCEPTION_CLASS_ID_KIND`] declares, matching
+    /// the slot `try_layout` allocates; [`NO_CLASS_ID`] when sema resolved none.
     fn class_id_value(&self, cg: &ProgramCodegen<'ctx, '_>) -> Int<'ctx> {
         let id = self.class_id.map_or(NO_CLASS_ID, |class| class.0);
         cg.ir()
             .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(id))
     }
 
-    /// Land in the enclosing `try`: control stays in the function and the scope's
-    /// dispatch block takes over, so only what was pushed inside the try body is
-    /// emitted here.
+    /// Lands in the enclosing `try`: control stays in the function and the
+    /// scope's dispatch block takes over, so only what was pushed inside the try
+    /// body is emitted here.
     fn enter(
         &self,
         cg: &mut ProgramCodegen<'ctx, '_>,
         scope: TryScope<'ctx>,
     ) -> Result<(), CodegenError> {
         // A throw leaving a catch body abandons a construct whose scope is already
-        // popped, so its dispatch blocks cannot reach the `finally`: every one
-        // between here and the target runs first. In the try body itself this is a
-        // no-op.
+        // popped, so its dispatch blocks cannot reach the `finally`; a no-op in
+        // the try body itself.
         cg.emit_finallies_above_depth(scope.finally_depth)?;
         if cg.current_block_is_terminated() {
             return Ok(());
@@ -94,8 +106,7 @@ impl<'ctx> Thrown<'ctx> {
         // released; a rethrow pushed no owner, and a throw routed to a `try`
         // nested in the handler sits below the floor.
         cg.emit_caught_exception_frees_above_depth(scope.caught_exception_depth)?;
-        // A `throw` registers no exit release: the list it would owe is not built
-        // for one, so it owes nothing.
+        // A `throw` registers no exit release, so it owes nothing.
         let exception = PendingException {
             object: self.object,
             class_id: self.class_id_value(cg),
@@ -104,9 +115,9 @@ impl<'ctx> Thrown<'ctx> {
         scope.receive(cg, exception)
     }
 
-    /// Leave the frame: no `try` encloses the throw. Cleanups flush first, as in
-    /// `lower_return` — an uncaught throw still releases a `synchronized` lock —
-    /// and every active `finally` runs before the throw.
+    /// Leaves the frame: no `try` encloses the throw. Every active `finally`
+    /// runs, then the cleanups flush as in `lower_return` (an uncaught throw
+    /// still releases a `synchronized` lock).
     ///
     /// A stdlib exception goes out by name: its `TypeId` in this compilation
     /// differs from the stdlib build's, so only the name identifies it to a user
@@ -129,8 +140,7 @@ impl<'ctx> Thrown<'ctx> {
     /// `axle_native_throw(class_name, message)`: the runtime resolves the id from
     /// its name→id registry (filled by `main`'s class prologue), so the throw
     /// carries the user-side id whichever module emitted the call. The message is
-    /// read from the instance's `message` field so `e.message` in the handler
-    /// is the real text, not an empty string.
+    /// read from the instance's `message` field so `e.message` is the real text.
     ///
     /// This route hands no pointer on — the `catch` downstream binds the runtime's
     /// own per-thread placeholder — so it is the last place the instance can be
@@ -151,7 +161,7 @@ impl<'ctx> Thrown<'ctx> {
             .arg(name.as_c_arg())
             .arg(message)
             .build(labels::LL_THROW_CALL)?;
-        if self.owned {
+        if self.ownership == InstanceOwnership::Owned {
             RuntimeCall::new(cg, symbol::EXCEPTION_FREE)
                 .arg(self.object)
                 .build(labels::LL_EXCEPTION_FREE_CALL)?;
@@ -159,16 +169,15 @@ impl<'ctx> Thrown<'ctx> {
         // The runtime armed its own slot; a tagged frame reports through its
         // record, so the failure moves there before the frame returns.
         if cg.current_fn_takes_failure_slot() {
-            let (armed, class_id) = take_exception_into_ssa(cg)?;
+            let (armed, class_id) = cg.take_exception_into_ssa()?;
             return emit_failure_exit(cg, armed, class_id);
         }
         emit_unwind_terminator(cg)
     }
 
-    /// Hand the instance out with its class id: a tagged frame writes its failure
-    /// record and returns the tag; any other stashes it through `__axle_throw` and
-    /// ends in the unwind terminator (`axle_unhandled_exception` + `unreachable`
-    /// in `main`).
+    /// Hands the instance out with its class id: a tagged frame writes its
+    /// failure record and returns the tag; any other stashes it through
+    /// `__axle_throw` and ends in the unwind terminator.
     fn abort_by_class_id(&self, cg: &mut ProgramCodegen<'ctx, '_>) -> Result<(), CodegenError> {
         let class_id = self.class_id_value(cg);
         if cg.current_fn_takes_failure_slot() {

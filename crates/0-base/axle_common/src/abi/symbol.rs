@@ -371,9 +371,10 @@ pub const PANIC_OOB: &str = "axle_panic_oob";
 /// fit an `i64` and would print negative. Pairs with `fn_name::PANIC_NARROW`.
 pub const PANIC_NARROW: &str = "axle_panic_narrow";
 
-/// `axle_register_exception_class(name_ptr, class_id) -> void` —
-/// codegen emits one call per user-visible class in `main`'s
-/// prologue so native FFI throws can resolve `(name → id)`.
+/// `axle_register_exception_class(name_ptr, class_id) -> void` — binds one
+/// `(name → id)` pair for native FFI throws. Codegen does not emit it: `main`'s
+/// prologue registers its classes through [`REGISTER_EXCEPTION_CLASSES`]; this
+/// singular form stays for Rust-side callers.
 pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
 /// `axle_register_exception_classes(table_ptr, count) -> void` — the whole
 /// `(name_ptr, class_id)` table of `main`'s prologue in one call, so a program

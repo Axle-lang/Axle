@@ -14,7 +14,7 @@ use axle_hir::{HirProgram, HirType, HirTypeDef, RttiLayout, TypeId};
 
 use axle_sema_kernel::dataflow;
 
-use super::FieldRef;
+use super::run::FieldRef;
 
 /// Every `(class, field)` whose *shape* admits inlining, mapped to the child
 /// class it would inline. Shape only — whether the program observes the field

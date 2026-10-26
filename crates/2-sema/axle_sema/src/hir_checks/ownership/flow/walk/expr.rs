@@ -112,11 +112,11 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         // rather than by the object it was read from.
         HirExprKind::Field(f) => {
             walk_expr(t, &f.receiver, state);
-            check_field_readable(t, &f.receiver, f.origin, f.index, expr.span, state);
+            check_field_readable(t, f, expr.span, state);
         }
         HirExprKind::SafeField(f) => {
             walk_expr(t, &f.receiver, state);
-            check_field_readable(t, &f.receiver, f.origin, f.index, expr.span, state);
+            check_field_readable(t, f, expr.span, state);
         }
         HirExprKind::TupleAccess { base, .. } => walk_expr(t, base, state),
         HirExprKind::Index(i) => {

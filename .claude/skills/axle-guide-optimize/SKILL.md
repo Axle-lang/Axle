@@ -17,7 +17,7 @@ not prove a fact: a `hir_passes` transform that did not fire, or a
 should have concluded it.
 
 **`-O1` is the reference level.** At `-O0` neither engine runs — the LLVM pass
-pipeline does not execute and `AnalyzeOptions::run_optional_passes` is off — so
+pipeline does not execute and `AnalyzeOptions::optional_passes` is `Floor` — so
 comparing `-O0` to anything measures the presence of a pipeline, not the quality
 of a fact.
 

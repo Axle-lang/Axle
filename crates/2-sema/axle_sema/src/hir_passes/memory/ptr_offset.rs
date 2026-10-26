@@ -51,9 +51,9 @@ use axle_diagnostics::Span;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, HirCastExpr, HirExpr, HirExprKind,
-    HirIndexExpr, HirLenSource, HirProgram, HirType, IndexSignedness, NodeBuilder, NodeIdAllocator,
-    ScalarSignedness,
+    refresh_subtree_ids, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, HirCastExpr, HirExpr,
+    HirExprKind, HirIndexExpr, HirLenSource, HirProgram, HirType, IndexSignedness, NodeBuilder,
+    NodeIdAllocator, ScalarSignedness,
 };
 
 /// Rewrite every foldable pointer-offset round trip across the program's
@@ -97,8 +97,20 @@ impl HirVisitMut for Folder<'_> {
         let offset = offset
             .map(|e| self.copy(e))
             .unwrap_or_else(|| self.byte_offset_zero(span));
-        *expr = self.byte_address(span, result_ty, base, offset, signedness);
+        let window = ByteWindow {
+            base,
+            offset,
+            signedness,
+        };
+        *expr = self.byte_address(span, result_ty, window);
     }
+}
+
+/// The pieces of `&(base as ptr<i8>)[offset]`, copied out of the folded chain.
+struct ByteWindow {
+    base: HirExpr,
+    offset: HirExpr,
+    signedness: IndexSignedness,
 }
 
 impl Folder<'_> {
@@ -121,14 +133,12 @@ impl Folder<'_> {
 
     /// `&(base as ptr<i8>)[offset]` — the address `base + offset` bytes, typed as
     /// the pointer the folded cast named.
-    fn byte_address(
-        &mut self,
-        span: Span,
-        result_ty: HirType,
-        base: HirExpr,
-        offset: HirExpr,
-        signedness: IndexSignedness,
-    ) -> HirExpr {
+    fn byte_address(&mut self, span: Span, result_ty: HirType, window: ByteWindow) -> HirExpr {
+        let ByteWindow {
+            base,
+            offset,
+            signedness,
+        } = window;
         let receiver = self.byte_receiver(span, base);
         let index = self.build_expr(
             span,
@@ -160,15 +170,8 @@ impl Folder<'_> {
     /// A copy of a source subtree with every node id replaced by a fresh one —
     /// the same renumbering `gather_prefetch` does for the same reason.
     fn copy(&mut self, src: &HirExpr) -> HirExpr {
-        struct Renumber<'a>(&'a mut NodeIdAllocator);
-        impl HirVisitMut for Renumber<'_> {
-            fn visit_expr(&mut self, e: &mut HirExpr) {
-                e.id = self.0.fresh();
-                walk_hir_expr_mut(self, e);
-            }
-        }
         let mut out = src.clone();
-        Renumber(self.ids).visit_expr(&mut out);
+        refresh_subtree_ids(&mut out, self.ids);
         out
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 
 /// Set `hi − lo ≤ c` on a store.
 fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-    dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+    dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -14,21 +14,30 @@ fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
 
 #[test]
 fn test_maxbound_bottom_top_are_neg_and_pos_inf() {
-    assert_eq!(<MaxBound as Lattice>::bottom(), MaxBound(NEG_INF));
-    assert_eq!(<MaxBound as Lattice>::top(), MaxBound(POS_INF));
+    assert_eq!(<MaxBound as Lattice>::bottom(), MaxBound { limit: NEG_INF });
+    assert_eq!(<MaxBound as Lattice>::top(), MaxBound { limit: POS_INF });
 }
 
 #[test]
 fn test_maxbound_join_takes_the_looser_bound() {
-    assert_eq!(MaxBound(-1).join(&MaxBound(3)), MaxBound(3));
+    assert_eq!(
+        MaxBound { limit: -1 }.join(&MaxBound { limit: 3 }),
+        MaxBound { limit: 3 }
+    );
 }
 
 #[test]
 fn test_maxbound_widen_loosening_bound_jumps_to_top() {
     // A bound that grows has no finite fixpoint → widen to ⊤ (dropped).
-    assert_eq!(MaxBound(0).widen(&MaxBound(5)), MaxBound(POS_INF));
+    assert_eq!(
+        MaxBound { limit: 0 }.widen(&MaxBound { limit: 5 }),
+        MaxBound { limit: POS_INF }
+    );
     // A bound that does not loosen is kept (the fixpoint is reached).
-    assert_eq!(MaxBound(3).widen(&MaxBound(1)), MaxBound(3));
+    assert_eq!(
+        MaxBound { limit: 3 }.widen(&MaxBound { limit: 1 }),
+        MaxBound { limit: 3 }
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -139,9 +148,9 @@ fn test_tighten_keeps_the_smaller_bound() {
     let mut d = Dbc::new();
     edge(&mut d, 0, 1, 5);
     tighten(&mut d, DiffKey::new(0, 1), -1); // tighter → kept
-    assert_eq!(d.get(&DiffKey::new(0, 1)).0, -1);
+    assert_eq!(d.get(&DiffKey::new(0, 1)).limit, -1);
     tighten(&mut d, DiffKey::new(0, 1), 3); // looser → ignored
-    assert_eq!(d.get(&DiffKey::new(0, 1)).0, -1);
+    assert_eq!(d.get(&DiffKey::new(0, 1)).limit, -1);
 }
 
 #[test]
@@ -345,7 +354,7 @@ fn test_floor_reinjection_cannot_loosen_a_tighter_size_bound() {
     tighten(&mut d, DiffKey::new(0, 2), -3); // cs ≥ 3
     tighten(&mut d, DiffKey::new(0, 2), 0); // the floor, looser → ignored
     assert_eq!(
-        d.get(&DiffKey::new(0, 2)).0,
+        d.get(&DiffKey::new(0, 2)).limit,
         -3,
         "the tighter cs bound survives"
     );
@@ -375,7 +384,7 @@ fn test_shifted_edges_saturate_not_wrap_near_the_top() {
     edge(&mut d, 0, 1, POS_INF - 2);
     let up = shifted_edges(&d, 0, 10); // hi == 0 ⟹ +10
     assert!(
-        up.iter().all(|(_, mb)| mb.0 >= POS_INF - 2),
+        up.iter().all(|(_, mb)| mb.limit >= POS_INF - 2),
         "no wrap past the top"
     );
 }
@@ -385,7 +394,7 @@ fn test_shifted_edges_ignore_the_self_loop() {
     // A `key − key` edge is not a relation to another variable; the shift must
     // skip it (both endpoints are the shifted key).
     let mut d = Dbc::new();
-    d.set(DiffKey::new(3, 3), MaxBound(0));
+    d.set(DiffKey::new(3, 3), MaxBound { limit: 0 });
     edge(&mut d, 3, 1, -1);
     let s = shifted_edges(&d, 3, 1);
     assert!(
@@ -493,7 +502,7 @@ fn test_forget_keys_empty_is_a_noop() {
     edge(&mut d, 0, 1, -1);
     forget_keys(&mut d, &[]);
     assert_eq!(
-        d.get(&DiffKey::new(0, 1)).0,
+        d.get(&DiffKey::new(0, 1)).limit,
         -1,
         "forgetting nothing changes nothing"
     );
@@ -506,7 +515,7 @@ fn test_tighten_to_pos_inf_is_a_noop() {
     edge(&mut d, 0, 1, 2);
     tighten(&mut d, DiffKey::new(0, 1), POS_INF);
     assert_eq!(
-        d.get(&DiffKey::new(0, 1)).0,
+        d.get(&DiffKey::new(0, 1)).limit,
         2,
         "⊤ never loosens a proven bound"
     );
@@ -614,7 +623,7 @@ fn test_relax_from_matches_the_brute_force_all_paths_minimum() {
     // against `query_diff` (which shares the same relaxation code).
     const KEYS: u32 = 5;
     for d in random_graphs(120, KEYS) {
-        let edges: Vec<(u32, u32, i128)> = d.iter().map(|(k, v)| (k.lo, k.hi, v.0)).collect();
+        let edges: Vec<(u32, u32, i128)> = d.iter().map(|(k, v)| (k.lo, k.hi, v.limit)).collect();
         for lo in 0..KEYS {
             let row = relax_from(&d, lo, 3);
             for hi in 0..KEYS {
@@ -648,7 +657,7 @@ fn test_summarize_equals_a_per_pair_query_diff_projection() {
                 }
                 let c = query_diff(&d, hi, lo, 4);
                 if c < POS_INF {
-                    want.set(DiffKey::new(hi, lo), MaxBound(c));
+                    want.set(DiffKey::new(hi, lo), MaxBound { limit: c });
                 }
             }
         }
@@ -681,7 +690,7 @@ fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, Budg
         let mut pending = Vec::new();
         for (edge, bound) in dbc.iter() {
             if let Some(&d_src) = dist.get(&edge.lo) {
-                let cand = d_src.saturating_add(bound.0);
+                let cand = d_src.saturating_add(bound.limit);
                 if cand < dist.get(&edge.hi).copied().unwrap_or(POS_INF) {
                     pending.push((edge.hi, cand));
                 }

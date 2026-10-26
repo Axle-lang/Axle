@@ -3,7 +3,7 @@
 //! These are not user-facing `SemanticError` diagnostics — they
 //! are `&'static str` payloads attached to the HIR variant when
 //! sema decides a pattern shape is structurally invalid or simply
-//! not yet lowered by codegen. The codegen `match_expr` lowering
+//! not lowered by codegen. The codegen `match_expr` lowering
 //! forwards them verbatim into a `CodegenError::Unsupported`
 //! through `error::msg::match_arm_pattern_unsupported`.
 //!
@@ -18,7 +18,7 @@
 pub const NULL_ON_NON_NULLABLE: &str = "null pattern on non-nullable scrutinee";
 
 /// Numeric literal patterns over `f32` / `f64` — codegen has no
-/// `fcmp` lowering for arm matches yet.
+/// `fcmp` lowering for arm matches.
 pub const FLOAT_LITERAL: &str = "float literal pattern";
 
 /// String literal pattern against a scrutinee that is neither

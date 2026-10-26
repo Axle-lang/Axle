@@ -1,10 +1,9 @@
 //! `let name : T = init?;` — variable declaration.
 //!
-//! Routes through `slot_class::run` (sema) to decide whether the
-//! local lowers as a `Direct` SSA value (no alloca) or an
-//! entry-block alloca + store. Pointer-typed locals also seed
-//! the function-scoped heap-pointer cache so subsequent indexed
-//! accesses skip a redundant `load ptr, ptr %arr`.
+//! Sema's `slot_class::run` decides whether the local lowers as a `Direct` SSA
+//! value (no alloca) or an entry-block alloca + store. Pointer-typed locals also
+//! seed the function-scoped heap-pointer cache so later indexed accesses skip a
+//! redundant `load ptr, ptr %arr`.
 
 use axle_hir::{HirExpr, HirType, LocalId, SlotClass};
 
@@ -15,118 +14,136 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable;
 use crate::hir_codegen::read;
 
-pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: LocalId,
-    name: &str,
-    ty: &HirType,
-    init: Option<&HirExpr>,
-) -> Result<(), CodegenError> {
-    // The storage class and FFI-string ownership are sema stamps. A binding
-    // absent from the table — a match-arm binder never goes through `var_decl`
-    // — answers with the reader's safe default.
-    let slot_class = read::local::slot_class(cg, local);
-    let owns_ffi_string = read::local::owns_ffi_string(cg, local);
-
-    // An owned-`AxleString` local is forced to `Alloca` whatever sema said:
-    // the exit-path free needs a stable pointer to load from, which a
-    // `Direct` SSA binding does not provide.
-    if matches!(slot_class, SlotClass::Direct) && !owns_ffi_string {
-        return bind_direct(cg, local, name, ty, init);
-    }
-
-    bind_alloca(cg, local, name, ty, init, owns_ffi_string)
+/// The declaration a variable lowering binds: the local, how it reads in
+/// diagnostics and labels, its type, and the optional initialiser.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) struct LocalBinding<'a> {
+    /// The local being introduced.
+    pub local: LocalId,
+    /// Source name, used as the slot's label.
+    pub name: &'a str,
+    /// Declared type of the local.
+    pub ty: &'a HirType,
+    /// Initialiser expression, absent for a bare declaration.
+    pub init: Option<&'a HirExpr>,
 }
 
-/// Bind the initialiser's SSA value directly, with no storage at all.
+/// Whether a local owns a `malloc`'d `AxleString` handed back by a native shim.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FfiStringOwnership {
+    Owned,
+    NotOwned,
+}
+
+/// Lowers a `let` declaration into a `Direct` SSA binding or an entry-block slot.
+pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    binding: LocalBinding<'_>,
+) -> Result<(), CodegenError> {
+    // Both are sema stamps; a binding absent from the table (a match-arm binder
+    // never reaches `var_decl`) answers with the reader's default.
+    let slot_class = read::local::slot_class(cg, binding.local);
+    let ownership = if read::local::owns_ffi_string(cg, binding.local) {
+        FfiStringOwnership::Owned
+    } else {
+        FfiStringOwnership::NotOwned
+    };
+
+    // An owned-`AxleString` local is forced to `Alloca`: the exit-path free needs
+    // a stable pointer to load from, which a `Direct` binding lacks.
+    if matches!(slot_class, SlotClass::Direct) && ownership == FfiStringOwnership::NotOwned {
+        return bind_direct(cg, binding);
+    }
+
+    bind_alloca(cg, binding, ownership)
+}
+
+/// Binds the initialiser's SSA value directly, with no storage at all.
 ///
-/// Sema's `slot_class::run` downgrades a local that is never mutated and
-/// never address-taken to `SlotClass::Direct`. With no `Assign(Local(_), _)`
-/// and no `&local` anywhere in the body, the init's SSA value *is* the value
-/// at every read site — sema scoping rejects use-before-decl outside the
-/// introducing scope, so the decl's def site dominates every later read. That
-/// skips the alloca + store + load chain `mem2reg` would otherwise fold.
+/// Sema's `slot_class::run` stamps `SlotClass::Direct` on a local that is never
+/// mutated and never address-taken. With no `Assign(Local(_), _)` and no
+/// `&local` in the body, the init's SSA value *is* the value at every read site,
+/// and the def site dominates every later read because sema scoping rejects
+/// use-before-decl. That skips the alloca + store + load chain `mem2reg` would
+/// otherwise fold.
 fn bind_direct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: LocalId,
-    name: &str,
-    ty: &HirType,
-    init: Option<&HirExpr>,
+    binding: LocalBinding<'_>,
 ) -> Result<(), CodegenError> {
-    let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
-    let v = lower_init(cg, init_expr, ty)?;
+    let init_expr = binding
+        .init
+        .ok_or_else(|| internal_err(msg::direct_local_no_initialiser(binding.name)))?;
+    let v = lower_init(cg, init_expr, binding.ty)?;
 
-    // The newtype is carried across the dispatcher → lowerer boundary; `.0` is
-    // unwrapped only here, at the `u32`-keyed storage layer.
+    // The `u32`-keyed storage layer is the one place the id is unwrapped.
     cg.state
         .bindings
         .locals
-        .insert(local.0, slot::LocalSlot::Direct(v));
+        .insert(binding.local.0, slot::LocalSlot::Direct(v));
     Ok(())
 }
 
-/// Give the local an entry-block slot, store its initialiser into it, and
-/// register the teardown an owned FFI string owes.
+/// Gives the local an entry-block slot, stores its initialiser into it, and
+/// registers the teardown an owned FFI string owes.
 fn bind_alloca<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: LocalId,
-    name: &str,
-    ty: &HirType,
-    init: Option<&HirExpr>,
-    owns_ffi_string: bool,
+    binding: LocalBinding<'_>,
+    ownership: FfiStringOwnership,
 ) -> Result<(), CodegenError> {
-    let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    let slot = cg.entry_slot(llvm_ty, name)?;
+    let llvm_ty = cg.mcg.type_mapper.map(binding.ty)?;
+    let slot = cg.entry_slot(llvm_ty, binding.name)?;
 
-    if let Some(init_expr) = init {
-        store_initialiser(cg, local, slot, ty, init_expr)?;
-    }
+    store_initialiser(cg, binding, slot)?;
 
     cg.state
         .bindings
         .locals
-        .insert(local.0, slot::LocalSlot::Alloca(slot));
+        .insert(binding.local.0, slot::LocalSlot::Alloca(slot));
 
-    // Sema flagged this local as owning a malloc'd `AxleString` from a native
-    // shim, so register the alloca for `emit_owned_ffi_string_frees` — read at
-    // every exit, even a path that skipped this decl, hence the entry zero init.
-    if owns_ffi_string {
+    // Registered for `emit_owned_ffi_string_frees`, which reads the slot at every
+    // exit, even one that skipped this declaration: hence the entry zero init.
+    if ownership == FfiStringOwnership::Owned {
         cg.zero_init_alloca_in_entry(slot)?;
         cg.state.scopes.owned_ffi_strings.push(slot);
     }
     Ok(())
 }
 
-/// Store the initialiser into the slot, then prime what the store made known.
+/// Stores the initialiser into the slot, then primes the caches the store made known.
 fn store_initialiser<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: LocalId,
+    binding: LocalBinding<'_>,
     slot: Addr<'ctx>,
-    ty: &HirType,
-    init_expr: &HirExpr,
 ) -> Result<(), CodegenError> {
+    let LocalBinding {
+        local,
+        ty,
+        init: Some(init_expr),
+        ..
+    } = binding
+    else {
+        return Ok(());
+    };
     let v = lower_init(cg, init_expr, ty)?;
     let store_inst = cg.typed_store(slot, v, ty)?;
 
-    // A slot holding the buffer's *address* (`HeapOwned` / `HeapShared` / `Borrow`
-    // / `ArenaRef` / `T[]` / `ptr<T>`) caches the SSA pointer so the first `arr[i]`
-    // skips the load; the shared `slot_holds_buffer_pointer` predicate keeps this
-    // from skipping one `cached_heap_pointer_payload` needs. Dominator-stable.
+    // A slot holding the buffer's *address* caches the SSA pointer so the first
+    // `arr[i]` skips the load; the shared `slot_holds_buffer_pointer` predicate
+    // keeps this in step with `cached_heap_pointer_payload`. Dominator-stable.
     if ty.slot_holds_buffer_pointer() {
         if let Some(p) = v.as_pointer() {
             cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local.0), p);
         }
     }
 
-    // Prime the per-block load cache with the value just stored, so a `load_local`
-    // in the same block reuses it instead of re-emitting `load i32, ptr %x`.
-    // Symmetric with the assign prime, under the same ownership rules.
+    // A `load_local` in the same block reuses the value just stored, as after an
+    // assignment.
     cg.record_local_load(local.0, v);
     cg.record_pending_local_store(local.0, store_inst);
     Ok(())
 }
 
-/// Lower an initialiser and bring it to the slot's own shape.
+/// Lowers an initialiser and brings it to the slot's own shape.
 ///
 /// Two coercions, both needed because sema accepts what LLVM will not: `let n
 /// : i64 = i32_expr` widens under assignability but a `store` needs an exact

@@ -19,7 +19,9 @@ use super::{sealed::Wraps, Int};
 
 /// An `i1` that came from an operation producing a truth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Cond<'ctx>(IntValue<'ctx>);
+pub struct Cond<'ctx> {
+    llvm: IntValue<'ctx>,
+}
 
 impl<'ctx> Wraps<'ctx> for Cond<'ctx> {
     type Llvm = IntValue<'ctx>;
@@ -28,11 +30,11 @@ impl<'ctx> Wraps<'ctx> for Cond<'ctx> {
     /// crossing: the public ways to obtain a `Cond` are the operations that
     /// produce one, and [`Cond::assume`].
     fn wrap(value: IntValue<'ctx>) -> Self {
-        Self(value)
+        Self { llvm: value }
     }
 
     fn llvm(self) -> IntValue<'ctx> {
-        self.0
+        self.llvm
     }
 }
 
@@ -52,7 +54,7 @@ impl<'ctx> Cond<'ctx> {
     ///
     /// [`Addr::assume`]: crate::ir::Addr::assume
     pub fn assume(value: Int<'ctx>) -> Self {
-        Self(value.llvm())
+        Self { llvm: value.llvm() }
     }
 
     /// `true` when this predicate is the constant `false`, so the path it
@@ -62,7 +64,7 @@ impl<'ctx> Cond<'ctx> {
     /// asked there: a guard that always trips is a caller computing something
     /// it did not mean, and belongs in the IR where it can be seen.
     pub fn is_const_false(self) -> bool {
-        self.0.is_const() && self.0.get_zero_extended_constant() == Some(0)
+        self.llvm.is_const() && self.llvm.get_zero_extended_constant() == Some(0)
     }
 
     /// `true` when this predicate is the constant `true`.
@@ -71,7 +73,7 @@ impl<'ctx> Cond<'ctx> {
     /// *claim* is made rather than a path guarded, since `llvm.assume(true)`
     /// tells the optimiser nothing and is pure noise in the dump.
     pub fn is_const_true(self) -> bool {
-        self.0.is_const() && self.0.get_zero_extended_constant() == Some(1)
+        self.llvm.is_const() && self.llvm.get_zero_extended_constant() == Some(1)
     }
 
     /// The predicate as an integer, for the paths that store or return it
@@ -81,6 +83,6 @@ impl<'ctx> Cond<'ctx> {
     /// Not a way back to arithmetic: what comes out is the same `i1`, and an
     /// operation wanting a wider integer has to widen it explicitly.
     pub fn as_int(self) -> Int<'ctx> {
-        Int::wrap(self.0)
+        Int::wrap(self.llvm)
     }
 }

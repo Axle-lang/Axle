@@ -1,30 +1,23 @@
-//! Pure classifier: from an allocation site's HIR shape and the
-//! configured thresholds, decide which [`HirAllocStrategy`] codegen
-//! will emit. Centralising the logic here keeps codegen a strict
-//! transcriber — it dispatches on the stamped variant and never
-//! computes the routing itself.
+//! Pure classifier: an allocation site's HIR shape and the configured
+//! thresholds decide the [`HirAllocStrategy`] codegen emits, so codegen
+//! dispatches on the stamped variant and never routes itself.
 //!
-//! The decision waterfall:
+//! The waterfall:
 //!
-//! 1. `T[N](v)` with constant `N`, constant byte size for the
-//!    element, `N * size ≤ STACK_ALLOC_BYTES_MAX`, byte-replicable
-//!    fill → [`HirAllocStrategy::StackAlloca`].
-//! 2. `T[N](0)` with both constants, total `≥ HUGE_PAGE_MIN_BYTES`
-//!    → [`HirAllocStrategy::HugeCalloc`].
-//! 3. `T[N](0)` with both constants, total below huge threshold →
-//!    [`HirAllocStrategy::LibcCalloc`].
-//! 4. `T[N](v)` (non-zero fill, both constants, total ≥ huge) or
-//!    `malloc<T>(N)` with constant total ≥ huge → [`HirAllocStrategy::HugeAlloc`].
-//! 5. Everything else → [`HirAllocStrategy::LibcMalloc`].
+//! 1. `T[N](v)` with constant `N` and element size, `N * size ≤
+//!    STACK_ALLOC_BYTES_MAX`, byte-replicable fill → `StackAlloca`.
+//! 2. `T[N](0)`, both constants, total `≥ HUGE_PAGE_MIN_BYTES` → `HugeCalloc`.
+//! 3. `T[N](0)`, both constants, below that → `LibcCalloc`.
+//! 4. `T[N](v)` (non-zero fill, both constants) or `malloc<T>(N)` with constant
+//!    total `≥ HUGE_PAGE_MIN_BYTES` → `HugeAlloc`.
+//! 5. Everything else → `LibcMalloc`.
 //!
-//! `malloc<T>(N)` has a rung ahead of all of these: a constant-count buffer of
-//! plain scalars that the escape stamp confined to its frame, and whose region
-//! fits `STACK_ALLOC_BYTES_MAX`, is [`HirAllocStrategy::StackAlloca`]. The
-//! allocation site and the scope-exit release both ask [`decide_malloc_array`],
-//! so a buffer placed in the frame is a buffer nothing frees.
+//! `malloc<T>(N)` has a rung ahead of these: a constant-count buffer of plain
+//! scalars confined to its frame and fitting `STACK_ALLOC_BYTES_MAX` is
+//! `StackAlloca`. The allocation site and the scope-exit release both ask
+//! [`decide_malloc_array`], so a buffer placed in the frame is one nothing frees.
 //!
-//! Shared / arena / FFI-handle allocations always route to their
-//! dedicated variant.
+//! Shared, arena and FFI-handle allocations route to their dedicated variant.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
@@ -200,8 +193,8 @@ pub(super) fn const_count(expr: &HirExpr) -> Option<u64> {
 pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     let (raw, width) = match &value.kind {
         HirExprKind::IntLiteral(n) => (*n as u64, value.ty.storage_bit_width()?),
-        HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, 8),
-        HirExprKind::CharLiteral(c) => (*c as u32 as u64, 32),
+        HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, u8::BITS),
+        HirExprKind::CharLiteral(c) => (*c as u32 as u64, u32::BITS),
         // IEEE-754: `+0.0 == -0.0` but their bit patterns differ (the sign bit of
         // `-0.0` is set), so only `+0.0` is byte-replicable. Without this gate sema
         // would stamp a uniform `fill_byte` on a `f64[N](-0.0)` whose bytes are not.
@@ -211,16 +204,16 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
         HirExprKind::NullLiteral => return Some(0),
         _ => return None,
     };
-    if width == 0 || width > 64 {
+    if width == 0 || width > u64::BITS {
         return None;
     }
     let lowest = (raw & 0xFF) as u8;
-    let bytes = (width / 8).max(1);
+    let bytes = (width / u8::BITS).max(1);
     let mut tiled: u64 = 0;
     for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
+        tiled |= (lowest as u64) << (i * u8::BITS);
     }
-    let mask = if width >= 64 {
+    let mask = if width >= u64::BITS {
         u64::MAX
     } else {
         (1u64 << width) - 1
@@ -232,19 +225,15 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     }
 }
 
-/// `true` when flipping `uninit_ok` to `true` on this `ArrayRepeat`
-/// would still leave the buffer on a tier that `drop_insertion` frees
-/// at scope exit (i.e. [`classify_array_buffer_init`] returns `Some`
-/// for the post-flip shape).
+/// `true` when flipping `uninit_ok` on this `ArrayRepeat` still leaves the
+/// buffer on a tier `drop_insertion` frees at scope exit
+/// ([`classify_array_buffer_init`] returns `Some` for the post-flip shape).
 ///
-/// `uninit_alloc` calls this *before* setting `uninit_ok`: dropping the
-/// zero-fill is only sound when the resulting buffer is heap-allocated
-/// and freed. A buffer that stays on [`HirAllocStrategy::StackAlloca`]
-/// (or any tier `buffer_drop` returns `None` for) must keep its fill —
-/// `drop_insertion` ran earlier and registered no free for it, so a
-/// later flip-then-malloc would leak. Reusing the same tier classifiers
-/// keeps this guard in lock-step with the free-site decision (no
-/// duplicated threshold, CONV-007).
+/// `uninit_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
+/// sound only for a heap buffer that is freed. A buffer staying on
+/// `StackAlloca` (or any tier `buffer_drop` answers `None` for) keeps its
+/// fill, since `drop_insertion` registered no free for it. The same tier
+/// classifiers keep this guard in step with the free-site decision.
 pub(crate) fn array_repeat_freed_when_uninit(value: &HirExpr, count: &HirExpr) -> bool {
     // Evaluate the *pre-flip* tier (`uninit_ok = false`) — the exact shape
     // `drop_insertion` classified when it decided whether to register a free. A
@@ -345,16 +334,12 @@ impl ArrayHolder {
 
 /// Decide the strategy + runtime guard for `malloc<T>(count)`.
 ///
-/// The huge-page tier decision compares the **payload** size
-/// (`elem_size * count`) against the threshold, not the real
-/// allocation (`payload + ARRAY_HEADER_SIZE`). This is intentional:
-/// the threshold gates on the user-visible payload. Pairing stays
-/// safe because `payload ≥ THRESH ⇒ payload + header ≥ THRESH`, so a
-/// payload routed to `HugeAlloc` is always freed via the huge path,
-/// and a payload kept on `LibcMalloc` is always freed via `libc::free`
-/// — no mmap/libc mismatch. The only effect is that a payload sitting
-/// just under the threshold (within one header of it) stays on libc,
-/// a pure heuristic boundary, never a correctness issue.
+/// The huge-page tier compares the **payload** size (`elem_size * count`)
+/// against the threshold, not the allocation (`payload + ARRAY_HEADER_SIZE`).
+/// Pairing stays safe because `payload ≥ THRESH ⇒ payload + header ≥ THRESH`:
+/// a payload routed to `HugeAlloc` is freed via the huge path and one kept on
+/// `LibcMalloc` via `libc::free`. A payload within one header of the threshold
+/// stays on libc, a heuristic boundary only.
 pub(super) fn decide_malloc_array(
     m: &HirMallocArray,
     holder: ArrayHolder,

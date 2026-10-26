@@ -1,12 +1,6 @@
-//! HIR function declaration and body emission.
-//!
-//! Pass layout:
-//!   - [`declare`] registers the LLVM function (signature only),
-//!     once per `HirFunction` in `HirProgram.functions`.
-//!   - [`emit_body`] positions the builder at the function's entry
-//!     block, binds parameters, and delegates to the statement
-//!     dispatcher. Falls back to [`return_policy::emit_default_return`]
-//!     when the body leaves the entry block unterminated.
+//! HIR function declaration ([`declare`], signature only, once per
+//! `HirFunction`) and body emission ([`emit_body`], which falls back to
+//! [`return_policy::emit_default_return`] when the body leaves its block open).
 
 mod arena_scope;
 mod bind_params;
@@ -16,11 +10,7 @@ mod main_prologue;
 pub(in crate::hir_codegen) mod prof_hooks;
 mod return_policy;
 
-// Re-exports expose the submodule items on the `super::functions::*`
-// path. `mod.rs::compile` calls `declare` + `emit_body`.
-//
-// `arena_scope` carries no re-export: it hangs its two helpers off
-// `ProgramCodegen` as methods, reachable wherever the carrier is.
+// `arena_scope` has no re-export: its helpers are `ProgramCodegen` methods.
 pub(super) use declare::declare;
 pub(super) use emit_body::emit_body;
 
@@ -69,14 +59,12 @@ mod tests {
         assert!(module.function("answer").is_some());
     }
 
-    /// A function that uses `ArenaAlloc` must snapshot the inherited
-    /// bump position and rewind to it before `ret`. Both the mark and
-    /// the reset are inlined (no `axle_arena_mark` FFI call): the mark
-    /// packs the count globals, and the reset restores the cursor inline,
-    /// dropping to `@axle_arena_reset_to_mark` only on its cold path.
-    /// Rewinding — rather than releasing the whole chunk pool — is what
-    /// lets an arena callee return without reclaiming its caller's live
-    /// objects.
+    /// A function that uses `ArenaAlloc` must snapshot the inherited bump
+    /// position and rewind to it before `ret`. Both are inlined (no
+    /// `axle_arena_mark` FFI call); the reset drops to
+    /// `@axle_arena_reset_to_mark` only on its cold path. Rewinding rather than
+    /// releasing the whole pool lets an arena callee return without reclaiming
+    /// its caller's live objects.
     #[test]
     fn test_emit_body_arena_using_function_marks_then_rewinds() {
         use axle_hir::HirArenaAllocation;
@@ -121,9 +109,8 @@ mod tests {
             Span::dummy(),
         );
         let mut f = fn_with_body("uses_arena", HirType::Unit, body);
-        // Sema's `hir_analyses::arena_usage::compute` would set this on a
-        // full-pipeline build. Here we drive codegen directly so set
-        // it manually — the codegen behaviour is what's under test.
+        // Sema's `arena_usage` sets this on a full pipeline; codegen is driven
+        // directly here.
         f.uses_arena = true;
         hir.push_function(f);
 
@@ -141,16 +128,15 @@ mod tests {
             "the inlined mark/reset must read the chunk-count global; IR was:\n{}",
             ir
         );
-        // The reset is inlined too, but its cold path still calls the
-        // runtime to pop+free chunks pushed since the mark.
+        // The inlined reset's cold path calls the runtime to free chunks pushed
+        // since the mark.
         assert!(
             ir.contains("@axle_arena_reset_to_mark"),
             "function with ArenaAlloc must rewind to its mark; IR was:\n{}",
             ir
         );
-        // The whole-pool free-all must never appear on a function exit:
-        // it would reclaim the caller's live arena objects. Anchored on
-        // the open paren so `@axle_arena_reset_to_mark` doesn't match.
+        // A whole-pool free would reclaim the caller's live arena objects.
+        // Anchored on the open paren so `@axle_arena_reset_to_mark` is not matched.
         assert!(
             !ir.contains("@axle_arena_reset("),
             "function exit must rewind, never free the whole pool; IR was:\n{}",
@@ -158,9 +144,8 @@ mod tests {
         );
     }
 
-    /// Regression guard: a function with NO arena allocations must
-    /// not emit the mark or the rewind (otherwise every leaf function
-    /// would pay two unnecessary runtime calls per invocation).
+    /// A function with NO arena allocations must emit neither the mark nor the
+    /// rewind, or every leaf function would pay for them.
     #[test]
     fn test_emit_body_arena_free_function_emits_no_arena_call() {
         let ctx = Context::new();
@@ -264,11 +249,9 @@ mod tests {
         module.verify().expect("valid IR");
     }
 
-    /// A non-Unit function whose body falls off the end without a
-    /// `return` (a shape sema's "missing return" check rejects, so
-    /// unreachable on a clean program) must emit the `unreachable`
-    /// fallback terminator — the defence-in-depth net that makes the
-    /// verifier scream rather than emitting a malformed `ret`.
+    /// A non-Unit function whose body falls off the end without a `return`
+    /// (rejected by sema's missing-return check) must emit the `unreachable`
+    /// fallback terminator rather than a malformed `ret`.
     #[test]
     fn test_non_unit_fall_off_emits_unreachable() {
         let ctx = Context::new();
@@ -284,10 +267,8 @@ mod tests {
         );
     }
 
-    /// `tail_expr_returns = true` with a `body.result` of `None` is a
-    /// sema↔codegen drift (sema stamped "the tail expression is the
-    /// return value" but left no tail expression). `emit_body` must
-    /// surface a typed `internal_err`, not panic or silently succeed.
+    /// `tail_expr_returns = true` with no `body.result` is sema↔codegen drift;
+    /// `emit_body` must surface a typed `internal_err`, not panic or succeed.
     #[test]
     fn test_tail_returns_without_result_is_internal_err() {
         use crate::error::CodegenError;
@@ -343,14 +324,11 @@ mod tests {
         ty
     }
 
-    /// A native stdlib handle-class ctor keeps a synthetic
-    /// `self : User(class)` param at index 0 on the HIR side (sema's
-    /// `check_ctor_signature` validates `new C(args)` with the standard
-    /// `skip(1)` arity rule), but the FFI shim allocates the handle and
-    /// returns it — it never receives one. `SelfAbiKind::SynthesizedNotPassed`
-    /// is that contract, and `declare` must expose `params.len() - 1` LLVM
-    /// parameters for it; otherwise every call site (which passes user args
-    /// only) mismatches the declaration.
+    /// A native stdlib handle-class ctor keeps a synthetic `self : User(class)`
+    /// param at index 0 on the HIR side, but the FFI shim allocates and returns
+    /// the handle and never receives one. `SelfAbiKind::SynthesizedNotPassed` is
+    /// that contract: `declare` must expose `params.len() - 1` LLVM parameters,
+    /// or every call site (which passes user args only) mismatches.
     #[test]
     fn test_synthesized_self_abi_strips_the_receiver_slot() {
         let ctx = Context::new();
@@ -375,13 +353,12 @@ mod tests {
         );
     }
 
-    /// The control that names what the ABI is *not* read from: this function
-    /// satisfies every term of a name-and-shape test — native, a mangled
-    /// symbol ending in the ctor suffix, and a first parameter typed on a
-    /// registered stdlib handle class — yet declares no synthesised receiver.
-    /// Its signature must keep both parameters. A reader that decided the ABI
-    /// from the spelling would strip one here and hand the callee its first
-    /// user argument as `self`.
+    /// The control: this function satisfies every term of a name-and-shape test
+    /// (native, a mangled symbol ending in the ctor suffix, a first parameter
+    /// typed on a registered stdlib handle class) yet declares no synthesised
+    /// receiver, so its signature keeps both parameters. A reader deciding from
+    /// the spelling would strip one and hand the callee its first user argument
+    /// as `self`.
     #[test]
     fn test_ctor_spelling_without_the_stamp_keeps_every_param() {
         let ctx = Context::new();
@@ -405,10 +382,9 @@ mod tests {
         );
     }
 
-    /// An ordinary receiver is passed, not stripped: `SelfAbiKind::Pointer`
-    /// and `HandleIndex` both leave the signature's arity alone. Stripping a
-    /// real receiver would leave the callee reading its first argument as
-    /// `self`.
+    /// `SelfAbiKind::Pointer` and `HandleIndex` leave the signature's arity
+    /// alone; stripping a real receiver would make the callee read its first
+    /// argument as `self`.
     #[test]
     fn test_passed_receiver_abis_keep_the_receiver_slot() {
         for abi in [SelfAbiKind::Pointer, SelfAbiKind::HandleIndex] {

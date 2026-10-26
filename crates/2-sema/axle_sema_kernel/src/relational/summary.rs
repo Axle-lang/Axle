@@ -34,7 +34,7 @@ use crate::relational::{row_bound, Dbc, DiffKey, Graph, MaxBound};
 pub fn summarize(dbc: &Dbc, interface: &[u32], max_hops: u32) -> Dbc {
     let mut out = Dbc::new();
     for (dk, c) in closure_edges(&Graph::of(dbc), interface, max_hops) {
-        out.set(dk, MaxBound(c));
+        out.set(dk, MaxBound { limit: c });
     }
     out
 }
@@ -73,8 +73,13 @@ pub fn rename(dbc: &Dbc, map: &BTreeMap<u32, u32>) -> Dbc {
             continue;
         }
         let dk = DiffKey::new(hi, lo);
-        let cur = out.get(&dk).0;
-        out.set(dk, MaxBound(cur.min(bound.0)));
+        let cur = out.get(&dk).limit;
+        out.set(
+            dk,
+            MaxBound {
+                limit: cur.min(bound.limit),
+            },
+        );
     }
     out
 }
@@ -84,7 +89,7 @@ pub fn rename(dbc: &Dbc, map: &BTreeMap<u32, u32>) -> Dbc {
 /// narrowing it. The generic "apply a summary / assumption to the caller state".
 pub fn tighten_into(into: &mut Dbc, from: &Dbc) {
     for (edge, bound) in from.iter() {
-        tighten(into, *edge, bound.0);
+        tighten(into, *edge, bound.limit);
     }
 }
 
@@ -141,7 +146,7 @@ mod tests {
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
-        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+        dbc.set(DiffKey::new(hi, lo), MaxBound { limit: c });
     }
 
     #[test]
@@ -206,13 +211,17 @@ mod tests {
         edge(&mut from, 0, 1, -1); // tighter
         edge(&mut from, 2, 3, 5); // new
         tighten_into(&mut into, &from);
-        assert_eq!(into.get(&DiffKey::new(0, 1)).0, -1, "tightened");
-        assert_eq!(into.get(&DiffKey::new(2, 3)).0, 5, "absorbed the new edge");
+        assert_eq!(into.get(&DiffKey::new(0, 1)).limit, -1, "tightened");
+        assert_eq!(
+            into.get(&DiffKey::new(2, 3)).limit,
+            5,
+            "absorbed the new edge"
+        );
         // A looser `from` edge never loosens `into`.
         let mut loose = Dbc::new();
         edge(&mut loose, 0, 1, 100);
         tighten_into(&mut into, &loose);
-        assert_eq!(into.get(&DiffKey::new(0, 1)).0, -1, "stayed tight");
+        assert_eq!(into.get(&DiffKey::new(0, 1)).limit, -1, "stayed tight");
     }
 
     #[test]

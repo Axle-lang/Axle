@@ -10,7 +10,7 @@
 //!   * **why does this instruction exist** — no debug info, and a label names a
 //!     kind of lowering rather than a node.
 //!
-//! Both are answerable now because the compiler records them: the decision
+//! Both are answerable because the compiler records them: the decision
 //! journal (`axle_hir::decision`) keeps `Applied(Reason)` / `Declined(Blocker)`
 //! per site, and the lowering attribution (`axle_codegen::attribution`) keeps
 //! which node produced which SSA value. This module compiles *while those
@@ -106,7 +106,7 @@ fn function_name<'u>(unit: &'u Unit, d: &Decision) -> Option<&'u str> {
 /// What was decided across the whole program — the shape that says where to
 /// look next without printing anything per site.
 ///
-/// The two tiers are reported apart. Every pass files a `PASS_EFFECT` verdict
+/// The two tiers are reported apart. Every pass files a `Subject::PassEffect` verdict
 /// saying whether it changed anything, so those rows are as numerous as the
 /// schedule and would bury the per-site verdicts they are not comparable to:
 /// "this pass ran and moved nothing" is a coarse locator, "this index was not
@@ -365,14 +365,18 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-    struct Ids(HashSet<axle_hir::HirNodeId>);
+    struct Ids {
+        ids: HashSet<axle_hir::HirNodeId>,
+    }
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            self.0.insert(e.id);
+            self.ids.insert(e.id);
             walk_hir_expr(self, e);
         }
     }
-    let mut ids = Ids(HashSet::new());
+    let mut ids = Ids {
+        ids: HashSet::new(),
+    };
     ids.visit_block(&f.body);
-    ids.0
+    ids.ids
 }

@@ -38,184 +38,15 @@
 //! reads it to resolve a `spawn`-through-a-trait-typed-receiver dispatch to every
 //! concrete override). Exit: the two stamps above.
 
+mod field_types;
+mod run;
 mod seed;
 mod stamp;
 
-use std::collections::HashSet;
-
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
-
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-
-/// Compute the per-class thread-local set, stamp it onto every refcount
-/// node ([`stamp::stamp_atomicity`]), and store the raw set on
-/// [`HirProgram::thread_local_shared_classes`] for the few node-less
-/// call sites. Idempotent: recomputed from scratch each run.
-pub(crate) fn run(program: &mut HirProgram) {
-    let ownership = OwnershipFacts::build(program);
-
-    let mut escaping: HashSet<TypeId> = HashSet::new();
-    let mut reachable: HashSet<TypeId> = HashSet::new();
-    let mut worklist: Vec<TypeId> = Vec::new();
-
-    seed::seed_spawn_sites(
-        program,
-        &ownership,
-        &mut escaping,
-        &mut reachable,
-        &mut worklist,
-    );
-    seed::seed_native_functions(program, &mut escaping, &mut reachable, &mut worklist);
-    seed::close_over_field_graph(program, &mut escaping, &mut reachable, &mut worklist);
-
-    let universe = stamp::collect_universe(program);
-    let thread_local: HashSet<TypeId> = universe.difference(&escaping).copied().collect();
-
-    stamp::stamp_atomicity(program, &thread_local);
-    program.thread_local_shared_classes = thread_local;
-}
-
-/// Every field type declared directly on `def` — struct/class/exception
-/// fields, or the flattened payload types of every enum variant. Empty for
-/// a trait or alias (neither carries a field/payload shape). Shared by
-/// [`seed::close_over_field_graph`] (walks only reachable classes) and
-/// [`stamp::collect_universe`] (walks every class unconditionally).
-pub(in crate::hir_analyses) fn type_field_types(def: &HirTypeDef) -> Vec<&HirType> {
-    match def {
-        HirTypeDef::Struct { fields, .. }
-        | HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. } => fields.iter().map(|f: &HirField| &f.ty).collect(),
-        HirTypeDef::Enum { variants, .. } => {
-            variants.iter().flat_map(|v| v.fields.iter()).collect()
-        }
-        HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => Vec::new(),
-    }
-}
-
-/// Collect into `out` every terminal class id nested anywhere in `ty` — the
-/// successor / seed relation the thread-locality taint follows. Descends the
-/// pointer / nullable / arena wrappers, one or more `Array` levels, **and**
-/// the composite value carriers that genuinely hold instances: `Tuple`
-/// elements and a concurrency handle's result (`Future<T>`).
-///
-/// This is the multi-class generalisation of `peel_class_id_through_array`,
-/// which yields at most one class and stops at a composite: a `Shared<D>`
-/// smuggled inside a `(Shared<D>, i32)` tuple field, or a `Future<Shared<D>>`,
-/// is a real reachability edge that the single-peel form silently drops —
-/// leaving `D` wrongly promotable to the non-atomic refcount path even though
-/// it escapes through the composite (a torn cross-thread count → double-free).
-///
-/// A `Function` value is deliberately **not** descended: a stored fn / closure
-/// holds no instance per signature type, and a captured `Shared<D>` lives in
-/// the closure's separate env class, reached through the ordinary field graph.
-/// `Range` / raw `Ptr` / `Vec` / scalars own no class instance either.
-pub(in crate::hir_analyses) fn collect_nested_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
-    match ty {
-        HirType::User(id) => out.push(*id),
-        // Under-collecting promotes a shared class to the non-atomic count.
-        HirType::TraitObject { trait_id, args } => {
-            out.push(*trait_id);
-            for arg in args {
-                collect_nested_class_ids(arg, out);
-            }
-        }
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::HeapWeak(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::Future(inner) => collect_nested_class_ids(inner, out),
-        HirType::ArenaRef(inner, _) => collect_nested_class_ids(inner, out),
-        HirType::Array { elem, .. } => collect_nested_class_ids(elem, out),
-        HirType::Tuple(elems) => {
-            for e in elems {
-                collect_nested_class_ids(e, out);
-            }
-        }
-        HirType::Function(_)
-        | HirType::Range(_)
-        | HirType::Ptr(_)
-        | HirType::Vec { .. }
-        | HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::Error
-        | HirType::String
-        | HirType::TypeParam(_) => {}
-    }
-}
-
-/// Collect into `out` every class id that sits **under a `HeapShared` /
-/// `HeapWeak` layer** anywhere in `ty` — the classes whose shared block is
-/// co-owned along `ty` and must therefore stay on the atomic refcount path
-/// when `ty` escapes. Descends the same wrapper / array / `Tuple` /
-/// `Future` carriers as [`collect_nested_class_ids`], so a
-/// `(Shared<D>, i32)` tuple field or a `Future<Shared<D>>` still taints `D`.
-///
-/// The critical soundness edge: an under-collection here (a `Shared<D>`
-/// missed because it hid in a composite) promotes `D` to a non-atomic
-/// inc/dec while it is in fact shared across a `spawn` boundary — a torn
-/// strong count → double free. Over-collection only forgoes the thread-local
-/// optimisation, so descending liberally is the safe direction.
-pub(in crate::hir_analyses) fn collect_shared_weak_class_ids(ty: &HirType, out: &mut Vec<TypeId>) {
-    match ty {
-        HirType::HeapShared(inner) | HirType::HeapWeak(inner) => {
-            // Every class reachable under the shared/weak layer co-owns the
-            // block; then keep descending for a deeper `Shared<Shared<D>>` /
-            // `Shared<(Weak<E>,)>` nesting.
-            collect_nested_class_ids(inner, out);
-            collect_shared_weak_class_ids(inner, out);
-        }
-        HirType::HeapOwned(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::Future(inner) => collect_shared_weak_class_ids(inner, out),
-        HirType::ArenaRef(inner, _) => collect_shared_weak_class_ids(inner, out),
-        HirType::Array { elem, .. } => collect_shared_weak_class_ids(elem, out),
-        HirType::Tuple(elems) => {
-            for e in elems {
-                collect_shared_weak_class_ids(e, out);
-            }
-        }
-        // A `Shared<D>` in the arguments co-owns the block as one in a tuple does.
-        HirType::TraitObject { args, .. } => {
-            for arg in args {
-                collect_shared_weak_class_ids(arg, out);
-            }
-        }
-        HirType::User(_)
-        | HirType::Function(_)
-        | HirType::Range(_)
-        | HirType::Ptr(_)
-        | HirType::Vec { .. }
-        | HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::Error
-        | HirType::String
-        | HirType::TypeParam(_) => {}
-    }
-}
+pub(in crate::hir_analyses) use field_types::{
+    collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
+};
+pub(crate) use run::run;
 
 #[cfg(test)]
 mod tests {
@@ -223,11 +54,12 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, FnAbi, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirSpawn, HirStmt, HirStmtKind,
-        ParamId, Visibility,
+        HirField, HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirSpawn, HirStmt,
+        HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
     };
 
     use super::*;
+    use axle_hir::{HirProgram, TypeId};
 
     fn sp() -> Span {
         Span::new(0, 1)

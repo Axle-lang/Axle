@@ -47,7 +47,7 @@ fn fact(n : i32, acc : i32) : i32 {
 
 ## Algorithm (data flow)
 
-1. **Detect** (`count_rewritable`): scan the body for *rewritable* tail
+1. **Detect** (`TailSelfCalls::in_block`): scan the body for *rewritable* tail
    self-returns. `is_tail_self(e, self_id, arity)` matches
    `return Call(Function(self_id), args)` with `args.len() == arity`.
 2. **Shadow** (`prepare_shadows`): one mutable shadow local per
@@ -106,7 +106,7 @@ iteration re-initialises the local. The sample
 ## Non-terminating input
 
 A recursion with no base case (`fn loop(n) { return loop(n+1); }`) still
-satisfies `block_terminates`, since every leaf is a `return`. It is therefore
+satisfies `HirBlock::terminates`, since every leaf is a `return`. It is therefore
 eligible. The original and the rewrite are both non-terminating, so the "does it
 stop" answer is the same.
 
@@ -162,4 +162,4 @@ the function qualifies.
 | Mutual recursion | Not detected: only a self-call whose target is the function itself is matched | `calls_itself` and `is_tail_self` in `hir_passes/loops/self_tail_call/` |
 | Non-tail self-call (for example `return f() + 0;`) | Not rewritten: the call is not the whole of what the function returns. Refused with `RecursionNotInTailPosition` | `is_tail_self` in `hir_passes/loops/self_tail_call/rewrite.rs` |
 | `own` parameter that is not a by-value scalar | Refused by design: overwriting its shadow would leak. Refused with `ParameterOwnsItsArgument` | `is_tre_shadowable` in `hir_passes/loops/self_tail_call/eligibility.rs` |
-| Self-call inside a loop, `try`, `synchronized` or `defer` | Left as a call: the `continue` would target the wrong construct, or skip finalisation | `count_in_stmt` and `expand_stmt` in `hir_passes/loops/self_tail_call/` |
+| Self-call inside a loop, `try`, `synchronized` or `defer` | Left as a call: the `continue` would target the wrong construct, or skip finalisation | `TailSelfCalls::in_stmt` and `expand_stmt` in `hir_passes/loops/self_tail_call/` |

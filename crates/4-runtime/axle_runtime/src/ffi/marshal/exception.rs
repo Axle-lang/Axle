@@ -32,14 +32,10 @@ const RAISED_MESSAGE_BYTES: usize = 512;
 type RaisedMessage = StackStr<RAISED_MESSAGE_BYTES>;
 
 impl AxleException {
-    /// Raise an exception of an arbitrary class through the native
-    /// throw bridge. The returned `Self` is a ZST stub — the actual
-    /// side effect is the throw, not the construction.
-    ///
-    /// Takes `&str` for both arguments so call sites in
-    /// `axle_stdlib/native/*.rs` don't need a trailing `.to_string()`
-    /// on the class constant (`exception_class_name::IO_EXCEPTION`,
-    /// already a `&'static str`) or on borrowed message slices.
+    /// Raise an exception of any class through the native throw bridge; the
+    /// returned stub is a ZST, the throw is the effect. Both arguments are
+    /// `&str` so call sites pass class constants and borrowed messages as they
+    /// are.
     pub fn raise(kind: &str, message: &str) -> Self {
         raise(kind, message);
         Self
@@ -83,77 +79,112 @@ impl AxleException {
         Self
     }
 
-    /// Most recent `(class, message)` pair raised on this thread, or
-    /// `None` if no exception has been raised since the last
-    /// [`AxleException::reset_last_raised`]. Debug-build readback — the
-    /// production path is `crate::exception::throw_native_str`
-    /// (`axle_native_throw` for codegen-emitted throws).
+    /// The most recent `(class, message)` raised on this thread since the last
+    /// [`AxleException::reset_last_raised`], for tests and debug builds; the
+    /// production path is `crate::exception::throw_native_str`.
     #[cfg(any(test, debug_assertions))]
     pub fn last_raised() -> Option<(String, String)> {
-        last_raised::with(|s| s.clone())
+        last_raised::read()
     }
 
     /// Clear the thread-local raise slot.
     #[cfg(any(test, debug_assertions))]
     pub fn reset_last_raised() {
-        last_raised::set(None);
+        last_raised::clear();
     }
 }
 
 #[cfg(any(test, debug_assertions))]
 mod last_raised {
-    //! Thread-local mirror of the most recently raised native
-    //! exception — the test-readback channel for `raise`. Since
-    //! `AxleException` is a ZST the `*err` write is a no-op, so the
-    //! only way a test inspects the raised kind/message is through
-    //! this slot.
+    //! Thread-local mirror of the most recently raised native exception — the
+    //! test-readback channel for `raise`. `AxleException` is a ZST, so the only
+    //! way a test inspects the raised class and message is this slot.
     //!
     //! Compiled into builds with debug assertions — `dev`, which `test`
-    //! inherits — and never into the shipped archives. The slot holds two
-    //! `String`s, so it has drop glue, and a thread-local with drop glue
-    //! makes the compiler emit a TLS teardown callback the linker treats
-    //! as a root — one that reaches std's panic printer, so the printer
-    //! stays linked into a binary that would otherwise drop it. A release
-    //! archive must not carry that; a dev one already keeps its panic
-    //! messages.
+    //! inherits — and never into the shipped archives. The slot is two
+    //! fixed-capacity stack buffers: it never allocates, so a raise has the
+    //! same allocation pattern in every profile, and it has no drop glue, so
+    //! the thread-local registers no TLS teardown callback (one the linker
+    //! would treat as a root into std's panic printer). A class or message
+    //! past its capacity is cut, which no test reads back.
     //!
     //! Keyed on the build rather than on a feature, so every build of this
-    //! crate in one profile is the same artefact: a feature turned on by a
-    //! downstream crate's tests, or by the IDE, would compile the runtime
-    //! and everything above it a second time.
-    use std::cell::RefCell;
+    //! crate in one profile is the same artefact.
+
+    use core::cell::RefCell;
+    use core::fmt::Write as _;
+
+    use crate::stackfmt::StackStr;
+
+    /// Room for a class name; the stdlib's longest is well inside it.
+    const CLASS_BYTES: usize = 128;
+
+    /// Room for the raw message a raise was handed, before its own clipping.
+    const MESSAGE_BYTES: usize = 2048;
+
+    struct Raised {
+        class: StackStr<CLASS_BYTES>,
+        message: StackStr<MESSAGE_BYTES>,
+    }
 
     thread_local! {
-        static SLOT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+        static SLOT: RefCell<Option<Raised>> = const { RefCell::new(None) };
     }
 
-    pub fn with<R>(f: impl FnOnce(&Option<(String, String)>) -> R) -> R {
-        SLOT.with(|s| f(&s.borrow()))
+    /// Remember a raise, replacing the previous one.
+    pub fn record(class: &str, message: &str) {
+        let mut raised = Raised {
+            class: StackStr::new(),
+            message: StackStr::new(),
+        };
+        // Infallible: `StackStr` truncates instead of failing.
+        let _ = raised.class.write_str(class);
+        let _ = raised.message.write_str(message);
+        SLOT.with(|slot| *slot.borrow_mut() = Some(raised));
     }
 
-    pub fn set(v: Option<(String, String)>) {
-        SLOT.with(|s| *s.borrow_mut() = v);
+    /// Forget the remembered raise.
+    pub fn clear() {
+        SLOT.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    /// The remembered `(class, message)`; allocates only here, in the reader.
+    pub fn read() -> Option<(String, String)> {
+        SLOT.with(|slot| {
+            slot.borrow().as_ref().map(|raised| {
+                (
+                    raised.class.as_str().to_owned(),
+                    raised.message.as_str().to_owned(),
+                )
+            })
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The slot owns no heap block and registers no teardown: that is what
+        /// keeps a debug raise allocation-free and the thread's exit callback
+        /// list identical to a release build's.
+        #[test]
+        fn test_the_mirror_slot_has_no_drop_glue() {
+            assert!(!core::mem::needs_drop::<Option<Raised>>());
+        }
     }
 }
 
-/// Surface a native-side error through the runtime throw path
-/// **and** stash the payload in the test-only thread-local.
+/// Surface a native-side error through the runtime throw path, and in debug
+/// builds record it for [`AxleException::last_raised`].
 ///
-/// Routes through [`crate::exception::throw_native_str`] (the internal
-/// throw bridge — see [`crate::exception`]), which (a) looks the class id
-/// up in the registry codegen populates at `main`-startup, (b) eprintln's
-/// the diagnostic so end users see it, and (c) stashes a placeholder in
-/// the thread-local exception slot so the next `axle_has_exception` poll
-/// fires the catch dispatch. `class` and `message` are handed over as
-/// borrowed `&str`s — no `CString` allocation, no NUL-terminator scan —
-/// since `throw_native_str` is a same-crate call, not the `extern "C"`
-/// boundary `axle_native_throw` serves.
+/// [`crate::exception::throw_native_str`] looks the class id up in the registry
+/// codegen fills at startup, prints the diagnostic, and arms the exception slot
+/// so the next `axle_has_exception` poll fires the catch dispatch. The strings
+/// are borrowed: it is a same-crate call, not the `extern "C"` boundary
+/// `axle_native_throw` serves.
 pub fn raise(class: &str, message: &str) {
-    // Debug-build mirror, read back by this crate's and `axle_stdlib`'s
-    // tests; production callers observe the throw via `throw_native_str` /
-    // `axle_native_throw`, and a release raise allocates nothing for it.
     #[cfg(any(test, debug_assertions))]
-    last_raised::set(Some((class.to_string(), message.to_string())));
+    last_raised::record(class, message);
     // `throw_native_str` stores `message` verbatim but `snapshot_if_native`
     // reads it back through a `CStr` scan, so an embedded NUL would silently
     // truncate: clip at it, with a trailing ellipsis marking the cut.

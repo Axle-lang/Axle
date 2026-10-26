@@ -24,11 +24,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     let mut any = false;
     for f in program.functions.iter_mut() {
         if f.is_native {
-            f.uses_arena = false;
+            f.set_uses_arena(false);
             f.uses_arena_finalizers = false;
             continue;
         }
-        f.uses_arena = body_uses_arena(&f.body);
+        f.set_uses_arena(body_uses_arena(&f.body));
         // The narrower sibling, written here so the two answers come from one
         // walk of one body and cannot disagree about which arena a scope is.
         f.uses_arena_finalizers = axle_hir::block_registers_arena_finalizer(&f.body);

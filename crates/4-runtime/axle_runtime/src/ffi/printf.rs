@@ -6,12 +6,8 @@
 //! stdout and stderr families share every step but the stream they end
 //! at, so neither can drift from the other.
 //!
-//! `stdout` / `stderr` / `stdin` are reached through three one-line
-//! `extern "C"` shims: POSIX exports the bare `FILE*` globals, the MSVC CRT
-//! hides them behind `__acrt_iob_func`, and Axle's `@link(symbol = …)` names
-//! one linkable symbol, so the cross-platform shape cannot come from `.axle`
-//! source. `axle_runtime/axle/console.axle` and `axle/ffi/libc/fs.axle` bind them as
-//! opaque `ptr` returns for `fputs` / `fprintf` / `fflush` / `fgets`.
+//! The `FILE*` handles the engine writes to come from [`stdio_streams`], which
+//! also exports them to `console.axle` and `std/io`.
 
 use core::str;
 use std::borrow::Cow;
@@ -22,17 +18,18 @@ use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::os::raw::{c_char, c_int};
 
-// ============ I/O (printf) ============
+#[path = "stdio_streams.rs"]
+mod stdio_streams;
+
+pub use stdio_streams::{axle_libc_stderr, axle_libc_stdin, axle_libc_stdout};
 
 /// Append `bytes` decoded as UTF-8, one `U+FFFD` per malformed sequence.
 ///
-/// What `String::from_utf8_lossy` answers, spelled out over `core::str`
-/// because the `CStr` form of it — `alloc::ffi::c_str::to_string_lossy` — is an
-/// undefined symbol in the object holding this crate's `extern "C"` entry
-/// points, and the linker follows it into `alloc` and `std` in every program.
-/// The substitution is preserved exactly:
-/// this is the path a `println` of arbitrary bytes takes, and printing a valid
-/// prefix and stopping would silently drop the rest of a line.
+/// What `String::from_utf8_lossy` answers, spelled over `core::str` because the
+/// `CStr` form is an undefined symbol in the object holding this crate's
+/// `extern "C"` entries, which the linker follows into `alloc` and `std` in
+/// every program. Substituting rather than stopping at the first error keeps
+/// the rest of a `println` of arbitrary bytes.
 fn push_lossy(output: &mut String, bytes: &[u8]) {
     let mut rest = bytes;
     loop {
@@ -44,8 +41,6 @@ fn push_lossy(output: &mut String, bytes: &[u8]) {
             Err(e) => e,
         };
         let (valid, after) = rest.split_at(error.valid_up_to());
-        // Valid by definition of `valid_up_to`; `""` on the impossible branch
-        // rather than a panic (CONV-021).
         output.push_str(str::from_utf8(valid).unwrap_or(""));
         output.push(char::REPLACEMENT_CHARACTER);
         match error.error_len() {
@@ -56,19 +51,15 @@ fn push_lossy(output: &mut String, bytes: &[u8]) {
     }
 }
 
-/// Decode a C format string pointer to Rust string.
-///
-/// Borrowed in the ordinary case — a codegen-interned literal is valid UTF-8 —
-/// and copied only to substitute for malformed bytes. The borrow is tied to
-/// `fmt_ptr`'s own borrow rather than promoted to `'static`: the bytes belong
-/// to the caller, and a signature that said otherwise would license keeping
-/// them past the call.
+/// Decode a C format string. Borrowed when it is valid UTF-8 (a codegen-interned
+/// literal), copied only to substitute malformed bytes; the borrow is the
+/// caller's, so the text cannot be kept past the call.
 fn decode_format<'a>(fmt_ptr: &'a *const c_char) -> Option<Cow<'a, str>> {
     if fmt_ptr.is_null() {
         return None;
     }
-    // SAFETY: pointer is non-null and comes from Axle codegen's string
-    // literals; the `CStr` lives no longer than the borrow of the pointer.
+    // SAFETY: non-null, from codegen's string literals; the `CStr` lives no
+    // longer than the borrow of the pointer.
     let bytes: &'a [u8] = unsafe { CStr::from_ptr(*fmt_ptr) }.to_bytes();
     Some(match str::from_utf8(bytes) {
         Ok(text) => Cow::Borrowed(text),
@@ -90,12 +81,10 @@ fn unescape_char(byte: u8) -> Option<char> {
     }
 }
 
-/// Copy the whole UTF-8 character starting at byte `i` of `fmt` into
-/// `output` and return its byte width. The scanner indexes bytes (the
-/// `%`/`\` directives are ASCII), but a literal byte may be the lead of a
-/// multi-byte sequence: pushing `byte as char` would mojibake every
-/// non-ASCII char into Latin-1. `fmt` is a `&str`, so `i` is a char
-/// boundary and `chars().next()` yields the full character.
+/// Copy the whole UTF-8 character starting at byte `i` of `fmt` into `output`
+/// and return its byte width. The scanner indexes bytes, but a literal byte may
+/// lead a multi-byte sequence; pushing `byte as char` would turn every
+/// non-ASCII character into Latin-1.
 fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
     let ch = fmt[i..].chars().next().unwrap_or('\u{FFFD}');
     output.push(ch);
@@ -104,11 +93,10 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
 
 /// How the directive that consumes a slot renders it.
 ///
-/// `%c`, `%b` and `%d` reach the same wrapper — a `char` is an `i32` code
-/// point and a `bool` an `i32` too at the runtime ABI, so the value alone
-/// cannot say which rendering the program asked for. The directive can, which
-/// is why those arguments travel as [`Slot::CodePoint`] and are turned into
-/// text where the directive is read rather than at the call site.
+/// `%c`, `%b` and `%d` reach the same wrapper (a `char` and a `bool` are both
+/// an `i32` at the ABI), so only the directive says which rendering was asked
+/// for; those arguments travel as [`Slot::CodePoint`] and become text where the
+/// directive is read.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Directive {
     /// A number, rendered through `Display`.
@@ -126,19 +114,15 @@ enum Slot<'a> {
     /// An `i32` the directive above turns into a character, a boolean or a
     /// number.
     CodePoint(i32),
-    /// A `%s` argument as it crossed the C-ABI boundary: a NUL-terminated
-    /// string, or null. Carried as the pointer rather than as a decoded
-    /// `String` so the decode happens once, straight into the output buffer,
-    /// and borrows nothing past the statement that reads it.
+    /// A `%s` argument as it crossed the C-ABI boundary: NUL-terminated, or
+    /// null. Kept as the pointer so the decode happens once, straight into the
+    /// output buffer.
     CStr(*const c_char),
 }
 
-/// Append one argument slot, under the directive that consumed it.
-///
-/// A code point outside Unicode's scalar range has no character to print;
-/// `U+FFFD` is written instead of the number, because a `%c` directive is a
-/// program asking for a character and a digit run there reads as text the
-/// program meant to print.
+/// Append one argument slot, under the directive that consumed it. A code point
+/// outside Unicode's scalar range prints `U+FFFD` rather than digits, which a
+/// `%c` would read as text the program meant to print.
 fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
     match slot {
         Slot::CodePoint(v) if directive == Directive::Char => {
@@ -154,28 +138,20 @@ fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
         Slot::Show(d) => {
             let _ = write!(output, "{d}");
         }
-        // `(null)` for a null pointer, so a missing string prints as a word
-        // rather than being dereferenced.
         Slot::CStr(arg) if arg.is_null() => output.push_str("(null)"),
         Slot::CStr(arg) => {
-            // SAFETY: non-null (the arm above) and pointing at a NUL-terminated
-            // C string — a codegen-interned literal or an `AxleString` payload,
-            // both of which outlive this call.
+            // SAFETY: non-null (the arm above), NUL-terminated, and a literal or
+            // `AxleString` payload that outlives this call.
             let bytes = unsafe { CStr::from_ptr(*arg) }.to_bytes();
             push_lossy(output, bytes);
         }
     }
 }
 
-/// Interpolate format string with arguments: replaces the `%` directives the
-/// `printf_spec` table emits (`%d`, `%ld`, `%lu`, `%f`, `%s`, `%c`, `%b`) and
-/// handles escapes. The format never reaches libc's `printf` — this engine
-/// renders it and the caller writes the result — so a directive means what the
-/// table says it means.
+/// Replace the `%` directives the `printf_spec` table emits (`%d`, `%ld`, `%lu`,
+/// `%f`, `%s`, `%c`, `%b`) and the escapes. The format never reaches libc's
+/// `printf`, so a directive means what the table says.
 fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
-    // The output is at least the literal run of the format string; sizing
-    // to `fmt.len()` up front skips the early reallocations as directives
-    // and escapes are appended.
     let mut output = String::with_capacity(fmt.len());
     let bytes = fmt.as_bytes();
     let mut i = 0;
@@ -196,10 +172,8 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                     }
                     i += 2;
                 }
-                // C-style length modifiers: `%ld`, `%lld`, `%lf`, …
-                // We treat them as the same slot as `%d`/`%f` because
-                // Rust's std::fmt::Display already renders the value correctly
-                // for whichever width codegen picked.
+                // Length modifiers (`%ld`, `%lu`, `%lf`) take the same slot as
+                // `%d`/`%f`: `Display` renders whichever width codegen picked.
                 b'l' if i + 2 < bytes.len() => {
                     let spec = bytes[i + 2];
                     if matches!(spec, b'd' | b'u' | b'x' | b'f') {
@@ -372,79 +346,6 @@ pub extern "C" fn axle_eprintf_f(format: *const c_char, arg: f64) -> c_int {
 #[no_mangle]
 pub extern "C" fn axle_eprintf_0(format: *const c_char) -> c_int {
     emit_formatted(Stream::Stderr, format, &[])
-}
-
-// ============ libc stdio handles (portable shims) ============
-
-// MSVC CRT exposes `stdout` / `stderr` / `stdin` via the
-// `__acrt_iob_func(idx)` accessor — `stdio.h` defines them as
-// `#define stderr (__acrt_iob_func(2))` etc.
-#[cfg(windows)]
-extern "C" {
-    fn __acrt_iob_func(idx: u32) -> *mut libc::FILE;
-}
-
-// POSIX exports the bare `FILE*` globals; the `libc` crate stopped
-// re-declaring them, so they are declared here at the runtime boundary.
-#[cfg(unix)]
-extern "C" {
-    static stdout: *mut libc::FILE;
-    static stderr: *mut libc::FILE;
-    static stdin: *mut libc::FILE;
-}
-
-/// Portable accessor for libc's `stdout` handle.
-///
-/// # Safety
-/// Returns libc's static `stdout` pointer ; the caller must
-/// respect libc threading rules when reading or writing through
-/// the returned handle.
-#[no_mangle]
-pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
-    #[cfg(unix)]
-    {
-        stdout
-    }
-    #[cfg(windows)]
-    {
-        __acrt_iob_func(1)
-    }
-}
-
-/// Portable accessor for libc's `stderr` handle.
-///
-/// # Safety
-/// Returns libc's static `stderr` pointer ; the caller must
-/// respect libc threading rules when reading or writing through
-/// the returned handle.
-#[no_mangle]
-pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
-    #[cfg(unix)]
-    {
-        stderr
-    }
-    #[cfg(windows)]
-    {
-        __acrt_iob_func(2)
-    }
-}
-
-/// Portable accessor for libc's `stdin` handle.
-///
-/// # Safety
-/// Returns libc's static `stdin` pointer ; the caller must
-/// respect libc threading rules when reading through the
-/// returned handle.
-#[no_mangle]
-pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
-    #[cfg(unix)]
-    {
-        stdin
-    }
-    #[cfg(windows)]
-    {
-        __acrt_iob_func(0)
-    }
 }
 
 #[cfg(test)]

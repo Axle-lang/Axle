@@ -1,26 +1,24 @@
 //! The carriers this process runs tasks on.
 //!
 //! A carrier is one OS thread running a task loop ([`crate::carrier`]). The
-//! registry is the fact the per-thread tables cannot hold: which carriers
-//! exist, which of them is the thread asking, and the inbox a completion for
-//! any of them is delivered on. It is written **once**, at boot, before any
-//! task is minted — the mirror image of [`crate::handle_bind`], which is
-//! written at every minting and never after.
+//! registry holds what the per-thread tables cannot: which carriers exist, which
+//! of them is the thread asking, and the inbox a completion for any of them is
+//! delivered on. It is written **once**, at boot, before any task is minted —
+//! the mirror of [`crate::handle_bind`], written at every minting and never
+//! after.
 //!
 //! # One writer, and the gate that keeps it one
 //!
-//! [`boot`] is the only writer, and it builds through a
-//! [`PublishOnce`](crate::sync::PublishOnce) rather than a `OnceLock`. That is
-//! not a style choice: a `OnceLock` names
-//! `std::sys::sync::once::futex::Once::call`, an undefined symbol in the object
-//! holding this crate's `extern "C"` entry points, which the linker follows
-//! into `std` in every binary the compiler produces. The offload pool's gate
-//! ([`crate::coro::offload::gate`]) is the same cell.
+//! [`boot`] is the only writer and builds through a
+//! [`PublishOnce`](crate::sync::PublishOnce), not a `OnceLock`: a `OnceLock`
+//! names `std::sys::sync::once::futex::Once::call`, an undefined symbol in the
+//! object holding this crate's `extern "C"` entry points, which the linker
+//! follows into `std` in every binary the compiler produces. The offload pool's
+//! gate ([`crate::coro::offload::gate`]) is the same cell.
 //!
-//! Its gate is taken only while nothing is published. Every spawn asks for the
-//! registry, and a lock taken on each of those asks would serialise the
-//! carriers the pool exists to spread work across; so a published registry is
-//! read through its pointer alone.
+//! The gate is taken only while nothing is published: a lock on every spawn's
+//! ask would serialise the carriers the pool exists to spread work across, so a
+//! published registry is read through its pointer alone.
 //!
 //! A thread that is not a carrier never becomes one: [`peek_carrier`] answers
 //! `None` for every thread the registry did not create. Such a thread still
@@ -29,61 +27,51 @@
 //!
 //! # Boot: one thread, then its peers
 //!
-//! The pool is built on the first **frame-level** spawn — the first
-//! `carrier::spawn::axle_task_spawn` from a thread that is not itself running
-//! a task — because that is the first moment anything could be routed to a peer,
-//! and a program that never spawns a task must not pay a thread for one. The
-//! calling thread becomes carrier 0 and keeps whatever it was doing (in an
-//! ordinary program, `main`); the rest are created as peers running the
-//! [`PeerBody`] the first spawn hands in — the registry names no loop of its
-//! own, so the loop can name the registry.
+//! The pool is built on the first **frame-level** spawn (the first
+//! `carrier::spawn::axle_task_spawn` from a thread not itself running a task),
+//! the first moment anything could be routed to a peer; a program that never
+//! spawns a task pays no thread. The calling thread becomes carrier 0 and keeps
+//! what it was doing; the rest run the [`PeerBody`] the first spawn hands in, so
+//! the registry names no loop and the loop can name the registry.
 //!
-//! A `Thread::run` body is never carrier 0 ([`mark_worker_thread`], the first
-//! statement of the body): it ends with its body, and the tasks it had borrowed
-//! and parked in its table end with it, leaving their owners awaiting a result no
-//! thread will produce. A program whose first spawn happens on such a body gets
-//! a pool with row 0 reserved and retired, the full count of peers beyond it, and
-//! the worker as a thread outside the pool, lending what it spawns like `main`.
-//! Any other thread that boots the pool is carrier 0, and if it ends its
-//! teardown ([`crate::thread_teardown::run`]) retires its row and drops the
+//! A `Thread::run` body is never carrier 0 ([`mark_worker_thread`], its first
+//! statement): it ends with its body, and tasks it had borrowed and parked would
+//! end with it, leaving their owners awaiting a result no thread will produce.
+//! Its pool has row 0 reserved and retired, and the worker lends like `main`
+//! from outside the pool. Any other thread that boots the pool is carrier 0, and
+//! its teardown ([`crate::thread_teardown::run`]) retires its row and drops the
 //! results still posted to it, so nothing is posted to an inbox no thread
 //! drains.
 //!
-//! The peers run user code, so [`spawn_latch::mark_threads_spawned`] is latched **before**
-//! the first one exists: from then on the stdlib's collection handles take the
-//! locked path, which is what a peer touching them concurrently requires. A
-//! platform that refuses every peer withdraws the latch and leaves a
-//! one-carrier pool, reached by a different road.
+//! [`spawn_latch::mark_threads_spawned`] is latched **before** the first peer
+//! exists: the stdlib's collection handles take the locked path from then on,
+//! which a peer touching them concurrently requires. A platform that refuses
+//! every peer withdraws the latch and leaves a one-carrier pool.
 //!
-//! A unit test does not boot this pool at all unless it asks to
-//! ([`distribution_enabled`]), so the runtime's own tests keep asserting on a
-//! single thread's table. The distributed path is the one a compiled program
-//! runs, and the corpus that holds it is the compile-AND-run one.
+//! A unit test boots no pool unless it asks ([`distribution_enabled`]), so the
+//! runtime's own tests keep asserting on one thread's table; the compile-and-run
+//! corpus holds the distributed path.
 //!
 //! # Publishing the table before anything can be routed through it
 //!
-//! The peers are created *before* the finished table is published, and the gate
-//! is held across both — but the gate stops only a second builder, not a reader:
-//! [`PublishOnce::get`](crate::sync::PublishOnce) answers `None` while the build
-//! runs, without waiting. A peer that is already running reads the registry as
-//! not built, and every question it asks answers as on a thread outside any
-//! pool: no row of its own to mark, no peer to defer to, no inbox to post to.
-//! That is safe because nothing can reach a peer through the table before it
-//! is published: work is routed only through [`crate::injector::publish`], which
-//! runs after `boot` returned, so a peer starts, finds nothing to take, and
-//! parks. The one write a peer could lose there is its own retirement, when the
-//! platform refuses its fault path before the table exists — its row would stay
-//! counted as starting, which the deference rule reads as waiting. So a peer's
-//! loop waits for the publication ([`wait_published`]) before it arms its fault
-//! path: the wait is bounded by the build, which only creates threads.
+//! Peers are created *before* the finished table is published, with the gate
+//! held across both; the gate stops a second builder, not a reader, so
+//! [`PublishOnce::get`](crate::sync::PublishOnce) answers `None` while the
+//! build runs. A running peer then answers as a thread outside any pool: no row
+//! to mark, no peer to defer to, no inbox to post to. That is safe because work
+//! is routed only through [`crate::injector::publish`], after `boot` returned.
+//! The one write a peer could lose is its own retirement when the platform
+//! refuses its fault path before the table exists: its row would stay counted
+//! as starting, which the deference rule reads as waiting. So a peer's loop
+//! waits for the publication ([`wait_published`]) before arming its fault path;
+//! the wait is bounded by the build, which only creates threads.
 //!
 //! # Exit
 //!
-//! Nothing in production ends a peer: the pool is the program's, and process
-//! exit reclaims it. The stop flag every peer's loop reads is raised by a test
-//! alone, and a carrier whose loop ends — or never began — [`retire`]s, so no
-//! peer leaves a task to it, then runs [`crate::thread_teardown::run`] on the
-//! way out, like every other thread the runtime creates.
+//! Nothing in production ends a peer; process exit reclaims the pool. The stop
+//! flag every peer's loop reads is raised by a test alone. A carrier whose loop
+//! ends, or never began, [`retire`]s so no peer leaves a task to it, then runs
+//! [`crate::thread_teardown::run`] like every other thread the runtime creates.
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;

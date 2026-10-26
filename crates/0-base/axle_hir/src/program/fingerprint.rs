@@ -18,6 +18,10 @@ pub fn hash_program<H: Hasher>(program: &HirProgram, h: &mut H) {
     Fingerprint { h }.visit_program(program);
 }
 
+/// Byte hashed after every field. It is not valid UTF-8, so no rendered value
+/// can contain it.
+const FIELD_BOUNDARY: u8 = 0xff;
+
 /// Feed a value's `Debug` rendering straight into the hasher.
 ///
 /// `Debug` rather than `Hash` because these are the types of an L0 HIR: some
@@ -32,18 +36,20 @@ pub fn hash_program<H: Hasher>(program: &HirProgram, h: &mut H) {
 fn debug_hash(value: &impl Debug, h: &mut impl Hasher) {
     // Infallible: the sink below never errors, and a hasher has nothing to
     // report back.
-    let _ = write!(HashSink(h), "{value:?}");
+    let _ = write!(HashSink { hasher: h }, "{value:?}");
     // A boundary, so that two adjacent fields cannot render as one value that
     // a different pair also renders as.
-    h.write_u8(0xff);
+    h.write_u8(FIELD_BOUNDARY);
 }
 
 /// A [`std::fmt::Write`] sink that forwards straight into a hasher.
-struct HashSink<'a, H: Hasher>(&'a mut H);
+struct HashSink<'a, H: Hasher> {
+    hasher: &'a mut H,
+}
 
 impl<H: Hasher> fmt::Write for HashSink<'_, H> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.write(s.as_bytes());
+        self.hasher.write(s.as_bytes());
         Ok(())
     }
 }
@@ -116,6 +122,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         call_interface_facts,
         subclass_closure,
         trait_dispatch_rows,
+        trait_call_dispatchers,
+        trait_destroy_fns,
         trait_impl_closure,
         layout_repr,
         field_slots,
@@ -189,6 +197,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Dispatch.
     unordered(subclass_closure, h);
     unordered(trait_dispatch_rows, h);
+    unordered(trait_call_dispatchers, h);
+    unordered(trait_destroy_fns, h);
     unordered(trait_impl_closure, h);
     unordered(address_taken, h);
     ordered(impl_self_methods, h);

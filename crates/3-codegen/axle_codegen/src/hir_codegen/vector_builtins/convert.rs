@@ -25,7 +25,10 @@ fn operand<'ctx>(
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
     let v = cg.lower_expr(arg)?;
-    Ok(downcast::expect_vector(v, "converted operand is a vector")?)
+    Ok(downcast::expect_vector(
+        v,
+        msg::CONVERTED_OPERAND_IS_A_VECTOR,
+    )?)
 }
 
 /// `to.convert(v)`: extend by the source's signedness, truncate, or — at an

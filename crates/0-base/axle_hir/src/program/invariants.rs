@@ -3,8 +3,7 @@
 //! `assert_well_formed` checks that every id vector is dense
 //! (`functions[i].id.0 == i`) and that no `HirType::Error` leaks past
 //! sema into the HIR codegen consumes; `validate_references` makes
-//! sure every cross-id (currently just class → method `FunctionId`)
-//! points at a live entry.
+//! sure every cross-id (a class's method `FunctionId`) points at a live entry.
 
 use super::HirProgram;
 use crate::program::HirTypeDef;

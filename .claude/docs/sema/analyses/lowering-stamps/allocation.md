@@ -33,7 +33,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `HirMallocArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirMallocArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirMallocArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
 | `HirMallocArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::malloc_array`, `mem::frame_buffer` | the tier of `malloc<T>(n)` |
 | `HirMallocArray.runtime_check` | `MallocRuntimeCheck` | `alloc_routing`, downgraded by `malloc_check_downgrade` | `mem::malloc_array` | emit the `count >= 0` guard or not |
-| `HirMallocArray.zero_data` | `bool` | `alloc_routing` | `mem::malloc_array` | zero the payload on allocation |
+| `HirMallocArray.zero_data` | `bool` | `alloc_routing` | `mem::malloc_array`, as `mem::DataInit` | zero the payload on allocation |
 | `HirMallocArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::malloc_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `HirProgram.has_buffer_realloc` | `bool` | `realloc_idiom` | `read::program::array_header_is_write_once` | some header is rewritten in place, so no length load may be `!invariant.load` |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
@@ -228,4 +228,4 @@ is declared to the scheduler.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; **Unverified:** codegen's refusal of it at heap sites was not located | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |
+| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/malloc_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |

@@ -155,8 +155,8 @@ pub(crate) fn build_dbc(keys: &mut KeyMap, edges: &[InvEdge]) -> Dbc {
     for &(hi, lo, c) in edges {
         if let (Some(a), Some(b)) = (keys.intern(hi), keys.intern(lo)) {
             let dk = DiffKey::new(a, b);
-            let cur = d.get(&dk).0;
-            d.set(dk, MaxBound(cur.min(c)));
+            let cur = d.get(&dk).limit;
+            d.set(dk, MaxBound { limit: cur.min(c) });
         }
     }
     d
@@ -168,7 +168,7 @@ pub(crate) fn keyed(keys: &mut KeyMap, edges: &[InvEdge]) -> Vec<(DiffKey, MaxBo
         .filter_map(|&(hi, lo, c)| {
             Some((
                 DiffKey::new(keys.intern(hi)?, keys.intern(lo)?),
-                MaxBound(c),
+                MaxBound { limit: c },
             ))
         })
         .collect()

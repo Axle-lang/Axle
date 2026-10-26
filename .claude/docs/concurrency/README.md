@@ -338,7 +338,7 @@ full statement is in
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Windows task switch and the activation-context stack | The switch swaps the thread's activation-context word with a stack each task owns. A task starts on an empty stack, not on the carrier's active context, and a task cancelled mid-activation leaks its frames and the frame-list blocks the loader cached on its stack. | `concurrency/stack/switch/activation_stack.rs`: the loader's deallocation would have to run over a retired stack. |
+| Windows task switch and the activation-context stack | The switch swaps the thread's activation-context word with a stack each task owns. A task starts on an empty stack, not on the carrier's active context. Both a cancelled task's stack and a finished task's `into_stack` hand it to `RtlFreeActivationContextStack`. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
 | Blocking file IO | There is no async verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
 | Accept shapes inside an `async fn` with bounded live frames | Awaited recursion holds one live frame per served connection for the process lifetime, and the shipped coverage stops at `n = 50`. | An accept loop the coroutine machine can express without recursion, admitted past E0721. |

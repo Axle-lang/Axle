@@ -26,11 +26,11 @@ use std::collections::HashMap;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{naming, FunctionId, HirType, HirTypeDef, MethodId, StringId, TypeId};
+use axle_hir::{naming, FunctionId, HirTypeDef, MethodId, StringId, TypeId};
 
 use super::abstract_instances::CarriedSlots;
 use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper, SlotTable};
-use super::instantiate::{map_user_ids, rebind_kind_class};
+use super::instantiate::{rebind_kind_class, remap_signature_ids};
 use super::{definition, synthesize};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -67,17 +67,7 @@ pub(super) fn synthesise_generic_template_fn(
     let fn_map = build_fn_map(ctx, &refs, span);
     let string_map = build_string_map(ctx, &refs);
 
-    // The HIR visitor reaches the body tree but not the signature
-    // annotations carried on the function struct — rewrite those here.
-    let map_t = |t: &HirType| map_user_ids(t, &|id| *type_map.get(&id).unwrap_or(&id));
-    for p in &mut f.params {
-        p.ty = map_t(&p.ty);
-    }
-    f.return_type = map_t(&f.return_type);
-    f.throws = f.throws.iter().map(&map_t).collect();
-    for l in &mut f.locals {
-        l.ty = map_t(&l.ty);
-    }
+    remap_signature_ids(&mut f, &|id| *type_map.get(&id).unwrap_or(&id));
 
     // Walk the body: remap embedded ids + re-allocate node ids from the
     // live lowering counter, then publish the high-water mark back so

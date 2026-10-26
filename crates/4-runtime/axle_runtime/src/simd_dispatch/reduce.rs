@@ -15,8 +15,10 @@
 //!
 //! - **`sum`** ships a portable scalar baseline (LLVM autovectorises)
 //!   and a `target_feature(avx2)` variant emitting AVX horizontal-add
-//!   sequences. Both produce the same lane-by-lane sum order, modulo
-//!   floating-point associativity tolerated for sums.
+//!   sequences. The two **associate differently**: the baseline adds the lanes
+//!   in order, the horizontal-add variant adds adjacent lanes first (and folds
+//!   the 256-bit shapes' halves together before that), so a floating-point
+//!   sum can differ in its last bits between hosts of different CPU level.
 //! - **`max` / `min`** have one kernel, the scalar baseline: a chain of
 //!   `_mm_max_*` collapses to the throughput LLVM already reaches by
 //!   autovectorising the loop, so a second variant would buy nothing.
@@ -201,16 +203,15 @@ mod x86_v3 {
 /// [`crate::simd_dispatch::__axle_simd_init`]. The V3 sum variants
 /// are installed only when `cpuid` confirmed AVX2+FMA; `max` / `min`
 /// always use the baseline.
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_variables))]
 pub fn install(level: CpuLevel) {
     fn put(slot: &AtomicPtr<()>, f: ReduceFn) {
         slot.store(f as *mut (), Ordering::Release);
     }
 
-    let use_v3 = matches!(level, CpuLevel::V3 | CpuLevel::V4);
-    let _ = use_v3; // silenced on non-x86_64 where v3 mod is absent
-
     #[cfg(target_arch = "x86_64")]
     {
+        let use_v3 = matches!(level, CpuLevel::V3 | CpuLevel::V4);
         put(
             &SUM_F32X4,
             if use_v3 {

@@ -16,16 +16,12 @@ use axle_ast::Program;
 use axle_common::{timed, Profiler};
 use axle_hir::{CrateId, HirProgram};
 
-use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::support::{sort_errors, CrateFront};
 use super::whole_order;
-use crate::hir_builder::{synth_dtor, LowerCtx};
+use crate::hir_builder::LowerCtx;
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::pass::report::report_mandatory_transform;
-use crate::pass::watch::run_step;
-use crate::{
-    hir_analyses as analysis, hir_checks as checks, hir_passes as transforms, SemanticError,
-};
+use crate::SemanticError;
 
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages
@@ -35,7 +31,7 @@ pub(crate) struct SemaPipeline<'a> {
     /// (per-crate lowering, [`super::front`]) is an `impl` block in a
     /// sibling module and reads/writes the same carrier.
     pub(super) ctx: LowerCtx,
-    cfg: PipelineConfig,
+    pub(super) cfg: PipelineConfig,
     /// Crates to lower, dependency-first. One entry on the single-crate
     /// path; N on the workspace path.
     pub(super) crates: Vec<CrateFront<'a>>,
@@ -53,11 +49,11 @@ pub(crate) struct SemaPipeline<'a> {
     /// Drained from `ctx` once lowering finishes, then carried through
     /// the late phases. Kept separate from `ctx` so those phases can
     /// hold `&mut ctx.program` and `&mut errors` simultaneously.
-    errors: Vec<SemanticError>,
+    pub(super) errors: Vec<SemanticError>,
     /// Pass profiler, threaded to the transform / analysis drivers so
     /// each sub-pass records its own timing + RSS. `None` on every
     /// path but `axle build --verbose` (zero overhead then).
-    prof: Option<&'a Profiler>,
+    pub(super) prof: Option<&'a Profiler>,
 }
 
 impl<'a> SemaPipeline<'a> {
@@ -99,26 +95,24 @@ impl<'a> SemaPipeline<'a> {
         ctx: LowerCtx,
         prof: Option<&'a Profiler>,
     ) -> Self {
-        // The LSP / hover paths flip `inline_trivial` off so `Call` shapes
-        // survive for signature-help; `for_lsp()` also disables the rewrites
-        // its span index relies on. `run_optional_passes` is read here, not
-        // folded into `for_lsp`: the editor's exclusions keep source shapes,
-        // they are not an optimisation budget, so an LSP run at the floor
-        // wants both.
-        let mut cfg = if ctx.opts.inline_trivial {
-            PipelineConfig::for_optional(ctx.opts.run_optional_passes)
-        } else {
-            PipelineConfig::for_lsp()
+        // `optional_passes` is read apart from the preset: the editor's
+        // exclusions keep source shapes and are not an optimisation budget, so
+        // an editor run at the floor wants both.
+        let mut cfg = match (
+            ctx.opts.emits_code(),
+            ctx.opts.optional_passes.are_enabled(),
+        ) {
+            (true, true) => PipelineConfig::full(),
+            (true, false) => PipelineConfig::floor(),
+            (false, _) => PipelineConfig::for_lsp(),
         };
-        if !ctx.opts.run_optional_passes {
+        if !ctx.opts.optional_passes.are_enabled() {
             cfg.transforms = TransformsToggle::floor();
         }
-        // `auto_vectorize` picks its lane count from the target's widest
-        // register; the LSP path leaves this `None` and keeps the baseline.
+        // The editor path leaves this `None` and keeps the baseline lanes.
         cfg.simd_capabilities = ctx.opts.simd_capabilities;
-        // Requested by a caller comparing two compilations of one source. A
-        // mandatory transform is not that kind of question — the program is not
-        // correct without it — so the request is reported, not granted.
+        // A mandatory transform is not a comparison knob, so the request is
+        // reported, not granted.
         let mut errors = Vec::new();
         for t in &ctx.opts.disabled_transforms {
             if let Err(refused) = cfg.transforms.try_disable(*t) {
@@ -180,250 +174,5 @@ impl<'a> SemaPipeline<'a> {
         sort_errors(&mut self.errors);
         let errors = mem::take(&mut self.errors);
         (self.ctx.program, errors)
-    }
-
-    /// The post-lowering sequence that runs only when lowering produced a
-    /// clean program (no errors). Order is load-bearing — the comments on
-    /// each step pin why it sits where it does; keep the two internal gates
-    /// (`self.multi` for workspace symbol stamping, and the inner
-    /// `self.errors.is_empty()` re-check after the blocking checks) exactly
-    /// where they are. Split out of `run_recovering` so the driver stays a
-    /// short lower → freeze → gate → finish skeleton.
-    fn run_on_clean_program(&mut self) {
-        let prof = self.prof;
-        // Synthesise a field-freeing destructor for every class that owns heap
-        // fields (`T[]` / `Shared<U>`) but declares none. After `freeze` —
-        // appended functions take fresh `FunctionId`s, so no id shifts — and
-        // before `run_pre_check`, whose escape promotion and drop passes read
-        // the registry. It must also precede `stamp_crate_symbols`, which
-        // rewrites only functions present when it runs, else synthesised dtors
-        // stay unmangled (`Foo::__dtor`) and two crates' homonymous heap-field
-        // classes fuse onto one dtor freeing the wrong layout.
-        run_step(
-            &mut self.ctx.program,
-            "synth-destructors",
-            prof,
-            synth_dtor::run,
-        );
-        // Retarget primitive-receiver `TraitMethod` calls left by generic
-        // instantiation (`Caller<i32>`'s `item.mark()`) to the primitive's
-        // static `impl Self` body (a primitive has no RTTI header for trait
-        // dispatch). After instantiation (lowering), before the safety walkers.
-        run_step(
-            &mut self.ctx.program,
-            "prim-bound-dispatch",
-            prof,
-            transforms::prim_bound_dispatch::run,
-        );
-        if self.multi {
-            timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
-        }
-        self.run_pre_check();
-        // Mark which user functions transfer ownership of a built string to their caller. Must
-        // precede both `materialize-temps` (which hoists such a call out of a concat) and
-        // `ffi_string_ownership` (which frees a local bound to one). Computed on the original
-        // HIR — materialising temps never changes a return-path's shape.
-        run_step(
-            &mut self.ctx.program,
-            "returns-owned-string",
-            prof,
-            analysis::returns_owned_string::compute,
-        );
-        // Fuse `let v = m.getOrDefault(k, d); m.put(k, f(v));` into one probe. Must precede
-        // `string-acquire`: that pass inserts the key copy at the `put` site, so running
-        // first means the `put` it sees is already the one inside the miss arm — the copy lands
-        // on the insert path without this pass moving anything.
-        run_step(
-            &mut self.ctx.program,
-            "upsert-idiom",
-            prof,
-            transforms::upsert_idiom::run,
-        );
-        // Decide, at each site that hands a `string` to a holder that frees it (a container
-        // slot, an exception's message), whether the buffer can be handed over or must be
-        // copied. Must precede `materialize-temps`: after it a fresh producer and a surviving
-        // name are both a `Local`, and the distinction this decision rests on is gone. Runs on
-        // the stamped HIR, instantiation already behind us.
-        run_step(
-            &mut self.ctx.program,
-            "string-acquire",
-            prof,
-            transforms::string_acquire::run,
-        );
-        // Hoist nested owned-string temporaries into named bindings before the cleanup passes
-        // run, so the FFI-string ownership analysis frees them instead of leaking. A pure
-        // structural rewrite — must precede `run_blocking_checks` (drop-insertion) and
-        // `run_analyses` (ffi_string_ownership).
-        run_step(
-            &mut self.ctx.program,
-            "materialize-temps",
-            prof,
-            transforms::materialize_temps::run,
-        );
-        self.ctx.program.is_stdlib_build = self.ctx.opts.is_stdlib_module;
-        self.run_blocking_checks();
-        // FFI-string ownership MUST run before async lowering: it matches `let x : String =
-        // <native call>`, but lowering rewrites that into a frame-field store the matcher can't
-        // see. Flagging the locals here lets `async_lowering` free them at completion / cancel
-        // (else every owned string in an `async fn` leaks). Read-only, so safe before the gate.
-        self.run_ffi_string_ownership();
-
-        // Once a blocking check reports an error the HIR is known invalid:
-        // the late phases assume invariants those checks establish, so they
-        // run only when `self.errors` is empty — a rejected program would
-        // waste work at best and trip a debug-assert at worst.
-        if self.errors.is_empty() {
-            self.run_owned_string_elems();
-            self.lower_async();
-            self.run_post_check();
-            self.run_analyses();
-            self.assert_invariants();
-            self.run_value_trait_check();
-        }
-    }
-
-    /// Freeze the name → id tables (Phase 2 must not mutate them) and
-    /// publish the node-id high-water mark onto the program so
-    /// id-minting passes continue from the same counter.
-    fn freeze(&mut self) {
-        self.ctx.naming.ids.freeze();
-        let next = self.ctx.next_hir_node_id();
-        self.ctx.program.set_node_id_watermark(next);
-    }
-
-    /// Phase A + B (allocation half): const-fold + peephole + escape
-    /// promotion. None invent ownership edges, so they precede the
-    /// safety walkers; escape promotion produces the storage shape the
-    /// walkers analyse.
-    fn run_pre_check(&mut self) {
-        let prof = self.prof;
-        timed(prof, "pre-check", 1, || {
-            transforms::transforms_schedule::run_pre_check(
-                &mut self.ctx.program,
-                &self.cfg,
-                prof,
-                &mut self.errors,
-            );
-        });
-    }
-
-    /// The ordered blocking checks + interleaved mutating transforms.
-    /// Order + preconditions live in [`super::checks_schedule`].
-    fn run_blocking_checks(&mut self) {
-        let flags = CheckFlags {
-            require_main: self.ctx.opts.require_main,
-            is_stdlib_module: self.ctx.opts.is_stdlib_module,
-        };
-        let prof = self.prof;
-        timed(prof, "blocking-checks", 1, || {
-            run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags, prof);
-        });
-    }
-
-    /// Rewrite every `async fn` into its coroutine state machine and
-    /// every call to one into a `CoroCreate`. Sits after the blocking
-    /// checks (they must see the natural bodies — drop insertion's
-    /// cleanups then travel through the frame rewrite) and before the
-    /// post-check transforms (`slot_class` must annotate the final
-    /// machine shape). Skipped on the LSP path (`inline_trivial` off —
-    /// hover wants source-shaped HIR; the LSP never codegens). The
-    /// empty-errors precondition is the caller's inner `run` gate, so it
-    /// is not re-tested here: this only runs when `self.errors` is
-    /// already empty.
-    fn lower_async(&mut self) {
-        if self.ctx.opts.inline_trivial {
-            transforms::async_lowering::run(&mut self.ctx.program, &mut self.errors);
-        }
-    }
-
-    /// Stamp `HirLocal::owns_ffi_string` before async lowering, so the
-    /// coroutine-frame rewrite can record which fields own a string and
-    /// free them on the runtime's frame-teardown paths. Runs before
-    /// `lower_async` (and thus unconditionally relative to the post-check
-    /// gate) because the matcher needs the natural `let x = <native call>`
-    /// body shape that coroutine lowering rewrites away — the flag must be
-    /// stamped on those natural bodies. The walk is read-only, so running
-    /// it on a HIR a blocking check has rejected is safe.
-    fn run_ffi_string_ownership(&mut self) {
-        analysis::ffi_string_ownership::compute(&mut self.ctx.program);
-    }
-
-    /// Upgrade a local `string[]`'s scope-exit release into a per-slot free
-    /// wherever this scope alone owns the payloads (else they leak — the
-    /// array releases the pointer buffer and nothing walks the strings).
-    ///
-    /// Placed here for two reasons at once, and no earlier point satisfies
-    /// both: `drop_insertion` (in the blocking checks) has already emitted
-    /// the release statement this upgrades, and `returns_owned_string` has
-    /// already run, so "is this store a fresh owner" is answerable. Before
-    /// `lower_async` for the same reason the sibling scalar stamp is — an
-    /// `async fn`'s natural body is still intact here, and the coroutine
-    /// rewrite carries the cleanups into the frame teardown. Behind the
-    /// empty-errors gate because it rewrites rather than reads.
-    fn run_owned_string_elems(&mut self) {
-        analysis::ffi_string_ownership::compute_array_elems(&mut self.ctx.program);
-    }
-
-    /// Phase B (inlining half) + Phase F. Runs after the safety
-    /// walkers so an inlined body can't surface consume / borrow
-    /// patterns the original `Call` shape hid; slot-class annotation
-    /// runs last on the final post-inline shape.
-    fn run_post_check(&mut self) {
-        let prof = self.prof;
-        timed(prof, "post-check", 1, || {
-            transforms::transforms_schedule::run_post_check(
-                &mut self.ctx.program,
-                &self.cfg,
-                prof,
-                &mut self.errors,
-            );
-        });
-    }
-
-    /// Every read-only analysis. The per-pass order + `analyses_run`
-    /// bookkeeping live in `hir_analyses::run_all`.
-    fn run_analyses(&mut self) {
-        let prof = self.prof;
-        timed(prof, "analyses", 1, || {
-            analysis::run_all(
-                &mut self.ctx.program,
-                self.ctx.opts.run_optional_passes,
-                prof,
-                &mut self.errors,
-            );
-        });
-    }
-
-    /// The three trait-shape refusals, two of them gated.
-    ///
-    /// E0605 (a trait with no implementors used as a value type) and E0709 (a
-    /// trait-typed field holding a genuine class implementer, not fully
-    /// lowered) run only on a full user compilation: off the LSP/stdlib paths,
-    /// where implementors legitimately live in another unit and no codegen
-    /// runs. Both read the
-    /// analyses' `trait_dispatch_rows` / `trait_box_rows`, so they run here after
-    /// `run_analyses`. E0605 covers the zero-implementor field; E0709 the
-    /// class-implementer field (a boxed value field is left to
-    /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.
-    fn run_value_trait_check(&mut self) {
-        if self.ctx.opts.require_main && !self.ctx.opts.is_stdlib_module {
-            checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
-            checks::trait_field_gate::check(&self.ctx.program, &mut self.errors);
-        }
-        // Ungated, unlike the two above: E0610 concludes from a presence, not
-        // an absence, so a partial view cannot make it wrong. Its module header
-        // carries the argument.
-        checks::trait_handle_dispatch::check(&self.ctx.program, &mut self.errors);
-    }
-
-    /// Debug-only post-conditions: well-formedness, all analyses ran,
-    /// reference validity.
-    fn assert_invariants(&self) {
-        #[cfg(debug_assertions)]
-        {
-            self.ctx.program.assert_well_formed();
-            self.ctx.program.assert_analyses_ran();
-            self.ctx.program.validate_references();
-        }
     }
 }

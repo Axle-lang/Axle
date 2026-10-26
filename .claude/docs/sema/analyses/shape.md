@@ -138,7 +138,7 @@ class carrying `type_args`, so it is stamped `false` and emitted normally;
 a free function is never a template body. Runs after the type table is
 finalised (instantiation happens during HIR building).
 
-## `hash_key_usage.rs`
+## `effects/hash_key_usage.rs`
 
 Stamps `HirProgram::uses_hash_key` — `true` iff a `hash_key` builtin call
 survives anywhere in the final HIR. Codegen's `main` prologue reads it and

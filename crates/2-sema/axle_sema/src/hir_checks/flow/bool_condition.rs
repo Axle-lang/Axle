@@ -29,14 +29,24 @@ struct BoolConditionChecker<'a> {
 impl<'a> HirVisit for BoolConditionChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::If(i) => require_bool(&i.condition, "if", self.types, self.errors),
-            HirStmtKind::While(w) => require_bool(&w.condition, "while", self.types, self.errors),
-            HirStmtKind::DoWhile(dw) => {
-                require_bool(&dw.condition, "do-while", self.types, self.errors)
+            HirStmtKind::If(i) => {
+                require_bool(&i.condition, ConditionKeyword::If, self.types, self.errors)
             }
+            HirStmtKind::While(w) => require_bool(
+                &w.condition,
+                ConditionKeyword::While,
+                self.types,
+                self.errors,
+            ),
+            HirStmtKind::DoWhile(dw) => require_bool(
+                &dw.condition,
+                ConditionKeyword::DoWhile,
+                self.types,
+                self.errors,
+            ),
             HirStmtKind::ForLoop(fl) => {
                 if let Some(c) = &fl.condition {
-                    require_bool(c, "for", self.types, self.errors);
+                    require_bool(c, ConditionKeyword::For, self.types, self.errors);
                 }
             }
             _ => {}
@@ -45,9 +55,29 @@ impl<'a> HirVisit for BoolConditionChecker<'a> {
     }
 }
 
+/// The statement owning a condition, as the diagnostic spells it.
+#[derive(Clone, Copy)]
+enum ConditionKeyword {
+    If,
+    While,
+    DoWhile,
+    For,
+}
+
+impl ConditionKeyword {
+    fn spelling(self) -> &'static str {
+        match self {
+            Self::If => "if",
+            Self::While => "while",
+            Self::DoWhile => "do-while",
+            Self::For => "for",
+        }
+    }
+}
+
 fn require_bool(
     expr: &HirExpr,
-    ctx_name: &str,
+    keyword: ConditionKeyword,
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,
 ) {
@@ -56,7 +86,7 @@ fn require_bool(
     // the root cause — the `Error` short-circuit the rest of `flow` applies.
     if !matches!(expr.ty, HirType::Bool | HirType::Error) {
         errors.push(SemanticError::non_bool_condition(
-            ctx_name,
+            keyword.spelling(),
             &pretty_type(types, &expr.ty),
             expr.span,
         ));

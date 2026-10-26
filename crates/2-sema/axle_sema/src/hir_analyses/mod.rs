@@ -69,10 +69,10 @@ pub(crate) use dispatch::{
     trait_box_synth, trait_dispatch_rows, trait_impl_closure,
 };
 pub(crate) use effects::{
-    arena_usage, call_effects, cold_fn, error_numbering, may_throw, nofree, purity, tail_call,
-    tail_expr, termination,
+    arena_usage, call_effects, cold_fn, error_numbering, hash_key_usage, may_throw, nofree, purity,
+    tail_call, tail_expr, termination,
 };
-pub(crate) use layout::{access_bytes, field_inline, field_layout, hash_key_usage, rtti_layout};
+pub(crate) use layout::{access_bytes, field_inline, field_layout, rtti_layout};
 pub(crate) use length::{buf_count, field_len, len_source};
 pub(crate) use loops::{
     loop_bounds_hoist, loop_shape, loop_unroll, short_trip, trip_count, unpredictable_branch,
@@ -97,6 +97,7 @@ mod schedule_row;
 
 use axle_common::Profiler;
 use axle_hir::HirProgram;
+use axle_sema_kernel::pass::Drive;
 
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
@@ -125,7 +126,15 @@ pub(crate) fn run_all(
     let ctx = AnalysesCtx { run_optional };
     match schedule::analyses_table() {
         Ok(mut table) => {
-            table.run_observed(program, &mut (), &ctx, prof, watch::observer());
+            table.run_observed(
+                program,
+                Drive {
+                    sink: &mut (),
+                    ctx: &ctx,
+                    prof,
+                    observer: watch::observer(),
+                },
+            );
         }
         Err(e) => report_schedule_error(errors, &e),
     }

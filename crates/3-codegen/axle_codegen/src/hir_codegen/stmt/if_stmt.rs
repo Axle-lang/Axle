@@ -1,14 +1,14 @@
 //! `if` / `else` / `else-if` statement lowering.
 //!
-//! Two shapes, and which one is emitted is the `else` arm's presence. A bare
-//! `if` is a one-armed [`CondGuard`]: the false edge branches straight to the
-//! merge, so no empty `if.else` block is appended. An `if` with an arm is a
-//! two-way [`CondBranch`]. Neither shape is assembled here — what stays is
-//! the branch's metadata (weights, `!unpredictable`) and the merge's
-//! terminator, which are facts about the *program* the kernel has no view on.
+//! The `else` arm's presence picks the shape. A bare `if` is a one-armed
+//! [`CondGuard`]: the false edge branches straight to the merge, so no empty
+//! `if.else` block is appended. An `if` with an arm is a two-way [`CondBranch`].
+//! Neither is assembled here; what stays is the branch's metadata (weights,
+//! `!unpredictable`) and the merge's terminator, facts about the *program* the
+//! kernel has no view on.
 
 use axle_hir::stmt::BranchPredictability;
-use axle_hir::{ColdArm, HirBlock, HirElseRef, HirExpr};
+use axle_hir::{ColdArm, HirBlock, HirElseRef, HirIfStmt};
 
 use axle_codegen_kernel::ir::{Cond, Instruction};
 use axle_codegen_kernel::regions::{
@@ -19,6 +19,7 @@ use super::{dispatcher, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::metadata::unpredictable_md;
+use crate::hir_codegen::read;
 use crate::labels;
 
 /// What sema stamped about the branch an `if` becomes, both read off the
@@ -33,66 +34,78 @@ pub(in crate::hir_codegen) struct IfHints {
     pub predictability: BranchPredictability,
 }
 
-pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    condition: &HirExpr,
-    then_block: &HirBlock,
-    else_arm: Option<HirElseRef<'_>>,
+/// The part of an `if` both arm shapes share: the lowered condition, the
+/// `then` block and the branch hints.
+struct IfBranch<'a, 'ctx> {
+    cond: Cond<'ctx>,
+    then_block: &'a HirBlock,
     hints: IfHints,
-) -> Result<(), CodegenError> {
-    let cond = cg.lower_cond(condition)?;
+}
 
-    match else_arm {
-        Some(arm) => lower_both_arms(cg, cond, then_block, arm, hints)?,
-        None => lower_then_only(cg, cond, then_block, hints)?,
+/// Lowers an `if` statement, reading both hints sema stamped on its condition
+/// node: the cold arm (`cold_if_arms`) and the predictability
+/// (`unpredictable_branches`). An absent key is the neutral value of each.
+pub(in crate::hir_codegen) fn lower_if_stmt<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    i: &HirIfStmt,
+) -> Result<(), CodegenError> {
+    let hints = IfHints {
+        cold_arm: read::program::cold_if_arm(cg, i.condition.id),
+        predictability: read::program::branch_predictability(cg, i.condition.id),
+    };
+    let branch = IfBranch {
+        cond: cg.lower_cond(&i.condition)?,
+        then_block: &i.then_block,
+        hints,
+    };
+
+    match i.else_branch() {
+        Some(arm) => lower_both_arms(cg, branch, arm)?,
+        None => lower_then_only(cg, branch)?,
     }
 
     seal_merge(cg)
 }
 
-/// `if cond { … }` with no arm — two blocks, the false edge reaching the
-/// merge directly.
+/// `if cond { … }` with no arm: two blocks, the false edge reaching the merge
+/// directly.
 fn lower_then_only<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: Cond<'ctx>,
-    then_block: &HirBlock,
-    hints: IfHints,
+    branch: IfBranch<'_, 'ctx>,
 ) -> Result<(), CodegenError> {
     let guard = CondGuard::open(
         &cg.ir(),
-        cond,
+        branch.cond,
         GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: labels::LL_IF_THEN,
             join: labels::LL_IF_MERGE,
         },
     )?;
-    attach_hints(cg, guard.branch(), hints)?;
+    attach_hints(cg, guard.branch(), branch.hints)?;
 
-    dispatcher::lower_block(cg, then_block)?;
+    dispatcher::lower_block(cg, branch.then_block)?;
     Ok(guard.close(&cg.ir())?)
 }
 
-/// `if cond { … } else …` — three blocks, both arms rejoining at the merge.
+/// `if cond { … } else …`: three blocks, both arms rejoining at the merge.
 fn lower_both_arms<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: Cond<'ctx>,
-    then_block: &HirBlock,
+    branch: IfBranch<'_, 'ctx>,
     else_arm: HirElseRef<'_>,
-    hints: IfHints,
 ) -> Result<(), CodegenError> {
     let region = CondBranch::open(
         &cg.ir(),
-        cond,
+        branch.cond,
         CondBranchLabels {
             then: labels::LL_IF_THEN,
             els: labels::LL_IF_ELSE,
             join: labels::LL_IF_MERGE,
         },
     )?;
-    attach_hints(cg, region.branch(), hints)?;
+    attach_hints(cg, region.branch(), branch.hints)?;
 
-    dispatcher::lower_block(cg, then_block)?;
+    dispatcher::lower_block(cg, branch.then_block)?;
     let region = region.otherwise(&cg.ir(), None)?;
 
     match else_arm {
@@ -102,9 +115,9 @@ fn lower_both_arms<'ctx, 'hir>(
     Ok(region.close(&cg.ir())?)
 }
 
-/// Put sema's verdicts on the `cond_br`: a branch weight when one arm is cold,
-/// `!unpredictable` when the choice follows the data. The two never describe
-/// the same `if` — an arm that leaves the function is not a cheap assignment.
+/// Puts sema's verdicts on the `cond_br`: a branch weight when one arm is cold,
+/// `!unpredictable` when the choice follows the data. The two never describe the
+/// same `if`, since an arm that leaves the function is not a cheap assignment.
 fn attach_hints(
     cg: &ProgramCodegen<'_, '_>,
     branch: Instruction<'_>,
@@ -117,11 +130,9 @@ fn attach_hints(
     }
 }
 
-/// Weight the `cond_br` when sema stamped one of the arms cold.
-///
-/// The branch's `(true, false)` edges are `(then, else-or-merge)`, so a
-/// `Then`-cold arm weights the true edge and an `Else`-cold arm the same
-/// profile flipped.
+/// Weights the `cond_br` when sema stamped one arm cold. The `(true, false)`
+/// edges are `(then, else-or-merge)`: a `Then`-cold arm weights the true edge,
+/// an `Else`-cold arm the same profile flipped.
 fn attach_cold_arm(
     cg: &ProgramCodegen<'_, '_>,
     branch: Instruction<'_>,
@@ -136,19 +147,19 @@ fn attach_cold_arm(
     }
 }
 
-/// Terminate the merge when nothing reaches it.
+/// Terminates the merge when nothing reaches it.
 ///
-/// Both regions (`CondGuard`, `CondBranch`) leave the builder there. An `if` whose arms all returned
-/// leaves it with no predecessors and no terminator, which `verify()` rejects
-/// — and the block is this site's own, never shared with a sibling `if`, so
-/// an `unreachable` here cannot cut a live edge.
+/// Both regions (`CondGuard`, `CondBranch`) leave the builder there. An `if`
+/// whose arms all returned leaves it with no predecessors and no terminator,
+/// which `verify()` rejects; the block is this site's own, so an `unreachable`
+/// cannot cut a live edge.
 fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
-    let fb = cg.ir();
-    let merge = fb
+    let ir = cg.ir();
+    let merge = ir
         .insert_block()
         .ok_or_else(|| internal_err(msg::IF_MERGE_NOT_POSITIONED))?;
     if merge.is_unreferenced() {
-        fb.unreachable()?;
+        ir.unreachable()?;
     }
     Ok(())
 }

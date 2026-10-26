@@ -7,74 +7,23 @@
 //! induction step or branches to a dedicated update block is
 //! [`super::lower`]'s to decide.
 
-use axle_codegen_kernel::ir::Block;
-
 use super::plan::RangeLoopPlan;
 use crate::error::CodegenError;
-use crate::hir_codegen::alloc::{arena_finalizer, arena_inline};
-use crate::hir_codegen::dispatch_stmt::lower_block;
+use crate::hir_codegen::loops::emit::{lower_iteration, IterationScope, IterationSites};
 use crate::hir_codegen::ProgramCodegen;
 
-/// The three basic blocks [`emit_range_body`] wires the body between.
-///
-/// `continue_target` is whichever block runs the increment for this iteration,
-/// so a `continue` statement inside the body jumps there.
-pub(super) struct RangeBodySites<'ctx> {
-    pub(super) body_bb: Block<'ctx>,
-    pub(super) continue_target: Block<'ctx>,
-    pub(super) exit_bb: Block<'ctx>,
-}
-
-/// Push the loop context (so `break` / `continue` land on the right blocks)
-/// and lower the body between the arena mark and its rewind.
+/// Lower the body between the arena mark and its rewind, with the loop context
+/// pushed so `break` / `continue` land on `sites`.
 pub(super) fn emit_range_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    sites: RangeBodySites<'ctx>,
+    sites: IterationSites<'ctx>,
     plan: &RangeLoopPlan<'_>,
 ) -> Result<(), CodegenError> {
-    cg.ir().position(sites.body_bb);
-    // Snapshot the bump position at the top of the iteration so the
-    // rewind below reclaims exactly this iteration's allocations. Sema's
-    // `loop_arena_scope` only stamps the flag once it has proved no arena
-    // value outlives the iteration.
-    let arena_mark = if plan.arena_per_iteration {
-        Some(arena_inline::emit_arena_mark(cg)?)
-    } else {
-        None
+    // Sema's `loop_arena_scope` only stamps the flags once it has proved no
+    // arena value outlives the iteration.
+    let scope = IterationScope {
+        arena_per_iteration: plan.arena_per_iteration,
+        arena_finalizers_per_iteration: plan.arena_finalizers_per_iteration,
     };
-    // Captured beside the bump position, and gated apart from it: the two
-    // calls land in the hot loop, and a body of plain data — what the
-    // per-iteration arena exists for — must keep paying nothing.
-    let arena_finalizer_mark = if plan.arena_finalizers_per_iteration {
-        Some(arena_finalizer::emit_mark(cg)?)
-    } else {
-        None
-    };
-    // Both marks ride the loop context so `break` / `continue` run and rewind
-    // on their own edges too (`stmt::break_continue`).
-    let ffi_string_depth = cg.push_loop_context(
-        sites.continue_target,
-        sites.exit_bb,
-        arena_mark,
-        arena_finalizer_mark,
-    );
-    let body_result = lower_block(cg, plan.body);
-    cg.state.scopes.pop_loop()?;
-    body_result?;
-
-    // Free this iteration's owned FFI strings before the back-edge, as break /
-    // continue do — else the slot is overwritten without a free. Only
-    // non-escaping strings register, and the freed slot is nulled, so the exit
-    // sweep never re-frees.
-    //
-    // A self-terminated body (every path returns / throws / breaks) needs
-    // neither: those edges carry their own rewind.
-    if !cg.current_block_is_terminated() {
-        cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
-        // Before the increment and the back-edge, mirroring
-        // `HirLoopBuilder::build`; the increment helpers run after this and
-        // close the fall-through.
-        cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
-    }
-    Ok(())
+    lower_iteration(cg, sites, plan.body, scope)
 }

@@ -1,16 +1,12 @@
-//! Array-element layout: the byte size and alignment every array path
-//! computes its extents from.
+//! Array-element layout: the byte size and alignment every array path computes
+//! its extents from. The alloc request, the memset / memcpy length and the
+//! folded GEP offset are views of the size; the `align` operand of the
+//! allocation and of every bulk op is the alignment. One source for each keeps
+//! them from drifting.
 //!
-//! Two questions, answered once each: *how many bytes does one element of this
-//! array occupy?* and *what alignment does it carry?* The alloc request, the
-//! memset / memcpy length and the constant-folded GEP offset are views of the
-//! size; the `align` operand of the allocation and of every bulk op through the
-//! buffer is the alignment. Reading them from one place is what keeps them from
-//! drifting apart.
-//!
-//! Entry: a HIR element type. Exit: a byte size (or `None` when there is no
-//! static one and the caller must emit the dynamic size expression), and the
-//! [`ProvenAlignment`] proof the element is entitled to claim.
+//! Entry: a HIR element type. Exit: a byte size (`None` when there is no static
+//! one and the caller emits the dynamic size expression), and the
+//! [`ProvenAlignment`] the element is entitled to claim.
 
 use axle_common::limits::{ALLOCATION_ALIGN, UNNAMED_ELEMENT_ALIGN};
 use axle_hir::HirType;
@@ -20,23 +16,16 @@ use axle_codegen_kernel::annotate::ProvenAlignment;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 
-/// Static byte size of one array element.
+/// Static byte size of one array element, `None` for a composite.
 ///
-/// [`HirType::storage_size_bytes`] first: that is the byte count sema's
-/// `alloc_routing` sized the allocation tier with, so a folded request
-/// can never disagree with the tier that was chosen for it (CONV-001).
-///
-/// Sema leaves the pointer-shaped element types (`string`, `own<T>`,
-/// `Shared<T>`, a class element) unsized, which routes every one of them
-/// to the plain libc tier — no size-driven decision was taken there, so
-/// there is nothing for a second opinion to drift from. Their width is
-/// read off the module's own pinned data layout, so the extent still
-/// folds to a literal instead of a symbolic `ptrtoint sizeof` constant
-/// expression that survives in the IR below `-O1`.
-///
-/// A composite element (record / fixed array / vector) stays unsized:
-/// its LLVM layout may still be opaque here, and the dynamic emission
-/// path handles it.
+/// [`HirType::storage_size_bytes`] comes first: it is the size sema's
+/// `alloc_routing` sized the tier with, so a folded request cannot disagree with
+/// the tier chosen for it. Pointer-shaped elements (`string`, `own<T>`,
+/// `Shared<T>`, a class) are unsized there and take the libc tier; their width
+/// comes from the module's data layout so the extent folds to a literal
+/// instead of a `ptrtoint sizeof` constant expression. A composite stays
+/// unsized because its LLVM layout may be opaque; the dynamic path handles
+/// it.
 pub(in crate::hir_codegen) fn elem_size_bytes(
     cg: &ProgramCodegen<'_, '_>,
     elem: &HirType,
@@ -49,41 +38,25 @@ pub(in crate::hir_codegen) fn elem_size_bytes(
     Some(cg.abi_layout().abi_size(p))
 }
 
-/// Natural memset / memcpy / allocation alignment of an array element, read
-/// off its **ABI alignment** rather than off its byte size, and returned as the
-/// proof an address computed from the buffer may state.
+/// The alignment an address into an array buffer may claim, from the element's
+/// **ABI alignment**, for allocation, memset and memcpy.
 ///
-/// A scalar's alignment happens to equal its size, which is why a size-derived
-/// view reads as correct for every primitive — but a composite's does not.
-/// Three `i32` fields are 12 bytes and 4-aligned; an element of 48 bytes is
-/// 8-aligned. Deriving from the size claimed `align 1` for both, which is sound
-/// and costs the allocation, every `memset` and `memcpy` through the buffer,
-/// and every load or store LLVM could otherwise widen. It also handed LLVM a
-/// non-power-of-two operand for the 12-byte case, which its intrinsics reject.
+/// Not derived from the size: a scalar's alignment equals its size but a
+/// composite's does not (three `i32` fields are 12 bytes, 4-aligned), and a
+/// size-derived claim would give the intrinsics a non-power-of-two or lose
+/// accesses LLVM could widen.
 ///
-/// Clamped to [`ALLOCATION_ALIGN`] — the alignment every allocating tier
-/// guarantees — because a type's ABI alignment can exceed it: an `f64x4`
-/// element is 32-aligned, and the header-prefixed buffers these values live in
-/// come from `malloc`, which promises 16. Claiming the type's alignment
-/// unclamped would be an over-claim the way the old `align 1` was an
-/// under-claim.
+/// Clamped to [`ALLOCATION_ALIGN`], what every allocating tier guarantees: an
+/// `f64x4` element is 32-aligned but its buffer comes from `malloc`, so the
+/// unclamped claim would over-claim.
 ///
-/// The proof is minted **here**, where the alignment is decided, and the callers
-/// carry it: a site that wants the scalar for a `set_alignment` reads
-/// [`ProvenAlignment::bytes`], and none of them re-proves it.
-///
-/// [`UNNAMED_ELEMENT_ALIGN`] is the answer only when the element's LLVM type
-/// cannot be named here at all — the one case where nothing is known about the
-/// buffer.
+/// [`UNNAMED_ELEMENT_ALIGN`] applies only when the element's LLVM type cannot be
+/// named, where nothing is known about the buffer.
 pub(in crate::hir_codegen) fn elem_alignment(
     cg: &ProgramCodegen<'_, '_>,
     elem: &HirType,
 ) -> Result<ProvenAlignment, CodegenError> {
     let bytes = match cg.mcg.type_mapper.array_elem_storage_type(elem) {
-        // The alignment of the storage type itself, not of a pointer to it:
-        // a composite element maps to a struct, and asking a pointer-shaped
-        // question of it would answer `None` and fall back to 1 for exactly the
-        // elements whose alignment differs from their size.
         Ok(storage) => cg.abi_layout().abi_alignment(storage).min(ALLOCATION_ALIGN),
         Err(_) => UNNAMED_ELEMENT_ALIGN,
     };

@@ -48,10 +48,13 @@ It works in two steps, and the steps are separate rows of the schedule:
 - `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
   the heap-to-stack pass, then `owned_stack`, then the arena pass. It also holds
   `peel_escape_receiver`.
-- `arena/` is the second sub-pass. Its layout is `arena/{mod, escape,
-  frame_util, promote}.rs`. `escape.rs` holds `FrameWalker` and
-  `collect_frame_escape`. Its container-edge fixpoint runs on the kernel worklist
-  `axle_sema_kernel::dataflow::propagate`.
+- `arena/` is the second sub-pass. `arena/{mod, promote}.rs` rewrite;
+  `arena/frame_escape/` decides what stays on the heap: `walker.rs` holds the
+  `FrameWalker` state and its peel rules, `assign.rs` where a store ties its value,
+  `visit.rs` the exhaustive descent, `collect.rs` `collect_frame_escape` with the
+  container-edge fixpoint on the kernel worklist
+  `axle_sema_kernel::dataflow::propagate`, and `classify.rs` the one-shot
+  predicates.
 
 The arena sub-pass rewrites only the expression **kind**, `HeapAlloc` to
 `ArenaAlloc`. The node keeps its `.ty = HeapOwned<T>`, and it is never retyped to

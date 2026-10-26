@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 /// The pass that concluded a fact.
 ///
 /// One variant per *concluding pass*, not per row of the schedule. A variant
-/// reaches the HIR only through a `Stamped<…>` field — the field is what
-/// carries the id — so a pass whose fact rides a bare field today
-/// (`static_buf_count`, `idx_signedness`, a `CtorDisposition`) is named here
-/// with no `PassId::<V>` site to reach it yet: the variant is the vocabulary a
-/// dump reads, and it joins the wire the moment that field is promoted.
+/// reaches the HIR only through a `Stamped<…>` field, which carries the id, so
+/// a pass whose fact rides a bare field (`static_buf_count`, `idx_signedness`,
+/// a `CtorDisposition`) is named here with no `PassId::<V>` site: the variant
+/// is the vocabulary a dump reads, and it joins the wire when that field is
+/// wrapped in `Stamped`.
 ///
 /// Kept in the same vocabulary as `axle_sema::hir_analyses::schedule`'s pass
 /// names so a dump line and a schedule entry read as the same thing.

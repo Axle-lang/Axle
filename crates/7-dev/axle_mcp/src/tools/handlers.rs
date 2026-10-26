@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use axle_common::Profiler;
 use axle_hir::decision;
 
-use axle_codegen::OptLevel;
+use axle_codegen::{FinalArtifact, OptLevel};
 
 use crate::compile::{
     codegen_fail, compile_input, compile_input_profiled, compile_input_without, make_compiler,
@@ -332,7 +332,7 @@ pub fn build(args: &Value) -> Envelope {
         // (ELF/Linux → non-PIE); object / bitcode stay relocatable (PIC).
         "binary" => unit
             .link_into(compiler)
-            .with_final_exe(true)
+            .with_final_exe(FinalArtifact::Executable)
             .compile_hir_to_binary(&unit.hir, &out, None),
         "object" => compiler.compile_hir_to_object(&unit.hir, &out),
         "bitcode" => compiler.compile_hir_to_bitcode_file(&unit.hir, &out),

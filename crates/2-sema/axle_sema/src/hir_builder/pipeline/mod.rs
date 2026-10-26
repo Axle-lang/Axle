@@ -5,6 +5,8 @@
 //! something to say and a per-table check does not.
 
 mod checks_schedule;
+mod clean_program;
+mod exports;
 mod front;
 mod orchestrate;
 mod support;

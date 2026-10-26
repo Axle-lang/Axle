@@ -21,7 +21,7 @@
 //! A free function keeps its namespace the way `mem::take` does —
 //! `downcast::expect_int(v)`, `types::array_type_of(elem, n)`,
 //! `module::get_or_declare_fn(m, name, ty)` — while a type carries its own
-//! domain and is written bare (G-7). A namespace groups by **job**, not by
+//! domain and is written bare. A namespace groups by **job**, not by
 //! source file: a file is one responsibility under a line cap, which makes
 //! `builder/` two dozen of them — a distinction no caller has a use for. A
 //! caller asks *how do I name a type*, not *which file holds the type family*,
@@ -193,7 +193,7 @@ pub mod atomics {
 /// *Which* bundle a source-level floating-point mode has earned stays with the
 /// back end, because that names a type only the language has.
 pub mod fp {
-    pub use crate::builder::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+    pub use crate::builder::FastMath;
 }
 
 /// Word accesses into a byte buffer: the span guard, the unaligned load and
@@ -242,21 +242,19 @@ pub mod annotate {
 ///
 /// [`Module`](module::Module) is the unit itself — the functions and globals it
 /// declares, the linkage each carries, and the IR or bitcode it renders to.
-/// Beside it: intrinsic declarations, a bitcode blob merged as
-/// `available_externally`, a named Rust leaf folded into the IR, an allocator
-/// call redirected to its instrumented twin. Each is keyed by symbol name, which
+/// Beside it: intrinsic declarations, a bitcode blob merged verbatim or by need,
+/// a named Rust leaf folded into the IR as `available_externally` or
+/// `linkonce_odr`, an allocator call redirected to its instrumented twin. Each is keyed by symbol name, which
 /// is what makes a second request idempotent instead of a second definition.
 pub mod module {
-    pub use crate::builder::global_byte_offset;
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
     pub use crate::intrinsics::{
         get_or_create_global, get_or_declare_fn, int_intrinsic_symbol, vector_intrinsic_symbol,
     };
     pub use crate::ir_module::{Linkage, Module, TlsModel};
     pub use crate::link::{
-        import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
-        LL_ATTR_PROBE_STACK, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
-        LL_PROBE_STACK_INLINE_ASM,
+        link_bitcode_module, ModuleLinkError, LL_ATTR_PROBE_STACK, LL_ATTR_TARGET_CPU,
+        LL_ATTR_TARGET_FEATURES, LL_PROBE_STACK_INLINE_ASM,
     };
     pub use crate::link_needed::{bitcode_in_creation_order, link_bitcodes_by_need, NeededFold};
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};

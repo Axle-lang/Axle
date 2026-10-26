@@ -37,11 +37,15 @@ pub type NodeIdAllocator = IdAllocator<HirNodeId>;
 /// whose counter defaulted there would hand that id to a real node and alias
 /// it with every synthetic one.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::program) struct NodeIdWatermark(u32);
+pub(in crate::program) struct NodeIdWatermark {
+    next: u32,
+}
 
 impl Default for NodeIdWatermark {
     fn default() -> Self {
-        Self(HirNodeId::FIRST.0)
+        Self {
+            next: HirNodeId::FIRST.0,
+        }
     }
 }
 
@@ -52,10 +56,8 @@ impl HirProgram {
     /// trivial-fn subtrees so the program-wide unique-node-id invariant holds
     /// across inlining.
     pub fn alloc_node_id(&mut self) -> HirNodeId {
-        // Mint through the shared allocator so its checked `fresh()` is the one
-        // place the watermark advances. An open-coded `+= 1` is a second,
-        // unchecked mint path into the same id space — it would wrap at `u32::MAX`
-        // and alias two nodes, the failure `fresh`'s `checked_add` guards against.
+        // The shared allocator's checked `fresh()` is the one place the
+        // watermark advances; an open-coded `+= 1` would wrap and alias nodes.
         let mut alloc = self.take_node_id_allocator();
         let id = alloc.fresh();
         self.restore_node_id_allocator(alloc);
@@ -69,7 +71,7 @@ impl HirProgram {
     /// Never below [`HirNodeId::FIRST`], so a caller seeding its own
     /// allocator from it cannot re-open [`HirNodeId::SYNTHETIC`].
     pub fn node_id_watermark(&self) -> u32 {
-        self.node_ids.0
+        self.node_ids.next
     }
 
     /// Publish `next` as the program's high-water mark — the write-back a
@@ -81,7 +83,9 @@ impl HirProgram {
     /// every table keyed by that id would then serve its fact to the
     /// placeholder nodes that share the sentinel.
     pub fn set_node_id_watermark(&mut self, next: u32) {
-        self.node_ids = NodeIdWatermark(next.max(HirNodeId::FIRST.0));
+        self.node_ids = NodeIdWatermark {
+            next: next.max(HirNodeId::FIRST.0),
+        };
     }
 
     /// Detach a [`NodeIdAllocator`] seeded at the program's current

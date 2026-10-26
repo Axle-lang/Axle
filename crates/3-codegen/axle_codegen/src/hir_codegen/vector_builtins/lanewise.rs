@@ -173,7 +173,7 @@ pub(super) fn call_lane_intrinsic<'ctx>(
     let value = cg.call_basic_value(site, msg::VECTOR_BUILTIN_NO_BASIC_VALUE)?;
     Ok(downcast::expect_vector(
         value,
-        "lane intrinsic answers a vector",
+        msg::LANE_INTRINSIC_ANSWERS_A_VECTOR,
     )?)
 }
 
@@ -184,7 +184,7 @@ fn lower_vector<'ctx>(
     let value = cg.lower_expr(arg)?;
     Ok(downcast::expect_vector(
         value,
-        "lane-wise operand is a vector",
+        msg::LANE_WISE_OPERAND_IS_A_VECTOR,
     )?)
 }
 

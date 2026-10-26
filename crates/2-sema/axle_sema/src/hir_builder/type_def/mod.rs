@@ -24,6 +24,7 @@ mod supertypes;
 mod trait_def;
 mod trait_default;
 mod trait_default_carry;
+mod trait_default_metadata;
 mod trait_default_value;
 mod trait_source;
 mod when_methods;
