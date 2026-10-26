@@ -27,7 +27,8 @@ Chaque fichier thématique s'ouvre sur un tableau d'index (id, titre, sévérit�
 Un chantier en cours a son fichier à lui : [`cleanup.md`](cleanup.md) — la
 simplification des cinq crates du cœur (`axle_hir`, `axle_sema`,
 `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), avec les trouvailles,
-leur lot et leur preuve.
+leur lot et leur preuve ; [`trait-impl-blocks.md`](trait-impl-blocks.md) — la
+syntaxe `impl Type : Trait { method => body }` qui remplace `impl Self`.
 
 Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
 en survit est ce qui reste ouvert, replié dans le fichier thématique qui le
