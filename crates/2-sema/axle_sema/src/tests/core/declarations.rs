@@ -526,7 +526,7 @@ fn test_impl_block_generic_trait_is_e0780() {
 fn test_impl_block_other_trait_header_is_e0779() {
     let (_program, errors) = analyze_code_recovering(
         "trait A { fn a(self) : i32; } \
-         trait B { fn b(self) : i32; impl A : B { b => 1 } } fn main() : void { }",
+         trait B { fn b(self) : i32; impl i32 : A { b => 1 } } fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0779),
@@ -547,5 +547,70 @@ fn test_impl_block_default_method_is_lowered_for_the_target() {
             .iter()
             .any(|m| m.receiver == HirType::I32 && m.method == "label"),
         "the omitted default is lowered for i32"
+    );
+}
+
+#[test]
+fn test_impl_block_on_a_struct_naming_the_trait_is_e0783_whatever_the_order() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait Area { fn area(self) : i32; impl Rect : Area { area => 1 } }          struct Rect : Area { w : i32; fn area(self) : i32 { return self.w; } }          fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0783),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_on_a_generic_struct_is_e0784() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait One { fn a(self) : i32; impl Pair : One { a => 1 } }          struct Pair<T> { a : T; } fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0784),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_on_an_exception_is_refused_as_a_throwable() {
+    let (_program, errors) = analyze_code_recovering(
+        "exception Boom {} trait One { fn a(self) : i32; impl Boom : One { a => 1 } }          fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0609),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_two_traits_one_method_is_e0785() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait A { fn run(self) : i32; impl i32 : A { run => 1 } }          trait B { fn run(self) : i32; impl i32 : B { run => 2 } } fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0785),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_unsupported_arm_reserves_no_slot_and_still_satisfies_the_contract() {
+    let (program, errors) = analyze_code_recovering(
+        "trait P { fn run(self) : i32; fn stop(self) : i32;          impl i32 : P { run => 1, stop => unsupported \"no\" } } fn main() : void { }",
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    let methods: Vec<_> = program
+        .impl_methods
+        .iter()
+        .map(|m| m.method.as_str())
+        .collect();
+    assert_eq!(methods, vec!["run"]);
+    assert!(
+        program
+            .functions
+            .iter()
+            .all(|f| f.name != naming::impl_method_fn("P", "stop", 0)),
+        "an unsupported arm has no function"
     );
 }
