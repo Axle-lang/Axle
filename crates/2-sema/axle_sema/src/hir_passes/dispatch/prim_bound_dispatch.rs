@@ -1,4 +1,4 @@
-//! Primitive bound-method dispatch finalisation.
+//! Value-receiver bound-method dispatch finalisation.
 //!
 //! Pipeline role: a structural retarget that runs once after generic
 //! instantiation, before the safety walkers and codegen.
@@ -12,54 +12,71 @@
 //! `Caller<i32>.apply`'s body still carries `TraitMethod(Marker, …)` with an
 //! `i32` receiver.
 //!
-//! A primitive carries no leading `__type_id` RTTI word, so trait dispatch
-//! has no row for it (`trait_dispatch_rows` is keyed on concrete *classes*) and
-//! codegen would hit an empty dispatch table. When the substituted receiver
-//! is a primitive whose impl block supplies the method, this pass retargets
-//! the call to that static body
-//! ([`crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_method_fid`]),
-//! mirroring `try_impl_method`: an ordinary value-self `Function` call
-//! codegen lowers with no RTTI. A class type argument keeps its RTTI-backed
-//! `TraitMethod` — its receiver type never matches an impl-block receiver,
-//! so it is left untouched.
+//! A primitive, string, struct or enum carries no leading `__type_id` RTTI
+//! word, so trait dispatch has no row for it (`trait_dispatch_rows` is keyed on
+//! concrete *classes*) and codegen would hit an empty dispatch table. When the
+//! substituted receiver is such a value whose impl block supplies the method,
+//! this pass retargets the call to that static body, mirroring
+//! `try_impl_method`: an ordinary `Function` call codegen lowers with no RTTI.
+//! A struct's body takes `self` by pointer, so its receiver is wrapped in
+//! `&receiver` as `value_receiver_as_ptr` does at a direct call; every other
+//! value is passed as it is. A class type argument keeps its RTTI-backed
+//! `TraitMethod` — its receiver type never matches an impl-block receiver, so
+//! it is left untouched.
 //!
 //! Entry invariant: runs on a fully instantiated `HirProgram` whose
 //! `impl_methods` table is final. Exit invariant: no `TraitMethod` call
-//! survives with a **value** receiver that has an impl-block body — every
-//! such call is a static `Function` call. A struct receiver takes `self` by
-//! pointer and is left to the box path.
+//! survives with a primitive, string, struct or enum receiver that has an
+//! impl-block body — every such call is a static `Function` call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, ImplMethod,
-    TypeId,
+    NodeIdAllocator, TypeId,
 };
 
-/// Retarget every primitive-receiver `TraitMethod` call to the receiver's
+/// How an impl-block body reads its `self`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SelfShape {
+    /// `self` is the value itself.
+    Value,
+    /// `self` is a pointer to the caller's storage.
+    Pointer,
+}
+
+/// Retarget every value-receiver `TraitMethod` call to the receiver's
 /// impl-block body. Idempotent: a second run finds only `Function` targets.
 pub(crate) fn run(program: &mut HirProgram) {
     if program.impl_methods.is_empty() {
         return;
     }
-    let mut retargeter = Retargeter::new(&program.impl_methods, &program.types);
+    let ids = program.take_node_id_allocator();
+    let mut retargeter = Retargeter::new(&program.impl_methods, &program.types, ids);
     for f in &mut program.functions {
         retargeter.visit_block(&mut f.body);
     }
     for l in &mut program.lambdas {
         retargeter.visit_lambda(l);
     }
+    let ids = retargeter.ids;
+    program.restore_node_id_allocator(ids);
 }
 
 struct Retargeter<'a> {
     methods: &'a [ImplMethod],
     contracts: HashMap<TypeId, Vec<&'a str>>,
-    enums: HashSet<TypeId>,
+    shapes: HashMap<TypeId, SelfShape>,
+    ids: NodeIdAllocator,
 }
 
 impl<'a> Retargeter<'a> {
-    fn new(methods: &'a [ImplMethod], types: &'a [(TypeId, HirTypeDef)]) -> Self {
+    fn new(
+        methods: &'a [ImplMethod],
+        types: &'a [(TypeId, HirTypeDef)],
+        ids: NodeIdAllocator,
+    ) -> Self {
         let contracts = types
             .iter()
             .filter_map(|(id, def)| match def {
@@ -69,14 +86,19 @@ impl<'a> Retargeter<'a> {
                 _ => None,
             })
             .collect();
-        let enums = types
+        let shapes = types
             .iter()
-            .filter_map(|(id, def)| matches!(def, HirTypeDef::Enum { .. }).then_some(*id))
+            .filter_map(|(id, def)| match def {
+                HirTypeDef::Struct { .. } => Some((*id, SelfShape::Pointer)),
+                HirTypeDef::Enum { .. } => Some((*id, SelfShape::Value)),
+                _ => None,
+            })
             .collect();
         Self {
             methods,
             contracts,
-            enums,
+            shapes,
+            ids,
         }
     }
 
@@ -87,24 +109,35 @@ impl<'a> Retargeter<'a> {
             .copied()
     }
 
-    /// A struct takes `self` by pointer, and this pass retargets only a
-    /// receiver the static body reads as a value.
-    fn takes_value_self(&self, receiver: &HirType) -> bool {
+    /// `None` for a receiver this pass leaves to RTTI dispatch.
+    fn shape(&self, receiver: &HirType) -> Option<SelfShape> {
         match receiver {
-            HirType::String => true,
-            HirType::User(id) => self.enums.contains(id),
-            ty => ty.is_value_primitive(),
+            HirType::String => Some(SelfShape::Value),
+            HirType::User(id) => self.shapes.get(id).copied(),
+            ty => ty.is_value_primitive().then_some(SelfShape::Value),
         }
     }
 
     fn fid(&self, trait_id: TypeId, receiver: &HirType, method: &str) -> Option<FunctionId> {
-        if !self.takes_value_self(receiver) {
-            return None;
-        }
         self.methods
             .iter()
             .find(|m| m.trait_id == trait_id && &m.receiver == receiver && m.method == method)
             .map(|m| m.function)
+    }
+
+    /// Hand a struct receiver to the body as the pointer its `self` declares.
+    fn as_pointer(&mut self, receiver: &mut HirExpr) {
+        let HirType::User(id) = receiver.ty else {
+            return;
+        };
+        let pointer = HirType::HeapOwned(Box::new(HirType::User(id)));
+        let value = receiver.clone();
+        *receiver = HirExpr::new(
+            self.ids.fresh(),
+            value.span,
+            pointer,
+            HirExprKind::AddrOf(Box::new(value)),
+        );
     }
 }
 
@@ -116,11 +149,17 @@ impl HirVisitMut for Retargeter<'_> {
                 method_index,
             } = call.target
             {
-                let method = self.method_name(trait_id, method_index);
+                let method = self.method_name(trait_id, method_index).map(str::to_owned);
                 let receiver = call.args.first().map(|a| a.ty.clone());
                 if let (Some(method), Some(receiver)) = (method, receiver) {
-                    if let Some(fid) = self.fid(trait_id, &receiver, method) {
+                    let shape = self.shape(&receiver);
+                    if let (Some(shape), Some(fid)) =
+                        (shape, self.fid(trait_id, &receiver, &method))
+                    {
                         call.target = HirCallTarget::Function(fid);
+                        if shape == SelfShape::Pointer {
+                            self.as_pointer(&mut call.args[0]);
+                        }
                     }
                 }
             }
@@ -176,11 +215,37 @@ mod tests {
     }
 
     fn program_with_call(recv_ty: HirType) -> HirProgram {
+        program_with_impl(|_| HirType::I32, |_| recv_ty)
+    }
+
+    fn struct_def() -> HirTypeDef {
+        HirTypeDef::Struct {
+            name: "Rect".into(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        }
+    }
+
+    /// A program whose one `Marker` impl row equips the type `row_receiver`
+    /// names and whose one function calls `Marker::mark` on a receiver of the
+    /// type `recv_ty` names. Both closures run before the trait is pushed, so
+    /// a type they register keeps the lower id.
+    fn program_with_impl(
+        row_receiver: impl FnOnce(&mut HirProgram) -> HirType,
+        recv_ty: impl FnOnce(&mut HirProgram) -> HirType,
+    ) -> HirProgram {
         let mut p = HirProgram::new();
+        let row_receiver = row_receiver(&mut p);
+        let recv_ty = recv_ty(&mut p);
         let trait_id = p.push_type(trait_def());
         p.impl_methods.push(ImplMethod {
             trait_id,
-            receiver: HirType::I32,
+            receiver: row_receiver,
             method: "mark".into(),
             function: FunctionId::new(7),
         });
@@ -231,5 +296,53 @@ mod tests {
             call_target_of(&p),
             HirCallTarget::TraitMethod { method_index, .. } if method_index == 0
         ));
+    }
+
+    fn struct_receiver(p: &mut HirProgram) -> HirType {
+        if p.types.is_empty() {
+            p.push_type(struct_def());
+        }
+        HirType::User(p.types[0].0)
+    }
+
+    fn rect_program() -> HirProgram {
+        program_with_impl(struct_receiver, struct_receiver)
+    }
+
+    #[test]
+    fn test_run_retargets_string_receiver_to_its_impl_block() {
+        let mut p = program_with_impl(|_| HirType::String, |_| HirType::String);
+        run(&mut p);
+        assert!(matches!(call_target_of(&p), HirCallTarget::Function(_)));
+    }
+
+    #[test]
+    fn test_run_retargets_struct_receiver_and_passes_it_by_pointer() {
+        let mut p = rect_program();
+        let rect = p.types[0].0;
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected a return");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            panic!("expected a call");
+        };
+        assert!(matches!(c.target, HirCallTarget::Function(_)));
+        assert!(
+            matches!(c.args[0].kind, HirExprKind::AddrOf(_)),
+            "a struct body takes `self` by pointer"
+        );
+        assert_eq!(
+            c.args[0].ty,
+            HirType::HeapOwned(Box::new(HirType::User(rect)))
+        );
+    }
+
+    #[test]
+    fn test_run_publishes_the_node_ids_it_minted() {
+        let mut p = rect_program();
+        let before = p.node_id_watermark();
+        run(&mut p);
+        assert!(p.node_id_watermark() > before);
     }
 }
