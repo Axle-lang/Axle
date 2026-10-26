@@ -47,7 +47,7 @@ summary of it and are still written by hand.
 | `hir_analyses/` | 39 455 | 257 | Derive-and-stamp passes. Supplies the 63-row analyses table. |
 | `hir_passes/` | 31 328 | 167 | HIR-rewriting passes. Supplies the two transform tables, six rows of the check table, one row of the analyses table, and hand-placed steps. |
 | `hir_builder/` | 41 976 | 252 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 22 rows of the check table and 2 post-analyses steps. |
+| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 24 rows of the check table and 2 post-analyses steps. |
 | `tests/` (in `src/`) | 9 807 | 41 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `error/` | 4 411 | 25 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
 | `pretty/` | 1 649 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
@@ -113,9 +113,9 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
 
-### Stage 10 — blocking checks (30 rows)
+### Stage 10 — blocking checks (32 rows)
 
-22 diagnostic-only checks (`main_present` among them, gated) and 8
+24 diagnostic-only checks (`main_present` among them, gated) and 8
 HIR-rewriting transforms, interleaved:
 
 ```
@@ -123,8 +123,8 @@ ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
 ⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
 exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
-closure_capture · trait_edge_arity · trait_conformance · type_circuit · enum_payload
-nullable_repr
+closure_capture · trait_edge_arity · trait_conformance · impl_method_ambiguity · impl_target_shape
+type_circuit · enum_payload · nullable_repr
 extern_layout · catalogued_import · unsupported_features · aggregate_equality
 print_args · allocation_count
 main_present(gated)
@@ -181,7 +181,7 @@ Four distinct places, which is why "does this program compile" is not answered b
 
 1. **During lowering** (`hir_builder`) — E0293/E0294 bounds stamps, E0030 trait
    contract, E0719/E0728 wrong consumption verb, E0707 raw pointer outside `unsafe`.
-2. **The blocking-check table** — the 22 `hir_checks` rows.
+2. **The blocking-check table** — the 24 `hir_checks` rows.
 3. **From a rewriting transform** — `drop_insertion` and `async_lowering` both
    push `SemanticError`s.
 4. **After the analyses** — `value_trait_use` (E0605), `trait_field_gate`
@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4222  (25 fichiers)
-    code.rs                                  421
+  error/                                    4282  (25 fichiers)
+    code.rs                                  437
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3609  (22 fichiers)
+    msg/                                    3653  (22 fichiers)
       access.rs                              253
       annotation.rs                          229
       arith.rs                               132
@@ -367,7 +367,7 @@ src/
       memory.rs                               76
       mod.rs                                  27
       name.rs                                217
-      oop.rs                                 355
+      oop.rs                                 399
       ownership.rs                           106
       pattern.rs                              75
       simd.rs                                157
@@ -716,7 +716,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44056  (270 fichiers)
+  hir_builder/                             44099  (271 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -749,7 +749,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16533  (108 fichiers)
+    expr/                                  16502  (108 fichiers)
       layout_query.rs                        154
       mod.rs                                 347
       tests.rs                               324  [test]
@@ -796,12 +796,12 @@ src/
           mod.rs                             262
           pattern_lower.rs                   380
           pattern_variant.rs                 158
-      dispatch/                             6589  (53 fichiers)
+      dispatch/                             6558  (53 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
-        calls/                              6427  (51 fichiers)
+        calls/                              6396  (51 fichiers)
           called_method.rs                    19
-          method.rs                          339
+          method.rs                          344
           mod.rs                              49
           thread_call.rs                      87
           args/                              904  (6 fichiers)
@@ -852,13 +852,13 @@ src/
             handle_verbs.rs                  152
             method_dispatch.rs               515
             mod.rs                            24
-          traits/                            958  (5 fichiers)
+          traits/                            922  (5 fichiers)
             mod.rs                            13
             trait_dispatch.rs                197
-            trait_fallback.rs                123
-            trait_box/                       625  (2 fichiers)
-              mod.rs                         300
-              synth.rs                       325
+            trait_fallback.rs                 98
+            trait_box/                       614  (2 fichiers)
+              mod.rs                         292
+              synth.rs                       322
       leaves/                                725  (5 fichiers)
         identifier.rs                        204
         literals.rs                          159
@@ -876,7 +876,7 @@ src/
         mod.rs                                17
         shared_array.rs                      107
         struct_literal.rs                    401
-    function/                               1417  (10 fichiers)
+    function/                               1422  (10 fichiers)
       builder.rs                             356
       declared.rs                             64
       field_defaults.rs                      146
@@ -885,7 +885,7 @@ src/
       mod.rs                                 283
       receiver.rs                            178
       throws.rs                               21
-      trait_methods.rs                       188
+      trait_methods.rs                       193
       upsert_role.rs                          49
     int_eval/                                182  (2 fichiers)
       limits.rs                               27
@@ -896,7 +896,7 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 2968  (18 fichiers)
+    passes/                                 2950  (18 fichiers)
       annotation_check.rs                     73
       class_statics.rs                        57
       declared_bindings.rs                    86
@@ -904,19 +904,19 @@ src/
       global_const_eval.rs                   235
       inheritance_check.rs                   175
       link_libs.rs                            27
-      lower_decls.rs                         426
+      lower_decls.rs                         416
       method_tables.rs                        49
       mod.rs                                 223
       native_symbol_collision.rs              77
-      preregister_ids.rs                     300
+      preregister_ids.rs                     292
       preregister_reserve.rs                 169
       preregister_signatures.rs              344
       register_refusals.rs                   115
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1227  (8 fichiers)
-      checks_schedule.rs                     290
+    pipeline/                               1235  (8 fichiers)
+      checks_schedule.rs                     298
       clean_program.rs                       246
       exports.rs                             245
       front.rs                               115
@@ -998,7 +998,7 @@ src/
       mod.rs                                  29
       names.rs                               344
       signatures.rs                          265
-    type_def/                               3325  (18 fichiers)
+    type_def/                               3404  (19 fichiers)
       alias.rs                                20
       class.rs                               271
       class_inherit.rs                       218
@@ -1010,11 +1010,12 @@ src/
       mod.rs                                 140
       struct_.rs                             132
       supertypes.rs                           77
-      trait_def.rs                           305
+      trait_def.rs                           135
       trait_default.rs                       217
       trait_default_carry.rs                 303
       trait_default_metadata.rs              217
       trait_default_value.rs                 254
+      trait_impl.rs                          249
       trait_source.rs                        152
       when_methods.rs                        154
     types/                                   678  (5 fichiers)
@@ -1025,11 +1026,13 @@ src/
       tests.rs                               303  [test]
     visibility/                              182  (1 fichiers)
       mod.rs                                 182
-  hir_checks/                               8935  (68 fichiers)
+  hir_checks/                               9014  (70 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
+    impl_method_ambiguity.rs                  29
+    impl_target_shape.rs                      48
     main_present.rs                           63
-    mod.rs                                    49
+    mod.rs                                    51
     unsupported_features.rs                  130
     zero_init_owner.rs                        90
     concurrency/                            1780  (12 fichiers)
@@ -1108,7 +1111,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              36387  (213 fichiers)
+  hir_passes/                              36478  (213 fichiers)
     mod.rs                                    52
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1132,9 +1135,9 @@ src/
         segments/                            481  (2 fichiers)
           dispatch.rs                         94
           mod.rs                             387
-    dispatch/                               1717  (9 fichiers)
+    dispatch/                               1808  (9 fichiers)
       mod.rs                                   9
-      prim_bound_dispatch.rs                  79
+      prim_bound_dispatch.rs                 170
       shared_trait_call.rs                   284
       shared_trait_destroy.rs                238
       ctor_inline/                           434  (2 fichiers)
@@ -1381,7 +1384,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   12219  (47 fichiers)  [test]
+  tests/                                   12359  (47 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1420,9 +1423,9 @@ src/
     tail_release_order.rs                     73
     workspace.rs                             704
     workspace_traits.rs                      351
-    core/                                   2363  (9 fichiers)
+    core/                                   2503  (9 fichiers)
       control_flow.rs                        225
-      declarations.rs                        476
+      declarations.rs                        616
       error_cases.rs                         287
       imports.rs                             249
       mod.rs                                  25
