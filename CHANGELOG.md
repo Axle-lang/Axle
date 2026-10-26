@@ -40,6 +40,13 @@ under **Breaking**.
   trait is refused for now (**E0780**). The retired spelling is a parse error
   that names the new one.
 
+### Changed
+
+- **A double free reported by an `--alloc-stats` build now says which block it was.** The
+  message adds the block's size, and in an `axle profile` build the `fn_id` call paths that
+  allocated it, released it first and released it again, so the owner is named instead of
+  an address.
+
 ### Fixed
 
 - **A generic list's `toArray()` no longer leaks the objects it copies, and returning
