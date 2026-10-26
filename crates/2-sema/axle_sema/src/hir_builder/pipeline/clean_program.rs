@@ -28,17 +28,17 @@ struct ProgramStep {
 /// read the registry, and before `crate-symbols`, which rewrites only the
 /// functions present when it runs: a destructor synthesised later would stay
 /// unmangled and fuse two crates' homonymous classes onto one teardown.
-/// `prim-bound-dispatch` retargets primitive-receiver trait calls left by
-/// instantiation to the primitive's static impl-block body, ahead of the safety
-/// walkers; a primitive has no header to dispatch through.
+/// `bound-dispatch` retargets the trait calls instantiation left on a receiver
+/// with one body to run — a value's impl-block arm, a class nothing overrides —
+/// ahead of the safety walkers; a value has no header to dispatch through.
 const BEFORE_PRE_CHECK: [ProgramStep; 2] = [
     ProgramStep {
         label: "synth-destructors",
         run: synth_dtor::run,
     },
     ProgramStep {
-        label: "prim-bound-dispatch",
-        run: transforms::prim_bound_dispatch::run,
+        label: "bound-dispatch",
+        run: transforms::bound_dispatch::run,
     },
 ];
 
