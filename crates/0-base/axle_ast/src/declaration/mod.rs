@@ -38,7 +38,7 @@ pub use function::{
 };
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{
-    TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypePattern,
+    ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypePattern,
 };
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};

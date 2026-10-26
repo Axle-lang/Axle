@@ -159,12 +159,12 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // Reserve one slot per impl-block arm and per omitted default, so a
         // call lowered before the trait's body can find the body it will run.
         for (block_idx, block) in t.impls.iter().enumerate() {
-            for (name, arm_span) in block.reserved_methods(&t.methods) {
-                let key = naming::impl_method_fn(&t.name, name, block_idx);
+            for slot in block.reserved_methods(&t.methods) {
+                let key = naming::impl_method_fn(&t.name, slot.name, block_idx);
                 if ctx.naming.ids.lookup_function(&key).is_some() {
                     continue;
                 }
-                let fid = self.take_fn(ctx, &key, arm_span);
+                let fid = self.take_fn(ctx, &key, slot.span);
                 ctx.naming.ids.insert_function(key, fid);
             }
         }

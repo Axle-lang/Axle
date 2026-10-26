@@ -26,6 +26,7 @@ mod trait_default;
 mod trait_default_carry;
 mod trait_default_metadata;
 mod trait_default_value;
+mod trait_impl;
 mod trait_source;
 mod when_methods;
 
@@ -36,7 +37,7 @@ pub(in crate::hir_builder) use class::{class_body, class_def, exception_body, ex
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
 pub(in crate::hir_builder) use enum_::{build_enum_method_table, enum_def};
 pub(in crate::hir_builder) use struct_::{build_struct_method_table, struct_def};
-pub(in crate::hir_builder) use trait_def::{trait_def, TraitImplLowering};
+pub(in crate::hir_builder) use trait_def::trait_def;
 pub(in crate::hir_builder) use trait_default::{
     fill_trait_default_bodies, reserve_trait_default_grafts,
 };
@@ -44,6 +45,7 @@ pub(in crate::hir_builder) use trait_default_value::{
     fill_enum_default_bodies, fill_struct_default_bodies, reserve_enum_default_grafts,
     reserve_struct_default_grafts,
 };
+pub(in crate::hir_builder) use trait_impl::TraitImplLowering;
 pub(in crate::hir_builder) use trait_source::record_trait_source;
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 

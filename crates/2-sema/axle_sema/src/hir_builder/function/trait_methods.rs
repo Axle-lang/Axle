@@ -1,10 +1,10 @@
 //! Trait-method lowering: impl-block bodies and grafted trait defaults.
 //!
-//! These lower a trait method body (an `method => body` arm, or a default
+//! These lower a trait method body (a `method => body` arm, or a default
 //! grafted onto an implementer that omits the method) into a `HirFunction`,
 //! injecting the receiver in the shape the concrete kind demands — a pointer
-//! `self` for a class, struct or class default, a by-value `self` for a
-//! primitive, enum or string.
+//! `self` for a class default or a struct, a by-value `self` for a primitive,
+//! enum or string.
 
 use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
@@ -49,9 +49,9 @@ fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind 
 /// How an impl-block body takes its receiver.
 #[derive(Clone)]
 pub(crate) enum ImplReceiver {
-    /// `self : T` by value — a primitive, enum, string or array.
+    /// `self : T` by value — a primitive, enum or string.
     Value(HirType),
-    /// `self : HeapOwned<User(owner)>` — a class or struct.
+    /// `self : HeapOwned<User(owner)>` — a struct.
     Pointer(TypeId),
 }
 

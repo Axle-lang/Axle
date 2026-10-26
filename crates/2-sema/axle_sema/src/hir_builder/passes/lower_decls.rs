@@ -157,7 +157,12 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         ctx.stamp_type_declared_here(id);
         // Lower the impl blocks into the slots reserved in pass 1, and record
         // the targets that answer the whole contract for the bound check.
-        let targets = type_def::TraitImplLowering::new(ctx, t, id).run();
+        let targets = type_def::TraitImplLowering {
+            ctx,
+            decl: t,
+            trait_id: id,
+        }
+        .run();
         if !targets.is_empty() {
             ctx.generics.trait_impl_targets.insert(id, targets);
         }

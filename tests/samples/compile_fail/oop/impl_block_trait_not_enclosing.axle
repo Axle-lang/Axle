@@ -7,7 +7,7 @@ trait A {
 trait B {
     fn b(self) : i32;
 
-    impl A : B {
+    impl i32 : A {
         b => 1,
     }
 }

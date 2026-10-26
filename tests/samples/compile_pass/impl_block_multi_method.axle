@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 21
-// A trait may declare several methods; each arm answers one.
+// A trait may declare several methods; each arm answers one. The bound is met
+// by the block, and both methods are callable through the type parameter.
 trait Maths {
     fn twice(self) : i32;
     fn thrice(self) : i32;
@@ -10,11 +11,16 @@ trait Maths {
     }
 }
 
-fn sum<T : Maths>(v : T) : i32 {
-    return v.twice() + v.thrice();
+class Summer<T : Maths> {
+    base : i32,
+    constructor(base : i32) { self.base = base; }
+    pub fn total(self, v : T) : i32 {
+        return self.base + v.twice() + v.thrice();
+    }
 }
 
 fn main() : i32 {
     let x : i32 = 3;
-    return x.twice() + sum(x); // 6 + (6 + 9) = 21
+    let s : Summer<i32> = new Summer<i32>(6);
+    return s.total(x); // 6 + 6 + 9 = 21
 }
