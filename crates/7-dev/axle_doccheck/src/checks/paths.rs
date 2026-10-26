@@ -17,15 +17,17 @@
 //! check catches only the half that is mechanically decidable — a line number
 //! past the end of the file — which is the half that is certainly wrong.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
 
 use crate::corpus::Page;
 use crate::report::{Finding, Rule};
-use crate::Scan;
+use crate::{slash_separated, Scan};
 
 /// Repository roots a backticked path may claim. Anything else is prose.
 const ROOTS: [&str; 7] = [
@@ -40,7 +42,7 @@ const ROOTS: [&str; 7] = [
 /// its author meant, and reporting it as missing would be reporting the
 /// reader's convention back at them. So the crate directory is tried second,
 /// and only for a page that lives in one.
-fn resolve(scan: &Scan, page: &Page, path: &str) -> PathBuf {
+fn resolve(scan: &Scan, tree: &SourceTree, page: &Page, path: &str) -> PathBuf {
     let repo_relative = scan.repo.join(path);
     if scan.exists(&repo_relative) {
         return repo_relative;
@@ -53,48 +55,80 @@ fn resolve(scan: &Scan, page: &Page, path: &str) -> PathBuf {
     }
     // A rootless source path is written from inside *some* tree — a crate's
     // `src/`, a program's, an example's. The question it asks is whether it
-    // names anything at all, so every root the repository keeps sources under
-    // is tried before it is reported.
-    for base in source_roots(scan) {
-        let from_root = scan.repo.join(base).join(path);
-        if scan.exists(&from_root) {
-            return from_root;
-        }
+    // names anything at all, so it is looked up among the tails of every path
+    // the repository keeps sources under before it is reported.
+    match tree.get(scan).get(path) {
+        Some(found) => found.clone(),
+        None => repo_relative,
     }
-    repo_relative
 }
 
-/// Every directory the repository keeps sources under.
+/// Every path the repository keeps sources under, indexed by each of its tails.
 ///
 /// A rootless path carries no base — `mem/index/gep.rs` is written from a page
 /// describing `hir_codegen/`, so it is relative to the folder the surrounding
 /// prose is about, not to the crate. The only decidable question left is
-/// whether it names a file *somewhere* here, so every directory is tried.
-/// A path that names nothing anywhere is the one worth reporting: it is either
-/// stale, or it was never in this repository.
-fn source_roots(scan: &Scan) -> Vec<String> {
-    let mut roots = Vec::new();
-    for group in ["crates", "tests", "docs", ".claude"] {
-        collect_dirs(&scan.repo.join(group), &mut roots);
-    }
-    roots
+/// whether it names a file *somewhere* here, which is a lookup by tail: every
+/// path is filed under itself and under what follows each `/`. A path that
+/// names nothing anywhere is the one worth reporting: it is either stale, or it
+/// was never in this repository.
+///
+/// Built once per run and only if a reference needs it. It skips what a
+/// checkout does not carry — an agent's worktree holds a whole copy of the
+/// repository, and walking it once per unresolved reference is what made the
+/// check take minutes.
+struct SourceTree {
+    tails: OnceCell<HashMap<String, PathBuf>>,
 }
 
-fn collect_dirs(dir: &std::path::Path, out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+impl SourceTree {
+    fn new() -> Self {
+        Self {
+            tails: OnceCell::new(),
+        }
+    }
+
+    fn get(&self, scan: &Scan) -> &HashMap<String, PathBuf> {
+        self.tails.get_or_init(|| {
+            let mut tails = HashMap::new();
+            for group in ["crates", "tests", "docs", ".claude"] {
+                index_tails(scan, Path::new(group), &mut tails);
+            }
+            tails
+        })
+    }
+}
+
+/// File every tracked entry under `rel` (repository-relative) by its tails,
+/// the first one found keeping a tail.
+fn index_tails(scan: &Scan, rel: &Path, tails: &mut HashMap<String, PathBuf>) {
+    let Ok(entries) = fs::read_dir(scan.repo.join(rel)) else {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
         let name = entry.file_name().to_string_lossy().into_owned();
         if name == "target" || name.starts_with('.') && name != ".claude" {
             continue;
         }
-        out.push(path.to_string_lossy().into_owned());
-        collect_dirs(&path, out);
+        let child = rel.join(&name);
+        let key = slash_separated(&child);
+        if scan.untracked.covers(&key) {
+            continue;
+        }
+        let full = scan.repo.join(&child);
+        let mut tail = key.as_str();
+        loop {
+            tails
+                .entry(tail.to_string())
+                .or_insert_with(|| full.clone());
+            match tail.split_once('/') {
+                Some((_, rest)) => tail = rest,
+                None => break,
+            }
+        }
+        if entry.path().is_dir() {
+            index_tails(scan, &child, tails);
+        }
     }
 }
 
@@ -125,6 +159,7 @@ const DEMONSTRATIVE_HEADS: [&str; 5] = ["foo", "bar", "baz", "qux", "x"];
 pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut findings = Vec::new();
     let mut examined = 0usize;
+    let tree = SourceTree::new();
     for page in &scan.pages {
         for (offset, span) in &page.code_spans {
             let Some(candidate) = as_path_claim(span) else {
@@ -133,7 +168,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
             examined += 1;
             let line = page.line_of(*offset);
             let (path, wanted_line) = split_line_ref(candidate);
-            let full = resolve(scan, page, path);
+            let full = resolve(scan, &tree, page, path);
             if !scan.exists(&full) {
                 if scan.exceptions.permits(Rule::DeadPath, &page.rel, span) {
                     continue;
