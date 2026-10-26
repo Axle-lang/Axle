@@ -132,8 +132,8 @@ and the fix is to make the type satisfy the bound or to name the type argument.
 | E0610 | A trait some call site dispatches through has a stdlib handle-class implementor | `trait `{trait_name}` is dispatched here and `{class}` implements it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_implements_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_implementor_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
 
 **E0601 and E0606.** A bound is met by a class that declares `: Trait`, by a
-primitive with an `impl Self` table, or by a class that provides the methods
-structurally. A structural class that leans on a trait default is refused,
+primitive or value type equipped by an `impl` block, or by a class that
+provides the methods structurally. A structural class that leans on a trait default is refused,
 because a default body is grafted only onto an explicit implementor. The
 structural class would carry no dispatch row for that slot, and a bounded call
 would abort at run time.

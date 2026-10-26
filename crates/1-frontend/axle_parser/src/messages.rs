@@ -207,11 +207,13 @@ pub const ERR_DYN_REPEATED: &str = "`dyn` cannot be repeated — write `dyn Trai
 pub const ERR_DYN_ON_PRIMITIVE: &str =
     "`dyn` applies only to a trait name, not a primitive or other built-in type";
 
-// === Trait / `impl Self` table + `match type` arm ===
-pub const ERR_EXPECTED_SELF_AFTER_IMPL: &str = "expected `Self` after `impl` in a trait table";
+// === Trait impl blocks + `match type` arm ===
+pub const ERR_IMPL_SELF_RETIRED: &str =
+    "`impl Self { Type => body }` is no longer supported — write \
+     `impl Type : Trait { method => body, … }`";
 pub const ERR_EXPECTED_SELF_IN_WHERE_GUARD: &str = "expected `Self` in a `_ where Self: …` guard";
-// Shared by the trait `impl Self` table and a `match type` arm — both
-// spell the compile-time failure branch `unsupported "msg"`.
+// Shared by an impl-block arm and a `match type` arm — both spell the
+// compile-time failure branch `unsupported "msg"`.
 pub const ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED: &str =
     "expected a message string after `unsupported`";
 // `=>` (canonical) or `->` (accepted alternative) introduces the body of a

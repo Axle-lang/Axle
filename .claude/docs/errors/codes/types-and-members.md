@@ -21,7 +21,7 @@ The codes group by the mistake a user makes:
   form that leaves a slot unset, reads a field the wrong way, or compares
   aggregates.
 - **Breaking a trait or inheritance contract** — E0026, E0029 to E0033, E0040,
-  E0041, E0771, E0777.
+  E0041, E0777, E0779 to E0786.
 - **Sharing an object wrongly** — E0031, E0034, E0039: a refcount header is
   missing or sits on a value that has no class under it.
 - **Declaring what the compiler does not read** — E0003, E0004, E0011, E0012,
@@ -120,34 +120,38 @@ E0029 has two factories: the signature half is the mismatch a reader expects,
 and the throws half is the same contract applied to `!` sets, so a method that
 throws beyond what the trait declares fails the same way.
 
-### E0771 — an `impl Self` table on a trait with other than one method
+### E0779–E0786 — impl-block diagnostics
 
-A trait's `impl Self { Type => body, … }` table is flat: a branch names a type and a
-body, never a method. So it can answer for exactly one method — the single method of a
-one-method trait — and `lower_decls` (`on_trait`), `preregister_ids` and `trait_def`
-all gate on `methods.len() == 1`. On a trait declaring two methods, or none, nothing of
-the table survives: no function slot is reserved, no body lowered, no entry in the
-bound-satisfaction table, and the offer to box a value into the trait disappears. The
-errors that follow (`E0601` at a bound site, `E0015` at a direct call) point at the
-use, never at the declaration the reader wrote.
+An `impl Type : Trait { method => body }` block is validated at its
+declaration. One wrong arm, a wrong header or a wrong target drops the whole
+block, and every slot it reserved is written with an error body so the
+write-once function table keeps no placeholder.
+
+| Code | Trigger |
+|---|---|
+| `E0779` | the header names a trait other than the enclosing one |
+| `E0780` | the enclosing trait declares type parameters |
+| `E0781` | an arm names a method the contract does not declare |
+| `E0782` | a required method has neither an arm nor a default |
+| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
+| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
+| `E0785` | two traits supply one method on one target |
+| `E0786` | one method is answered twice in one block |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
-    impl Self {             // E0771: the table serves one method, this trait has two
-        i32 => 1,
+
+    impl i32 : Two {      // E0782: `b` is never answered
+        a => 1,
     }
 }
 ```
 
-- **Message:** `the `impl Self` table of trait `{trait_name}` is ignored: the trait declares {methods} methods, and the table serves only a trait with exactly one`.
-- **Emitted by:** `hir_builder/passes/lower_decls.rs` (`on_trait`), once per trait, at the first branch.
-- **Held by:** `oop/impl_self_on_multi_method_trait_is_e0771.axle`; the one-method trait keeps its table in the `crates/2-sema/axle_sema/src/tests/core/declarations.rs` unit tests.
-
-**Fix:** split the trait so the method the table answers is alone in its own
-trait, or implement the methods on a class declaring `: Trait`. Giving a branch a
-method name would be a grammar change, not a diagnostic.
+- **Emitted by:** `hir_builder::type_def::TraitImplLowering` (E0779–E0784,
+  E0786) and `hir_checks::impl_method_ambiguity` (E0785).
+- **Held by:** the `oop/impl_block_*.axle` compile-fail samples.
 
 ### E0774 — an ambiguous constructor call
 

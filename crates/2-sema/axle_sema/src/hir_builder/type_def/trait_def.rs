@@ -3,25 +3,23 @@
 //! A `trait` is the open, named capability contract — the sole such
 //! declaration. It lowers to `HirTypeDef::Trait`, the one internal
 //! representation the conformance check, vtable build, and dispatch path
-//! all share. A trait's default method bodies and its `impl Self`
-//! home-implementation table are layered on by later passes; the contract
-//! (the method signatures) lowers here.
+//! all share. A trait's default method bodies and its impl blocks are
+//! layered on by later passes; the contract (the method signatures) lowers
+//! here.
 
-use axle_ast::declaration::{
-    HasGenericParams, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern,
-};
-use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
-use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
+use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitImpl, TraitImplBody, TraitMethod};
+use axle_ast::{AxleType, Block};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, HirFunction, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplSelfMethod, TypeId,
+    naming, HirFunction, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplMethod, TypeId,
 };
 
 use super::as_named;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
+use crate::hir_builder::function::{self, ImplReceiver};
 use crate::hir_builder::types::resolve_type;
+use crate::pretty;
 
 /// Lower one trait contract method signature.
 fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMethod {
@@ -65,175 +63,263 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
     }
 }
 
-/// Resolve the exact types a trait's `impl Self` table covers, for the
-/// primitive-conformance check. Only fully-resolved exact-type patterns
-/// (`i32`, `string`, `User`) are kept; `_` / `_ where …` / constructor
-/// patterns with fresh variables are skipped (structural conformance covers
-/// them, not this exact-membership table).
-pub(in crate::hir_builder) fn resolve_impl_self_types(
-    ctx: &mut LowerCtx,
-    branches: &[ImplSelfBranch],
-    span: Span,
-) -> Vec<HirType> {
-    branches
-        .iter()
-        .flat_map(|b| match &b.pattern {
-            TypePattern::Type(ty) => {
-                let resolved = resolve_type(ctx, ty, span);
-                if matches!(resolved, HirType::Error) {
-                    vec![]
-                } else {
-                    vec![resolved]
-                }
-            }
-            TypePattern::AnyOf(types) => types
-                .iter()
-                .map(|ty| resolve_type(ctx, ty, span))
-                .filter(|r| !matches!(r, HirType::Error))
-                .collect(),
-            TypePattern::Wildcard | TypePattern::WildcardWhere(_) => vec![],
-        })
-        .collect()
-}
-
-/// Synthesise the body of a `Type -> g` delegation branch:
-/// `{ return g(this, p0, …, pn); }`, forwarding the value-self and the trait
-/// method's parameters to the named free function `g`. The call is ordinary
-/// AST, so it type-checks (and reports arity / return mismatches) like any
-/// other call once lowered through the value-self path.
-fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
-    // Skip a leading `self` receiver: it is forwarded as `self` (the value
-    // receiver) below, not as a named user argument.
-    let user_params = if method.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
-    }) {
-        &method.params[1..]
-    } else {
-        &method.params[..]
-    };
-    let mut args = Vec::with_capacity(user_params.len() + 1);
-    args.push(Expression::new(
-        ExpressionKind::SelfExpr,
-        span,
-        NodeId::new(0),
-    ));
-    for p in user_params {
-        args.push(Expression::new(
-            ExpressionKind::Identifier(p.name.clone()),
-            span,
-            NodeId::new(0),
-        ));
-    }
-    let call = Expression::new(
-        ExpressionKind::FunctionCall {
-            callee: Box::new(Expression::new(
-                ExpressionKind::Identifier(g.to_string()),
-                span,
-                NodeId::new(0),
-            )),
-            args,
-            generic_args: vec![],
-        },
-        span,
-        NodeId::new(0),
-    );
-    AstBlock::new(
-        vec![Statement::new(
-            StatementKind::Return(Some(call)),
-            span,
-            NodeId::new(0),
-        )],
-        span,
-    )
-}
-
-/// Lower a single-method trait's `impl Self` bodies into free functions
-/// (slots reserved by pass 1), recording each in `program.impl_self_methods`
-/// so a concrete receiver can dispatch the method statically.
-///
-/// Restricted to single-method traits: a branch `Type => body` names no
-/// method, so a multi-method trait cannot say which body answers which.
-/// **Nothing of such a table survives** — `lower_decls` applies the same
-/// one-method test to bound satisfaction, and refuses the declaration with
-/// E0771 so the dropped table is never silent. An
-/// `Expr` / `Block` / `Delegate` branch becomes a dispatchable method; an
-/// `unsupported` branch is skipped (it satisfies a bound but is not callable).
-/// A branch whose receiver type does not resolve is not dispatchable either,
-/// and its reserved slot is written with an explicit error body rather than
-/// left holding pass 1's placeholder (CONV-027: every reserved slot is
-/// written exactly once).
-pub(in crate::hir_builder) fn lower_impl_self_bodies(
-    ctx: &mut LowerCtx,
-    decl: &TraitDecl,
+/// Lowers one trait's impl blocks. The declaration being lowered and the
+/// context every body needs are the carrier's state.
+pub(in crate::hir_builder) struct TraitImplLowering<'a> {
+    ctx: &'a mut LowerCtx,
+    decl: &'a TraitDecl,
     trait_id: TypeId,
-) {
-    if decl.methods.len() != 1 {
-        return;
-    }
-    let method = &decl.methods[0];
-    for (idx, branch) in decl.impl_self.iter().enumerate() {
-        let TypePattern::Type(recv_ast) = &branch.pattern else {
-            continue;
-        };
-        let body = match &branch.body {
-            ImplSelfBody::Block(b) => b.clone(),
-            ImplSelfBody::Expr(e) => AstBlock::new(
-                vec![Statement::new(
-                    StatementKind::Return(Some(e.clone())),
-                    branch.span,
-                    NodeId::new(0),
-                )],
-                branch.span,
-            ),
-            // `Type -> g` delegation desugars to `{ return g(this, <method params>); }`:
-            // forward the value-self and the method's parameters to the named free function.
-            // Lowered through the same value-self path, so a wrong arity / return surfaces normally.
-            ImplSelfBody::Delegate(g) => delegate_body(method, g, branch.span),
-            // An `unsupported` branch satisfies a bound but produces no
-            // dispatchable method.
-            ImplSelfBody::Unsupported(_) => continue,
-        };
-        let receiver = resolve_type(ctx, recv_ast, branch.span);
-        let key = naming::impl_self_fn(&decl.name, idx);
-        // Pass 1 reserves a slot for every lowerable branch; a key with
-        // none is a branch it did not see, and there is no slot to write.
-        let Some(fid) = ctx.naming.ids.lookup_function(&key) else {
-            continue;
-        };
-        // The receiver's own diagnostic is already raised, but the reserved slot is
-        // still written once with an explicit error body: a skipped write keeps pass 1's
-        // placeholder, which a write-once table cannot tell from a body.
-        if matches!(receiver, HirType::Error) {
-            let mut hir_fn = HirFunction::placeholder(key, branch.span);
-            // The body's result carries the `Error`, the signature does not: `placeholder`
-            // returns `Unit`, the shape every walk over `iter_user_functions` expects, and a
-            // return type no analysis has seen is a second fault on an error path.
-            hir_fn.body.result = Some(Box::new(ctx.make_error(branch.span, HirType::Error)));
-            ctx.program.set_function(fid, hir_fn);
-            continue;
-        }
-        let hir_fn = function::convert_impl_self_method(
+}
+
+impl<'a> TraitImplLowering<'a> {
+    pub(in crate::hir_builder) fn new(
+        ctx: &'a mut LowerCtx,
+        decl: &'a TraitDecl,
+        trait_id: TypeId,
+    ) -> Self {
+        Self {
             ctx,
-            &key,
-            receiver.clone(),
-            method,
-            &body,
-            branch.span,
-        );
-        ctx.program.set_function(fid, hir_fn);
-        ctx.program.record_impl_self_method(ImplSelfMethod {
+            decl,
             trait_id,
-            receiver,
+        }
+    }
+
+    /// Lower every block and return the targets whose block answers the
+    /// whole contract — the types a `<T: Trait>` bound sees as implementers.
+    pub(in crate::hir_builder) fn run(&mut self) -> Vec<HirType> {
+        let decl = self.decl;
+        if !decl.generic_params.is_empty() {
+            for (block_idx, block) in decl.impls.iter().enumerate() {
+                self.ctx.err(SemanticError::impl_generic_trait_unsupported(
+                    &decl.name, block.span,
+                ));
+                self.write_error_block(block, block_idx);
+            }
+            return Vec::new();
+        }
+        let mut targets = Vec::new();
+        for (block_idx, block) in decl.impls.iter().enumerate() {
+            let Some(target) = self.target(block) else {
+                self.write_error_block(block, block_idx);
+                continue;
+            };
+            let duplicates_clause = self.implements_through_clause(&target);
+            if targets.contains(&target) || duplicates_clause {
+                let name = self.render_type(&target);
+                self.ctx
+                    .err(SemanticError::impl_duplicate(&name, &decl.name, block.span));
+                self.write_error_block(block, block_idx);
+                continue;
+            }
+            if !self.answers_contract(block, &target) {
+                self.write_error_block(block, block_idx);
+                continue;
+            }
+            self.lower_block(block, &target, block_idx);
+            targets.push(target);
+        }
+        targets
+    }
+
+    /// Resolve a block's target, refusing every shape sema cannot lower.
+    fn target(&mut self, block: &TraitImpl) -> Option<HirType> {
+        if block.trait_name != self.decl.name {
+            self.ctx.err(SemanticError::impl_trait_not_enclosing(
+                &block.trait_name,
+                &self.decl.name,
+                block.span,
+            ));
+            return None;
+        }
+        let target = resolve_type(self.ctx, &block.target, block.span);
+        if matches!(target, HirType::Error) {
+            return None;
+        }
+        if let HirType::User(id) = target {
+            let exception = match self.ctx.program.type_def(id) {
+                HirTypeDef::Exception { name, .. } => Some(name.clone()),
+                _ => None,
+            };
+            if let Some(name) = exception {
+                self.ctx.err(SemanticError::throwable_implements_trait(
+                    &name,
+                    &self.decl.name,
+                    block.span,
+                ));
+                return None;
+            }
+            let concrete = match self.ctx.program.type_def(id) {
+                HirTypeDef::Struct { type_params, .. } => type_params.is_empty(),
+                HirTypeDef::Enum { .. } => true,
+                _ => false,
+            };
+            if !concrete {
+                let name = self.render_type(&target);
+                self.ctx
+                    .err(SemanticError::impl_target_not_concrete(&name, block.span));
+                return None;
+            }
+            return Some(target);
+        }
+        if target.is_value_primitive() || matches!(target, HirType::String) {
+            return Some(target);
+        }
+        let name = self.render_type(&target);
+        self.ctx
+            .err(SemanticError::impl_target_not_concrete(&name, block.span));
+        None
+    }
+
+    /// `true` when the target already satisfies the trait through its own `:`.
+    fn implements_through_clause(&self, target: &HirType) -> bool {
+        let HirType::User(id) = target else {
+            return false;
+        };
+        self.ctx
+            .program
+            .value_type_trait_closure(*id)
+            .contains(&self.trait_id)
+    }
+
+    /// Every contract method is answered by an arm or a default, every arm
+    /// names a contract method, and no method is answered twice.
+    fn answers_contract(&mut self, block: &TraitImpl, target: &HirType) -> bool {
+        let target_name = self.render_type(target);
+        let decl = self.decl;
+        let mut ok = true;
+        let mut seen: Vec<&str> = Vec::new();
+        for arm in &block.methods {
+            if decl.methods.iter().all(|m| m.name != arm.name) {
+                self.ctx.err(SemanticError::impl_method_unknown(
+                    &arm.name,
+                    &target_name,
+                    &decl.name,
+                    arm.span,
+                ));
+                ok = false;
+            }
+            if seen.contains(&arm.name.as_str()) {
+                self.ctx.err(SemanticError::impl_method_duplicate(
+                    &arm.name,
+                    &target_name,
+                    &decl.name,
+                    arm.span,
+                ));
+                ok = false;
+            } else {
+                seen.push(arm.name.as_str());
+            }
+        }
+        for method in block.unanswered(&decl.methods) {
+            if method.default_body.is_none() {
+                self.ctx.err(SemanticError::impl_method_missing(
+                    &method.name,
+                    &target_name,
+                    &decl.name,
+                    method.span,
+                ));
+                ok = false;
+            }
+        }
+        ok
+    }
+
+    /// Lower one arm per contract method, explicit arms first so a default
+    /// body may call one, then the omitted defaults.
+    fn lower_block(&mut self, block: &TraitImpl, target: &HirType, block_idx: usize) {
+        let decl = self.decl;
+        for method in &decl.methods {
+            if let Some(arm) = block.arm(&method.name) {
+                self.lower_arm(target, method, &arm.body, arm.span, block_idx);
+            }
+        }
+        for method in block.unanswered(&decl.methods) {
+            let Some(default) = &method.default_body else {
+                continue;
+            };
+            let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
+            self.lower_body(target, method, &key, default, method.span);
+        }
+    }
+
+    fn lower_arm(
+        &mut self,
+        target: &HirType,
+        method: &TraitMethod,
+        body: &TraitImplBody,
+        span: Span,
+        block_idx: usize,
+    ) {
+        let key = naming::impl_method_fn(&self.decl.name, &method.name, block_idx);
+        match body.as_block(span) {
+            Some(body) => self.lower_body(target, method, &key, &body, span),
+            None => self.write_error(key, span),
+        }
+    }
+
+    fn lower_body(
+        &mut self,
+        target: &HirType,
+        method: &TraitMethod,
+        key: &str,
+        body: &Block,
+        span: Span,
+    ) {
+        let Some(fid) = self.ctx.naming.ids.lookup_function(key) else {
+            return;
+        };
+        let hir_fn =
+            function::convert_impl_method(self.ctx, key, self.receiver(target), method, body, span);
+        self.ctx.program.set_function(fid, hir_fn);
+        self.ctx.program.record_impl_method(ImplMethod {
+            trait_id: self.trait_id,
+            receiver: target.clone(),
+            method: method.name.clone(),
             function: fid,
         });
+    }
+
+    /// Write the reserved slots of a block that could not be lowered, so the
+    /// write-once table never keeps pass 1's placeholder.
+    fn write_error_block(&mut self, block: &TraitImpl, block_idx: usize) {
+        let decl = self.decl;
+        for (name, span) in block.reserved_methods(&decl.methods) {
+            let key = naming::impl_method_fn(&decl.name, name, block_idx);
+            self.write_error(key, span);
+        }
+    }
+
+    fn write_error(&mut self, key: String, span: Span) {
+        let Some(fid) = self.ctx.naming.ids.lookup_function(&key) else {
+            return;
+        };
+        let mut hir_fn = HirFunction::placeholder(key, span);
+        hir_fn.body.result = Some(Box::new(self.ctx.make_error(span, HirType::Error)));
+        self.ctx.program.set_function(fid, hir_fn);
+    }
+
+    /// A struct takes `self` by pointer; every other target by value.
+    fn receiver(&self, target: &HirType) -> ImplReceiver {
+        match target {
+            HirType::User(id)
+                if matches!(self.ctx.program.type_def(*id), HirTypeDef::Struct { .. }) =>
+            {
+                ImplReceiver::Pointer(*id)
+            }
+            _ => ImplReceiver::Value(target.clone()),
+        }
+    }
+
+    fn render_type(&self, ty: &HirType) -> String {
+        pretty::pretty_type(&self.ctx.program.types, ty)
     }
 }
 
 /// Lower a `trait` to the shared `HirTypeDef::Trait` representation.
 /// Method signatures become the contract; supertraits become `extends`.
-/// Default bodies and the `impl Self` table are captured on the AST and
-/// consumed by later passes — they do not change the contract surface a
-/// conforming type must satisfy.
+/// Default bodies and the impl blocks are captured on the AST and
+/// consumed by `TraitImplLowering` — they do not change the contract surface
+/// a conforming type must satisfy.
 pub(in crate::hir_builder) fn trait_def(
     ctx: &mut LowerCtx,
     decl: &TraitDecl,

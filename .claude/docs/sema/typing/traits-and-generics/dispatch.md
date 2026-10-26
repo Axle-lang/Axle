@@ -74,7 +74,7 @@ existing trait-typed-receiver assignability gate rejects a non-implementer
 at the call site. The real fat-pointer representation stays deferred.
 
 A trait with **zero implementing classes** would be an unguarded edge: its
-`trait_dispatch_rows` row set is empty (and it has no `impl_self_methods` /
+`trait_dispatch_rows` row set is empty (and it has no `impl_methods` /
 `trait_box_rows` implementor either), so a value typed as such a trait could
 never be dispatched and would ICE at codegen on that uncommon path.
 `hir_checks::value_trait_use` closes it: after `hir_analyses::trait_dispatch_rows`

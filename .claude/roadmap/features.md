@@ -688,8 +688,8 @@ The type-system refonte wired the trait / generics surfaces (landed work in
 
 **Still deferred.** Owned-trait representation (single-free of an escaping boxed
 primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
-§5.11.5) and blanket `impl Self for _` membership in the primitive-conformance
-table (§5.11.6).
+§5.11.5) and blanket impl membership in the primitive-conformance table
+(§5.11.6).
 
 5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
    is wired at every primitive→trait slot. Residual: an escaping heap box
@@ -708,18 +708,16 @@ table (§5.11.6).
    - **Taille** : L.
    - **Dépendances** : §83 (champ typé trait), §5.11.6 (conformité des primitifs).
 
-6. **Blanket `impl Self` branches are outside bound satisfaction.**
-   `resolve_impl_self_types` (`type_def/trait_def.rs`) records only exact
-   type patterns in `trait_impl_self`, so a primitive covered *only* by an
-   `impl Self { _ => … }` / `_ where …` branch fails a `<T: Trait>` bound
-   with E0601 (`instantiate/bounds.rs::satisfies` reads exact membership).
-   Exact membership is the wrong table for an unbounded covered set; the
-   answer is a structural-conformance path for primitives, beside the one
-   `satisfies` already runs for classes. Ergonomics, no soundness.
-   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs` (`resolve_impl_self_types`, ne garde que les motifs exacts), `instantiate/bounds.rs` (`satisfies`, sous `crates/2-sema/axle_sema/src/hir_builder/`).
-   - **Docs** : `.claude/docs/sema/typing/traits-and-generics.md`, `docs/src/recipes/oop.md` (« impl Self »).
+6. **Blanket impls have no spelling.**
+   An impl block names one concrete target type (a primitive, `string`, a
+   `struct` or an `enum`); there is no `_` / `_ where …` form, so a type is
+   equipped only by being named. A structural-conformance path for primitives,
+   beside the one `satisfies` already runs for classes, would let a blanket
+   form cover an unbounded set later. Ergonomics, no soundness.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, sous `crates/2-sema/axle_sema/src/hir_builder/`).
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics.md`, `docs/src/recipes/oop.md` (« impl blocks »).
    - **Ce qui bloque** : la table d'appartenance exacte ne représente pas un ensemble couvert non borné ; il faut un chemin de conformité structurelle pour les primitifs.
-   - **Garde** : un `compile_pass` d'une borne `<T: Trait>` satisfaite par un `impl Self { _ => … }`.
+   - **Garde** : un `compile_pass` d'une borne `<T: Trait>` satisfaite sans nommer le type.
    - **Taille** : M.
    - **Dépendances** : aucune.
 

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0785
+// The same method on one target may be supplied by only one trait.
+trait A {
+    fn run(self) : i32;
+
+    impl i32 : A {
+        run => 1,
+    }
+}
+
+trait B {
+    fn run(self) : i32;
+
+    impl i32 : B {
+        run => 2,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

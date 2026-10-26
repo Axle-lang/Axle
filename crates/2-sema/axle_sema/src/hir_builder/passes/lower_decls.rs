@@ -155,27 +155,12 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);
-        // Record the exact types the `impl Self` table covers, so a primitive
-        // (`i32`) can satisfy a `<K: ThisTrait>` bound. Single-method traits only,
-        // as in `lower_impl_self_bodies`: only there does the flat table yield a
-        // dispatchable body. Any other trait drops the table, which is reported.
-        if let Some(first) = t.impl_self.first().filter(|_| t.methods.len() != 1) {
-            ctx.err(SemanticError::impl_self_on_multi_method_trait(
-                &t.name,
-                t.methods.len(),
-                first.span,
-            ));
+        // Lower the impl blocks into the slots reserved in pass 1, and record
+        // the targets that answer the whole contract for the bound check.
+        let targets = type_def::TraitImplLowering::new(ctx, t, id).run();
+        if !targets.is_empty() {
+            ctx.generics.trait_impl_targets.insert(id, targets);
         }
-        if t.methods.len() == 1 {
-            let impl_self_types = type_def::resolve_impl_self_types(ctx, &t.impl_self, span);
-            if !impl_self_types.is_empty() {
-                ctx.generics.trait_impl_self.insert(id, impl_self_types);
-            }
-        }
-        // Lower the `impl Self` bodies into the function slots reserved in
-        // pass 1, so a concrete receiver can dispatch the trait method
-        // statically (the bounds path for primitive keys).
-        type_def::lower_impl_self_bodies(ctx, t, id);
     }
 
     fn on_enum(

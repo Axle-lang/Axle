@@ -127,8 +127,8 @@ under `tests/samples/compile_pass/enums/`.
 
 ## Pattern matching
 
-`=>` is the only arm arrow (for `match`, `match type`, a trait
-`impl Self` table, and a lambda).
+`=>` is the only arm arrow (for `match`, `match type`, an impl-block arm,
+and a lambda).
 
 ```axle
 match x {

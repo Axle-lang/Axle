@@ -82,12 +82,9 @@ predicate (`axle_hir::program::query::queries`) which accepts the argument when 
 satisfies the trait by any of three paths:
 
 1. **`class_implements`** — the class declares the trait via `:`.
-2. **`trait_impl_self`** — a primitive (or any type) named by an **exact**
-   type pattern (`i32`, `string`, `User`) in the trait's `impl Self` table.
-   A `_` / `_ where …` blanket branch registers no membership: its covered
-   set is unbounded, so exact membership is the wrong table for it, and a
-   primitive covered only by a blanket branch fails the bound (see the Limits
-   table at the end of this page).
+2. **`trait_impl_targets`** — a primitive, `string`, `struct` or `enum`
+   equipped by an **`impl` block** inside the trait, when the block answers
+   every contract method.
 3. **structural conformance** — the class structurally has every method of
    the trait (`hir_checks/traits/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that
@@ -98,11 +95,7 @@ satisfies the trait by any of three paths:
    `HirCallTarget::TraitMethod` dispatches correctly off the receiver's
    `__type_id` instead of hitting an empty row. The graft is restricted to a
    class providing a real body for **every** contract method
-   (`class_provides_all_trait_methods`); a structural primitive of a
-   **multi-method** trait does not satisfy the bound (the flat `impl Self`
-   table records one body per type, so a multi-method trait has no
-   unambiguous per-method mapping) and is rejected with **E0601** rather than
-   producing an incomplete row.
+   (`class_provides_all_trait_methods`).
 
 A bound the argument cannot satisfy is **E0601**. A bound's methods are
 **callable through the type parameter**: `self.v.mark()` where `v : T`
@@ -110,14 +103,14 @@ resolves against the bound contract via
 `calls::trait_fallback::try_bound_param_method` and dispatches to the type
 argument's method (`HirCallTarget::TraitMethod` — a class argument dispatches
 off its RTTI header). A direct call on a concrete primitive (`(42).double()`)
-dispatches through the `impl Self` branch, and a primitive flowing into a
+dispatches through the impl-block arm, and a primitive flowing into a
 trait-typed slot coerces via the box above. A **primitive**
 type-argument receiving a bound method *through* the parameter
 (`Caller<i32>.apply` calling `item.mark()`) also works: instantiation clones
 the body's `TraitMethod` target, and the post-pass
 `hir_passes::prim_bound_dispatch` then retargets every primitive-receiver
-`TraitMethod` to the primitive's static `impl Self` function (mirroring
-`try_impl_self_method`), since a primitive carries no RTTI row to dispatch on.
+`TraitMethod` to the primitive's static impl-block body (mirroring
+`try_impl_method`), since a primitive carries no RTTI row to dispatch on.
 
 An **exception** (the `HirTypeDef::Exception` variant; `HirProgram::class_is_throwable`
 is the O(1) `matches!(.., Exception)` test) may not
@@ -159,8 +152,8 @@ parameter inferable from no argument is `E0603`.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Bound satisfied by a primitive only through a blanket `_` branch of `impl Self` | fails the bound: a blanket branch has an unbounded covered set, so exact membership cannot record it | a per-type membership test in `bounds::satisfies` that consults the blanket branch's pattern |
-| Structural primitive satisfying a multi-method trait bound | rejected with E0601: the flat `impl Self` table records one body per type | a per-method mapping for `impl Self`, so each contract method has its own body |
+| A generic trait carrying an `impl` block | refused with E0780: a generic bound does not bind its arguments yet | bound-argument binding, then `impl Type : Source<i32>` |
+| A class as an `impl` block target | refused with E0784: a class carries its own `: Trait` clause | an order-independent impl edge on the program |
 | Per-instance cleanup of a generic stdlib collection's owned elements | gated with E0604 for by-value owned class elements | the owned-collections design (see [`../../lowering/stdlib-generic-monomorphisation.md`](../../lowering/stdlib-generic-monomorphisation.md)) |
 | A library class that holds another generic class which in turn holds it back (`ArrayList<T>` and an iterator over it) | refused like any cycle between generic classes (next row) | completing an abstract instance after both classes are lowered |
 | A generic function called with a value typed `Wrapper<T>` inside `Box<T>` | refused by name (`generic_call_on_open_class_argument`) | rebinding the function's specialised copy per instantiation of the class, as `instantiate::free_fn` already re-cuts one for a bare `T` |

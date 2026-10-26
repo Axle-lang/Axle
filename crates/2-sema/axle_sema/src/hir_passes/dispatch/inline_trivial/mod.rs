@@ -788,7 +788,7 @@ mod tests {
     }
 
     /// `fn bump(self) : i32 { return self + 1; }` as a function whose kind is
-    /// `Free` — the shape a primitive `impl Self` body takes — declaring its
+    /// `Free` — the shape a primitive impl-block body takes — declaring its
     /// receiver through `self_abi` or not at all.
     fn free_body_reading_self(self_abi: SelfAbiKind) -> HirFunction {
         let body = HirBlock::new(

@@ -13,6 +13,23 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`impl Self { Type => body }` is replaced by
+  `impl Type : Trait { method => body }`.** A trait's home implementation is
+  now one block per equipped type, and each arm names the contract method it
+  answers. The old table named no method, so it could only serve a trait with
+  exactly one method (**E0771**, retired); a trait may now declare any number
+  of methods, and every arm is checked against the contract. Migration:
+  `impl Self { i32 => self * 2 }` becomes
+  `impl i32 : Doubler { double => self * 2, }`; an alternation
+  `i8 | i16 => body` becomes one block per type; a bare-name delegation
+  `i32 => someFn` becomes an ordinary call `double => someFn(self)`; `_`
+  branches have no replacement form. A block names a primitive, `string`,
+  `struct` or `enum` — a class keeps its own `: Trait` clause — and a generic
+  trait is refused for now (**E0780**). The retired spelling is a parse error
+  that names the new one.
+
 ## [0.18.2] - 2026-10-25
 
 ### Changed

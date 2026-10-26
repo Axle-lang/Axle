@@ -44,7 +44,7 @@ pub use model::binding::{
     SlotClass, UpsertRole,
 };
 pub use model::dispatch_tables::{
-    ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
+    ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 pub use model::function::HirFunction;
 pub use model::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};

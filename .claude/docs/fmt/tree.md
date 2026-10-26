@@ -68,7 +68,7 @@ the output re-parses and formats to itself.
 
 Two declaration kinds sidestep reconstruction for the same reason: a `trait` and
 an `@derive` class are re-emitted **verbatim** from their source slice, because
-the `trait`'s `impl Self` table is not rebuilt and the `@derive` expansion the
+the `trait`'s `impl` blocks are not rebuilt and the `@derive` expansion the
 parser already performed would print synthesised methods `@derive` then
 re-synthesises. Two surface forms the AST cannot tell apart are recorded beside
 the value by the parser and read by nothing but this crate —

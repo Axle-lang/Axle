@@ -16,7 +16,7 @@ use super::facts::loop_guard::HirLoopGuardRanges;
 use super::facts::return_bound::HirReturnBound;
 use super::mint::node_id_alloc::NodeIdWatermark;
 use super::model::dispatch_tables::{
-    ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
+    ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;
@@ -375,11 +375,11 @@ pub struct HirProgram {
     /// [`Self::set_link_libs`], by the `axle_sema` entry point after the pass
     /// schedule; the driver reads it and derives nothing.
     pub link_libs: Vec<String>,
-    /// Trait `impl Self` method bodies lowered to free functions, one per branch
+    /// Trait impl-block method bodies lowered to free functions, one per branch
     /// of a single-method trait. Method-call resolution dispatches a trait method
     /// statically on a concrete (notably primitive) receiver through it, since a
     /// primitive has no RTTI header for the trait-switch path.
-    pub impl_self_methods: Vec<ImplSelfMethod>,
+    pub impl_methods: Vec<ImplMethod>,
     /// Trait default method bodies grafted onto an implementing class that
     /// omitted the method. Each entry's `function` is a free `HirFunction`
     /// (leading param `self : HeapOwned<User(class)>`, body the lowered

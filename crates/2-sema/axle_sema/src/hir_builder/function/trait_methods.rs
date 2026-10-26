@@ -1,14 +1,10 @@
-//! Trait-method lowering: `impl Self` bodies and grafted trait defaults.
+//! Trait-method lowering: impl-block bodies and grafted trait defaults.
 //!
-//! Sibling of [`super`]'s class/struct/enum converters. These lower a trait
-//! method body (an `impl Self` branch, or a default grafted onto an
-//! implementer that omits the method) into a `HirFunction`, injecting the
-//! receiver in the shape the concrete kind demands — a pointer `self` for a
-//! class default, a by-value `self` for a primitive `impl Self` body or an
-//! enum default. The receiver's declared ownership (`self` / `mut self`) is
-//! carried from the trait contract so the receiver const-correctness check
-//! (`hir_checks::ownership::receiver_mut`) treats the graft as the contract
-//! intends.
+//! These lower a trait method body (an `method => body` arm, or a default
+//! grafted onto an implementer that omits the method) into a `HirFunction`,
+//! injecting the receiver in the shape the concrete kind demands — a pointer
+//! `self` for a class, struct or class default, a by-value `self` for a
+//! primitive, enum or string.
 
 use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
@@ -50,30 +46,39 @@ fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind 
         .unwrap_or(OwnershipKind::Borrowed)
 }
 
-/// Lower a trait `impl Self` branch into a free `HirFunction` keyed by `key`,
-/// with the receiver injected as a leading by-value `self` parameter
-/// (referenced as `self` in the body) followed by the trait method's own
-/// parameters. The signature mirrors the single trait method (`method`); the
-/// body is the branch's expression/block. Used by
-/// [`crate::hir_builder::type_def::lower_impl_self_bodies`] so a concrete
-/// receiver — notably a primitive — can dispatch the trait method as an
-/// ordinary static call.
-pub(crate) fn convert_impl_self_method(
+/// How an impl-block body takes its receiver.
+#[derive(Clone)]
+pub(crate) enum ImplReceiver {
+    /// `self : T` by value — a primitive, enum, string or array.
+    Value(HirType),
+    /// `self : HeapOwned<User(owner)>` — a class or struct.
+    Pointer(TypeId),
+}
+
+/// Lower one impl-block arm into a free `HirFunction` keyed by `key`. The
+/// signature is the contract method's; the body is the arm's.
+pub(crate) fn convert_impl_method(
     ctx: &mut LowerCtx,
     key: &str,
-    receiver: HirType,
+    receiver: ImplReceiver,
     method: &TraitMethod,
     body: &AstBlock,
     span: Span,
 ) -> HirFunction {
     let return_type = resolve_type(ctx, &method.return_type, span);
     let throws = resolve_throws(ctx, &method.throws, span);
-    HirFunctionBuilder::new(ctx, key.to_string(), span)
-        .with_value_self(receiver)
+    let builder = HirFunctionBuilder::new(ctx, key.to_string(), span)
         .with_params(trait_method_user_params(method))
         .with_return_type(return_type)
-        .with_throws(throws)
-        .build(body)
+        .with_throws(throws);
+    let builder = match receiver {
+        ImplReceiver::Pointer(owner) => builder
+            .with_kind(KindTemplate::Method(owner))
+            .with_self(owner, true, trait_method_self_ownership(method))
+            .pin_class(owner),
+        ImplReceiver::Value(ty) => builder.with_value_self(ty),
+    };
+    builder.build(body)
 }
 
 /// Lower a trait's default method body grafted onto an implementer `owner` that

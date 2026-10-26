@@ -1,23 +1,18 @@
 // EXPECTED_EXIT: 0
-// Primitive→trait coercion, escaping case. The boxed primitive
-// flows through an `own` parameter into a field of `Holder`, which is
-// returned from `build` — so the value outlives the call that created it.
-// The escape analysis therefore keeps the box on the HEAP (a stack box
-// would dangle after `build` returns). 50 iterations turn any use-after-free
-// or double-free into a SIGSEGV / wrong exit; a clean exit 0 proves the
-// escaping box is allocated, dispatched (`item.d()` → the `i32` `impl Self`
-// body → 5), and read back soundly with no dangling pointer and no double
-// free.
+// Primitive→trait coercion, escaping case. The boxed primitive flows through
+// an `own` parameter into a field of `Holder`, which is returned — so the box
+// escapes and stays on the heap. 50 iterations turn any use-after-free into a
+// SIGSEGV / wrong exit.
 //
 // LIMITATION (documented, not a miscompile): a trait-typed field is a
-// borrow-view in the type model, so the heap box is conservatively *leaked*
-// rather than freed once — single-free under escape awaits an owned-trait
-// representation. Memory safety (no double-free, no dangle) holds today.
+// borrow-view, so the heap box is conservatively *leaked* rather than freed
+// once. Memory safety (no double-free, no dangle) holds today.
 
 trait D {
     fn d(self) : i32;
-    impl Self {
-        i32 => 5,
+
+    impl i32 : D {
+        d => 5,
     }
 }
 

@@ -76,9 +76,9 @@ pub(crate) struct GenericsCtx {
     /// (E0601). Indexed by template class, then by parameter position.
     pub param_bounds: HashMap<TypeId, Vec<Vec<TypeId>>>,
 
-    /// Exact types a trait's `impl Self` table covers — what lets a primitive
+    /// Exact types a trait's impl blocks equip — what lets a primitive
     /// satisfy a `<K: Trait>` bound with no class `implements`.
-    pub trait_impl_self: HashMap<TypeId, Vec<HirType>>,
+    pub trait_impl_targets: HashMap<TypeId, Vec<HirType>>,
 
     /// `try_instantiate` recursion depth, capped against runaway generics by
     /// [`MAX_INSTANTIATE_DEPTH`](axle_common::limits::MAX_INSTANTIATE_DEPTH).

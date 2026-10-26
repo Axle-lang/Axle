@@ -13,11 +13,27 @@ RTTI header.
 A trait also carries two other things:
 
 - **Default method bodies**, grafted onto an implementer that omits the method.
-- An **`impl Self` table** that equips types it owns (primitives, stdlib) with
-  the capability without a `: Trait` clause. A branch of that table is
-  `Type => body` and names no method, so the table can only serve a trait
-  declaring exactly one method. On a trait with any other number of methods
-  the table is refused with **E0771**, and none of it is kept.
+- **`impl` blocks** that equip a type without a `: Trait` clause — a
+  primitive, `string`, `struct` or `enum`. The block names the type and the
+  trait, then answers each contract method by name:
+
+  ```axle
+  trait Doubler {
+      fn double(self) : i32;
+      fn triple(self) : i32;
+
+      impl i32 : Doubler {
+          double => self * 2,
+          triple => self * 3,
+      }
+  }
+  ```
+
+  A method with a default may be omitted; the default runs for that type.
+  `method => unsupported "msg"` satisfies a bound but is not callable. A
+  class carries its own `: Trait` clause, so it is not a block target
+  (**E0784**), and a generic trait is refused (**E0780**) until a bound binds
+  its arguments.
 
 ```axle
 trait Reader {
@@ -40,11 +56,11 @@ fn use_reader(r : Reader) : i32 {
 
 - **`<T : Trait>` bounds** on a generic *class* are verified at the
   instantiation site (E0601) by three paths: an explicit `: Trait` clause, the
-  trait's `impl Self` table, or structural conformance (the class has all the
+  trait's `impl` block, or structural conformance (the class has all the
   trait's methods). The bound's methods are **callable through the type
   parameter** — `item.mark()` where `item : T` resolves against the bound
   contract and dispatches to the type argument's method (a class argument via
-  its RTTI header; a *primitive* argument to its `impl Self` body, retargeted
+  its RTTI header; a *primitive* argument to its impl-block body, retargeted
   by `hir_passes::dispatch::prim_bound_dispatch`). A generic **free function** infers its
   type arguments from the call (`id(42)`); a type parameter inferable from no
   argument is `E0603`.
@@ -113,7 +129,13 @@ class Point {
 | `new C<f64>()` where `C<T : Marker>` and `f64` lacks `Marker` | a bound the argument does not satisfy | E0601 |
 | `id()` where `T` appears only in the return type | a type parameter no argument fixes | E0603 |
 | `f<i32>()` where `f` is not generic | a turbofish on a non-generic function | E0608 |
-| `impl Self` on a trait with two or more methods | the table cannot name which method it answers | E0771 |
+| `impl A : B` inside `trait B` | the header names another trait | E0779 |
+| an `impl` block inside a generic trait | the contract names parameters the block cannot bind | E0780 |
+| an arm naming a method the contract does not declare | no such contract method | E0781 |
+| a required method with no arm and no default | the target does not answer the contract | E0782 |
+| two blocks for one target, or an arm answered twice | one target is equipped once | E0783 / E0786 |
+| a block target that is a class, a trait, a nullable or a parameter | not a concrete headerless value | E0784 |
+| two traits supplying one method on one target | a bare `value.method()` cannot choose | E0785 |
 | a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 |
 | `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) |
 | `@derive(Eq)` where the class already has `equals` | a hand-written method collides with the derived one | parse error |
@@ -133,6 +155,7 @@ class Point {
 |---|---|---|
 | Real `dyn` fat-pointer dispatch | Not built. `dyn Trait` reuses the RTTI dispatch of a plain trait. | Codegen trait dispatch and the trait-object type in sema. |
 | `where` clause on a generic | Not built. The `when` block is the shipped form (the parser refuses `where` by name). | Sema generics bounds. |
-| A primitive satisfying a bound of a multi-method trait | Refused with E0601: the `impl Self` table holds one body per type. | A per-method mapping for `impl Self`, so each contract method has its own body. |
+| A generic trait carrying an `impl` block | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Type : Source<i32>`. |
+| A class as an `impl` block target | Refused with E0784: a class carries its own `: Trait` clause. | An order-independent impl edge on the program, then the class path. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
 | A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `traits/trait_field_gate.rs`, once the class-implementer case lowers. |

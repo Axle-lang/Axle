@@ -93,7 +93,7 @@ downstream has to ask whether generics were used.
 |---|---|
 | `instances: HashMap<(TypeId, InstantiationKey), TypeId>` | memoization of generic class instantiations, keyed `(template, concrete-arg identity)` |
 | `free_fns: HashMap<(FunctionId, InstantiationKey), FunctionId>` | generic free-function monomorphisation cache |
-| `param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |
+| `param_bounds` / `trait_impl_targets` | resolved bounds per generic-class param (E0601) / exact types a trait's impl blocks equip |
 | `depth: u32` | recursion guard for `try_instantiate` |
 
 `InstantiationKey` is a newtype over the argument list's derived `Debug`
@@ -167,7 +167,7 @@ reader-level guard per site — each shown red against `is_stdlib_module` alone.
 | `current_class: Option<TypeId>` | `Some(_)` while lowering a method/ctor/dtor body |
 | `current_self_param: Option<ParamId>` | `ParamId` of the implicit `self` |
 | `current_ctor_class: Option<TypeId>` | `Some(_)` only while lowering a **constructor** body; lets `lvalue::convert` permit `readonly`-field writes on `self` in the ctor and reject them everywhere else |
-| `current_value_self: Option<(ParamId, HirType)>` | by-value `Self` receiver while lowering a trait `impl Self` body for a primitive |
+| `current_value_self: Option<(ParamId, HirType)>` | by-value `Self` receiver while lowering an impl-block body for a primitive |
 | `bounds_scope: BoundsScope` | compile-time integer-range table |
 | `null_scope: NullScope` | null-narrowing table |
 | `type_scope: TypeScope` | flow type-narrowing table (`is` checks) |

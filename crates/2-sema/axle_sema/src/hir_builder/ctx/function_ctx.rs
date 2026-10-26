@@ -47,7 +47,7 @@ pub(crate) struct FunctionCtx {
     /// `lvalue::convert` permit `readonly`-field writes on `self` in the
     /// ctor and reject them everywhere else.
     pub(crate) current_ctor_class: Option<TypeId>,
-    /// `Some((param, ty))` while lowering a trait `impl Self` body whose
+    /// `Some((param, ty))` while lowering an impl-block body whose
     /// receiver is a **value type** (a primitive like `i32`, which has no
     /// class `TypeId`). `self_expr` resolves `self` to a by-value `Param`
     /// read of `ty` rather than the object-pointer `SelfExpr` node — the only

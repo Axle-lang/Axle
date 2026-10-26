@@ -15,59 +15,111 @@
 //! A primitive carries no leading `__type_id` RTTI word, so trait dispatch
 //! has no row for it (`trait_dispatch_rows` is keyed on concrete *classes*) and
 //! codegen would hit an empty dispatch table. When the substituted receiver
-//! is a primitive that satisfies the bound through an `impl Self` body, this
-//! pass retargets the call to that primitive's static `impl Self` function
-//! ([`crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for`]),
-//! mirroring `try_impl_self_method`: an ordinary value-self `Function` call
+//! is a primitive whose impl block supplies the method, this pass retargets
+//! the call to that static body
+//! ([`crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_method_fid`]),
+//! mirroring `try_impl_method`: an ordinary value-self `Function` call
 //! codegen lowers with no RTTI. A class type argument keeps its RTTI-backed
-//! `TraitMethod` — its receiver type never matches an `impl Self` receiver,
+//! `TraitMethod` — its receiver type never matches an impl-block receiver,
 //! so it is left untouched.
 //!
 //! Entry invariant: runs on a fully instantiated `HirProgram` whose
-//! `impl_self_methods` table is final. Exit invariant: no `TraitMethod` call
-//! survives with a receiver that has an `impl Self` body — every such call is
-//! a static `Function` call.
+//! `impl_methods` table is final. Exit invariant: no `TraitMethod` call
+//! survives with a **value** receiver that has an impl-block body — every
+//! such call is a static `Function` call. A struct receiver takes `self` by
+//! pointer and is left to the box path.
 
-use std::mem;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ImplSelfMethod};
-
-use crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for;
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, ImplMethod,
+    TypeId,
+};
 
 /// Retarget every primitive-receiver `TraitMethod` call to the receiver's
-/// `impl Self` body. Idempotent: a second run finds only `Function` targets.
+/// impl-block body. Idempotent: a second run finds only `Function` targets.
 pub(crate) fn run(program: &mut HirProgram) {
-    if program.impl_self_methods.is_empty() {
+    if program.impl_methods.is_empty() {
         return;
     }
-    // Move the table aside so the function bodies can be walked mutably while
-    // the resolver reads it — the two `HirProgram` fields would otherwise
-    // alias. Restored before returning.
-    let methods = mem::take(&mut program.impl_self_methods);
-    let mut rw = Retargeter { methods: &methods };
+    let mut retargeter = Retargeter::new(&program.impl_methods, &program.types);
     for f in &mut program.functions {
-        rw.visit_block(&mut f.body);
+        retargeter.visit_block(&mut f.body);
     }
     for l in &mut program.lambdas {
-        rw.visit_lambda(l);
+        retargeter.visit_lambda(l);
     }
-    program.set_impl_self_methods(methods);
 }
 
 struct Retargeter<'a> {
-    methods: &'a [ImplSelfMethod],
+    methods: &'a [ImplMethod],
+    contracts: HashMap<TypeId, Vec<&'a str>>,
+    enums: HashSet<TypeId>,
 }
 
-impl<'a> HirVisitMut for Retargeter<'a> {
+impl<'a> Retargeter<'a> {
+    fn new(methods: &'a [ImplMethod], types: &'a [(TypeId, HirTypeDef)]) -> Self {
+        let contracts = types
+            .iter()
+            .filter_map(|(id, def)| match def {
+                HirTypeDef::Trait { methods, .. } => {
+                    Some((*id, methods.iter().map(|m| m.name.as_str()).collect()))
+                }
+                _ => None,
+            })
+            .collect();
+        let enums = types
+            .iter()
+            .filter_map(|(id, def)| matches!(def, HirTypeDef::Enum { .. }).then_some(*id))
+            .collect();
+        Self {
+            methods,
+            contracts,
+            enums,
+        }
+    }
+
+    fn method_name(&self, trait_id: TypeId, method_index: u32) -> Option<&str> {
+        self.contracts
+            .get(&trait_id)
+            .and_then(|names| names.get(method_index as usize))
+            .copied()
+    }
+
+    /// A struct takes `self` by pointer, and this pass retargets only a
+    /// receiver the static body reads as a value.
+    fn takes_value_self(&self, receiver: &HirType) -> bool {
+        match receiver {
+            HirType::String => true,
+            HirType::User(id) => self.enums.contains(id),
+            ty => ty.is_value_primitive(),
+        }
+    }
+
+    fn fid(&self, trait_id: TypeId, receiver: &HirType, method: &str) -> Option<FunctionId> {
+        if !self.takes_value_self(receiver) {
+            return None;
+        }
+        self.methods
+            .iter()
+            .find(|m| m.trait_id == trait_id && &m.receiver == receiver && m.method == method)
+            .map(|m| m.function)
+    }
+}
+
+impl HirVisitMut for Retargeter<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Call(call) = &mut expr.kind {
-            if let HirCallTarget::TraitMethod { trait_id, .. } = call.target {
-                // The receiver leads the trait call's arg list (its
-                // `__type_id` would select the dispatch row). A primitive
-                // receiver has no header — retarget to its `impl Self` body.
-                if let Some(recv_ty) = call.args.first().map(|a| a.ty.clone()) {
-                    if let Some(fid) = impl_self_fn_for(self.methods, trait_id, &recv_ty) {
+            if let HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } = call.target
+            {
+                let method = self.method_name(trait_id, method_index);
+                let receiver = call.args.first().map(|a| a.ty.clone());
+                if let (Some(method), Some(receiver)) = (method, receiver) {
+                    if let Some(fid) = self.fid(trait_id, &receiver, method) {
                         call.target = HirCallTarget::Function(fid);
                     }
                 }
@@ -81,8 +133,8 @@ impl<'a> HirVisitMut for Retargeter<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        TypeId,
+        FunctionId, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
+        HirTraitMethod, HirType, HirTypeDef, TypeId,
     };
 
     use super::*;
@@ -106,13 +158,36 @@ mod tests {
         )
     }
 
-    fn program_with_call(target: HirCallTarget, recv_ty: HirType) -> HirProgram {
+    fn trait_def() -> HirTypeDef {
+        HirTypeDef::Trait {
+            name: "Marker".into(),
+            type_params: vec![],
+            methods: vec![HirTraitMethod {
+                name: "mark".into(),
+                params: vec![],
+                return_type: HirType::Unit,
+                throws: vec![],
+                span: sp(),
+                has_default: false,
+            }],
+            extends: vec![],
+            span: sp(),
+        }
+    }
+
+    fn program_with_call(recv_ty: HirType) -> HirProgram {
         let mut p = HirProgram::new();
-        p.impl_self_methods.push(ImplSelfMethod {
-            trait_id: TypeId::new(3),
+        let trait_id = p.push_type(trait_def());
+        p.impl_methods.push(ImplMethod {
+            trait_id,
             receiver: HirType::I32,
+            method: "mark".into(),
             function: FunctionId::new(7),
         });
+        let target = HirCallTarget::TraitMethod {
+            trait_id,
+            method_index: 0,
+        };
         let body = HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Return(Some(call_expr(target, recv_ty))),
@@ -138,14 +213,8 @@ mod tests {
     }
 
     #[test]
-    fn test_run_retargets_primitive_trait_method_to_impl_self() {
-        let mut p = program_with_call(
-            HirCallTarget::TraitMethod {
-                trait_id: TypeId::new(3),
-                method_index: 0,
-            },
-            HirType::I32,
-        );
+    fn test_run_retargets_primitive_trait_method_to_its_impl_block() {
+        let mut p = program_with_call(HirType::I32);
         run(&mut p);
         assert!(matches!(
             call_target_of(&p),
@@ -155,18 +224,12 @@ mod tests {
 
     #[test]
     fn test_run_leaves_class_receiver_trait_method_untouched() {
-        // A `User` receiver has no `impl Self` row — its RTTI `TraitMethod`
-        // dispatch stays as-is.
-        let original = HirCallTarget::TraitMethod {
-            trait_id: TypeId::new(3),
-            method_index: 0,
-        };
-        let mut p = program_with_call(original.clone(), HirType::User(TypeId::new(9)));
+        // A `User` receiver has no impl-block row — its RTTI dispatch stays.
+        let mut p = program_with_call(HirType::User(TypeId::new(9)));
         run(&mut p);
         assert!(matches!(
             call_target_of(&p),
-            HirCallTarget::TraitMethod { trait_id, method_index }
-                if trait_id == TypeId::new(3) && method_index == 0
+            HirCallTarget::TraitMethod { method_index, .. } if method_index == 0
         ));
     }
 }

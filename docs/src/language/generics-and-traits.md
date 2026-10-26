@@ -17,7 +17,7 @@ This page covers:
 - generic **classes** and the bounds on their type parameter, with the
   three ways to satisfy one;
 - the `match type T` compile-time type switch;
-- `impl Self`, which gives a primitive a trait;
+- impl blocks, which equip a primitive, string, struct or enum with the trait;
 - `@derive(...)`, which synthesises the standard boilerplate.
 
 For trait declaration basics and dynamic dispatch see
@@ -213,14 +213,13 @@ an **acceptance gate** checked at the instantiation site:
 ```axle
 trait Marker {
     fn mark(self) : i32;
-    impl Self {
-        i32 => markI32,          // i32 satisfies Marker (delegates to markI32)
+
+    impl i32 : Marker {
+        mark => markI32(self),   // i32 satisfies Marker through this block
     }
 }
 
-// A delegate target receives the receiver value as its ordinary first
-// parameter (`i32 => markI32` desugars to `markI32(self)`), so it takes an
-// `i32`. The parameter is a normal name — not a typed `self`.
+// The arm calls an ordinary function, passing the receiver value first.
 fn markI32(x : i32) : i32 {
     return 1;
 }
@@ -249,9 +248,9 @@ accepts the first match:
 
 1. **Explicit `: TraitName`** in the class header — the class declares the
    trait.
-2. **`impl Self` table** inside the trait — a primitive or named type listed
-   there satisfies the trait without a `: Trait` clause (how `i32` satisfies
-   `Marker` above).
+2. **`impl` block** inside the trait — a primitive, `string`, `struct` or
+   `enum` equipped there satisfies the trait without a `: Trait` clause (how
+   `i32` satisfies `Marker` above).
 3. **Structural conformance** — the class already has every method the trait
    declares, even without naming the trait. The compiler checks the signatures
    and accepts the match, and builds a real dispatch table for the class at the
@@ -266,10 +265,9 @@ parameter**: inside the class body `item.mark()` (where `item : K` and
 `K : Marker`) resolves against `Marker`'s contract and, at each
 instantiation, dispatches to the type argument's own method — a class
 argument dispatches dynamically off its RTTI header, and a primitive
-argument dispatches to its `impl Self` body. A primitive can satisfy a
-bound through `impl Self` only for a **single-method** trait (the table
-holds one body per type); a primitive offered for a multi-method trait's
-bound is rejected with **E0601**.
+argument dispatches to its impl-block body. A block may answer any number
+of contract methods; a class is not a block target (it carries its own `:`
+clause), and a generic trait is refused until a bound binds its arguments.
 
 ## Monomorphisation
 
@@ -373,35 +371,45 @@ class Width<T> {
 }
 ```
 
-## `impl Self` — equipping a primitive with a trait
+## `impl` blocks — equipping a type with a trait
 
-A trait's `impl Self` table lets concrete types (primitives, stdlib
-types) carry a trait method without a `: Trait` clause. A branch names no
-method — it is `Type => body` — so the table serves a trait that declares
-**exactly one method**, and only that. On a trait with any other number of
-methods the table is refused with **E0771**: a branch that names no method
-could not say which one it implements, so the table is never dropped
-silently. A method call on a concrete primitive resolves statically to the
-matching branch:
+An `impl Type : Trait { method => body }` block, written **inside the
+trait**, lets a type carry the trait's methods without a `: Trait` clause.
+It is how a primitive, a `string`, a `struct` or an `enum` satisfies a trait
+the trait's own crate declares. Each arm names the contract method it
+answers, so a trait may declare any number of methods:
 
 ```axle
 trait Doubler {
     fn double(self) : i32;
-    impl Self {
-        i32 => self * 2,         // `self` is the receiver value
+    fn triple(self) : i32;
+
+    impl i32 : Doubler {
+        double => self * 2,        // `self` is the receiver value
+        triple => self * 3,
     }
 }
 
 fn main() : i32 {
     let x : i32 = 21;
-    return x.double();           // 42 — dispatched to the i32 branch
+    return x.double();             // 42
 }
 ```
 
-See [OOP → impl Self](../recipes/oop.md#impl-self-a-type-satisfies-a-trait-without-declaring-it)
-for the branch forms. An inline expression, a `{ block }`, and a bare-name
-delegation (`i32 => someFn`, desugaring to `someFn(self, …)`) all produce a
-callable method; `unsupported "msg"` satisfies a bound but is not callable.
+The header names the type and the trait. Inside the trait the trait name is
+repeated on purpose: it is the place a generic application will carry its
+arguments (`impl i32 : Source<i32>`), and it keeps the block readable when
+quoted outside the declaration. A class is **not** a target — it carries its
+own `: Trait` clause (**E0784**) — and a generic trait is refused for now
+(**E0780**).
+
+A method with a default may be omitted; the default runs for that type. An
+arm body is an expression, a `{ block }`, or `unsupported "msg"` (the target
+satisfies a bound, but calling the method is an error). Delegation is an
+ordinary call: `double => twice(self)`.
+
+See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
+for the arm forms and the box path into a trait slot.
 
 ## Conditional methods — `when T : Bound`
 
@@ -593,7 +601,8 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 | `@derive` on a generic class | Refused by the parser | Write the members by hand |
 | `@derive` on an `exception` or on a `struct` / `enum` | Refused (**E0012** for struct / enum) | Write the members by hand |
 | Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
-| `impl Self` table on a trait with other than one method | Refused (**E0771**) | Give the table a one-method trait, or write the methods on the class |
+| A generic trait carrying an impl block | Refused (**E0780**) | Apply the trait at the type site, or drop the type parameter |
+| A class as an impl-block target | Refused (**E0784**) | Declare `: Trait` on the class |
 | Primitive satisfying a multi-method trait's bound | Refused (**E0601**) | Implement the trait on a class |
 | Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
 | Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
@@ -607,7 +616,7 @@ A trait-typed value (`it : Iterator<i32>`) is not iterable by `for … of`. Take
 
 ## See also
 
-- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, `impl Self`, `dyn Trait`, `class : Base, Trait`
+- [OOP recipe](../recipes/oop.md) — trait declaration, default bodies, impl blocks, `dyn Trait`, `class : Base, Trait`
 - [Enums](./enums.md) — value-type variants, payloads, methods, and trait implementation
 - [Pattern matching](./pattern-matching.md) — the value `match` that `match type T` mirrors
 - [Collections recipe](../recipes/collections.md) — using generic stdlib containers

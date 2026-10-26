@@ -1,6 +1,6 @@
 //! Top-level + nested declarations + nested functions.
 
-use axle_hir::{naming, HirExpr, HirExprKind};
+use axle_hir::{naming, HirExpr, HirExprKind, HirType};
 
 use crate::error::ErrorCode;
 use crate::tests::{analyze_code, analyze_code_recovering};
@@ -401,27 +401,25 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
     );
 }
 
-/// Pass 1 reserves a function slot for every lowerable `impl Self` branch and
-/// pass 3 fills it. A branch whose receiver type does not resolve is not
-/// dispatchable, but its slot is still written — once, with an explicit error
-/// body — because a write-once table cannot tell pass 1's placeholder from a
-/// body nobody wrote.
+/// Pass 1 reserves a function slot for every impl-block arm and pass 3
+/// writes it. A target that does not resolve is not dispatchable, but its
+/// slot is still written — once, with an explicit error body.
 #[test]
-fn test_impl_self_unresolved_receiver_slot_is_written_with_an_error_body() {
+fn test_impl_block_unresolved_target_slot_is_written_with_an_error_body() {
     let (program, errors) = analyze_code_recovering(
-        "trait Doubler { fn double(self) : i32; impl Self { Ghost => 0 } } \
+        "trait Doubler { fn double(self) : i32; impl Ghost : Doubler { double => 0 } } \
          fn main() : void { }",
     );
     assert!(
         errors.iter().any(|e| e.code == ErrorCode::E0014),
-        "the unresolved receiver is the reported defect: {errors:?}"
+        "the unresolved target is the reported defect: {errors:?}"
     );
-    let key = naming::impl_self_fn("Doubler", 0);
+    let key = naming::impl_method_fn("Doubler", "double", 0);
     let slot = program
         .functions
         .iter()
         .find(|f| f.name == key)
-        .expect("pass 1 reserved a slot for the lowerable branch");
+        .expect("pass 1 reserved a slot for the arm");
     assert!(
         matches!(
             slot.body.result.as_deref(),
@@ -433,44 +431,121 @@ fn test_impl_self_unresolved_receiver_slot_is_written_with_an_error_body() {
         "the reserved slot holds an explicit error body, not the placeholder"
     );
     assert!(
-        program
-            .impl_self_methods
-            .iter()
-            .all(|m| m.function != slot.id),
-        "an unresolved receiver dispatches nothing"
+        program.impl_methods.iter().all(|m| m.function != slot.id),
+        "an unresolved target dispatches nothing"
     );
 }
 
-/// A branch names no method, so the table can only serve a one-method trait.
-/// On any other trait the declaration is refused, at the first branch, naming
-/// the trait and its method count — a dropped table is never silent.
 #[test]
-fn test_impl_self_on_a_multi_method_trait_errors_e0771() {
+fn test_impl_block_answers_every_method_of_a_multi_method_trait() {
+    let (program, errors) = analyze_code_recovering(
+        "trait Two { fn a(self) : i32; fn b(self) : i32; \
+         impl i32 : Two { a => 1, b => 2 } } fn main() : void { }",
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        program
+            .impl_methods
+            .iter()
+            .filter(|m| m.receiver == HirType::I32)
+            .map(|m| m.method.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a", "b"]
+    );
+}
+
+#[test]
+fn test_impl_block_unknown_method_is_e0781() {
     let (_program, errors) = analyze_code_recovering(
-        "trait Two { fn a(self) : i32; fn b(self) : i32; impl Self { i32 => 1 } } \
+        "trait One { fn a(self) : i32; impl i32 : One { a => 1, ghost => 2 } } \
          fn main() : void { }",
     );
     let refused: Vec<_> = errors
         .iter()
-        .filter(|e| e.code == ErrorCode::E0771)
+        .filter(|e| e.code == ErrorCode::E0781)
         .collect();
-    assert_eq!(refused.len(), 1, "one declaration, one error: {errors:?}");
+    assert_eq!(refused.len(), 1, "{errors:?}");
     assert!(
-        refused[0].message.contains("`Two`") && refused[0].message.contains("2 methods"),
-        "the message names the trait and its method count: {}",
+        refused[0].message.contains("ghost"),
+        "{}",
         refused[0].message
     );
 }
 
-/// The one-method trait is the shape the table is for: no E0771.
 #[test]
-fn test_impl_self_on_a_one_method_trait_is_accepted() {
+fn test_impl_block_missing_method_is_e0782() {
     let (_program, errors) = analyze_code_recovering(
-        "trait One { fn a(self) : i32; impl Self { i32 => 1 } } \
+        "trait Two { fn a(self) : i32; fn b(self) : i32; \
+         impl i32 : Two { a => 1 } } fn main() : void { }",
+    );
+    let refused: Vec<_> = errors
+        .iter()
+        .filter(|e| e.code == ErrorCode::E0782)
+        .collect();
+    assert_eq!(refused.len(), 1, "{errors:?}");
+    assert!(refused[0].message.contains("`b`"), "{}", refused[0].message);
+}
+
+#[test]
+fn test_impl_block_duplicate_target_is_e0783() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait One { fn a(self) : i32; \
+         impl i32 : One { a => 1 } impl i32 : One { a => 2 } } fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0783),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_duplicate_arm_is_e0786() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait One { fn a(self) : i32; impl i32 : One { a => 1, a => 2 } } \
          fn main() : void { }",
     );
     assert!(
-        !errors.iter().any(|e| e.code == ErrorCode::E0771),
-        "a one-method trait keeps its table: {errors:?}"
+        errors.iter().any(|e| e.code == ErrorCode::E0786),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_generic_trait_is_e0780() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait Source<T> { fn pull(self) : T; impl i32 : Source { pull => 1 } } \
+         fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0780),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_other_trait_header_is_e0779() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait A { fn a(self) : i32; } \
+         trait B { fn b(self) : i32; impl A : B { b => 1 } } fn main() : void { }",
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0779),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_impl_block_default_method_is_lowered_for_the_target() {
+    let (program, errors) = analyze_code_recovering(
+        "trait Named { fn name(self) : i32; fn label(self) : i32 { return self.name() + 1; } \
+         impl i32 : Named { name => 1 } } fn main() : void { }",
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        program
+            .impl_methods
+            .iter()
+            .any(|m| m.receiver == HirType::I32 && m.method == "label"),
+        "the omitted default is lowered for i32"
     );
 }

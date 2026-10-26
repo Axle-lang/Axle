@@ -1,18 +1,12 @@
 // EXPECTED_EXIT: 0
-// A primitive satisfies a trait bound when the trait's `impl Self` table
-// covers it: `Marker` lists `i32`, so `Tagged<i32>` passes `<K: Marker>`
-// even though `i32` has no class `:`.
+// A primitive satisfies a trait bound when an impl block equips it:
+// `Marker` covers `i32`, so `Tagged<i32>` passes `<K: Marker>`.
 trait Marker {
     fn mark(self) : i32;
-    impl Self {
-        i32 => markI32,
-    }
-}
 
-// A delegate target receives the value-self first (the `impl Self` branch
-// `i32 => markI32` desugars to `markI32(this)`), so it takes an `i32` self.
-fn markI32(v : i32) : i32 {
-    return 1;
+    impl i32 : Marker {
+        mark => 1,
+    }
 }
 
 class Tagged<K : Marker> {

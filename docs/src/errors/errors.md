@@ -151,7 +151,14 @@ The catalogue is organised by concern, not by phase:
 | `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
 | `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
-| `E0771`         | An `impl Self { … }` table on a trait that does not declare exactly one method. A branch names a type and a body, never a method, so the table can only answer for a one-method trait. Split the trait, or implement the methods on a class |
+| `E0779`         | An impl block whose header names a trait other than the one enclosing it — a block equips the trait it is written in. Name the enclosing trait, or move the block |
+| `E0780`         | An impl block inside a generic trait. The contract names its type parameters and a generic bound does not bind its arguments yet. Apply the trait at the type site, or drop the type parameter |
+| `E0781`         | An impl-block arm naming a method the contract does not declare |
+| `E0782`         | A required contract method with neither an arm nor a default body |
+| `E0783`         | One target equipped twice — two impl blocks for it, or a block for a type that already satisfies the trait through its `:` clause |
+| `E0784`         | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
+| `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
+| `E0786`         | One method answered twice in one impl block |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -528,24 +535,36 @@ whose address never escapes — the compiler proves no thread, task or coroutine
 can name it and emits **no lock at all**. Guarding anything shared keeps the
 real lock.
 
-### E0771 — an `impl Self` table on a trait with other than one method
+### E0779–E0786 — impl-block diagnostics
 
-A trait's `impl Self { Type => body }` table gives a primitive or a type its
-implementation of the trait. A branch names a type and a body, never a method,
-so the table can only answer for a trait that declares **exactly one** method:
+An `impl Type : Trait { method => body }` block is validated at its
+declaration. One wrong arm, header or target drops the whole block, and every
+slot it reserved is written with an error body.
+
+| Code | Trigger |
+|---|---|
+| `E0779` | the header names a trait other than the enclosing one |
+| `E0780` | the enclosing trait declares type parameters |
+| `E0781` | an arm names a method the contract does not declare |
+| `E0782` | a required method has neither an arm nor a default |
+| `E0783` | the target is equipped twice, or already carries the trait in its `:` clause |
+| `E0784` | the target is a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
+| `E0785` | two traits supply one method on one target |
+| `E0786` | one method is answered twice in one block |
 
 ```axle
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;
-    impl Self {                     // ✗ E0771 — which method does `i32 => 1` answer?
-        i32 => 1,
+
+    impl i32 : Two {        // ✗ E0782 — `b` is never answered
+        a => 1,
     }
 }
 ```
 
-**Fix:** split the trait so the method the table answers is alone in its trait,
-or implement the methods on a class that declares `: Two`.
+**Fix:** answer every required method, or give it a default in the contract;
+for E0784, declare `: Trait` on the class instead of equipping it here.
 
 ### E0011 — an unrecognised declaration annotation
 

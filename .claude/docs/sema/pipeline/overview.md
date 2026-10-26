@@ -92,7 +92,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               freeze, before any check)    │
 │    prim_bound_dispatch::run — retarget primitive-receiver  │
 │                               TraitMethod calls to static  │
-│                               impl Self bodies             │
+│                               impl block bodies             │
 │    (stamp_crate_symbols     — workspace only: link_symbol;   │
 │                               runs after synth_dtor so a   │
 │                               dependency-crate dtor is     │

@@ -26,9 +26,10 @@ impl-body    := expression | block | "unsupported" STRING
 ```
 
 - `impl` is the contextual keyword it already is; no new token.
-- `type` is the **target**: a primitive, `string`, a class, a struct, an enum,
-  a concrete instantiation, or an array. Sema rejects a type parameter, a
-  wildcard, a nullable type and a trait object (§7).
+- `type` is the **target**: a primitive, `string`, a `struct` or an `enum`.
+  A class is refused (**E0784**): it carries its own `: Trait` clause. Sema
+  also rejects a type parameter, a wildcard, a nullable type, a trait object
+  and an exception class (§7).
 - `IDENT` after `:` is the **enclosing trait's name**, bare. It must resolve to
   the trait being declared; naming another trait is **E0779**. There is no
   supertrait form: a supertrait equips its own types in its own body.
@@ -219,7 +220,7 @@ by an unresolved-name error.
   `"Doubler$impl$double$0"` — where `block_idx` is the block's source-order
   index. The method name makes the two halves match by name; the block index
   keeps two blocks for the same method on different targets distinct.
-- `naming::impl_self_fn` is deleted; `crates/0-base/axle_hir/src/naming/member_keys.rs`
+- `naming::impl_method_fn` is deleted; `crates/0-base/axle_hir/src/naming/member_keys.rs`
   and `.claude/docs/codegen/types/naming.md` follow.
 
 Pass 1 and pass 3 enumerate in the same order (blocks, then arms, then
@@ -230,37 +231,36 @@ omitted defaults in contract order). The slot is reserved for an `Expr`,
 ### 5.3 Body lowering
 
 `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs`
-(`lower_impl_self_bodies`):
+(`TraitImplLowering`):
 
 - for each arm, the contract method supplies the signature, parameter names,
   return type and throws set; the arm supplies the body;
-- the receiver shape follows the target's kind, reusing the rule
-  `convert_default_method` already states:
-  - a **class** or **struct** target takes the receiver by pointer
+- the receiver shape follows the target's kind:
+  - a **struct** target takes the receiver by pointer
     (`with_self(owner, true, ownership)` + `pin_class`), so `self.field` and
     `self.method()` resolve;
   - an **enum** target takes it by value (`with_value_self`), so `match self`
     reads the variant tag;
   - a **primitive**, `string`, or array target takes it by value.
-- an omitted method with a default is lowered as an implicit arm: the same
-  receiver-shape rule, the contract default body, the same
-  `impl_method_fn` key.
+- an omitted method with a default is lowered as an implicit arm, after the
+  explicit arms so the default may call one: the same receiver-shape rule,
+  the contract default body, the same `impl_method_fn` key.
 - `Unsupported` writes the reserved slot with an error body carrying the
   message, and records no callable row.
-- the row `ImplSelfMethod { trait_id, receiver, method, function, span }` is
-  recorded for every callable arm.
+- the row `ImplMethod { trait_id, receiver, method, function }` is recorded
+  for every callable arm.
 
-`convert_impl_self_method` in
-`crates/2-sema/axle_sema/src/hir_builder/function/trait_methods.rs` grows the
-receiver-shape branch; its current value-only self is correct for primitives
-and wrong for a class/struct target.
+`convert_impl_method` in
+`crates/2-sema/axle_sema/src/hir_builder/function/trait_methods.rs` takes an
+`ImplReceiver::{Value, Pointer}`; its old value-only self was correct for
+primitives and wrong for a struct.
 
 ### 5.4 The tables
 
 `crates/0-base/axle_hir/src/program/model/dispatch_tables.rs`:
 
 ```rust
-pub struct ImplSelfMethod {
+pub struct ImplMethod {
     pub trait_id: TypeId,
     pub receiver: HirType,
     pub method: String,        // new: which contract method this body answers
@@ -272,7 +272,7 @@ pub struct ImplSelfMethod {
 The `//!` and the struct doc lose the "one row answers a single-method trait"
 paragraph: a row is now keyed on the triple.
 
-`GenericsCtx::trait_impl_self` (`ctx/generics.rs`) keeps
+`GenericsCtx::trait_impl_targets` (`ctx/generics.rs`) keeps
 `HashMap<TypeId, Vec<HirType>>`: the bound check asks exact type membership,
 and a target joins the list only when its block covers the whole contract
 (every arm or default present). A generic trait never reaches this table
@@ -282,30 +282,30 @@ and a target joins the list only when its block covers the whole contract
 
 `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`:
 
-- `impl_self_fn_for(methods, trait_id, receiver, method)`;
-- `try_impl_self_method` matches `m.method == method` instead of asking the
-  trait's method list which method the row might answer.
+- `HirProgram::receiver_impl_method(receiver, method)` is the lookup;
+- `try_impl_method` shapes a struct receiver with `value_receiver_as_ptr`
+  (a pointer `self`), and is reached from the primitive path and from the
+  User-receiver path when no class method resolves.
 
-`crates/2-sema/axle_sema/src/hir_passes/dispatch/prim_bound_dispatch.rs` reads
-the method name off the called trait contract at `method_index` and passes it
-through.
+`crates/2-sema/axle_sema/src/hir_passes/dispatch/prim_bound_dispatch.rs`:
+`Retargeter` carries each trait's contract names and resolves
+`(trait_id, method_index)` → name → `fid` from its own table.
 
 ### 5.6 Dynamic dispatch and boxes
 
-- `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`:
-  - `build_table` gains a second source: a concrete class with an
-    `ImplSelfMethod` row for the trait is an implementer even without a `:`
-    clause;
-  - `build_row` resolves a slot from `impl_self_methods` first for such a
-    class, then the existing class-method / grafted-default lookups.
+A class is not a block target, so `trait_dispatch_rows` is unchanged: classes
+still reach a trait through their `:` clause, and a value type reaches one
+through the box.
+
 - `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`:
-  - `has_impl_self(ctx, trait_id, target, method)`;
   - `boxable_shape` accepts a **value type** (struct/enum) equipped by an
-    `impl` block, not only one naming the trait in its `implements` closure;
+    `impl` block, not only one naming the trait in its `implements` closure,
+    and a primitive whose block answers every method
+    (`impl_answers_every_method`);
   - `synth_declared_boxes` de-duplicates `(trait, receiver)` — the table now
     holds one row per method.
 - `.../trait_box/synth.rs`: `resolve_body` looks up
-  `(trait_id, receiver, method)` in `impl_self_methods` for both
+  `(trait_id, receiver, method)` in `impl_methods` for both
   `BoxKind::Primitive` and `BoxKind::ValueType`, then falls back to the
   inherent / grafted-default path for a value type.
 - `trait_impl_closure` is derived from `trait_dispatch_rows` keys and needs no
@@ -321,8 +321,9 @@ New read-only check `hir_checks::impl_method_ambiguity`
 (`crates/2-sema/axle_sema/src/hir_checks/…`), scheduled in
 `crates/2-sema/axle_sema/src/hir_builder/pipeline/checks_schedule.rs` right
 after `trait_conformance`, `requires: &[]` (it reads only the builder-produced
-table): group `impl_self_methods` by `(receiver, method)`; a group naming two
-trait ids is **E0785** at the later row's `span`, naming both traits.
+table): group `impl_methods` by `(receiver, method)`; a group naming two
+trait ids is **E0785** at the later body's `program.function(fid).span`,
+naming both traits.
 
 A call whose receiver is statically typed as one of the traits still resolves
 through that trait's dispatch table; E0785 only closes the bare static call
@@ -333,9 +334,9 @@ that no type selects.
 | Fact | Carrier | Sole writer | Window | Freeze | Readers |
 |---|---|---|---|---|---|
 | Block shape | `TraitDecl.impls` | parser | parse | AST immutable after parse | `preregister_ids`, `lower_decls`, `walk_declarations` |
-| Reserved slots | `IdTable` function map | `preregister_ids` | pass 1 | `IdTable` freeze | `lower_impl_self_bodies` |
-| Method body | `ImplSelfMethod.{receiver, method, function, span}` | `lower_impl_self_bodies` | builder pass 3 | program tables frozen before the analyses | `trait_fallback`, `prim_bound_dispatch`, `trait_box::resolve_body`, `synth_declared_boxes`, `trait_dispatch_rows` |
-| Bound membership | `GenericsCtx::trait_impl_self` | `lower_decls::on_trait` | builder pass 3 | builder context dies at the blocking phase | `instantiate::bounds::satisfies` |
+| Reserved slots | `IdTable` function map | `preregister_ids` | pass 1 | `IdTable` freeze | `TraitImplLowering` |
+| Method body | `ImplMethod.{receiver, method, function}` | `TraitImplLowering` | builder pass 3 | program tables frozen before the analyses | `trait_fallback`, `prim_bound_dispatch`, `trait_box::resolve_body`, `synth_declared_boxes`, `trait_dispatch_rows` |
+| Bound membership | `GenericsCtx::trait_impl_targets` | `lower_decls::on_trait` | builder pass 3 | builder context dies at the blocking phase | `instantiate::bounds::satisfies` |
 | Dispatch row | `HirProgram::trait_dispatch_rows` | `hir_analyses::trait_dispatch_rows` | analysis | frozen before codegen | `trait_dispatch.rs`, `trait_impl_closure` |
 
 No serialisable HIR field changes; the stdlib metadata schema is untouched
@@ -355,9 +356,10 @@ error reference):
 | `E0780` `impl_generic_trait_unsupported` | the enclosing trait declares type parameters | the trait; the migration is "apply the trait at the type site" |
 | `E0781` `impl_method_unknown` | an arm names a method the contract does not declare | the method and the target |
 | `E0782` `impl_method_missing` | a required method has neither an arm nor a default | the method, the target, the trait |
-| `E0783` `impl_duplicate` | two blocks for one target, a method answered twice, or a target that already names the trait in its `:` clause | the target and the trait |
-| `E0784` `impl_target_not_concrete` | the target contains a type parameter, a wildcard, a nullable or a trait object | the target form |
+| `E0783` `impl_duplicate` | two blocks for one target, or a target that already names the trait in its `:` clause | the target and the trait |
+| `E0784` `impl_target_not_concrete` | the target is a class, a trait, a nullable, a type parameter, an array of one, or an exception | the target form |
 | `E0785` `impl_method_ambiguous` | one target and method answered by two traits | the receiver, the method, both traits |
+| `E0786` `impl_method_duplicate` | one method answered twice in one block | the method, the target, the trait |
 
 `E0609` (an exception cannot implement a trait) keeps its meaning and is
 reused for an exception target.
@@ -365,9 +367,8 @@ reused for an exception target.
 ## 8. Codegen
 
 No change. An impl-block body is an ordinary `HirFunction` dispatched as
-`HirCallTarget::Function`; a class impl block reaches the existing RTTI
-switch through its dispatch row; a value target reaches the existing box
-shim. CONV-001 holds: codegen reads `ImplSelfMethod`, never the AST.
+`HirCallTarget::Function`; a value target reaches the existing box shim.
+CONV-001 holds: codegen reads `ImplMethod`, never the AST.
 
 ## 9. Formatter
 
@@ -403,16 +404,16 @@ The two pages that say "its `impl Self` table is not rebuilt" are reworded to
 - `compile_pass/impl_block_unsupported_method.axle` — one callable, one
   `unsupported`.
 - `compile_pass/impl_block_value_type.axle` — a struct equipped without a `:`
-  clause, boxed into a trait slot.
-- `compile_pass/impl_block_class.axle` — a class equipped without a `:`
-  clause, dispatched dynamically.
+  clause, reached directly (pointer `self`) and through a box.
+- `compile_pass/impl_block_string.axle` — a string target read by value.
 - `compile_fail/oop/impl_block_trait_not_enclosing.axle` (E0779)
 - `compile_fail/oop/impl_block_generic_trait.axle` (E0780)
 - `compile_fail/oop/impl_block_unknown_method.axle` (E0781)
 - `compile_fail/oop/impl_block_missing_method.axle` (E0782)
-- `compile_fail/oop/impl_block_duplicate.axle` (E0783, both shapes)
-- `compile_fail/oop/impl_block_target_not_concrete.axle` (E0784)
+- `compile_fail/oop/impl_block_duplicate.axle` (E0783)
+- `compile_fail/oop/impl_block_target_not_concrete.axle` (E0784, a class)
 - `compile_fail/oop/impl_block_method_ambiguous.axle` (E0785)
+- `compile_fail/oop/impl_block_duplicate_arm.axle` (E0786)
 - `compile_fail/oop/impl_self_retired.axle` (the migration parse error)
 
 **Unit tests:**
@@ -426,7 +427,6 @@ The two pages that say "its `impl Self` table is not rebuilt" are reworded to
   body when two methods share a trait;
 - `trait_box`: a struct equipped by a block is boxable and its shims resolve
   per method;
-- `trait_dispatch_rows`: a class equipped by a block gets a row;
 - `impl_method_ambiguity`: two traits on one target is E0785.
 
 Every new diagnostic is proved red by its `compile_fail` sample; every
@@ -452,10 +452,10 @@ The retired form is a parse error, not a silent reinterpretation.
 - `.claude/docs/sema/typing/traits-and-generics.md` — the master-summary row
   and the `impl`-branch row.
 - `.claude/docs/sema/typing/traits-and-generics/traits.md` — the `impl Self`
-  section, the `ImplSelfMethod` key, the box `resolve_body` rule.
+  section, the `ImplMethod` key, the box `resolve_body` rule.
 - `.claude/docs/sema/typing/traits-and-generics/generics.md` — the bound
   paragraphs and the two limits rows that cite the flat table.
-- `.claude/docs/sema/lowering/lower-ctx.md` — `trait_impl_self` and
+- `.claude/docs/sema/lowering/lower-ctx.md` — `trait_impl_targets` and
   `current_value_self` wording.
 - `.claude/docs/sema/pipeline/overview.md` — the pipeline box.
 - `.claude/docs/language/enums-and-matching.md` — the `=>` list.
@@ -481,10 +481,15 @@ The retired form is a parse error, not a silent reinterpretation.
 - **Generic-trait applications** (`impl i32 : Source<i32>`). A generic bound
   does not bind its type arguments today (`features.md` §116), so the
   application would have no caller to satisfy; the box key
-  (`(trait, value)`) would also need the arguments. The parser reserves the
-  header shape for it; sema refuses with E0780 until §116 lands.
+  (`(trait, value)`) would also need the arguments. The header accepts a bare
+  trait name only; sema refuses a generic trait with E0780 until §116 lands,
+  and the `<args>` spelling arrives with it.
 - **Blanket impls** (`impl _`). No syntax; structural conformance remains the
   path for a class.
+- **A class as an impl-block target.** Refused with E0784: a class carries
+  its own `: Trait` clause, and an order-independent impl edge on the program
+  would be needed for the block to reach assignability before the class is
+  lowered.
 - **Owned-trait representation** (`own Trait`, `shared Trait`, single free of
   an escaping box): unchanged, §5.11.5. The conservative leak stays.
 - **`dyn` fat pointer**: unchanged. `dyn Trait` remains a marker over the RTTI
@@ -496,19 +501,18 @@ The retired form is a parse error, not a silent reinterpretation.
    delete `ImplSelfBranch` / `ImplSelfBody`; walker + its tests.
 2. Parser: the new block, `ERR_IMPL_SELF_RETIRED`, delete the delegate form
    and `ERR_EXPECTED_SELF_AFTER_IMPL`; parser tests.
-3. `naming::impl_method_fn`; delete `impl_self_fn`; naming page.
-4. `ImplSelfMethod` gains `method` and `span`; doc rewrite.
+3. `naming::impl_method_fn(trait, method, block_idx)`; delete `impl_self_fn`.
+4. `ImplMethod` gains `method`; doc rewrite.
 5. `preregister_ids`: one slot per (block, arm) and per omitted default.
-6. `lower_decls` / `trait_def`: validation (§5.1), membership, lowering
-   (§5.3), receiver-shape branch in `convert_impl_self_method`.
+6. `lower_decls` / `trait_def`: `TraitImplLowering` (validation §5.1,
+   membership, lowering §5.3, `ImplReceiver`).
 7. `trait_fallback` and `prim_bound_dispatch`: the method key.
-8. `trait_dispatch_rows`: impl-equipped classes.
-9. `trait_box`: `boxable_shape`, `resolve_body`, `synth_declared_boxes`.
-10. `impl_method_ambiguity` check + schedule row.
-11. Errors: retire E0771, mint E0779–E0785, catalogue + user reference.
-12. Samples: rewrite the twelve listed, add the thirteen listed.
-13. Docs (§12) and the CHANGELOG **Breaking** entry.
-14. Definition of done: `cargo fmt --check`, `cargo clippy --workspace
+8. `trait_box`: `boxable_shape`, `resolve_body`, `synth_declared_boxes`.
+9. `impl_method_ambiguity` check + schedule row.
+10. Errors: retire E0771, mint E0779–E0786, catalogue + user reference.
+11. Samples: rewrite the listed samples, add the listed ones.
+12. Docs (§12) and the CHANGELOG **Breaking** entry.
+13. Definition of done: `cargo fmt --check`, `cargo clippy --workspace
     --all-targets -- -D warnings`, `cargo test --workspace`,
     `cargo test -p axle_cli --test integration`, the watchdogs; the four
     staticlibs built first.

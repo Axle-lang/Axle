@@ -36,9 +36,7 @@ pub(in crate::hir_builder) use class::{class_body, class_def, exception_body, ex
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
 pub(in crate::hir_builder) use enum_::{build_enum_method_table, enum_def};
 pub(in crate::hir_builder) use struct_::{build_struct_method_table, struct_def};
-pub(in crate::hir_builder) use trait_def::{
-    lower_impl_self_bodies, resolve_impl_self_types, trait_def,
-};
+pub(in crate::hir_builder) use trait_def::{trait_def, TraitImplLowering};
 pub(in crate::hir_builder) use trait_default::{
     fill_trait_default_bodies, reserve_trait_default_grafts,
 };
@@ -302,7 +300,7 @@ mod tests {
             generic_params: vec![],
             supertraits: vec![AxleType::I32],
             methods: vec![],
-            impl_self: vec![],
+            impls: vec![],
             annotations: vec![],
             span: sp(),
         };

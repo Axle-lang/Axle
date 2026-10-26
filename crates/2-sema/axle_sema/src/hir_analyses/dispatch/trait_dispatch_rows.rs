@@ -99,10 +99,6 @@ fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Ve
     let row: Vec<FunctionId> = methods
         .iter()
         .filter_map(|m| {
-            // A class-provided body (own or inherited) wins; otherwise a trait default
-            // grafted onto the class (`trait_default_impls`) satisfies it — both lookups
-            // are the shared `HirProgram` queries static dispatch and conformance use, so
-            // the row cannot resolve a slot the other paths would reject.
             program
                 .resolve_class_method_fid(class_id, &m.name)
                 .or_else(|| program.trait_default_impl_for(class_id, &m.name))

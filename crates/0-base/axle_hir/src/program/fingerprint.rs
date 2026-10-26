@@ -139,7 +139,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // Published by the sema entry point after the schedule this hash
         // brackets, so no pass can have changed it.
         link_libs: _,
-        impl_self_methods,
+        impl_methods,
         trait_default_impls,
         trait_edge_args,
         class_when_methods,
@@ -201,7 +201,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(trait_destroy_fns, h);
     unordered(trait_impl_closure, h);
     unordered(address_taken, h);
-    ordered(impl_self_methods, h);
+    ordered(impl_methods, h);
     ordered(trait_default_impls, h);
     ordered(trait_edge_args, h);
     ordered(class_when_methods, h);

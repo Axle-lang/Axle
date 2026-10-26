@@ -3,8 +3,8 @@
 //! A method's `self` is not written in its parameter list — it is *injected*,
 //! and this module is the only place that does it. Two shapes exist and they
 //! are exclusive: an **object** receiver (a class method) is a pointer to the
-//! instance, and a **value** receiver (a primitive `impl Self`) is the value
-//! itself, read as an ordinary `Param`.
+//! instance, and a **value** receiver (an impl-block body over a primitive)
+//! is the value itself, read as an ordinary `Param`.
 //!
 //! Entry invariant: `ctx` sits on a fresh [`FunctionCtx`](crate::hir_builder::ctx)
 //! — the receiver takes the first `ParamId`, and the `ParamId(0)` convention is
@@ -63,7 +63,7 @@ pub(super) struct InjectedReceiver {
     /// The receiver's ABI shape, declared here because this is the only point
     /// that knows a receiver was injected at all: two of the callers leave the
     /// kind `Free` (a trait default body grafted onto an implementing class, a
-    /// primitive `impl Self` method), so `HirFunctionKind::self_param` alone
+    /// primitive impl-block method), so `HirFunctionKind::self_param` alone
     /// would not say one exists — `HirFunction::receiver_param` reads both.
     pub(super) self_abi: SelfAbiKind,
 }
@@ -77,8 +77,8 @@ pub(super) fn inject(
     user_params: UserParams<'_>,
     span: Span,
 ) -> InjectedReceiver {
-    // A value-self receiver (primitive `impl Self`) injects a leading
-    // by-value `self` param and pins `current_value_self` so `self`
+    // A value-self receiver (an impl-block method over a primitive) injects
+    // a leading by-value `self` param and pins `current_value_self` so `self`
     // resolves to a `Param` read. Exclusive with `self_class`.
     let value_self_param = match (&self_class, value_self) {
         (None, Some(ty)) => {

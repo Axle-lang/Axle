@@ -3,7 +3,7 @@
 //! Trait dispatch (`HirCallTarget::TraitMethod`) selects the concrete body by
 //! the receiver's runtime `__type_id`, reading the row from
 //! `program.trait_dispatch_rows[(trait, class)]` — or, for a primitive / boxed
-//! receiver, from `impl_self_methods` / `trait_box_rows`. A trait that no
+//! receiver, from `impl_methods` / `trait_box_rows`. A trait that no
 //! class, primitive, or box implements has none of those rows, so a value
 //! typed as that trait can never be dispatched: codegen would reach an empty
 //! dispatch table and ICE. This read-only pass rejects every value-position

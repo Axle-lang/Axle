@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 21
+// A trait may declare several methods; each arm answers one.
+trait Maths {
+    fn twice(self) : i32;
+    fn thrice(self) : i32;
+
+    impl i32 : Maths {
+        twice => self * 2,
+        thrice => self * 3,
+    }
+}
+
+fn sum<T : Maths>(v : T) : i32 {
+    return v.twice() + v.thrice();
+}
+
+fn main() : i32 {
+    let x : i32 = 3;
+    return x.twice() + sum(x); // 6 + (6 + 9) = 21
+}

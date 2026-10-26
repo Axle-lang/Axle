@@ -6,7 +6,7 @@
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-use crate::{HirProgram, HirTypeDef, TypeId};
+use crate::{FunctionId, HirProgram, HirType, HirTypeDef, TypeId};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression
@@ -53,14 +53,43 @@ impl HirProgram {
     /// reachability.
     pub fn trait_has_implementor(&self, trait_id: TypeId) -> bool {
         self.trait_dispatch_rows.keys().any(|(t, _)| *t == trait_id)
-            || self
-                .impl_self_methods
-                .iter()
-                .any(|m| m.trait_id == trait_id)
+            || self.impl_methods.iter().any(|m| m.trait_id == trait_id)
             || self.trait_box_rows.iter().any(|r| r.trait_id == trait_id)
             || self.types.iter().any(|(id, def)| {
                 matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
                     && self.value_type_trait_closure(*id).contains(&trait_id)
             })
+    }
+
+    /// The body `trait_id`'s impl block gives `method` for `receiver`.
+    pub fn impl_method(
+        &self,
+        trait_id: TypeId,
+        receiver: &HirType,
+        method: &str,
+    ) -> Option<FunctionId> {
+        self.impl_methods
+            .iter()
+            .find(|m| m.trait_id == trait_id && &m.receiver == receiver && m.method == method)
+            .map(|m| m.function)
+    }
+
+    /// The impl-block body `receiver` gives `method`, whichever trait
+    /// supplies it.
+    pub fn receiver_impl_method(&self, receiver: &HirType, method: &str) -> Option<FunctionId> {
+        self.impl_methods
+            .iter()
+            .find(|m| &m.receiver == receiver && m.method == method)
+            .map(|m| m.function)
+    }
+
+    /// `true` when `receiver` answers every contract method of `trait_id`.
+    pub fn impl_answers_every_method(&self, trait_id: TypeId, receiver: &HirType) -> bool {
+        let HirTypeDef::Trait { methods, .. } = self.type_def(trait_id) else {
+            return false;
+        };
+        methods
+            .iter()
+            .all(|m| self.impl_method(trait_id, receiver, &m.name).is_some())
     }
 }

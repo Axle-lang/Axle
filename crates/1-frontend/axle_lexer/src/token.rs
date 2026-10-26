@@ -221,7 +221,7 @@ pub enum Token {
     #[token("?.")]
     SafeNav,
     /// `=>` — the single canonical arm arrow for `match` / `match type` /
-    /// a trait `impl Self` table / a lambda body.
+    /// an impl-block arm / a lambda body.
     #[token("=>")]
     FatArrow,
     #[token("@")]

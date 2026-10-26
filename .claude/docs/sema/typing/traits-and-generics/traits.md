@@ -72,27 +72,26 @@ picking another equivalent body: it indexes another row
   default from one build to the next. Pinned by
   `test_trait_default_diamond_body_comes_from_the_last_named_trait`.
 
-- **`impl Self` branches** — an `impl Self { Type => body, … }` table
-  inside a trait records, in the `GenericsCtx::trait_impl_self` side-table,
-  the concrete types (resolved from each branch's `TypePattern`) that
-  satisfy the trait without a `:` supertype clause. Each branch body is an
-  expression, a `{ block }`, a bare-name delegation, or `unsupported "msg"`.
-  This is what lets primitives satisfy a bound. An `impl Self` table is
-  admitted only on a trait with exactly one method (E0771): a branch names a
-  type and a body, never a method, so the table can answer for one method alone. The **expression**, **block**,
-  and **delegation** forms each lower (pass 1 `preregister_ids` reserves a
-  slot, pass 3 `trait_def::lower_impl_self_bodies` fills it) into a free
-  function recorded in `program.impl_self_methods`; a delegation `i32 => g`
-  desugars to `{ return g(self, <method params>); }`. A direct call on a
-  concrete primitive (`(42).double()`) dispatches statically to that function.
-  Two branch shapes lower to no callable method: `unsupported` (it satisfies
-  a bound, and pass 1 reserves no slot for it) and a branch whose receiver
-  type does not resolve (its E0014 is the defect; the slot pass 1 reserved is
-  still written, once, with an explicit error body — a write-once table
-  cannot tell a placeholder from a body nobody wrote).
+- **`impl` blocks** — an `impl Type : Trait { method => body, … }` block
+  inside a trait equips a concrete headerless type (a primitive, `string`,
+  `struct` or `enum`) without a `:` supertype clause. The block records the
+  target in `GenericsCtx::trait_impl_targets` only when it answers the whole
+  contract, which is what lets a primitive satisfy a bound. `TraitImplLowering`
+  (pass 3) validates each block (E0779–E0786) and lowers one body per arm
+  into a free function recorded in `program.impl_methods` as
+  `ImplMethod { trait_id, receiver, method, function }`; pass 1 reserves the
+  slot under `naming::impl_method_fn(trait, method, block_idx)`. An omitted
+  method with a default is lowered for the target after the explicit arms, so
+  the default may call one. A direct call on a concrete receiver dispatches
+  statically to that function; a struct receiver is passed by pointer, a
+  primitive, string or enum by value. An `unsupported "msg"` arm answers the
+  contract (the target still joins the bound membership) but writes an error
+  body and records no callable row. A block that fails validation writes an
+  error body into every slot it reserved — a write-once table cannot keep
+  pass 1's placeholder.
 
 Lowering lives in `hir_builder/type_def/trait_def.rs` (`trait_def`,
-`lower_contract_method`, `resolve_impl_self_types`). Two later passes
+`lower_contract_method`, `TraitImplLowering`). Two later passes
 service the contract:
 
 - **Conformance** — `hir_checks::trait_conformance` walks each class's
@@ -130,8 +129,9 @@ service the contract:
 ## Value→trait coercion (box-on-coercion)
 
 A header-less value that *satisfies* a trait also **coerces into a trait-typed
-slot**. This covers a **primitive** (via `impl Self`) and a **value type** — a
-`struct` / `enum`, both stored inline with no `__type_id` header. When such a
+slot**. This covers a **primitive** and a **value type** — a `struct` / `enum`,
+both stored inline with no `__type_id` header — equipped by an impl block, or a
+struct/enum that names the trait in its `:` clause. When such a
 value flows into a trait-typed slot — a call/ctor argument (`take(v)` for `fn
 take(x : D)`), a variable init (`let x : D = v;`), or a function return —
 `calls::traits::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
@@ -144,8 +144,8 @@ builder-pinned `current_return_type` for the return; the late
 The wrap is a `HeapAlloc` typed `HeapOwned<box>`; a synthesised ctor stores the
 value into the box field (a struct/enum value is `own`ed in, a primitive
 copied), and one **unbox shim** per trait method loads the field and
-tail-calls the concrete body — a primitive's `impl Self` value-self body, or
-the struct/enum's inherent method (falling back to a grafted trait default,
+tail-calls the concrete body — the impl-block arm, or the struct/enum's
+inherent method (falling back to a grafted trait default,
 `resolve_value_method_fid` / `trait_default_impl_for`). The shim inspects that
 body's own `self` slot to shape the receiver: a **pointer** `&self.value` for a
 struct or grafted-default body (struct methods take a pointer receiver), the
@@ -184,8 +184,8 @@ states:
 
 - each **concrete** struct / enum (not a template, and not an instantiation whose
   substitution still names a type parameter) naming the trait in its
-  `implements` closure;
-- each primitive carrying an `impl Self` body for the trait.
+  `implements` closure, or equipped by an impl block;
+- each primitive with an impl block answering every contract method.
 
 `boxable_shape` is the *declaration* question — does the type satisfy the trait —
 and is the predicate `classify` builds on, so the synthesis half and the coercion

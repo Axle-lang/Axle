@@ -37,7 +37,9 @@ pub use function::{
     SELF_RECEIVER_NAME,
 };
 pub use struct_decl::{StructDecl, StructField};
-pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};
+pub use trait_decl::{
+    TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypePattern,
+};
 pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKind, VariableDecl};

@@ -29,7 +29,7 @@ struct ProgramStep {
 /// functions present when it runs: a destructor synthesised later would stay
 /// unmangled and fuse two crates' homonymous classes onto one teardown.
 /// `prim-bound-dispatch` retargets primitive-receiver trait calls left by
-/// instantiation to the primitive's static `impl Self` body, ahead of the safety
+/// instantiation to the primitive's static impl-block body, ahead of the safety
 /// walkers; a primitive has no header to dispatch through.
 const BEFORE_PRE_CHECK: [ProgramStep; 2] = [
     ProgramStep {

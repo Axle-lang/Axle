@@ -148,13 +148,11 @@ pub(crate) fn method_call(
         let mut prim_recv = receiver;
         prim_recv.ty = peeled_ty;
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-        // A trait `impl Self` method on this primitive receiver (the bounds
-        // path: `key.hashCode()` with `key : i32`) resolves to a static
-        // call to the lowered impl-Self function. Checked before the
-        // built-in primitive table so a user-declared trait method wins.
-        if let Some(call) =
-            trait_fallback::try_impl_self_method(ctx, &prim_recv, method, &extra, span)
-        {
+        // An impl-block method on this primitive receiver (the bounds path:
+        // `key.hashCode()` with `key : i32`) resolves to a static call to the
+        // lowered body. Checked before the built-in primitive table so a
+        // user-declared trait method wins.
+        if let Some(call) = trait_fallback::try_impl_method(ctx, &prim_recv, method, &extra, span) {
             return call;
         }
         let call = primitives::PrimitiveMethodCall {
@@ -278,6 +276,13 @@ pub(crate) fn method_call(
                 user_hir_args.clone(),
                 span,
             ) {
+                return call;
+            }
+            // No class method resolved — an impl block may still supply the
+            // body for a value receiver (a box-compatible struct / enum).
+            if let Some(call) =
+                trait_fallback::try_impl_method(ctx, &receiver, method, &user_hir_args, span)
+            {
                 return call;
             }
             // No class method resolved — fall back to a trait default body
