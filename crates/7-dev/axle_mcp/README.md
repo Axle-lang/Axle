@@ -31,7 +31,7 @@ the matching lines with line numbers.
 | `axle_hir` | Filtered HIR: `summary` (per-function counts — locals split immutable/mutable, plus globals & types) \| `fn:<name>` \| `spy` (every read/write site of a binding — needs `fn`+`name`) \| `full` (bounded). |
 | `axle_llvm` | Filtered `.ll`: `summary` \| `fn:<name>` \| `grep:<pattern>` \| `full` (bounded). Never the whole module blindly. |
 | `axle_ast` | Filtered AST (lex+parse only): `summary` \| `decl:<name>` \| `full`. Single-source (inline \| file). |
-| `axle_facts` | The sema facts codegen reads: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, … |
+| `axle_facts` | The sema facts codegen reads: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, … and, per class, its `sharing` verdict |
 | `axle_own` | Ownership per **binding**: who aliases it, which call / constructor sites it was handed to, and where it is released — or that it never is. `unreleased: true` is the leak list. |
 | `axle_verify` | Re-parse the emitted IR and run `module.verify()` — independent validity + round-trip check. |
 | `axle_expect_fail` | Assert the input fails with the expected `Exxxx` codes (`compile_fail` fixture authoring). |
@@ -78,6 +78,15 @@ list worth reading.
 The opposite failure is not reported because it cannot occur: the kernel's
 `ReleaseLedger` files one release per backing and refuses a second, so this
 view can show a missing release and never a duplicated one.
+
+**`sharing`** on each binding of a class type says whether the class may have
+several holders: `"sole"`, `"counted"`, or `"unrepresentable"` (it needs a count
+and cannot carry one). `null` for a binding that points at no class. The ledger
+above bounds the releases of one backing; this is the question it cannot see,
+a slot of an array field receiving an object another place already holds.
+`axle_facts` lists the same verdict per class under `classes`, with the sites
+that decided it (`because`), and `axle_why { target: "not:sharing" }` names each
+site and what would unblock it.
 
 ### Binding spy (`axle_hir { mode: "spy" }`)
 

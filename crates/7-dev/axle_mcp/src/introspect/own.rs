@@ -237,6 +237,17 @@ fn releases_of(l: &HirLocal, life: &Life) -> Vec<&'static str> {
     out
 }
 
+/// The sharing verdict of the class a binding of type `ty` points at, or `null`
+/// for a binding that points at no class.
+///
+/// `counted` says the class's instances may have several holders, so the
+/// binding is one of them rather than the sole owner.
+fn sharing_of(unit: &Unit, ty: &axle_hir::HirType) -> Value {
+    ty.peel_class_id()
+        .and_then(|id| unit.hir.type_def(id).class_facts())
+        .map_or(Value::Null, |facts| json!(facts.sharing.label()))
+}
+
 /// The report for one binding.
 fn local_report(unit: &Unit, l: &HirLocal, life: Option<&Life>) -> Value {
     let types = &unit.hir.types;
@@ -249,6 +260,7 @@ fn local_report(unit: &Unit, l: &HirLocal, life: Option<&Life>) -> Value {
         "type": pretty_type(types, &l.ty),
         "owns_storage": owns_storage(l, life),
         "slot_class": format!("{:?}", l.slot_class),
+        "sharing": sharing_of(unit, &l.ty),
         "owns_ffi_string": l.owns_ffi_string,
         "aliases": life.aliases.iter().copied().collect::<Vec<_>>(),
         "aliased_by": life.aliased_by.iter().copied().collect::<Vec<_>>(),
