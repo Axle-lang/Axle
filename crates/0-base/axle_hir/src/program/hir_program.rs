@@ -438,4 +438,10 @@ pub struct HirProgram {
     /// keeps every class atomic: correct, merely unoptimised. Populated by
     /// `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
+    /// The sites that decided each class's [`crate::ClassSharing`], sorted: one
+    /// row per store that gave an instance a second holder, and one per
+    /// obstacle to counting. Empty until `hir_passes::memory::object_sharing` ran,
+    /// which reads as "no class was found to need a count". Written through
+    /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
+    pub sharing_witnesses: Vec<crate::SharingWitness>,
 }

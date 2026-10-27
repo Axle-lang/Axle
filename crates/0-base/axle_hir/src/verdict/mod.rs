@@ -57,6 +57,7 @@ mod last_drop;
 mod monitor;
 mod range;
 mod rethrow;
+mod sharing;
 
 pub use abi::{PointerNullability, SelfAbiKind};
 pub use arith::ArithExactness;
@@ -69,3 +70,4 @@ pub use last_drop::LastDrop;
 pub use monitor::MonitorExclusion;
 pub use range::{AnnouncedRange, ProvenRange};
 pub use rethrow::Rethrow;
+pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};

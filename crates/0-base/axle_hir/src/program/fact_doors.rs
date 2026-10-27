@@ -18,6 +18,15 @@ use super::HirProgram;
 use crate::ids::{FunctionId, HirNodeId, TypeId};
 
 impl HirProgram {
+    /// Replace the sites behind every class's sharing verdict — the one write
+    /// door of [`Self::sharing_witnesses`]. The list is sorted here, so a report
+    /// read from it is byte-stable whatever order the analysis found the sites.
+    pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
+        witnesses.sort();
+        witnesses.dedup();
+        self.sharing_witnesses = witnesses;
+    }
+
     /// Record the type arguments a class states for a generic trait it lists.
     /// The lowering of a class's `:` clause writes the rows, and generic
     /// instantiation copies a template's rows onto each instance with the

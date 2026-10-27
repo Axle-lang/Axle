@@ -151,6 +151,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         analyses_run: _,
         owned_string_array_fields,
         thread_local_shared_classes,
+        sharing_witnesses,
     } = program;
 
     // Declarations. The type table carries the layout a class was written
@@ -185,6 +186,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Destruction and ownership.
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
+    ordered(sharing_witnesses, h);
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
     unordered(tail_call_sites, h);
