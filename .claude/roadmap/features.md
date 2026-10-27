@@ -737,6 +737,36 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - **Taille** : M.
    - **Dépendances** : aucune.
 
+8. **An impl block does not reach a supertrait contract, a nullable receiver, or a struct's `:` clause.**
+   - A **supertrait**: `answers_contract` reads the trait's own `methods`, and the box inventory mints only the block's trait, so `trait B : A` + `impl X : B` cannot answer or dispatch an `A` method.
+   - A **nullable** struct/enum receiver (`Rect | null`, `?.`): `try_impl_method` peels only the owning wrappers, so the call reports E0015.
+   - A **struct type argument with a `:` clause** (no block) in a generic bound: `bound_dispatch` finds no impl row and no class body, so the `TraitMethod` survives with a value receiver and codegen refuses with `TRAIT_DISPATCH_RECEIVER_NOT_PTR`. The shape predates blocks.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs` (`answers_contract`), `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`, `crates/2-sema/axle_sema/src/hir_passes/dispatch/bound_dispatch.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : a contract closure for blocks, nullable payload unwrapping, and a static body for a struct's clause method.
+   - **Garde** : a `compile_pass` per shape once fixed.
+   - **Taille** : L.
+   - **Dépendances** : aucune.
+
+9. **A trait default whose trait was not known at reservation.**
+   A graft row now carries the trait id the reservation could name — a local
+   trait declared above the implementer, or a dependency trait — so a call
+   lowered **above** the class reads the contract (return type, arity,
+   coercions) instead of the placeholder function, which has no body yet. Two
+   shapes still fall back to the reserved function's signature:
+   - a local trait declared **below** the implementer (pass 1 has no id for it
+     when the graft is reserved);
+   - a stdlib trait whose name lookup misses (the trait is synthesized under a
+     name the reservation does not see).
+   A generic trait's contract is deliberately not used: the graft's specialised
+   body is the authority.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : a trait declared below its implementer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
+   - **Garde** : `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
+   - **Taille** : S.
+   - **Dépendances** : aucune.
+
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real
 fat pointer); that is a deliberate impl note, not a bug — see
 `sema/typing/traits-and-generics.md`.
