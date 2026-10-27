@@ -30,7 +30,8 @@ A trait also carries two other things:
   ```
 
   A method with a default may be omitted; the default runs for that type.
-  `method => unsupported "msg"` satisfies a bound but is not callable. A
+  `method => unsupported "msg"` satisfies a bound but is not callable: a call
+  to it, direct or through the bound, is **E0015**. A
   class carries its own `: Trait` clause, so it is not a block target
   (**E0784**), and a generic trait is refused (**E0780**) until a bound binds
   its arguments.
@@ -134,8 +135,9 @@ class Point {
 | an arm naming a method the contract does not declare | no such contract method | E0781 |
 | a required method with no arm and no default | the target does not answer the contract | E0782 |
 | two blocks for one target, or an arm answered twice | one target is equipped once | E0783 / E0786 |
-| a block target that is a class, a trait, a nullable or a parameter | not a concrete headerless value | E0784 |
+| a block target that is a class, a trait, a nullable, a parameter or a generic struct template | not a concrete headerless value | E0784 |
 | two traits supplying one method on one target | a bare `value.method()` cannot choose | E0785 |
+| a call to a method marked `unsupported "msg"`, direct or through a bound | the target does not implement it | E0015 |
 | a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 |
 | `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) |
 | `@derive(Eq)` where the class already has `equals` | a hand-written method collides with the derived one | parse error |

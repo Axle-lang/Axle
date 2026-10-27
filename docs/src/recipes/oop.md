@@ -384,7 +384,7 @@ An arm body is one of three forms, plus a rejection marker:
 | `size => 4` | an inline expression; `self` is the receiver value |
 | `size => { return 4; }` | a block |
 | `size => sizeOf(self)` | an ordinary call |
-| `size => unsupported "msg"` | the type satisfies a bound but cannot be called; selecting it is a compile error |
+| `size => unsupported "msg"` | the type satisfies a bound but cannot be called: a direct or bound call is **E0015** |
 
 A method with a default may be omitted; the default runs for that type. A
 class is **not** a target: it carries its own `: Trait` clause (**E0784**). A

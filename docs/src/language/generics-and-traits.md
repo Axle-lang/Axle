@@ -405,8 +405,8 @@ own `: Trait` clause (**E0784**) — and a generic trait is refused for now
 
 A method with a default may be omitted; the default runs for that type. An
 arm body is an expression, a `{ block }`, or `unsupported "msg"` (the target
-satisfies a bound, but calling the method is an error). Delegation is an
-ordinary call: `double => twice(self)`.
+satisfies a bound, but a call to the method, direct or through the bound, is
+**E0015**). Delegation is an ordinary call: `double => twice(self)`.
 
 See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
 for the arm forms and the box path into a trait slot.

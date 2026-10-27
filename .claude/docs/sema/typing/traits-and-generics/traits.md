@@ -96,7 +96,9 @@ picking another equivalent body: it indexes another row
   statically to that function; a struct receiver is passed by pointer, a
   primitive, string or enum by value. An `unsupported "msg"` arm answers the
   contract (the target still joins the bound membership) but reserves no slot
-  and records no row, so calling that method finds no body. A block's arms are lowered where the
+  and records no row, so calling that method finds no body: a direct call, and
+  a call through a bound, are refused with E0015
+  (`hir_checks::impl_unsupported_call`). A block's arms are lowered where the
   trait is declared, so a struct or enum target whose fields an arm reads is
   declared above the trait. A block that fails validation writes an
   error body into every slot it reserved — a write-once table cannot keep

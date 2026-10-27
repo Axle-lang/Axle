@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
 // An `unsupported` arm answers the contract: the type still satisfies a
-// `<T : Trait>` bound even though that method is not callable.
+// `<T : Trait>` bound even though that method is not callable. A call to it,
+// direct or through the bound, is E0015 (see impl_block_unsupported_not_callable
+// and impl_block_unsupported_bound_call).
 trait Partial {
     fn run(self) : i32;
     fn stop(self) : i32;
