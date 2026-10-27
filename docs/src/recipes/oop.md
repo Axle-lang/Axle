@@ -53,8 +53,9 @@ fn main() : i32 {
 Notes:
 
 - Fields are listed first, separated by semicolons.
-- `constructor(...)` is the one initialiser name. A class has one constructor,
-  with no overloading.
+- `constructor(...)` is the one initialiser name. A class may declare several;
+  `new C(args)` picks one by argument count, then by argument type, and two
+  candidates that accept the same argument are refused as **E0774**.
 - An instance method names its receiver as its first parameter: `self`,
   `mut self` or `own self`. Constructors receive it implicitly. The body refers
   to the instance through `self`.

@@ -370,11 +370,11 @@ impl SemanticError {
         ambiguous_constructor(class: &str, candidates: &str) = E0774,
         "`{class}(…)` is ambiguous — several constructors accept these \
          arguments: {candidates}",
-        hint = "Pass a value whose type selects exactly one constructor — an \
-                argument that already has a candidate's parameter type matches \
-                only that one, while a value the compiler would widen reaches \
-                every candidate that accepts the wider type. Give the \
-                constructors different arities to separate them by count alone."
+        hint = "An argument the compiler would widen is assignable to every \
+                candidate that accepts the wider type, even when it already \
+                has another candidate's exact type. Give the constructors \
+                different arities, or parameter types neither of which \
+                accepts the other."
     );
 }
 
