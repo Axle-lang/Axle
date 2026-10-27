@@ -55,6 +55,15 @@ constructor left it unset is zero-initialised to null by `zero_init` when
 `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)` would
 dereference null; the guard is a no-op on a genuinely-set field.
 
+**A `T[]` field of owned objects is walked only while nothing else can hold a
+slot's object.** `synth_dtor/shared_slots.rs` lists the fields some element
+store fills with a value that is not a unique owner — an allocation, a `null`, a
+clean temp, or an `own` parameter read once. `self.b[0] = self.a[0]` lists `b`:
+its destructor frees the buffer and abandons the objects, so `a` alone releases
+the shared one. The failure it avoids is a double `__dtor` and `free` with no
+`unsafe` in the program; the direction it errs is a leak. A store through a local
+alias of the buffer names no field and is not seen.
+
 **Every field release the synthesiser emits skips a null slot, and that is
 load-bearing rather than incidental.** `FreeArray` guards on the buffer pointer,
 `DropOwnedObject { nullable: true }` on the object, a class-less `HeapOwned`

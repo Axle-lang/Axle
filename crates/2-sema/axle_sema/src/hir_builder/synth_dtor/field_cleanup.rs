@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
-    HirStmtKind, HirType, NodeIdAllocator, ParamId, PointerNullability, SlotOwnership, TypeId,
+    HirStmtKind, HirType, NodeIdAllocator, ParamId, PointerNullability, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
@@ -19,23 +19,21 @@ use axle_hir::{
 /// and a local's scope-exit cleanup release the same element shape — including
 /// a `dyn Trait[]` field, whose slots are released by the trait's tag dispatch.
 ///
-/// `string_elems` gates the `string[]` field: a collection backing array
-/// stamped element-owning at instantiation passes [`SlotOwnership::Owned`]
+/// `elements.strings` gates the `string[]` field: a collection backing array
+/// stamped element-owning at instantiation passes `SlotOwnership::Owned`
 /// (each live slot is `FreeString`d); a plain user `string[]` field passes
-/// [`SlotOwnership::Borrowed`] and its elements are left alone.
+/// `SlotOwnership::Borrowed` and its elements are left alone.
 ///
-/// The **object** face of that evidence is [`SlotOwnership::Owned`] here and
-/// takes no parameter: a `T[]` field reached by this walk is a field of the
-/// class whose destructor is being synthesised, and a field is filled only by
-/// an `own` / `new` value — a borrow is E0513 — so the parent's destructor is
-/// the sole releaser of what the field's slots hold. That is the same
-/// single-ownership argument the `HeapOwned` arm below rests on, applied one
-/// level deeper.
+/// `elements.objects` is the proof that no slot of the field also sits in
+/// another owner's: [`super::shared_slots::fields_with_shared_slots`] withholds
+/// it from a field some store fills with a value that is not a unique owner,
+/// and the walk then frees the buffer and abandons the objects (a leak, never a
+/// second `free`).
 pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
-    string_elems: SlotOwnership,
+    elements: ElementOwnership,
     owns_string: bool,
 ) -> Option<FieldCleanup> {
     match ty {
@@ -46,10 +44,7 @@ pub(crate) fn owned_field_cleanup(
             elem,
             |c| has_dtor.contains(&c),
             |id| trait_ids.contains(&id),
-            ElementOwnership {
-                strings: string_elems,
-                objects: SlotOwnership::Owned,
-            },
+            elements,
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field owns one allocation (filled only
@@ -134,7 +129,7 @@ pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
         ty,
         &HashSet::new(),
         &HashSet::new(),
-        SlotOwnership::Borrowed,
+        ElementOwnership::default(),
         false,
     )
     .is_some()
@@ -282,7 +277,7 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, TypeId};
+    use axle_hir::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, SlotOwnership, TypeId};
 
     use super::*;
 
@@ -309,7 +304,7 @@ mod tests {
             ty,
             &no_dtors(),
             &HashSet::new(),
-            SlotOwnership::Borrowed,
+            ElementOwnership::default(),
             false,
         )
     }
@@ -460,7 +455,7 @@ mod tests {
             &ty,
             &with_dtor,
             &HashSet::new(),
-            SlotOwnership::Borrowed,
+            ElementOwnership::default(),
             false,
         ) {
             Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
@@ -493,7 +488,10 @@ mod tests {
                 &ty,
                 &with_dtor,
                 &HashSet::new(),
-                SlotOwnership::Owned,
+                ElementOwnership {
+                    strings: SlotOwnership::Owned,
+                    objects: SlotOwnership::Owned,
+                },
                 false,
             );
             assert_eq!(

@@ -14,7 +14,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | 🟡 | sema · drop_insertion · elem_ownership |
-| `§370` | Deux champs `T[]` qui se partagent un élément le libèrent deux fois, sans `unsafe` (netaudit `--snap`) | 🟡 | sema · drop_insertion (à diagnostiquer) |
 | `§371` | Les objets d'une classe sans destructeur rangés dans un `T[]` ne sont libérés par personne : seul le tampon l'est | 🟡 | sema · drop_insertion · elements |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
@@ -197,46 +196,6 @@ le prédicat « ce type est un trait », donc la table des traits dans
 **Garde** : à écrire — un échantillon `ALLOC_BALANCED` de la réaffectation.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
-
-**Dépendances** : aucune.
-
-### §370 — Deux champs `T[]` qui se partagent un élément le libèrent deux fois, sans `unsafe` 🟡
-
-`netaudit --snap 3000` écrit sa capture puis abandonne avec `axle: DOUBLE FREE of 0x… (272 bytes)`
-(`--alloc-stats`), à -O0 comme à -O1. Le tracker, qui garde maintenant la taille du bloc et les
-chemins d'appel (`axle profile`), le décompose ainsi : allocation dans `Journal.programName >
-strip > Row::__ctor > Flex::__ctor` (le tableau d'enfants d'un `Row`), première et seconde
-libération au même endroit : `View::__dtor > Root::__dtor > Column::__dtor > Flex::__dtor >
-DataGrid::__dtor > Row::__dtor > Flex::__dtor`.
-
-Le `DataGrid` de zaffre garde les mêmes widgets dans deux champs `dyn Widget[]` : `build()`
-fait `self.spare[n] = w;` puis `self.cells[i] = self.spare[i];`. Le destructeur synthétisé
-libère les deux tableaux **élément par élément**, donc chaque cellule est détruite deux fois.
-
-Ce n'est pas propre à netaudit. Réduit à 15 lignes, sans `unsafe` :
-`class Holder { a : Item[] = malloc<Item>(2); b : Item[] = malloc<Item>(2); pub fn fill(mut self)
-: void { self.a[0] = new Item(1); self.b[0] = self.a[0]; } }` avec un `Item` qui a un `drop()`,
-puis `new Holder().fill()` : `drop` s'exécute deux fois, puis `DOUBLE FREE of … (4 bytes)`.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/` (`ElementOwnership::owns_objects()`,
-le champ `T[]` est supposé posséder ses éléments), et la preuve qui lui manque, du côté de
-`elements/element_reclaim.rs` (`FieldElementOwners`, qui n'est consulté que pour la libération
-au remplacement, pas pour celle du destructeur).
-
-**Docs** : `.claude/docs/memory/runtime/destructors.md`, `.claude/docs/sema/transforms/drop-insertion.md`
-(« Field reclaim »), `.claude/docs/errors/codes/` (E0526, la moitié visible de ce motif).
-
-**Ce qui bloque** : deux issues, qui changent ce qui compile. Refuser, à la compilation, le store
-d'un élément lu dans un champ `T[]` possédé vers un autre emplacement possédé (E0526 couvre déjà
-des cas voisins), ou ne plus libérer par élément le champ `T[]` dont un élément est lu ailleurs
-dans le programme (la preuve de `FieldElementOwners`, appliquée au destructeur aussi) : le coût est
-une fuite à la place du double free, la direction que le noyau choisit partout.
-
-**Garde** : un `compile_fail` (ou un `ALLOC_BALANCED`) du repro de 15 lignes ; et, pour netaudit,
-`na.exe --snap 3000` qui sort avec le code 0.
-
-**Sévérité** : 🟡 (le tracker `--alloc-stats` détecte la seconde libération et abandonne ; sans lui, c'est
-une corruption du tas).
 
 **Dépendances** : aucune.
 
@@ -665,7 +624,6 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§108` | ouvert | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `collect_handle_index_escapes` (`program/collectors.rs:86`) ; garde `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` présente. |
 | `§0.0` | ouvert | `ResultDrop` ne porte que `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), et sa doc dit qu'un tableau ne libère rien ; `SlotDrop::from_abi` décode `ASYNC_DROP_ARRAY` pour un champ de frame seulement. |
 | `§364` | ouvert, réduit aux cases `Shared<U>[]` | Mesure ci-dessous : 800 010 allocations / 10 libérations (`Shared<Big>[]` réécrit). Le local `malloc<Big>(2)` réécrit et le champ `Big[]` sont corrigés (gardes `ALLOC_BALANCED`) ; le littéral n'a pas été remesuré. |
-| `§370` | ouvert, cause trouvée | Réduit à 15 lignes sans `unsafe` (`self.b[0] = self.a[0]` entre deux champs `Item[]`), `DOUBLE FREE` mesuré avec `--alloc-stats`. Le tracker donne les chemins d'allocation et de libération. |
 | `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |

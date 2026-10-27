@@ -51,6 +51,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **Two `T[]` fields holding the same object no longer destroy it twice.**
+  `self.b[0] = self.a[0]` between two fields of one class ran the element's
+  `drop()` and freed it once per field (a `DOUBLE FREE` under `--alloc-stats`,
+  heap corruption otherwise), with no `unsafe` in the program. A field that some
+  store fills with something other than a fresh object, a `null` or a moved-in
+  parameter now frees its buffer and leaves its objects to the field that owns
+  them.
+
 - **A generic list's `toArray()` no longer leaks the objects it copies, and returning
   it no longer leaks the list.** A `List<T : Copy>` fills its array through a trait call
   (`rows[i].copy()`); inside the generic body that call kept its run-time dispatch, so
