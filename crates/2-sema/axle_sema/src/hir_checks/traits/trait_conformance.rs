@@ -828,6 +828,7 @@ mod tests {
         p.trait_default_impls.push(axle_hir::TraitDefaultImpl {
             class_id: shape,
             method_name: "describe".into(),
+            trait_id: Some(area),
             function: graft,
         });
         let mut errors = Vec::new();

@@ -40,6 +40,14 @@ picking another equivalent body: it indexes another row
   two-pass shape, but only for the self-referential primitive bodies the build
   admits (`default_body_graftable`); see the Limits table at the end of this page.
 
+  The reserved row carries the trait the reservation could name (a local trait
+  above the implementer, or a dependency trait), so `try_trait_default_method`
+  reads the contract's signature and return type when the call is lowered
+  **above** the implementer and its graft body does not exist yet. A row whose
+  trait the reservation could not name — a local trait declared below the
+  implementer — falls back to the graft function; a generic trait's contract is
+  not used, its specialised body being the authority.
+
   **A trait of a dependency crate** grafts the same way, for classes, structs and
   enums. A workspace lowers every crate into one program, but a dependency's
   AST is gone by the time its dependent is lowered, so `record_exports` keeps

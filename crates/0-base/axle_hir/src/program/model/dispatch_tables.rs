@@ -21,14 +21,20 @@ pub struct ImplMethod {
     pub function: FunctionId,
 }
 
-/// A trait default body grafted onto a class that omits the method. See
-/// [`crate::HirProgram::trait_default_impls`]. `class_id` is the implementing
-/// class; `method_name` is the trait contract method; `function` is the
-/// lowered free function whose leading param is the class receiver.
+/// A trait default body grafted onto an implementer that omits the method.
+/// See [`crate::HirProgram::trait_default_impls`]. `class_id` is the
+/// implementer (a class, struct or enum); `method_name` is the trait contract
+/// method; `function` is the lowered free function whose leading param is the
+/// receiver.
 #[derive(Debug, Clone)]
 pub struct TraitDefaultImpl {
     pub class_id: TypeId,
     pub method_name: String,
+    /// The trait whose default body this row grafts, when its id was known at
+    /// reservation — a local trait declared above the implementer, or a
+    /// dependency trait. `None` when the reservation could only name it; a
+    /// caller then falls back to the graft function's own signature.
+    pub trait_id: Option<TypeId>,
     pub function: FunctionId,
 }
 

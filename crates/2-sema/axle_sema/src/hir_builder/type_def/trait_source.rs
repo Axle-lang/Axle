@@ -20,6 +20,17 @@ use super::as_named;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::TraitSource;
 
+/// One defaulted method a reservation decided to graft, with the trait that
+/// supplies it when its id is known at reservation. The id is what lets a call
+/// lowered before the implementer — a forward class — read the contract
+/// instead of the reserved function's placeholder.
+pub(in crate::hir_builder) struct DefaultGraft {
+    /// The contract method to graft.
+    pub method: String,
+    /// The trait that supplies its default, when its id was known.
+    pub trait_id: Option<TypeId>,
+}
+
 /// A trait reached from an implementer's supertype list.
 pub(super) enum VisibleTrait<'a> {
     /// Declared in the unit being lowered.

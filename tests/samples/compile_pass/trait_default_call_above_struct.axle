@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 8
+// The same shape for a struct: its graft reads `self` through a pointer, so
+// the call above the struct hands the value over by address.
+trait Sized {
+    fn size(self) : i32;
+    fn doubled(self) : i32 { return self.size() * 2; }
+}
+
+fn use_it(s : Rect) : i32 {
+    return s.doubled();
+}
+
+struct Rect : Sized {
+    w : i32;
+
+    fn size(self) : i32 {
+        return self.w;
+    }
+}
+
+fn main() : i32 {
+    let r : Rect = Rect { w: 4 };
+    return use_it(r); // 4 * 2 = 8
+}

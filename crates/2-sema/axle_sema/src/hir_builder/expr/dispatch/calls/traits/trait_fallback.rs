@@ -107,6 +107,11 @@ pub(crate) fn try_bound_param_method(
 /// name resolved. Returns a static `Function` call with the receiver as the
 /// leading `self` argument — the class-side analog of `try_impl_method`.
 /// `call_args` is already `[receiver, ...user args]`.
+///
+/// The graft is reserved in pass 1, before the implementer is lowered, so its
+/// function may still be a placeholder. When the reservation recorded the
+/// trait, the signature and return type come from that contract; only a row
+/// that could not name its trait falls back to the function itself.
 pub(crate) fn try_trait_default_method(
     ctx: &mut LowerCtx,
     receiver_class_id: Option<TypeId>,
@@ -115,9 +120,49 @@ pub(crate) fn try_trait_default_method(
     span: Span,
 ) -> Option<HirExpr> {
     let class_id = receiver_class_id?;
-    // The shared chain lookup the RTTI vtable build also uses, so static and
-    // trait-typed dispatch of the same defaulted method land on one body.
-    let fid = ctx.program.trait_default_impl_for(class_id, method)?;
-    let ret = ctx.program.function(fid).return_type.clone();
-    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
+    let (fid, contract) = {
+        let row = ctx.program.trait_default_row(class_id, method)?;
+        let contract = row.trait_id.and_then(|trait_id| {
+            // A generic trait's contract names its parameters; the graft's own
+            // body is the specialised one, so it stays the authority.
+            let HirTypeDef::Trait { type_params, .. } = ctx.program.type_def(trait_id) else {
+                return None;
+            };
+            if !type_params.is_empty() {
+                return None;
+            }
+            ctx.program.trait_method(trait_id, method).cloned()
+        });
+        (row.function, contract)
+    };
+    let mut call_args = call_args;
+    // A struct's graft reads `self` through a pointer, as its inherent methods
+    // do; a class value already is one and an enum is passed by value.
+    let receiver = call_args.first().cloned()?;
+    call_args[0] = value_receiver_as_ptr(ctx, receiver);
+    let Some(contract) = contract else {
+        let ret = ctx.program.function(fid).return_type.clone();
+        return Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span));
+    };
+    let receiver_ty = call_args[0].ty.clone();
+    let receiver_param = ctx.program.impl_receiver_param(&receiver_ty);
+    let mut params = Vec::with_capacity(contract.params.len() + 1);
+    params.push(receiver_param);
+    params.extend(contract.params.iter().map(|p| p.ty.clone()));
+    if call_args.len() != params.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            call_args.len(),
+            span,
+        ));
+        return Some(ctx.make_error(span, HirType::Error));
+    }
+    coerce_call_args(ctx, &params, &mut call_args);
+    Some(ctx.make_call(
+        span,
+        contract.return_type,
+        HirCallTarget::Function(fid),
+        call_args,
+        span,
+    ))
 }

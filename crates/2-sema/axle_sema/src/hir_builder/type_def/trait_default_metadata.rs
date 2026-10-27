@@ -18,7 +18,7 @@ use axle_hir::{
 
 use super::as_named;
 use super::trait_default::ast_class_provides_method;
-use super::trait_source::TraitScope;
+use super::trait_source::{DefaultGraft, TraitScope};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stdlib_class::{map_user_ids, rebind_kind_class, remap_signature_ids};
 
@@ -39,35 +39,37 @@ pub(super) fn reserve_metadata_grafts(
         ctx: &*ctx,
     };
     let names = metadata_default_method_names(c, &scope, classes);
-    for method_name in names {
+    for graft in names {
         let already = ctx
             .program
             .trait_default_impls
             .iter()
-            .any(|d| d.class_id == class_id && d.method_name == method_name);
+            .any(|d| d.class_id == class_id && d.method_name == graft.method);
         if already {
             continue;
         }
-        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &graft.method), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id,
-            method_name,
+            method_name: graft.method,
+            trait_id: graft.trait_id,
             function,
         });
     }
 }
 
-/// Names of the defaulted methods the class omits across every stdlib trait
-/// it implements (trait plus transitive `extends`). A name the scope already
-/// resolves — a trait of this unit or of a dependency crate — is skipped: that
-/// trait grafts via the AST path.
+/// The defaulted methods the class omits across every stdlib trait it
+/// implements (trait plus transitive `extends`), each with the trait's id when
+/// the name lookup finds it. A name the scope already resolves — a trait of
+/// this unit or of a dependency crate — is skipped: that trait grafts via the
+/// AST path.
 fn metadata_default_method_names(
     c: &ClassDecl,
     scope: &TraitScope<'_, '_>,
     classes: &HashMap<&str, &ClassDecl>,
-) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+) -> Vec<DefaultGraft> {
+    let mut out: Vec<DefaultGraft> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut visited: HashSet<String> = HashSet::new();
     let mut stack: Vec<String> = c
@@ -85,6 +87,7 @@ fn metadata_default_method_names(
         let Some((_, export)) = scope.ctx.stdlib_meta.find_trait_any_module(&name) else {
             continue;
         };
+        let trait_id = scope.ctx.naming.ids.lookup_type(&name);
         for m in &export.methods {
             if m.default_body.is_none() {
                 continue;
@@ -93,7 +96,10 @@ fn metadata_default_method_names(
                 continue;
             }
             if seen.insert(m.name.clone()) {
-                out.push(m.name.clone());
+                out.push(DefaultGraft {
+                    method: m.name.clone(),
+                    trait_id,
+                });
             }
         }
         for parent in &export.extends {
