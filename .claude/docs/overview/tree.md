@@ -418,7 +418,7 @@ src/
     lang_names.rs                             93
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6153  (43 fichiers)
+  program/                                  6168  (43 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
@@ -437,7 +437,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  2805  (17 fichiers)
+    model/                                  2811  (17 fichiers)
       alloc_strategy.rs                      101
       analysis_doors.rs                      172
       annotation_value.rs                     92
@@ -445,7 +445,7 @@ src/
       binding.rs                             408
       binding_doors.rs                        55
       destructors.rs                          47
-      dispatch_tables.rs                      89
+      dispatch_tables.rs                      95
       function.rs                            367
       function_hints.rs                       85
       function_kind.rs                        90
@@ -455,7 +455,7 @@ src/
       type_def.rs                            296
       type_def_accessors.rs                  196
       value_type.rs                          262
-    query/                                  1129  (10 fichiers)
+    query/                                  1138  (10 fichiers)
       accessor.rs                             77
       binding_queries.rs                     120
       call_resolve.rs                        109
@@ -463,10 +463,10 @@ src/
       function_scan.rs                        41
       hierarchy.rs                            99
       mod.rs                                  16
-      queries.rs                             395
+      queries.rs                             404
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    1711  (14 fichiers)
+  query/                                    1735  (14 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        66
     control_flow.rs                          228
@@ -478,7 +478,7 @@ src/
     return_sites.rs                          141
     span_index.rs                            137
     trip_count.rs                             51
-    type_relations.rs                         95
+    type_relations.rs                        119
     control_flow/                            221  (2 fichiers)
       jumps.rs                               221
       tests.rs                               394  [test]
