@@ -638,11 +638,12 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                 888  [test]
     transfers.rs                             310
-  ownership/                                1023  (9 fichiers)
+  ownership/                                1274  (10 fichiers)
     backing.rs                               302
     close.rs                                  89
-    mod.rs                                    34
+    mod.rs                                    41
     resource.rs                              247
+    sharing.rs                               244
     ledger/                                  351  (5 fichiers)
       mod.rs                                 136
       read.rs                                 99

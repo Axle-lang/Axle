@@ -14,6 +14,7 @@ release and drops the answer may still emit it.
 |---|---|
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
+| `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 
 Ordering is deliberately *not* here. Releases fire in the consumer's own order
 — LIFO within a scope, before a `return`, at a `break` — and a structure that
@@ -293,6 +294,30 @@ existing filing is never revoked. Only the kernel can offer it — `withhold`
 closes a backing by *name*, and the ledger hands out no names, so a consumer
 doing this itself keeps a parallel set of everything it touched, which is the
 second table this structure exists to remove.
+
+## Multiplicity: what the ceiling cannot see
+
+The ceiling bounds the releases of one **backing**. A slot of an array field
+holds a pointer that is a run-time value, no name reaches it, and a store
+`self.b[i] = self.a[j]` gives one object a second holder the ledger was never
+asked about: both owners' teardowns release it. `ownership::sharing` answers
+that question per **family**, the set of kinds whose instances share one
+representation (a class and its descendants, the implementers of one dynamic
+slot type), because one header has to serve every instance a slot can hold.
+
+| Operation | Meaning |
+|---|---|
+| `store(into, family, source, witness)` | a value entered the owning place `into`. `Source::Fresh` / `Moved` have one holder and change nothing; `Source::Place(p)` is read out of another owning place and makes the family need counting, unless `p` is `into` itself |
+| `require_count` / `forbid` | a reason to count outside a store; a reason the family's representation cannot carry a count |
+| `unite(a, b)` | one representation: counted together |
+| `close` | consumes the ledger; `Sharing::arity` answers `Sole`, `Counted` or `Unrepresentable` (needs a count and is forbidden one) |
+
+The verdict is **monotone** (`Sole → Counted`, never back), **independent of
+the order facts were filed in**, and **deterministic** (families in declaration
+order, witnesses sorted). It leans towards counting: a producer that cannot
+prove a store unique files it as `Source::Place`, and being wrong costs a count,
+never a double release. What counts as *fresh* or *moved* is the producer's
+policy; the kernel holds the lattice only.
 
 ## What rides it
 

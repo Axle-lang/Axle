@@ -297,6 +297,7 @@ stride answers `None`, read as "no canonical form — keep the guards". Design:
 | `Resource` / `ResourceState` | a handle addressed to the storage, and the three states of a backing (`Claimed`, `Withheld`, `Unaccounted`) |
 | `unaccounted` / `unaccounted_acquired` / `unproven` / `withhold_unaccounted` | the floor: storage nobody decided about |
 | `close` / `Closed` | the walk's closing answer: consumes the ledger and hands back the two readings of the floor, each backing **named** — `#[must_use]`, because the floor is a property of the walk and a walk that ends without asking reads like one that found nothing |
+| `SharingLedger` / `Sharing` / `Arity` / `Source` | **multiplicity**: per family of objects, whether some instance may have several holders (`store`, `require_count`, `forbid`, `unite`, `close`) and so must be counted — `Sole`, `Counted` or `Unrepresentable`; monotone, order-independent, deterministic |
 
 A second filing is **refused** rather than created, and storage released outside
 the ledger is withheld from filing whichever order the two facts are discovered
