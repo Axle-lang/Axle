@@ -196,6 +196,15 @@ impl Blocker {
             Blocker::ConstructorLeavesAFieldUnwritten => {
                 "write every field in every constructor before it returns"
             }
+            Blocker::StoreNotProvenUnique => {
+                "store a fresh `new` object, or move it in with `own`; otherwise the class                  is counted and its last holder frees it"
+            }
+            Blocker::ClassLayoutIsFrozen => {
+                "hold the object through a `Shared<T>` the program writes, or stop storing                  one instance in two places"
+            }
+            Blocker::TraitObjectHasNoCountedRelease => {
+                "store a fresh or moved object in the `dyn` slot, or hold the object by its                  concrete class"
+            }
         }
     }
 }

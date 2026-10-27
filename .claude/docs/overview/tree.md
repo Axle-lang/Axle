@@ -361,7 +361,7 @@ src/
 src/
   analysis.rs                                110
   ids.rs                                     437
-  lib.rs                                     181
+  lib.rs                                     182
   naming.rs                                   56
   ops.rs                                     196
   pattern.rs                                 140
@@ -374,12 +374,12 @@ src/
     type_id_rewrite.rs                       334
     type_id_rewrite/                           0  (1 fichiers)
       tests.rs                              1158  [test]
-  decision/                                 1032  (5 fichiers)
-    blocker.rs                               293
+  decision/                                 1058  (5 fichiers)
+    blocker.rs                               305
     fields.rs                                295
     mod.rs                                   138
-    repair.rs                                201
-    subject.rs                               105
+    repair.rs                                210
+    subject.rs                               110
   expr/                                     5281  (30 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
@@ -418,17 +418,17 @@ src/
     lang_names.rs                             93
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6120  (43 fichiers)
+  program/                                  6153  (43 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
-    fact_doors.rs                            179
-    fingerprint.rs                           416
-    hir_program.rs                           441
+    fact_doors.rs                            188
+    fingerprint.rs                           418
+    hir_program.rs                           447
     invariants.rs                            172
     mod.rs                                    59
-    facts/                                   249  (5 fichiers)
-      class_facts.rs                         106
+    facts/                                   265  (5 fichiers)
+      class_facts.rs                         122
       class_invariant.rs                      54
       loop_guard.rs                           56
       mod.rs                                  11
@@ -544,7 +544,7 @@ src/
       scalar.rs                              326
       storage.rs                             270
       tests.rs                               362  [test]
-  verdict/                                  1141  (12 fichiers)
+  verdict/                                  1244  (13 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
@@ -553,10 +553,11 @@ src/
     div.rs                                   123
     escape.rs                                 60
     last_drop.rs                              31
-    mod.rs                                    71
+    mod.rs                                    73
     monitor.rs                                33
     range.rs                                 100
     rethrow.rs                                28
+    sharing.rs                               101
   visitor/                                  1274  (6 fichiers)
     mod.rs                                    24
     rewrite.rs                               281

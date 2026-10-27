@@ -38,6 +38,7 @@ pub use idioms::{array_idioms, upsert_idiom};
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
 
+pub(crate) use memory::object_sharing;
 pub(crate) use memory::param_rc_convention;
 pub use memory::{
     drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,

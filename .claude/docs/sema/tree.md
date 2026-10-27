@@ -94,7 +94,7 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 0 | `lower_all_crates` — prelude/import synthesis, name registration, body lowering | per-crate loop | hand (`pipeline/front.rs`) | ✅ `register-names` |
 | 1 | `freeze` — id tables frozen, node-id watermark published | 1 | hand | ✅ |
 | 2 | `synth_dtor::run` | 1 | hand | ✅ |
-| 3 | `bound_dispatch::run` | 1 | hand | ✅ |
+| 3 | `bound_dispatch::run`, then `object_sharing::run` | 2 | hand | ✅ |
 | 4 | `stamp_crate_symbols` (workspace only) | 1 | hand | ✅ |
 | 5 | pre-check transforms | 8 | `Pipeline` (`pre_check::pre_check_schedule`) | ✅ per row |
 | 6 | `returns_owned_string::compute` | 1 | hand | ✅ |
@@ -716,7 +716,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44099  (271 fichiers)
+  hir_builder/                             44103  (271 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -915,9 +915,9 @@ src/
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1235  (8 fichiers)
+    pipeline/                               1239  (8 fichiers)
       checks_schedule.rs                     298
-      clean_program.rs                       246
+      clean_program.rs                       250
       exports.rs                             245
       front.rs                               115
       mod.rs                                  16
@@ -1111,8 +1111,8 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              36695  (214 fichiers)
-    mod.rs                                    52
+  hir_passes/                              37191  (220 fichiers)
+    mod.rs                                    53
     pipeline.rs                              273
     temp_local.rs                            114
     transform.rs                             228
@@ -1202,10 +1202,10 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                18206  (115 fichiers)
+    memory/                                18701  (121 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
-      mod.rs                                  21
+      mod.rs                                  22
       own_arg_temps.rs                       396
       param_rc_convention.rs                 164
       ptr_offset.rs                          255
@@ -1321,6 +1321,13 @@ src/
           mod.rs                              32
           stamp.rs                           101
           tests.rs                           429  [test]
+      object_sharing/                        494  (6 fichiers)
+        families.rs                           68
+        mod.rs                                48
+        places.rs                             89
+        source.rs                             82
+        stamp.rs                              75
+        walk.rs                              132
       slot_class/                            177  (2 fichiers)
         mod.rs                                90
         mutation_visitor.rs                   87
@@ -1385,7 +1392,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   12359  (47 fichiers)  [test]
+  tests/                                   12553  (48 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1404,7 +1411,8 @@ src/
     loop_hoist_displaced.rs                  434
     loop_hoist_purity.rs                     379
     method_return_summary.rs                 377
-    mod.rs                                   209
+    mod.rs                                   210
+    object_sharing.rs                        193
     param_alias_release.rs                   298
     pipeline_gating.rs                        64
     relational_class_invariant_stamp.rs      313

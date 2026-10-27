@@ -31,7 +31,7 @@ struct ProgramStep {
 /// `bound-dispatch` retargets the trait calls instantiation left on a receiver
 /// with one body to run — a value's impl-block arm, a class nothing overrides —
 /// ahead of the safety walkers; a value has no header to dispatch through.
-const BEFORE_PRE_CHECK: [ProgramStep; 2] = [
+const BEFORE_PRE_CHECK: [ProgramStep; 3] = [
     ProgramStep {
         label: "synth-destructors",
         run: synth_dtor::run,
@@ -39,6 +39,10 @@ const BEFORE_PRE_CHECK: [ProgramStep; 2] = [
     ProgramStep {
         label: "bound-dispatch",
         run: transforms::bound_dispatch::run,
+    },
+    ProgramStep {
+        label: "object-sharing",
+        run: transforms::object_sharing::run,
     },
 ];
 

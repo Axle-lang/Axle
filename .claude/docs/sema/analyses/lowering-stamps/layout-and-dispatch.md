@@ -212,6 +212,47 @@ keeps every class atomic, which is always correct, merely unoptimised.
 modelled. A covert channel that could hand a `Shared<T>` handle to a second thread
 outside those surfaces would make a `Plain`-stamped class unsound. See Limits below.
 
+## `object_sharing`
+
+A per-**class** verdict on whether an instance may be held by more than one owning
+place. A class stored into a field, or into a slot of a field array, is released by
+the container's destructor on the assumption that the container is its only holder;
+`self.b[0] = self.a[0]` falsifies it, and both destructors then release the object.
+The pass runs once, after `bound-dispatch` (a direct call is what lets it prove a
+callee hands its result over) and before the field cleanups are chosen. It stamps
+and files; it rewrites no expression.
+
+| Stamps onto | Field |
+|---|---|
+| `ClassFacts` | `sharing: ClassSharing` (`Sole` default, `Counted`, or `Unrepresentable`), through `set_sharing` |
+| `HirProgram` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
+| the decision journal | `Subject::ObjectSharing`, one `Declined(Blocker)` per site |
+
+**Algorithm** (`hir_passes/memory/object_sharing/`). A `SharingLedger` from the sema
+kernel (`ownership::sharing`) holds the lattice; this pass files into it.
+
+1. **Declare the families.** Every class carrying `ClassFacts` is declared and united
+   with its base, so a class and its descendants are one family. A class whose layout
+   is fixed outside this unit (`ClassOrigin::layout_is_mutable_here()` false) is
+   forbidden a count.
+2. **File every store** into an owning place: a field, or a slot of an array a field
+   holds, of an owned class pointer. The stored value is a unique transfer when it is
+   a fresh allocation or `null`, a clean single-owner temp, an `own` parameter, or the
+   result of a call whose callee hands it over (`ReturnedStorage::caller_solely_owns`).
+   Anything else is a read of a second holder, and the class's family needs a count.
+   A slot of an array never equals another slot, so `self.a[0] = self.a[1]` counts.
+3. **A `dyn Trait` slot** unites the trait with its implementers and forbids the family
+   a count, because the trait-object release has no counted form.
+4. **Close.** A family that needs a count is `Counted`; one that also has an obstacle is
+   `Unrepresentable`, which keeps today's behaviour (a leak, never a corruption) and says
+   why.
+
+**Conservative by construction.** A value the pass cannot show to be handed over is
+read as a second holder, so a wrong answer costs a class a count it did not need,
+never a double release. A store in a lambda body is read the same way, with nothing
+known about its value. `axle_why subject:"object sharing"` lists each site with what
+would unblock it.
+
 ## `shared_weak_usage`
 
 A whole-program proof that no `Weak<T>` can exist, which unlocks the direct

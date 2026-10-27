@@ -24,7 +24,7 @@ run_recovering()
  ├─ whole_order::report_if_invalid        (the table order, checked once per process)
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
-     ├─ synth_dtor → bound_dispatch → [stamp_crate_symbols, workspace only]
+     ├─ synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
      ├─ blocking checks       (32 rows, ⟂ rows are mutating transforms)
@@ -93,6 +93,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    bound_dispatch::run — retarget calls with one body   │
 │                               TraitMethod calls to static  │
 │                               impl block bodies             │
+│    object_sharing::run — which classes may have an      │
+│                               instance held by several     │
+│                               owning places (stamps only)  │
 │    (stamp_crate_symbols     — workspace only: link_symbol;   │
 │                               runs after synth_dtor so a   │
 │                               dependency-crate dtor is     │
