@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 3
+// An arm may call itself: the row is recorded before its body is lowered.
+trait Count {
+    fn steps(self) : i32;
+
+    impl i32 : Count {
+        steps => {
+            if (self <= 0) {
+                return 0;
+            }
+            let next : i32 = self - 1;
+            return next.steps() + 1;
+        },
+    }
+}
+
+fn main() : i32 {
+    let x : i32 = 3;
+    return x.steps(); // 3
+}

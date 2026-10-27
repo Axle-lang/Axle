@@ -1,30 +1,34 @@
-//! Trait-provided method fallbacks for value-receiver dispatch.
+//! Trait-provided method fallbacks when a class method table has no entry.
 //!
-//! When a method call doesn't resolve to a class method table entry, the
-//! method may still be supplied by a trait the receiver's type satisfies:
+//! Three paths supply the body:
 //!
-//! * an impl-block arm ([`try_impl_method`]), or
+//! * an impl-block arm for a value receiver ([`try_impl_method`]);
+//! * a bound type parameter's contract, kept as a `TraitMethod` call so the
+//!   instantiation's type argument selects the body ([`try_bound_param_method`]);
 //! * a trait *default body* grafted onto the receiver's class because the
 //!   class omitted the method ([`try_trait_default_method`]).
 //!
-//! Both resolve to a static `HirCallTarget::Function` call passing the
-//! receiver as the leading `self` argument, so codegen needs no special
-//! case (CONV-001). They are read off the program-side tables sema stamped
-//! (`impl_methods` / `trait_default_impls`).
+//! The impl-block and default paths resolve to a static
+//! `HirCallTarget::Function` call passing the receiver as the leading `self`,
+//! so codegen needs no special case (CONV-001). Both read the program-side
+//! tables sema stamped (`impl_methods` / `trait_default_impls`).
 
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
 use super::trait_dispatch;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::args::signature::check_call_signature_subst;
+use crate::hir_builder::expr::dispatch::calls::args::signature::coerce_call_args;
 use crate::hir_builder::expr::dispatch::calls::method::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::CalledMethod;
 
 /// Resolve `recv.method(extra)` to the receiver's impl-block body. Returns a
 /// static `Function` call passing the receiver as the leading `self`
-/// argument. The receiver and args are cloned only on a hit.
+/// argument. The signature and return type are read off the trait contract, so
+/// a row recorded before its body is lowered — a later arm of the same block —
+/// is callable.
 pub(crate) fn try_impl_method(
     ctx: &mut LowerCtx,
     recv: &HirExpr,
@@ -36,14 +40,35 @@ pub(crate) fn try_impl_method(
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) => inner.as_ref(),
         other => other,
     };
-    let fid = ctx.program.receiver_impl_method(receiver_ty, method)?;
+    let (fid, contract, receiver_param) = {
+        let row = ctx.program.receiver_impl_row(receiver_ty, method)?;
+        let contract = ctx.program.trait_method(row.trait_id, method)?.clone();
+        let receiver_param = ctx.program.impl_receiver_param(&row.receiver);
+        (row.function, contract, receiver_param)
+    };
     let receiver = value_receiver_as_ptr(ctx, recv.clone());
-    let ret = ctx.program.function(fid).return_type.clone();
     let mut call_args = Vec::with_capacity(extra.len() + 1);
     call_args.push(receiver);
     call_args.extend(extra.iter().cloned());
-    check_call_signature_subst(ctx, fid, &mut call_args, span, &[]);
-    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
+    let mut params = Vec::with_capacity(contract.params.len() + 1);
+    params.push(receiver_param);
+    params.extend(contract.params.iter().map(|p| p.ty.clone()));
+    if call_args.len() != params.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            call_args.len(),
+            span,
+        ));
+        return Some(ctx.make_error(span, HirType::Error));
+    }
+    coerce_call_args(ctx, &params, &mut call_args);
+    Some(ctx.make_call(
+        span,
+        contract.return_type,
+        HirCallTarget::Function(fid),
+        call_args,
+        span,
+    ))
 }
 
 /// Resolve `recv.method(args)` where `recv` has a generic type-parameter

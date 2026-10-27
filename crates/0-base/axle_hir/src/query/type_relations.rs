@@ -6,7 +6,7 @@
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-use crate::{FunctionId, HirProgram, HirType, HirTypeDef, TypeId};
+use crate::{FunctionId, HirProgram, HirTraitMethod, HirType, HirTypeDef, ImplMethod, TypeId};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression
@@ -74,13 +74,37 @@ impl HirProgram {
             .map(|m| m.function)
     }
 
-    /// The impl-block body `receiver` gives `method`, whichever trait
-    /// supplies it.
-    pub fn receiver_impl_method(&self, receiver: &HirType, method: &str) -> Option<FunctionId> {
+    /// The impl-block row `receiver` gives `method`, whichever trait supplies
+    /// it.
+    pub fn receiver_impl_row(&self, receiver: &HirType, method: &str) -> Option<&ImplMethod> {
         self.impl_methods
             .iter()
             .find(|m| &m.receiver == receiver && m.method == method)
-            .map(|m| m.function)
+    }
+
+    /// The type of the injected `self` parameter of an impl-block or grafted
+    /// default body for `receiver`: a class or struct takes it by pointer,
+    /// every other target by value.
+    pub fn impl_receiver_param(&self, receiver: &HirType) -> HirType {
+        match receiver {
+            HirType::User(id)
+                if matches!(
+                    self.type_def(*id),
+                    HirTypeDef::Struct { .. } | HirTypeDef::Class { .. }
+                ) =>
+            {
+                HirType::HeapOwned(Box::new(receiver.clone()))
+            }
+            other => other.clone(),
+        }
+    }
+
+    /// The contract method `trait_id` declares under `name`.
+    pub fn trait_method(&self, trait_id: TypeId, name: &str) -> Option<&HirTraitMethod> {
+        let HirTypeDef::Trait { methods, .. } = self.type_def(trait_id) else {
+            return None;
+        };
+        methods.iter().find(|m| m.name == name)
     }
 
     /// `true` when `receiver` answers every contract method of `trait_id`.

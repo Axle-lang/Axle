@@ -14,7 +14,7 @@
 //! Exit invariant: every lowered arm has a row in `program.impl_methods`; the
 //! returned targets are exactly those whose block answers the whole contract.
 
-use axle_ast::declaration::{ReservedSlot, TraitDecl, TraitImpl, TraitMethod};
+use axle_ast::declaration::{ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitMethod};
 use axle_ast::Block;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, HirTypeDef, ImplMethod, TypeId};
@@ -37,6 +37,10 @@ pub(in crate::hir_builder) struct TraitImplLowering<'a> {
 impl TraitImplLowering<'_> {
     /// Lower every block and return the targets whose block answers the
     /// whole contract — the types a `<T: Trait>` bound sees as implementers.
+    ///
+    /// Every valid block records its rows first, then lowers its bodies: an
+    /// arm may call an arm of the same block (or itself) whatever the contract
+    /// order, and a call in one block reaches another block's arm.
     pub(in crate::hir_builder) fn run(&mut self) -> Vec<HirType> {
         let decl = self.decl;
         if !decl.generic_params.is_empty() {
@@ -49,7 +53,7 @@ impl TraitImplLowering<'_> {
             return Vec::new();
         }
         let mut equipped: ClaimTable<HirType, usize> = ClaimTable::new();
-        let mut targets = Vec::new();
+        let mut valid: Vec<(usize, HirType)> = Vec::new();
         for (block_idx, block) in decl.impls.iter().enumerate() {
             let Some(target) = self.target(block) else {
                 self.write_error_block(block, block_idx);
@@ -66,6 +70,12 @@ impl TraitImplLowering<'_> {
                 self.write_error_block(block, block_idx);
                 continue;
             }
+            self.record_rows(block, &target, block_idx);
+            valid.push((block_idx, target));
+        }
+        let mut targets = Vec::new();
+        for (block_idx, target) in valid {
+            let block = &decl.impls[block_idx];
             self.lower_block(block, &target, block_idx);
             targets.push(target);
         }
@@ -170,10 +180,34 @@ impl TraitImplLowering<'_> {
         ok
     }
 
+    /// Record every callable arm's row before any body is lowered. An
+    /// `unsupported` arm has no slot and no row; an omitted default records
+    /// one for the target.
+    fn record_rows(&mut self, block: &TraitImpl, target: &HirType, block_idx: usize) {
+        let decl = self.decl;
+        for method in &decl.methods {
+            let callable = match block.arm(&method.name) {
+                Some(arm) => !matches!(arm.body, TraitImplBody::Unsupported(_)),
+                None => method.default_body.is_some(),
+            };
+            if !callable {
+                continue;
+            }
+            let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
+            let Some(fid) = self.ctx.naming.ids.lookup_function(&key) else {
+                continue;
+            };
+            self.ctx.program.record_impl_method(ImplMethod {
+                trait_id: self.trait_id,
+                receiver: target.clone(),
+                method: method.name.clone(),
+                function: fid,
+            });
+        }
+    }
+
     /// Lower one arm per contract method, explicit arms first so a default
-    /// body may call one, then the omitted defaults. An `unsupported` arm
-    /// answers the contract and lowers to nothing: pass 1 reserved no slot
-    /// for it.
+    /// body may call one, then the omitted defaults. The rows already exist.
     fn lower_block(&mut self, block: &TraitImpl, target: &HirType, block_idx: usize) {
         let decl = self.decl;
         for method in &decl.methods {
@@ -190,7 +224,7 @@ impl TraitImplLowering<'_> {
                 continue;
             };
             let key = naming::impl_method_fn(&decl.name, &method.name, block_idx);
-            self.lower_body(target, method, &key, default, method.span);
+            self.lower_body(target, method, &key, default, block.span);
         }
     }
 
@@ -208,12 +242,6 @@ impl TraitImplLowering<'_> {
         let hir_fn =
             function::convert_impl_method(self.ctx, key, self.receiver(target), method, body, span);
         self.ctx.program.set_function(fid, hir_fn);
-        self.ctx.program.record_impl_method(ImplMethod {
-            trait_id: self.trait_id,
-            receiver: target.clone(),
-            method: method.name.clone(),
-            function: fid,
-        });
     }
 
     /// Write the reserved slots of a block that could not be lowered, so the

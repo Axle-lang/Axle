@@ -80,7 +80,9 @@ picking another equivalent body: it indexes another row
   (pass 3) validates each block (E0779–E0786) and lowers one body per arm
   into a free function recorded in `program.impl_methods` as
   `ImplMethod { trait_id, receiver, method, function }`; pass 1 reserves the
-  slot under `naming::impl_method_fn(trait, method, block_idx)`. An omitted
+  slot under `naming::impl_method_fn(trait, method, block_idx)`. Every callable
+  row is recorded before any body is lowered, so an arm may call another arm of
+  the same block, or itself, whatever the contract order. An omitted
   method with a default is lowered for the target after the explicit arms, so
   the default may call one. A direct call on a concrete receiver dispatches
   statically to that function; a struct receiver is passed by pointer, a
@@ -92,8 +94,8 @@ picking another equivalent body: it indexes another row
   error body into every slot it reserved — a write-once table cannot keep
   pass 1's placeholder.
 
-Lowering lives in `hir_builder/type_def/trait_def.rs` (`trait_def`,
-`lower_contract_method`, `TraitImplLowering`). Two later passes
+Lowering lives in `hir_builder/type_def/trait_impl.rs` (`TraitImplLowering`),
+beside `trait_def.rs` (`trait_def`, `lower_contract_method`). Two later passes
 service the contract:
 
 - **Conformance** — `hir_checks::trait_conformance` walks each class's
