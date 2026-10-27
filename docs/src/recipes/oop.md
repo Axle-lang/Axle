@@ -245,7 +245,7 @@ at most one base class; a second one is **E0033**.
 
 ```axle
 class Shape {
-    name : string;
+    pub name : string;
     constructor(name : string) {
         self.name = name;
     }
@@ -905,7 +905,7 @@ I/O class follows it, and it pairs with `defer`:
 
 ```axle
 class FileHandle {
-    fd : i32;
+    pub fd : i32;
     constructor(fd : i32) {
         self.fd = fd;
     }

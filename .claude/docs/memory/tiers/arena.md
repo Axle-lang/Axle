@@ -205,7 +205,7 @@ because the temporary never outlives the frame:
 ```axle
 class Wrap { value : i64; constructor(v : i64) { self.value = v; } }
 class Pair {
-    n : i64;
+    pub n : i64;
     constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
 }
 

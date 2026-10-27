@@ -181,7 +181,7 @@ exactly; no constructor is re-invoked.
 
 ```axle
 class Cache {
-    hits : i32;
+    pub hits : i32;
     constructor() { self.hits = 0; }
 }
 

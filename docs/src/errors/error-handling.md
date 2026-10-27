@@ -763,7 +763,7 @@ mutable binding seeded with a default and a block `try`:
 
 ```axle
 fn parsedConfig(path : string) : Config {
-    let result : Config = Config::defaults();
+    let mut result : Config = Config::defaults();
     try {
         result = parseConfig(readFile(path));
     } catch e : IOException {

@@ -94,13 +94,13 @@ This is recorded under Limits below.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
-    let p : ptr<i8> = addr as ptr<i8>;   // E0707 — i64 → ptr<T> cast
+    let mut p : ptr<i8> = addr as ptr<i8>;   // E0707 — i64 → ptr<T> cast
     *p = v;                              // E0707 — deref write
 }
 
 fn poke(addr : i64, v : i8) : void {
     unsafe {
-        let p : ptr<i8> = addr as ptr<i8>;   // OK inside unsafe
+        let mut p : ptr<i8> = addr as ptr<i8>;   // OK inside unsafe
         *p = v;                              // OK inside unsafe
     }
 }

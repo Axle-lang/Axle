@@ -48,7 +48,7 @@ The interesting case is when the bound is not a constant but
 
 ```axle
 fn first_n(a : i32[5], n : i64) : i32 {
-    let total : i32 = 0;
+    let mut total : i32 = 0;
     for (i of 0..n) {                 // i is not tied to a.length here
         if (i < a.length) {           // fact: i < a.length
             total = total + a[i];     // guarded — the access needs no check
@@ -145,8 +145,8 @@ use std::collections::arraylist::ArrayList;
 
 fn build_sum(n : i32) : i64 ! IndexOutOfBoundsException {
     let buf : ArrayList<i64> = new ArrayList<i64>();
-    let size : i32 = 0;
-    let acc : i64 = 0;
+    let mut size : i32 = 0;
+    let mut acc : i64 = 0;
     while (size < n) {
         if (size < buf.size()) {
             buf.set(size, 7);                 // in range: size < buf.size()

@@ -17,7 +17,7 @@ pub fn reserve(mut self, count : i32) : void {
     if (needed <= self.bytes.length) {
         return;
     }
-    let grown : u8[] = malloc<u8>(needed * 2);
+    let mut grown : u8[] = malloc<u8>(needed * 2);
     for (i of 0..self.length) { grown[i] = self.bytes[i]; }
     self.bytes = grown;
 }

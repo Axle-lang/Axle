@@ -204,8 +204,8 @@ the HIR prints the allocation with a tier keyword (`stack`,
 
 ```axle
 class Point {
-    x : i64;
-    y : i64;
+    pub x : i64;
+    pub y : i64;
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;
@@ -315,8 +315,8 @@ carry an optional **prefix keyword** that declares that contract:
 
 ```axle
 class Point {
-    x : i64;
-    y : i64;
+    pub x : i64;
+    pub y : i64;
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;
