@@ -62,13 +62,7 @@ impl UnsupportedCalls<'_> {
         self.check_call(trait_id, method_index, &receiver.ty, span);
     }
 
-    fn check_call(
-        &mut self,
-        trait_id: TypeId,
-        method_index: u32,
-        receiver: &HirType,
-        span: Span,
-    ) {
+    fn check_call(&mut self, trait_id: TypeId, method_index: u32, receiver: &HirType, span: Span) {
         let HirTypeDef::Trait { methods, .. } = self.program.type_def(trait_id) else {
             return;
         };

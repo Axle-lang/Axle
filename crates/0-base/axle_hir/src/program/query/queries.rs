@@ -373,8 +373,7 @@ impl HirProgram {
     }
 
     pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
-        self.trait_default_row(class_id, method)
-            .map(|d| d.function)
+        self.trait_default_row(class_id, method).map(|d| d.function)
     }
 }
 

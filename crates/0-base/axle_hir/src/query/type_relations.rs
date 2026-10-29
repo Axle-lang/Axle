@@ -86,17 +86,16 @@ impl HirProgram {
     /// default body for `receiver`: a class or struct takes it by pointer,
     /// every other target by value.
     pub fn impl_receiver_param(&self, receiver: &HirType) -> HirType {
-        match receiver {
-            HirType::User(id)
-                if matches!(
-                    self.type_def(*id),
-                    HirTypeDef::Struct { .. } | HirTypeDef::Class { .. }
-                ) =>
-            {
-                HirType::HeapOwned(Box::new(receiver.clone()))
-            }
-            other => other.clone(),
+        let HirType::User(id) = receiver else {
+            return receiver.clone();
+        };
+        if matches!(
+            self.type_def(*id),
+            HirTypeDef::Struct { .. } | HirTypeDef::Class { .. }
+        ) {
+            return HirType::heap_owned_class(*id);
         }
+        receiver.clone()
     }
 
     /// The contract method `trait_id` declares under `name`.

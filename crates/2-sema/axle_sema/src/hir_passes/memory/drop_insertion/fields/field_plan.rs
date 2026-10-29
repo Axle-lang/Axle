@@ -33,8 +33,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, SlotOwnership, TypeId,
+    ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
