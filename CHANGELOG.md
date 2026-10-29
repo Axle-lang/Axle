@@ -13,12 +13,15 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-10-29
+
 ### Added
 
 - **A trait's impl blocks serve any number of methods, and equip `string`,
   `struct` and `enum` as well as primitives.** A type equipped by a block
   satisfies a `<T : Trait>` bound and its methods are callable through the type
-  parameter, whatever the type's shape. A method written with an `unsupported`
+  parameter, whatever the type's shape. An arm may call another arm of the same
+  block, or itself. A method written with an `unsupported`
   body satisfies the bound but is not callable, and a call to it, direct or
   through the bound, is **E0015**. Eight diagnostics (**E0779**–**E0786**)
   name the mistakes a block can make: a wrong header, a generic trait, an
@@ -50,6 +53,15 @@ under **Breaking**.
   an address.
 
 ### Fixed
+
+- **A trait default method called above its implementing class is typed by the
+  contract.** A function declared before the class that calls an omitted
+  defaulted method read the reserved graft's placeholder, whose return type is
+  `void`, because the graft body is lowered at the class. The graft row now
+  carries the trait the reservation could name, and the call takes the
+  contract's signature, arity and return type; a struct's graft receives the
+  receiver by address. A generic trait, or a row whose trait the reservation
+  could not name, keeps the function fallback.
 
 - **Two `T[]` fields holding the same object no longer destroy it twice.**
   `self.b[0] = self.a[0]` between two fields of one class ran the element's
