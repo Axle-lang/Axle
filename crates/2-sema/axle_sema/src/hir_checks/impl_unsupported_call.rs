@@ -8,11 +8,21 @@
 //! trait's block (some row exists) and the method it calls is not among them.
 //! A class receiver, a box, or a template receiver keeps its own path and is
 //! left untouched.
+//!
+//! The site is not always a `TraitMethod` node: the shared dispatcher pass
+//! replaces every non-applied site with a call to the pair's
+//! `__axle_trait_call$…` function, which is why the pair is also read back from
+//! that table. A site inside a template keeps a receiver the bound only names,
+//! and finds no row; its instantiated copies carry the concrete type and are
+//! the ones refused.
+
+use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 use axle_hir::{
-    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId,
+    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef,
+    TypeId,
 };
 
 use crate::error::SemanticError;
@@ -20,21 +30,35 @@ use crate::hir_checks::harness;
 use crate::pretty;
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    let dispatchers: HashMap<FunctionId, (TypeId, u32)> = program
+        .trait_call_dispatchers
+        .iter()
+        .map(|(pair, function)| (*function, *pair))
+        .collect();
     harness::for_each_user_function(program, errors, |f, errors| {
         if f.carried_body {
             return;
         }
-        let mut calls = UnsupportedCalls { program, errors };
+        let mut calls = UnsupportedCalls {
+            program,
+            dispatchers: &dispatchers,
+            errors,
+        };
         walk_hir_function(&mut calls, f);
     });
     for lambda in &program.lambdas {
-        let mut calls = UnsupportedCalls { program, errors };
+        let mut calls = UnsupportedCalls {
+            program,
+            dispatchers: &dispatchers,
+            errors,
+        };
         walk_hir_lambda(&mut calls, lambda);
     }
 }
 
 struct UnsupportedCalls<'a> {
     program: &'a HirProgram,
+    dispatchers: &'a HashMap<FunctionId, (TypeId, u32)>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -49,17 +73,32 @@ impl HirVisit for UnsupportedCalls<'_> {
 
 impl UnsupportedCalls<'_> {
     fn check_call_expr(&mut self, call: &HirCallExpr, span: Span) {
-        let HirCallTarget::TraitMethod {
-            trait_id,
-            method_index,
-        } = call.target
-        else {
+        let Some((trait_id, method_index)) = self.contract_method(&call.target) else {
             return;
         };
         let Some(receiver) = call.args.first() else {
             return;
         };
         self.check_call(trait_id, method_index, &receiver.ty, span);
+    }
+
+    /// The contract method a site asks for: a `TraitMethod` node names it
+    /// directly, a call to one of the shared dispatchers is that dispatcher's
+    /// pair.
+    fn contract_method(&self, target: &HirCallTarget) -> Option<(TypeId, u32)> {
+        match target {
+            HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } => Some((*trait_id, *method_index)),
+            HirCallTarget::Function(function) => self.dispatchers.get(function).copied(),
+            HirCallTarget::Method { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => None,
+        }
     }
 
     fn check_call(&mut self, trait_id: TypeId, method_index: u32, receiver: &HirType, span: Span) {

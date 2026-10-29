@@ -1027,12 +1027,12 @@ src/
       tests.rs                               303  [test]
     visibility/                              182  (1 fichiers)
       mod.rs                                 182
-  hir_checks/                               9113  (71 fichiers)
+  hir_checks/                               9146  (71 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
     impl_target_shape.rs                      48
-    impl_unsupported_call.rs                  98
+    impl_unsupported_call.rs                 131
     main_present.rs                           63
     mod.rs                                    52
     unsupported_features.rs                  130
