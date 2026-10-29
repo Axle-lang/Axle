@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 42
+// An impl-block arm delegates by calling the function, passing `self` first.
+trait Adder {
+    fn addTo(self, n : i32) : i32;
+
+    impl i32 : Adder {
+        addTo => addImpl(self, n),
+    }
+}
+
+fn addImpl(v : i32, n : i32) : i32 {
+    return v + n;
+}
+
+fn main() : i32 {
+    let x : i32 = 40;
+    return x.addTo(2); // 40 + 2 = 42
+}

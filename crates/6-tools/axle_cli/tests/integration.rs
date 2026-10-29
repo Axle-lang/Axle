@@ -177,6 +177,9 @@ mod realias_matrix;
 #[path = "integration/alloc_balanced.rs"]
 mod alloc_balanced;
 
+#[path = "integration/array_producer_release.rs"]
+mod array_producer_release;
+
 #[path = "integration/field_packing_ir.rs"]
 mod field_packing_ir;
 

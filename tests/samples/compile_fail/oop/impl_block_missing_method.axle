@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0782
+// A required method needs an arm or a default.
+trait Two {
+    fn a(self) : i32;
+    fn b(self) : i32;
+
+    impl i32 : Two {
+        a => 1,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

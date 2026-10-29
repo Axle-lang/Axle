@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 12
+// One trait equips several types, one block each. The blocks get distinct
+// slots, and each type reaches its own body directly and through a trait slot.
+trait Describable {
+    fn size(self) : i32;
+
+    impl i32 : Describable {
+        size => 4,
+    }
+
+    impl f64 : Describable {
+        size => 8,
+    }
+}
+
+fn take(d : Describable) : i32 {
+    return d.size();
+}
+
+fn main() : i32 {
+    let n : i32 = 1;
+    let x : f64 = 2.5;
+    return n.size() + x.size() + take(n) - 4; // 4 + 8 + 4 - 4 = 12
+}

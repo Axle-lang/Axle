@@ -116,6 +116,7 @@ impl ProgramFacts {
                 returns_fresh: &returns_owned_fresh,
                 has_dtor: &destructors,
                 traits: &trait_ids,
+                types: &program.types,
                 results,
             },
         );

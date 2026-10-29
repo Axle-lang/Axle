@@ -13,6 +13,74 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-10-29
+
+### Added
+
+- **A trait's impl blocks serve any number of methods, and equip `string`,
+  `struct` and `enum` as well as primitives.** A type equipped by a block
+  satisfies a `<T : Trait>` bound and its methods are callable through the type
+  parameter, whatever the type's shape. An arm may call another arm of the same
+  block, or itself. A method written with an `unsupported`
+  body satisfies the bound but is not callable, and a call to it, direct or
+  through the bound, is **E0015**. Eight diagnostics (**E0779**–**E0786**)
+  name the mistakes a block can make: a wrong header, a generic trait, an
+  unknown, missing or duplicated arm, a target equipped twice, a target that is
+  not a concrete value, and two traits supplying one method.
+
+### Breaking
+
+- **`impl Self { Type => body }` is replaced by
+  `impl Type : Trait { method => body }`.** A trait's home implementation is
+  now one block per equipped type, and each arm names the contract method it
+  answers. The old table named no method, so it could only serve a trait with
+  exactly one method (**E0771**, retired); a trait may now declare any number
+  of methods, and every arm is checked against the contract. Migration:
+  `impl Self { i32 => self * 2 }` becomes
+  `impl i32 : Doubler { double => self * 2, }`; an alternation
+  `i8 | i16 => body` becomes one block per type; a bare-name delegation
+  `i32 => someFn` becomes an ordinary call `double => someFn(self)`; `_`
+  branches have no replacement form. A block names a primitive, `string`,
+  `struct` or `enum` — a class keeps its own `: Trait` clause — and a generic
+  trait is refused for now (**E0780**). The retired spelling is a parse error
+  that names the new one.
+
+### Changed
+
+- **A double free reported by an `--alloc-stats` build now says which block it was.** The
+  message adds the block's size, and in an `axle profile` build the `fn_id` call paths that
+  allocated it, released it first and released it again, so the owner is named instead of
+  an address.
+
+### Fixed
+
+- **A trait default method called above its implementing class is typed by the
+  contract.** A function declared before the class that calls an omitted
+  defaulted method read the reserved graft's placeholder, whose return type is
+  `void`, because the graft body is lowered at the class. The graft row now
+  carries the trait the reservation could name, and the call takes the
+  contract's signature, arity and return type; a struct's graft receives the
+  receiver by address. A generic trait, or a row whose trait the reservation
+  could not name, keeps the function fallback.
+
+- **Two `T[]` fields holding the same object no longer destroy it twice.**
+  `self.b[0] = self.a[0]` between two fields of one class ran the element's
+  `drop()` and freed it once per field (a `DOUBLE FREE` under `--alloc-stats`,
+  heap corruption otherwise), with no `unsafe` in the program. A field that some
+  store fills with something other than a fresh object, a `null` or a moved-in
+  parameter now frees its buffer and leaves its objects to the field that owns
+  them.
+
+- **A generic list's `toArray()` no longer leaks the objects it copies, and returning
+  it no longer leaks the list.** A `List<T : Copy>` fills its array through a trait call
+  (`rows[i].copy()`); inside the generic body that call kept its run-time dispatch, so
+  the caller could not tell the array's objects were its own and abandoned them, and
+  `return found.toArray()` kept the list alive. When the type argument is a class and
+  every class below it runs the same body, the call is now static, and the destructors
+  of the copies run. A function that returns a call producing a fresh array of class
+  objects now frees the operands it was handed, whether or not the element class has a
+  destructor (`return parse(table, n)` frees `table`).
+
 ## [0.18.2] - 2026-10-25
 
 ### Changed

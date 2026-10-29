@@ -49,7 +49,7 @@ mod registry;
 mod tree;
 
 pub use hooks::{__axle_prof_enter, __axle_prof_exit};
-pub(crate) use hooks::{note_alloc, Charged};
+pub(crate) use hooks::{current_path, note_alloc, CallPath};
 pub(crate) use registry::{snapshot, swap_frames};
 pub(crate) use tree::ContextFrames;
 

@@ -29,7 +29,7 @@ pub enum SelfAbiKind {
     None,
     /// `self` is a pointer to the instance — the ordinary method shape.
     Pointer,
-    /// `self` is the receiver itself, passed by value: a primitive `impl Self`
+    /// `self` is the receiver itself, passed by value: a primitive impl-block
     /// method, whose receiver is an `i64` / `f64` / … rather than an address.
     Value,
     /// `self` is the integer registry index of a stdlib handle-class instance.

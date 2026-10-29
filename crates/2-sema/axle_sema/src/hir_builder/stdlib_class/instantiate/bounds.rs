@@ -21,7 +21,7 @@ use crate::hir_checks::trait_conformance;
 /// reducer — the same one `mono_dimension_in` uses, so a nested wrapper
 /// (`Shared<Point>` = `HeapShared<HeapOwned<User>>`) resolves identically
 /// on both paths. `None` for a primitive / composite — which satisfies a
-/// bound only through the trait's `impl Self` table, checked separately.
+/// bound only through the trait's impl blocks, checked separately.
 fn arg_class_id(ty: &HirType) -> Option<TypeId> {
     ty.peel_class_id()
 }
@@ -281,8 +281,8 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 ///
 /// - **`implements`** — a class that declares (transitively) `implements
 ///   Bound`.
-/// - **`impl Self`** — `arg` is one of the exact types the trait's `impl
-///   Self` table covers; this is how a primitive (`i32`) satisfies a bound.
+/// - **impl block** — `arg` is one of the exact types a block in `Bound`
+///   equips; this is how a primitive (`i32`) satisfies a bound.
 /// - **structural** — a class whose method shape matches the trait contract,
 ///   even without an explicit `implements`.
 ///
@@ -294,12 +294,12 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let by_impl = arg_class
         .map(|c| program::class_implements(&ctx.program.types, c, bound))
         .unwrap_or(false);
-    let by_impl_self = ctx
+    let by_impl_block = ctx
         .generics
-        .trait_impl_self
+        .trait_impl_targets
         .get(&bound)
-        .is_some_and(|tys| tys.iter().any(|t| t == arg));
+        .is_some_and(|targets| targets.iter().any(|t| t == arg));
     let by_struct =
         arg_class.is_some_and(|c| trait_conformance::class_satisfies_trait(&ctx.program, c, bound));
-    by_impl || by_impl_self || by_struct
+    by_impl || by_impl_block || by_struct
 }

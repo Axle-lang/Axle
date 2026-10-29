@@ -1,6 +1,6 @@
 //! Keys of class members and free functions in the HIR tables: the `Class::member`
 //! resolution key, the `Class.member` LLVM and export key, the synthesised
-//! constructor, destructor, trait-box and `impl Self` names, and the predicates
+//! constructor, destructor, trait-box and impl-block names, and the predicates
 //! that recognise them.
 //!
 //! These are HIR-internal identifiers, distinct from the FFI mangling in
@@ -130,15 +130,14 @@ pub fn static_field_of(class: &str, field: &str) -> String {
     format!("{class}::{field}")
 }
 
-/// Return the HIR function key for the `idx`-th `impl Self` branch of a
-/// trait. The branch index (not the receiver type) keys the slot so pass 1
-/// reservation and pass 3 lowering stay aligned by position. The `$` cannot
-/// appear in a user identifier, so the key never collides with a real
-/// function.
+/// Return the HIR function key for an impl-block arm. The method name makes
+/// the two lowering halves meet; the block index keeps two blocks that equip
+/// the same method on different types distinct. `$` cannot appear in a user
+/// identifier, so the key never collides with a real function.
 ///
-/// Example: `impl_self_fn("Hashable", 0)` → `"Hashable$impl$0"`.
-pub fn impl_self_fn(trait_name: &str, idx: usize) -> String {
-    format!("{}$impl${}", trait_name, idx)
+/// Example: `impl_method_fn("Hashable", "hashCode", 0)` → `"Hashable$impl$hashCode$0"`.
+pub fn impl_method_fn(trait_name: &str, method: &str, block_idx: usize) -> String {
+    format!("{}$impl${}${}", trait_name, method, block_idx)
 }
 
 /// The single field name of a primitive→trait coercion box. The
@@ -155,7 +154,7 @@ pub fn trait_box_class(trait_name: &str, prim: &str) -> String {
 }
 
 /// Name of the unbox shim that dispatches `method` for a coercion box: it
-/// loads the boxed primitive and tail-calls the trait's `impl Self` body.
+/// loads the boxed primitive and tail-calls the trait's impl-block body.
 ///
 /// Example: `trait_box_shim("__box$Doubler$i32", "double")`
 /// → `"__box$Doubler$i32$unbox$double"`.

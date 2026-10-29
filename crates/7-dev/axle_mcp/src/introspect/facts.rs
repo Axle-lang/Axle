@@ -154,19 +154,58 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     })
 }
 
-/// Emit facts for every function, or just the one named by `fn_filter`.
+/// What the object-sharing analysis concluded about each class this program
+/// defines, and the sites that concluded it.
+///
+/// A class the stdlib supplies is left out: its layout is fixed outside this
+/// unit, so it is never a candidate and listing it would bury the program's own.
+/// The sites are sorted, so the answer is the same on every run.
+fn class_records(unit: &Unit) -> Vec<Value> {
+    let hir = &unit.hir;
+    hir.types
+        .iter()
+        .filter_map(|(id, def)| def.class_facts().map(|facts| (id, def, facts)))
+        .filter(|(_, _, facts)| facts.origin.layout_is_mutable_here())
+        .map(|(id, def, facts)| {
+            let because: Vec<Value> = hir
+                .sharing_witnesses
+                .iter()
+                .filter(|w| w.class == *id)
+                .map(|w| {
+                    json!({
+                        "function": w.site.function
+                            .and_then(|f| hir.functions.get(f.index()))
+                            .map(|f| f.name.as_str()),
+                        "node": w.site.node.map(|n| n.0),
+                        "kind": format!("{:?}", w.site.kind),
+                        "stored": hir.type_def(w.site.stored).name(),
+                    })
+                })
+                .collect();
+            json!({
+                "name": def.name(),
+                "sharing": facts.sharing.label(),
+                "because": because,
+            })
+        })
+        .collect()
+}
+
+/// Emit facts for every function, or just the one named by `fn_filter`, beside
+/// the per-class records.
 pub fn render(unit: &Unit, fn_filter: Option<&str>) -> Envelope {
     let hir = &unit.hir;
     match fn_filter {
         Some(name) => match hir.functions.iter().find(|f| f.name == name) {
-            Some(f) => Envelope::pass(format!("facts of `{name}`"))
-                .with_data(json!({ "functions": [facts_of(unit, f)] })),
+            Some(f) => Envelope::pass(format!("facts of `{name}`")).with_data(
+                json!({ "functions": [facts_of(unit, f)], "classes": class_records(unit) }),
+            ),
             None => Envelope::new(Verdict::Empty, format!("no function `{name}`")),
         },
         None => {
             let functions: Vec<Value> = hir.functions.iter().map(|f| facts_of(unit, f)).collect();
             Envelope::pass(format!("facts of {} function(s)", functions.len()))
-                .with_data(json!({ "functions": functions }))
+                .with_data(json!({ "functions": functions, "classes": class_records(unit) }))
         }
     }
 }

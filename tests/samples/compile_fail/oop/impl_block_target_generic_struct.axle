@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0784
+// A generic struct is a template, not a concrete receiver type.
+struct Pair<T> {
+    a : T;
+}
+
+trait One {
+    fn a(self) : i32;
+
+    impl Pair : One {
+        a => 1,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

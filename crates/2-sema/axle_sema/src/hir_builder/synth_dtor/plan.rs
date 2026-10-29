@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    CrateId, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    CrateId, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
 use super::field_cleanup::{field_cleanup_stmt, owned_field_cleanup, OwnedField};
@@ -60,6 +60,10 @@ pub(super) struct DtorFacts<'a> {
     /// through the trait's run-time dispatch, so its element type must be read
     /// as a trait and not as an opaque `User`.
     pub(super) trait_ids: &'a HashSet<TypeId>,
+    /// `(class, field)` of every `T[]` field some store fills with a value that
+    /// is not a unique owner: its objects may also sit in another owner's slot,
+    /// so the destructor must not release them.
+    pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
 }
 
 /// The destructor plan for one type definition, or `None` when it
@@ -82,6 +86,7 @@ pub(super) fn plan_for_class(
         owned_string,
         owned_strings,
         trait_ids,
+        shared_slots,
     } = *facts;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
@@ -144,13 +149,22 @@ pub(super) fn plan_for_class(
                 SlotOwnership::Borrowed
             };
             let owns_string = owned_strings.contains(&(tid, i as u32));
-            owned_field_cleanup(&f.ty, all_dtors, trait_ids, string_elems, owns_string).map(
-                |cleanup| OwnedField {
+            let objects = if shared_slots.contains(&(tid, i as u32)) {
+                SlotOwnership::Borrowed
+            } else {
+                SlotOwnership::Owned
+            };
+            let elements = ElementOwnership {
+                strings: string_elems,
+                objects,
+            };
+            owned_field_cleanup(&f.ty, all_dtors, trait_ids, elements, owns_string).map(|cleanup| {
+                OwnedField {
                     index: i as u32,
                     ty: f.ty.clone(),
                     cleanup,
-                },
-            )
+                }
+            })
         })
         .collect();
     if owned.is_empty() && chain_base.is_none() {

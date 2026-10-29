@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0015
+// A bound call to an `unsupported` method has no body to run: the call is
+// refused at the call site instead of reaching codegen with no dispatch row.
+trait Partial {
+    fn run(self) : i32;
+    fn stop(self) : i32;
+
+    impl i32 : Partial {
+        run => 4,
+        stop => unsupported "i32 cannot stop",
+    }
+}
+
+class Slot<T : Partial> {
+    constructor() {}
+
+    pub fn go(self, v : T) : i32 {
+        return v.stop();
+    }
+}
+
+fn main() : i32 {
+    let s : Slot<i32> = new Slot<i32>();
+    return s.go(1);
+}

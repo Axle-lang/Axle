@@ -9,6 +9,7 @@
 
 pub(crate) mod exception_message;
 pub mod materialize_temps;
+pub(crate) mod object_sharing;
 pub mod own_arg_temps;
 pub(crate) mod param_rc_convention;
 pub mod ptr_offset;

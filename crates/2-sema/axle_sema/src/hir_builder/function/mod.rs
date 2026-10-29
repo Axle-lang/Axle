@@ -24,8 +24,8 @@ mod upsert_role;
 use builder::{HirFunctionBuilder, KindTemplate};
 use throws::resolve_throws;
 pub(crate) use trait_methods::{
-    convert_default_method, convert_dependency_default_method, convert_impl_self_method,
-    DefaultReceiver, DependencyDefault, LocalDefault,
+    convert_default_method, convert_dependency_default_method, convert_impl_method,
+    DefaultReceiver, DependencyDefault, ImplReceiver, LocalDefault,
 };
 
 use axle_ast::declaration::{

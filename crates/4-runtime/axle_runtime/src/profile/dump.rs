@@ -222,7 +222,7 @@ fn write_file(path: &NulPath, data: &[u8]) {
 /// `None` when the chain does not terminate — a parent index that is not a
 /// node, which nothing produces but which would otherwise be an unbounded
 /// walk over a corrupted tree.
-fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
+pub(super) fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
     let mut ids = Vec::new();
     let mut cursor = node;
     // The walk is bounded by the node count: a well-formed chain is strictly

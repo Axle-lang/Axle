@@ -160,7 +160,7 @@ impl Parser {
         Ok(())
     }
 
-    /// Expect the arm arrow of a `match` / `match type` / trait `impl Self`
+    /// Expect the arm arrow of a `match` / `match type` / an impl-block arm
     /// table / lambda. The arm arrow is `=>`, the single canonical spelling.
     pub(crate) fn expect_arm_arrow(&mut self) -> Result<SpannedToken, ParseError> {
         if self.check(&Token::FatArrow) {

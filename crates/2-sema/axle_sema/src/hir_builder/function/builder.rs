@@ -74,7 +74,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// around the body walk so bare-name field access resolves.
     self_class: Option<SelfBinding>,
     /// If set, a leading by-value `self : <ty>` is injected before user
-    /// params (a trait `impl Self` body over a value receiver such as a
+    /// params (an impl-block body over a value receiver such as a
     /// primitive). `self` in the body resolves to a `Param` read of `ty`
     /// via `ctx.fn_ctx.current_value_self`. Mutually exclusive with
     /// `self_class` (an object receiver).
@@ -176,8 +176,8 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// Inject a leading by-value `self : ty` parameter for a trait
-    /// `impl Self` body whose receiver is a value type (a primitive).
+    /// Inject a leading by-value `self : ty` parameter for an impl-block
+    /// body whose receiver is a value type (a primitive).
     /// `build()` pins `ctx.fn_ctx.current_value_self` so `self` in the body
     /// resolves to a `Param` read of `ty`.
     pub(in super::super) fn with_value_self(mut self, ty: HirType) -> Self {

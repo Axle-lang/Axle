@@ -14,6 +14,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | 🟡 | sema · drop_insertion · elem_ownership |
+| `§371` | Les objets d'une classe sans destructeur rangés dans un `T[]` ne sont libérés par personne : seul le tampon l'est | 🟡 | sema · drop_insertion · elements |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -195,6 +196,39 @@ le prédicat « ce type est un trait », donc la table des traits dans
 **Garde** : à écrire — un échantillon `ALLOC_BALANCED` de la réaffectation.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
+
+**Dépendances** : aucune.
+
+### §371 — Les objets d'une classe sans destructeur rangés dans un `T[]` ne sont libérés par personne 🟡
+
+`ArrayElementCleanup::classify` ne nomme `DtorThenFree` que pour une classe qui a un
+destructeur (`has_dtor`) ; une classe sans destructeur rend `None` (test
+`test_classify_bare_class_without_dtor_is_none`). Le tampon est libéré, les objets qu'il
+contient ne le sont pas, alors que `new P(…)` les a alloués sur le tas.
+
+**Où** : `crates/0-base/axle_hir/src/stmt/element_cleanup.rs` (`classify_with`),
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs`
+(`has_per_slot_teardown`, `holds_heap_class`).
+
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`,
+`.claude/docs/memory/tiers/dynamic-arrays.md`.
+
+**Repro** : `class P { pub n : i32; constructor(n : i32) { self.n = n; } }`, puis
+`fn mk() : P[] { let mut a : P[] = malloc<P>(2); a[0] = new P(1); a[1] = new P(2); return a; }`
+et `let x : P[] = mk();` dans `main`, sous `axle build -O 0 --alloc-stats` : 3 allocations,
+1 libération. gesso en est une instance : `ProcInfo`, `SocketInfo` n'ont pas de `drop()`.
+
+**Ce qui bloque** : le gate `has_dtor` de `has_per_slot_teardown` suppose qu'une classe sans
+destructeur n'a rien à libérer par case, ce qui est faux pour un objet de tas. Le corriger
+demande de nommer `DtorThenFree` pour une classe de tas sans destructeur (le codegen saute
+déjà le destructeur absent, `emit_dtor_then_free`), et de borner l'élargissement : un struct
+ou un enum est rangé en ligne, une classe handle stocke un index de registre, et un objet
+promu sur la pile ou dans une arène ne se libère pas par `free`.
+
+**Garde** : un `ALLOC_BALANCED` du repro ci-dessus, et le corpus d'intégration en entier (c'est
+le tripwire anti-double-free).
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
 

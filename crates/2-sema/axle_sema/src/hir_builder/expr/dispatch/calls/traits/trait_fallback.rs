@@ -1,74 +1,74 @@
-//! Trait-provided method fallbacks for value-receiver dispatch.
+//! Trait-provided method fallbacks when a class method table has no entry.
 //!
-//! When a method call doesn't resolve to a class method table entry, the
-//! method may still be supplied by a trait the receiver's type satisfies:
+//! Three paths supply the body:
 //!
-//! * an `impl Self` branch (a primitive receiver dispatching a single-method
-//!   trait — [`try_impl_self_method`]), or
+//! * an impl-block arm for a value receiver ([`try_impl_method`]);
+//! * a bound type parameter's contract, kept as a `TraitMethod` call so the
+//!   instantiation's type argument selects the body ([`try_bound_param_method`]);
 //! * a trait *default body* grafted onto the receiver's class because the
 //!   class omitted the method ([`try_trait_default_method`]).
 //!
-//! Both resolve to a static `HirCallTarget::Function` call passing the
-//! receiver as the leading `self` argument, so codegen needs no special
-//! case (CONV-001). They are read off the program-side tables sema stamped
-//! (`impl_self_methods` / `trait_default_impls`).
+//! The impl-block and default paths resolve to a static
+//! `HirCallTarget::Function` call passing the receiver as the leading `self`,
+//! so codegen needs no special case (CONV-001). Both read the program-side
+//! tables sema stamped (`impl_methods` / `trait_default_impls`).
 
 use axle_diagnostics::Span;
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirType, HirTypeDef, ImplSelfMethod, TypeId};
+use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
 use super::trait_dispatch;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::args::signature::coerce_call_args;
+use crate::hir_builder::expr::dispatch::calls::method::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::CalledMethod;
 
-/// The `impl Self` value-self function id for a `(trait, receiver)` pair, or
-/// `None` when no `impl Self` row declares a body for that exact receiver
-/// type. The returned function takes the receiver as its leading by-value
-/// `self` parameter and is called as a plain `HirCallTarget::Function`.
-///
-/// Shared with [`crate::hir_passes::dispatch::prim_bound_dispatch`], which retargets a
-/// cloned `TraitMethod` call whose receiver substituted to a primitive: a
-/// primitive carries no `__type_id` header, so the RTTI path has no row and
-/// the static `impl Self` body is the only dispatchable target. The slice is
-/// `HirProgram::impl_self_methods`.
-pub(crate) fn impl_self_fn_for(
-    methods: &[ImplSelfMethod],
-    trait_id: TypeId,
-    receiver: &HirType,
-) -> Option<FunctionId> {
-    methods
-        .iter()
-        .find(|m| m.trait_id == trait_id && &m.receiver == receiver)
-        .map(|m| m.function)
-}
-
-/// Resolve `recv.method(extra)` to a trait `impl Self` body when the
-/// receiver's concrete type has one whose (single-method) trait names
-/// `method`. Returns a static `Function` call passing the receiver as the
-/// leading `self` argument. The receiver and args are cloned only on a hit
-/// (the caller still owns them for the built-in fallback on a miss).
-pub(crate) fn try_impl_self_method(
+/// Resolve `recv.method(extra)` to the receiver's impl-block body. Returns a
+/// static `Function` call passing the receiver as the leading `self`
+/// argument. The signature and return type are read off the trait contract, so
+/// a row recorded before its body is lowered — a later arm of the same block —
+/// is callable.
+pub(crate) fn try_impl_method(
     ctx: &mut LowerCtx,
     recv: &HirExpr,
     method: &str,
     extra: &[HirExpr],
     span: Span,
 ) -> Option<HirExpr> {
-    let fid = ctx.program.impl_self_methods.iter().find_map(|m| {
-        if m.receiver != recv.ty {
-            return None;
-        }
-        let names_method = matches!(
-            ctx.program.types.get(m.trait_id.0 as usize).map(|(_, d)| d),
-            Some(HirTypeDef::Trait { methods, .. }) if methods.iter().any(|im| im.name == method)
-        );
-        names_method.then_some(m.function)
-    })?;
-    let ret = ctx.program.function(fid).return_type.clone();
+    let receiver_ty = match &recv.ty {
+        HirType::HeapOwned(inner) | HirType::HeapShared(inner) => inner.as_ref(),
+        other => other,
+    };
+    let (fid, contract, receiver_param) = {
+        let row = ctx.program.receiver_impl_row(receiver_ty, method)?;
+        let contract = ctx.program.trait_method(row.trait_id, method)?.clone();
+        let receiver_param = ctx.program.impl_receiver_param(&row.receiver);
+        (row.function, contract, receiver_param)
+    };
+    let receiver = value_receiver_as_ptr(ctx, recv.clone());
     let mut call_args = Vec::with_capacity(extra.len() + 1);
-    call_args.push(recv.clone());
+    call_args.push(receiver);
     call_args.extend(extra.iter().cloned());
-    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
+    let mut params = Vec::with_capacity(contract.params.len() + 1);
+    params.push(receiver_param);
+    params.extend(contract.params.iter().map(|p| p.ty.clone()));
+    if call_args.len() != params.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            call_args.len(),
+            span,
+        ));
+        return Some(ctx.make_error(span, HirType::Error));
+    }
+    coerce_call_args(ctx, &params, &mut call_args);
+    Some(ctx.make_call(
+        span,
+        contract.return_type,
+        HirCallTarget::Function(fid),
+        call_args,
+        span,
+    ))
 }
 
 /// Resolve `recv.method(args)` where `recv` has a generic type-parameter
@@ -105,8 +105,13 @@ pub(crate) fn try_bound_param_method(
 /// Resolve `recv.method(extra)` to a trait default body grafted onto the
 /// receiver's class (or a base in its chain) when no class method of that
 /// name resolved. Returns a static `Function` call with the receiver as the
-/// leading `self` argument — the class-side analog of `try_impl_self_method`.
+/// leading `self` argument — the class-side analog of `try_impl_method`.
 /// `call_args` is already `[receiver, ...user args]`.
+///
+/// The graft is reserved in pass 1, before the implementer is lowered, so its
+/// function may still be a placeholder. When the reservation recorded the
+/// trait, the signature and return type come from that contract; only a row
+/// that could not name its trait falls back to the function itself.
 pub(crate) fn try_trait_default_method(
     ctx: &mut LowerCtx,
     receiver_class_id: Option<TypeId>,
@@ -115,9 +120,49 @@ pub(crate) fn try_trait_default_method(
     span: Span,
 ) -> Option<HirExpr> {
     let class_id = receiver_class_id?;
-    // The shared chain lookup the RTTI vtable build also uses, so static and
-    // trait-typed dispatch of the same defaulted method land on one body.
-    let fid = ctx.program.trait_default_impl_for(class_id, method)?;
-    let ret = ctx.program.function(fid).return_type.clone();
-    Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span))
+    let (fid, contract) = {
+        let row = ctx.program.trait_default_row(class_id, method)?;
+        let contract = row.trait_id.and_then(|trait_id| {
+            // A generic trait's contract names its parameters; the graft's own
+            // body is the specialised one, so it stays the authority.
+            let HirTypeDef::Trait { type_params, .. } = ctx.program.type_def(trait_id) else {
+                return None;
+            };
+            if !type_params.is_empty() {
+                return None;
+            }
+            ctx.program.trait_method(trait_id, method).cloned()
+        });
+        (row.function, contract)
+    };
+    let mut call_args = call_args;
+    // A struct's graft reads `self` through a pointer, as its inherent methods
+    // do; a class value already is one and an enum is passed by value.
+    let receiver = call_args.first().cloned()?;
+    call_args[0] = value_receiver_as_ptr(ctx, receiver);
+    let Some(contract) = contract else {
+        let ret = ctx.program.function(fid).return_type.clone();
+        return Some(ctx.make_call(span, ret, HirCallTarget::Function(fid), call_args, span));
+    };
+    let receiver_ty = call_args[0].ty.clone();
+    let receiver_param = ctx.program.impl_receiver_param(&receiver_ty);
+    let mut params = Vec::with_capacity(contract.params.len() + 1);
+    params.push(receiver_param);
+    params.extend(contract.params.iter().map(|p| p.ty.clone()));
+    if call_args.len() != params.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            call_args.len(),
+            span,
+        ));
+        return Some(ctx.make_error(span, HirType::Error));
+    }
+    coerce_call_args(ctx, &params, &mut call_args);
+    Some(ctx.make_call(
+        span,
+        contract.return_type,
+        HirCallTarget::Function(fid),
+        call_args,
+        span,
+    ))
 }

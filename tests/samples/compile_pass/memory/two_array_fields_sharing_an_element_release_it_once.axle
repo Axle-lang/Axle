@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Two `T[]` fields of one object that hold the same element must release that
+// element once. A destructor that walks every owned-class field slot runs the
+// element's `drop` and its `free` per field, so the shared object is destroyed
+// twice in a program with no `unsafe` of its own. The field a non-owning store
+// filled keeps its buffer release and abandons its objects; the field filled
+// by `new` keeps the walk.
+//
+// exit codes:
+//  101 — the element's `drop` ran fewer than once
+//  102 — it ran more than once (two fields released one object)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Item {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+class Holder {
+    owned : Item[] = malloc<Item>(2);
+    viewed : Item[] = malloc<Item>(2);
+
+    pub fn fill(mut self, cell : i64) : void {
+        self.owned[0] = new Item(cell);
+        self.viewed[0] = self.owned[0];
+    }
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let h : Holder = new Holder();
+        h.fill(cell);
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+
+    if (seen < 1) { return 101; }
+    if (seen > 1) { return 102; }
+    return 0;
+}

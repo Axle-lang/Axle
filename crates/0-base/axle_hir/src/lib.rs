@@ -125,10 +125,10 @@ pub use program::{
     ContainerMove, DeclaredKind, ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor,
     HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
     HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
-    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint,
-    InlineRequest, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator,
-    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs,
-    UpsertRole, Wait, WhenMethod,
+    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
+    IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs,
+    ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait,
+    WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -154,9 +154,10 @@ pub use ty::{
     TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
-    DtorOrigin, Finalization, FrameConfinement, LastDrop, MonitorExclusion, PointerNullability,
-    ProvenRange, Rethrow, RttiLayout, SelfAbiKind,
+    AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing, CtorDisposition,
+    DivFacts, DivGuard, DtorOrigin, Finalization, FrameConfinement, LastDrop, MonitorExclusion,
+    PointerNullability, ProvenRange, Rethrow, RttiLayout, SelfAbiKind, SharingSite, SharingWitness,
+    SharingWitnessKind,
 };
 
 pub use axle_common::VectorizeHint;

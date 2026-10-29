@@ -1,7 +1,7 @@
 use super::{walk_block, walk_expression, walk_type, AstVisitor};
 use crate::declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl,
-    ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl, TypePattern,
+    ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImplBody, TypePattern,
 };
 use crate::program::Program;
 
@@ -140,25 +140,21 @@ pub fn walk_trait(visitor: &mut dyn AstVisitor, trait_decl: &TraitDecl) {
             walk_block(visitor, body);
         }
     }
-    // The central `impl Self { Type => body }` table: each branch carries a
-    // type pattern (with real type references) and either an inline
-    // expression or block body. A walk that skipped them would miss those
-    // sub-nodes entirely.
-    for branch in &trait_decl.impl_self {
-        walk_type_pattern(visitor, &branch.pattern);
-        match &branch.body {
-            ImplSelfBody::Expr(expr) => walk_expression(visitor, expr),
-            ImplSelfBody::Block(block) => walk_block(visitor, block),
-            // Delegation names a function and `unsupported` carries only a
-            // message string — neither holds a walkable sub-node.
-            ImplSelfBody::Delegate(_) | ImplSelfBody::Unsupported(_) => {}
+    // Each impl block carries a receiver type and its method bodies.
+    for block in &trait_decl.impls {
+        walk_type(visitor, &block.target);
+        for method in &block.methods {
+            match &method.body {
+                TraitImplBody::Expr(expr) => walk_expression(visitor, expr),
+                TraitImplBody::Block(body) => walk_block(visitor, body),
+                TraitImplBody::Unsupported(_) => {}
+            }
         }
     }
 }
 
-/// Walk the type references held by a type-level pattern — the left side of
-/// an `impl Self` branch or a `match type` arm. `Wildcard` holds none; the
-/// other forms carry one or more bound types sema must resolve.
+/// Walk the type references held by a `match type` pattern. `Wildcard` holds
+/// none; the other forms carry one or more bound types sema must resolve.
 pub fn walk_type_pattern(visitor: &mut dyn AstVisitor, pattern: &TypePattern) {
     match pattern {
         TypePattern::Type(ty) => walk_type(visitor, ty),
@@ -223,8 +219,9 @@ mod tests {
 
     use super::*;
     use crate::declaration::{
-        AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, ImplSelfBody,
-        ImplSelfBranch, Mutability, Parameter, StructField, TraitMethod, Visibility, WhenBlock,
+        AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, Mutability,
+        Parameter, StructField, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, Visibility,
+        WhenBlock,
     };
     use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
@@ -799,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_trait_visits_supertraits_methods_and_impl_self_table_in_order() {
+    fn test_walk_trait_visits_supertraits_methods_and_impl_blocks_in_order() {
         let trait_decl = TraitDecl {
             name: "Speak".to_string(),
             generic_params: vec![],
@@ -827,9 +824,14 @@ mod tests {
                 )),
                 span: Span::new(0, 1),
             }],
-            impl_self: vec![ImplSelfBranch {
-                pattern: TypePattern::Type(AxleType::I32),
-                body: ImplSelfBody::Expr(expr_int(11)),
+            impls: vec![TraitImpl {
+                trait_name: "Speak".to_string(),
+                target: AxleType::I32,
+                methods: vec![TraitImplMethod {
+                    name: "speak".to_string(),
+                    body: TraitImplBody::Expr(expr_int(11)),
+                    span: Span::new(0, 1),
+                }],
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
@@ -848,29 +850,34 @@ mod tests {
                 "block:1".to_string(),         // method default body
                 "stmt".to_string(),
                 "expr:3".to_string(),
-                "type:i32".to_string(), // impl_self pattern
-                "expr:11".to_string(),  // impl_self Expr body
+                "type:i32".to_string(), // impl target
+                "expr:11".to_string(),  // impl arm body
             ]
         );
     }
 
     #[test]
-    fn test_walk_trait_impl_self_block_body_visits_the_block() {
+    fn test_walk_trait_impl_block_body_visits_the_block() {
         let trait_decl = TraitDecl {
             name: "Zero".to_string(),
             generic_params: vec![],
             supertraits: vec![],
             methods: vec![],
-            impl_self: vec![ImplSelfBranch {
-                pattern: TypePattern::Wildcard,
-                body: ImplSelfBody::Block(Block::new(
-                    vec![Statement::new(
-                        StatementKind::Expression(expr_int(1)),
+            impls: vec![TraitImpl {
+                trait_name: "Zero".to_string(),
+                target: AxleType::F64,
+                methods: vec![TraitImplMethod {
+                    name: "zero".to_string(),
+                    body: TraitImplBody::Block(Block::new(
+                        vec![Statement::new(
+                            StatementKind::Expression(expr_int(1)),
+                            Span::new(0, 1),
+                            NodeId::new(0),
+                        )],
                         Span::new(0, 1),
-                        NodeId::new(0),
-                    )],
-                    Span::new(0, 1),
-                )),
+                    )),
+                    span: Span::new(0, 1),
+                }],
                 span: Span::new(0, 1),
             }],
             span: Span::new(0, 1),
@@ -882,6 +889,7 @@ mod tests {
             v.events,
             vec![
                 "trait:Zero".to_string(),
+                "type:f64".to_string(),
                 "block:1".to_string(),
                 "stmt".to_string(),
                 "expr:1".to_string(),
@@ -889,33 +897,34 @@ mod tests {
         );
     }
 
-    /// `Delegate` and `Unsupported` carry only a string; walking them must
-    /// not attempt to descend into a nonexistent sub-node.
+    /// `Unsupported` carries only a string; walking it must not attempt to
+    /// descend into a nonexistent sub-node.
     #[test]
-    fn test_walk_trait_impl_self_delegate_and_unsupported_carry_no_walkable_child() {
+    fn test_walk_trait_impl_unsupported_carries_no_walkable_child() {
         let trait_decl = TraitDecl {
             name: "Delegated".to_string(),
             generic_params: vec![],
             supertraits: vec![],
             methods: vec![],
-            impl_self: vec![
-                ImplSelfBranch {
-                    pattern: TypePattern::Wildcard,
-                    body: ImplSelfBody::Delegate("otherFn".to_string()),
+            impls: vec![TraitImpl {
+                trait_name: "Delegated".to_string(),
+                target: AxleType::String,
+                methods: vec![TraitImplMethod {
+                    name: "run".to_string(),
+                    body: TraitImplBody::Unsupported("nope".to_string()),
                     span: Span::new(0, 1),
-                },
-                ImplSelfBranch {
-                    pattern: TypePattern::Wildcard,
-                    body: ImplSelfBody::Unsupported("nope".to_string()),
-                    span: Span::new(0, 1),
-                },
-            ],
+                }],
+                span: Span::new(0, 1),
+            }],
             span: Span::new(0, 1),
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_trait(&mut v, &trait_decl);
-        assert_eq!(v.events, vec!["trait:Delegated".to_string()]);
+        assert_eq!(
+            v.events,
+            vec!["trait:Delegated".to_string(), "type:String".to_string()]
+        );
     }
 
     #[test]

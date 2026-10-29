@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 9
+// An omitted method with a contract default runs for the target.
+trait Labelled {
+    fn value(self) : i32;
+    fn label(self) : i32 { return self.value() + 1; }
+
+    impl i32 : Labelled {
+        value => 8,
+    }
+}
+
+fn main() : i32 {
+    let x : i32 = 0;
+    return x.label(); // 8 + 1 = 9
+}

@@ -97,7 +97,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("const", "Declares a file-scope constant. The value must fold at compile time (E0720) and is inlined at every use site, not stored."),
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
-    ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and an `impl Self` table. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
+    ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and impl blocks. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
     ("dyn", "Marks a trait type used as an existential, vtable-dispatched value: `dyn Printable`. The concrete type is erased at the call site; method calls go through the vtable at runtime."),
     ("enum", "Declares a tagged union. A payload-free enum is a plain integer tag; a variant may also carry fields."),
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),

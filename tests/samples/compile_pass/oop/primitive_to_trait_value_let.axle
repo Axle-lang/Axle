@@ -1,15 +1,13 @@
 // EXPECTED_EXIT: 7
-// Primitive→trait coercion at a variable-init slot. A primitive
-// initialiser flowing into a trait-typed binding (`let x : D = 42;`) is boxed
-// in a one-field class so it carries the `__type_id` RTTI header trait
-// dispatch reads, then `x.d()` dispatches through that box to the `impl Self`
-// body for `i32` (which returns 7). The box does not escape, so the escape
-// analysis keeps it on the stack (no allocation, no drop).
+// Primitive→trait coercion at a variable-init slot: `let x : D = 42;` boxes
+// the value so it carries the `__type_id` header, then `x.d()` runs the
+// `i32` impl-block body. The box does not escape, so it stays on the stack.
 
 trait D {
     fn d(self) : i32;
-    impl Self {
-        i32 => 7,
+
+    impl i32 : D {
+        d => 7,
     }
 }
 

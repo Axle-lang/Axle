@@ -42,7 +42,7 @@ use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
 
 use super::trait_default_carry::DependencyGraft;
 use super::trait_default_metadata::{fill_metadata_default, reserve_metadata_grafts};
-use super::trait_source::{TraitScope, VisibleTrait};
+use super::trait_source::{DefaultGraft, TraitScope, VisibleTrait};
 use super::{as_named, supertypes};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, DefaultReceiver};
@@ -68,31 +68,37 @@ pub(in crate::hir_builder) fn reserve_trait_default_grafts(
         ctx: &*ctx,
     };
     let methods = defaulted_grafts(c, &scope, classes);
-    for method_name in methods {
-        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &method_name), span);
+    for graft in methods {
+        let placeholder = HirFunction::placeholder(naming::qualify(&c.name, &graft.method), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id,
-            method_name,
+            method_name: graft.method,
+            trait_id: graft.trait_id,
             function,
         });
     }
     reserve_metadata_grafts(ctx, c, class_id, traits, classes, span);
 }
 
-/// The names of the defaulted trait methods class `c` omits, deduped — the set
-/// to graft. Decided purely from the AST (the scope for default bodies, the
-/// class map for the base chain), so pass 1 can reserve a `FunctionId` for
-/// each before any class HIR exists. A method the class provides (own member
-/// or inherited from a base class) is left out: the class body wins.
+/// The defaulted trait methods class `c` omits, deduped — the set to graft,
+/// each with the trait that supplies it when its id is known at reservation.
+/// Decided purely from the AST (the scope for default bodies, the class map for
+/// the base chain), so pass 1 can reserve a `FunctionId` for each before any
+/// class HIR exists. A method the class provides (own member or inherited from
+/// a base class) is left out: the class body wins.
 fn defaulted_grafts(
     c: &ClassDecl,
     scope: &TraitScope<'_, '_>,
     classes: &HashMap<&str, &ClassDecl>,
-) -> Vec<String> {
+) -> Vec<DefaultGraft> {
     let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<DefaultGraft> = Vec::new();
     for visible in supertypes::class_traits(c, scope) {
+        let trait_id = match &visible {
+            VisibleTrait::Local(decl) => scope.ctx.naming.ids.lookup_type(&decl.name),
+            VisibleTrait::Dependency { id, .. } => Some(*id),
+        };
         for m in &visible.decl().methods {
             if m.default_body.is_none() {
                 continue;
@@ -102,7 +108,10 @@ fn defaulted_grafts(
             }
             // Reachable through several supertraits — graft only once.
             if seen.insert(m.name.clone()) {
-                out.push(m.name.clone());
+                out.push(DefaultGraft {
+                    method: m.name.clone(),
+                    trait_id,
+                });
             }
         }
     }

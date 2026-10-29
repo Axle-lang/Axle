@@ -28,7 +28,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
 pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
-    // A value-self receiver (a primitive `impl Self` body) has no class
+    // A value-self receiver (a primitive impl-block body) has no class
     // `TypeId` and no object pointer: `self` is just the leading by-value
     // parameter, so it lowers to a `Param` read of the receiver type
     // rather than the object `SelfExpr` node codegen would try to dereference.

@@ -248,6 +248,7 @@ mod tests {
         p.trait_default_impls.push(axle_hir::TraitDefaultImpl {
             class_id: label,
             method_name: "print".into(),
+            trait_id: Some(printable),
             function: print_default,
         });
         run(&mut p);

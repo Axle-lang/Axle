@@ -1,0 +1,13 @@
+// EXPECT_ERROR: PARSE
+// The retired `impl Self` table names the form that replaces it.
+trait One {
+    fn a(self) : i32;
+
+    impl Self {
+        i32 => 1,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

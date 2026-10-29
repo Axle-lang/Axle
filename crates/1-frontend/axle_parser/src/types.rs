@@ -276,9 +276,9 @@ impl Parser {
         Ok(params)
     }
 
-    /// Parse a type-level pattern — the left side of an `impl Self`
-    /// branch or a `match type` arm: `_`, `_ where Self: A + B`, or an
-    /// exact / constructor type (`i32`, `Vec<E>`, `HashMap<K, V>`).
+    /// Parse a type-level pattern — the left side of a `match type`
+    /// arm: `_`, `_ where Self: A + B`, or an exact / constructor type
+    /// (`i32`, `Vec<E>`, `HashMap<K, V>`).
     ///
     /// `_` is lexed as an identifier, so it is matched here before
     /// falling through to [`Parser::parse_type`] (which would otherwise

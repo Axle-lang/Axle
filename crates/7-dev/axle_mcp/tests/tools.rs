@@ -1941,3 +1941,159 @@ fn main() : i32 {\n\
         "no owned string leaks in this program: {leaks}"
     );
 }
+
+// ─── object sharing — which classes have several holders ──────────────
+
+/// One element read out of a field array and stored into another: the object
+/// has two holders, and the class must be counted. `Other` is unrelated to it.
+const SHARED_ELEMENT: &str = "\
+class Item {\n\
+    pub n : i32;\n\
+    constructor(n : i32) { self.n = n; }\n\
+    drop() { }\n\
+}\n\
+class Other {\n\
+    pub n : i32;\n\
+}\n\
+class Holder {\n\
+    a : Item[] = malloc<Item>(2);\n\
+    b : Item[] = malloc<Item>(2);\n\
+    pub fn fill(mut self) : void {\n\
+        self.a[0] = new Item(1);\n\
+        self.b[0] = self.a[0];\n\
+    }\n\
+}\n\
+fn main() : i32 {\n\
+    let h : Holder = new Holder();\n\
+    h.fill();\n\
+    let it : Item = new Item(5);\n\
+    return it.n;\n\
+}\n";
+
+/// The same program with the second store handing over a fresh object.
+const UNIQUE_ELEMENT: &str = "\
+class Item {\n\
+    pub n : i32;\n\
+    constructor(n : i32) { self.n = n; }\n\
+    drop() { }\n\
+}\n\
+class Holder {\n\
+    a : Item[] = malloc<Item>(2);\n\
+    b : Item[] = malloc<Item>(2);\n\
+    pub fn fill(mut self) : void {\n\
+        self.a[0] = new Item(1);\n\
+        self.b[0] = new Item(2);\n\
+    }\n\
+}\n\
+fn main() : i32 {\n\
+    let h : Holder = new Holder();\n\
+    h.fill();\n\
+    return 0;\n\
+}\n";
+
+fn class_record<'a>(r: &'a Value, name: &str) -> &'a Value {
+    r.pointer("/data/classes")
+        .and_then(Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .find(|c| c.get("name").and_then(Value::as_str) == Some(name))
+        })
+        .unwrap_or_else(|| panic!("no class record `{name}`: {r}"))
+}
+
+#[test]
+fn test_facts_reports_a_class_with_several_holders_as_counted() {
+    let r = axle_mcp::call_tool("axle_facts", &json!({ "inline": SHARED_ELEMENT }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let item = class_record(&r, "Item");
+    assert_eq!(item.get("sharing").and_then(Value::as_str), Some("counted"));
+    let because = item
+        .get("because")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(because.len(), 1, "one store made it so: {item}");
+    assert_eq!(
+        because[0].get("function").and_then(Value::as_str),
+        Some("Holder.fill")
+    );
+    assert_eq!(
+        because[0].get("kind").and_then(Value::as_str),
+        Some("ElementStore")
+    );
+    let other = class_record(&r, "Other");
+    assert_eq!(other.get("sharing").and_then(Value::as_str), Some("sole"));
+}
+
+#[test]
+fn test_facts_reports_handed_over_stores_as_sole() {
+    let r = axle_mcp::call_tool("axle_facts", &json!({ "inline": UNIQUE_ELEMENT }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let item = class_record(&r, "Item");
+    assert_eq!(item.get("sharing").and_then(Value::as_str), Some("sole"));
+    assert_eq!(
+        item.get("because").and_then(Value::as_array).map(Vec::len),
+        Some(0)
+    );
+}
+
+#[test]
+fn test_facts_class_records_are_byte_stable() {
+    let first = axle_mcp::call_tool("axle_facts", &json!({ "inline": SHARED_ELEMENT }));
+    let second = axle_mcp::call_tool("axle_facts", &json!({ "inline": SHARED_ELEMENT }));
+    assert_eq!(
+        first.pointer("/data/classes"),
+        second.pointer("/data/classes")
+    );
+}
+
+#[test]
+fn test_own_marks_a_binding_of_a_counted_class() {
+    let r = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": SHARED_ELEMENT, "fn": "main" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let locals = r
+        .pointer("/data/functions/0/locals")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let sharing = |name: &str| {
+        locals
+            .iter()
+            .find(|l| l.get("name").and_then(Value::as_str) == Some(name))
+            .and_then(|l| l.get("sharing"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    assert_eq!(sharing("it").as_deref(), Some("counted"), "{r}");
+    assert_eq!(sharing("h").as_deref(), Some("sole"), "{r}");
+}
+
+#[test]
+fn test_why_names_the_store_that_gave_a_class_a_second_holder() {
+    let r = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": SHARED_ELEMENT, "target": "not:sharing" }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let row = r
+        .pointer("/data/declined/0")
+        .unwrap_or_else(|| panic!("no refusal filed: {r}"));
+    assert_eq!(
+        row.pointer("/why").and_then(Value::as_str),
+        Some("StoreNotProvenUnique")
+    );
+    assert!(
+        row.pointer("/detail")
+            .and_then(Value::as_str)
+            .is_some_and(|d| d.contains("Item")),
+        "the detail names the class: {row}"
+    );
+    let calm = axle_mcp::call_tool(
+        "axle_why",
+        &json!({ "inline": UNIQUE_ELEMENT, "target": "not:sharing" }),
+    );
+    assert_eq!(verdict(&calm), "empty", "{calm}");
+}

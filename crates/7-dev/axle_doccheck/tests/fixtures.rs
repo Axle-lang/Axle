@@ -442,6 +442,54 @@ fn test_dead_path_rejects_a_path_nobody_added() {
     );
 }
 
+#[test]
+fn test_dead_path_accepts_a_rootless_source_path_found_under_a_tracked_directory() {
+    let f = Fixture::with_page(
+        "The pool lives in `concurrency/frame_pool.rs`.
+",
+    );
+    write(
+        f.dir.path(),
+        "crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs",
+        "//! pool
+",
+    );
+    checkout_ignoring(f.dir.path(), "target/");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "a source path written from inside a tree names a file somewhere in the repository"
+    );
+}
+
+#[test]
+fn test_dead_path_rejects_a_rootless_source_path_found_only_in_an_untracked_tree() {
+    let f = Fixture::with_page(
+        "The pool lives in `concurrency/frame_pool.rs`.
+",
+    );
+    checkout_ignoring(f.dir.path(), "target/");
+    write(
+        f.dir.path(),
+        ".claude/worktrees/agent/crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs",
+        "//! a copy no other checkout has
+",
+    );
+    assert!(
+        f.rejects(Rule::DeadPath),
+        "an agent's worktree is a copy of the repository on this disk only; a path it alone holds is absent everywhere else"
+    );
+}
+
+#[test]
+fn test_dead_path_rejects_a_rootless_source_path_found_nowhere() {
+    let f = Fixture::with_page(
+        "The pool lives in `concurrency/frame_pool.rs`.
+",
+    );
+    checkout_ignoring(f.dir.path(), "target/");
+    assert!(f.rejects(Rule::DeadPath));
+}
+
 // ── dead-line-ref ───────────────────────────────────────────────────
 
 #[test]

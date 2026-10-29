@@ -151,7 +151,7 @@ shuffles:
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
-    let found = false;
+    let mut found = false;
     for i of 0..n {
         if (found) { break; }               // compiler-inserted
         if (items[i] > 0) { found = true; }

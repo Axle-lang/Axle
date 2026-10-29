@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0780
+// A generic trait's contract names its parameters; an impl block cannot bind
+// them yet.
+trait Source<T> {
+    fn pull(self) : T;
+
+    impl i32 : Source {
+        pull => 1,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

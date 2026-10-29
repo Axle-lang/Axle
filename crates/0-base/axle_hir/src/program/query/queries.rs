@@ -7,7 +7,9 @@ use axle_diagnostics::Span;
 
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::naming;
-use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitEdgeArgs};
+use crate::program::{
+    HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl, TraitEdgeArgs,
+};
 use crate::ty::HirType;
 
 use super::trait_queries::{class_implements, collect_trait_closure};
@@ -361,11 +363,17 @@ impl HirProgram {
     /// dispatch (`try_trait_default_method`) and the RTTI vtable build, so a
     /// call through a trait-typed receiver and a direct `recv.method()` land
     /// on the same body.
-    pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
+    /// The reserved `trait_default_impls` row for `method` on `class_id` or a
+    /// base in its chain.
+    pub fn trait_default_row(&self, class_id: TypeId, method: &str) -> Option<&TraitDefaultImpl> {
         let chain: Vec<TypeId> = self.base_chain(class_id).collect();
-        self.trait_default_impls.iter().find_map(|d| {
-            (d.method_name == method && chain.contains(&d.class_id)).then_some(d.function)
-        })
+        self.trait_default_impls
+            .iter()
+            .find(|d| d.method_name == method && chain.contains(&d.class_id))
+    }
+
+    pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
+        self.trait_default_row(class_id, method).map(|d| d.function)
     }
 }
 

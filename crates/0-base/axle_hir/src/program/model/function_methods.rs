@@ -71,7 +71,7 @@ impl HirFunction {
     /// * [`Self::self_abi`] — stated instead by the two producers that leave the
     ///   kind `Free`: a stdlib method synthesised from metadata (call-site
     ///   dispatch reads `Free` to decide whether to inject a receiver) and a
-    ///   trait-default or primitive `impl Self` body. Anything but
+    ///   trait-default or primitive impl-block body. Anything but
     ///   [`SelfAbiKind::None`] is a receiver, always `params[0]`.
     ///
     /// A free function or a `static fn` has none: its first parameter is an

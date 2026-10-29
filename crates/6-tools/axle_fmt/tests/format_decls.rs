@@ -88,7 +88,7 @@ fn test_annotation_with_named_argument() {
 
 #[test]
 fn test_trait_declaration_is_reemitted_verbatim() {
-    // Traits are not yet reconstructed from the AST (their `impl Self`
+    // Traits are not yet reconstructed from the AST (their impl-block
     // table isn't rebuilt), so the formatter round-trips the source slice
     // unchanged rather than reformatting it.
     let src = "trait Shape {\n    fn area(self) : f64;\n}\n";

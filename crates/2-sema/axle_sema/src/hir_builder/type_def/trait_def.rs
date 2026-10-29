@@ -3,24 +3,18 @@
 //! A `trait` is the open, named capability contract — the sole such
 //! declaration. It lowers to `HirTypeDef::Trait`, the one internal
 //! representation the conformance check, vtable build, and dispatch path
-//! all share. A trait's default method bodies and its `impl Self`
-//! home-implementation table are layered on by later passes; the contract
-//! (the method signatures) lowers here.
+//! all share. A trait's default method bodies and its impl blocks are
+//! layered on by later passes; the contract (the method signatures) lowers
+//! here.
 
-use axle_ast::declaration::{
-    HasGenericParams, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern,
-};
-use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
-use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
+use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
+use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{
-    naming, HirFunction, HirParameter, HirTraitMethod, HirType, HirTypeDef, ImplSelfMethod, TypeId,
-};
+use axle_hir::{naming, HirParameter, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
 use super::as_named;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
 use crate::hir_builder::types::resolve_type;
 
 /// Lower one trait contract method signature.
@@ -65,175 +59,11 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
     }
 }
 
-/// Resolve the exact types a trait's `impl Self` table covers, for the
-/// primitive-conformance check. Only fully-resolved exact-type patterns
-/// (`i32`, `string`, `User`) are kept; `_` / `_ where …` / constructor
-/// patterns with fresh variables are skipped (structural conformance covers
-/// them, not this exact-membership table).
-pub(in crate::hir_builder) fn resolve_impl_self_types(
-    ctx: &mut LowerCtx,
-    branches: &[ImplSelfBranch],
-    span: Span,
-) -> Vec<HirType> {
-    branches
-        .iter()
-        .flat_map(|b| match &b.pattern {
-            TypePattern::Type(ty) => {
-                let resolved = resolve_type(ctx, ty, span);
-                if matches!(resolved, HirType::Error) {
-                    vec![]
-                } else {
-                    vec![resolved]
-                }
-            }
-            TypePattern::AnyOf(types) => types
-                .iter()
-                .map(|ty| resolve_type(ctx, ty, span))
-                .filter(|r| !matches!(r, HirType::Error))
-                .collect(),
-            TypePattern::Wildcard | TypePattern::WildcardWhere(_) => vec![],
-        })
-        .collect()
-}
-
-/// Synthesise the body of a `Type -> g` delegation branch:
-/// `{ return g(this, p0, …, pn); }`, forwarding the value-self and the trait
-/// method's parameters to the named free function `g`. The call is ordinary
-/// AST, so it type-checks (and reports arity / return mismatches) like any
-/// other call once lowered through the value-self path.
-fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
-    // Skip a leading `self` receiver: it is forwarded as `self` (the value
-    // receiver) below, not as a named user argument.
-    let user_params = if method.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
-    }) {
-        &method.params[1..]
-    } else {
-        &method.params[..]
-    };
-    let mut args = Vec::with_capacity(user_params.len() + 1);
-    args.push(Expression::new(
-        ExpressionKind::SelfExpr,
-        span,
-        NodeId::new(0),
-    ));
-    for p in user_params {
-        args.push(Expression::new(
-            ExpressionKind::Identifier(p.name.clone()),
-            span,
-            NodeId::new(0),
-        ));
-    }
-    let call = Expression::new(
-        ExpressionKind::FunctionCall {
-            callee: Box::new(Expression::new(
-                ExpressionKind::Identifier(g.to_string()),
-                span,
-                NodeId::new(0),
-            )),
-            args,
-            generic_args: vec![],
-        },
-        span,
-        NodeId::new(0),
-    );
-    AstBlock::new(
-        vec![Statement::new(
-            StatementKind::Return(Some(call)),
-            span,
-            NodeId::new(0),
-        )],
-        span,
-    )
-}
-
-/// Lower a single-method trait's `impl Self` bodies into free functions
-/// (slots reserved by pass 1), recording each in `program.impl_self_methods`
-/// so a concrete receiver can dispatch the method statically.
-///
-/// Restricted to single-method traits: a branch `Type => body` names no
-/// method, so a multi-method trait cannot say which body answers which.
-/// **Nothing of such a table survives** — `lower_decls` applies the same
-/// one-method test to bound satisfaction, and refuses the declaration with
-/// E0771 so the dropped table is never silent. An
-/// `Expr` / `Block` / `Delegate` branch becomes a dispatchable method; an
-/// `unsupported` branch is skipped (it satisfies a bound but is not callable).
-/// A branch whose receiver type does not resolve is not dispatchable either,
-/// and its reserved slot is written with an explicit error body rather than
-/// left holding pass 1's placeholder (CONV-027: every reserved slot is
-/// written exactly once).
-pub(in crate::hir_builder) fn lower_impl_self_bodies(
-    ctx: &mut LowerCtx,
-    decl: &TraitDecl,
-    trait_id: TypeId,
-) {
-    if decl.methods.len() != 1 {
-        return;
-    }
-    let method = &decl.methods[0];
-    for (idx, branch) in decl.impl_self.iter().enumerate() {
-        let TypePattern::Type(recv_ast) = &branch.pattern else {
-            continue;
-        };
-        let body = match &branch.body {
-            ImplSelfBody::Block(b) => b.clone(),
-            ImplSelfBody::Expr(e) => AstBlock::new(
-                vec![Statement::new(
-                    StatementKind::Return(Some(e.clone())),
-                    branch.span,
-                    NodeId::new(0),
-                )],
-                branch.span,
-            ),
-            // `Type -> g` delegation desugars to `{ return g(this, <method params>); }`:
-            // forward the value-self and the method's parameters to the named free function.
-            // Lowered through the same value-self path, so a wrong arity / return surfaces normally.
-            ImplSelfBody::Delegate(g) => delegate_body(method, g, branch.span),
-            // An `unsupported` branch satisfies a bound but produces no
-            // dispatchable method.
-            ImplSelfBody::Unsupported(_) => continue,
-        };
-        let receiver = resolve_type(ctx, recv_ast, branch.span);
-        let key = naming::impl_self_fn(&decl.name, idx);
-        // Pass 1 reserves a slot for every lowerable branch; a key with
-        // none is a branch it did not see, and there is no slot to write.
-        let Some(fid) = ctx.naming.ids.lookup_function(&key) else {
-            continue;
-        };
-        // The receiver's own diagnostic is already raised, but the reserved slot is
-        // still written once with an explicit error body: a skipped write keeps pass 1's
-        // placeholder, which a write-once table cannot tell from a body.
-        if matches!(receiver, HirType::Error) {
-            let mut hir_fn = HirFunction::placeholder(key, branch.span);
-            // The body's result carries the `Error`, the signature does not: `placeholder`
-            // returns `Unit`, the shape every walk over `iter_user_functions` expects, and a
-            // return type no analysis has seen is a second fault on an error path.
-            hir_fn.body.result = Some(Box::new(ctx.make_error(branch.span, HirType::Error)));
-            ctx.program.set_function(fid, hir_fn);
-            continue;
-        }
-        let hir_fn = function::convert_impl_self_method(
-            ctx,
-            &key,
-            receiver.clone(),
-            method,
-            &body,
-            branch.span,
-        );
-        ctx.program.set_function(fid, hir_fn);
-        ctx.program.record_impl_self_method(ImplSelfMethod {
-            trait_id,
-            receiver,
-            function: fid,
-        });
-    }
-}
-
 /// Lower a `trait` to the shared `HirTypeDef::Trait` representation.
 /// Method signatures become the contract; supertraits become `extends`.
-/// Default bodies and the `impl Self` table are captured on the AST and
-/// consumed by later passes — they do not change the contract surface a
-/// conforming type must satisfy.
+/// Default bodies and the impl blocks are captured on the AST and
+/// consumed by `trait_impl::TraitImplLowering` — they do not change the contract surface
+/// a conforming type must satisfy.
 pub(in crate::hir_builder) fn trait_def(
     ctx: &mut LowerCtx,
     decl: &TraitDecl,

@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 5
+// A string can be equipped by an impl block; `self` is the value.
+trait Measured {
+    fn size(self) : i32;
+
+    impl string : Measured {
+        size => self.length,
+    }
+}
+
+fn main() : i32 {
+    let s : string = "hello";
+    return s.size(); // 5
+}

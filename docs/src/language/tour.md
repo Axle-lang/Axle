@@ -129,11 +129,10 @@ class Sprite : Node, Renderable, Serialisable { … }
 ```
 
 A trait may carry **default method bodies** (inherited by an implementer
-that omits the method). A trait may also carry an `impl Self` table that
-equips primitives with the trait without a `: Trait` clause. A table
-serves only a trait that declares **exactly one** method, since a branch
-names a type and not a method; on any other trait the declaration is
-refused with **E0771**. Pass a trait parameter as `dyn Trait` to make the
+that omits the method). A trait may also carry an `impl Type : Trait { … }`
+block that equips a primitive, string, struct or enum with the trait
+without a `: Trait` clause; each arm names the method it answers, so any
+number of methods work. Pass a trait parameter as `dyn Trait` to make the
 dynamic dispatch explicit:
 
 ```axle

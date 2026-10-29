@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0783
+// One type is equipped once.
+trait One {
+    fn a(self) : i32;
+
+    impl i32 : One {
+        a => 1,
+    }
+
+    impl i32 : One {
+        a => 2,
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

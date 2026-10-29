@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 42
+// An impl-block arm is an ordinary static body for a concrete receiver.
+trait Doubler {
+    fn double(self) : i32;
+
+    impl i32 : Doubler {
+        double => self * 2,
+    }
+}
+
+fn main() : i32 {
+    let x : i32 = 21;
+    return x.double(); // 42
+}

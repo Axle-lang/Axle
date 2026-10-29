@@ -21,27 +21,62 @@ use crate::hash::FxBuildHasher;
 use crate::sync::Mutex;
 use crate::{diag, profile};
 
+/// Where a block came from: what it cost and which call path asked for it.
+///
+/// The size is kept because `free` is handed a pointer alone: without it
+/// nothing could say how much a release gave back, and "live bytes per call
+/// path" — the number that separates a site that churns from a site that
+/// retains — could not be computed at all. The node is `None` when no
+/// instrumented function was on the stack, which is the runtime's own
+/// start-up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Origin {
+    node: Option<profile::CallPath>,
+    bytes: u64,
+}
+
+impl Origin {
+    /// A block nothing is known about: handed out through no counted shim.
+    const UNPLACED: Origin = Origin {
+        node: None,
+        bytes: 0,
+    };
+}
+
 /// What the tracker last saw at an address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
-    /// Handed out and not yet returned, with what it cost and which call
-    /// path asked for it.
-    ///
-    /// The size is kept because `free` is handed a pointer alone: without it
-    /// nothing could say how much a release gave back, and "live bytes per
-    /// call path" — the number that separates a site that churns from a site
-    /// that retains — could not be computed at all. The node is `None` when
-    /// no instrumented function was on the stack, which is the runtime's own
-    /// start-up.
-    Live {
-        node: Option<profile::Charged>,
-        bytes: u64,
-    },
+    /// Handed out and not yet returned.
+    Live(Origin),
     /// Returned. Kept rather than erased, because an erased address and an
     /// address never seen are the same absence — and they are opposite
     /// answers: the first is a double free, the second is a block this
     /// process allocated somewhere the redirect does not cover.
-    Freed,
+    ///
+    /// The origin stays, and so does the call path that returned the block
+    /// first: a double free names an address, and the address alone says
+    /// neither which object it was nor who gave it back.
+    Freed {
+        origin: Origin,
+        freed_by: Option<profile::CallPath>,
+    },
+}
+
+impl Slot {
+    /// Where the block came from, live or returned.
+    fn origin(self) -> Origin {
+        match self {
+            Slot::Live(origin) | Slot::Freed { origin, .. } => origin,
+        }
+    }
+
+    /// The call path that returned the block first, once it has been returned.
+    fn freed_by(self) -> Option<profile::CallPath> {
+        match self {
+            Slot::Live(_) => None,
+            Slot::Freed { freed_by, .. } => freed_by,
+        }
+    }
 }
 
 /// Every address the counting shims have handed out or taken back.
@@ -116,7 +151,7 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
         let node = profile::note_alloc(bytes);
         TRACKED
             .lock()
-            .insert(ptr as usize, Slot::Live { node, bytes });
+            .insert(ptr as usize, Slot::Live(Origin { node, bytes }));
     });
 }
 
@@ -132,34 +167,78 @@ pub(crate) fn track_free(ptr: *mut c_void) {
         return;
     }
     outside_shim(|| {
-        let previous = TRACKED.lock().insert(ptr as usize, Slot::Freed);
+        let previous = mark_returned(ptr);
         // Returned to the node that asked for it, not to the one doing the
         // freeing: a buffer is usually released somewhere other than where it
         // was made, and charging the release to the releasing path would let
         // the two cancel in the wrong places.
-        if let Some(Slot::Live {
+        if let Some(Slot::Live(Origin {
             node: Some(charged),
             bytes,
-        }) = previous
+        })) = previous
         {
             charged.release(bytes);
         }
         match Release::of(previous) {
             Release::Balanced => {}
-            Release::Double => {
-                // Through `diag`, not `eprintln!`: the macro reaches
-                // `std::io::stdio` — an edge every compiled program links —
-                // and it allocates, here, while this thread already holds
-                // both the tracker's lock and its re-entrance guard.
-                diag::abort_with_diag(format_args!(
-                    "DOUBLE FREE of {ptr:p} — this block was already returned to the allocator. Aborting at the second release."
-                ));
-            }
+            Release::Double => abort_double_free(ptr, previous),
             Release::Foreign => {
                 FOREIGN_FREES.fetch_add(1, Ordering::Relaxed);
             }
         }
     });
+}
+
+/// Tombstone `ptr` and answer what the tracker last saw there.
+///
+/// A block returned twice keeps the call path of its *first* release, which is
+/// the one a double free has to name. The current path is read before the lock
+/// is taken, for the order [`track_alloc`] keeps: the call tree's lock is never
+/// requested while the tracker's is held.
+fn mark_returned(ptr: *mut c_void) -> Option<Slot> {
+    let here = profile::current_path();
+    let mut tracked = TRACKED.lock();
+    let previous = tracked.get(&(ptr as usize)).copied();
+    let tombstone = match previous {
+        Some(already_freed @ Slot::Freed { .. }) => already_freed,
+        Some(Slot::Live(origin)) => Slot::Freed {
+            origin,
+            freed_by: here,
+        },
+        None => Slot::Freed {
+            origin: Origin::UNPLACED,
+            freed_by: here,
+        },
+    };
+    tracked.insert(ptr as usize, tombstone);
+    previous
+}
+
+/// Stop at the second release of a block, saying which block it was: its size
+/// and the call paths that allocated it, returned it first, and are returning
+/// it again. The paths are `fn_id` chains, which only a profiling build records.
+///
+/// Through `diag`, not `eprintln!`: the macro reaches `std::io::stdio` — an
+/// edge every compiled program links — and it allocates, here, while this
+/// thread already holds the tracker's re-entrance guard.
+fn abort_double_free(ptr: *mut c_void, tombstone: Option<Slot>) -> ! {
+    const UNRECORDED: &str = "not recorded: build with `axle profile`";
+    let origin = tombstone.map_or(Origin::UNPLACED, Slot::origin);
+    let allocated = origin.node.and_then(profile::CallPath::call_path);
+    let first = tombstone
+        .and_then(Slot::freed_by)
+        .and_then(profile::CallPath::call_path);
+    let second = profile::current_path().and_then(profile::CallPath::call_path);
+    diag::abort_with_diag(format_args!(
+        "DOUBLE FREE of {ptr:p} ({} bytes) — this block was already returned to the allocator. Aborting at the second release.
+  allocated at fn_id path [{}]
+  first freed at   [{}]
+  freed again at   [{}]",
+        origin.bytes,
+        allocated.as_deref().unwrap_or(UNRECORDED),
+        first.as_deref().unwrap_or(UNRECORDED),
+        second.as_deref().unwrap_or(UNRECORDED),
+    ))
 }
 
 /// What a release of an address the tracker last saw as `previous` is.
@@ -182,8 +261,8 @@ impl Release {
     /// fire is not a refusal.
     fn of(previous: Option<Slot>) -> Release {
         match previous {
-            Some(Slot::Live { .. }) => Release::Balanced,
-            Some(Slot::Freed) => Release::Double,
+            Some(Slot::Live(_)) => Release::Balanced,
+            Some(Slot::Freed { .. }) => Release::Double,
             None => Release::Foreign,
         }
     }
@@ -193,7 +272,9 @@ impl Release {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{outside_shim, Release, Slot};
+    use libc::c_void;
+
+    use super::{mark_returned, outside_shim, Origin, Release, Slot, TRACKED};
 
     /// A live block, with the fields the classification does not read.
     ///
@@ -201,9 +282,14 @@ mod tests {
     /// classification is decided by the variant alone, and spelling both out
     /// at nine call sites would suggest otherwise.
     fn live() -> Slot {
-        Slot::Live {
-            node: None,
-            bytes: 0,
+        Slot::Live(Origin::UNPLACED)
+    }
+
+    /// A returned block, with the fields the classification does not read.
+    fn freed() -> Slot {
+        Slot::Freed {
+            origin: Origin::UNPLACED,
+            freed_by: None,
         }
     }
 
@@ -215,7 +301,7 @@ mod tests {
     #[test]
     fn test_release_of_tells_the_three_releases_apart() {
         assert_eq!(Release::of(Some(live())), Release::Balanced);
-        assert_eq!(Release::of(Some(Slot::Freed)), Release::Double);
+        assert_eq!(Release::of(Some(freed())), Release::Double);
         assert_eq!(Release::of(None), Release::Foreign);
     }
 
@@ -229,16 +315,13 @@ mod tests {
         let addr = 0x1000usize;
 
         assert_eq!(Release::of(map.insert(addr, live())), Release::Foreign);
-        assert_eq!(
-            Release::of(map.insert(addr, Slot::Freed)),
-            Release::Balanced
-        );
-        assert_eq!(Release::of(map.insert(addr, Slot::Freed)), Release::Double);
+        assert_eq!(Release::of(map.insert(addr, freed())), Release::Balanced);
+        assert_eq!(Release::of(map.insert(addr, freed())), Release::Double);
 
         // The allocator hands the same address back out.
         map.insert(addr, live());
         assert_eq!(
-            Release::of(map.insert(addr, Slot::Freed)),
+            Release::of(map.insert(addr, freed())),
             Release::Balanced,
             "a recycled block's first release is not its predecessor's second"
         );
@@ -262,5 +345,28 @@ mod tests {
         let mut after = 0;
         outside_shim(|| after += 1);
         assert_eq!(after, 1);
+    }
+
+    /// A tombstone keeps what a double free has to name: the block's size, and
+    /// the first release stays the first however often the address comes back.
+    #[test]
+    fn test_mark_returned_keeps_the_size_in_the_tombstone() {
+        const FAKE_ADDRESS: usize = 0xA11C_0001_0000;
+        const BLOCK_BYTES: u64 = 272;
+        TRACKED.lock().insert(
+            FAKE_ADDRESS,
+            Slot::Live(Origin {
+                node: None,
+                bytes: BLOCK_BYTES,
+            }),
+        );
+
+        let first = mark_returned(FAKE_ADDRESS as *mut c_void);
+        assert_eq!(Release::of(first), Release::Balanced);
+
+        let second = mark_returned(FAKE_ADDRESS as *mut c_void);
+        assert_eq!(Release::of(second), Release::Double);
+        assert_eq!(second.map(|slot| slot.origin().bytes), Some(BLOCK_BYTES));
+        TRACKED.lock().remove(&FAKE_ADDRESS);
     }
 }

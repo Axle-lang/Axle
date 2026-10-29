@@ -87,6 +87,7 @@ do not depend on each other.
 | [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `wrap_exact_limit`, `admit` |
 | [`ownership`](src/ownership/mod.rs) | exactly-once release | `Backings`, `BackingId`, `ReleaseLedger`, `Claim`, `ResourceState` |
 | [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
+| [`claim`](src/claim.rs) | one key, one holder: the first claimant is filed and every later claim learns who was first | `ClaimTable`, `ClaimOutcome` |
 | [`scope`](src/scope.rs) | the lexically-scoped shadowing key → value stack | `ScopeStack` |
 | [`error`](src/error.rs) | the one refusal type, its message table, the recommended defaults | `KernelError`, `error::msg`, `error::defaults` |
 
@@ -296,6 +297,7 @@ stride answers `None`, read as "no canonical form — keep the guards". Design:
 | `Resource` / `ResourceState` | a handle addressed to the storage, and the three states of a backing (`Claimed`, `Withheld`, `Unaccounted`) |
 | `unaccounted` / `unaccounted_acquired` / `unproven` / `withhold_unaccounted` | the floor: storage nobody decided about |
 | `close` / `Closed` | the walk's closing answer: consumes the ledger and hands back the two readings of the floor, each backing **named** — `#[must_use]`, because the floor is a property of the walk and a walk that ends without asking reads like one that found nothing |
+| `SharingLedger` / `Sharing` / `Arity` / `Source` | **multiplicity**: per family of objects, whether some instance may have several holders (`store`, `require_count`, `forbid`, `unite`, `close`) and so must be counted — `Sole`, `Counted` or `Unrepresentable`; monotone, order-independent, deterministic |
 
 A second filing is **refused** rather than created, and storage released outside
 the ledger is withheld from filing whichever order the two facts are discovered
@@ -306,7 +308,7 @@ consumer keeps *ordering* (LIFO within a scope, before a `return`, at a
 `break`); the ledger answers whether and what, never when. Design:
 [`ownership.md`](../../../.claude/docs/overview/kernels/ownership.md).
 
-## Supporting modules — `provenance`, `scope`, `error`
+## Supporting modules — `provenance`, `claim`, `scope`, `error`
 
 **`provenance`** — `Why` and `Proven<T>`, the reason an answer is what it is:
 `Interval` (with its `SourceTag`), `Relational`, `Composed`, or one of three
@@ -314,6 +316,13 @@ refusals a bare `false` collapses into one — `Unbounded` (no budget helps),
 `HopBudgetExhausted` (a larger budget might), `RefusedVacuous` (the store
 contradicts itself). The traced entry points pay for it; the boolean and numeric
 paths do not.
+
+**`claim`** — `ClaimTable<K, C>`, the first claimant of each key in first-claim
+order. `claim` answers `Granted` to the first claimant, `Reaffirmed` to the
+holder asking again and `Contested { holder }` to anyone else, and never
+displaces the holder. Keys need only `PartialEq`, because the callers' keys
+include types that cannot hash; the scan is linear, which suits the small
+per-declaration tables a checker builds.
 
 **`scope`** — `ScopeStack<K, V>`, a non-empty stack of frames with a permanent
 root: `push` / `pop` a nested scope, `get` searches inner frames first so an
@@ -364,6 +373,7 @@ the direction its conservativity runs written beside it.
 | `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | `drop_insertion` | `ownership::ReleaseLedger` |
 | the null-ness and bounds scopes of `hir_builder` | `scope::ScopeStack` |
+| `hir_checks::impl_method_ambiguity`, the duplicate-target and duplicate-arm refusals of `TraitImplLowering` | `claim::ClaimTable` |
 
 The per-engine consumer lists, and why each consumer is shaped the way it is,
 are kept on the design pages rather than here.

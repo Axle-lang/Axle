@@ -20,7 +20,7 @@ an already-handled HIR form by an `axle_sema` pass.
 |---|---|---|---|
 | `trait` contract | `HirTypeDef::Trait` | `trait_def.rs`, conformance check → E0026/E0029 | table dispatch, no variant |
 | Default method | `has_default` field | `reserve_trait_default_grafts` (pass 1), `fill_trait_default_bodies` (pass 3) | via dispatch row slot |
-| `impl Self` branches | `trait_impl_self` table | per-type method synthesis, static dispatch | no specialisation |
+| `impl Type : Trait { m => body }` | `ImplMethod { trait, receiver, method, function }` rows + `trait_impl_targets` membership | `TraitImplLowering` validates and lowers one body per arm | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
 | `class : Base, Trait` | supertype list → classified | E0033 on 2+ bases; base-chain walk for conformance | no new code |
 | `class : Trait<Args>` | `HirTypeDef::Trait::type_params` + `HirProgram::trait_edge_args` row (read through `edge_args_of`) | `lower_class_inheritance` records the row; conformance binds `TypeParam(i)` to `args[i]` before comparing | no new code |
@@ -29,8 +29,8 @@ an already-handled HIR form by an `axle_sema` pass.
 | Box-on-coercion | `HeapAlloc<box>` synthesised class | `try_box_coercion` at argument/field/return boundaries | unbox shim, zero ABI |
 | Generic monomorphisation | `TypeParam` → concrete type | `BodySubstituter` rewrite per instantiation | skip template bodies |
 | Generic stdlib class | `generic_body` in metadata | synthesise per use, monomorphise locally | local `define`, no external |
-| Bound satisfaction | 3-path check | `class_implements` ∪ `trait_impl_self` ∪ structural conformance | structural gets graft |
-| Primitive bound call | `HirCallTarget::TraitMethod` | `prim_bound_dispatch` pass retargets to `impl Self` | static dispatch |
+| Bound satisfaction | 3-path check | `class_implements` ∪ `trait_impl_targets` ∪ structural conformance | structural gets graft |
+| Primitive bound call | `HirCallTarget::TraitMethod` | `bound_dispatch` retargets to the impl-block body | static dispatch |
 | `when T: Bound` blocks | gated methods on `class_when_methods` | materialise at instantiation via `when_materialise` | method table only for satisfied bounds |
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |

@@ -55,7 +55,7 @@ pub(crate) fn lower_decl_skipping_annotations(
 }
 
 /// Whether a declaration must be re-emitted verbatim from source rather
-/// than reconstructed: a `trait` (its `impl Self` table is not rebuilt), or a
+/// than reconstructed: a `trait` (its impl blocks are not rebuilt), or a
 /// class carrying `@derive` (whose methods the parser already synthesised in
 /// place, so reconstructing them would duplicate them on recompile).
 fn is_verbatim_decl(decl: &Declaration) -> bool {

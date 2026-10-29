@@ -29,7 +29,8 @@ TARGET="${ROOT}/crates/2-sema/axle_sema/src/hir_builder/pipeline"
 # A name here is debt, not permission.
 ALLOWLIST=(
     'synth_dtor::run'                          # post-freeze (fresh ids), pre-check; no prefix, so the scan cannot see it
-    'transforms::prim_bound_dispatch::run'      # after instantiation, before the safety walkers
+    'transforms::bound_dispatch::run'           # after instantiation, before the safety walkers
+    'transforms::object_sharing::run'           # after bound-dispatch (a direct call proves a hand-over), before the field-cleanup the verdict decides
     'analysis::returns_owned_string::compute'   # before materialize_temps hoists the calls it matches
     'transforms::upsert_idiom::run'             # before string_acquire, so the key clone lands in the miss arm
     'transforms::string_acquire::run'           # reads returns_owned_string; before the hoist erases producer-vs-name

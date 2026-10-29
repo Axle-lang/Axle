@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 1
+// ALLOC_BALANCED
+// A generic `List<T : Copy>` fills its array through `rows[i].copy()`, a trait
+// method call. Once `T` is a class nothing overrides, the call has one body, so
+// `toArray` hands back an array of objects its caller solely owns: the caller's
+// walk runs each destructor, and `return found.toArray()` frees the list.
+trait Copy<T> {
+    fn copy(self) : T;
+}
+
+class List<T : Copy> {
+    rows : T[];
+    used : i32 = 0;
+    room : i32;
+
+    constructor() {
+        self.room = 16;
+        self.rows = malloc<T>(self.room as i64);
+    }
+
+    pub fn add(mut self, own item : T) : void {
+        self.rows[self.used as i64] = item;
+        self.used = self.used + 1;
+    }
+
+    pub fn toArray(self) : T[] {
+        let mut out : T[] = malloc<T>(self.used as i64);
+        for (i of 0..self.used) {
+            out[i as i64] = self.rows[i as i64].copy();
+        }
+        return out;
+    }
+}
+
+class Item : Copy<Item> {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub fn copy(self) : Item { return new Item(self.v); }
+    drop() { self.v = 0; }
+}
+
+fn build() : Item[] {
+    let mut found : List<Item> = new List<Item>();
+    found.add(new Item(1));
+    found.add(new Item(2));
+    return found.toArray();
+}
+
+fn main() : i32 {
+    let all : Item[] = build();
+    return all[0].v;
+}

@@ -290,4 +290,16 @@ pub enum Blocker {
     /// fresh allocation is zero-filled before the constructor runs. Every
     /// constructor can run at some site, so one of them suffices.
     ConstructorLeavesAFieldUnwritten,
+
+    // ── the object-sharing family ─────────────────────────────────────────
+    /// A store into an owning place reads an object out of another owning
+    /// place, or out of a call that is not proven to hand it over, so the
+    /// object has a second holder and its class must be counted.
+    StoreNotProvenUnique,
+    /// The class's layout is fixed outside this compilation unit, so it cannot
+    /// carry a count.
+    ClassLayoutIsFrozen,
+    /// The class is held through a `dyn Trait` slot, whose release is the
+    /// owned tag dispatch and has no counted form.
+    TraitObjectHasNoCountedRelease,
 }

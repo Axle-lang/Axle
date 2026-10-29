@@ -6,7 +6,7 @@
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-use crate::{HirProgram, HirTypeDef, TypeId};
+use crate::{FunctionId, HirProgram, HirTraitMethod, HirType, HirTypeDef, ImplMethod, TypeId};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression
@@ -53,14 +53,66 @@ impl HirProgram {
     /// reachability.
     pub fn trait_has_implementor(&self, trait_id: TypeId) -> bool {
         self.trait_dispatch_rows.keys().any(|(t, _)| *t == trait_id)
-            || self
-                .impl_self_methods
-                .iter()
-                .any(|m| m.trait_id == trait_id)
+            || self.impl_methods.iter().any(|m| m.trait_id == trait_id)
             || self.trait_box_rows.iter().any(|r| r.trait_id == trait_id)
             || self.types.iter().any(|(id, def)| {
                 matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. })
                     && self.value_type_trait_closure(*id).contains(&trait_id)
             })
+    }
+
+    /// The body `trait_id`'s impl block gives `method` for `receiver`.
+    pub fn impl_method(
+        &self,
+        trait_id: TypeId,
+        receiver: &HirType,
+        method: &str,
+    ) -> Option<FunctionId> {
+        self.impl_methods
+            .iter()
+            .find(|m| m.trait_id == trait_id && &m.receiver == receiver && m.method == method)
+            .map(|m| m.function)
+    }
+
+    /// The impl-block row `receiver` gives `method`, whichever trait supplies
+    /// it.
+    pub fn receiver_impl_row(&self, receiver: &HirType, method: &str) -> Option<&ImplMethod> {
+        self.impl_methods
+            .iter()
+            .find(|m| &m.receiver == receiver && m.method == method)
+    }
+
+    /// The type of the injected `self` parameter of an impl-block or grafted
+    /// default body for `receiver`: a class or struct takes it by pointer,
+    /// every other target by value.
+    pub fn impl_receiver_param(&self, receiver: &HirType) -> HirType {
+        let HirType::User(id) = receiver else {
+            return receiver.clone();
+        };
+        if matches!(
+            self.type_def(*id),
+            HirTypeDef::Struct { .. } | HirTypeDef::Class { .. }
+        ) {
+            return HirType::heap_owned_class(*id);
+        }
+        receiver.clone()
+    }
+
+    /// The contract method `trait_id` declares under `name`.
+    pub fn trait_method(&self, trait_id: TypeId, name: &str) -> Option<&HirTraitMethod> {
+        let HirTypeDef::Trait { methods, .. } = self.type_def(trait_id) else {
+            return None;
+        };
+        methods.iter().find(|m| m.name == name)
+    }
+
+    /// `true` when `receiver` answers every contract method of `trait_id`.
+    pub fn impl_answers_every_method(&self, trait_id: TypeId, receiver: &HirType) -> bool {
+        let HirTypeDef::Trait { methods, .. } = self.type_def(trait_id) else {
+            return false;
+        };
+        methods
+            .iter()
+            .all(|m| self.impl_method(trait_id, receiver, &m.name).is_some())
     }
 }

@@ -39,13 +39,57 @@ impl SemanticError {
     );
 
     def_error!(
-        impl_self_on_multi_method_trait(trait_name: &str, methods: usize) = E0771,
-        "the `impl Self` table of trait `{trait_name}` is ignored: the trait declares \
-         {methods} methods, and the table serves only a trait with exactly one",
-        hint = "A branch `Type => body` names no method, so it can only stand for the \
-                single method of a one-method trait. Split `{trait_name}` so the \
-                method the table answers is alone in its trait, or implement the \
-                methods on a class that declares `: {trait_name}`."
+        impl_trait_not_enclosing(named: &str, enclosing: &str) = E0779,
+        "the impl block names trait `{named}`, but it is declared inside `{enclosing}`",
+        hint = "an impl block equips a type with the trait it is written in; name \
+                `{enclosing}`, or move the block into `{named}`"
+    );
+
+    def_error!(
+        impl_generic_trait_unsupported(trait_name: &str) = E0780,
+        "trait `{trait_name}` declares type parameters, so it cannot carry an impl block yet",
+        hint = "a generic trait's contract is written over its parameters, and a generic \
+                bound does not bind its arguments yet. Apply the trait at the type site, \
+                or drop the type parameter."
+    );
+
+    def_error!(
+        impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
+        "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
+        hint = "an impl-block arm answers a method of the enclosing contract"
+    );
+
+    def_error!(
+        impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
+        "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
+        hint = "add an arm for `{method}`, or give it a default body in the contract"
+    );
+
+    def_error!(
+        impl_duplicate(target: &str, trait_name: &str) = E0783,
+        "`{target}` implements `{trait_name}` more than once",
+        hint = "a type is equipped once: remove the extra impl block, or the \
+                `: {trait_name}` clause it duplicates"
+    );
+
+    def_error!(
+        impl_target_not_concrete(target: &str) = E0784,
+        "`{target}` cannot carry an impl block",
+        hint = "name a primitive, string, struct or enum — a class carries its own \
+                `: Trait` clause"
+    );
+
+    def_error!(
+        impl_method_ambiguous(target: &str, method: &str, first: &str, second: &str) = E0785,
+        "`{target}::{method}` is supplied by both `{first}` and `{second}`",
+        hint = "a bare `value.{method}()` cannot choose a trait; rename one method, or \
+                call through a trait-typed binding"
+    );
+
+    def_error!(
+        impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
+        "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
+        hint = "keep one arm per method"
     );
 
     def_error!(
@@ -66,7 +110,7 @@ impl SemanticError {
     def_error!(
         trait_no_implementors(name: &str) = E0605,
         "trait `{name}` has no implementors and cannot be used as a value type",
-        hint = "add a class that declares `: {name}`, or a primitive `impl Self` for it."
+        hint = "add a class that declares `: {name}`, or a primitive impl-block for it."
     );
 
     def_error!(
@@ -326,11 +370,11 @@ impl SemanticError {
         ambiguous_constructor(class: &str, candidates: &str) = E0774,
         "`{class}(…)` is ambiguous — several constructors accept these \
          arguments: {candidates}",
-        hint = "Pass a value whose type selects exactly one constructor — an \
-                argument that already has a candidate's parameter type matches \
-                only that one, while a value the compiler would widen reaches \
-                every candidate that accepts the wider type. Give the \
-                constructors different arities to separate them by count alone."
+        hint = "An argument the compiler would widen is assignable to every \
+                candidate that accepts the wider type, even when it already \
+                has another candidate's exact type. Give the constructors \
+                different arities, or parameter types neither of which \
+                accepts the other."
     );
 }
 

@@ -30,7 +30,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias::NetZeroSources;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
-use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
@@ -103,15 +103,17 @@ impl<'a> Walker<'a> {
         let released_by_name =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
         let awaited = AwaitedValues::of(f, tables.results);
-        let sole_object_owners = ElementFacts {
+        let element_facts = ElementFacts {
             facts: retention.facts,
             returns_fresh: tables.returns_owned_fresh,
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
             owned_arrays: tables.owned_arrays.verdicts(),
-        }
-        .sole_object_owners(f);
+            types: tables.types,
+            asked_of: AskedOf::TeardownArrays,
+        };
+        let sole_object_owners = element_facts.sole_object_owners(f);
         // The stricter question an element overwrite asks: a release that runs
         // mid-scope may not leave a second name dangling. Seeded by the teardown
         // proof, refined by the reclaim rows.

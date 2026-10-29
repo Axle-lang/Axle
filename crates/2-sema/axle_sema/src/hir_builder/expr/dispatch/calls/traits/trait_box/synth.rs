@@ -4,9 +4,9 @@
 //! the one-field box class, its field-storing constructor, and one unbox shim
 //! per trait contract method, then record the dispatch row in
 //! [`axle_hir::HirProgram::trait_box_rows`]. The shim resolves the concrete
-//! body (a primitive `impl Self`, or the struct/enum's inherent method /
-//! grafted default) and passes the receiver in the shape that body's own
-//! `self` slot declares.
+//! body (an impl-block arm, or the struct/enum's inherent method / grafted
+//! default) and passes the receiver in the shape that body's own `self` slot
+//! declares.
 
 use axle_ast::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
@@ -169,8 +169,8 @@ fn synth_shims(
         .collect()
 }
 
-/// The concrete body for trait method `name` on a boxed value: a primitive's
-/// `impl Self` body, or the struct/enum's inherent method (falling back to a
+/// The concrete body for trait method `name` on a boxed value: the impl
+/// block's arm, or the struct/enum's inherent method (falling back to a
 /// grafted trait default). `None` leaves the row short — codegen omits the
 /// pair, exactly as the class path does for a missing body.
 fn resolve_body(
@@ -179,18 +179,15 @@ fn resolve_body(
     boxable: &Boxable,
     name: &str,
 ) -> Option<FunctionId> {
-    match boxable.kind {
-        BoxKind::Primitive => ctx
-            .program
-            .impl_self_methods
-            .iter()
-            .find(|im| im.trait_id == trait_id && im.receiver == boxable.field_ty)
-            .map(|im| im.function),
-        BoxKind::ValueType(vid) => ctx
-            .program
-            .resolve_value_method_fid(vid, name)
-            .or_else(|| ctx.program.trait_default_impl_for(vid, name)),
-    }
+    ctx.program
+        .impl_method(trait_id, &boxable.field_ty, name)
+        .or_else(|| match boxable.kind {
+            BoxKind::ValueType(vid) => ctx
+                .program
+                .resolve_value_method_fid(vid, name)
+                .or_else(|| ctx.program.trait_default_impl_for(vid, name)),
+            BoxKind::Primitive => None,
+        })
 }
 
 /// One shim for trait method `m`. The shim takes the box pointer as `self`,

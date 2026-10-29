@@ -256,7 +256,7 @@ Where each caller's answer comes from:
 | Caller | `strings` | `objects` |
 |---|---|---|
 | `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding |
-| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned` — a field is filled only by an `own` / `new` value (a borrow is E0513), so the parent's destructor is its sole releaser |
+| `hir_builder::synth_dtor` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless `synth_dtor/shared_slots.rs` lists the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call nothing proves), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn |
 
@@ -287,6 +287,18 @@ operand, so `walk::exit_retention` releases them (`return parse(table, …)`
 frees `table`). A callee that builds its result from an operand, parks a local
 anywhere, or fills a slot with a projection is not in the set — a leak, never a
 double free.
+
+The verdict is asked of every function returning a `T[]` of class objects,
+destructor or not: it is about what the result can *name*, so a `ProcInfo[]`
+built over fresh objects frees its caller's operands the same as an `Item[]`
+with a `drop()`. The element-ownership proof it leans on is asked in that mode
+only here; a binding's own scope-exit walk still asks about arrays that owe a
+per-slot teardown.
+
+A fill from a trait method (`out[i] = rows[i].copy()` in a generic
+`List<T : Copy>`) reaches the proof as a call to the one body the dispatch can
+run, because `hir_passes::dispatch::bound_dispatch` makes that call static once
+the type parameter is a class nothing overrides the method in.
 
 #### Why the walk is null-safe
 

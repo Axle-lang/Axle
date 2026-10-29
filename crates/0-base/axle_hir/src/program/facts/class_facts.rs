@@ -34,7 +34,7 @@
 //! a program-level table, and codegen reads it there.
 
 use crate::ids::{FunctionId, TypeId};
-use crate::verdict::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
+use crate::verdict::{ClassOrigin, ClassSharing, DtorOrigin, Finalization, RttiLayout};
 
 /// The sema-decided facts a class definition carries.
 ///
@@ -102,6 +102,22 @@ pub struct ClassFacts {
     /// guessing, which is the difference between a diagnostic and a call into
     /// the wrong FFI shim.
     pub handle_ctor: Option<FunctionId>,
+
+    /// Whether an instance may be held by several owning places — see
+    /// [`ClassSharing`]. Written by the `object_sharing` analysis through
+    /// [`Self::set_sharing`] and by nothing else.
+    ///
+    /// Defaults to [`ClassSharing::Sole`]: a class nothing analysed keeps
+    /// today's one-owner release. The reader is scheduled after the writer, so
+    /// the default is only observable in a fixture.
+    pub sharing: ClassSharing,
+}
+
+impl ClassFacts {
+    /// Stamp [`Self::sharing`] — the fact's one write door (CONV-040).
+    pub fn set_sharing(&mut self, sharing: ClassSharing) {
+        self.sharing = sharing;
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +131,14 @@ mod tests {
         assert_eq!(f.dtor, DtorOrigin::None);
         assert!(f.descendants.is_empty());
         assert_eq!(f.handle_ctor, None);
+        assert_eq!(f.sharing, ClassSharing::Sole);
+    }
+
+    #[test]
+    fn test_set_sharing_is_the_door_that_stamps_the_verdict() {
+        let mut f = ClassFacts::default();
+        f.set_sharing(ClassSharing::Counted);
+        assert_eq!(f.sharing, ClassSharing::Counted);
     }
 
     /// The two destructor facts default to the same answer.

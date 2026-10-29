@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 7
+// A function above the class calls a defaulted method: the graft is reserved
+// in pass 1, and the call is typed from the trait's contract — not from the
+// placeholder function, which has no body yet.
+trait Named {
+    fn name(self) : i32;
+    fn label(self) : i32 { return self.name() + 1; }
+}
+
+fn use_it(c : Cell) : i32 {
+    return c.label();
+}
+
+class Cell : Named {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    fn name(self) : i32 {
+        return self.v;
+    }
+}
+
+fn main() : i32 {
+    let c : Cell = new Cell(6);
+    return use_it(c); // 6 + 1 = 7
+}

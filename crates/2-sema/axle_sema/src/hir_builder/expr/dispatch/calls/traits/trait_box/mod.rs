@@ -48,10 +48,10 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// How a boxed value's shim resolves and calls the concrete trait body.
 pub(super) enum BoxKind {
-    /// A primitive with an `impl Self` value-self body per trait method.
+    /// A primitive equipped by an impl block.
     Primitive,
-    /// A `struct` / `enum` value whose inherent methods (or grafted trait
-    /// defaults) satisfy the trait. Carries the value type's own id.
+    /// A `struct` / `enum` value whose impl block, inherent methods or
+    /// grafted trait defaults satisfy the trait. Carries the value type's id.
     ValueType(TypeId),
 }
 
@@ -110,34 +110,34 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
 }
 
 /// The box shape for `(trait_id, arg_ty)` from the **declaration** alone: a
-/// primitive with an `impl Self` body for the trait, or a struct / enum naming
-/// the trait in its `implements` closure. Whether a coercion site exists, and
-/// whether a copy of the value is safe, are both [`classify`]'s questions — a
-/// declared pair gets its box either way.
+/// primitive or value type whose impl block answers the contract, or a
+/// struct / enum naming the trait in its `implements` closure. Whether a
+/// coercion site exists, and whether a copy of the value is safe, are both
+/// [`classify`]'s questions — a declared pair gets its box either way.
 fn boxable_shape(ctx: &LowerCtx, trait_id: TypeId, arg_ty: &HirType) -> Option<Boxable> {
-    // Primitive path: a trivially-copyable scalar with an `impl Self` body.
-    if arg_ty.is_value_primitive() && has_impl_self(ctx, trait_id, arg_ty) {
+    let equipped = ctx.program.impl_answers_every_method(trait_id, arg_ty);
+    if arg_ty.is_value_primitive() && equipped {
         return Some(Boxable {
             field_ty: arg_ty.clone(),
             kind: BoxKind::Primitive,
             tag: prim_tag(arg_ty).to_string(),
         });
     }
-    // Value-type path: a struct / enum that names the trait.
-    if let HirType::User(vid) = *arg_ty {
-        if ctx
-            .program
-            .value_type_trait_closure(vid)
-            .contains(&trait_id)
-        {
-            return Some(Boxable {
-                field_ty: HirType::User(vid),
-                kind: BoxKind::ValueType(vid),
-                tag: type_name_of(ctx, vid),
-            });
-        }
+    let HirType::User(vid) = *arg_ty else {
+        return None;
+    };
+    let declared = ctx
+        .program
+        .value_type_trait_closure(vid)
+        .contains(&trait_id);
+    if !declared && !equipped {
+        return None;
     }
-    None
+    Some(Boxable {
+        field_ty: HirType::User(vid),
+        kind: BoxKind::ValueType(vid),
+        tag: type_name_of(ctx, vid),
+    })
 }
 
 /// [`boxable_shape`] plus the gate a **coercion** needs: the value is copied
@@ -186,14 +186,6 @@ fn prim_tag(ty: &HirType) -> &'static str {
         HirType::Char => "char",
         _ => "prim",
     }
-}
-
-/// `true` when the trait has an `impl Self` value-self body for `prim`.
-fn has_impl_self(ctx: &LowerCtx, trait_id: TypeId, prim: &HirType) -> bool {
-    ctx.program
-        .impl_self_methods
-        .iter()
-        .any(|m| m.trait_id == trait_id && &m.receiver == prim)
 }
 
 /// Owned name of a type id, for the synthesised box's own name.
@@ -252,16 +244,16 @@ pub(crate) fn synth_declared_boxes(ctx: &mut LowerCtx) {
         }
     }
 
-    // A primitive reaches a trait through an `impl Self` body, which is the
-    // only place a `(trait, primitive)` pair is recorded — no declaration
-    // names it.
-    let primitives: Vec<(TypeId, HirType)> = ctx
-        .program
-        .impl_self_methods
-        .iter()
-        .map(|m| (m.trait_id, m.receiver.clone()))
-        .collect();
-    for (trait_id, receiver) in primitives {
+    // An impl block is the only declaration that records a `(trait, value)`
+    // pair for a type that carries no `: Trait` clause.
+    let mut equipped: Vec<(TypeId, HirType)> = Vec::new();
+    for row in &ctx.program.impl_methods {
+        let pair = (row.trait_id, row.receiver.clone());
+        if !equipped.contains(&pair) {
+            equipped.push(pair);
+        }
+    }
+    for (trait_id, receiver) in equipped {
         if let Some(boxable) = boxable_shape(ctx, trait_id, &receiver) {
             get_or_synth_box(ctx, trait_id, &boxable);
         }

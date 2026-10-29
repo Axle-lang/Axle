@@ -35,12 +35,15 @@ use axle_hir::{
     HirTypeDef, ParamId, TypeId,
 };
 
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::chain::walk_chain;
 
 pub(crate) mod field_cleanup;
 pub(crate) mod owned_string_fields;
 mod plan;
+pub(crate) mod shared_slots;
 mod stamp;
 
 use field_cleanup::is_owned_heap_field;
@@ -216,12 +219,16 @@ pub(crate) fn run(program: &mut HirProgram) {
         .map(|(id, _)| *id)
         .collect();
 
+    let shared_slots =
+        shared_slots::fields_with_shared_slots(program, &OwnershipFacts::build(program));
+
     let facts = DtorFacts {
         explicit: &explicit,
         all_dtors: &all_dtors,
         owned_string: &owned_string,
         owned_strings: &owned_strings,
         trait_ids: &trait_ids,
+        shared_slots: &shared_slots,
     };
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.

@@ -1,10 +1,13 @@
-//! `trait Name<...> : Super1, Super2 { fn sigs + default bodies }`.
+//! `trait Name<...> : Super1, Super2 { fn sigs + default bodies + impl blocks }`.
 //!
 //! A trait method is introduced by `fn`. It is either signature-only —
 //! closed by `;`, a required obligation — or carries a default body
-//! `{ … }` offered to every implementer. Supertraits are listed after `:`.
+//! `{ … }` offered to every implementer. An `impl Type : Trait { … }` block
+//! equips a concrete type that cannot carry the `:` clause itself.
 
-use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod};
+use axle_ast::{
+    AxleType, DeclarationKind, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+};
 
 use axle_lexer::Token;
 
@@ -13,12 +16,10 @@ use crate::error::ParseError;
 use crate::messages::{self, OrphanAnnotationSite};
 use crate::parser::Parser;
 
-/// One parsed trait body item: a `fn` method obligation/default, or an
-/// `impl Self { … }` table (which expands to several primitive branches).
-/// Lets `parse_trait_decl`'s body loop recover per item.
+/// One parsed trait body item: a `fn` method, or an impl block.
 enum TraitBodyItem {
     Method(TraitMethod),
-    ImplSelf(Vec<ImplSelfBranch>),
+    Impl(TraitImpl),
 }
 
 impl Parser {
@@ -44,16 +45,14 @@ impl Parser {
 
         self.expect(Token::LBrace)?;
         let mut methods = vec![];
-        let mut impl_self = vec![];
+        let mut impls = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Recover per body item, mirroring `parse_class_body`: a malformed member
-            // is recorded and the body resyncs to the next member start, so one stray
-            // token never discards the whole trait. The error still lands in the
-            // accumulator, so the non-recovering `parse` rejects the file.
+            // Recover per body item, mirroring `parse_class_body`: a malformed
+            // member is recorded and the body resyncs to the next member start.
             match self.parse_trait_body_item() {
                 Ok(TraitBodyItem::Method(m)) => methods.push(m),
-                Ok(TraitBodyItem::ImplSelf(branches)) => impl_self.extend(branches),
+                Ok(TraitBodyItem::Impl(block)) => impls.push(block),
                 Err(e) => {
                     self.add_error(e);
                     self.synchronize_in_type_body();
@@ -68,85 +67,80 @@ impl Parser {
             generic_params,
             supertraits,
             methods,
-            impl_self,
+            impls,
             annotations: Vec::new(),
             span: decl_span,
         }))
     }
 
-    /// Parse one trait body item — an `impl Self { … }` table or a `fn`
-    /// method. `impl` is a contextual keyword (not reserved), recognised by
-    /// spelling. Leading doc comments are consumed; `TraitMethod` and
-    /// `ImplSelfBranch` carry no annotation list, so a non-empty one here is
-    /// refused rather than silently dropped.
+    /// Parse one trait body item — an impl block or a `fn` method. `impl` is
+    /// a contextual keyword, recognised by spelling.
     fn parse_trait_body_item(&mut self) -> Result<TraitBodyItem, ParseError> {
         self.skip_doc_comments();
         let member_annotations = self.parse_annotations()?;
         refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::TraitMember)?;
         if matches!(self.peek(), Token::Identifier(s) if s == "impl") {
-            Ok(TraitBodyItem::ImplSelf(self.parse_impl_self_table()?))
+            Ok(TraitBodyItem::Impl(self.parse_impl_block()?))
         } else {
             Ok(TraitBodyItem::Method(self.parse_trait_method()?))
         }
     }
 
-    /// Parse the central `impl Self { Type => body, … }` table.
-    fn parse_impl_self_table(&mut self) -> Result<Vec<ImplSelfBranch>, ParseError> {
-        // `impl` and `Self` are contextual identifiers here.
-        let kw = self.expect_identifier()?;
-        debug_assert_eq!(kw, "impl");
-        let self_kw = self.expect_identifier()?;
-        if self_kw != "Self" {
-            return Err(self.error(messages::ERR_EXPECTED_SELF_AFTER_IMPL));
-        }
+    /// Parse `impl Type : Trait { method => body, … }`.
+    fn parse_impl_block(&mut self) -> Result<TraitImpl, ParseError> {
+        let span = self.current_span();
+        self.expect_identifier()?; // `impl`, contextual
+        self.refuse_retired_impl_self()?;
+        let target = self.parse_type()?;
+        self.expect(Token::Colon)?;
+        let trait_name = self.expect_identifier()?;
         self.expect(Token::LBrace)?;
-        let mut branches = vec![];
+        let mut methods = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            branches.push(self.parse_impl_self_branch()?);
-            // Branches are comma-separated; a trailing comma before `}`
-            // is allowed, and the last branch may omit it.
+            methods.push(self.parse_impl_block_method()?);
             self.match_token(&Token::Comma);
         }
         self.expect(Token::RBrace)?;
-        Ok(branches)
-    }
-
-    /// Parse one `Type => body` branch of an `impl Self` table.
-    fn parse_impl_self_branch(&mut self) -> Result<ImplSelfBranch, ParseError> {
-        let span = self.current_span();
-        let pattern = self.parse_type_pattern()?;
-        self.expect_arm_arrow()?;
-        let body = self.parse_impl_self_body()?;
-        Ok(ImplSelfBranch {
-            pattern,
-            body,
+        Ok(TraitImpl {
+            trait_name,
+            target,
+            methods,
             span,
         })
     }
 
-    /// Parse the right side of an `impl Self` branch. Disambiguation:
-    /// `{ … }` is a block; `unsupported "msg"` is the failure branch; a
-    /// bare identifier immediately followed by `,` / `}` is a delegation
-    /// (form B); anything else is an inline expression (form A).
-    fn parse_impl_self_body(&mut self) -> Result<ImplSelfBody, ParseError> {
+    /// The old `impl Self { Type => body }` table. It has no replacement
+    /// spelling, so the error names the new one instead of a generic parse
+    /// failure.
+    fn refuse_retired_impl_self(&mut self) -> Result<(), ParseError> {
+        if matches!(self.peek(), Token::Identifier(s) if s == "Self") {
+            return Err(self.error(messages::ERR_IMPL_SELF_RETIRED));
+        }
+        Ok(())
+    }
+
+    /// Parse one `method => body` arm.
+    fn parse_impl_block_method(&mut self) -> Result<TraitImplMethod, ParseError> {
+        let span = self.current_span();
+        let name = self.expect_identifier()?;
+        self.expect_arm_arrow()?;
+        let body = self.parse_impl_block_body()?;
+        Ok(TraitImplMethod { name, body, span })
+    }
+
+    fn parse_impl_block_body(&mut self) -> Result<TraitImplBody, ParseError> {
         if self.check(&Token::LBrace) {
-            return Ok(ImplSelfBody::Block(self.parse_block()?));
+            return Ok(TraitImplBody::Block(self.parse_block()?));
         }
         if matches!(self.peek(), Token::Identifier(s) if s == "unsupported") {
             self.advance();
-            if let Token::StringLiteral(msg) = self.peek().clone() {
-                self.advance();
-                return Ok(ImplSelfBody::Unsupported(msg));
-            }
-            return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            let Token::StringLiteral(msg) = self.peek().clone() else {
+                return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            };
+            self.advance();
+            return Ok(TraitImplBody::Unsupported(msg));
         }
-        if let Token::Identifier(name) = self.peek().clone() {
-            if matches!(self.peek_ahead(1), Token::Comma | Token::RBrace) {
-                self.advance();
-                return Ok(ImplSelfBody::Delegate(name));
-            }
-        }
-        Ok(ImplSelfBody::Expr(self.parse_expression()?))
+        Ok(TraitImplBody::Expr(self.parse_expression()?))
     }
 
     /// Parse one trait method: `fn name(params) : Ret [! E…] (; | { body })`.
@@ -195,7 +189,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{DeclarationKind, TraitDecl};
+    use axle_ast::{AxleType, DeclarationKind, TraitDecl, TraitImplBody};
 
     use axle_lexer::tokenize;
 
@@ -242,24 +236,46 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_trait_impl_self_table() {
-        use axle_ast::ImplSelfBody;
+    fn test_parse_trait_impl_blocks() {
         let t = parse_trait(
             "trait Serialize { \
-               fn toJson() : string; \
-               impl Self { \
-                 i32 => intToString, \
-                 bool => select(self, \"t\", \"f\"), \
-                 f64 => { return floatToString(self); }, \
-                 _ => unsupported \"not serializable\", \
+               fn toJson(self) : string; \
+               fn size(self) : i32; \
+               impl i32 : Serialize { \
+                 toJson => intToString(self), \
+                 size => 4, \
+               } \
+               impl bool : Serialize { \
+                 toJson => { return select(self, \"t\", \"f\"); }, \
+                 size => unsupported \"no size\", \
                } \
              }",
         );
-        assert_eq!(t.methods.len(), 1);
-        assert_eq!(t.impl_self.len(), 4);
-        assert!(matches!(t.impl_self[0].body, ImplSelfBody::Delegate(ref n) if n == "intToString"));
-        assert!(matches!(t.impl_self[1].body, ImplSelfBody::Expr(_)));
-        assert!(matches!(t.impl_self[2].body, ImplSelfBody::Block(_)));
-        assert!(matches!(t.impl_self[3].body, ImplSelfBody::Unsupported(_)));
+        assert_eq!(t.methods.len(), 2);
+        assert_eq!(t.impls.len(), 2);
+        assert_eq!(t.impls[0].trait_name, "Serialize");
+        assert!(matches!(t.impls[0].target, AxleType::I32));
+        assert_eq!(t.impls[0].methods.len(), 2);
+        assert!(matches!(t.impls[0].methods[0].body, TraitImplBody::Expr(_)));
+        assert!(matches!(
+            t.impls[1].methods[0].body,
+            TraitImplBody::Block(_)
+        ));
+        assert!(matches!(
+            t.impls[1].methods[1].body,
+            TraitImplBody::Unsupported(ref m) if m == "no size"
+        ));
+    }
+
+    #[test]
+    fn test_parse_retired_impl_self_names_the_new_form() {
+        let tokens = tokenize("trait T { fn m(self) : i32; impl Self { i32 => 1 } }").expect("lex");
+        let errors = crate::parse(tokens).expect_err("the retired form must be rejected");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.to_string().contains("impl Type : Trait")),
+            "{errors:?}"
+        );
     }
 }

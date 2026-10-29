@@ -31,7 +31,7 @@ method's HIR lookup key is `"Counter::inc"`, its LLVM symbol is
 | `llvm_name(class, member)` | `("Counter", "inc")` | `"Counter.inc"` | LLVM symbol for a class method, and the name sema gives a method's `HirFunction` |
 | `qualified_method_key(class, method)` | `("Counter", "inc")` | `"Counter.inc"` | The `Class.method` stdlib **export-key** convention (`.` separator — distinct from `qualify`'s `::` HIR key) |
 | `is_qualified_method_key(name)` | `"Counter.inc"` | `true` | Detects the export-key form above |
-| `impl_self_fn(trait_name, idx)` | `("Show", 0)` | `"Show$impl$0"` | HIR key for a trait's `impl Self` branch; consumed by `hir_builder::…::trait_fallback::impl_self_fn_for` |
+| `impl_method_fn(trait_name, method, block_idx)` | `("Show", "hash", 0)` | `"Show$impl$hash$0"` | HIR key for an impl-block arm; consumed by `type_def::TraitImplLowering` and `bound_dispatch::Retargeter` |
 | `trait_box_class(trait, prim)` / `trait_box_shim(box, method)` | `("Doubler", "i32")` / `("__box$Doubler$i32", "double")` | `"__box$Doubler$i32"` / `"__box$Doubler$i32$unbox$double"` | Primitive→trait coercion box and its unbox shim (field `TRAIT_BOX_FIELD` = `"value"`) |
 | `is_internal(name)` | `"__ctor"` | `true` | Synthetic `__`-prefixed name |
 | `is_synthetic_function(name)` | `"Box::__ctor"` | `true` | Ctor/dtor, by terminal suffix; completion, call hierarchy and semantic tokens hide these |

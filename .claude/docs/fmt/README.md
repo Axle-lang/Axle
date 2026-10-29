@@ -220,8 +220,8 @@ rather than reconstructed from the AST (`is_verbatim_decl` →
 `verbatim_decl`, using `brace_balanced_end` to recover the full extent
 when the AST span covers only the leading keyword):
 
-- a **`trait`** — its `impl Self` table is not rebuilt from the AST, so
-  slicing preserves it exactly instead of dropping it.
+- a **`trait`** — its `impl` blocks are not rebuilt from the AST, so
+  slicing preserves them exactly instead of dropping them.
 - a **`@derive` class** — the parser expands the derives into in-place
   methods, so reconstructing the AST would print those synthesised methods,
   which `@derive` then re-synthesises on the next compile (a

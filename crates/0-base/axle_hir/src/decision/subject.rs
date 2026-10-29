@@ -49,6 +49,9 @@ pub enum Subject {
     SlotFusion,
     /// Whether a scattered read is anticipated by a cache hint.
     Prefetch,
+    /// Whether the instances of a class may be held by several owning places,
+    /// and so must be counted.
+    ObjectSharing,
     /// Did this pass change anything a later stage reads.
     ///
     /// Filed for every scheduled pass by the schedule-level observer, whether
@@ -77,12 +80,13 @@ impl Subject {
             Subject::FaultDisposition => "fault disposition",
             Subject::SlotFusion => "slot fusion",
             Subject::Prefetch => "prefetch",
+            Subject::ObjectSharing => "object sharing",
             Subject::PassEffect => "pass effect",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 17] = [
+    pub const ALL: [Subject; 18] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -99,6 +103,7 @@ impl Subject {
         Subject::FaultDisposition,
         Subject::SlotFusion,
         Subject::Prefetch,
+        Subject::ObjectSharing,
         Subject::PassEffect,
     ];
 }
@@ -122,7 +127,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 17);
+        assert_eq!(Subject::ALL.len(), 18);
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

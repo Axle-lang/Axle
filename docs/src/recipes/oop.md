@@ -53,8 +53,9 @@ fn main() : i32 {
 Notes:
 
 - Fields are listed first, separated by semicolons.
-- `constructor(...)` is the one initialiser name. A class has one constructor,
-  with no overloading.
+- `constructor(...)` is the one initialiser name. A class may declare several;
+  `new C(args)` picks one by argument count, then by argument type, and two
+  candidates that accept the same argument are refused as **E0774**.
 - An instance method names its receiver as its first parameter: `self`,
   `mut self` or `own self`. Constructors receive it implicitly. The body refers
   to the instance through `self`.
@@ -245,7 +246,7 @@ at most one base class; a second one is **E0033**.
 
 ```axle
 class Shape {
-    name : string;
+    pub name : string;
     constructor(name : string) {
         self.name = name;
     }
@@ -337,40 +338,31 @@ local is refused with **E0026** at the implementer; write the method there, or
 reduce the default. A class that implements a trait but ends up with no body
 for a method is always a compile error, never a failure when the call runs.
 
-### `impl Self`: a type satisfies a trait without declaring it
+### `impl` blocks: a type satisfies a trait without declaring it
 
-An `impl Self` block lets concrete types satisfy a trait **without a `: Trait`
-clause on them**. This is how a primitive such as `i32` can satisfy a user
-trait's bound. The trait itself is still declared. What `impl Self` removes is
-the implementer's side of the bargain.
+An `impl Type : Trait { method => body }` block, written inside the trait,
+lets a concrete type satisfy it **without a `: Trait` clause on the type**.
+This is how a primitive such as `i32` can satisfy a user trait's bound, and
+how a `struct` or `enum` can carry a trait without changing its declaration.
+The trait itself is still declared; the block is the trait author's side of
+the bargain.
 
-`Describable` below is an example trait you declare yourself. The stdlib ships
-no trait with an `impl Self` table.
-
-A branch has the form `Type => body`, and it **names no method**. A trait is
-eligible for an `impl Self` table only when it declares **exactly one method**,
-because a branch has nothing with which to say which method its body answers.
-On a trait with two or more methods the table is not kept at all. The trait
-simply lacks the capability, and the first sign is a call that reports the
-method as not found, with nothing pointing back at the table.
-
-A branch body takes one of three forms, plus a rejection marker:
-
-| Form | Meaning |
-|---|---|
-| `i32 => self * 2` | an inline expression; `self` is the receiver value |
-| `i32 => { return …; }` | a block |
-| `i32 => someFn` | a delegation: calls `someFn(self, <method params>)` |
-| `string => unsupported "msg"` | the type satisfies a bound but cannot be called; selecting it is a compile error |
+Each arm names the contract method it answers, so a trait may declare any
+number of methods:
 
 ```axle
 trait Describable {
     fn describe(self) : string;
+    fn size(self) : i32;
 
-    impl Self {
-        i32    => "an integer",
-        f64    => "a float",
-        string => "a string",
+    impl i32 : Describable {
+        describe => "an integer",
+        size => 4,
+    }
+
+    impl f64 : Describable {
+        describe => "a float",
+        size => 8,
     }
 }
 
@@ -380,35 +372,42 @@ fn take(x : Describable) : string {
 
 fn main() : i32 {
     let n : i32 = 42;
-    println(n.describe());   // "an integer": dispatched to the i32 branch
-    println(take(n));        // the same branch, reached through a trait slot
-    println(take(1.5));      // "a float"
+    println(n.describe());   // "an integer"
+    println(take(n));        // the same body, reached through a trait slot
     return 0;
 }
 ```
 
-A call on a concrete type (`n.describe()`) resolves statically to the matching
-branch, so `i32` carries the trait method with no `: Trait` clause.
+An arm body is one of three forms, plus a rejection marker:
 
-A type in the table can also flow where a trait-typed value is expected: as an
+| Form | Meaning |
+|---|---|
+| `size => 4` | an inline expression; `self` is the receiver value |
+| `size => { return 4; }` | a block |
+| `size => sizeOf(self)` | an ordinary call |
+| `size => unsupported "msg"` | the type satisfies a bound but cannot be called: a direct or bound call is **E0015** |
+
+A method with a default may be omitted; the default runs for that type. A
+class is **not** a target: it carries its own `: Trait` clause (**E0784**). A
+generic trait is refused for now (**E0780**): the contract names its type
+parameters and a bound does not bind its arguments yet.
+
+A type in a block can also flow where a trait-typed value is expected: as an
 argument (`take(42)`), as a variable (`let x : Describable = 42;`), or as a
-return value (`fn make() : Describable { return 42; }`). At each such boundary
-the compiler boxes the value in a small synthesised wrapper that carries the
-type tag, so trait dispatch works unchanged.
+return value. At each such boundary the compiler boxes the value in a small
+synthesised wrapper that carries the type tag, so trait dispatch works
+unchanged.
 
-The box is a plain field copy, so it is offered only for a type whose copy owns
-nothing: a numeric, `bool` or `char` primitive, or a `struct` or `enum` whose
-fields and payloads are all such primitives. Everything else in the table keeps
-its statically dispatched method and still satisfies a bound, but it cannot flow
-into a trait-typed slot. `take(s)` with `s : string` is **E0001**, because a box
-holding a `string` would own a buffer that the box's copy does not release.
-
-A primitive type argument can also receive a bound method through a type
-parameter: `item.describe()` where `item : T` and `T = i32` works the same way
-as it does for a class type argument.
+The box is a plain field copy, so it is offered only for a type whose copy
+owns nothing: a numeric, `bool` or `char` primitive, or a `struct` or `enum`
+whose fields and payloads are all such primitives. Everything else in the
+block keeps its statically dispatched method and still satisfies a bound, but
+it cannot flow into a trait-typed slot. `take(s)` with `s : string` is
+**E0001**, because a box holding a `string` would own a buffer that the
+box's copy does not release.
 
 > **Note**
-> An escaping boxed primitive held through a trait-typed binding (returned, or
+> An escaping boxed value held through a trait-typed binding (returned, or
 > stored in a trait-typed field) is kept alive rather than freed once. The cost
 > is a small, bounded leak. There is no dangling read and no double free.
 
@@ -433,6 +432,10 @@ heap-allocated on their own. Each may declare **inherent methods**, and each may
 implement a trait with the same `: Trait` clause a class uses. Conformance is
 checked the same way: E0026 for a missing contract method, E0029 for a
 signature mismatch.
+
+When the value type is not yours to edit, the trait's author can equip it from
+the trait with an [`impl` block](#impl-blocks-a-type-satisfies-a-trait-without-declaring-it)
+instead; the two routes are exclusive for one trait and one type (**E0783**).
 
 ```axle
 trait Area {
@@ -853,7 +856,7 @@ behind a base-typed binding, narrow it with an `is` test
 | Share fields and method bodies | a base class (`class Child : Base`) |
 | Document a contract several classes satisfy | a `trait`, satisfied with `: Trait` in the class header |
 | Runtime polymorphism (a different body per concrete type) | a `trait`-typed or `dyn Trait` parameter, or `is`-narrowing of a base binding |
-| A shared implementation any type can opt into without a `: Trait` clause | a trait with an `impl Self` table |
+| A shared implementation a primitive or value type can opt into without a `: Trait` clause | a trait with an `impl Type : Trait` block |
 | Layered specialisation (Shape, then Circle, then ColoredCircle) | an inheritance chain |
 | Synthesise `equals`, `compareTo`, `hashCode`, `toString` or `clone` | `@derive(Eq, Ord, Hashable, ToString, Clone)` |
 
@@ -903,7 +906,7 @@ I/O class follows it, and it pairs with `defer`:
 
 ```axle
 class FileHandle {
-    fd : i32;
+    pub fd : i32;
     constructor(fd : i32) {
         self.fd = fd;
     }
@@ -999,7 +1002,8 @@ fn main() : i32 {
 |---|---|---|
 | Multiple base classes | Not supported: a class has one base | Put shared capabilities in traits |
 | Virtual dispatch through a base-typed class variable | Not provided: class calls resolve on the declared type | Narrow with `is`, or model the capability as a `trait` |
-| `impl Self` on a trait with two or more methods | The table is dropped without a diagnostic at the table; the call reports the method as not found | Declare the trait with one method, or give the implementer a `: Trait` clause |
+| A generic trait carrying an impl block | Refused (**E0780**): a generic bound does not bind its arguments yet | Apply the trait at the type site, or drop the type parameter |
+| A class as an impl-block target | Refused (**E0784**): a class carries its own `:` clause | Declare `: Trait` on the class |
 | `for (x of collection)` over a user collection without a protocol | Rejected with **E0517** | Declare `hasNext()` / `next()` or `nextSlot()` / `elementAt()` ([Iterating your own types](../language/generics-and-traits.md#iterating-your-own-types)), or write an index loop |
 | Heap `T[]` literal of owning objects | Not offered: an array of classes with destructors, `Shared<U>`, or owned strings stays inline | Use `ArrayList<Shared<T>>` for a growable collection of owned objects |
 | A boxed primitive escaping through a trait-typed binding | Kept alive once, not freed (a bounded leak) | Return the primitive by value where the trait boundary is not needed |

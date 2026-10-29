@@ -33,11 +33,12 @@ pub(crate) mod transform;
 pub mod transforms_schedule;
 
 pub use concurrency::async_lowering;
-pub use dispatch::{ctor_inline, factory_inline, inline_trivial, prim_bound_dispatch};
+pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial};
 pub use idioms::{array_idioms, upsert_idiom};
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
 
+pub(crate) use memory::object_sharing;
 pub(crate) use memory::param_rc_convention;
 pub use memory::{
     drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,

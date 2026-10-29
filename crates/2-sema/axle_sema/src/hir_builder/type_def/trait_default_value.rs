@@ -36,7 +36,7 @@ use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
 
 use super::supertypes::value_traits;
 use super::trait_default_carry::DependencyGraft;
-use super::trait_source::{TraitScope, VisibleTrait};
+use super::trait_source::{DefaultGraft, TraitScope, VisibleTrait};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, DefaultReceiver};
 
@@ -148,12 +148,13 @@ fn reserve_default_grafts(
         ctx: &*ctx,
     };
     let method_names = defaulted_grafts(decl, &scope);
-    for method_name in method_names {
-        let placeholder = HirFunction::placeholder(naming::qualify(decl.name, &method_name), span);
+    for graft in method_names {
+        let placeholder = HirFunction::placeholder(naming::qualify(decl.name, &graft.method), span);
         let function = ctx.program.push_function(placeholder);
         ctx.program.record_trait_default_impl(TraitDefaultImpl {
             class_id: type_id,
-            method_name,
+            method_name: graft.method,
+            trait_id: graft.trait_id,
             function,
         });
     }
@@ -228,10 +229,14 @@ fn fill_default_bodies(
 /// The names of the defaulted trait methods a value type omits, deduped — the
 /// set to graft. Decided purely from the AST: a method the type declares as its
 /// own member wins over the default and is left out.
-fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<String> {
+fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<DefaultGraft> {
     let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<DefaultGraft> = Vec::new();
     for visible in value_traits(decl.implements, scope) {
+        let trait_id = match &visible {
+            VisibleTrait::Local(decl) => scope.ctx.naming.ids.lookup_type(&decl.name),
+            VisibleTrait::Dependency { id, .. } => Some(*id),
+        };
         for m in &visible.decl().methods {
             if m.default_body.is_none() {
                 continue;
@@ -240,7 +245,10 @@ fn defaulted_grafts(decl: &ValueTypeDecl, scope: &TraitScope<'_, '_>) -> Vec<Str
                 continue;
             }
             if seen.insert(m.name.clone()) {
-                out.push(m.name.clone());
+                out.push(DefaultGraft {
+                    method: m.name.clone(),
+                    trait_id,
+                });
             }
         }
     }

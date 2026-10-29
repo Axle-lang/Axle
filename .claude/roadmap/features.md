@@ -688,8 +688,8 @@ The type-system refonte wired the trait / generics surfaces (landed work in
 
 **Still deferred.** Owned-trait representation (single-free of an escaping boxed
 primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
-§5.11.5) and blanket `impl Self for _` membership in the primitive-conformance
-table (§5.11.6).
+§5.11.5) and blanket impl membership in the primitive-conformance table
+(§5.11.6).
 
 5. **Primitive→trait coercion — escaping single-free residual.** Box-on-coercion
    is wired at every primitive→trait slot. Residual: an escaping heap box
@@ -708,19 +708,63 @@ table (§5.11.6).
    - **Taille** : L.
    - **Dépendances** : §83 (champ typé trait), §5.11.6 (conformité des primitifs).
 
-6. **Blanket `impl Self` branches are outside bound satisfaction.**
-   `resolve_impl_self_types` (`type_def/trait_def.rs`) records only exact
-   type patterns in `trait_impl_self`, so a primitive covered *only* by an
-   `impl Self { _ => … }` / `_ where …` branch fails a `<T: Trait>` bound
-   with E0601 (`instantiate/bounds.rs::satisfies` reads exact membership).
-   Exact membership is the wrong table for an unbounded covered set; the
-   answer is a structural-conformance path for primitives, beside the one
-   `satisfies` already runs for classes. Ergonomics, no soundness.
-   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs` (`resolve_impl_self_types`, ne garde que les motifs exacts), `instantiate/bounds.rs` (`satisfies`, sous `crates/2-sema/axle_sema/src/hir_builder/`).
-   - **Docs** : `.claude/docs/sema/typing/traits-and-generics.md`, `docs/src/recipes/oop.md` (« impl Self »).
+6. **Blanket impls have no spelling.**
+   An impl block names one concrete target type (a primitive, `string`, a
+   `struct` or an `enum`); there is no `_` / `_ where …` form, so a type is
+   equipped only by being named. A structural-conformance path for primitives,
+   beside the one `satisfies` already runs for classes, would let a blanket
+   form cover an unbounded set later. Ergonomics, no soundness.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, sous `crates/2-sema/axle_sema/src/hir_builder/`).
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics.md`, `docs/src/recipes/oop.md` (« impl blocks »).
    - **Ce qui bloque** : la table d'appartenance exacte ne représente pas un ensemble couvert non borné ; il faut un chemin de conformité structurelle pour les primitifs.
-   - **Garde** : un `compile_pass` d'une borne `<T: Trait>` satisfaite par un `impl Self { _ => … }`.
+   - **Garde** : un `compile_pass` d'une borne `<T: Trait>` satisfaite sans nommer le type.
    - **Taille** : M.
+   - **Dépendances** : aucune.
+
+7. **An impl-block arm cannot read the fields of a struct declared below its trait.**
+   Pass 3 lowers declarations in source order and `TraitImplLowering` lowers a
+   block's arms where the trait stands, so a struct or enum target declared
+   further down is still a reservation whose fields are empty. Repro: a
+   `trait Area { fn area(self) : i32; impl Rect : Area { area => self.w } }`
+   followed by `struct Rect { w : i32; }` reports **E0016** (`Field w not found
+   on type Rect`) at the arm. The same order also hides the block's methods from
+   any function declared above the trait. Kind checks and the content checks of
+   `hir_checks::impl_target_shape` do not depend on the order.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : les définitions de types et les corps se lisent dans la même passe ; il faut séparer la pose des définitions du lowering des corps pour que les blocs voient toutes les cibles.
+   - **Garde** : un `compile_pass` où la cible est déclarée sous le trait et un bras lit un champ.
+   - **Taille** : M.
+   - **Dépendances** : aucune.
+
+8. **An impl block does not reach a supertrait contract, a nullable receiver, or a struct's `:` clause.**
+   - A **supertrait**: `answers_contract` reads the trait's own `methods`, and the box inventory mints only the block's trait, so `trait B : A` + `impl X : B` cannot answer or dispatch an `A` method.
+   - A **nullable** struct/enum receiver (`Rect | null`, `?.`): `try_impl_method` peels only the owning wrappers, so the call reports E0015.
+   - A **struct type argument with a `:` clause** (no block) in a generic bound: `bound_dispatch` finds no impl row and no class body, so the `TraitMethod` survives with a value receiver and codegen refuses with `TRAIT_DISPATCH_RECEIVER_NOT_PTR`. The shape predates blocks.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs` (`answers_contract`), `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`, `crates/2-sema/axle_sema/src/hir_passes/dispatch/bound_dispatch.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : a contract closure for blocks, nullable payload unwrapping, and a static body for a struct's clause method.
+   - **Garde** : a `compile_pass` per shape once fixed.
+   - **Taille** : L.
+   - **Dépendances** : aucune.
+
+9. **A trait default whose trait was not known at reservation.**
+   A graft row now carries the trait id the reservation could name — a local
+   trait declared above the implementer, or a dependency trait — so a call
+   lowered **above** the class reads the contract (return type, arity,
+   coercions) instead of the placeholder function, which has no body yet. Two
+   shapes still fall back to the reserved function's signature:
+   - a local trait declared **below** the implementer (pass 1 has no id for it
+     when the graft is reserved);
+   - a stdlib trait whose name lookup misses (the trait is synthesized under a
+     name the reservation does not see).
+   A generic trait's contract is deliberately not used: the graft's specialised
+   body is the authority.
+   - **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
+   - **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md`.
+   - **Ce qui bloque** : a trait declared below its implementer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
+   - **Garde** : `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
+   - **Taille** : S.
    - **Dépendances** : aucune.
 
 Note: `dyn Trait` is a clarity marker over the RTTI path today (no real

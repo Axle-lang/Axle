@@ -274,7 +274,7 @@ use std::text::StringBuilder;
 
 fn buildCsv(rows : ArrayList<i32>) : string {
     let sb : StringBuilder = new StringBuilder();
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < rows.size()) {
         if (i > 0) {
             sb.append(",");
@@ -736,7 +736,7 @@ use std::text::StringBuilder;
 
 fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < parts.size()) {
         if (i > 0) {
             sb.append(sep);
@@ -800,7 +800,7 @@ use std::text::StringBuilder;
 
 fn slowJoin() : string {
     // BAD: quadratic, every pass copies the growing string.
-    let s : string = "";
+    let mut s : string = "";
     for (i of 0..1000) { s = s + " " + i; }
     return s;
 }

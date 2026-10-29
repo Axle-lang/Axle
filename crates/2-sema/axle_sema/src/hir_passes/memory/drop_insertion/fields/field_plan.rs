@@ -33,8 +33,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, SlotOwnership, TypeId,
+    ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
@@ -44,6 +44,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
+use crate::hir_builder::synth_dtor::shared_slots::fields_with_shared_slots;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The release a displaced value of an eligible field gets — the cleanup the
@@ -88,6 +89,7 @@ impl FieldPlan {
         // allocation or a literal, so the same whole-program fact the
         // destructor reads answers it here — nothing else can.
         let owned_strings = owned_string_fields(program);
+        let shared_slots = fields_with_shared_slots(program, ownership);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
             .iter()
@@ -131,10 +133,17 @@ impl FieldPlan {
             else {
                 continue;
             };
-            let string_elems = string_elem_ownership(program, origin, index);
+            let elements = ElementOwnership {
+                strings: string_elem_ownership(program, origin, index),
+                objects: if shared_slots.contains(&key) {
+                    SlotOwnership::Borrowed
+                } else {
+                    SlotOwnership::Owned
+                },
+            };
             let owns_string = owned_strings.contains(&key);
             let Some(cleanup) =
-                owned_field_cleanup(&ty, &dtor_classes, &trait_ids, string_elems, owns_string)
+                owned_field_cleanup(&ty, &dtor_classes, &trait_ids, elements, owns_string)
             else {
                 continue;
             };

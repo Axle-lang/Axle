@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
-    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl,
-    TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
+    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl,
+    UseDecl, VariableDecl,
 };
 use axle_diagnostics::Span;
 use axle_hir::{naming, DeclaredKind, GlobalId};
@@ -156,25 +156,17 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         {
             return;
         }
-        // Reserve a slot per lowerable `impl Self` branch (pass 3 fills it),
-        // keyed by branch index so the two stay aligned. Single-method
-        // traits only; an `Expr`/`Block`/`Delegate` branch becomes a
-        // dispatchable method, an `unsupported` body is skipped.
-        if t.methods.len() != 1 {
-            return;
-        }
-        for (idx, branch) in t.impl_self.iter().enumerate() {
-            let lowerable = matches!(branch.pattern, TypePattern::Type(_))
-                && matches!(
-                    branch.body,
-                    ImplSelfBody::Expr(_) | ImplSelfBody::Block(_) | ImplSelfBody::Delegate(_)
-                );
-            if !lowerable {
-                continue;
+        // Reserve one slot per impl-block arm and per omitted default, so a
+        // call lowered before the trait's body can find the body it will run.
+        for (block_idx, block) in t.impls.iter().enumerate() {
+            for slot in block.reserved_methods(&t.methods) {
+                let key = naming::impl_method_fn(&t.name, slot.name, block_idx);
+                if ctx.naming.ids.lookup_function(&key).is_some() {
+                    continue;
+                }
+                let fid = self.take_fn(ctx, &key, slot.span);
+                ctx.naming.ids.insert_function(key, fid);
             }
-            let key = naming::impl_self_fn(&t.name, idx);
-            let fid = self.take_fn(ctx, &key, branch.span);
-            ctx.naming.ids.insert_function(key, fid);
         }
     }
 

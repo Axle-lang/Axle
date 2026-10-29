@@ -2,39 +2,39 @@
 //! dispatch, stamped by sema and read by codegen (CONV-001).
 //!
 //! A method call that does not resolve to a class method table entry may
-//! still be supplied by a trait the receiver satisfies — an `impl Self`
-//! branch ([`ImplSelfMethod`]) or a grafted default body
-//! ([`TraitDefaultImpl`]). Both point at a free `HirFunction` whose leading
-//! parameter is the receiver, dispatched as `HirCallTarget::Function`.
+//! still be supplied by a trait the receiver satisfies — an impl-block method
+//! ([`ImplMethod`]) or a grafted default body ([`TraitDefaultImpl`]). Both
+//! point at a free `HirFunction` whose leading parameter is the receiver,
+//! dispatched as `HirCallTarget::Function`.
 
 use crate::{FunctionId, HirType, TypeId};
 
-/// One lowered `impl Self` branch — a trait method body for a concrete
-/// `receiver` type, held in `function` (its leading param is the receiver,
-/// i.e. `self`). See [`crate::HirProgram::impl_self_methods`].
-///
-/// **One row answers a single-method trait, and only that.** A row names no
-/// method, so a reader that resolves a call must take the row the receiver
-/// selects and trust that there is exactly one method it could belong to: the
-/// row is keyed on `(trait, receiver)` alone, and every reader of
-/// [`crate::HirProgram::impl_self_methods`] is written to that key. A
-/// multi-method trait has no such row — sema lowers no branch for one — so a
-/// reader here cannot be handed a row whose method it would have to guess.
+/// One lowered `method => body` arm — the body a trait's impl block gives
+/// `method` for a concrete `receiver`. `function` takes the receiver as its
+/// leading `self` parameter. See [`crate::HirProgram::impl_methods`].
 #[derive(Debug, Clone)]
-pub struct ImplSelfMethod {
+pub struct ImplMethod {
     pub trait_id: TypeId,
     pub receiver: HirType,
+    /// The contract method this body answers.
+    pub method: String,
     pub function: FunctionId,
 }
 
-/// A trait default body grafted onto a class that omits the method. See
-/// [`crate::HirProgram::trait_default_impls`]. `class_id` is the implementing
-/// class; `method_name` is the trait contract method; `function` is the
-/// lowered free function whose leading param is the class receiver.
+/// A trait default body grafted onto an implementer that omits the method.
+/// See [`crate::HirProgram::trait_default_impls`]. `class_id` is the
+/// implementer (a class, struct or enum); `method_name` is the trait contract
+/// method; `function` is the lowered free function whose leading param is the
+/// receiver.
 #[derive(Debug, Clone)]
 pub struct TraitDefaultImpl {
     pub class_id: TypeId,
     pub method_name: String,
+    /// The trait whose default body this row grafts, when its id was known at
+    /// reservation — a local trait declared above the implementer, or a
+    /// dependency trait. `None` when the reservation could only name it; a
+    /// caller then falls back to the graft function's own signature.
+    pub trait_id: Option<TypeId>,
     pub function: FunctionId,
 }
 
@@ -83,7 +83,7 @@ pub struct WhenMethod {
 /// offset 0 — exactly the shape codegen's trait dispatch loads off a receiver
 /// pointer. `shims[i]` is the `FunctionId` to run for the `i`-th trait
 /// contract method: it loads the boxed value and tail-calls the concrete
-/// body (a primitive `impl Self` value-self body, or the struct/enum's
+/// body (a primitive impl-block value-self body, or the struct/enum's
 /// inherent method / grafted default), passing the receiver in the shape
 /// that body's own `self` slot declares.
 #[derive(Debug, Clone)]

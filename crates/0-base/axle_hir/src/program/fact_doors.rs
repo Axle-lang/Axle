@@ -13,11 +13,20 @@ use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
 use super::facts::loop_guard::HirLoopGuardRanges;
-use super::model::dispatch_tables::{ImplSelfMethod, TraitDefaultImpl, TraitEdgeArgs};
+use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::HirProgram;
 use crate::ids::{FunctionId, HirNodeId, TypeId};
 
 impl HirProgram {
+    /// Replace the sites behind every class's sharing verdict — the one write
+    /// door of [`Self::sharing_witnesses`]. The list is sorted here, so a report
+    /// read from it is byte-stable whatever order the analysis found the sites.
+    pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
+        witnesses.sort();
+        witnesses.dedup();
+        self.sharing_witnesses = witnesses;
+    }
+
     /// Record the type arguments a class states for a generic trait it lists.
     /// The lowering of a class's `:` clause writes the rows, and generic
     /// instantiation copies a template's rows onto each instance with the
@@ -161,10 +170,10 @@ impl HirProgram {
         self.call_interface_facts = call_interface_facts;
     }
 
-    /// Replace [`Self::impl_self_methods`] with the methods the primitive-bound
+    /// Replace [`Self::impl_methods`] with the methods the primitive-bound
     /// dispatch pass kept.
-    pub fn set_impl_self_methods(&mut self, impl_self_methods: Vec<ImplSelfMethod>) {
-        self.impl_self_methods = impl_self_methods;
+    pub fn set_impl_methods(&mut self, impl_methods: Vec<ImplMethod>) {
+        self.impl_methods = impl_methods;
     }
 
     /// Record a trait default method body grafted onto an implementing class.
@@ -172,8 +181,8 @@ impl HirProgram {
         self.trait_default_impls.push(default_impl);
     }
 
-    /// Record a trait `impl Self` method body lowered to a free function.
-    pub fn record_impl_self_method(&mut self, method: ImplSelfMethod) {
-        self.impl_self_methods.push(method);
+    /// Record an impl-block method body lowered to a free function.
+    pub fn record_impl_method(&mut self, method: ImplMethod) {
+        self.impl_methods.push(method);
     }
 }
