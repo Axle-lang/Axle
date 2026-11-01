@@ -21,7 +21,8 @@
 //! * [`build_modules::native_scan`] — Rust-side `#[axle_native]`
 //!   extraction + cross-checking against `.axle` declarations.
 //! * [`build_modules::native_raise`] — the fallibility crossing: a shim
-//!   that can raise must carry the error placeholder and a declared `!`.
+//!   that can raise must carry the error placeholder and declare every class
+//!   it can arm.
 
 /// The reactor's archive, linked and never named as a Rust item.
 ///
@@ -134,7 +135,7 @@ mod generic_body_refs;
 mod metadata;
 #[path = "build_modules/method_links.rs"]
 mod method_links;
-#[path = "build_modules/native_raise.rs"]
+#[path = "build_modules/native_raise/mod.rs"]
 mod native_raise;
 #[path = "build_modules/native_scan.rs"]
 mod native_scan;
@@ -227,6 +228,14 @@ fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
     let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
     let mut issues: Vec<String> = Vec::new();
+
+    // The fallibility analysis is crate-wide: a shim that raises through a
+    // helper in a sibling module is fallible too, and the per-file scan the
+    // coherence check runs cannot see that edge. Parse the whole tree once.
+    let native_dir = env_path("CARGO_MANIFEST_DIR")?.join("native");
+    let (fallibility, fallibility_issues) = native_raise::load_fallibility(&native_dir);
+    issues.extend(fallibility_issues);
+
     let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
 
     // Each module is sema'd in isolation, so a sibling's classes must be
@@ -252,7 +261,7 @@ fn run_pipeline() -> Result<(), BuildError> {
         let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
             for path in &native_files_for(native) {
-                match native_scan::extract_axle_native_symbols(path) {
+                match native_scan::extract_axle_native_symbols(path, &fallibility) {
                     Ok(syms) => rust_symbols.extend(syms),
                     Err(e) => issues.push(format!("scanning {}: {}", path.display(), e)),
                 }

@@ -21,13 +21,13 @@ fn handle_closes(program: &HirProgram, function: &str) -> usize {
 /// passed to: an `async` handler takes it, a sync reader borrows it.
 const ACCEPTORS: &str = "use std::net::ServerSocket;\n\
      use std::net::Socket;\n\
-     async fn handle(peer : Socket) : i32 ! IOException {\n\
+     async fn handle(peer : Socket) : i32 ! IOException, IllegalArgumentException {\n\
          let msg : string = await peer.readAsync(64);\n\
          peer.close();\n\
          return 1;\n\
      }\n\
      fn peek(peer : Socket) : i32 { return 1; }\n\
-     async fn acceptOne(srv : ServerSocket) : i32 ! IOException {\n\
+     async fn acceptOne(srv : ServerSocket) : i32 ! IOException, IllegalArgumentException {\n\
          let peer : Socket = await srv.acceptAsync();\n\
          let h : Future<i32> = handle(peer);\n\
          return await h;\n\

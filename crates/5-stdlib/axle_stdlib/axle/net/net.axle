@@ -443,8 +443,18 @@ class Socket : Closeable {
     /**
      * Read the next inbound chunk (up to max bytes) without blocking
      * the event loop. An empty string means the peer closed.
+     *
+     * The bytes are rendered as an owned `string` through the validating byte
+     * bridge: an interior NUL is refused with `IllegalArgumentException`
+     * rather than copied, because a payload is also read as a C string at the
+     * libc boundary (`Console::print` stops at the first NUL). A payload that
+     * may hold NUL bytes is binary and belongs on `getInputStream()` /
+     * `SocketInputStream.readBytes`, which moves bytes unchanged.
+     *
+     * @throws IOException when the read fails or a close ends it
+     * @throws IllegalArgumentException when the received bytes hold a NUL
      */
-    pub extern "C" fn readAsync(self, max : i32) : Future<string> ! IOException;
+    pub extern "C" fn readAsync(self, max : i32) : Future<string> ! IOException, IllegalArgumentException;
 
     /**
      * Flush every byte of data to the peer without blocking the

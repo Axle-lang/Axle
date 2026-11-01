@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# A `rustup` stand-in for the platform-cross skip fixture.
+#
+# On this fixture's world the DEFAULT toolchain has every cross target and the
+# pinned one has none. `target list --installed` with no `--toolchain` (the
+# probe this gate used to run) answers for the default and says "installed";
+# `--toolchain <the pinned one>` answers for the toolchain the build actually
+# uses and says "missing". The gate under test must ask the second.
+set -u
+
+HOST="$(rustc -vV | sed -n 's/^host: //p')"
+
+case "$*" in
+    "show active-toolchain")
+        printf '%s\n' "1.94.1-${HOST} (overridden by 'rust-toolchain.toml')"
+        ;;
+    "toolchain list")
+        printf '%s\n' "1.94.1-${HOST} (active)" "nightly-2026-01-15-${HOST}"
+        ;;
+    "target list --installed")
+        printf '%s\n' \
+            "${HOST}" \
+            x86_64-pc-windows-gnu \
+            x86_64-unknown-linux-gnu \
+            aarch64-unknown-linux-gnu \
+            aarch64-pc-windows-msvc
+        ;;
+    "target list --installed --toolchain "*)
+        printf '%s\n' "${HOST}"
+        ;;
+    *)
+        exit 1
+        ;;
+esac

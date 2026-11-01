@@ -49,7 +49,7 @@ fn firstByte(host : string) : i32 ! IOException {
 | `connectWithin(millis)` | `(i32) : void` — connect under a deadline covering the name resolution **and** the connect; `0` keeps the default network deadline | `IOException` |
 | `close` | `() : void` | `IOException` |
 | `connectAsync` | `() : Future<void>` | `IOException` |
-| `readAsync(max)` | `(i32) : Future<string>` | `IOException` |
+| `readAsync(max)` | `(i32) : Future<string>` | `IOException`, `IllegalArgumentException` |
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
 `connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async
@@ -66,6 +66,13 @@ connect in `connect.rs`.
   *hostname* resolves and connects there, because a name lookup must not run
   on the event-loop thread — under the same network deadline the blocking
   verbs use (`timeout::resolve_with_timeout`), as `dnsResolveAsync` is.
+- **A NUL in the payload is `IllegalArgumentException`, not EOF.** The chunk
+  goes through the validating byte bridge, which refuses an interior NUL: the
+  payload is also read as a C string at the libc boundary (`Console::print`
+  stops there). `readAsync` declares the class beside `IOException`, so a
+  caller that catches only the transport failure does not run on over it.
+  Binary payloads belong on `SocketInputStream.readBytes`, which moves bytes
+  unchanged.
 
 See the "IO as futures" section of [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 

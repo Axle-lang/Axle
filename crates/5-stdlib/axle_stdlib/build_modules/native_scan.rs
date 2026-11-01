@@ -6,9 +6,9 @@
 //! asserts every `extern "C" fn` in the `.axle` is satisfied by a Rust
 //! export, with the receiver + arity the call site passes. The *fallibility*
 //! crossing — a shim that can reach a raise must carry the error placeholder
-//! and a `!` on its declaration — lives in [`super::native_raise`], because a
-//! bodyless native is classified by that clause alone (`may_throw`) and
-//! codegen emits no post-call poll without it.
+//! and declare the class(es) it raises — lives in [`super::native_raise`],
+//! because a bodyless native is classified by that clause alone (`may_throw`)
+//! and codegen emits no post-call poll without it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -17,36 +17,41 @@ use std::{fs, iter};
 use axle_ast::{link_symbol, AxleType, ClassMember, DeclarationKind, ExternLink};
 use axle_common::abi::stdlib_symbol;
 
-use super::native_raise::{self, FallibleShim};
+use super::native_raise::{self, Fallibility, FallibleShim, RaisedClasses};
 use super::{metadata, BuildError};
 
 /// The shape of one `#[axle_native]` Rust shim, recovered for the
 /// coherence check: total declared parameter count, how many of those are
 /// `*mut AxleException` (the throwing-ABI placeholder codegen omits at the
-/// call site), and whether the body can reach the runtime's raise door.
+/// call site), and the classes its body can arm.
 /// `param_count - exc_ptr_count` is the "real" arity — the receiver + user
 /// args the call site passes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 pub(crate) struct RustSig {
     pub(crate) param_count: usize,
     pub(crate) exc_ptr_count: usize,
-    pub(crate) raises: bool,
+    pub(crate) raised: RaisedClasses,
 }
 
 /// Scan a `native/*.rs` file for `#[axle_native]` attributes and map each
 /// annotated function's symbol name to its [`RustSig`]. The coherence
 /// check pairs every `.axle` `extern "C" fn` with a correspondingly-named
 /// Rust shim AND verifies their receiver + arity agree.
-pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashMap<String, RustSig>, String> {
+pub(crate) fn extract_axle_native_symbols(
+    path: &Path,
+    fallibility: &Fallibility,
+) -> Result<HashMap<String, RustSig>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    extract_symbols_from_source(&text)
+    extract_symbols_from_source(&text, fallibility)
 }
 
 /// The source-string half of [`extract_axle_native_symbols`], so a unit test
 /// can hand it a fixture instead of writing a file.
-fn extract_symbols_from_source(text: &str) -> Result<HashMap<String, RustSig>, String> {
+fn extract_symbols_from_source(
+    text: &str,
+    fallibility: &Fallibility,
+) -> Result<HashMap<String, RustSig>, String> {
     let file: syn::File = syn::parse_str(text).map_err(|e| e.to_string())?;
-    let raising = native_raise::raising_functions(&file);
 
     let mut out = HashMap::new();
     for item in &file.items {
@@ -71,7 +76,7 @@ fn extract_symbols_from_source(text: &str) -> Result<HashMap<String, RustSig>, S
             RustSig {
                 param_count: func.sig.inputs.len(),
                 exc_ptr_count,
-                raises: raising.contains(&name),
+                raised: fallibility.classes_of(&name),
             },
         );
     }
@@ -223,9 +228,9 @@ fn crossing_issue(
         None => format!("free function `{}`", nref.method),
     };
     native_raise::crossing_issue(FallibleShim {
-        raises: sig.raises,
+        raised: &sig.raised,
         exc_ptr_count: sig.exc_ptr_count,
-        throws_empty: nref.throws.is_empty(),
+        declared: nref.throws.as_slice(),
         description: &description,
         symbol,
         axle_file,
@@ -430,6 +435,14 @@ fn throw_names(throws: &[AxleType]) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// The crate-graph facts a one-file fixture supplies: the shim and its
+    /// helpers are all this file declares, in the module the symbol names.
+    fn fallibility_of(source: &str) -> Fallibility {
+        let file: syn::File = syn::parse_str(source).expect("the fixture parses");
+        let module = vec!["text".to_string()];
+        Fallibility::of(&[(module, file)])
+    }
+
     /// Happy path: a valid `.axle` snippet with one `extern "C" fn` is parsed
     /// and yields the expected `NativeFnRef`.
     #[test]
@@ -504,14 +517,14 @@ mod tests {
         let buggy = RustSig {
             param_count: 2,
             exc_ptr_count: 1,
-            raises: false,
+            raised: RaisedClasses::default(),
         };
         assert!(arity_issue(&nref, "sym", &buggy, false, Path::new("net.axle")).is_some());
         // Correct shim: (handle, url, *mut AxleException) — 2 non-error args.
         let correct = RustSig {
             param_count: 3,
             exc_ptr_count: 1,
-            raises: false,
+            raised: RaisedClasses::default(),
         };
         assert!(arity_issue(&nref, "sym", &correct, false, Path::new("net.axle")).is_none());
     }
@@ -530,7 +543,7 @@ mod tests {
         let shim = RustSig {
             param_count: 2,
             exc_ptr_count: 1,
-            raises: false,
+            raised: RaisedClasses::default(),
         }; // (url, *mut AxleException)
         assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
     }
@@ -547,7 +560,8 @@ fn __axle_stdlib_text_boom(_err: *mut AxleException) {
     AxleException::raise(\"IllegalArgumentException\", \"boom\");
 }";
         let axle = "extern \"C\" fn boom() : void;";
-        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
         let err =
             validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
                 .expect_err("a raising shim with a `!`-less declaration must be refused");
@@ -569,7 +583,8 @@ fn __axle_stdlib_text_boom(err: *mut AxleException) {
     AxleException::raise(\"IllegalArgumentException\", \"boom\");
 }";
         let axle = "extern \"C\" fn boom() : void ! IllegalArgumentException;";
-        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
         validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
             .expect("a declared raising shim is the contract the compiler reads");
     }
@@ -585,7 +600,8 @@ fn __axle_stdlib_text_boom(x: i64) {
     AxleException::raise(\"IllegalArgumentException\", \"boom\");
 }";
         let axle = "extern \"C\" fn boom(x : i64) : void ! IllegalArgumentException;";
-        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
         let err =
             validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
                 .expect_err("a raising shim must carry the error placeholder");
@@ -610,11 +626,99 @@ fn __axle_stdlib_text_boom(_err: *mut AxleException) {
     refuse();
 }";
         let axle = "extern \"C\" fn boom() : void;";
-        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
         let err =
             validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
                 .expect_err("a raise reachable through a same-file helper must be refused");
         assert!(err.0.contains("carries no `!` clause"), "got: {}", err.0);
+    }
+
+    /// The class inverter: a shim raising `IllegalArgumentException` under a
+    /// declaration that names `IOException` passes the non-vacuity check and
+    /// still arms a class no poll takes. The build must refuse it and name the
+    /// class it found.
+    #[test]
+    fn test_validate_coherence_raising_an_undeclared_class_is_refused() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(err: *mut AxleException) {
+    AxleException::raise(\"IllegalArgumentException\", \"boom\");
+}";
+        let axle = "extern \"C\" fn boom() : void ! IOException;";
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
+        let err =
+            validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+                .expect_err("a shim raising a class its declaration does not name is refused");
+        assert!(
+            err.0.contains("IllegalArgumentException"),
+            "the refusal names the class that is missing, got: {}",
+            err.0
+        );
+    }
+
+    /// Control for the fixture: the declaration naming the raised class is the
+    /// contract, so it is accepted however many other classes it also names.
+    #[test]
+    fn test_validate_coherence_covered_class_is_accepted() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(err: *mut AxleException) {
+    AxleException::raise(\"IllegalArgumentException\", \"boom\");
+}";
+        let axle = "extern \"C\" fn boom() : void ! IOException, IllegalArgumentException;";
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
+        validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+            .expect("the declaration names the class the shim raises");
+    }
+
+    /// Non-vacuity: a shim that arms nothing is accepted under an empty
+    /// declaration, so the class check is about what the body reaches rather
+    /// than about every shim being fallible.
+    #[test]
+    fn test_validate_coherence_shim_that_raises_nothing_is_accepted() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(_err: *mut AxleException) {
+    let _ = 1;
+}";
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
+        assert!(
+            symbols["__axle_stdlib_text_boom"].raised.classes.is_empty(),
+            "a shim with no raise has no class"
+        );
+        validate_coherence_source(
+            "std/text",
+            Path::new("native/text/text.rs"),
+            "extern \"C\" fn boom() : void;",
+            &symbols,
+        )
+        .expect("no raise, nothing to declare");
+    }
+
+    /// A raise whose class the scan cannot read is refused by the build,
+    /// never unwrapped and never accepted as "no class": a declaration cannot
+    /// be checked against an incomplete set.
+    #[test]
+    fn test_validate_coherence_raise_with_an_unreadable_class_is_refused() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(err: *mut AxleException) {
+    raise(err, pick_class(), \"boom\");
+}
+fn raise(_err: *mut AxleException, class: &'static str, msg: &str) {
+    AxleException::raise(class, msg);
+}";
+        let axle = "extern \"C\" fn boom() : void ! IOException;";
+        let symbols =
+            extract_symbols_from_source(rust, &fallibility_of(rust)).expect("the fixture parses");
+        let err =
+            validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+                .expect_err("an unreadable class cannot satisfy a declaration");
+        assert!(err.0.contains("cannot determine"), "got: {}", err.0);
     }
 
     /// The declaration's classes are read for the crossing, not assumed.

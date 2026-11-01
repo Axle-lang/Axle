@@ -135,6 +135,7 @@ The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
 - Every thrown or propagated exception — the `RuntimeException` family included — requires an enclosing `!` error-set declaration or a `catch` (E0005), and a stdlib `.axle` source is held to the same rule as a program.
 - `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `!` error set / `catch` / `:` supertype clause — no `use` needed for exception types.
 - A native that may park its caller's task is declared `@wait(parks)` — a word only a stdlib module may write, refused (E0011) in a program. The build carries the fact to every consumer on `HirFunctionExport::wait`, for a wrapper that reaches such a native too, so an `async fn` calling one is E0767.
+- A native whose body can arm an exception class its `.axle` declaration does not name fails the build (the `native_raise` module of `build.rs`), because a `catch` on the declared class would not take it. The class set is resolved over the whole native crate, so a raise reached through a sibling module's helper counts, and a raise whose class the scan cannot read is refused rather than assumed absent. A shim that arms nothing needs no `!`.
 
 ## Modules
 

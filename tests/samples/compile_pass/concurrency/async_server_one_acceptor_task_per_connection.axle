@@ -29,7 +29,7 @@ const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
 
 // Reads one request, echoes it back and records the connection as served.
 // Returns 1, so the fan-in over the handlers adds up to their count.
-fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException {
+fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException, IllegalArgumentException {
     let request : string = await conn.readAsync(64);
     await conn.writeAsync("echo:" + request);
     conn.close();
@@ -40,7 +40,7 @@ fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException {
 // Accepts `n` connections, one per recursion level, each served by its own
 // task. `conn` stays owned here for the whole recursion, so the task that reads
 // it outlives the iteration that accepted it without a close underneath.
-async fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 ! IOException {
+async fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
     let conn : Socket = await listener.acceptAsync();
     let handler : Future<i32> = spawn serveConnection(conn, served);
@@ -49,7 +49,7 @@ async fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 
 }
 
 // One connection, one round trip, run as a coroutine the caller drains.
-async fn oneClient(port : i32, payload : string) : i32 ! IOException {
+async fn oneClient(port : i32, payload : string) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync(payload);
@@ -89,7 +89,7 @@ fn main() : i32 {
     } catch e : TimeoutException {
         println(e.message);
         return 4;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         println(e.message);
         return 5;
     }

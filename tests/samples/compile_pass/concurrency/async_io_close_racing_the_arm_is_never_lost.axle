@@ -39,7 +39,7 @@ fn reader(s : Socket) : i32 {
             return 0;
         }
         return 4;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         return 0;
     }
 }
