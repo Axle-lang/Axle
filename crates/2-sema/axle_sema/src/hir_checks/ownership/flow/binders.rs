@@ -1,4 +1,5 @@
-//! The `match` binders whose storage the scrutinee still releases.
+//! The `match` binders whose storage the scrutinee still releases, and the
+//! ones the payload-move model took over.
 //!
 //! A pattern binding is a **projection**, not an owned copy: the arm
 //! `Slot::Full(g)` loads the payload pointer out of the scrutinee's inline
@@ -6,12 +7,19 @@
 //! `DropEnumPayload` at scope exit. Handing `g` to a new owner therefore gives
 //! one allocation two releasers — the callee, and the enum — which the flow
 //! lattice cannot see as a field charge because the binder is a local, not a
-//! projection expression. Collecting the binder locals whose declared type owns
-//! a released resource makes that question answerable at every transfer site.
+//! projection expression.
+//!
+//! A binder `hir_passes::payload_binder_move` stamped
+//! [`HirLocal::binder_owns_payload`] is the exception: sema moved the payload
+//! out of the scrutinee's union for that arm, so the binder is the one owner
+//! and a transfer is the whole release. Only the remaining binders — a root
+//! binding, a struct sub-pattern, a scrutinee the pass could not prove it
+//! filed — are collected here, and one of those handed on is still E0502.
 //!
 //! Entry: one function's body, its local table, and the program type table (a
 //! root binding's type is a `User` id whose owning variants live there). Exit:
-//! the `match`-bound locals a second owner must not receive. The set is
+//! the `match`-bound locals a second owner must not receive, plus every owning
+//! binder so a transfer leaves a `Consumed` state behind. The set is
 //! function-scoped rather than per arm: a binder's type is what decides
 //! membership, and the arm that binds it is the only place it is live.
 
@@ -24,15 +32,24 @@ use axle_hir::{
 
 use super::state::BindingKey;
 
-/// The `match`-bound locals whose value another owner still releases.
+/// The `match` binders the scrutinee still releases, the ones the payload-move
+/// model took over, and the enum locals those moves leave partially dead.
 #[derive(Default)]
 pub(super) struct ScrutineeOwnedBinders {
-    locals: HashSet<u32>,
+    /// Every binder whose declared type carries a scope-exit release.
+    binders: HashSet<u32>,
+    /// The ones the payload-move model took over: their union slot is cleared
+    /// and the binder owns the release, so a transfer is not a second one.
+    taken_over: HashSet<u32>,
+    /// The enum locals a stamped binder moves a payload out of
+    /// ([`HirLocal::payload_moved_out`]): after the moving arm, the slot behind
+    /// the value's tag is cleared and any later read of the local is refused.
+    moved_scrutinees: HashSet<u32>,
 }
 
 impl ScrutineeOwnedBinders {
     /// Collect every pattern binder reachable from `body` whose declared type
-    /// carries a scope-exit release.
+    /// carries a scope-exit release, split by the payload-move stamp.
     ///
     /// The binder's declared type is its projection's type — the variant field's
     /// for a payload binder, the field's for a struct sub-pattern, the
@@ -43,15 +60,51 @@ impl ScrutineeOwnedBinders {
         let mut collector = Collector {
             program,
             types: &types,
-            out: Self::default(),
+            out: Self {
+                binders: HashSet::new(),
+                taken_over: locals
+                    .iter()
+                    .filter(|l| l.binder_owns_payload)
+                    .map(|l| l.id.0)
+                    .collect(),
+                moved_scrutinees: locals
+                    .iter()
+                    .filter(|l| l.payload_moved_out)
+                    .map(|l| l.id.0)
+                    .collect(),
+            },
         };
         collector.visit_block(body);
         collector.out
     }
 
-    /// `true` when `key` names one of those binders.
+    /// `true` when `key` names a binder whose payload the scrutinee still
+    /// releases.
     pub(super) fn contains(&self, key: BindingKey) -> bool {
-        matches!(key, BindingKey::Local(id) if self.locals.contains(&id))
+        matches!(
+            key,
+            BindingKey::Local(id) if self.binders.contains(&id) && !self.taken_over.contains(&id)
+        )
+    }
+
+    /// `true` when `key` names any owning binder, taken over or not. Used to
+    /// give a binder the `LiveOwned` entry a `let` would have seeded, so the
+    /// first transfer can be charged and the next read is E0501.
+    pub(super) fn is_binder(&self, key: BindingKey) -> bool {
+        matches!(key, BindingKey::Local(id) if self.binders.contains(&id))
+    }
+
+    /// `true` when `local` is a binder the payload-move model took over — the
+    /// arm hands it to a new owner, so the match over its scrutinee performs
+    /// the move.
+    pub(super) fn is_taken_over(&self, local: LocalId) -> bool {
+        self.taken_over.contains(&local.0)
+    }
+
+    /// `true` when `local` is an enum local a stamped binder moves a payload
+    /// out of, so later uses read a cleared slot.
+    pub(super) fn scrutinee_moved(&self, local: LocalId) -> bool {
+        self.moved_scrutinees.contains(&local.0)
     }
 }
 
@@ -102,7 +155,7 @@ impl Collector<'_> {
             return;
         };
         if binder_owns_released_storage(ty, self.program) {
-            self.out.locals.insert(local.0);
+            self.out.binders.insert(local.0);
         }
     }
 }

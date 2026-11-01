@@ -355,6 +355,12 @@ payload, and routes it to its teardown:
 
 Variants with no owning field fall through the switch default.
 
+Every field teardown is wrapped in a `NullGuard`: a slot a `match` arm moved the
+payload out of was cleared to null when the arm body started
+(`expr::match_enum::clear_moved_payload_slots`, from the
+`HirLocal::binder_owns_payload` stamp), and the tag still names that variant. The
+release therefore reads the pointer and skips a slot the binder now owns.
+
 Drop-insertion registers the local as a single value-owner
 (`collectors::collect_owning_enums`), and a local moved into a payload is
 marked `moved_out` (`MovedOutCollector`'s `EnumCtor` arm) — **except** a

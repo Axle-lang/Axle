@@ -34,11 +34,12 @@
 //! only co-owned, and a consumer on the boolean would reject every
 //! `Shared`-storing constructor (see [`super::keep`]).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
+    FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirMatch, HirPattern, HirProgram,
+    HirStmt, HirStmtKind, LocalId, ParamId,
 };
 
 use axle_sema_kernel::dataflow::propagate_joined;
@@ -81,7 +82,7 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
-        let mut scan = Scan::new(f.params.len(), program, &ctors);
+        let mut scan = Scan::new(f.params.len(), program, &ctors).with_payload_binders(f);
         // Both tables only gain entries, so re-walking until a round adds nothing
         // terminates and lets a store be seen before the binding it reads; the
         // edges are those of the last round, whose alias table is complete.
@@ -186,6 +187,13 @@ struct Scan<'a> {
     /// disagrees about which body a site enters.
     program: &'a HirProgram,
     ctors: &'a CtorIndex,
+    /// The local binders whose declared type owns a resource
+    /// ([`HirType::enum_payload_owns_resource`](axle_hir::HirType::enum_payload_owns_resource))
+    /// — the only arm values whose yield takes a payload out of its enum.
+    payload_binders: HashSet<LocalId>,
+    /// The receiver's parameter, so a `self` scrutinee names the parameter it
+    /// is, as a bare `Param` does.
+    self_param: Option<ParamId>,
 }
 
 impl<'a> Scan<'a> {
@@ -197,7 +205,23 @@ impl<'a> Scan<'a> {
             forwards: Vec::new(),
             program,
             ctors,
+            payload_binders: HashSet::new(),
+            self_param: None,
         }
+    }
+
+    /// Seed the binders whose declared type owns a payload — the arm values
+    /// whose yield takes a payload out of its enum — and the receiver slot a
+    /// `self` scrutinee names.
+    fn with_payload_binders(mut self, f: &HirFunction) -> Self {
+        self.payload_binders = f
+            .locals
+            .iter()
+            .filter(|local| local.ty.enum_payload_owns_resource())
+            .map(|local| local.id)
+            .collect();
+        self.self_param = f.receiver_param();
+        self
     }
 
     /// Record that this body hands its parameters to `edge`'s callee at the
@@ -269,6 +293,11 @@ impl<'a> Scan<'a> {
                 self.extend_from_slot(Slot::Param(*id), out);
             }
             HirExprKind::Local(id) => self.extend_from_slot(Slot::Local(*id), out),
+            HirExprKind::SelfExpr => {
+                if let Some(id) = self.self_param {
+                    out.insert(id);
+                }
+            }
             // Safe as a default only because both carrier sets are closed: a new
             // wrapper breaks `peel_transparent`, a new control-flow variant
             // `ControlFlowRef`.
@@ -320,6 +349,36 @@ impl<'a> Scan<'a> {
             self.mark_stored(p, keep);
         }
     }
+
+    /// A `match` whose arm value **is one of its own payload binders** hands
+    /// that payload out of the scrutinee. When the scrutinee carries a
+    /// parameter, the callee takes sole possession of what it yields: the
+    /// caller must surrender the enum (it would otherwise release the payload
+    /// too), and the value handed back is the caller's to free.
+    ///
+    /// `Sole`, not `Retained`: this is a transfer the caller may act on, and
+    /// the caller side refuses a field argument for it. One arm yielding its
+    /// binder is enough — on that path the payload leaves the enum.
+    fn note_arm_value_transfer(&mut self, m: &HirMatch) {
+        let yields_binder = m.arms.iter().any(|arm| {
+            let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
+                return false;
+            };
+            let HirExprKind::Local(body) = &alias::peel_transparent(&arm.body).kind else {
+                return false;
+            };
+            let owns_payload = self.payload_binders.contains(body);
+            owns_payload && bindings.iter().any(|(_, binder)| binder == body)
+        });
+        if !yields_binder {
+            return;
+        }
+        let mut carried = BTreeSet::new();
+        self.params_carried_by(&m.scrutinee, &mut carried);
+        for p in carried {
+            self.mark_stored(p, Keep::Sole);
+        }
+    }
 }
 
 impl HirVisit for Scan<'_> {
@@ -342,6 +401,7 @@ impl HirVisit for Scan<'_> {
                 let edge = resolve_target(self.program, self.ctors, &c.target);
                 self.note_forward(edge, &c.args, 0)
             }
+            HirExprKind::Match(m) => self.note_arm_value_transfer(m),
             // `new Class(args)` enters the constructor (parameter 0 is the receiver).
             // The default arm, not a list: `resolve_alloc` answers every tier, so a
             // fifth tier arrives here instead of a silently missing edge.

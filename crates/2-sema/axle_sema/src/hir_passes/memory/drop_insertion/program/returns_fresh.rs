@@ -37,7 +37,7 @@ use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
@@ -353,8 +353,49 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         HirExprKind::Call(call) => (ctx.resolve)(&call.target)
             .and_then(|fid| ctx.proven.get(fid as usize).copied())
             .unwrap_or(ReturnedStorage::Unproven),
+        HirExprKind::Match(m) => match_storage(m, ctx),
         _ => ReturnedStorage::Unproven,
     }
+}
+
+/// What a `match` hands back.
+///
+/// Over a **parameter** scrutinee, an arm whose value is one of its own payload
+/// binders hands that payload out of the enum. The callee never owned the
+/// parameter, and `store_away` records such a parameter at the `Sole` rung, so
+/// the caller has surrendered the enum and the value is the caller's to free.
+/// Every other arm is judged as its own expression, so a fresh allocation stays
+/// fresh and an unproven value keeps the whole match unproven.
+///
+/// A **local** scrutinee is deliberately not proven here: the enum still lives
+/// in this body and releases the payload at scope exit, so the value handed
+/// back is an alias — proving it would free the payload twice.
+fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let over_parameter = matches!(
+        &peel_transparent(&m.scrutinee).kind,
+        HirExprKind::Param(_) | HirExprKind::SelfExpr
+    );
+    if !over_parameter {
+        return ReturnedStorage::Unproven;
+    }
+    let mut verdict = ReturnedStorage::FreshAlloc;
+    for arm in &m.arms {
+        let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
+            return ReturnedStorage::Unproven;
+        };
+        let body = peel_transparent(&arm.body);
+        let yields_binder = match &body.kind {
+            HirExprKind::Local(local) => bindings.iter().any(|(_, binder)| binder == local),
+            _ => false,
+        };
+        let handed_out = if yields_binder {
+            ReturnedStorage::SoleOwner
+        } else {
+            path_storage(body, ctx)
+        };
+        verdict = verdict.meet(handed_out);
+    }
+    verdict
 }
 
 /// Collects the locals declared from a proven value and never written again —

@@ -7,8 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, EnvTier, HirExprKind, HirStmt, HirStmtKind, HirType, LastDrop,
-    LocalId, NodeBuilder, PointerNullability,
+    ArrayElementCleanup, ArraySize, ElementOwnership, EnvTier, HirExprKind, HirStmt, HirStmtKind,
+    HirType, LastDrop, LocalId, NodeBuilder, PointerNullability,
 };
 
 use super::walker::Walker;
@@ -145,6 +145,29 @@ impl Walker<'_> {
                 inner
             };
             return HirStmt::new(HirStmtKind::StackDtor { class, ptr }, span);
+        }
+        // A payload binder took a `T[]` out of the scrutinee's union, where the
+        // variant owned it outright: the arm's release walks the slots with the
+        // same evidence `drop_enum` reads on the union field, not the weaker
+        // one a local's own buffer carries.
+        if self.binder_owns_payload.contains(&local) {
+            if let HirType::Array {
+                size: ArraySize::Dynamic,
+                elem,
+            } = &local_ty
+            {
+                let element_cleanup = ArrayElementCleanup::classify_with(
+                    elem,
+                    |class| self.destructors.contains(&class),
+                    |id| self.trait_ids.contains(&id),
+                    ElementOwnership::owns_objects(),
+                );
+                let stmt = HirStmtKind::FreeArray {
+                    ptr: inner,
+                    element_cleanup,
+                };
+                return HirStmt::new(stmt, span);
+            }
         }
         // Dynamic arrays own a libc buffer; the element-type discriminator
         // picks the per-slot release shape — `Shared<U>[]` releases each

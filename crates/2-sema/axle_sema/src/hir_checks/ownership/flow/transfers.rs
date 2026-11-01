@@ -1,0 +1,333 @@
+//! What a transfer charges the place it took its value from.
+//!
+//! A transfer is charged at the **place the value came from**: the binding for a
+//! bare place, the field for a field read. A binding is gone afterwards; only the
+//! field is, so the object and its other fields stay usable. This is the
+//! accumulating half of the walker's per-node side-effects — `f(arg)`,
+//! `new Class(arg)`, `place = value` — and the read side lives in
+//! [`super::diagnostics`].
+//!
+//! The E0502 binder case is here too, because it is a transfer the field charge
+//! cannot see: a `match` binder projects the scrutinee's union storage rather
+//! than owning a copy. A binder the payload-move model took over is exempt; one
+//! that is not is reported, and a moving match records the partial move on the
+//! scrutinee so every later read of it is refused.
+
+use axle_diagnostics::Span;
+use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef};
+
+use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
+use axle_hir_facts::place::alias::peel_transparent;
+use axle_hir_facts::place::root::root_binding_of_expr;
+
+use super::diagnostics::{field_path_of, key_of, root_of, FieldPath};
+use super::state::{BindingKey, BindingRoot, BindingState, State};
+use super::tracker::Tracker;
+use crate::error::SemanticError;
+
+/// `f(arg)` — for every argument the callee takes, transition the matching
+/// binding to `Consumed` (or emit a diagnostic if the argument is currently
+/// borrowed). Arguments the callee only reads keep their state.
+///
+/// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
+/// declares with what its body does; a second reading would drift.
+///
+/// [`OwnershipFacts::consumes_arg`]: axle_hir_facts::ownership::retention::OwnershipFacts::consumes_arg
+pub(super) fn apply_call_consume(
+    t: &mut Tracker<'_>,
+    c: &HirCallExpr,
+    span: Span,
+    state: &mut State,
+) {
+    for (i, arg) in c.args.iter().enumerate() {
+        let Some(source) = transfer_source(arg) else {
+            continue;
+        };
+        if t.facts.declares_own(&c.target, i) {
+            reject_borrow_transfer(t, source.root(), span, state);
+        }
+        if t.facts.consumes_arg(&c.target, i) {
+            apply_transfer(
+                t,
+                source,
+                TransferSite {
+                    at: span,
+                    value: arg.span,
+                },
+                state,
+            );
+        }
+    }
+}
+
+/// `new Class(args)` — the constructor edge of an allocation, which is not a
+/// `Call` and never reaches [`apply_call_consume`]. A constructor can take a
+/// buffer into a field, so the caller's binding is dead after the store.
+pub(super) fn apply_alloc_consume(
+    t: &mut Tracker<'_>,
+    alloc: &HirExpr,
+    span: Span,
+    state: &mut State,
+) {
+    for arg in t.facts.allocation_ctor_args(alloc) {
+        let Some(source) = transfer_source(arg.value) else {
+            continue;
+        };
+        if arg.declared_own {
+            reject_borrow_transfer(t, source.root(), span, state);
+        }
+        if arg.consumes() {
+            apply_transfer(
+                t,
+                source,
+                TransferSite {
+                    at: span,
+                    value: arg.value.span,
+                },
+                state,
+            );
+        }
+    }
+}
+
+/// `place = value` — a store into a location that outlives the binding the
+/// value came from **moves** it, so the binding is dead once the store lands.
+///
+/// `new Wrapper(mine)` is the shape: once the constructor is spliced into the
+/// caller, the store it performs (`w.w = mine`) is the only place the transfer is
+/// still visible, and a read of `mine` afterwards reads a buffer the wrapper's
+/// teardown frees — a silent miscompile. A field source (`w2.w = h.buf`) is the
+/// same transfer one step out: the store vacates the field.
+///
+/// The verdict is [`OwnershipFacts::store_consumes`], the rung the call path
+/// reads. No borrow-transfer counterpart: a *borrowed* value stored into a field
+/// is `borrow_escape`'s refusal (E0513), so this shape adds only the later read.
+///
+/// [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
+pub(super) fn apply_store_consume(
+    t: &mut Tracker<'_>,
+    target: &HirLValue,
+    value: &HirExpr,
+    span: Span,
+    state: &mut State,
+) {
+    if !outlives_the_binding(target) {
+        return;
+    }
+    if !t.facts.store_consumes(&value.ty) {
+        return;
+    }
+    let Some(source) = transfer_source(value) else {
+        return;
+    };
+    apply_transfer(
+        t,
+        source,
+        TransferSite {
+            at: span,
+            value: value.span,
+        },
+        state,
+    );
+}
+
+/// The two source locations a transfer names.
+///
+/// `at` is the expression performing the transfer (call, allocation, store) and
+/// is what a transferred **binding** reports. `value` is the operand read from
+/// and is what a transferred **field** reports, so the diagnostic is about the
+/// value that went, not the allocation that received it.
+struct TransferSite {
+    at: Span,
+    value: Span,
+}
+
+/// Where a transferred value is taken from.
+enum TransferSource {
+    /// A bare place: the binding itself leaves.
+    Binding(BindingKey),
+    /// A field of a binding: only the field leaves.
+    Field(FieldPath),
+    /// A field read through a step the lattice does not key (an element, a tuple
+    /// slot, a chain past the bound). Nothing is charged, but the binding still
+    /// answers the `own`-from-borrow test.
+    UnkeyedField(BindingRoot),
+}
+
+impl TransferSource {
+    /// The binding the value is taken out of; a borrow is a claim about it, not
+    /// about one of its fields.
+    fn root(&self) -> BindingKey {
+        match self {
+            TransferSource::Binding(key) => *key,
+            TransferSource::Field(path) => path.root.key(),
+            TransferSource::UnkeyedField(root) => root.key(),
+        }
+    }
+}
+
+/// The place a stored value is taken **from** — the binding itself for a bare
+/// place, the field for a field projection.
+///
+/// An **element** projection is deliberately not followed: an array's per-slot
+/// teardown is emitted only when nothing outside the binding reaches its
+/// objects, so `dst[0] = src[0]` abandons rather than double-releases and reading
+/// `src` is legal (`owned_class_element_aliased_between_buffers`).
+///
+/// A global, a scoped path, `self` or a tuple slot leaves the transfer uncharged
+/// here; a transfer out of a field of `self` is refused at its write
+/// (`ownership::receiver_move`, E0765).
+fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
+    let place = value.as_place()?;
+    match place {
+        PlaceRef::Local(_) | PlaceRef::Param(_) => key_of(place).map(TransferSource::Binding),
+        PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
+            field_path_of(&f.receiver, f.origin, f.index)
+                .map(TransferSource::Field)
+                .or_else(|| {
+                    root_binding_of_expr(&f.receiver)
+                        .map(|r| TransferSource::UnkeyedField(root_of(r)))
+                })
+        }
+        PlaceRef::Global(_)
+        | PlaceRef::ScopedPath { .. }
+        | PlaceRef::SelfExpr
+        | PlaceRef::Index(_)
+        | PlaceRef::TupleAccess { .. } => None,
+    }
+}
+
+/// Charge the transfer to the place it came from, and report the one misuse
+/// the call path cannot: a value handed on twice.
+fn apply_transfer(
+    t: &mut Tracker<'_>,
+    source: TransferSource,
+    site: TransferSite,
+    state: &mut State,
+) {
+    match source {
+        TransferSource::Binding(key) => consume_binding(t, key, site.at, state),
+        TransferSource::Field(path) => charge_field(t, path.place, site.value, state),
+        TransferSource::UnkeyedField(_) => {}
+    }
+}
+
+/// Charge a field whose value left, at the span of the transfer that took it.
+///
+/// A field already charged is a second transfer, reported rather than charged
+/// again; the first span stays.
+fn charge_field(t: &mut Tracker<'_>, place: BindingKey, span: Span, state: &mut State) {
+    if matches!(state.get(place), Some(BindingState::Consumed { .. })) {
+        let name = t.name_of(place);
+        t.errors.push(SemanticError::use_after_consume(&name, span));
+        return;
+    }
+    state.set(place, BindingState::Consumed { at: span });
+}
+
+/// E0504 — a borrow handed to a parameter that asked for ownership.
+///
+/// The state is left alone: consuming a binding the caller never owned would
+/// cascade a second diagnostic.
+fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
+    if !matches!(state.get(key), Some(BindingState::LiveBorrow)) {
+        return;
+    }
+    let name = t.name_of(key);
+    t.errors.push(SemanticError::own_from_borrow(&name, span));
+}
+
+/// Charge the transfer that takes a `match` binder's value, and report the one
+/// misuse no field charge can see.
+///
+/// The binder is a projection of the scrutinee's payload, not a copy: the arm
+/// `Slot::Full(g)` loads the union field into `g`, and the scrutinee's own
+/// tag-keyed `DropEnumPayload` still releases it at scope exit. Handing `g` to a
+/// new owner therefore gives one allocation two releasers — the receiver and the
+/// enum.
+///
+/// A binder `hir_passes::payload_binder_move` took over is absent from this set:
+/// sema cleared the union slot for that arm, so the receiver is the only
+/// releaser. Every other binder shape is reported as the field transfer it is
+/// (E0502), which is what keeps the transfer from compiling.
+///
+/// Returns `true` when the key was a scrutinee-owned binder, so the caller does
+/// not also charge it as a plain consume: one transfer, one diagnostic.
+pub(super) fn charge_scrutinee_owned_binder(
+    t: &mut Tracker<'_>,
+    key: BindingKey,
+    span: Span,
+    state: &mut State,
+) -> bool {
+    if !t.scrutinee_owned_binders.contains(key) {
+        return false;
+    }
+    if !matches!(state.get(key), Some(BindingState::Consumed { .. })) {
+        let place = t.name_of(key);
+        t.errors
+            .push(SemanticError::field_transferred_while_owned(&place, span));
+    }
+    state.set(key, BindingState::Consumed { at: span });
+    true
+}
+
+/// Record that a `match` over an enum local has just moved the payload out of
+/// that local.
+///
+/// Flow-sensitive, where the stamp on the local is function-wide: the moving
+/// match itself reads the scrutinee *before* the move, and only an arm that
+/// hands a stamped binder on performs it. Every later read of the local — a
+/// second `match`, a pass by value, an argument — then meets `Consumed` and is
+/// refused, because the slot behind the value's tag holds null and the binder's
+/// new owner already released it.
+pub(super) fn note_scrutinee_payload_move(
+    t: &Tracker<'_>,
+    m: &HirMatch,
+    span: Span,
+    state: &mut State,
+) {
+    let HirExprKind::Local(id) = &peel_transparent(&m.scrutinee).kind else {
+        return;
+    };
+    if !t.scrutinee_owned_binders.scrutinee_moved(*id) {
+        return;
+    }
+    let moves = m.arms.iter().any(|arm| match &arm.pattern {
+        HirPattern::EnumVariant { bindings, .. } => bindings
+            .iter()
+            .any(|(_, binder)| t.scrutinee_owned_binders.is_taken_over(*binder)),
+        _ => false,
+    });
+    if moves {
+        state.set(BindingKey::Local(id.0), BindingState::Consumed { at: span });
+    }
+}
+
+/// The caller's binding does not survive the call — whether the callee declared
+/// `own` or the body took possession without declaring it.
+///
+/// A binding already reported dead is left as it is: one misuse, one diagnostic.
+fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
+    if charge_scrutinee_owned_binder(t, key, span, state) {
+        return;
+    }
+    match state.get(key) {
+        Some(BindingState::Consumed { .. }) => {
+            let name = t.name_of(key);
+            t.errors.push(SemanticError::use_after_consume(&name, span));
+        }
+        Some(BindingState::LiveOwned) => {
+            state.set(key, BindingState::Consumed { at: span });
+        }
+        // A `match` binder has no declaration to seed it, but it is an owned
+        // binding for the arm's duration: charge the transfer here so a second
+        // hand-over of the same projected pointer is E0501, not silence.
+        None if t.scrutinee_owned_binders.is_binder(key) => {
+            state.set(key, BindingState::Consumed { at: span });
+        }
+        Some(BindingState::LiveBorrow)
+        | Some(BindingState::Dropped { .. })
+        | Some(BindingState::MaybeConsumed { .. })
+        | None => {}
+    }
+}

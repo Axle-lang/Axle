@@ -18,6 +18,14 @@ pub const LL_ENUM_PAYLOAD_LOAD: &str = "enum.field";
 pub const LL_ENUM_SPILL: &str = "enum.spill";
 pub const LL_DROP_ENUM_CASE: &str = "drop_enum.case";
 pub const LL_DROP_ENUM_CONT: &str = "drop_enum.cont";
+/// `ptr == null` on a payload field's pointer before its teardown. A slot a
+/// `match` binder took the payload out of holds null, and releases nothing.
+pub const LL_DROP_ENUM_IS_NULL: &str = "drop_enum.is_null";
+/// Case block of that guard, holding the field's actual release.
+pub const LL_DROP_ENUM_NONNULL_BB: &str = "drop_enum.nonnull";
+/// Reached by both edges of that guard, so the next field or the next case can
+/// follow.
+pub const LL_DROP_ENUM_FIELD_JOIN_BB: &str = "drop_enum.field.join";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";

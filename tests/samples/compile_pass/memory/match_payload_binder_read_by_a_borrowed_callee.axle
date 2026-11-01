@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
-// A `match` payload binder projects the scrutinee's payload rather than owning a
-// copy of it, so it may be read but not moved. The callee takes `g` borrowed;
-// the enum's tag-keyed `DropEnumPayload` stays the one releaser and
-// `Guard::drop()` bumps the cell exactly once.
+// A `match` payload binder projects the scrutinee's payload rather than owning
+// a copy of it, and a callee that only reads it leaves that projection a read:
+// nothing moves, so the enum's tag-keyed `DropEnumPayload` stays the one
+// releaser and `Guard::drop()` bumps the cell exactly once.
 //   * a missing drop leaves the cell at 0 → return 1
 //   * a second release reads 2 → return 2
 use std::ffi::libc::mem::libc_free;

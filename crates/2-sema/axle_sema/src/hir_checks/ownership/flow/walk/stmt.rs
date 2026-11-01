@@ -10,10 +10,10 @@ use super::branches::{walk_loop_fixpoint, LoopCycle};
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::flow::diagnostics::charge_scrutinee_owned_binder;
 use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
+use crate::hir_checks::ownership::flow::transfers::charge_scrutinee_owned_binder;
 
 /// Statement-level walker.
 ///

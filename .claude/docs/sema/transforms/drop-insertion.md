@@ -50,7 +50,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 |---|---|---|
 | `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `closure_env`, `join_ownership`, `owned_object` |
 | `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
-| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan`, `Withheld`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
+| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
 | `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store` |
@@ -422,6 +422,42 @@ The same rules govern the `Return` path (`walk/return_exit.rs`, which names
 `block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
 released binding, a `Unit` tail when the frame owes releases, or a primitive tail
 that reads through a released local.
+
+## Payload binders moved out of a `match` scrutinee
+
+A `match` payload binder is a projection of the scrutinee's inline union: codegen
+copies a union field into the binder's own alloca, and the scrutinee's tag-keyed
+`DropEnumPayload` releases the field at scope exit. When the arm hands the binder
+to a new owner, `hir_passes::payload_binder_move` states the **partial move** by
+stamping `HirLocal::binder_owns_payload`; codegen then clears the union slot when
+the arm body starts, and this pass files the binder itself as the arm's release.
+
+- `Walker::rewrite_arm_body` gives the arm body a block when it was a bare
+  expression, sets `pending_binders`, and `rewrite_block` drains them into that
+  block's frame. The release therefore fires at the arm's end, before the arm's
+  value leaves it, and the block-tail hoist keeps a result that still reads the
+  binder ahead of it.
+- `register_binder_cleanup` files a single-owner shape through
+  `file_release_acquired`: a binder has no initialiser to derive an origin from,
+  so the release door's entry point for a moved acquisition states
+  `Origin::Acquired` itself. An arm that moved the payload into a callee still
+  withholds the release — the callee owns it. A strong-refcounted `Shared<T>`
+  binder registers directly — its dec balances the call-site co-ownership —
+  unless a `Shared` transition consumed it.
+- A `T[]` binder classifies its slots with `ElementOwnership::owns_objects`,
+  the same evidence `drop_enum` reads on the union field: the variant owned the
+  payload outright, so the arm's release walks the elements.
+- The stamp covers a top-level `EnumVariant` binder whose scrutinee is a local
+  the body initialises with an `EnumCtor`. Every other binder keeps the
+  ownership check's E0502 and never reaches this pass. The scrutinee local is
+  stamped `payload_moved_out` alongside the binder, and the ownership flow
+  refuses any later read of it (E0501): the slot is cleared, so a second match
+  or a pass by value would carry null.
+- The **arm value** is not a binder transfer: when an arm yields its binder
+  (`match s { Slot::Full(x) => x }`), a local scrutinee still releases the
+  payload and the yielded value is an alias; over a parameter, `store_away`
+  marks the parameter `Sole` and `returns_fresh` proves the yielded value the
+  caller's, so the caller surrenders the enum and releases the result.
 
 ## Limits / Uncabled
 

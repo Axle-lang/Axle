@@ -124,9 +124,11 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 33 table     │
-│     rows: 25 read-only checks + 8 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 34 table     │
+│     rows: 25 read-only checks + 9 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
+│    payload_binder_move::run — stamp a binder that owns     │
+│                               the scrutinee payload slot   │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
 │                               E0505/E0506/E0513            │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │

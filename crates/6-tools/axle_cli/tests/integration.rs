@@ -602,3 +602,6 @@ mod short_trip_vectorize_ir;
 
 #[path = "integration/fma_inline_on_fma_target_ir.rs"]
 mod fma_inline_on_fma_target_ir;
+
+#[path = "integration/payload_binder_move_ir.rs"]
+mod payload_binder_move_ir;

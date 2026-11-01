@@ -61,7 +61,7 @@ pub(super) struct Tracker<'a> {
     /// The `match` binders whose declared type owns storage the scrutinee also
     /// releases. A binder is a projection of the scrutinee's payload, not a
     /// copy, so any position that transfers it creates a second releaser —
-    /// reported by `diagnostics::charge_scrutinee_owned_binder`.
+    /// reported by `transfers::charge_scrutinee_owned_binder`.
     pub(super) scrutinee_owned_binders: ScrutineeOwnedBinders,
 }
 

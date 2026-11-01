@@ -1,0 +1,40 @@
+// EXPECT_ERROR: E0501
+// A payload move leaves the enum only partially alive: the slot behind the
+// value's tag holds null, and the binder's new owner released what it pointed
+// at. Passing the value on by value would copy that cleared slot into another
+// frame and hand it to the callee's teardown, so the read is refused.
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn eat(own g : Guard) : i32 {
+    return 1;
+}
+
+fn probe(t : Slot) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    let s : Slot = Slot::Full(new Guard(0));
+    let r : i32 = match s {
+        Slot::Full(g) => eat(g),
+        Slot::Empty => 0,
+    };
+    return r + probe(s);
+}

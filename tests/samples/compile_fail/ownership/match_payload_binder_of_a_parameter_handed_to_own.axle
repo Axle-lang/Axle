@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0502
+// The payload-move model covers a binder whose scrutinee this body constructed
+// itself, because that scrutinee is the local its scope-exit `DropEnumPayload`
+// is filed against. A parameter is not that: the caller owns the enum and
+// releases it, so handing the binder to an `own` parameter would give the
+// payload two releasers. The binder stays a projection and the transfer is
+// refused.
+class Guard {
+    cell : i64;
+
+    constructor() {
+        self.cell = 0;
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn eat(own g : Guard) : i32 {
+    return 1;
+}
+
+fn consume(s : Slot) : i32 {
+    return match s {
+        Slot::Full(g) => eat(g),
+        Slot::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    return consume(Slot::Full(new Guard()));
+}

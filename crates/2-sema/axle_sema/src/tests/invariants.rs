@@ -294,7 +294,7 @@ fn test_nested_function_preserves_outer_return_type() {
 /// param do *not* count as consumes — the flow tracker only
 /// transitions a binding to `Consumed` when it crosses an
 /// `OwnershipKind::Owned` callee parameter (see
-/// `flow::diagnostics::apply_call_consume`).
+/// `flow::transfers::apply_call_consume`).
 #[test]
 fn test_owned_param_consumed_twice_rejected() {
     let result = analyze_code(

@@ -21,13 +21,17 @@
 //!
 //! ## Diagnostics emitted
 //!
-//! - **E0501** — `own<T>` consumed multiple times along a path. Refines the
-//!   counter-based [`super::consume`] with branch awareness.
+//! - **E0501** — `own<T>` consumed multiple times along a path, or any read of
+//!   an enum local a `match` binder moved a payload out of (its union slot is
+//!   cleared, so a later binding or pass by value would carry null). Refines
+//!   the counter-based [`super::consume`] with branch awareness.
 //! - **E0502** — a field's value handed to a new owner while the object it was
 //!   read out of still releases that field at teardown. A `match` payload
 //!   binder is such a field: it projects the scrutinee's union storage, so
 //!   handing it to an owner while the enum's `DropEnumPayload` still runs is
-//!   the same double release.
+//!   the same double release. A binder that
+//!   `hir_passes::payload_binder_move` took over is exempt — sema cleared the
+//!   union slot and the binder owns the payload.
 //! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
@@ -42,8 +46,9 @@
 //! surfaced for every user function. Submodules: [`state`] (`BindingKey`,
 //! `BindingState`, the lattice + `meet`, `seed_params`), [`tracker`] (the
 //! `Tracker` struct of deps + accumulators), [`walk`] (the recursive walker),
-//! [`diagnostics`] (reads, lvalue writes and the field-place keys), and
-//! [`binders`] (the
+//! [`diagnostics`] (reads, lvalue writes and the field-place keys),
+//! [`transfers`] (what a call, an allocation or a store charges the place its
+//! value came from, and the partial move a binder performs), [`binders`] (the
 //! `match` binders the scrutinee still releases, which no transfer may hand to
 //! a second owner).
 
@@ -52,6 +57,7 @@ mod diagnostics;
 mod field_chain;
 mod state;
 mod tracker;
+mod transfers;
 mod walk;
 
 use std::collections::HashMap;
@@ -79,6 +85,7 @@ pub(super) fn check_function(
 
     let mut state = state::State::default();
     state::seed_params(&f.params, &mut state);
+    let from = errors.len();
 
     let mut tracker = tracker::Tracker {
         facts,
@@ -98,6 +105,10 @@ pub(super) fn check_function(
     walk::walk_block(&mut tracker, &f.body, &mut state);
 
     tracker.leave_function(&mut state);
+    // One place read twice at one span (a hand-built or lowered body can repeat
+    // one) is one misuse: the loop fixpoint already dedupes its rounds, and the
+    // walk itself can meet the same dead binding twice at a shared span.
+    state::dedupe_errors_from(errors, from);
 }
 
 /// [`check_function`] with the facts derived from `program`, which is what
@@ -689,6 +700,45 @@ mod tests {
         let f = fn_with(stmts, locals);
         let errors = run(&program_with_string_callee(OwnershipKind::Borrowed), &f);
         assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// A second `match` over a scrutinee whose payload a stamped binder moved
+    /// out binds the cleared union slot and hands null to a destructor. The
+    /// first match reads the scrutinee before the move, so exactly the second
+    /// is refused.
+    #[test]
+    fn test_second_match_over_a_moved_scrutinee_is_e0501() {
+        let (mut locals, scrutinee, binder) = match_scene_locals(HirType::String);
+        locals[0].payload_moved_out = true;
+        locals[1].binder_owns_payload = true;
+        // A second match binds its own fresh local, as sema mints one per arm.
+        let second_binder = LocalId::new(2);
+        locals.push(HirLocal {
+            id: second_binder,
+            name: "g2".into(),
+            ty: HirType::String,
+            span: sp(),
+            binder_owns_payload: true,
+            ..Default::default()
+        });
+        let first = match_over_payload_binder(
+            scrutinee,
+            binder,
+            call_string_callee(typed_local(binder.0, HirType::String)),
+        );
+        let second = match_over_payload_binder(
+            scrutinee,
+            second_binder,
+            call_string_callee(typed_local(second_binder.0, HirType::String)),
+        );
+        let stmts = vec![
+            HirStmt::new(HirStmtKind::Expression(first), sp()),
+            HirStmt::new(HirStmtKind::Expression(second), sp()),
+        ];
+        let f = fn_with(stmts, locals);
+        let errors = run(&program_with_string_callee(OwnershipKind::Owned), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0501);
     }
 
     /// A scalar payload owns nothing: transferring it copies the integer, so

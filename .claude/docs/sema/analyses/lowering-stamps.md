@@ -138,6 +138,8 @@ dereference for an answer it discards.
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
 | `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::covered_aliases`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
+| `HirLocal::binder_owns_payload` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow::binders` (a stamped binder is not a second release), `drop_insertion::walk` (`rewrite_arm_body` files the arm's release), codegen `expr::match_enum::clear_moved_payload_slots` | `false` (the scrutinee still releases the payload) |
+| `HirLocal::payload_moved_out` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow` (`note_scrutinee_payload_move` refuses every later read as E0501) | `false` (the enum is whole after the match) |
 | `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::idioms::upsert_idiom` | `None` (no idiom fusion) |
 | `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
@@ -304,6 +306,42 @@ cross a suspension point is checked against the resolved types, through
 `HirType::is_handle_portable` — the one predicate sema's gate and codegen's
 widen / narrow projection both read
 (`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`).
+
+### A `match` payload binder that owns the payload
+
+A payload binder projects a field of the scrutinee's inline union. When the arm
+hands that binder to a new owner — an `own` parameter, `free`, `return`,
+`throw`, `spawn`, a `Shared` transition, a store into an outliving place, or a
+second enum payload — the scrutinee would release the same field at scope exit:
+two owners, one allocation.
+
+`hir_passes::payload_binder_move` therefore states the **partial move** on the
+binder local: `HirLocal::binder_owns_payload` says the union slot was cleared
+for this arm and the binder is the payload's releaser. The pass covers only a
+top-level `EnumVariant` binder whose scrutinee is a local this body initialises
+with an `EnumCtor` — the local the `DropEnumPayload` is filed against. Any other
+binder shape keeps the ownership check's E0502 refusal.
+
+The stamp is read three times: `hir_checks::ownership::flow::binders` drops the
+binder from its "second releaser" set; `drop_insertion`'s arm walk
+(`drop_insertion::walk`) files the binder as the arm's scope-exit release
+(withheld again when the arm itself moved it into a callee); and codegen's
+`expr::match_enum::clear_moved_payload_slots` stores null into the union slot
+when the arm body starts, after the guard.
+
+The scrutinee local carries a second half, `HirLocal::payload_moved_out`: the
+fact that its payload has left, so the value is only partially alive.
+`hir_checks::ownership::flow` uses it flow-sensitively — the moving match reads
+the scrutinee before the move, and only an arm handing a stamped binder on
+performs it — and refuses every later read of the local (a second `match`, a
+pass by value, an argument) as **E0501**, because the slot behind the tag holds
+null and the binder's owner already released it.
+
+The **arm-value** shape (`match s { Slot::Full(x) => x }`) is deliberately not
+a binder transfer: over a local, the enum still releases the payload and the
+yielded value is an alias; over a parameter, `store_away` records the parameter
+at the `Sole` rung and `returns_fresh` proves the yielded value the caller's,
+so the caller surrenders the enum and releases the result.
 
 ## See also
 

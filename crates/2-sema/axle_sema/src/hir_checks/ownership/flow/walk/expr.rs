@@ -5,11 +5,14 @@ use axle_hir_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
-    apply_alloc_consume, apply_call_consume, apply_lvalue_write, apply_store_consume,
-    charge_scrutinee_owned_binder, check_field_readable, check_readable, key_of,
+    apply_lvalue_write, check_field_readable, check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
+use crate::hir_checks::ownership::flow::transfers::{
+    apply_alloc_consume, apply_call_consume, apply_store_consume, charge_scrutinee_owned_binder,
+    note_scrutinee_payload_move,
+};
 
 /// Project a compound / inc-dec lvalue **root** to the binding key it
 /// reads-then-writes. A `Local` / `Param` target is the read half of a
@@ -236,6 +239,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
             // A moving arm has taken the scrutinee's payload out of its union
             // slot: every later read of the local must be refused.
+            note_scrutinee_payload_move(t, m, expr.span, state);
         }
         HirExprKind::MatchType(m) => {
             // Mutually-exclusive type branches (only one survives

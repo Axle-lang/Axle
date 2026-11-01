@@ -9,8 +9,9 @@
 use std::mem;
 
 use axle_hir::visitor::{self, HirStmtRewrite};
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirMatch, HirStmt, HirStmtKind};
 
+use super::block_tail::ArmPosition;
 use super::walker::{BlockPosition, Walker};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupScope;
 
@@ -52,6 +53,12 @@ impl HirStmtRewrite for Walker<'_> {
             entries: Vec::new(),
         });
         self.next_scope_serial = self.next_scope_serial.next();
+        // An arm body's binders are filed in the frame of the block that is
+        // the arm: the release runs at the arm's end, where the binder is live,
+        // and a nested block below never inherits it.
+        for local in mem::take(&mut self.pending_binders) {
+            self.register_binder_cleanup(local);
+        }
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = mem::take(&mut block.stmts);
@@ -116,5 +123,23 @@ impl HirStmtRewrite for Walker<'_> {
             }
         }
         self.handle_accumulator_stmt(stmt, out);
+    }
+
+    /// A `match` in value position: the scrutinee and the guards are read, each
+    /// arm body is a value. An arm whose pattern bound a stamped payload binder
+    /// gets a block it did not have, so the binder's release has a scope to run
+    /// at — the `pending_binders` seam `rewrite_block` drains.
+    fn rewrite_match(&mut self, m: &mut HirMatch) {
+        self.reaching_value_blocks(|walker| {
+            visitor::rewrite_value_blocks(walker, &mut m.scrutinee);
+        });
+        for arm in &mut m.arms {
+            visitor::rewrite_pattern_value_blocks(self, &mut arm.pattern);
+            if let Some(guard) = arm.guard.as_mut() {
+                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, guard));
+            }
+            let span = arm.span;
+            self.rewrite_arm_body(&mut arm.body, &arm.pattern, span, ArmPosition::Value);
+        }
     }
 }

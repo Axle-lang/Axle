@@ -6,8 +6,8 @@ mod walk_expr;
 mod walk_expr_mut;
 
 pub use rewrite::{
-    rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
-    HirStmtRewrite,
+    rewrite_pattern_value_blocks, rewrite_value_blocks, rewrite_value_blocks_in_stmt,
+    walk_block_rewrite, walk_match_value_blocks, walk_stmt_rewrite, HirStmtRewrite,
 };
 pub use visit::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_field_init, walk_hir_function, walk_hir_lambda,

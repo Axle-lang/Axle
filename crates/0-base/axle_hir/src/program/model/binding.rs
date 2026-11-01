@@ -41,7 +41,7 @@ pub enum SlotClass {
 /// `ffi_string_ownership`, which key off `Owned` for their own dispositions.
 /// This bare signal is stamped by the per-instantiation reclaim rewrite and
 /// read by two consumers: the E0501 consume site
-/// (`hir_checks::ownership::flow::diagnostics`), which transitions the
+/// (`hir_checks::ownership::flow::transfers`), which transitions the
 /// argument to `Consumed` so a later read fires `use_after_consume`; and the
 /// escape / stack-promotion pass
 /// (`axle_hir_facts::ownership::retention::OwnershipFacts::moves_into_container`),
@@ -293,6 +293,41 @@ pub struct HirLocal {
     /// `drop_insertion::walk::decl`.
     #[serde(default)]
     pub refcount_pair_is_net_zero: bool,
+    /// `true` when this local is a `match` enum-payload binder whose value was
+    /// **moved out of the scrutinee's inline union**: the arm hands the payload
+    /// to a new owner, so the binder — not the scrutinee — is the payload's
+    /// releaser once the arm is entered.
+    ///
+    /// The binder alloca is a copy of a union slot, and the scrutinee's
+    /// tag-keyed `DropEnumPayload` still releases that slot at scope exit. Two
+    /// owners, one allocation. The stamp is how sema states the fix: codegen
+    /// clears the union slot when the arm body starts, so the enum's teardown
+    /// finds null, and `drop_insertion` files the binder's own scope-exit
+    /// release at the arm's end.
+    ///
+    /// A fact about *this* binding, not a program-level set keyed on
+    /// `(FunctionId, LocalId)`: an inlined or re-materialised body carries it
+    /// with the local it belongs to. Stamped by
+    /// `hir_passes::payload_binder_move`, read by `drop_insertion` and by
+    /// codegen's match lowering.
+    #[serde(default)]
+    pub binder_owns_payload: bool,
+    /// `true` when this enum local's payload has been **moved out by a `match`
+    /// binder**: some arm took the union field, so the slot behind the value's
+    /// tag is cleared and the enum is only partially alive afterwards.
+    ///
+    /// A second `match` over it would bind the cleared slot — a pointer the
+    /// binder's new owner already released — and passing the value on copies
+    /// that same cleared slot. The ownership flow refuses any later read of a
+    /// local carrying this stamp; the enum's own tag-keyed teardown stays
+    /// correct because it reads the null.
+    ///
+    /// Stamped by `hir_passes::payload_binder_move`, read by
+    /// `hir_checks::ownership::flow`, which refuses every later read of the
+    /// local. Codegen clears the slot from the binder's own stamp
+    /// ([`Self::binder_owns_payload`]).
+    #[serde(default)]
+    pub payload_moved_out: bool,
 }
 
 /// Offset that marks a span as carrying no source position; `Span`'s display
@@ -323,6 +358,8 @@ impl Default for HirLocal {
             load_nonnull: false,
             nullability: PointerNullability::default(),
             refcount_pair_is_net_zero: false,
+            binder_owns_payload: false,
+            payload_moved_out: false,
         }
     }
 }

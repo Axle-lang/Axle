@@ -336,6 +336,15 @@ pub(in super::super) struct Walker<'a> {
     /// (`reclaim::local_reclaim::flow_extra_sites`, solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(in super::super) reclaim_flow_sites: HashSet<HirNodeId>,
+    /// The `match` payload binders a stamped partial move gave the payload to
+    /// ([`HirLocal::binder_owns_payload`](axle_hir::HirLocal::binder_owns_payload)):
+    /// their union slot was cleared when the arm body started, so the binder is
+    /// that arm's releaser.
+    pub(in super::super) binder_owns_payload: HashSet<LocalId>,
+    /// The binders the next block opened must release. Set immediately before
+    /// an arm body's block and drained at that block's frame push, so a nested
+    /// block never inherits an arm's bindings.
+    pub(in super::super) pending_binders: Vec<LocalId>,
     /// Locals whose `T[]` slots hold objects nothing else can reach
     /// (`elements::elem_ownership::sole_object_owners`).
     ///

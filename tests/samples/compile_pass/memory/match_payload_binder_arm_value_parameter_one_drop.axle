@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// The arm-value shape over a PARAMETER scrutinee. The arm yields the payload as
+// the function's result, so the callee takes sole possession of what it hands
+// back: the caller has surrendered the enum (its own teardown is withheld), and
+// the caller releases the returned `Guard` exactly once.
+//   * a missing release leaves the cell at 0 → return 1
+//   * a second release reads 2 → return 2
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_malloc;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn unbind(s : Slot) : Guard {
+    return match s {
+        Slot::Full(g) => g,
+        Slot::Empty => new Guard(0),
+    };
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let s : Slot = Slot::Full(new Guard(cell));
+        let g : Guard = unbind(s);
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (seen == 0) {
+        return 1;
+    }
+    if (seen != 1) {
+        return 2;
+    }
+    return 0;
+}

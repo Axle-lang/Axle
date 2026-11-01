@@ -143,6 +143,8 @@ impl<'a> Walker<'a> {
             // Container locals whose destructor the escape passes elided (their
             // owned graph is fully off the heap).
             dtor_elided_containers: f.locals_stamped(|l| l.frame_reclaims_owned_graph),
+            binder_owns_payload: f.locals_stamped(|l| l.binder_owns_payload),
+            pending_binders: Vec::new(),
             net_zero_pairs,
             net_zero_sources,
             shared_roots,

@@ -17,7 +17,8 @@
 //! **backing**, aliases collapse onto it, and a second filing is refused rather
 //! than created — one rule where a set per shape needed a pairwise collision rule
 //! written in prose, one consultation short of correct the day a shape was added.
-//! What is left here is the vocabulary ([`Backed`], [`ReleasePlan`]).
+//! The names filed against and the reasons withheld under live in [`vocab`];
+//! here is the release each backing owes and the one door it is filed through.
 //!
 //! A `HeapShared<T>` binding is deliberately **not** filed: its discipline is
 //! exactly-*balanced*, not exactly-*once* — every alias keeps its own
@@ -25,79 +26,21 @@
 //! ledger granting one release per backing would drop a dec an alias owes. It
 //! registers directly and the ledger never sees it.
 
-use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, ParamId, TypeId};
+mod vocab;
+
+pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
+
+use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, TypeId};
 
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
 use super::scope::ScopeSerial;
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
-use crate::hir_passes::memory::drop_insertion::fields::field_store::Decline;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot,
 };
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
-
-/// A name that can reach heap storage inside one function body.
-///
-/// Two kinds, because a field is a name too. `let old = self.buf` parks a
-/// container's storage in a local, and `free(bx.data)` releases storage the
-/// container's destructor also releases — neither is expressible while only
-/// locals have names. Naming what each reaches, rather than reading the
-/// *shape* of the initialiser, is what makes both answerable.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(in super::super) enum Backed {
-    /// A local binding.
-    Local(LocalId),
-    /// A parameter, including the `self` receiver.
-    ///
-    /// A parameter names storage the *caller* allocated, so it is a name this
-    /// scope must be able to reach: `let b = xs` gives that storage a second
-    /// name here, and without the first one there is nothing for the second to
-    /// collapse onto — the ledger grants it a release of a buffer the caller
-    /// also releases.
-    Param(ParamId),
-    /// A field of a container reached through a simple place (`self.f`,
-    /// `x.f`) — the `(root, field-index)` pair
-    /// [`projection_field_key`] resolves.
-    Field(PlaceRoot, u32),
-}
-
-/// Why a backing is released outside this scope's cleanup.
-///
-/// Three facts, not one, because the strong-refcount discipline reads them
-/// apart. A `Shared<T>` passed to a callee is **borrowed** — the callee never
-/// decs a parameter — so the binding still owns its own strong count and keeps
-/// its dec; only an `own ↔ Shared` transition, whose lowering reclaims the
-/// operand's storage itself, takes the dec away. Collapsing the three into one
-/// boolean is what made "released elsewhere" mean two different things at two
-/// call sites.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) enum Withheld {
-    /// Passed as an `own` argument, stored into an outliving place, spawned.
-    /// The new holder releases it.
-    MovedOut,
-    /// `free(local)`, or a handle the author `close()`s by hand. A second
-    /// `handles::release` on the same `i64` reconstructs a `Box`, so that is a
-    /// double free rather than a no-op.
-    ReleasedByHand,
-    /// A stdlib handle whose registry index the body read out as a bare `i64`
-    /// (`inp.rawHandle()`). Past that call the index has a holder this pass
-    /// cannot name, so the scope hands nothing back — see
-    /// `program::collectors::collect_handle_index_escapes`.
-    HandleIndexEscaped,
-    /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
-    /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
-    TransitionConsumed,
-    /// A parameter the caller kept — `xs : T[]` or `mut xs : T[]`, whose
-    /// convention is documented as "caller retains ownership". The direction
-    /// is the opposite of [`Withheld::MovedOut`]: nothing was handed over, so
-    /// nothing here may hand it back.
-    CallerOwned,
-    /// The value a field store displaces, left alone for this reason — see
-    /// `field_store`. A decision rather than an oversight, so it is filed.
-    DisplacedFieldValue(Decline),
-}
 
 /// The field a container's teardown releases, written out so a `free` of the
 /// same storage can clear it.
@@ -133,14 +76,23 @@ pub(in super::super) struct FieldReaders {
     pub(in super::super) locals: Vec<FieldReader>,
 }
 
-/// One local that read a container field, and the block it was declared in.
+/// How the filing door states where the storage came from.
 ///
-/// The block travels with it because the release it may later be handed is owed
-/// at *that* block's exit — see `Walker::register_cleanup_in`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in super::super) struct FieldReader {
-    pub(in super::super) local: LocalId,
-    pub(in super::super) scope: ScopeSerial,
+/// The ledger grants a release only on a backing whose [`Origin`] somebody
+/// stated, and the two ways this pass can answer that are different questions:
+///
+/// * [`Derived`](Self::Derived) — read it off the binding's initialiser
+///   ([`Walker::acquisition_of`]): a fresh allocation, a call proven to hand
+///   storage over, a field whose container owns it.
+/// * [`Acquired`](Self::Acquired) — this body **moved** the storage out of a
+///   place it already owns, so the bind has no initialiser to read. A `match`
+///   payload binder taking the scrutinee's union field is the case.
+///
+/// Written only in this module, by the two entry points into the one filing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ReleaseOrigin {
+    Derived,
+    Acquired,
 }
 
 /// The release a backing owes, decided where its allocation is declared.
@@ -191,6 +143,10 @@ impl Walker<'_> {
     /// handing back its receiver's buffer) from being freed by its caller:
     /// not a skip a producer remembers, but a fact the ledger requires.
     ///
+    /// The one entry that cannot derive it is [`Self::file_release_acquired`]:
+    /// a `match` payload binder's **move** is the acquisition, and that entry
+    /// states `Acquired` here rather than in the caller.
+    ///
     /// The four ways a binding can fail to own what it names are all expressed
     /// as ledger operations rather than as skips this function must remember:
     ///
@@ -217,7 +173,23 @@ impl Walker<'_> {
         plan: ReleasePlan,
     ) -> Claim {
         let scope = self.current_scope();
-        self.file_release_in(local, init, plan, scope)
+        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived)
+    }
+
+    /// [`Self::file_release`] for a binding **this body acquired by moving the
+    /// storage out of another place it owns** — a `match` payload binder taking
+    /// the scrutinee's union field. The binder has no initialiser to derive a
+    /// provenance from, so the move itself is the acquisition.
+    ///
+    /// The origin is still stated in this module and nowhere else; this is the
+    /// second way in through the same door, not a second door.
+    pub(in super::super) fn file_release_acquired(
+        &mut self,
+        local: LocalId,
+        plan: ReleasePlan,
+    ) -> Claim {
+        let scope = self.current_scope();
+        self.file_release_with(local, None, plan, scope, ReleaseOrigin::Acquired)
     }
 
     /// [`Self::file_release`] registered in the block `scope` names, for a
@@ -230,6 +202,19 @@ impl Walker<'_> {
         plan: ReleasePlan,
         scope: ScopeSerial,
     ) -> Claim {
+        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived)
+    }
+
+    /// The one filing: join the backing, state the origin it lacks, claim, and
+    /// register the cleanup the claim earns.
+    fn file_release_with(
+        &mut self,
+        local: LocalId,
+        init: Option<&HirExpr>,
+        plan: ReleasePlan,
+        scope: ScopeSerial,
+        origin: ReleaseOrigin,
+    ) -> Claim {
         self.join_backing(local, init);
         // Asked of the **backing**, not of whether the join happened: a name
         // joining a backing somebody already originated inherits that origin,
@@ -241,9 +226,12 @@ impl Walker<'_> {
         // nothing files, so `a` aliases a backing with no origin and the claim
         // comes back `Unproven`.
         if self.releases.origin(&Backed::Local(local)).is_none() {
-            if let Some(acquired) = self.acquisition_of(local, init) {
-                self.releases
-                    .originate(Backed::Local(local), acquired.origin());
+            let stated = match origin {
+                ReleaseOrigin::Derived => self.acquisition_of(local, init).map(|a| a.origin()),
+                ReleaseOrigin::Acquired => Some(Origin::Acquired),
+            };
+            if let Some(stated) = stated {
+                self.releases.originate(Backed::Local(local), stated);
             }
         }
         let claim = self.releases.claim(Backed::Local(local), plan);
