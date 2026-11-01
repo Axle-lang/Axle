@@ -3,13 +3,14 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::query::control_flow::TailExpression;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir_facts::place::alias::peel_transparent;
 
 use super::branches::walk_loop_body_fixpoint;
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_scoped_block};
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::flow::diagnostics::key_of;
+use crate::hir_checks::ownership::flow::diagnostics::{charge_scrutinee_owned_binder, key_of};
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 
@@ -41,6 +42,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
         HirStmtKind::Return(Some(e)) => {
             walk_expr(t, e, state);
+            reject_escaping_binder(t, e, stmt.span, state);
             t.leave_function(state);
         }
         HirStmtKind::Return(None) => t.leave_function(state),
@@ -48,6 +50,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, target, state);
             if let Some(key) = target.as_place().and_then(key_of) {
                 reject_free_of_borrowed_param(t, key, stmt.span);
+                charge_scrutinee_owned_binder(t, key, stmt.span, state);
                 state.set(key, BindingState::Dropped { at: stmt.span });
             }
         }
@@ -125,7 +128,10 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
 
         // ── Exception / concurrency / cleanup flow ────────────────
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
-        HirStmtKind::Throw(thr) => walk_expr(t, &thr.value, state),
+        HirStmtKind::Throw(thr) => {
+            walk_expr(t, &thr.value, state);
+            reject_escaping_binder(t, &thr.value, stmt.span, state);
+        }
         HirStmtKind::TryCatch(tc) => {
             let entry = state.clone();
             let mut try_state = entry.clone();
@@ -223,6 +229,21 @@ fn join_if_arms(then_arm: IfArm, else_arm: IfArm) -> State {
         (false, true) => then_arm.state,
         (false, false) | (true, true) => then_arm.state.meet(&else_arm.state),
     }
+}
+
+/// A `return` / `throw` whose value **is** a `match` binder hands the
+/// scrutinee's payload out of the frame while the scrutinee's own teardown
+/// still runs at this exit — the transfer rule, one exit spelling out.
+///
+/// Asked of the value the exit hands over, peeled through its transparent
+/// wrappers, and not of every local the expression reads: `return match s { … }`
+/// also names the binder, but it names the scrutinee too, so the enum is kept
+/// alive and nothing is released twice.
+fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, state: &mut State) {
+    let HirExprKind::Local(id) = &peel_transparent(value).kind else {
+        return;
+    };
+    charge_scrutinee_owned_binder(t, BindingKey::Local(id.0), span, state);
 }
 
 /// A `free(p)` on a parameter is a release, and a release is a right the

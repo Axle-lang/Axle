@@ -5,7 +5,7 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
     apply_alloc_consume, apply_call_consume, apply_lvalue_write, apply_store_consume,
-    check_field_readable, check_readable, key_of,
+    charge_scrutinee_owned_binder, check_field_readable, check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -82,7 +82,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // use-after-move diagnostic.
             walk_expr(t, inner, state);
             if let Some(key) = inner.as_place().and_then(key_of) {
-                state.set(key, BindingState::Consumed { at: expr.span });
+                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                    state.set(key, BindingState::Consumed { at: expr.span });
+                }
             }
         }
         HirExprKind::TryUnwrapShared(u) => {
@@ -96,7 +98,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // drop-insertion must not emit a second scope-exit release.
             walk_expr(t, inner, state);
             if let Some(key) = inner.as_place().and_then(key_of) {
-                state.set(key, BindingState::Consumed { at: expr.span });
+                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                    state.set(key, BindingState::Consumed { at: expr.span });
+                }
             }
         }
         // `Shared::downgrade(s)` / `Weak::upgrade(w)` READ their operand
@@ -249,7 +253,20 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::ArrayLen(l) => walk_expr(t, &l.receiver, state),
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
-        HirExprKind::Spawn(spawn) => walk_expr(t, &spawn.call, state),
+        HirExprKind::Spawn(spawn) => {
+            walk_expr(t, &spawn.call, state);
+            // A launch that gives an argument up keeps it past the caller's
+            // frame; a binder handed over that way is the same second owner a
+            // call would create, and the enum's teardown still runs here.
+            for (index, arg) in spawn.launch_args().iter().enumerate() {
+                if !spawn.arg_handover(index).frame_gives_up() {
+                    continue;
+                }
+                if let Some(key) = arg.as_place().and_then(key_of) {
+                    charge_scrutinee_owned_binder(t, key, expr.span, state);
+                }
+            }
+        }
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
         HirExprKind::HandleIsDone(handle) | HirExprKind::HandleIsAlive(handle) => {

@@ -22,7 +22,10 @@
 //! - **E0501** — `own<T>` consumed multiple times along a path. Refines the
 //!   counter-based [`super::consume`] with branch awareness.
 //! - **E0502** — a field's value handed to a new owner while the object it was
-//!   read out of still releases that field at teardown.
+//!   read out of still releases that field at teardown. A `match` payload
+//!   binder is such a field: it projects the scrutinee's union storage, so
+//!   handing it to an owner while the enum's `DropEnumPayload` still runs is
+//!   the same double release.
 //! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
@@ -38,8 +41,11 @@
 //! `BindingState`, the lattice + `meet`, `seed_params`), [`tracker`] (the
 //! `Tracker` struct of deps + accumulators), [`walk`] (the recursive walker),
 //! [`diagnostics`] (per-node reads/writes into the state: `check_readable`,
-//! `apply_call_consume`, `apply_lvalue_write`, `key_of`).
+//! `apply_call_consume`, `apply_lvalue_write`, `key_of`), [`binders`] (the
+//! `match` binders the scrutinee still releases, which no transfer may hand to
+//! a second owner).
 
+mod binders;
 mod diagnostics;
 mod field_chain;
 mod state;
@@ -81,6 +87,9 @@ pub(super) fn check_function(
         errors,
         deferred_frames: Vec::new(),
         reported_charges: Vec::new(),
+        scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
+            program, &f.body, &f.locals,
+        ),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
@@ -103,9 +112,9 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal,
-        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-        SlotClass,
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirMatch,
+        HirMatchArm, HirNodeId, HirParameter, HirPattern, HirProgram, HirStmt, HirStmtKind,
+        HirType, LocalId, ParamId, SlotClass, TypeId,
     };
 
     use super::*;
@@ -327,6 +336,169 @@ mod tests {
                 effect: Default::default(),
             }),
         )
+    }
+
+    /// Program holding one callee `consume(p)` whose single parameter is a
+    /// `string` with the given ownership convention — the shape a payload
+    /// binder handed to a callee is judged against.
+    fn program_with_string_callee(ownership: OwnershipKind) -> HirProgram {
+        let mut callee = fn_with(vec![], vec![]);
+        callee.params = vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: HirType::String,
+            ownership,
+            span: sp(),
+            ..Default::default()
+        }];
+        let mut program = HirProgram::new();
+        program.push_function(callee);
+        program
+    }
+
+    /// A local read at an explicit type — a payload binder carries its field's
+    /// type, which is what decides whether losing it twice frees anything.
+    fn typed_local(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// The call `consume(<arg>)` into `program_with_string_callee`'s callee.
+    fn call_string_callee(arg: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// The local table of a match scene: the enum local `s` and the payload
+    /// binder `g` declared at the variant field's type.
+    fn match_scene_locals(binder_ty: HirType) -> (Vec<HirLocal>, LocalId, LocalId) {
+        let enum_ty = TypeId::new(0);
+        let scrutinee = LocalId::new(0);
+        let binder = LocalId::new(1);
+        let locals = vec![
+            HirLocal {
+                id: scrutinee,
+                name: "s".into(),
+                ty: HirType::User(enum_ty),
+                span: sp(),
+                slot_class: SlotClass::default(),
+                ..Default::default()
+            },
+            HirLocal {
+                id: binder,
+                name: "g".into(),
+                ty: binder_ty,
+                span: sp(),
+                slot_class: SlotClass::default(),
+                ..Default::default()
+            },
+        ];
+        (locals, scrutinee, binder)
+    }
+
+    /// `match s { Slot::Full(g) => <arm_body>, Slot::Empty => 0 }` as an
+    /// expression, over the scene `match_scene_locals` built.
+    fn match_over_payload_binder(
+        scrutinee: LocalId,
+        binder: LocalId,
+        arm_body: HirExpr,
+    ) -> HirExpr {
+        let enum_ty = TypeId::new(0);
+        let arms = vec![
+            HirMatchArm {
+                pattern: HirPattern::EnumVariant {
+                    enum_ty,
+                    variant_index: 0,
+                    discriminant: 0,
+                    bindings: vec![(0, binder)],
+                },
+                guard: None,
+                body: arm_body,
+                span: sp(),
+            },
+            HirMatchArm {
+                pattern: HirPattern::EnumVariant {
+                    enum_ty,
+                    variant_index: 1,
+                    discriminant: 1,
+                    bindings: Vec::new(),
+                },
+                guard: None,
+                body: local_expr(0),
+                span: sp(),
+            },
+        ];
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(typed_local(scrutinee.0, HirType::User(enum_ty))),
+                arms,
+            }),
+        )
+    }
+
+    /// The double free this rule exists for: the binder copies the enum's
+    /// payload pointer, and handing it to an `own` parameter makes the callee
+    /// release what the enum's scope-exit `DropEnumPayload` releases too.
+    /// Without the binder state this transfer is invisible (the lattice reads
+    /// `None`) and the program compiles to a double free.
+    #[test]
+    fn test_match_payload_binder_handed_to_own_is_e0502() {
+        let (locals, scrutinee, binder) = match_scene_locals(HirType::String);
+        let arm_body = call_string_callee(typed_local(binder.0, HirType::String));
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
+            sp(),
+        )];
+        let f = fn_with(stmts, locals);
+        let errors = run(&program_with_string_callee(OwnershipKind::Owned), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0502);
+    }
+
+    /// The supported twin: a callee that only borrows the binder reads the
+    /// payload while the enum keeps it, so the one release is the enum's.
+    #[test]
+    fn test_match_payload_binder_read_by_a_borrowed_callee_is_clean() {
+        let (locals, scrutinee, binder) = match_scene_locals(HirType::String);
+        let arm_body = call_string_callee(typed_local(binder.0, HirType::String));
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
+            sp(),
+        )];
+        let f = fn_with(stmts, locals);
+        let errors = run(&program_with_string_callee(OwnershipKind::Borrowed), &f);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// A scalar payload owns nothing: transferring it copies the integer, so
+    /// the enum's teardown and the callee cannot both release anything.
+    #[test]
+    fn test_match_scalar_payload_binder_handed_to_own_is_clean() {
+        let (locals, scrutinee, binder) = match_scene_locals(HirType::I32);
+        let arm_body = call_string_callee(typed_local(binder.0, HirType::I32));
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(match_over_payload_binder(scrutinee, binder, arm_body)),
+            sp(),
+        )];
+        let f = fn_with(stmts, locals);
+        let errors = run(&program_with_string_callee(OwnershipKind::Owned), &f);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 
     /// `if true { consume(x); }` — consumes `x` on the then-path only;

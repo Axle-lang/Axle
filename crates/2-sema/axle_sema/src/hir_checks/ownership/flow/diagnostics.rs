@@ -304,11 +304,45 @@ fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, stat
     t.errors.push(SemanticError::own_from_borrow(&name, span));
 }
 
+/// Charge a transfer that takes a `match` binder's value, and report the one
+/// misuse no field charge can see.
+///
+/// The binder is a projection of the scrutinee's payload, not a copy: the arm
+/// `Slot::Full(g)` loads the union field into `g`, and the scrutinee's own
+/// tag-keyed `DropEnumPayload` still releases it at scope exit. Handing `g` to a
+/// new owner therefore gives one allocation two releasers — the receiver and the
+/// enum — and the enum's teardown cannot be suppressed without modelling a
+/// partial move of the scrutinee. Reporting it as the field transfer it is
+/// (E0502) is what keeps the transfer from compiling.
+///
+/// Returns `true` when the key was a scrutinee-owned binder, so the caller does
+/// not also charge it as a plain consume: one transfer, one diagnostic.
+pub(super) fn charge_scrutinee_owned_binder(
+    t: &mut Tracker<'_>,
+    key: BindingKey,
+    span: Span,
+    state: &mut State,
+) -> bool {
+    if !t.scrutinee_owned_binders.contains(key) {
+        return false;
+    }
+    if !matches!(state.get(key), Some(BindingState::Consumed { .. })) {
+        let place = t.name_of(key);
+        t.errors
+            .push(SemanticError::field_transferred_while_owned(&place, span));
+    }
+    state.set(key, BindingState::Consumed { at: span });
+    true
+}
+
 /// The caller's binding does not survive the call — whether the callee declared
 /// `own` or the body took possession without declaring it.
 ///
 /// A binding already reported dead is left as it is: one misuse, one diagnostic.
 fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
+    if charge_scrutinee_owned_binder(t, key, span, state) {
+        return;
+    }
     match state.get(key) {
         Some(BindingState::Consumed { .. }) => {
             let name = t.name_of(key);

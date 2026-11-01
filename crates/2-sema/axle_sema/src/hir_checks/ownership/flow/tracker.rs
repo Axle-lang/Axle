@@ -22,6 +22,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use super::binders::ScrutineeOwnedBinders;
 use super::state::{BindingKey, State};
 use crate::error::SemanticError;
 
@@ -48,6 +49,11 @@ pub(super) struct Tracker<'a> {
     /// other path still holds a charge made before the branch and would report
     /// it a second time at the next exit.
     pub(super) reported_charges: Vec<(BindingKey, Span)>,
+    /// The `match` binders whose declared type owns storage the scrutinee also
+    /// releases. A binder is a projection of the scrutinee's payload, not a
+    /// copy, so any position that transfers it creates a second releaser —
+    /// reported by `diagnostics::charge_scrutinee_owned_binder`.
+    pub(super) scrutinee_owned_binders: ScrutineeOwnedBinders,
 }
 
 impl<'a> Tracker<'a> {
