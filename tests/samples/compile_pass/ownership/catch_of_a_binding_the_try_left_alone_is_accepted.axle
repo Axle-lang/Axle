@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// The control for a handler's entry state: nothing inside the `try` consumes
+// `buf`, so every raising site leaves it live and the handler may read it.
+//
+// The handler is entered from the join of those sites, and a binding none of
+// them touched joins to itself — a wider entry here would refuse a program in
+// which no path reads a released binding.
+
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Box {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn risky() : void ! Boom {
+    throw Boom("x");
+}
+
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        risky();
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+    if (buf.value != 7) {
+        exit(1);
+    }
+}

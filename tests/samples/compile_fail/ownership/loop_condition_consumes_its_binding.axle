@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0505
+// A loop's test is a node of its cycle, walked once per turn on the state the
+// previous turn left. `take(x)` consumes `x` on every evaluation, so the read
+// of `x` in that same test is reached both with a live binding (the first turn)
+// and with a spent one (every later turn) — the conditional consume the header
+// join reports, which only a test inside the cycle can see.
+//
+// The body is empty on purpose: nothing in it reads `x`, so the only read the
+// fixpoint can surface is the test's.
+
+class Box {
+    value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn take(own b : Box) : bool {
+    free(b);
+    return true;
+}
+
+fn main() : void {
+    let x : Box = new Box(1);
+    while (take(x)) {
+    }
+}

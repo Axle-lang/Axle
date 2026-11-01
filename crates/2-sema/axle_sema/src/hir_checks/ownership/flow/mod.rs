@@ -3,12 +3,14 @@
 //!
 //! A flat counter cannot see a move taken on one CFG path and not another; this
 //! walk follows every binding **and its fields** along the arms of a branch,
-//! `meet`s the per-arm states at the join, and iterates a loop body to a bounded
-//! fixpoint so a consume in iteration N surfaces on a read in N+1. Charging a
-//! transfer to the *field* rather than the root is what keeps the object
-//! readable and its other fields usable; a field still charged when its object's
-//! binding leaves scope, or at a `return` or the end of the body, means two
-//! owners will release it.
+//! `meet`s the per-arm states at the join, iterates a loop's **cycle** — its
+//! test, body and latch together — to a bounded fixpoint so a consume in
+//! iteration N surfaces on the next turn's test as well as in the body, and
+//! enters a handler from the join of the states at its `try`'s raising sites.
+//! Charging a transfer to the *field* rather than the root is what keeps the
+//! object readable and its other fields usable; a field still charged when its
+//! object's binding leaves scope, or at a `return` or the end of the body,
+//! means two owners will release it.
 //!
 //! ## The lattice
 //!
@@ -40,8 +42,8 @@
 //! surfaced for every user function. Submodules: [`state`] (`BindingKey`,
 //! `BindingState`, the lattice + `meet`, `seed_params`), [`tracker`] (the
 //! `Tracker` struct of deps + accumulators), [`walk`] (the recursive walker),
-//! [`diagnostics`] (per-node reads/writes into the state: `check_readable`,
-//! `apply_call_consume`, `apply_lvalue_write`, `key_of`), [`binders`] (the
+//! [`diagnostics`] (reads, lvalue writes and the field-place keys), and
+//! [`binders`] (the
 //! `match` binders the scrutinee still releases, which no transfer may hand to
 //! a second owner).
 
@@ -86,6 +88,7 @@ pub(super) fn check_function(
         params: &f.params,
         errors,
         deferred_frames: Vec::new(),
+        raise_scopes: Vec::new(),
         reported_charges: Vec::new(),
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,
@@ -109,12 +112,13 @@ pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::OwnershipKind;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirMatch,
-        HirMatchArm, HirNodeId, HirParameter, HirPattern, HirProgram, HirStmt, HirStmtKind,
-        HirType, LocalId, ParamId, SlotClass, TypeId,
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirElse, HirExpr,
+        HirExprKind, HirLocal, HirMatch, HirMatchArm, HirNodeId, HirParameter, HirPattern,
+        HirProgram, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirType, HirVariableDecl,
+        LocalId, ParamId, SlotClass, TypeId,
     };
 
     use super::*;
@@ -160,7 +164,7 @@ mod tests {
         assert_eq!(errors[0].code, ErrorCode::E0506);
     }
 
-    /// `walk_loop_body_fixpoint` runs the body up to 8 times. Without
+    /// `walk_loop_fixpoint` runs the cycle up to 8 times. Without
     /// dedup, every iteration re-emits the same `(code, span)`
     /// diagnostic — the user sees 8 copies of one E0506. After
     /// `dedupe_errors_from`, exactly one diagnostic must reach the
@@ -279,6 +283,207 @@ mod tests {
              before the read; got {} E0506: {:?}",
             e0506, errors,
         );
+    }
+
+    /// `throw <literal>;` — a raise that leaves the lattice untouched.
+    fn throw_stmt() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Throw(HirThrowStmt {
+                value: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Unit,
+                    HirExprKind::IntLiteral(0),
+                ),
+                thrown_class: None,
+                value_owned: false,
+            }),
+            sp(),
+        )
+    }
+
+    /// `let x : i32;` — the declaration that puts local 0 in the lattice.
+    ///
+    /// Only a `VariableDecl` seeds a body-local; `seed_params` seeds parameters
+    /// and the `locals` table alone carries no state, so a fixture that only
+    /// lists the local leaves every key absent — and an absent key is a
+    /// pre-flow value, readable everywhere, which would make a test pass without
+    /// the walk ever looking at it.
+    fn declare_x() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "x".into(),
+                ty: HirType::I32,
+                init: None,
+                mutability: Mutability::Immutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `consume(x);` — hands local 0 to the test program's `own` callee, which
+    /// leaves it `Consumed`.
+    fn consume_stmt() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(call_own_callee(local_expr(0))),
+            sp(),
+        )
+    }
+
+    /// A `catch e : E { body }` clause.
+    fn catch_clause(body: HirBlock) -> HirCatchClause {
+        HirCatchClause {
+            exception_types: Vec::new(),
+            variable: LocalId::new(90),
+            variable_name: "e".into(),
+            body,
+            span: sp(),
+            frame_field: None,
+            binding_owned: false,
+        }
+    }
+
+    /// `try { try_block } catch …`.
+    fn try_stmt(try_block: HirBlock, catches: Vec<HirCatchClause>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::TryCatch(HirTryCatchStmt {
+                try_block,
+                catches,
+                finally_block: None,
+                rethrow: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// A block whose one statement reads local `id`.
+    fn read_local_block(id: u32) -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(local_expr(id)), sp())],
+            sp(),
+        )
+    }
+
+    /// A `bool` literal standing where a condition is evaluated.
+    fn cond_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    /// A handler's entry is the join of the states at its `try`'s raising
+    /// sites, not the state the block was entered with. `consume(x)` runs
+    /// before the raise, so the handler reads a binding the block already
+    /// handed on.
+    #[test]
+    fn test_walk_catch_entered_after_a_consume_reads_it_as_spent() {
+        let try_block = HirBlock::new(vec![consume_stmt(), throw_stmt()], sp());
+        let stmts = vec![
+            declare_x(),
+            try_stmt(try_block, vec![catch_clause(read_local_block(0))]),
+        ];
+        let f = fn_with(stmts, one_local(0));
+        let errors = run(&program_with_own_callee(), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0501);
+    }
+
+    /// Control: a `try` that never touched the binding leaves every raising
+    /// site with it live, so the handler may read it — the join of one state
+    /// is that state, and no widening happens where no site disagrees.
+    #[test]
+    fn test_walk_catch_of_an_untouched_binding_is_clean() {
+        let try_block = HirBlock::new(vec![throw_stmt()], sp());
+        let stmts = vec![
+            declare_x(),
+            try_stmt(try_block, vec![catch_clause(read_local_block(0))]),
+        ];
+        let f = fn_with(stmts, one_local(0));
+        let errors = run(&HirProgram::new(), &f);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// Two raising sites that disagree about a binding join into
+    /// `MaybeConsumed`: one arm consumes it before its `throw`, the other
+    /// throws with it live. A handler entered from either reads a binding that
+    /// may already be gone.
+    #[test]
+    fn test_walk_catch_entry_joins_two_raising_sites() {
+        use axle_hir::HirIfStmt;
+        let consume_and_throw = HirBlock::new(vec![consume_stmt(), throw_stmt()], sp());
+        let throw_only = HirBlock::new(vec![throw_stmt()], sp());
+        let if_stmt = HirIfStmt {
+            condition: cond_expr(),
+            then_block: consume_and_throw,
+            else_arm: Some(HirElse::Block(throw_only)),
+        };
+        let try_block = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        let stmts = vec![
+            declare_x(),
+            try_stmt(try_block, vec![catch_clause(read_local_block(0))]),
+        ];
+        let f = fn_with(stmts, one_local(0));
+        let errors = run(&program_with_own_callee(), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0505);
+    }
+
+    /// The loop header is a node of the cycle: the test is re-walked on what
+    /// the body left, so a test that consumes its binding reads a spent one on
+    /// the second turn. A test evaluated once, before the cycle, reads only the
+    /// first turn's state and cannot see it.
+    #[test]
+    fn test_walk_while_condition_consuming_across_turns_is_refused() {
+        use axle_hir::HirWhileStmt;
+        let stmts = vec![
+            declare_x(),
+            HirStmt::new(
+                HirStmtKind::While(HirWhileStmt {
+                    condition: call_own_callee(local_expr(0)),
+                    body: HirBlock::new(vec![], sp()),
+                    bounds_prechecks: Vec::new(),
+                    meta: Default::default(),
+                }),
+                sp(),
+            ),
+        ];
+        let f = fn_with(stmts, one_local(0));
+        let errors = run(&program_with_own_callee(), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(
+            errors[0].code,
+            ErrorCode::E0505,
+            "the header joins the first turn's live read with the later turns' spent one"
+        );
+    }
+
+    /// A `for`'s update runs at the latch, after the body, so a consume it
+    /// performs is read again by the next turn's test.
+    #[test]
+    fn test_walk_for_update_consuming_is_read_by_the_next_test() {
+        use axle_hir::HirForLoopStmt;
+        let stmts = vec![
+            declare_x(),
+            HirStmt::new(
+                HirStmtKind::ForLoop(HirForLoopStmt {
+                    init: None,
+                    condition: Some(local_expr(0)),
+                    update: Some(call_own_callee(local_expr(0))),
+                    body: HirBlock::new(vec![], sp()),
+                    bounds_prechecks: Vec::new(),
+                    meta: Default::default(),
+                }),
+                sp(),
+            ),
+        ];
+        let f = fn_with(stmts, one_local(0));
+        let errors = run(&program_with_own_callee(), &f);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0505);
     }
 
     fn param_expr(id: u32) -> HirExpr {

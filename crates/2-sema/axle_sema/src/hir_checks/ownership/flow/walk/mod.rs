@@ -1,7 +1,8 @@
 //! Recursive walker — drives the lattice through statements and
 //! expressions. Branch joins (`if` / `Ternary`) clone
-//! the state per arm and `meet` the results; loop bodies iterate
-//! to fixpoint with a hard cap of 8 turns.
+//! the state per arm and `meet` the results; a loop is iterated as the cycle
+//! it is (header test, body, latch) to a fixpoint with a hard cap of 8 turns;
+//! a handler is entered from the join of its `try`'s raising sites.
 //!
 //! Split across siblings so each visitor stays under a single
 //! screen:
@@ -10,8 +11,8 @@
 //!   [`expr::walk_expr`].
 //! - [`stmt`] / [`expr`] hold the giant statement/expression match
 //!   arms.
-//! - [`branches`] holds the loop-fixpoint + switch-fold helpers and
-//!   the local-collector that supports them.
+//! - [`branches`] holds the loop-cycle fixpoint and
+//!   the local-collector that supports it.
 
 mod branches;
 mod expr;
@@ -66,6 +67,35 @@ pub(crate) fn walk_branch_body(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut 
         branches::collect_block_locals(b, &mut locals);
         t.leave_scope(state, &locals);
     }
+}
+
+/// Walk a `try`'s protected block and hand back the states at its raising
+/// sites — the entries a handler can be reached from.
+///
+/// Control leaves the block wherever a call, an allocation or a `throw` can
+/// raise, so a `catch` seeded from the pre-`try` state alone reads as live a
+/// binding the block already consumed. The collector is opened before the walk
+/// and closed after it, so a `try` nested inside keeps its own raise sites; one
+/// with no clause hands them to the enclosing collector, which is where the
+/// exception keeps travelling.
+///
+/// The block's own `let` bindings do not exist in the handler, so their states
+/// are forgotten from every raise state before it is returned — the same
+/// arm-local hygiene the branch joins apply.
+pub(crate) fn walk_protected_block(
+    t: &mut Tracker<'_>,
+    block: &HirBlock,
+    state: &mut State,
+) -> Vec<State> {
+    t.open_raise_scope();
+    walk_scoped_block(t, block, state);
+    let mut raises = t.close_raise_scope();
+    let mut locals: Vec<u32> = Vec::new();
+    branches::collect_block_locals(block, &mut locals);
+    for raise in &mut raises {
+        raise.forget_local_keys(&locals);
+    }
+    raises
 }
 
 /// Meet a sequence of branch post-states into their join. `None` for an

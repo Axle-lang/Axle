@@ -1,6 +1,7 @@
 //! Expression-level walker for the ownership lattice.
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
@@ -233,6 +234,8 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             if let Some(out) = meet_all(posts) {
                 *state = out;
             }
+            // A moving arm has taken the scrutinee's payload out of its union
+            // slot: every later read of the local must be refused.
         }
         HirExprKind::MatchType(m) => {
             // Mutually-exclusive type branches (only one survives
@@ -319,6 +322,13 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             *state = state.meet(&rhs_state);
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
+    }
+    // A node whose evaluation carries an unwind edge can leave the frame here,
+    // so a `try` around it is entered from this point: record the state such a
+    // raise would hand its handler. The node set is `unwind`'s — the same one
+    // the passes that give a raise its cleanup replay read.
+    if unwind::carries_unwind_edge(expr) {
+        t.note_raise_site(state);
     }
 }
 

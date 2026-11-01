@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0506
+// The `do … while` twin of the `while` sample: the cycle is walked the same
+// way whichever side of the body the test sits on, so the turn after the body
+// freed `x` reads it in the condition.
+//
+// It is the control that the two loop forms agree: whichever side of the body
+// the test sits on, it is a node of the cycle and sees what the body left.
+
+class Box {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn flip() : bool {
+    return false;
+}
+
+fn main() : void {
+    let mut x : Box = new Box(1);
+    let mut done : bool = false;
+    do {
+        if (flip()) {
+            free(x);
+            done = true;
+        } else {
+            x = new Box(2);
+        }
+    } while (x.value > 0 && !done);
+}

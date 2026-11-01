@@ -17,7 +17,7 @@ binding is an error.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop-body convergence (`walk_loop_body_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`, cap 8) rides the shared L0 engine `axle_sema_kernel::dataflow::iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 
@@ -78,16 +78,53 @@ tests in `flow/state.rs` pin both properties.
 
 **Execution model**: the defer body does **not** run at registration — it runs at scope exit. The walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that consumed `x` surfaces **E0501** (double-consume).
 
-## TryCatch / If branch joins
+## If / match branch joins
 
-Each arm walk runs on a clone of the entry state. Locals declared inside a branch are forgotten from the per-arm state before `meet`, so the join state never carries dead-binding entries.
+Each arm walk runs on a clone of the state the branch was entered with. Locals declared inside a branch are forgotten from the per-arm state before `meet`, so the join state never carries dead-binding entries.
+
+## A loop is a cycle
+
+A loop is walked as the cycle it is, not as a body preceded by a prologue: the
+header — the `while` / `do` condition, the `for` test, the `for-of` iterable —
+is re-evaluated on every turn, from the join of the loop's entry state and the
+latch state the previous turn produced. So a binding the body consumed is read
+again by the next turn's header, and the `for` update runs at the latch, after
+the body, where the language puts it. The exit state is the header state with
+the test applied — control leaves a loop on the test's false arm.
+
+Whichever side of the body the test sits on, it drives the same cycle;
+`do … while` is modelled header-first, the same loosening the HIR → CFG descent
+takes for its dominance queries
+(`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`), so the cycle admits zero
+iterations the language does not — and the loop's entry state is a state the
+body really begins a first turn with. Every state the fixpoint holds is one such
+turn produced, so the modelling can cost a later-turn diagnostic but cannot
+invent one.
+
+## A handler starts where its `try` can raise
+
+A `catch` is entered from any point its protected block can raise, so its entry
+state is the join of the states at those points — a `throw` statement, and every
+expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an
+allocation whose constructor runs, an `await`, a `spawn`), plus the base
+constructor a `super(...)` runs. A binding the block consumed before the raise
+is therefore spent in the handler, and its read there is reported.
+
+Two boundaries keep the join honest. The block's own `let` bindings do not exist
+in the handler, so their states are forgotten from every raise state before the
+join. A `try` whose clauses answer its raises keeps those states off the
+enclosing handler's entry; a bare `try`/`finally` answers nothing and hands them
+on. Where a clause does not cover the class a site raises, the states are not
+forwarded — the walk does not match exception classes against clauses here,
+which can only cost a diagnostic in the outer handler.
 
 ## Why a dedicated walker
 
 The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught nothing that depended on a path. The fixpoint walker covers :
 
 - Moves hidden behind a diverging `if` / `else` (move on branch A, not on B, then use after merge → E0505 via `MaybeConsumed`).
-- Moves through loops (move on iter k, use on iter k+1 → E0501 after fixpoint).
+- Moves through loops (move on iter k, use on iter k+1 — in the body, in the
+  test, or in the `for` update — after the fixpoint).
 - Partial-move patterns on struct fields.
 - Closure-capture moves that conflict with later caller-side reads.
 
@@ -96,8 +133,13 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 ## Current limits
 
 - **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
-- **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`). A cap hit widens to the
-  last state, which may miss a diagnostic but never invents one.
+- **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`) over the whole cycle —
+  test, body, latch. A cap hit widens to the last state, which may miss a
+  diagnostic but never invents one.
+- **Exception classes are not matched to clauses** when a handler's entry is
+  joined: a raise inside a nested `try` with clauses is treated as answered by
+  them, so a class no clause of that `try` covers is not carried to the handler
+  around it — a missed diagnostic, never an invented one.
 - No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope. The *direct* escape positions are nonetheless closed structurally — a `borrowed`/`mut` reference returned or stored into a field is rejected (**E0513**, [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md)) — so a borrow cannot trivially outlive its owner even without a region analysis.
 
 ## See also
@@ -112,4 +154,5 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 |---|---|---|
 | E0507 unreachable `free` | Reserved, never minted. | A reachability analysis feeding the walker. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
-| Loop fixpoint cap | A loop body that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a body needs it, with a sample that proves the need. |
+| Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
+| Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |

@@ -14,6 +14,9 @@
 //! - `params` — the current function's parameter table, so a `free(p)`
 //!   can be tested against the one fact that makes it legitimate: the
 //!   binding was transferred (`own`), not lent.
+//! - `raise_scopes` — one collector per `try` block being walked, holding the
+//!   lattice state at each of its raising sites: a handler is entered from any
+//!   of them, so its entry state is their join.
 //! - `errors` — append-only diagnostic sink.
 
 use std::collections::HashMap;
@@ -44,6 +47,12 @@ pub(super) struct Tracker<'a> {
     /// the walker free of cross-scope lifetime threading at a small
     /// per-defer cost (defer bodies are rare and shallow).
     pub(super) deferred_frames: Vec<Vec<HirStmt>>,
+    /// The states at the raising sites of each enclosing protected block,
+    /// innermost last. A `catch` is entered from any point its `try` can raise,
+    /// so its entry is the join of what this collects for that block; a nested
+    /// `try` that answers its own raises keeps them off the outer handler's
+    /// entry, while one with no clause hands them on.
+    pub(super) raise_scopes: Vec<Vec<State>>,
     /// Every field charge already reported as E0502. A branch that returns
     /// reports and clears its charges, but the join drops that branch, so the
     /// other path still holds a charge made before the branch and would report
@@ -79,6 +88,36 @@ impl<'a> Tracker<'a> {
                     format!("{place}.{field}")
                 })
             }
+        }
+    }
+
+    /// Open the raise-site collector of a protected block.
+    pub(super) fn open_raise_scope(&mut self) {
+        self.raise_scopes.push(Vec::new());
+    }
+
+    /// Close the innermost collector, handing back the states recorded at the
+    /// raising sites it enclosed.
+    pub(super) fn close_raise_scope(&mut self) -> Vec<State> {
+        self.raise_scopes.pop().unwrap_or_default()
+    }
+
+    /// Record the lattice state at a raising site — one a `catch` can be
+    /// entered from.
+    ///
+    /// Nothing is recorded when no protected block encloses the site: a raise
+    /// there leaves the function, and no handler of this frame sees the state.
+    pub(super) fn note_raise_site(&mut self, state: &State) {
+        if let Some(scope) = self.raise_scopes.last_mut() {
+            scope.push(state.clone());
+        }
+    }
+
+    /// Hand a protected block's raise sites to the enclosing one — what a
+    /// `try` with no clause answers for, since nothing handles them here.
+    pub(super) fn note_raise_sites(&mut self, states: &[State]) {
+        if let Some(scope) = self.raise_scopes.last_mut() {
+            scope.extend(states.iter().cloned());
         }
     }
 

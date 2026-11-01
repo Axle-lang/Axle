@@ -6,11 +6,12 @@ use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_facts::place::alias::peel_transparent;
 
-use super::branches::walk_loop_body_fixpoint;
+use super::branches::{walk_loop_fixpoint, LoopCycle};
 use super::expr::walk_expr;
-use super::{meet_all, walk_block, walk_scoped_block};
+use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::flow::diagnostics::{charge_scrutinee_owned_binder, key_of};
+use crate::hir_checks::ownership::flow::diagnostics::charge_scrutinee_owned_binder;
+use crate::hir_checks::ownership::flow::diagnostics::key_of;
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 
@@ -26,11 +27,13 @@ use crate::hir_checks::ownership::flow::tracker::Tracker;
 /// introducing ownership-relevant edges must be wired here, not silently fall
 /// through.
 ///
-/// State flow is best-effort on the exception and cleanup arms: a throw keeps
-/// the pre-throw state (modelling "unreachable after" would need a richer
+/// State flow is best-effort on the cleanup arms: a throw keeps the
+/// pre-throw state (modelling "unreachable after" would need a richer
 /// lattice), and the constructs that bind their own locals — try-resources,
 /// synchronized, the `catch` temp — forget them so a consume inside cannot
-/// smear past the construct across loop iterations.
+/// smear past the construct across loop iterations. A `catch` is not
+/// best-effort: it starts from the join of the states at its `try`'s raising
+/// sites, because that is the set of points it can be entered from.
 pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
@@ -78,30 +81,59 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 },
             );
         }
-        HirStmtKind::While(w) => {
-            walk_expr(t, &w.condition, state);
-            walk_loop_body_fixpoint(t, &w.body, state);
-        }
-        HirStmtKind::DoWhile(dw) => {
-            walk_loop_body_fixpoint(t, &dw.body, state);
-            walk_expr(t, &dw.condition, state);
-        }
+        // A loop is its cycle: the test is a node of it, re-walked each turn on
+        // the state the body left, so a consume the body performed is read
+        // again by the next turn's test.
+        HirStmtKind::While(w) => walk_loop_fixpoint(
+            t,
+            LoopCycle {
+                test: Some(&w.condition),
+                body: &w.body,
+                update: None,
+            },
+            state,
+        ),
+        // Modelled header-first, the same loosening `axle_hir_facts::cfg::descent`
+        // takes for its dominance queries: the entry path joins the header, so
+        // the body is walked from a state the first turn really begins with.
+        HirStmtKind::DoWhile(dw) => walk_loop_fixpoint(
+            t,
+            LoopCycle {
+                test: Some(&dw.condition),
+                body: &dw.body,
+                update: None,
+            },
+            state,
+        ),
         HirStmtKind::ForLoop(fl) => {
             if let Some(init) = &fl.init {
                 walk_stmt(t, init, state);
             }
-            if let Some(c) = &fl.condition {
-                walk_expr(t, c, state);
-            }
-            if let Some(u) = &fl.update {
-                walk_expr(t, u, state);
-            }
-            walk_loop_body_fixpoint(t, &fl.body, state);
+            // `init` runs once, before the header; the update runs at the
+            // latch, after the body — so it is part of the cycle, not a
+            // prologue.
+            walk_loop_fixpoint(
+                t,
+                LoopCycle {
+                    test: fl.condition.as_ref(),
+                    body: &fl.body,
+                    update: fl.update.as_ref(),
+                },
+                state,
+            );
         }
-        HirStmtKind::ForOf(fo) => {
-            walk_expr(t, &fo.iterable, state);
-            walk_loop_body_fixpoint(t, &fo.body, state);
-        }
+        // The iterable is the header: it is re-evaluated on every turn, and a
+        // transport that hands its elements on is a consume the next turn's
+        // evaluation sees.
+        HirStmtKind::ForOf(fo) => walk_loop_fixpoint(
+            t,
+            LoopCycle {
+                test: Some(&fo.iterable),
+                body: &fo.body,
+                update: None,
+            },
+            state,
+        ),
         HirStmtKind::Block(b) => walk_block(t, b, state),
         // Idiom-rewritten loops walk their constituent expressions
         // exactly the way the original `for-of` arms do — there's no
@@ -131,16 +163,30 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::Throw(thr) => {
             walk_expr(t, &thr.value, state);
             reject_escaping_binder(t, &thr.value, stmt.span, state);
+            // A statement that raises by itself is a point a handler around it
+            // is entered from, exactly like a call is.
+            t.note_raise_site(state);
         }
         HirStmtKind::TryCatch(tc) => {
             let entry = state.clone();
             let mut try_state = entry.clone();
-            walk_scoped_block(t, &tc.try_block, &mut try_state);
+            let raises = walk_protected_block(t, &tc.try_block, &mut try_state);
             let mut posts: Vec<State> = vec![try_state];
-            for c in &tc.catches {
-                let mut catch_state = entry.clone();
-                walk_scoped_block(t, &c.body, &mut catch_state);
-                posts.push(catch_state);
+            if tc.catches.is_empty() {
+                // A bare `try` answers nothing: what it raises still reaches
+                // whatever handler encloses it.
+                t.note_raise_sites(&raises);
+            } else {
+                // A handler is entered from any point the protected block can
+                // raise, so its entry is the join of the states at those
+                // points. A consume the block performed before the raise is
+                // therefore visible in the handler instead of reading as live.
+                let handler_entry = meet_all(raises.iter().cloned()).unwrap_or(entry);
+                for c in &tc.catches {
+                    let mut catch_state = handler_entry.clone();
+                    walk_scoped_block(t, &c.body, &mut catch_state);
+                    posts.push(catch_state);
+                }
             }
             let mut merged = meet_all(posts).expect("posts is seeded with try_state, never empty");
             // `finally` runs on every exit path — walk it on the merged
@@ -159,6 +205,9 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             for a in &sc.args {
                 walk_expr(t, a, state);
             }
+            // The base constructor is a call: it can raise, and a `try` around
+            // this statement is entered from here.
+            t.note_raise_site(state);
         }
         HirStmtKind::Defer(inner) => {
             // `defer stmt;` does not affect the current scope's state at the
