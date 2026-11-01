@@ -9,7 +9,7 @@ note: >-
 use std::net::HttpClient;
 use std::text::json::jsonValidate;
 
-fn main() : i32 {
+fn main() : i32 ! ParseException {
     let http = new HttpClient();
     try {
         let url = "https://api.github.com/repos/axle-lang/axle";

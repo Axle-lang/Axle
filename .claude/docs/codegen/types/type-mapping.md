@@ -54,7 +54,9 @@ The `i64` byte length lives in the 8 bytes immediately before the data
 (`axle_common::limits::STRING_HEADER_SIZE` = 8, so the header sits at
 `ptr - STRING_HEADER_SIZE`), so `length` / `byteAt` / `as_str` are an
 O(1) header load rather than a `strlen` scan. The trailing NUL keeps the
-payload a valid C string for `printf %s` and libc.
+payload a valid C string for the libc calls (`fputs` / `puts` in `Console`)
+and C interop; the printf `%s` slot reads the length header instead, so an
+interior NUL does not cut the output.
 
 The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
 owned-vs-static discriminator. A **literal** global carries it set; a

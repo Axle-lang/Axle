@@ -5,7 +5,11 @@
  *
  *   1. **Validation** — `jsonValidate(text)` is a recursive-descent
  *      yes/no check, allocating no output tree — pure Axle over byte
- *      indexing, no FFI.
+ *      indexing, no FFI. Nesting is bounded: every container level costs
+ *      at least two stack frames, so a document past
+ *      `MAX_JSON_NESTING_DEPTH` is refused with `ParseException` rather
+ *      than overflowing the process stack, which compiled Axle cannot
+ *      catch.
  *
  *   2. **Stringification helpers** — escape / quote / primitive
  *      converters so user code can emit JSON by concatenation without
@@ -80,6 +84,36 @@ const FIRST_PRINTABLE : i32 = 32;
 // (`self.pos` advances on success, `false` on failure), threaded
 // through return values instead of a mutable receiver so no allocation
 // or shared state crosses the recursive calls.
+//
+// Object and array nesting recurses through `__jsonParseValue`, so the
+// current depth travels with the position. Every level is at least two
+// frames deep, and a validator's input is untrusted by definition: past
+// `MAX_JSON_NESTING_DEPTH` the descent stops with `ParseException`
+// instead of running the process out of stack (a SIGSEGV no `catch` can
+// see).
+
+/**
+ * Deepest object/array nesting `jsonValidate` accepts before refusing with
+ * `ParseException`. The same bound the compiler's frontend parser puts on
+ * untrusted source, for the same reason: each container level costs at least
+ * two stack frames (`__jsonParseValue` plus the object or array body), so a
+ * document nested far enough overflows the process stack — a SIGSEGV, not a
+ * catchable fault. It sits far below the smallest shipped stack and well past
+ * the nesting of any document this reader is meant for; it is public so a
+ * caller can size its own limits against it.
+ */
+pub const MAX_JSON_NESTING_DEPTH : i32 = 32;
+
+/**
+ * Refuse a document nested past [`MAX_JSON_NESTING_DEPTH`] — the stack guard
+ * for a validator whose input is untrusted. Called before the next frame is
+ * pushed, so the depth it reports is the level about to be entered.
+ */
+fn __jsonCheckDepth(depth : i32) : void ! ParseException {
+    if (depth > MAX_JSON_NESTING_DEPTH) {
+        throw ParseException("jsonValidate: nesting deeper than " + MAX_JSON_NESTING_DEPTH.toString());
+    }
+}
 
 /** `true` for JSON's whitespace set (space, tab, LF, CR). */
 fn __jsonIsWs(byte : i32) : bool {
@@ -128,16 +162,16 @@ fn __jsonEatKeyword(src : string, pos : i64, len : i64, keyword : string) : i64 
 }
 
 /** Any JSON value: object, array, string, keyword literal or number. */
-fn __jsonParseValue(src : string, pos : i64, len : i64) : i64 {
+fn __jsonParseValue(src : string, pos : i64, len : i64, depth : i32) : i64 ! ParseException {
     let cursor : i64 = __jsonSkipWs(src, pos, len);
     if (cursor >= len) { return -1; }
 
     let byte : i32 = src.byteAt(cursor) & 0xFF;
     if (byte == OPEN_BRACE_CHAR) {
-        return __jsonParseObject(src, cursor, len);
+        return __jsonParseObject(src, cursor, len, depth + 1);
     }
     if (byte == OPEN_BRACKET_CHAR) {
-        return __jsonParseArray(src, cursor, len);
+        return __jsonParseArray(src, cursor, len, depth + 1);
     }
     if (byte == QUOTE_CHAR) {
         return __jsonParseString(src, cursor, len);
@@ -158,7 +192,9 @@ fn __jsonParseValue(src : string, pos : i64, len : i64) : i64 {
 }
 
 /** `{ (string ':' value (',' string ':' value)*)? }`. */
-fn __jsonParseObject(src : string, pos : i64, len : i64) : i64 {
+fn __jsonParseObject(src : string, pos : i64, len : i64, depth : i32) : i64 ! ParseException {
+    __jsonCheckDepth(depth);
+
     let mut cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACE_CHAR);
     if (cursor < 0) { return -1; }
 
@@ -175,7 +211,7 @@ fn __jsonParseObject(src : string, pos : i64, len : i64) : i64 {
         cursor = __jsonEat(src, cursor, len, COLON_CHAR);
         if (cursor < 0) { return -1; }
 
-        cursor = __jsonParseValue(src, cursor, len);
+        cursor = __jsonParseValue(src, cursor, len, depth);
         if (cursor < 0) { return -1; }
 
         cursor = __jsonSkipWs(src, cursor, len);
@@ -189,7 +225,9 @@ fn __jsonParseObject(src : string, pos : i64, len : i64) : i64 {
 }
 
 /** `[ value (',' value)* ]?`. */
-fn __jsonParseArray(src : string, pos : i64, len : i64) : i64 {
+fn __jsonParseArray(src : string, pos : i64, len : i64, depth : i32) : i64 ! ParseException {
+    __jsonCheckDepth(depth);
+
     let mut cursor : i64 = __jsonEat(src, pos, len, OPEN_BRACKET_CHAR);
     if (cursor < 0) { return -1; }
 
@@ -198,7 +236,7 @@ fn __jsonParseArray(src : string, pos : i64, len : i64) : i64 {
     if (emptyClose >= 0) { return emptyClose; }
 
     while (true) {
-        cursor = __jsonParseValue(src, cursor, len);
+        cursor = __jsonParseValue(src, cursor, len, depth);
         if (cursor < 0) { return -1; }
 
         cursor = __jsonSkipWs(src, cursor, len);
@@ -317,8 +355,11 @@ fn __jsonParseNumber(src : string, pos : i64, len : i64) : i64 {
  * use it to gate untrusted input before further processing.
  *
  * @param text   candidate JSON document to validate
+ * @throws ParseException if `text` nests objects or arrays deeper than
+ *         [`MAX_JSON_NESTING_DEPTH`] — a refusal, not a malformed-document
+ *         `false`, and never a stack overflow.
  */
-fn jsonValidate(text : string) : bool {
+fn jsonValidate(text : string) : bool ! ParseException {
     // `byteLength`, not `length`: every scanner below indexes with `byteAt`,
     // and `length` counts **codepoints**. Bounding a byte walk with the
     // codepoint count stops short by the number of multi-byte characters, so
@@ -327,7 +368,7 @@ fn jsonValidate(text : string) : bool {
     // the validator and the reader it gates must measure the same document.
     let len : i64 = text.byteLength;
 
-    let mut cursor : i64 = __jsonParseValue(text, 0, len);
+    let mut cursor : i64 = __jsonParseValue(text, 0, len, 0);
     if (cursor < 0) { return false; }
 
     cursor = __jsonSkipWs(text, cursor, len);
@@ -632,11 +673,27 @@ fn __jsonHex4(src : string, pos : i64, stop : i64) : i32 {
  * object at all, which is the same answer for the same reason: the caller
  * asked for a field and there is none.
  *
+ * Total, like every accessor: the scan descends through nested values, and a
+ * document nested past [`MAX_JSON_NESTING_DEPTH`] — reachable only through an
+ * unvalidated `new Json` — answers no member rather than raising.
+ */
+fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
+    try {
+        return __jsonScanMember(src, pos, len, key);
+    } catch e : ParseException {
+        return -1;
+    }
+}
+
+/**
+ * The scan behind [`__jsonMember`], which turns the one way it can raise — a
+ * document nested past the stack guard — into the neutral answer.
+ *
  * The loop is the one in `__jsonParseObject`, written once more because that
  * one discards the two positions this needs. Validation already ran, so a
  * malformed shape here is impossible rather than merely unhandled.
  */
-fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
+fn __jsonScanMember(src : string, pos : i64, len : i64, key : string) : i64 ! ParseException {
     let mut cursor : i64 = __jsonEat(src, __jsonSkipWs(src, pos, len), len, OPEN_BRACE_CHAR);
     if (cursor < 0) { return -1; }
 
@@ -655,7 +712,11 @@ fn __jsonMember(src : string, pos : i64, len : i64, key : string) : i64 {
         if (cursor < 0) { return -1; }
 
         let valueStart : i64 = __jsonSkipWs(src, cursor, len);
-        cursor = __jsonParseValue(src, cursor, len);
+        // Depth 1: the object this scan sits in is the first container level.
+        // Counting it the way `jsonValidate` does keeps the two walkers on one
+        // answer about which documents are readable, so a bound the validator
+        // refuses is not silently accepted here.
+        cursor = __jsonParseValue(src, cursor, len, 1);
         if (cursor < 0) { return -1; }
 
         // The first binding wins. A duplicate key is legal JSON and every
@@ -725,7 +786,8 @@ class Json {
      * after it has to ask again.
      *
      * @param text  a complete JSON document
-     * @throws ParseException if `text` is not one.
+     * @throws ParseException if `text` is not one, or if it nests objects or
+     *         arrays deeper than [`MAX_JSON_NESTING_DEPTH`].
      */
     pub static fn parse(text : string) : Json ! ParseException {
         if (!jsonValidate(text)) {

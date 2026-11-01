@@ -5,7 +5,7 @@
 // migration off native keeps the same accept/reject behaviour.
 use std::text::json::jsonValidate;
 
-fn main() : i32 {
+fn main() : i32 ! ParseException {
     // ── Accepts ──────────────────────────────────────────────
     if (!jsonValidate("null")) { return 1; }
     if (!jsonValidate("true")) { return 2; }

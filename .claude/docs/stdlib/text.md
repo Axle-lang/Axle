@@ -192,12 +192,18 @@ An RFC 4180 single-row parser.
 
 Recursive-descent validation and escape helpers, written in pure Axle over byte indexing, with no allocation and no FFI. The one exception is `jsonF64ToString`, which stays native to produce exact IEEE-754 shortest round-trip text. NaN and the infinities render as `null`.
 
-| fn | sig |
-|---|---|
-| `jsonValidate(text)` | `(string) : bool` |
-| `jsonEscapeString(s)` / `jsonQuoteString(s)` | `(string) : string` |
-| `jsonI64ToString(v)` / `jsonF64ToString(v)` / `jsonBoolToString(v)` | `(T) : string` |
-| `jsonNull()` | `() : string` |
+| fn | sig | throws |
+|---|---|---|
+| `jsonValidate(text)` | `(string) : bool` | `ParseException` past the nesting bound |
+| `jsonEscapeString(s)` / `jsonQuoteString(s)` | `(string) : string` | — |
+| `jsonI64ToString(v)` / `jsonF64ToString(v)` / `jsonBoolToString(v)` | `(T) : string` | — |
+| `jsonNull()` | `() : string` | — |
+
+`jsonValidate` bounds object/array nesting at `MAX_JSON_NESTING_DEPTH` (32, exported beside the function):
+
+- **Why** — every container level costs at least two stack frames, so the bound keeps a deeply nested untrusted document from overflowing the process stack (a SIGSEGV that compiled Axle cannot catch). It is the bound the compiler's frontend parser puts on untrusted source.
+- **Signal** — past the bound it raises `ParseException`, distinct from the `false` of a malformed document: a caller can tell "not JSON" from "too deep to read safely".
+- **Readers** — `Json::parse` propagates the refusal. The accessors re-walk a document already validated against the same bound; a deeper one (reachable only through the unvalidated constructor) reads as unreadable and answers their neutral values.
 
 ### `class Json`
 

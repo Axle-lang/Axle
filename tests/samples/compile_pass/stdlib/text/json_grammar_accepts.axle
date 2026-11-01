@@ -15,12 +15,12 @@
 
 use std::text::json::jsonValidate;
 
-fn ok(doc : string, code : i32) : i32 {
+fn ok(doc : string, code : i32) : i32 ! ParseException {
     if (!jsonValidate(doc)) { return code; }
     return 0;
 }
 
-fn main() : i32 {
+fn main() : i32 ! ParseException {
     let mut r : i32 = 0;
 
     // ── The value kinds, bare at the top level ──────────────────────

@@ -352,20 +352,25 @@ fn buildPayload(name : string, age : i32) : string {
     return sb.toString();
 }
 
-fn isValid(payload : string) : bool {
+fn isValid(payload : string) : bool ! ParseException {
     return jsonValidate(payload);
 }
 ```
 
 | Function | Returns | Effect |
 |---|---|---|
-| `jsonValidate(text)` | `bool` | `true` when `text` is a complete JSON document |
+| `jsonValidate(text)` | `bool` | `true` when `text` is a complete JSON document; throws `ParseException` when it nests deeper than `MAX_JSON_NESTING_DEPTH` |
 | `jsonQuoteString(s)` | `string` | `s` escaped and wrapped in double quotes |
 | `jsonEscapeString(s)` | `string` | `s` escaped, without outer quotes |
 | `jsonI64ToString(v)` | `string` | integer as JSON text |
 | `jsonF64ToString(v)` | `string` | float as JSON text; `NaN` and infinities become `null` |
 | `jsonBoolToString(b)` | `string` | `true` or `false` |
 | `jsonNull()` | `string` | the text `null` |
+
+Validation recurses, and its input is untrusted, so nesting is capped at
+`MAX_JSON_NESTING_DEPTH`. A document past the cap raises `ParseException` — a
+refusal you can catch, where descending into it would overflow the process
+stack and end the program.
 
 The second layer is a cursor, `Json`. `Json.parse` validates a document once,
 and then each accessor reads one **top-level** member by key:
