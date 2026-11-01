@@ -23,7 +23,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
-use std::text::{stringFromBytes, bufferPtr};
+use std::text::{stringFromBytesRaw, bufferPtr};
 use std::lang::ParseException;
 
 // ─── SemVer-specific scanning ─────────────────────────────────
@@ -273,7 +273,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     }
 
     unsafe {
-        return stringFromBytes(buffer as ptr, len);
+        return stringFromBytesRaw(buffer as ptr, len);
     }
 }
 

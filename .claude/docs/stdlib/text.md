@@ -57,9 +57,16 @@ Called by name in user code:
 | `parseF64` / `parseBool` | `(string) : f64` / `bool` | `ParseException` |
 | `i64ToString` / `f64ToString` | `(i64) : string` / `(f64) : string` | — |
 | `bytesToString(buf, len)` | `(i8[], i64) : string` | — |
+| `bytesToStringStrict(buf, len)` | `(i8[], i64) : string` | `IllegalArgumentException` |
 | `bufferAddr(buf)` | `(i8[]) : i64` | — |
 
 `bytesToString` and `bufferAddr` are the two safe bridges the module's own string builders use. They materialise a `string` from a scratch byte buffer, and they confine the one `array → ptr` decay to a native call inside an `unsafe` block, so a call site carries no raw cast.
+
+Two gateways, not one:
+
+- **`stringFromBytes(buf : ptr, len)`** — validating. An interior NUL is refused (the payload is NUL-terminated for the C boundary, so a byte inside would cut that view short); it declares `! IllegalArgumentException` and its call site gets a post-call poll.
+- **`stringFromBytesRaw(buf : ptr, len)`** — total. Keeps every byte, and is what `bytesToString` uses: a builder derives its bytes from an Axle string or an ASCII alphabet, so the raise cannot fire there and must not make the whole string surface checked-throwing.
+- **`bytesToStringStrict`** — the validating twin of `bytesToString`, for a decoder whose output is arbitrary bytes (hex, base64).
 
 - **Rendering is a method on the value.**
   - `v.toString()` works for `i32`, `i64`, `f64`, `f32`, `bool` and the four unsigned widths. It resolves through `primitive_methods` onto `__i32ToString`, `__boolToString` and the like.

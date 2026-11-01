@@ -26,7 +26,7 @@ use std::sys::{getProperty, hasProperty, setProperty};
 
 const NAME : string = "AXLE_E2E_ENV_SURFACES";
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     // ── One writer, one reader, and the states in between ────────────
     unsetEnv(NAME);
     if (hasEnv(NAME)) { return 1; }

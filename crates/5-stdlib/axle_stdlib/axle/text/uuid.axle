@@ -15,7 +15,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, bytePtrFromAddr};
 use std::core::ascii::{isHexDigit, toLowerAscii};
-use std::text::stringFromBytes;
+use std::text::stringFromBytesRaw;
 use std::lang::ParseException;
 
 // The canonical UUID separator (the only non-hex byte allowed).
@@ -88,6 +88,6 @@ fn uuidNormalize(s : string) : string ! ParseException {
     }
 
     unsafe {
-        return stringFromBytes(buffer as ptr, outLen);
+        return stringFromBytesRaw(buffer as ptr, outLen);
     }
 }

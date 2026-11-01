@@ -15,7 +15,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
-use std::text::{bytesToString, bufferPtr}; // safe string-from-bytes bridges
+use std::text::{bytesToString, bytesToStringStrict, bufferPtr}; // safe string-from-bytes bridges
 use std::lang::ParseException;
 
 // ─── Alphabets ────────────────────────────────────────────────
@@ -119,12 +119,14 @@ fn hexEncode(s : string) : string {
 }
 
 /**
- * Inverse of [`hexEncode`]. Raises `ParseException` on an odd length,
- * a non-hex digit, or bytes that do not form valid UTF-8.
+ * Inverse of [`hexEncode`]. Raises `ParseException` on an odd length, a
+ * non-hex digit, or bytes that do not form valid UTF-8, and
+ * `IllegalArgumentException` on a decoded NUL — a byte an Axle `string`
+ * cannot carry.
  *
  * @param s    even-length lowercase/uppercase hex text to decode
  */
-fn hexDecode(s : string) : string ! ParseException {
+fn hexDecode(s : string) : string ! ParseException, IllegalArgumentException {
     let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) {
@@ -152,7 +154,7 @@ fn hexDecode(s : string) : string ! ParseException {
         throw ParseException("hexDecode: invalid UTF-8");
     }
 
-    let result : string = bytesToString(bufferStore, outLen);
+    let result : string = bytesToStringStrict(bufferStore, outLen);
     return result;
 }
 
@@ -230,12 +232,14 @@ fn __b64Encode(s : string, urlSafe : bool) : string {
 /**
  * Decode base64 (either alphabet via `urlSafe`). Whitespace and `=`
  * padding are ignored; any other out-of-alphabet byte, a dangling
- * single symbol, or non-UTF-8 output raises `ParseException`.
+ * single symbol, or non-UTF-8 output raises `ParseException`. A decoded
+ * NUL raises `IllegalArgumentException` — a byte an Axle `string` cannot
+ * carry.
  *
  * @param s        base64 text to decode
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
+fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException, IllegalArgumentException {
     let PADDING_CHAR : i32 = 61; // '='
 
     let srcLen : i64 = s.byteLength;
@@ -301,7 +305,7 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException {
         throw ParseException("base64Decode: invalid UTF-8");
     }
 
-    let result : string = bytesToString(bufferStore, outLen);
+    let result : string = bytesToStringStrict(bufferStore, outLen);
     return result;
 }
 
@@ -317,11 +321,12 @@ fn base64Encode(s : string) : string {
 /**
  * Inverse of [`base64Encode`]. Whitespace and `=` padding are ignored;
  * an out-of-alphabet byte, a dangling symbol, or non-UTF-8 output
- * raises `ParseException`.
+ * raises `ParseException`, and a decoded NUL raises
+ * `IllegalArgumentException`.
  *
  * @param s    standard-alphabet base64 text to decode
  */
-fn base64Decode(s : string) : string ! ParseException {
+fn base64Decode(s : string) : string ! ParseException, IllegalArgumentException {
     return __b64Decode(s, false);
 }
 
@@ -340,6 +345,6 @@ fn base64UrlEncode(s : string) : string {
  *
  * @param s    URL-safe-alphabet base64 text to decode
  */
-fn base64UrlDecode(s : string) : string ! ParseException {
+fn base64UrlDecode(s : string) : string ! ParseException, IllegalArgumentException {
     return __b64Decode(s, true);
 }

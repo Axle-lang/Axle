@@ -15,8 +15,17 @@ fn main() : i32 {
         let buf : ptr = libc_malloc(3);
         libc_memset(buf, 65, 3); // three 'A' bytes
         // Copies the bytes — the result owns its allocation, so freeing
-        // `buf` immediately after is safe.
-        let s : string = stringFromBytes(buf, 3);
+        // `buf` immediately after is safe. The bridge declares
+        // `IllegalArgumentException` (an interior NUL is unrepresentable), so a
+        // site that feeds it arbitrary bytes witnesses the class it does not
+        // expect to see.
+        let mut s : string = "";
+        try {
+            s = stringFromBytes(buf, 3);
+        } catch e : IllegalArgumentException {
+            libc_free(buf);
+            return 5;
+        }
         libc_free(buf);
         if (s.length != 3) { return 1; }
         if (s.byteAt(0) != 65) { return 2; }

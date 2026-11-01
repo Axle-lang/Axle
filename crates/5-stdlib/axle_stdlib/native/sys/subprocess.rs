@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::marshal::{AxleException, AxleString, INTERIOR_NUL_MESSAGE};
 use axle_runtime::sync::Mutex;
 use axle_runtime::wait::TaskLatch;
 use axle_stdlib_macros::axle_native;
@@ -304,12 +304,12 @@ fn __axle_stdlib_process_Process_pid(handle: i64) -> i64 {
 }
 
 #[axle_native]
-fn __axle_stdlib_process_Process_getStdout(handle: i64) -> AxleString {
+fn __axle_stdlib_process_Process_getStdout(handle: i64, _err: *mut AxleException) -> AxleString {
     captured_text(handle, |captured| &captured.stdout)
 }
 
 #[axle_native]
-fn __axle_stdlib_process_Process_getStderr(handle: i64) -> AxleString {
+fn __axle_stdlib_process_Process_getStderr(handle: i64, _err: *mut AxleException) -> AxleString {
     captured_text(handle, |captured| &captured.stderr)
 }
 
@@ -319,10 +319,19 @@ fn __axle_stdlib_process_Process_getStderr(handle: i64) -> AxleString {
 /// an Axle `string` is UTF-8 — refusing to answer because a byte was not
 /// would leave the caller with nothing at all for output that is otherwise
 /// readable.
+///
+/// A NUL is the one byte that cannot be lossily decoded: an `AxleString` is
+/// NUL-terminated for the C boundary, so a payload carrying one would cut that
+/// view short. It raises `IllegalArgumentException` instead, matched by the
+/// `!` on both accessors.
 fn captured_text(handle: i64, pick: impl FnOnce(&Captured) -> &Vec<u8>) -> AxleString {
     let text = with_process(handle, String::new(), |state| {
         String::from_utf8_lossy(pick(&state.output)).into_owned()
     });
+    if text.as_bytes().contains(&0) {
+        AxleException::raise(exception_class_name::ILLEGAL_ARGUMENT, INTERIOR_NUL_MESSAGE);
+        return AxleString::empty();
+    }
     AxleString::from_rust(text)
 }
 
@@ -607,7 +616,7 @@ mod tests {
         let builder = builder_for("echo axle-child-marker");
         let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
         assert_eq!(__axle_stdlib_process_Process_waitFor(child), 0);
-        let out = __axle_stdlib_process_Process_getStdout(child);
+        let out = __axle_stdlib_process_Process_getStdout(child, ptr::null_mut());
         assert!(
             out.as_str().contains("axle-child-marker"),
             "captured stdout was {:?}",
@@ -633,7 +642,7 @@ mod tests {
         );
         let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
         __axle_stdlib_process_Process_waitFor(child);
-        let out = __axle_stdlib_process_Process_getStdout(child);
+        let out = __axle_stdlib_process_Process_getStdout(child, ptr::null_mut());
         assert!(
             out.as_str().contains("from-the-builder"),
             "the child did not see the override: {:?}",
@@ -651,10 +660,10 @@ mod tests {
         assert_eq!(__axle_stdlib_process_Process_exitValue(0), NO_STATUS);
         assert_eq!(__axle_stdlib_process_Process_pid(0), NO_PID);
         assert!(!__axle_stdlib_process_Process_isAlive(0));
-        assert!(__axle_stdlib_process_Process_getStdout(0)
+        assert!(__axle_stdlib_process_Process_getStdout(0, ptr::null_mut())
             .as_str()
             .is_empty());
-        assert!(__axle_stdlib_process_Process_getStderr(0)
+        assert!(__axle_stdlib_process_Process_getStderr(0, ptr::null_mut())
             .as_str()
             .is_empty());
         __axle_stdlib_process_Process_destroy(0);

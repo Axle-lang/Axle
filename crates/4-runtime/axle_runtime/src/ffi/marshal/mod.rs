@@ -110,8 +110,10 @@ pub use string_clone::axle_string_clone;
 const OUT_OF_MEMORY_MESSAGE: &str = "AxleString: out of memory";
 
 /// The `IllegalArgumentException` text for a payload holding a NUL byte, which
-/// would cut the C-string view short.
-const INTERIOR_NUL_MESSAGE: &str = "AxleString: interior NUL byte not permitted";
+/// would cut the C-string view short. Public so a shim that owns a buffer the
+/// constructors never see (a child's captured output, say) raises the same
+/// class with the same message.
+pub const INTERIOR_NUL_MESSAGE: &str = "AxleString: interior NUL byte not permitted";
 
 /// Byte size of the length header that precedes every string payload.
 const HEADER: usize = limits::STRING_HEADER_SIZE as usize;

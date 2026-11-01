@@ -20,6 +20,8 @@
 //!   serialization, prelude TOML parsing, internal-role mapping.
 //! * [`build_modules::native_scan`] — Rust-side `#[axle_native]`
 //!   extraction + cross-checking against `.axle` declarations.
+//! * [`build_modules::native_raise`] — the fallibility crossing: a shim
+//!   that can raise must carry the error placeholder and a declared `!`.
 
 /// The reactor's archive, linked and never named as a Rust item.
 ///
@@ -132,6 +134,8 @@ mod generic_body_refs;
 mod metadata;
 #[path = "build_modules/method_links.rs"]
 mod method_links;
+#[path = "build_modules/native_raise.rs"]
+mod native_raise;
 #[path = "build_modules/native_scan.rs"]
 mod native_scan;
 #[path = "build_modules/wait_export.rs"]

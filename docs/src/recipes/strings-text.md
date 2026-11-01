@@ -540,7 +540,7 @@ works. Collect the pieces into an `ArrayList<string>`.
 ```axle
 use std::text::encoding;
 
-fn roundTrip() : string ! ParseException {
+fn roundTrip() : string ! ParseException, IllegalArgumentException {
     let bytes : string = encoding::base64Encode("Hello");   // "SGVsbG8="
     let plain : string = encoding::base64Decode(bytes);     // "Hello"
 
@@ -553,13 +553,15 @@ fn roundTrip() : string ! ParseException {
 | Function | Returns | Notes |
 |---|---|---|
 | `base64Encode(s)` / `base64UrlEncode(s)` | `string` | never fails |
-| `base64Decode(s)` / `base64UrlDecode(s)` | `string` | throws `ParseException` on a bad symbol or invalid UTF-8 |
+| `base64Decode(s)` / `base64UrlDecode(s)` | `string` | throws `ParseException` on a bad symbol or invalid UTF-8, `IllegalArgumentException` on a decoded NUL |
 | `hexEncode(s)` | `string` | two hex digits per byte, never fails |
-| `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit |
+| `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit, `IllegalArgumentException` on a decoded NUL |
 
 The *encode* direction never fails. The *decode* direction throws
-`ParseException` on malformed input, so `base64Decode` and `hexDecode` must sit
-in a function that lists `! ParseException`, or wrap the call in a `catch`.
+`ParseException` on malformed input and `IllegalArgumentException` when the
+decoded bytes hold a NUL (an Axle `string` cannot carry one), so `base64Decode`
+and `hexDecode` must sit in a function that lists both, or wrap the call in a
+`catch`.
 
 ## URLs
 

@@ -3,8 +3,10 @@
 //! Only the operations that cannot be reproduced byte-for-byte in
 //! pure Axle stay here:
 //!
-//! - `stringFromBytes` / `__string_concat` — the raw bridges between
-//!   libc buffers and owned `string`s.
+//! - `stringFromBytes` / `stringFromBytesRaw` / `__string_concat` — the raw
+//!   bridges between libc buffers and owned `string`s: the first validating
+//!   (an interior NUL raises `IllegalArgumentException`), the second total
+//!   (a builder that already holds the bytes keeps all of them).
 //! - Unicode-sensitive ops: `__stringIsBlank`, `__stringTrim*`,
 //!   `__stringToLowerCase` / `__stringToUpperCase`.
 //! - Parsing that trims Unicode whitespace (`parseI32` / `parseI64` /
@@ -125,8 +127,16 @@ fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
 /// (UTF-8, lossy — invalid sequences become U+FFFD). The new string
 /// owns an independent allocation, so the caller may free `buf`
 /// immediately after.
+///
+/// An interior NUL is refused: an `AxleString` is NUL-terminated for the C
+/// boundary, so a payload carrying one would cut that view short. `_err` is
+/// the codegen-omitted placeholder; the propagation is the raise itself.
 #[axle_native]
-fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
+fn __axle_stdlib_text_stringFromBytes(
+    buf: *const u8,
+    len: i64,
+    _err: *mut AxleException,
+) -> AxleString {
     if buf.is_null() || len <= 0 {
         return AxleString::empty();
     }
@@ -142,6 +152,34 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     match str::from_utf8(slice) {
         Ok(_) => AxleString::from_bytes(slice),
         Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
+    }
+}
+
+/// The **total** byte bridge the pure-Axle builders use: every byte is copied,
+/// an interior NUL included, and invalid UTF-8 becomes U+FFFD as in
+/// [`__axle_stdlib_text_stringFromBytes`].
+///
+/// It exists because the builders that derive a string from bytes they already
+/// hold (a digit run, a hex alphabet, a substring of an Axle string) can never
+/// produce a NUL, and routing them through the strict bridge would make the
+/// whole string surface checked-throwing for a raise that cannot fire. The
+/// strict bridge stays the public, validating door; this one answers the bytes
+/// as given, because the length header makes them representable.
+#[axle_native]
+fn __axle_stdlib_text_stringFromBytesRaw(buf: *const u8, len: i64) -> AxleString {
+    if buf.is_null() || len <= 0 {
+        return AxleString::empty();
+    }
+    // SAFETY: the caller guarantees `buf` points at ≥ `len` readable bytes;
+    // `len > 0` is checked above. `build` copies the payload into an owned
+    // allocation, so no aliasing outlives this call.
+    let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
+    match str::from_utf8(slice) {
+        Ok(_) => AxleString::build(slice.len(), |out| out.copy_from_slice(slice)),
+        Err(_) => {
+            let lossy = String::from_utf8_lossy(slice);
+            AxleString::build(lossy.len(), |out| out.copy_from_slice(lossy.as_bytes()))
+        }
     }
 }
 

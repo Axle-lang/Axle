@@ -20,7 +20,7 @@
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, putStr, bytePtrFromAddr};
 use std::core::ascii::{hexLower, hexVal, isHexDigit};
-use std::text::{bytesToString, stringFromBytes, bufferPtr, parseF64, __boolToString, __txtPutUtf8};
+use std::text::{bytesToString, stringFromBytesRaw, bufferPtr, parseF64, __boolToString, __txtPutUtf8};
 
 // ─── ASCII byte constants ──────────────────────────────────────
 //
@@ -472,7 +472,7 @@ fn jsonI64ToString(v : i64) : string {
     }
 
     unsafe {
-        return stringFromBytes(buffer as ptr, pos);
+        return stringFromBytesRaw(buffer as ptr, pos);
     }
 }
 

@@ -33,10 +33,32 @@ use std::lang::IndexOutOfBoundsException;
  * straight to a `char*` libc binding. The result owns its allocation,
  * so the source buffer may be freed immediately after.
  *
+ * An interior NUL is refused: the payload is NUL-terminated for the C
+ * boundary, and a byte inside would cut that view short. The raise is part of
+ * the declaration so the call site gets a post-call poll — a native's `!`
+ * clause is its whole fallibility contract.
+ *
+ * @param buf    raw source buffer to copy from
+ * @param len    number of bytes to copy out of `buf`
+ * @throws IllegalArgumentException when the bytes hold an interior NUL.
+ */
+extern "C" fn stringFromBytes(buf : ptr, len : i64) : string ! IllegalArgumentException;
+
+/**
+ * The total byte bridge: copy `len` bytes from a raw buffer into an owned
+ * `string`, every byte preserved, an interior NUL included. Invalid UTF-8 is
+ * replaced with U+FFFD, as in [`stringFromBytes`].
+ *
+ * For builders whose bytes are already in hand (a digit run, a hex alphabet, a
+ * substring of an Axle string) and therefore can never contain a NUL. Those
+ * sites must not be charged the strict bridge's exception: the raise cannot
+ * fire there, and declaring it on them would make the whole string surface
+ * checked-throwing.
+ *
  * @param buf    raw source buffer to copy from
  * @param len    number of bytes to copy out of `buf`
  */
-extern "C" fn stringFromBytes(buf : ptr, len : i64) : string;
+extern "C" fn stringFromBytesRaw(buf : ptr, len : i64) : string;
 
 // ─── Safe bridges over the raw byte FFI ─────────────────────
 //
@@ -51,10 +73,32 @@ extern "C" fn stringFromBytes(buf : ptr, len : i64) : string;
  * The `array → ptr` decay required by the native bridge is confined
  * to this function's `unsafe` block.
  *
+ * The bytes are copied verbatim, an interior NUL included. A builder reaches
+ * this with bytes it derived from an Axle string or an ASCII alphabet, so a
+ * NUL cannot appear; the strict, validating door is [`bytesToStringStrict`].
+ *
  * @param buf    byte array whose contents are copied
  * @param len    number of bytes to read from `buf`
  */
 fn bytesToString(buf : i8[], len : i64) : string {
+    unsafe {
+        return stringFromBytesRaw(buf as ptr, len);
+    }
+}
+
+/**
+ * The validating twin of [`bytesToString`]: build an owned `string` from the
+ * first `len` bytes of a byte array, refusing an interior NUL.
+ *
+ * For a decoder whose output is arbitrary bytes (hex, base64, a child's
+ * captured stream): the NUL check is the difference, and it is declared, so a
+ * caller gets the post-call poll.
+ *
+ * @param buf    byte array whose contents are copied
+ * @param len    number of bytes to read from `buf`
+ * @throws IllegalArgumentException when the bytes hold an interior NUL.
+ */
+fn bytesToStringStrict(buf : i8[], len : i64) : string ! IllegalArgumentException {
     unsafe {
         return stringFromBytes(buf as ptr, len);
     }
@@ -1325,16 +1369,14 @@ class StringBuilder {
      * Materialise the buffered bytes into a fresh owned `string`. The
      * builder is left intact and may keep being appended to afterwards.
      *
-     * `bufferAddr` decays the backing `i8[]` to its raw base pointer
-     * (same decay `append` and `_reserve` use for `putStr` / `memcpy`).
-     * `stringFromBytes` performs exactly one allocation and one copy,
-     * so this path is a single alloc + single copy — no intermediate
-     * buffer, no second copy.
+     * The buffered bytes are copied verbatim, an interior NUL included: the
+     * builder's invalidity rules already keep it valid UTF-8, and the length
+     * header carries a NUL just as it carries any other byte. `bytesToString`
+     * performs exactly one allocation and one copy, so this path is a single
+     * alloc + single copy — no intermediate buffer, no second copy.
      */
     pub fn toString(self) : string {
-        unsafe {
-            return stringFromBytes(bufferAddr(self.data) as ptr, self.len);
-        }
+        return bytesToString(self.data, self.len);
     }
 
     /** Reset to empty, keeping the allocated capacity for reuse. */

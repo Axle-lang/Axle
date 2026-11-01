@@ -4,7 +4,11 @@
 //! Walks each `native/<group>/<stem>.rs` (and its dir-siblings) via
 //! `syn::parse_str`, collects the `#[axle_native]` function names, and
 //! asserts every `extern "C" fn` in the `.axle` is satisfied by a Rust
-//! export.
+//! export, with the receiver + arity the call site passes. The *fallibility*
+//! crossing — a shim that can reach a raise must carry the error placeholder
+//! and a `!` on its declaration — lives in [`super::native_raise`], because a
+//! bodyless native is classified by that clause alone (`may_throw`) and
+//! codegen emits no post-call poll without it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -13,17 +17,20 @@ use std::{fs, iter};
 use axle_ast::{link_symbol, AxleType, ClassMember, DeclarationKind, ExternLink};
 use axle_common::abi::stdlib_symbol;
 
+use super::native_raise::{self, FallibleShim};
 use super::{metadata, BuildError};
 
 /// The shape of one `#[axle_native]` Rust shim, recovered for the
-/// coherence check: total declared parameter count and how many of
-/// those are `*mut AxleException` (the throwing-ABI placeholder codegen
-/// omits at the call site). `param_count - exc_ptr_count` is the
-/// "real" arity — the receiver + user args the call site passes.
+/// coherence check: total declared parameter count, how many of those are
+/// `*mut AxleException` (the throwing-ABI placeholder codegen omits at the
+/// call site), and whether the body can reach the runtime's raise door.
+/// `param_count - exc_ptr_count` is the "real" arity — the receiver + user
+/// args the call site passes.
 #[derive(Clone, Copy)]
 pub(crate) struct RustSig {
     pub(crate) param_count: usize,
     pub(crate) exc_ptr_count: usize,
+    pub(crate) raises: bool,
 }
 
 /// Scan a `native/*.rs` file for `#[axle_native]` attributes and map each
@@ -32,30 +39,41 @@ pub(crate) struct RustSig {
 /// Rust shim AND verifies their receiver + arity agree.
 pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashMap<String, RustSig>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let file: syn::File = syn::parse_str(&text).map_err(|e| e.to_string())?;
+    extract_symbols_from_source(&text)
+}
+
+/// The source-string half of [`extract_axle_native_symbols`], so a unit test
+/// can hand it a fixture instead of writing a file.
+fn extract_symbols_from_source(text: &str) -> Result<HashMap<String, RustSig>, String> {
+    let file: syn::File = syn::parse_str(text).map_err(|e| e.to_string())?;
+    let raising = native_raise::raising_functions(&file);
 
     let mut out = HashMap::new();
-    for item in file.items {
-        if let syn::Item::Fn(func) = item {
-            if has_axle_native_attr(&func.attrs) {
-                let exc_ptr_count = func
-                    .sig
-                    .inputs
-                    .iter()
-                    .filter(|arg| match arg {
-                        syn::FnArg::Typed(pt) => is_axle_exception_ptr(&pt.ty),
-                        syn::FnArg::Receiver(_) => false,
-                    })
-                    .count();
-                out.insert(
-                    func.sig.ident.to_string(),
-                    RustSig {
-                        param_count: func.sig.inputs.len(),
-                        exc_ptr_count,
-                    },
-                );
-            }
+    for item in &file.items {
+        let syn::Item::Fn(func) = item else {
+            continue;
+        };
+        if !has_axle_native_attr(&func.attrs) {
+            continue;
         }
+        let exc_ptr_count = func
+            .sig
+            .inputs
+            .iter()
+            .filter(|arg| match arg {
+                syn::FnArg::Typed(pt) => is_axle_exception_ptr(&pt.ty),
+                syn::FnArg::Receiver(_) => false,
+            })
+            .count();
+        let name = func.sig.ident.to_string();
+        out.insert(
+            name.clone(),
+            RustSig {
+                param_count: func.sig.inputs.len(),
+                exc_ptr_count,
+                raises: raising.contains(&name),
+            },
+        );
     }
     Ok(out)
 }
@@ -97,7 +115,18 @@ pub(crate) fn validate_coherence(
     rust_symbols: &HashMap<String, RustSig>,
 ) -> Result<(), BuildError> {
     let text = fs::read_to_string(axle_file).map_err(BuildError::from)?;
-    let axle_natives = collect_axle_native_names(&text).map_err(BuildError::from)?;
+    validate_coherence_source(module_path, axle_file, &text, rust_symbols)
+}
+
+/// The source-string half of [`validate_coherence`], so a unit test can hand
+/// the crossing a fixture instead of writing a file.
+fn validate_coherence_source(
+    module_path: &str,
+    axle_file: &Path,
+    text: &str,
+    rust_symbols: &HashMap<String, RustSig>,
+) -> Result<(), BuildError> {
+    let axle_natives = collect_axle_native_names(text).map_err(BuildError::from)?;
     let prelude_names: HashSet<String> = metadata::load_prelude_toml()
         .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default();
@@ -169,6 +198,8 @@ pub(crate) fn validate_coherence(
         if let Some(sig) = rust_symbols.get(matched) {
             if let Some(issue) = arity_issue(nref, matched, sig, free_shape, axle_file) {
                 issues.push(issue);
+            } else if let Some(issue) = crossing_issue(nref, matched, sig, axle_file) {
+                issues.push(issue);
             }
         }
     }
@@ -177,6 +208,28 @@ pub(crate) fn validate_coherence(
     } else {
         Err(BuildError::from(issues.join("\n")))
     }
+}
+
+/// The fallibility crossing, with the diagnostic's description derived here
+/// where the class shape is known.
+fn crossing_issue(
+    nref: &NativeFnRef,
+    symbol: &str,
+    sig: &RustSig,
+    axle_file: &Path,
+) -> Option<String> {
+    let description = match &nref.class {
+        Some((cls, _)) => format!("method `{}.{}`", cls, nref.method),
+        None => format!("free function `{}`", nref.method),
+    };
+    native_raise::crossing_issue(FallibleShim {
+        raises: sig.raises,
+        exc_ptr_count: sig.exc_ptr_count,
+        throws_empty: nref.throws.is_empty(),
+        description: &description,
+        symbol,
+        axle_file,
+    })
 }
 
 /// Compare the receiver + user arity the `.axle` declaration implies
@@ -252,6 +305,9 @@ struct NativeFnRef {
     /// Count of user-visible parameters from the `.axle` declaration —
     /// the receiver is NOT included (instance dispatch prepends it).
     user_param_count: usize,
+    /// Exception classes the declaration's `!` clause names. Empty is a
+    /// claim: the FFI contract says the native cannot let an exception out.
+    throws: Vec<String>,
 }
 
 /// Return `true` if a declaration names its symbol with
@@ -295,6 +351,7 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                     method: f.name.clone(),
                     is_static: f.is_static,
                     user_param_count: f.params.len(),
+                    throws: throw_names(&f.throws),
                 });
             }
             // Both kinds that carry a class body: an `extern "C"` method an
@@ -350,8 +407,22 @@ fn collect_class_methods(
             method: fd.name.clone(),
             is_static: fd.is_static,
             user_param_count: fd.params.len() - usize::from(has_self),
+            throws: throw_names(&fd.throws),
         });
     }
+}
+
+/// The class names a `throws` clause lists — the declaration's fallibility
+/// contract, read from the AST because a cross-module class degrades to
+/// `HirType::Error` in a module compiled alone.
+fn throw_names(throws: &[AxleType]) -> Vec<String> {
+    throws
+        .iter()
+        .filter_map(|thrown| match thrown {
+            AxleType::Named { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// One `extern "C" fn` declaration recovered from an `.axle` file.
@@ -427,17 +498,20 @@ mod tests {
             method: "getAsync".into(),
             is_static: false,
             user_param_count: 1,
+            throws: Vec::new(),
         };
         // Buggy shim: (url, *mut AxleException) — 1 non-error arg, no handle.
         let buggy = RustSig {
             param_count: 2,
             exc_ptr_count: 1,
+            raises: false,
         };
         assert!(arity_issue(&nref, "sym", &buggy, false, Path::new("net.axle")).is_some());
         // Correct shim: (handle, url, *mut AxleException) — 2 non-error args.
         let correct = RustSig {
             param_count: 3,
             exc_ptr_count: 1,
+            raises: false,
         };
         assert!(arity_issue(&nref, "sym", &correct, false, Path::new("net.axle")).is_none());
     }
@@ -451,11 +525,111 @@ mod tests {
             method: "getAsync".into(),
             is_static: true,
             user_param_count: 1,
+            throws: Vec::new(),
         };
         let shim = RustSig {
             param_count: 2,
             exc_ptr_count: 1,
+            raises: false,
         }; // (url, *mut AxleException)
         assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
+    }
+
+    /// The inverted fixture: a shim whose body calls `raise` while its
+    /// declaration carries no `!`. Codegen emits no poll for that call, so the
+    /// raise arms the thread-local slot and the next unrelated poll explodes.
+    /// The build must refuse it.
+    #[test]
+    fn test_validate_coherence_raising_shim_without_bang_is_refused() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(_err: *mut AxleException) {
+    AxleException::raise(\"IllegalArgumentException\", \"boom\");
+}";
+        let axle = "extern \"C\" fn boom() : void;";
+        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let err =
+            validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+                .expect_err("a raising shim with a `!`-less declaration must be refused");
+        assert!(
+            err.0.contains("carries no `!` clause"),
+            "the refusal must name the missing clause, got: {}",
+            err.0
+        );
+    }
+
+    /// Control for the fixture above: the same shim with a `!` clause and the
+    /// error placeholder is accepted — the rule is about the crossing, not
+    /// about raising.
+    #[test]
+    fn test_validate_coherence_raising_shim_with_bang_is_accepted() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(err: *mut AxleException) {
+    AxleException::raise(\"IllegalArgumentException\", \"boom\");
+}";
+        let axle = "extern \"C\" fn boom() : void ! IllegalArgumentException;";
+        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+            .expect("a declared raising shim is the contract the compiler reads");
+    }
+
+    /// A raising shim that forgot the codegen-omitted placeholder is refused
+    /// even when the declaration names its class: the two halves are one
+    /// contract, and the placeholder is what marks the shim as fallible.
+    #[test]
+    fn test_validate_coherence_raising_shim_without_exception_ptr_is_refused() {
+        let rust = "\
+#[axle_native]
+fn __axle_stdlib_text_boom(x: i64) {
+    AxleException::raise(\"IllegalArgumentException\", \"boom\");
+}";
+        let axle = "extern \"C\" fn boom(x : i64) : void ! IllegalArgumentException;";
+        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let err =
+            validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+                .expect_err("a raising shim must carry the error placeholder");
+        assert!(
+            err.0.contains("*mut AxleException"),
+            "the refusal must name the missing placeholder, got: {}",
+            err.0
+        );
+    }
+
+    /// The reachability half: a shim that calls a same-file helper which reaches
+    /// `raise` is fallible too. Without the fixpoint the helper's raise is
+    /// invisible at the shim's own syntax.
+    #[test]
+    fn test_validate_coherence_raise_through_same_file_helper_is_refused() {
+        let rust = "\
+fn refuse() {
+    AxleException::io_exception(\"nope\");
+}
+#[axle_native]
+fn __axle_stdlib_text_boom(_err: *mut AxleException) {
+    refuse();
+}";
+        let axle = "extern \"C\" fn boom() : void;";
+        let symbols = extract_symbols_from_source(rust).expect("the fixture parses");
+        let err =
+            validate_coherence_source("std/text", Path::new("native/text/text.rs"), axle, &symbols)
+                .expect_err("a raise reachable through a same-file helper must be refused");
+        assert!(err.0.contains("carries no `!` clause"), "got: {}", err.0);
+    }
+
+    /// The declaration's classes are read for the crossing, not assumed.
+    #[test]
+    fn test_collect_axle_native_names_reads_the_throws_clause() {
+        let refs = collect_axle_native_names(
+            "extern \"C\" fn boom() : void ! IllegalArgumentException, IllegalStateException;",
+        )
+        .expect("the fixture parses");
+        assert_eq!(
+            refs[0].throws,
+            vec![
+                "IllegalArgumentException".to_string(),
+                "IllegalStateException".to_string()
+            ]
+        );
     }
 }

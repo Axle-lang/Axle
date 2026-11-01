@@ -6,7 +6,7 @@ use std::sys::process::getEnv;
 use std::sys::process::hasEnv;
 use std::sys::process::unsetEnv;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     setEnv("AXLE_TEST_ENV_VAR", "hello");
     if (!hasEnv("AXLE_TEST_ENV_VAR")) { return 1; }
     if (!getEnv("AXLE_TEST_ENV_VAR").equals("hello")) {
