@@ -1027,7 +1027,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              182  (1 fichiers)
       mod.rs                                 182
-  hir_checks/                               9146  (71 fichiers)
+  hir_checks/                               9395  (72 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1078,7 +1078,7 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              2822  (16 fichiers)
+    ownership/                              3071  (17 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
       mod.rs                                  40
@@ -1086,17 +1086,18 @@ src/
       projection.rs                           40
       receiver_move.rs                       167
       receiver_mut.rs                        150
-      flow/                                 1839  (9 fichiers)
-        diagnostics.rs                       390
+      flow/                                 2088  (10 fichiers)
+        binders.rs                           162
+        diagnostics.rs                       424
         field_chain.rs                        96
-        mod.rs                               100
+        mod.rs                               109
         state.rs                             350
-        tracker.rs                           123
-        walk/                                780  (4 fichiers)
+        tracker.rs                           129
+        walk/                                818  (4 fichiers)
           branches.rs                        131
-          expr.rs                            307
+          expr.rs                            324
           mod.rs                              95
-          stmt.rs                            247
+          stmt.rs                            268
     traits/                                  871  (7 fichiers)
       edge_arity.rs                          129
       mod.rs                                  16
@@ -1113,7 +1114,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              37200  (220 fichiers)
+  hir_passes/                              37232  (220 fichiers)
     mod.rs                                    53
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1174,16 +1175,16 @@ src/
         shape.rs                             163
         slot_preserving.rs                   325
         tests.rs                            1021  [test]
-    loops/                                  4607  (24 fichiers)
+    loops/                                  4639  (24 fichiers)
       mod.rs                                   9
-      auto_vectorize/                       1788  (8 fichiers)
-        bounds.rs                            187
+      auto_vectorize/                       1820  (8 fichiers)
+        bounds.rs                            198
         emit.rs                              435
         legality.rs                           92
         mod.rs                               405
         node.rs                               99
-        reduce.rs                            420
-        refusal.rs                            70
+        reduce.rs                            437
+        refusal.rs                            74
         walk.rs                               80
       gather_prefetch/                       730  (4 fichiers)
         declared.rs                           68

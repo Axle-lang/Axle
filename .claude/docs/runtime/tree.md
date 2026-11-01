@@ -312,7 +312,7 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5797  (38 fichiers)
+  ffi/                                      5799  (38 fichiers)
     contract_tests.rs                        146
     ffi.rs                                    97
     os_env.rs                                294
@@ -340,11 +340,11 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 923  (8 fichiers)
+    marshal/                                 925  (8 fichiers)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           197
-      mod.rs                                 339
+      mod.rs                                 341
       string_clone.rs                         60
       string_concat.rs                        64
       string_free.rs                          88
