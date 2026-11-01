@@ -2748,3 +2748,56 @@ les comptes.
 fichier ajouté, une ligne de plus) ; aujourd'hui aucun gate ne lit cette table.
 
 ---
+
+### §418 — Le scan natif de `build.rs` ne vérifie que le nom et l'arité : ni les types de paramètres, ni l'ordre, ni le type de retour
+
+`extract_axle_native_symbols` ne récupère que le nombre de paramètres et le
+nombre de `*mut AxleException` ; `arity_issue` ne compare que des comptes. Un
+shim `f(a : i64, b : i32)` contre une déclaration `f(a : i32, b : i64)` passe :
+même arité. Un shim retournant `i32` pour une déclaration `: i64` retourne la
+moitié haute non initialisée du registre à l'appelant ; un retour pointeur nul
+pour un `AxleString` n'est vu nulle part. Un `own`/`borrow` non reflété est
+pareillement invisible — le contrat de `handles::with` repose entièrement sur
+la confiance dans le codegen. Le build.rs panique (garde du mangling, connu)
+mais le mangle ne porte pas les types.
+
+**Où** : `crates/5-stdlib/axle_stdlib/build_modules/native_scan.rs` (`RustSig` = `{ param_count, exc_ptr_count }`, `arity_issue`).
+
+**Ce qui bloque** : les types de paramètres sont lisibles dans le `.rs` du shim
+(syn : `syn::ReturnType`, `Pat::Type`) et dans la déclaration `.axle` que le
+scan parse déjà — la porte est d'étendre `RustSig` à la liste des types et de
+la comparer. Le retour pointeur nul demande une politique (`Option<NonNull>`
+ou un garde doc).
+
+**Garde** : un fixture inversé (`i32`/`i64` permutés) que le build doit refuser
+— aujourd'hui il passe.
+
+**Dépendances** : §417 (l'autre garde manquante de la même frontière).
+
+---
+
+### §463 — `check_platform_cross` échoue au lieu de se déclarer SKIPPED quand la cible manque au toolchain épinglé 🟢
+
+La garde sonde les cibles avec `rustup target list --installed` pour décider d'un
+`SKIPPED`, mais cette commande répond pour le toolchain **par défaut** alors que
+le build tourne sur celui de `rust-toolchain.toml`. Une cible installée pour
+l'un et absente pour l'autre passe la sonde, cargo échoue en E0463 (« can't find
+crate for `core` »), et le gate rend rouge une machine qui n'a simplement pas la
+cible — alors que sa propre doctrine dit que le troisième état (*could not be
+asked here*) ne doit jamais s'écrire comme le premier.
+
+**Où** : `tools/watchdogs/check_platform_cross.sh` (la sonde de disponibilité).
+
+**Repro** : `bash tools/watchdogs/check_platform_cross.sh` échoue sur
+`x86_64-unknown-linux-gnu` en E0463, et échoue à l'identique sur un worktree
+propre à HEAD — ce n'est pas une régression de code.
+
+**Ce qui bloque** : la sonde doit interroger le toolchain épinglé, ou classer
+E0463 en SKIPPED.
+
+**Garde** : un fixture sous un shim `rustup` sur `PATH` (le harnais en dessine
+déjà la forme pour la logique de skip).
+
+**Sévérité** : 🟢 (faux rouge d'environnement).
+
+**Dépendances** : aucune.

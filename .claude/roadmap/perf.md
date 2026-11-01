@@ -34,6 +34,11 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
+| 373 | La cible de base `x86-64-v2` porte `+fast-shld-rotate` : chaque rotation devient un `shld` | 🟢 | backend / target |
+| 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
+| 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
+| 460 | La garde « un natif qui lève déclare son `!` » ne suit pas les helpers d'un autre module | 🟢 | stdlib + build |
+| 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
@@ -1147,6 +1152,70 @@ forcée sur chaque niveau) pour toute fonction multiversionnée.
 
 ---
 
+### 373. La cible de base `x86-64-v2` active `+fast-shld-rotate` : chaque rotation devient un `shld` 🟢
+
+**Coût** 🟢 (une feature dans `baseline_cpu`, une garde). L'ISA ne change pas : même jeu
+d'instructions garanti, moins un bit de tuning que LLVM attache au nom.
+
+**Le fait.** `x86-64-v2` n'est pas un nom de matériel : c'est une CPU virtuelle dont
+LLVM dérive les features **et** un modèle de tuning, et ce modèle porte
+`+fast-shld-rotate`. Le backend x86 abaisse alors toute rotation (`llvm.fshl` issu d'un
+`rotl`) en `shld reg, reg, imm` au lieu de `rol`. Sur un cœur réel, modèle `llvm-mca`
+`-mcpu=znver5` sur la boucle `add / rot / add / xor` : 403 cycles avec `roll`, 503 avec
+`shldl`, soit 25 % de plus sur la chaîne de dépendance. Un CPU du même niveau d'ISA
+(`nehalem`, `westmere`) n'a pas ce bit, et `x86-64-v3` non plus (il produit `rorx`) :
+
+```
+llc rot.ll -mcpu=x86-64-v2                          → shldl $7, %eax, %eax
+llc rot.ll -mcpu=x86-64-v2 -mattr=-fast-shld-rotate → roll $7, %eax
+llc rot.ll -mcpu=nehalem                            → roll $7, %eax
+llc rot.ll -mcpu=x86-64-v3                          → rorxl $25, %ecx, %eax
+```
+
+**Mesure.** `tests/programs/md5/bench` (64 rotations par bloc sur le chemin scalaire),
+seul ajout `--target-features=-fast-shld-rotate` : à `-O3` 813 → 959 MiB/s (+18 %,
+8,84 → 10,1 M msg/s) ; à `-O1` 656 → 748 (+14 %). Nommer `nehalem` comme base donne
+davantage à `-O1` (868) mais change aussi le modèle de tuning, et `tests/programs/jpeg`
+y perd 10 % à `-O1` : le bit seul est neutre à positif là où peu de rotations tournent
+(jpeg, Kodak 1-12 en `-q 75 --sampling 420` : 10,67 → 10,33 ms à `-O3`, +3,3 % ;
+1,499 → 1,490 ms sur kodim01 à `-O1`, +0,6 %). Pour situer la même charge MD5 sans
+AVX : 930 MiB/s en Rust (`rustc -C opt-level=3`) et 880 en C++ (`clang++ -O3`) — la
+correction passe devant les deux.
+
+**Où.** `crates/3-codegen/axle_codegen_kernel/src/target.rs::baseline_cpu` ; sa doc dit
+que la moitié « features » est vide et doit le rester — ce bit est l'exception qui
+l'oblige à porter `-fast-shld-rotate`.
+
+**Fait manquant.** Un nom de CPU de base qui ne transporte pas un modèle de tuning
+pensé pour du matériel inexistant. Corriger par le nom (`nehalem`) mélange deux axes,
+features et tuning ; corriger par la feature demande d'accepter l'exception dans
+`baseline_cpu`.
+
+**Garde.** Un échantillon à rotation dont l'assembleur au niveau par défaut contient
+`rol` (ou `rorx`) et aucun `shld` : `--emit asm` lu par un test d'intégration sous
+`axle_cli`, ou un watchdog sur un `.axle` figé.
+
+**Dépendances.** §330 (multiversion : le même axe, l'autre moitié).
+
+---
+
+### 462. Une plage inclusive paie un `icmp` + `br` de wrap par itération 🟢
+
+**Le fait.** Le latch inclusif ne peut pas porter `nsw`/`nuw` — le pas sort du
+domaine quand `hi` vaut le maximum du type — donc il émet un `add` wrapping
+suivi de `icmp {ult|slt} next, i` et d'un `cond_br` de sortie.
+Une borne littérale prouvée `< TYPE_MAX` rendrait les flags sûrs à nouveau et
+l'itération redeviendrait inconditionnelle.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs`
+(`LatchOverflow`) ; le fait se stamperait en sema, avec le bump
+`CURRENT_SCHEMA_VERSION` que tout champ sérialisable exige.
+
+**Coût** 🟢 (un `icmp` + un `br` par itération sur toute plage inclusive).
+
+**Dépendances** : aucune.
+
+
 ## Allocation et propriété
 
 ### 119. Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé 🟡
@@ -1516,6 +1585,24 @@ Chaque point change la forme de l'IR émise, sans changement de comportement de 
   chaque alloca d'entrée, y compris les scalaires promus, où elle est morte.
   `entry_slot` n'a pas la classe du slot en main : sauter ces slots demande que
   l'appelant passe la classe stampée. Marginal (à confirmer).
+- **Une lecture de champ sur une struct passée par valeur copie la struct par lecture.**
+  `field_read_base_ptr` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`)
+  passe par `as_ptr_or_spill` (`crates/3-codegen/axle_codegen/src/hir_codegen/state/spill.rs`),
+  qui matérialise dans une alloca d'entrée toute valeur qui n'est pas déjà un pointeur :
+  un paramètre de type `struct`, déjà logé dans son slot d'entrée, est donc relu en
+  valeur puis recopié dans `recv.tmp`, une fois par champ lu. Compté dans l'IR brut à
+  `-O3` : 76 temporaires dans `md5sum` (380 références), 172 dans `jpeg` (860), pour des
+  structs de 16 à 120 octets. Le slot du paramètre existe déjà — `getelementptr` dedans.
+  **Fait manquant.** Aucun fait sema : c'est la lecture qui doit préférer le slot au
+  temporaire.
+- **Un `let` de type valeur passe par une alloca et est relu à chaque usage.** La fdct
+  de `tests/programs/jpeg` (`transformRowLineVector`) pose 32 allocas de `<16 x i32>`
+  par appel, y stocke ses arguments puis recharge `pair` deux fois
+  (`evenBytes` / `oddBytes`). Même famille : `addrs : i64[16]` dans `md5BatchInto`
+  garde son alloca à `-O3`, 16 stores + 16 loads par groupe de seize messages, parce
+  que la boucle de remplissage à index conditionnel empêche SROA — dérouler ses seize
+  tours, de borne littérale, suffit. Une valeur SSA quand l'initialiseur est pur et que
+  l'adresse n'est jamais prise retire l'aller-retour.
 - **Positive divisor avec dividende possiblement négatif** (E-4, moitié diviseur).
   `positive_range` ne lit que les valeurs dans `nonneg_values`, que le moteur ne
   remplit que si le dividende est aussi prouvé non négatif (`mark_nonneg` couple les
@@ -2541,3 +2628,75 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `HirCastExpr::set_narrowing_fit` (public) | portes `settle_value_fit` (`range`) et `refine_width_fit` (`width_stamp`) |
 
 La ligne d'index de `§326` n'avait plus de section : elle a été retirée.
+
+## Stdlib — algorithmes et surface
+
+### 395 — `ArrayList.removeAt` réalloue tout le tampon à chaque suppression
+
+Chaque `removeAt` fait `malloc<T>(self.cap)` (zéro-initialisation de tout le
+tampon) + copie des `len` éléments + abandon de l'ancien tampon. Une boucle de
+suppression pendant parcours paie n allocations et n copies — O(n²) là où un
+shift gauche en place est O(n) au total. Le commentaire justifie la copie par
+le risque de double-déblocage du dernier élément, mais le remède in-place
+existe déjà dans la même stdlib : `HashMap.remove` / `HashSet.remove` décalent
+la responsabilité au slot avec `unsafe { releaseSlot(self.keys, slot) }`. Un
+shift gauche + `releaseSlot(self.data, self.len - 1)` sur le slot vacé donne la
+même unicité de référence sans allocation.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`).
+
+**Docs** : `.claude/docs/stdlib/collections.md`.
+
+**Repro** : 100 000 éléments, `while (list.size() > 0) { list.removeAt(0); }` —
+100 000 allocations de `cap` slots au lieu d'un seul tampon.
+
+**Coût** : 🟡 occasionnel (la suppression en masse est le cas d'usage du
+filtre).
+
+**Dépendances** : le pattern `releaseSlot` est déjà consommé en Axle pur dans
+les deux autres collections — aucune retouche sema attendue, à confirmer en
+écrivant le shift.
+
+---
+
+### 396 — `indexOf` / `lastIndexOf` sont des scans naïfs O(n·m), et `charAt(i)` est O(n)
+
+`__byteIndexOf`, `__stringLastIndexOf`, `contains` et `replace` scanment octet
+par octet sans heuristique de saut : le pire cas (`s = "aaa…b"`, `sub =
+"aaab"`) est O(n·m). Et `__charByteIndex` re-marche la chaîne depuis l'octet 0
+pour localiser le i-ème caractère : une boucle de `charAt(i)` est O(n²). Le
+runtime expose déjà un décompte de préfixe O(1) par appel ; il manque un
+équivalent « curseur » côté surface pour les parcours de caractères.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__byteIndexOf`, `__stringLastIndexOf`, `__charByteIndex`).
+
+**Docs** : `.claude/docs/stdlib/text.md`.
+
+**Coût** : 🟡 occasionnel (les corpus de tests sont petits ; le coût apparaît
+sur les textes longs).
+
+**Dépendances** : une table de sauts (bad-character) est écrivable en Axle pur
+(un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
+(une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
+existante).
+
+
+### 460. La garde « un natif qui lève déclare son `!` » ne suit pas les helpers d'un autre module 🟢
+
+**Le fait.** `build_modules/native_raise.rs` calcule la fermeture des callees
+**du même fichier** : un shim qui lève à travers un helper importé d'un module
+voisin n'est pas marqué, et la garde l'accepte sans `!`. Les deux chemins
+réellement atteignables sont corrigés à la main ; la classe n'est pas fermée
+mécaniquement.
+
+**Où.** `crates/5-stdlib/axle_stdlib/build_modules/native_raise.rs` (le point
+fixe est borné au fichier).
+
+**Repro.** Un shim dont le corps appelle un helper d'un module voisin qui lève.
+
+**Ce qui bloque.** Le graphe d'appels de la crate au build ; le point fixe
+existe déjà, seule la portée lui manque.
+
+**Garde.** La fixture inversée existante, étendue à un helper inter-module.
+
+**Coût** 🟢. **Dépendances** : §417/§418 (même frontière).
