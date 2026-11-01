@@ -418,7 +418,7 @@ src/
     lang_names.rs                             93
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6167  (43 fichiers)
+  program/                                  6216  (43 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
@@ -437,13 +437,13 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  2811  (17 fichiers)
+    model/                                  2860  (17 fichiers)
       alloc_strategy.rs                      101
       analysis_doors.rs                      172
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             408
-      binding_doors.rs                        55
+      binding.rs                             445
+      binding_doors.rs                        67
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            367
@@ -558,9 +558,9 @@ src/
     range.rs                                 100
     rethrow.rs                                28
     sharing.rs                               101
-  visitor/                                  1274  (6 fichiers)
+  visitor/                                  1343  (6 fichiers)
     mod.rs                                    24
-    rewrite.rs                               281
+    rewrite.rs                               350
     visit.rs                                 294
     visit_mut.rs                             284
     walk_expr.rs                             195

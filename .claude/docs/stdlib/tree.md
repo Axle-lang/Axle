@@ -182,7 +182,7 @@ axle/
     path.axle                                573
   lang/                                      128  (1 fichiers)
     lang.axle                                128
-  net/                                      3275  (11 fichiers)
+  net/                                      3285  (11 fichiers)
     dns.axle                                 344
     http.axle                                305
     httpbody.axle                            299
@@ -192,7 +192,7 @@ axle/
     httpline.axle                            117
     httpreq.axle                             254
     httpxchg.axle                            231
-    net.axle                                 600
+    net.axle                                 610
     tls.axle                                  58
   numeric/                                   874  (3 fichiers)
     ieee.axle                                134
@@ -207,14 +207,14 @@ axle/
     target.axle                               43
   system/                                    111  (1 fichiers)
     log.axle                                 111
-  text/                                     5551  (12 fichiers)
+  text/                                     5613  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             98
     csv.axle                                 248
     encoding.axle                            350
     escape.axle                              366
     hashing.axle                             306
-    json.axle                                842
+    json.axle                                904
     regex.axle                               169
     text.axle                               1443
     url.axle                                 455

@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4282  (25 fichiers)
+  error/                                    4290  (25 fichiers)
     code.rs                                  437
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3653  (22 fichiers)
+    msg/                                    3661  (22 fichiers)
       access.rs                              253
       annotation.rs                          229
       arith.rs                               132
@@ -368,7 +368,7 @@ src/
       mod.rs                                  27
       name.rs                                217
       oop.rs                                 399
-      ownership.rs                           106
+      ownership.rs                           114
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
@@ -716,7 +716,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44397  (272 fichiers)
+  hir_builder/                             44405  (272 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -915,8 +915,8 @@ src/
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1244  (8 fichiers)
-      checks_schedule.rs                     303
+    pipeline/                               1252  (8 fichiers)
+      checks_schedule.rs                     311
       clean_program.rs                       250
       exports.rs                             245
       front.rs                               115
@@ -1027,7 +1027,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              182  (1 fichiers)
       mod.rs                                 182
-  hir_checks/                               9395  (72 fichiers)
+  hir_checks/                               9721  (73 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1078,7 +1078,7 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              3071  (17 fichiers)
+    ownership/                              3397  (18 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
       mod.rs                                  40
@@ -1086,18 +1086,19 @@ src/
       projection.rs                           40
       receiver_move.rs                       167
       receiver_mut.rs                        150
-      flow/                                 2088  (10 fichiers)
-        binders.rs                           162
-        diagnostics.rs                       424
+      flow/                                 2414  (11 fichiers)
+        binders.rs                           215
+        diagnostics.rs                       172
         field_chain.rs                        96
-        mod.rs                               109
+        mod.rs                               123
         state.rs                             350
-        tracker.rs                           129
-        walk/                                818  (4 fichiers)
-          branches.rs                        131
-          expr.rs                            324
-          mod.rs                              95
-          stmt.rs                            268
+        tracker.rs                           168
+        transfers.rs                         333
+        walk/                                957  (4 fichiers)
+          branches.rs                        177
+          expr.rs                            338
+          mod.rs                             125
+          stmt.rs                            317
     traits/                                  871  (7 fichiers)
       edge_arity.rs                          129
       mod.rs                                  16
@@ -1114,8 +1115,8 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              37232  (220 fichiers)
-    mod.rs                                    53
+  hir_passes/                              37822  (222 fichiers)
+    mod.rs                                    54
     pipeline.rs                              273
     temp_local.rs                            114
     transform.rs                             228
@@ -1205,21 +1206,22 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                18710  (121 fichiers)
+    memory/                                19299  (123 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
-      mod.rs                                  22
+      mod.rs                                  23
       own_arg_temps.rs                       396
       param_rc_convention.rs                 164
+      payload_binder_move.rs                 305
       ptr_offset.rs                          255
       refcount_balance.rs                    415
-      drop_insertion/                      11732  (71 fichiers)
+      drop_insertion/                      12015  (72 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        293  [test]
         mod.rs                                82
         test_support.rs                      175  [test]
-        tests.rs                            1851  [test]
+        tests.rs                            2032  [test]
         bindings/                           1632  (11 fichiers)
           borrow_alias.rs                     80
           classify.rs                        140
@@ -1248,15 +1250,17 @@ src/
           abandoned.rs                       341
           mod.rs                               9
           stores.rs                          206
-        ledger/                             1154  (7 fichiers)
+        ledger/                             1227  (8 fichiers)
           acquisition.rs                     226
           mod.rs                              14
-          release.rs                         433
+          release.rs                         421
           release_audit.rs                    73
           release_order.rs                   190
           scope.rs                           108
           withheld.rs                        110
-        program/                            1281  (8 fichiers)
+          release/                            85  (1 fichiers)
+            vocab.rs                          85
+        program/                            1322  (8 fichiers)
           closure_env.rs                     146
           collectors.rs                      284
           join_ownership.rs                   40
@@ -1264,7 +1268,7 @@ src/
           owned_object.rs                    104
           program_facts.rs                   223
           program_tables.rs                   84
-          returns_fresh.rs                   385
+          returns_fresh.rs                   426
         reclaim/                            1620  (8 fichiers)
           aliasing.rs                        118
           local_cfg.rs                       371
@@ -1279,20 +1283,20 @@ src/
           unwind_reach.rs                    175
           unwind_stamp.rs                     46
           unwind_withheld.rs                  57
-        walk/                               2964  (14 fichiers)
-          block_tail.rs                      281
+        walk/                               3133  (14 fichiers)
+          block_tail.rs                      362
           decl.rs                            385
           element_store.rs                   199
-          emit_dec.rs                        224
+          emit_dec.rs                        247
           exit_retention.rs                  168
           first_store.rs                     146
-          for_function.rs                    202
+          for_function.rs                    204
           mod.rs                              19
           return_exit.rs                     114
-          rewrite.rs                         120
-          stmt.rs                            262
+          rewrite.rs                         145
+          stmt.rs                            291
           terminates.rs                       29
-          walker.rs                          381
+          walker.rs                          390
           walker_ops.rs                      434
       escape/                               3296  (25 fichiers)
         frame_confinement.rs                 111
@@ -1482,7 +1486,7 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                2617  (14 fichiers)
+  ownership/                                2677  (14 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
@@ -1490,10 +1494,10 @@ src/
     reclaim.rs                               353
     retention.rs                             412
     strings.rs                               114
-    param/                                  1091  (6 fichiers)
+    param/                                  1151  (6 fichiers)
       keep.rs                                187
       mod.rs                                  22
-      store_away.rs                          375
+      store_away.rs                          435
       capture/                               457  (2 fichiers)
         mod.rs                               192
         walk.rs                              265

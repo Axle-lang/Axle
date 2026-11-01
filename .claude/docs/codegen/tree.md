@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              365
-  error/                                    2140  (16 fichiers)
+  error/                                    2150  (16 fichiers)
     mod.rs                                   152
-    msg/                                    1988  (15 fichiers)
+    msg/                                    1998  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1035  (7 fichiers)
+      invariants/                           1045  (7 fichiers)
         concurrency.rs                       126
-        control_flow.rs                      181
+        control_flow.rs                      191
         hir_contract.rs                      175
         lowering_sites.rs                    207
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37593  (289 fichiers)
+  hir_codegen/                             37712  (289 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -434,7 +434,7 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3580  (27 fichiers)
+    expr/                                   3652  (27 fichiers)
       args.rs                                220
       calls.rs                               310
       casts.rs                               302
@@ -444,8 +444,8 @@ src/
       int_width.rs                            48
       layout_query.rs                         67
       logic.rs                                51
-      match_enum.rs                          116
-      match_expr.rs                          194
+      match_enum.rs                          178
+      match_expr.rs                          204
       match_pattern.rs                       394
       mod.rs                                  52
       narrow_guard.rs                        162
@@ -567,14 +567,14 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1172  (14 fichiers)
+    read/                                   1200  (14 fichiers)
       function.rs                            327
       layout.rs                               40
-      local.rs                                38
+      local.rs                                49
       memory.rs                               25
       mod.rs                                  33
       parameter.rs                            17
-      place.rs                                76
+      place.rs                                93
       program.rs                             150
       class/                                 466  (6 fichiers)
         hierarchy.rs                         151
@@ -593,11 +593,11 @@ src/
       shared_state.rs                         41
       slot.rs                                 79
       spill.rs                                23
-    stmt/                                   1281  (9 fichiers)
+    stmt/                                   1300  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                             118
       dispatcher.rs                          151
-      drop_enum.rs                           259
+      drop_enum.rs                           278
       if_stmt.rs                             166
       mod.rs                                  39
       return_stmt.rs                          30
@@ -625,9 +625,9 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1552  (20 fichiers)
+  labels/                                   1560  (20 fichiers)
     access.rs                                 43
-    aggregates.rs                            146
+    aggregates.rs                            154
     allocation.rs                            176
     builtins.rs                               80
     concurrency.rs                           137
