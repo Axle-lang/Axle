@@ -334,6 +334,18 @@ on a `Field` / `Deref` write, `cached_heap_ptr` consults the fn-scoped cache
 `record_heap_ptr_dominator_stable` / `invalidate_heap_ptr` write both scopes at
 once.
 
+An element store into an inline `T[N]` (one `HirLValue::inline_index_root`
+names) reaches two more doors, because the bytes it writes sit inside a slot or
+aggregate a cache may name:
+
+| door | drops |
+|---|---|
+| `invalidate_local_load` | the root local's whole-slot load |
+| `invalidate_field_loads` | every `obj.field` forward — no alias analysis separates the element from an aggregate that contains it |
+
+A `Local` write whose slot is an LLVM array or struct also calls
+`invalidate_all_gep_values`.
+
 ## Function return-type promotion — no whole-function clone
 
 `functions::return_policy::signature_return_type` reads sema's

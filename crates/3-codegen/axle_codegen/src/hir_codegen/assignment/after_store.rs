@@ -100,15 +100,19 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     Ok(())
 }
 
-/// Feeds the GEP store-forwarding cache after a write through `target`, so a
-/// later `arr[i]` read of the same SSA pointer in the same block forwards
-/// instead of reloading.
+/// Feeds the address-keyed caches after a write through `target`, so a later
+/// `arr[i]` read of the same SSA pointer in the same block forwards instead of
+/// reloading.
 ///
-/// An `Index` write records. A `Field` / `Deref` write may alias an address
-/// cached through an `arr[i]` GEP (`*p = x` where `p` came from `&arr[i]`), and
-/// with no alias analysis the cache is cleared. A `Local` / `Param` write
-/// touches an alloca slot, never an indexed heap address, so the cache is left
-/// alone.
+/// An `Index` write records the element it wrote. It also drops every cached
+/// field read: the element sits inside whatever aggregate holds it, and no
+/// alias analysis proves the field GEP names another address.
+///
+/// A `Field` / `Deref` write may alias any indexed address, so the cache is
+/// cleared. A `Local` write redefines its slot's whole value: for an aggregate
+/// held inline there, that is the very memory an element or field GEP names, so
+/// both address caches go; a scalar slot, or one holding a buffer pointer,
+/// names no address a GEP was keyed on and the cache stays.
 ///
 /// The recorded `written.storage_shaped` is what read-side consumers run back
 /// through `narrow_to_hir`.
@@ -120,13 +124,23 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
     match target {
         HirLValue::Index { .. } => {
             cg.record_gep_value(written.addr.ptr(), written.storage_shaped);
+            cg.invalidate_field_loads();
         }
         HirLValue::Field { .. } | HirLValue::Deref(_) => cg.invalidate_all_gep_values(),
-        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
+        HirLValue::Local(_) => {
+            // The slot's own type decides whether a GEP can name bytes inside
+            // it: an array or struct is reachable by an element or field GEP, a
+            // scalar or a pointer slot is not.
+            let slot = written.addr.holds();
+            if slot.as_array().is_some() || slot.as_struct().is_some() {
+                cg.invalidate_all_gep_values();
+            }
+        }
+        HirLValue::Param(_) | HirLValue::Error => {}
     }
 }
 
-/// Refreshes the per-block load cache after writing to `target`.
+/// Refreshes the slot-keyed caches after writing to `target`.
 ///
 /// A `Local` write records the stored value as that local's cached load, so the
 /// next read in the block is a cache hit rather than an `alloca` reload (the
@@ -135,10 +149,12 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
 /// The heap-pointer cache of the same slot is invalidated instead: `arr =
 /// otherArr` rebinds the buffer pointer, so any cached `arr[i]` base is stale.
 ///
-/// A `Field` / `Deref` write can mutate a by-value struct stored inline in the
-/// receiver local's slot, so the whole load cache is cleared; an `Index` write
-/// mutates the pointed-to buffer and keeps its GEP-forwarding path. Call
-/// clobbers and `&local` full-clear elsewhere.
+/// An `Index` write reaches a slot only when its receiver is an inline
+/// aggregate ([`HirLValue::inline_index_root`]): it redefines part of that slot,
+/// and the whole-slot value cached for the binding is stale. The slot keeps its
+/// identity — an inline array is not re-bound — so its heap-pointer entry stays.
+/// A `Field` / `Deref` write may reach any slot whose address escaped (`&x`
+/// handed to a callee, a by-value struct receiver), so the whole cache goes.
 fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -156,11 +172,13 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
             // heap-pointer param still must drop its cached buffer pointer.
             cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
         }
-        // A field / deref write can mutate a by-value struct held inline in a
-        // local's slot, so its cached whole-struct value is stale. Without alias
-        // analysis to pinpoint the receiver, drop the load cache wholesale.
+        HirLValue::Index { .. } => {
+            if let Some(root) = target.inline_index_root() {
+                cg.invalidate_local_load(root.0);
+            }
+        }
         HirLValue::Field { .. } | HirLValue::Deref(_) => cg.clear_local_load_cache(),
-        HirLValue::Index { .. } | HirLValue::Error => {}
+        HirLValue::Error => {}
     }
 }
 

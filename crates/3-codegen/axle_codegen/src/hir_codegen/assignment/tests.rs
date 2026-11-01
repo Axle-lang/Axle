@@ -7,9 +7,9 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CompoundOp, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirLValue, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, IncDecOp, IndexSignedness, LocalId, ParamAbiAttrs, ParamId,
-    SlotClass, Visibility,
+    HirExprKind, HirField, HirFieldExpr, HirFieldInit, HirFunction, HirLValue, HirLenSource,
+    HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    IncDecOp, IndexSignedness, LocalId, ParamAbiAttrs, ParamId, SlotClass, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -1107,5 +1107,400 @@ fn assign_to_lvalue_error_is_internal_error() {
     assert!(
         compile_hir_to_module(&hir, &ctx, "t").is_err(),
         "an Assign to HirLValue::Error must surface an internal error, not panic",
+    );
+}
+
+/// An inline `i32[4]` type, the shape whose extent lives in the binding's own
+/// slot rather than behind a buffer pointer.
+fn inline_array_4() -> HirType {
+    HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    }
+}
+
+/// `id` read as a binding of `ty`.
+fn local_ref(id: LocalId, ty: &HirType) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty.clone(),
+        HirExprKind::Local(id),
+    )
+}
+
+/// `receiver[index]` as a write target.
+fn index_lvalue(receiver: HirExpr, index: i128) -> HirLValue {
+    HirLValue::Index {
+        receiver: Box::new(receiver),
+        idx: Box::new(int(index)),
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Const(4),
+        bytes: AccessBytes::default(),
+    }
+}
+
+/// `a[0] = 9` writes inside the slot of the inline `i32[4]` local `a`, so the
+/// whole-slot value the declaration cached no longer describes it. The copy
+/// `let c = a` must reload from the alloca; forwarding the cached aggregate
+/// stores `[1, 2, 3, 4]` into `c`, and `c[0]` answers the value from before the
+/// write.
+#[test]
+fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
+    let arr_ty = inline_array_4();
+    let a = LocalId::new(0);
+    let c = LocalId::new(1);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: a,
+                name: "a".into(),
+                ty: arr_ty.clone(),
+                init: Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    arr_ty.clone(),
+                    HirExprKind::ArrayInit(vec![int(1), int(2), int(3), int(4)]),
+                )),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: index_lvalue(local_ref(a, &arr_ty), 0),
+                    value: Box::new(int(9)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: c,
+                name: "c".into(),
+                ty: arr_ty.clone(),
+                init: Some(local_ref(a, &arr_ty)),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Index(axle_hir::HirIndexExpr {
+                    receiver: Box::new(local_ref(c, &arr_ty)),
+                    idx: Box::new(int(0)),
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Elided,
+                    len_source: HirLenSource::Const(4),
+                    bytes: AccessBytes::default(),
+                }),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        locals: vec![
+            HirLocal {
+                id: a,
+                name: "a".into(),
+                ty: arr_ty.clone(),
+                slot_class: SlotClass::Alloca,
+                ..Default::default()
+            },
+            HirLocal {
+                id: c,
+                name: "c".into(),
+                ty: arr_ty,
+                slot_class: SlotClass::Alloca,
+                ..Default::default()
+            },
+        ],
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.ir_text();
+    assert!(
+        ir.contains("load [4 x i32], ptr %a"),
+        "an element write into the inline array must drop the cached whole-slot \
+         load, so `let c = a` reloads from the slot — IR was:\n{ir}",
+    );
+}
+
+/// The field variant: `o.mem[0] = 9` writes inside the inline `i32[4]` field of
+/// the by-value struct local `o`, so the whole-struct value cached for `o` is
+/// stale. A later `o.mem` must reload the struct from its slot instead of
+/// forwarding the bytes from before the element store.
+#[test]
+fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
+    let arr_ty = inline_array_4();
+    let mut hir = HirProgram::new();
+    let s = hir.add_type(HirTypeDef::Struct {
+        name: "S".into(),
+        fields: vec![HirField {
+            name: "mem".into(),
+            ty: arr_ty.clone(),
+            span: Span::dummy(),
+            visibility: Visibility::Public,
+        }],
+        implements: vec![],
+        methods: vec![],
+        span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+    });
+    let o = LocalId::new(0);
+    let b = LocalId::new(1);
+    let user_ty = HirType::User(s);
+    let mem_expr = || {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(local_ref(o, &user_ty)),
+                index: 0,
+                origin: s,
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    };
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: o,
+                name: "o".into(),
+                ty: user_ty.clone(),
+                init: Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    user_ty.clone(),
+                    HirExprKind::StructInit(axle_hir::HirStructInit {
+                        ty: s,
+                        fields: vec![HirFieldInit {
+                            index: 0,
+                            value: HirExpr::new(
+                                HirNodeId::new(0),
+                                Span::dummy(),
+                                arr_ty.clone(),
+                                HirExprKind::ArrayInit(vec![int(1), int(2), int(3), int(4)]),
+                            ),
+                            span: Span::dummy(),
+                        }],
+                        name_span: Span::dummy(),
+                    }),
+                )),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: index_lvalue(mem_expr(), 0),
+                    value: Box::new(int(9)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: b,
+                name: "b".into(),
+                ty: arr_ty.clone(),
+                init: Some(mem_expr()),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Index(axle_hir::HirIndexExpr {
+                    receiver: Box::new(local_ref(b, &arr_ty)),
+                    idx: Box::new(int(0)),
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Elided,
+                    len_source: HirLenSource::Const(4),
+                    bytes: AccessBytes::default(),
+                }),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::new();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.ir_text();
+    assert!(
+        ir.contains("load %T.S, ptr %o"),
+        "an element write inside the inline array field must drop the cached \
+         whole-struct value, so `o.mem` reloads `o` from its slot — IR was:\n{ir}",
+    );
+}
+
+/// The heap-object field variant: `h.mem` is read into `before`, then
+/// `h.mem[0] = 9` writes through the same field GEP, then `h.mem` is read
+/// again. The cached field load at that GEP is stale, so the second read must
+/// reload instead of forwarding the array from before the write.
+#[test]
+fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
+    let arr_ty = inline_array_4();
+    let mut hir = HirProgram::new();
+    let s = hir.add_type(HirTypeDef::Struct {
+        name: "S".into(),
+        fields: vec![HirField {
+            name: "mem".into(),
+            ty: arr_ty.clone(),
+            span: Span::dummy(),
+            visibility: Visibility::Public,
+        }],
+        implements: vec![],
+        methods: vec![],
+        span: Span::dummy(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+    });
+    let handle_ty = HirType::HeapOwned(Box::new(HirType::User(s)));
+    let h = LocalId::new(0);
+    let before = LocalId::new(1);
+    let after = LocalId::new(2);
+    let mem_expr = || {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(local_ref(h, &handle_ty)),
+                index: 0,
+                origin: s,
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    };
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: h,
+                name: "h".into(),
+                ty: handle_ty.clone(),
+                init: Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    handle_ty.clone(),
+                    HirExprKind::Param(ParamId::new(0)),
+                )),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: before,
+                name: "before".into(),
+                ty: arr_ty.clone(),
+                init: Some(mem_expr()),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: index_lvalue(mem_expr(), 0),
+                    value: Box::new(int(9)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: after,
+                name: "after".into(),
+                ty: arr_ty.clone(),
+                init: Some(mem_expr()),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Index(axle_hir::HirIndexExpr {
+                    receiver: Box::new(local_ref(after, &arr_ty)),
+                    idx: Box::new(int(0)),
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Elided,
+                    len_source: HirLenSource::Const(4),
+                    bytes: AccessBytes::default(),
+                }),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: handle_ty,
+            ..Default::default()
+        }],
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::new();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.ir_text();
+    let field_loads = ir
+        .lines()
+        .filter(|line| line.contains("%f.load") && line.contains("= load "))
+        .count();
+    assert!(
+        field_loads >= 2,
+        "an element write inside the heap object's inline array field must drop \
+         the cached field load, so the second `h.mem` reloads (got {field_loads}) \
+         — IR was:\n{ir}",
     );
 }

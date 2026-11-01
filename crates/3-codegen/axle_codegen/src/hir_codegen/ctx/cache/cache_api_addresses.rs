@@ -55,6 +55,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.record_in(gep.ssa_id(), value, |c| &mut c.gep_value_cache);
     }
 
+    /// Drop every field-load forwarding entry after a write that may have
+    /// landed inside an aggregate a cached `obj.field` read named — an element
+    /// store has no alias analysis proving its field GEP is another address.
+    pub(in crate::hir_codegen) fn invalidate_field_loads(&mut self) {
+        self.rotate_caches_for_current_block();
+        self.state.caches.field_load_cache.clear();
+    }
+
     /// Drop every store-forwarding entry after a `Field` / `Deref` write, whose
     /// address may alias a cached `arr[i]` with no analysis to prove otherwise.
     /// The other caches track SSA identities, which a write does not change.
