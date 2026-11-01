@@ -13,6 +13,55 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **`stringFromBytesRaw(buf, len)` — the total byte bridge.** Copies every byte
+  of a raw buffer into an owned `string`, an interior NUL included, replacing
+  invalid UTF-8 with U+FFFD. It exists so builders that derive their bytes from
+  an Axle string or an ASCII alphabet do not pay a fallibility contract that can
+  never fire. `bytesToStringStrict(buf, len)` is its validating twin for
+  decoders that produce arbitrary bytes.
+
+### Breaking
+
+- **`stringFromBytes`, `hexDecode`, `base64Decode`, `base64UrlDecode`,
+  `Process.getStdout` and `Process.getStderr` now declare
+  `! IllegalArgumentException`; `setEnv` and `unsetEnv` declare
+  `! IllegalStateException`.** The raise was always possible (an interior NUL
+  in the bytes, an invalid environment handle) but was not part of the
+  declaration, so codegen emitted no poll: the armed exception surfaced at the
+  next unrelated call. Migration: add the clause to the enclosing `!` set, or
+  catch it at the call.
+
+### Fixed
+
+- **A value read while lowering a call's arguments is no longer served stale
+  after the call.** `o.bump(o.counter)` followed by `o.counter` read the
+  pre-call value: the load cache was flushed before the arguments were lowered,
+  so the argument's load was recorded after the flush and survived the callee.
+- **An element write into an inline array invalidates the cached value of what
+  holds it.** `a[0] = 9; let c = a;` copied the pre-store array; the same hole
+  existed for a field of a struct held inline (`obj.mem[0] = 9`).
+- **An inclusive range ending at the counter type's maximum no longer emits
+  `nsw`/`nuw` on its induction step.** The step that left the type's domain was
+  poison, and the header comparison was then a tautology. Such a loop now
+  carries no wrap flags and exits when its step wraps, so `for i of lo..=INT_MAX`
+  terminates. A range over an unsigned counter no longer carries `nsw` either.
+- **A vectorised reduction whose accumulator is also its loop bound is refused.**
+  `for i of 0..n { n = n + a[i] }` returned a different value at `-O1`/`-O3`
+  than at `-O0`: the fold wrote the accumulator before the residual re-read the
+  bound. It now stays scalar at every level.
+- **Consuming a `match` payload binder the compiler cannot move is refused
+  (E0502).** A root or struct-pattern binder, and a binder whose scrutinee the
+  body did not construct itself, is a projection of storage the scrutinee still
+  releases at scope exit; handing it to an `own` parameter, `free`, `return`,
+  `throw`, `Shared::wrap` or `spawn` gave one value two releasers and corrupted
+  the heap. The other payload binders are moved out instead (see above).
+- **A `#[axle_native]` shim that can raise must declare it.** The stdlib build
+  now derives which shims reach the runtime's raise door and fails the build
+  when the `.axle` declaration carries no `!` clause — the hole behind the
+  stale-exception bug above. It found `setEnv`/`unsetEnv` in the same pass.
+
 ## [0.18.3] - 2026-10-29
 
 ### Added
