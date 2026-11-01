@@ -657,8 +657,8 @@ scanners de texte).
 **Docs** : `.claude/docs/overview/watchdogs.md` (§ « Limits / Uncabled »).
 **Garde** : pour chaque gate non couvert, une paire `bad/` `good/` câblée dans
 `test_watchdogs.sh`, dont le `bad/` plante un motif que le gate ne voyait pas
-encore. `check_platform_cross.sh` n'a pas de dossier de fixtures (vérifié :
-`tools/watchdogs/fixtures/` n'en contient pas).
+encore. `check_platform_cross.sh` a son dossier de fixtures sous un shim
+`rustup` sur `PATH` (`fixtures/platform_cross/bin`).
 **Taille** : S par gate. **Dépendances** : §16.6 (le résidu de campagne se lit
 dans les mêmes gates).
 
@@ -2774,30 +2774,3 @@ ou un garde doc).
 
 **Dépendances** : §417 (l'autre garde manquante de la même frontière).
 
----
-
-### §463 — `check_platform_cross` échoue au lieu de se déclarer SKIPPED quand la cible manque au toolchain épinglé 🟢
-
-La garde sonde les cibles avec `rustup target list --installed` pour décider d'un
-`SKIPPED`, mais cette commande répond pour le toolchain **par défaut** alors que
-le build tourne sur celui de `rust-toolchain.toml`. Une cible installée pour
-l'un et absente pour l'autre passe la sonde, cargo échoue en E0463 (« can't find
-crate for `core` »), et le gate rend rouge une machine qui n'a simplement pas la
-cible — alors que sa propre doctrine dit que le troisième état (*could not be
-asked here*) ne doit jamais s'écrire comme le premier.
-
-**Où** : `tools/watchdogs/check_platform_cross.sh` (la sonde de disponibilité).
-
-**Repro** : `bash tools/watchdogs/check_platform_cross.sh` échoue sur
-`x86_64-unknown-linux-gnu` en E0463, et échoue à l'identique sur un worktree
-propre à HEAD — ce n'est pas une régression de code.
-
-**Ce qui bloque** : la sonde doit interroger le toolchain épinglé, ou classer
-E0463 en SKIPPED.
-
-**Garde** : un fixture sous un shim `rustup` sur `PATH` (le harnais en dessine
-déjà la forme pour la logique de skip).
-
-**Sévérité** : 🟢 (faux rouge d'environnement).
-
-**Dépendances** : aucune.

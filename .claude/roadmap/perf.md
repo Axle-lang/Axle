@@ -37,7 +37,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 373 | La cible de base `x86-64-v2` porte `+fast-shld-rotate` : chaque rotation devient un `shld` | 🟢 | backend / target |
 | 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
 | 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
-| 460 | La garde « un natif qui lève déclare son `!` » ne suit pas les helpers d'un autre module | 🟢 | stdlib + build |
 | 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
@@ -2680,23 +2679,3 @@ sur les textes longs).
 (une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
 existante).
 
-
-### 460. La garde « un natif qui lève déclare son `!` » ne suit pas les helpers d'un autre module 🟢
-
-**Le fait.** `build_modules/native_raise.rs` calcule la fermeture des callees
-**du même fichier** : un shim qui lève à travers un helper importé d'un module
-voisin n'est pas marqué, et la garde l'accepte sans `!`. Les deux chemins
-réellement atteignables sont corrigés à la main ; la classe n'est pas fermée
-mécaniquement.
-
-**Où.** `crates/5-stdlib/axle_stdlib/build_modules/native_raise.rs` (le point
-fixe est borné au fichier).
-
-**Repro.** Un shim dont le corps appelle un helper d'un module voisin qui lève.
-
-**Ce qui bloque.** Le graphe d'appels de la crate au build ; le point fixe
-existe déjà, seule la portée lui manque.
-
-**Garde.** La fixture inversée existante, étendue à un helper inter-module.
-
-**Coût** 🟢. **Dépendances** : §417/§418 (même frontière).

@@ -1504,7 +1504,9 @@ peuvent se contredire sans diagnostic.
 dérivent indépendamment la même question (« ce nœud porte-t-il une arête
 d'unwind »). `call_graph.rs` le reconnaît (« mirrors the call-edge resolution
 in `may_throw` ») : un miroir non typé est une dérive en attente — le portage
-d'un bord exigerait de relire les deux, et §383 dépend du fait côté catch.
+d'un bord exigerait de relire les deux ; l'entrée d'un bras de `catch` du lattice
+de propriété lit déjà `cfg::unwind`, donc une divergence déplacerait aussi l'état
+dont un handler part.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`, `crates/2-sema/axle_sema/src/hir_analyses/shared/call_graph.rs`, `.../cfg/unwind.rs`.
 
@@ -1516,7 +1518,7 @@ un test de parité qui marche les deux sur un corpus et refuse une divergence.
 
 **Taille** : M.
 
-**Dépendances** : §383.
+**Dépendances** : aucune.
 
 ---
 
@@ -1545,12 +1547,16 @@ famille de l'aller-retour par chaîne, côté cache.
 
 ## §399 — Le walker du lattice de propriété est un arbre, pas un CFG
 
-Le walker de `hir_checks/ownership/flow` marche les statements comme un arbre :
-la condition de boucle est hors du fixpoint (§380), les bras de catch repartent
-de l'état d'entrée (§383), et chaque correction locale ajoute une règle
-d'arbre. Le projet possède déjà `local_cfg` / `cfg::descent`, qui font exactement
-le pont arbre → CFG pour le reclaim ; unifier le lattice sur ce pont réduirait
-les deux bugs à un seul modèle.
+Le walker de `hir_checks/ownership/flow` marche les statements comme un arbre.
+Deux trous ont été fermés sans changer la forme : le header de boucle est un
+nœud de son cycle (test, corps et latch réitérés ensemble, l'update `for` au
+latch) et l'entrée d'un bras de `catch` est le meet des états aux sites levants
+du `try`. Ce sont deux fixpoints locaux posés dans un parcours d'arbre : le
+`break` reste un no-op qui laisse la marche continuer après lui, et rien ne
+relie un site à un autre que la récursion. Le projet possède déjà `local_cfg` /
+`cfg::descent`, qui font exactement le pont arbre → CFG pour le reclaim ;
+unifier le lattice sur ce pont remplacerait les fixpoints locaux par un seul
+modèle.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`, contre `crates/2-sema/axle_hir_facts/src/cfg/`.
 
@@ -1561,12 +1567,9 @@ CFG de `axle_hir_facts` ne connaît pas les bindings — le portage demande de
 faire descendre les bindings dans le CFG, ce que `local_cfg` fait pour son
 propre sous-ensemble.
 
-**Garde** : les gardes de §380 et §383 (deux `compile_fail`) sont aussi les
-gardes de l'unification : elles doivent rester vertes après.
-
 **Taille** : L.
 
-**Dépendances** : §380, §383.
+**Dépendances** : aucune.
 
 ---
 

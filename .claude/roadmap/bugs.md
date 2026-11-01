@@ -7,8 +7,10 @@
 
 *Tout ce qui crashe, corrompt la mémoire ou miscompile — par sévérité décroissante.*
 
-Les entrées sont rangées par famille de défaut ; dans chaque famille, les 🟡 précèdent les 🟢. Les numéros `§N` sont stables et ne se renumérotent jamais.
-Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas levé ; celle qui est fixée en code se supprime.
+Les entrées sont rangées par famille de défaut ; dans chaque famille, les 🟡
+précèdent les 🟢. Les numéros `§N` sont stables et ne se renumérotent jamais.
+Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas levé
+; celle qui est fixée en code se supprime.
 
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
@@ -27,13 +29,9 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
-| `§380` | La condition d'une boucle est hors du fixpoint du lattice de propriété : un use-after-consume est accepté | 🟡 | sema · ownership flow |
-| `§461` | Transférer un payload d'enum hors de son scruté est refusé, pas déplacé | 🟡 | sema · ownership flow |
-| `§383` | Les bras `catch` repartent de l'état pré-`try` : une consommation faite dans le `try` est invisible du handler | 🟢 | sema · ownership flow |
 | `§384` | `FieldStoreRule::Constructor` clé `(classe, champ)` sans identité de récepteur : fuite de la valeur déplacée d'un autre objet | 🟢 | sema · drop_insertion · fields |
 | `§459` | Une écriture dans un champ inliné du parent n'invalide pas son cache de load | 🟢 | codegen · load caches |
 | `§385` | Le doc de `HashMap.getOrDefault` affirme que `get` lève, `get` retourne `null` | 🟢 | stdlib · collections |
-| `§458` | `print` d'une `string` à NUL intérieur s'arrête au NUL | 🟢 | runtime · ffi |
 | `§386` | `__axle_tls_read` retourne `0` à la fois pour EOF et pour des arguments invalides | 🟢 | tls |
 | `§387` | `printf` : une directive sans argument est silencieusement avalée | 🟢 | runtime · ffi |
 | `§388` | `size()` tronque en `i32` sur les trois collections | 🟢 | stdlib · collections |
@@ -44,7 +42,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§403` | Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté | 🟢 | sema · overload |
 | `§404` | `throw make();` produit deux E0005 pour une seule cause | 🟢 | sema · diagnostics |
 | `§405` | `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas | 🟢 | docs · sema |
-| `§406` | `jsonValidate` : récursion mutuelle sans garde de profondeur → stack overflow sur entrée non fiable | 🟡 | stdlib · json |
 | `§408` | branch-outline perd l'écriture d'un local externe jamais lu dans la région | 🟡 | sema · branch_outline |
 | `§409` | `union_storage` plafonne l'alignement à 8 : payload d'enum vectoriel sous-aligné | 🟢 | codegen · layout |
 | `§410` | Or-patterns : les payloads des branches suivantes sont chargés même après un match antérieur | 🟢 | codegen · match |
@@ -56,7 +53,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
 | `§420` | Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop | 🟡 | stdlib · io |
 | `§422` | `SubProcess.getStdout` / `getStderr` : un NUL écrit par l'enfant lève l'exception non déclarée | 🟢 | stdlib · subprocess |
-| `§423` | `readAsync` : un 0x00 envoyé par le pair lève `ILLEGAL_ARGUMENT` (classe non déclarée) depuis le poller | 🟢 | stdlib · net async |
 | `§424` | `port as u16` sans garde sur `Socket` et `ServerSocket` : -1 devient 65535, 65536 devient 0 | 🟢 | stdlib · net |
 | `§425` | `parseF64` accepte `inf`/`NaN` et convertit l'overflow en infini | 🟢 | stdlib · text |
 | `§427` | `Nullable<T> as ptr` est classé Reinterpret sur la foi d'un commentaire faux : erreur interne sur un programme accepté | 🟢 | sema + codegen · casts |
@@ -97,7 +93,8 @@ descripteurs.
 
 **Où** : `crates/5-stdlib/axle_stdlib/axle/io/io.axle` (les cinq classes handle, aucun `__release`), contre `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (le stamp ne naît que d'une déclaration).
 
-**Docs** : `.claude/docs/stdlib/io.md` (le contrat manuel « defer closes ») contre `.claude/docs/stdlib/net.md` (le drop ferme).
+**Docs** : `.claude/docs/stdlib/io.md` (le contrat manuel « defer closes »)
+contre `.claude/docs/stdlib/net.md` (le drop ferme).
 
 **Repro** : boucle `let r : BufferedReader = BufferedReader::open(p);` sans `close()`, `r` sortant de portée — fds en croissance monotone.
 
@@ -176,7 +173,8 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 
 **Où** : `crates/0-base/axle_hir/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`
-(`collect_handle_index_escapes`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
+(`collect_handle_index_escapes`) ;
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
 
 **Docs** : `.claude/docs/memory/runtime/destructors.md` ; `.claude/docs/memory/tiers/overview.md`
@@ -344,35 +342,6 @@ chose » et de décliner la règle pour ce dernier.
 
 **Dépendances** : aucune.
 
-### §461 — Transférer un payload d'enum hors de son scruté est refusé, pas déplacé 🟡
-
-Le double free d'un payload consommé via son binder est aujourd'hui arrêté
-par un refus : consommer un
-binder de `match` (`own`, `free`, `return`, `throw`, `spawn`, `Shared::wrap`)
-est rejeté en E0502. La forme utile — prendre le payload, vider la case d'union
-du scruté, laisser la `DropEnumPayload` tag-keyée voir une case vide — reste à
-écrire : sans elle, `match m { Msg::Text(s) => eat(s) }` ne compile plus.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/binders.rs` (le
-set des binders), `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`
-(`bind_enum_payload`), `…/stmt/drop_enum.rs` (teardown null-safe) et
-`hir_passes/memory/drop_insertion` (drops de bras).
-
-**Repro** : `tests/samples/compile_fail/ownership/match_payload_binder_handed_to_own.axle`
-— il devra devenir `compile_pass` quand le handoff existera.
-
-**Ce qui bloque** : un modèle de move partiel du scruté, par bras ; une
-suppression flow-insensible de la `DropEnumPayload` fuit sur les autres
-variantes, et un « take » inconditionnel double-libère sous garde.
-
-**Garde** : le sample jumeau
-`compile_pass/memory/match_payload_binder_read_by_a_borrowed_callee.axle`
-(compteur de drop à 1) reste vert pendant la transition.
-
-**Sévérité** : 🟡 (la forme est refusée, pas fausse).
-
-**Dépendances** : aucune.
-
 ## Concurrence et runtime
 
 ### §174 — Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) 🟡
@@ -388,7 +357,8 @@ Quatre formes restent laissées en fuite **délibérément**, car une libératio
 fautive serait un double free (`handles::release` reconstruit un `Box`) :
 
 - un tuple à champs possédés (aucune arm de `release_of`, `AsyncDropKind::of_value` rend `None`) ;
-- un retour d'alias `return p;` depuis une entrée dont rien ne prouve la propriété (provenance `Unproven`) ;
+- un retour d'alias `return p;` depuis une entrée dont rien ne prouve la
+propriété (provenance `Unproven`) ;
 - une entrée par slot de trait ou valeur de fonction (pas de propriétaire unique résolu, E0748) ;
 - une entrée `async fn` (`CoroCreate` que `launched_hands_over` refuse).
 
@@ -414,7 +384,8 @@ l'appelant détient encore.
 **Garde** : pas de marqueur `ALLOC_BALANCED`, car le slot du handle est minté et
 rendu dans la staticlib que le compteur ne voit pas. Tests existants :
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/tests.rs::test_handover_thread_handle_result_is_walked_by_the_worker`
-et `crates/6-tools/axle_cli/tests/integration/launch_result_ir.rs::test_a_thread_handle_result_is_released_by_its_worker`.
+et
+`crates/6-tools/axle_cli/tests/integration/launch_result_ir.rs::test_a_thread_handle_result_is_released_by_its_worker`.
 Le résultat `string` est tenu par
 `launch_result_ir.rs::test_a_thread_string_result_is_freed_by_its_worker`, sous
 les deux échantillons `thread_result_string_is_released.axle` et
@@ -428,49 +399,6 @@ comme `dtor::emit`, car le shim `__release` est documenté comme ne levant jamai
 **Dépendances** : `§165` (handle de tâche = `i64` nu).
 
 ## Sema, checks et diagnostics
-
-### §380 — La condition d'une boucle est hors du fixpoint du lattice de propriété : un use-after-consume est accepté 🟡
-
-`HirStmtKind::While` marche la condition une fois avec l'état d'entrée, puis
-`walk_loop_body_fixpoint` ne réitère que sur le corps. Or la condition est
-réévaluée à chaque itération avec l'état que le corps a laissé : une liaison
-consommée dans le corps puis relue dans la condition au tour suivant n'est
-jamais re-vérifiée. Le `DoWhile`, qui marche la condition *après* le corps,
-attrape bien la forme de base — les deux boucles ne modélisent pas la même
-chose, ce qui prouve le trou plutôt que le choix. Le `ForLoop` a en plus son
-update marché avant le corps alors qu'il s'exécute après.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs` (`HirStmtKind::While`, `HirStmtKind::ForLoop`), `.../flow/walk/branches.rs` (`walk_loop_body_fixpoint`).
-
-**Docs** : `.claude/docs/memory/ownership/flow-lattice.md`, `.claude/docs/sema/checks/ownership.md`.
-
-**Repro** :
-
-```axle
-let xs : i32[] = malloc<i32>(4);
-let done : bool = false;
-while (xs.len() > 0 && !done) {
-    if (cond()) { free(xs); done = true; }
-    else { xs = malloc<i32>(4); }
-}
-```
-
-`axle check` accepte : aucun `use_after_consume`, alors que le meet de branche
-met bien `xs` à `Dropped` dans le cycle du corps.
-
-**Ce qui bloque** : le walker est un arbre, pas un CFG (§399). Modéliser le
-header de boucle comme un nœud du cycle — comme `local_cfg` le fait déjà pour
-le reclaim — est la porte ; sans elle, la condition reste lue avec l'état
-d'entrée.
-
-**Garde** : un `compile_fail` du repro ci-dessus, et le contrôle symétrique —
-la même forme en `do … while` doit refuser aujourd'hui, ce qui épingle
-l'asymétrie.
-
-**Sévérité** : 🟡 (use-after-consume accepté — faux négatif de diagnostic).
-
-**Dépendances** : §399.
-
 
 ### §340 — Deux classes génériques qui se nomment sur leur paramètre sont refusées 🟢
 
@@ -556,42 +484,6 @@ refuse, à écrire.
 
 **Dépendances** : `§252` (mot réservé partout, diagnostic muet).
 
-### §383 — Les bras `catch` repartent de l'état pré-`try` : une consommation faite dans le `try` est invisible du handler 🟢
-
-`walk_stmt`'s `TryCatch` clone `entry` comme état de départ de chaque catch.
-Sémantiquement, un catch est entré depuis n'importe quel point levant du `try`,
-où des consommations ont pu avoir lieu ; l'état correct est le meet des états
-aux points de levée. Un binding consommé dans le `try` avant le `throw` est
-donc relu `LiveOwned` dans le catch, et aucun `use_after_consume` n'est émis.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs` (`HirStmtKind::TryCatch`).
-
-**Docs** : `.claude/docs/memory/ownership/flow-lattice.md`, `.claude/docs/sema/checks/ownership.md`.
-
-**Repro** :
-
-```axle
-try {
-    free(buf);
-    throw IOException("x");
-} catch (e : IOException) {
-    print(buf[0]);
-}
-```
-
-**Ce qui bloque** : le doc de module assume un « best-effort » sur les bras
-d'exception, mais le trou n'était listé nulle part. Le meet aux points de levée
-demande de savoir quels nœuds lèvent — le fait que `may_throw` établit déjà
-(§397 pour l'unicité de la dérivation). À défaut, un refus conservateur de la
-lecture dans un catch d'un local possédé vivant au `try` fermerait la forme au
-prix de faux positifs.
-
-**Garde** : un `compile_fail` du repro ci-dessus.
-
-**Sévérité** : 🟢 (use-after-consume accepté dans le handler).
-
-**Dépendances** : §399, §397.
-
 ### §404 — `throw make();` produit deux E0005 pour une seule cause 🟢
 
 Sur `throw e` où `e` est un appel : le bras `Throw` appelle `check_throw` (E0005
@@ -629,7 +521,8 @@ obsolète. Un lecteur qui s'y fie cherche un diagnostic qui n'existe pas.
 
 **Où** : `.claude/docs/sema/checks/exception-and-return.md` (section return), contre `crates/2-sema/axle_sema/src/assignability/rules.rs` (bras `Return`) et `hir_passes/numeric/return_widening.rs`.
 
-**Docs** : `.claude/docs/sema/checks/exception-and-return.md`, `.claude/docs/sema/typing/assignability.md`.
+**Docs** : `.claude/docs/sema/checks/exception-and-return.md`,
+`.claude/docs/sema/typing/assignability.md`.
 
 **Ce qui bloque** : rien — la page se corrige en un paragraphe, dans le commit
 qui la corrige.
@@ -645,7 +538,8 @@ l'acceptation).
 *Les quatre probes ouverts par la passe 2 sont tranchés ici : le probe 1 devient
 le poll absent (corrigé depuis), le probe 2 est clos sans finding (la promesse de couverture
 de `HandleOrigins::minters` est tenue — les formes Index/TupleInit/Ternary/Match
-sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du binder (corrigé depuis) et §427.*
+sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du
+binder (corrigé depuis) et §427.*
 
 ### §402 — Le scoring d'overload classe « Exact » un argument `Nullable<C>` contre un paramètre `C` non-nullable 🟢
 
@@ -927,12 +821,14 @@ rangée de dispatch reste courte), et une classe écrite avant le `use` qui impo
 trait (la passe 1 marche dans l'ordre source ; E0026 `trait_default_unavailable`).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_carry.rs`,
-`.../type_def/trait_source.rs`, `crates/2-sema/axle_sema/src/hir_checks/traits/trait_conformance.rs`.
+`.../type_def/trait_source.rs`,
+`crates/2-sema/axle_sema/src/hir_checks/traits/trait_conformance.rs`.
 
 **Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (Limits).
 
 **Repro** : une dépendance `pub trait W { fn m(self) : i32; fn f(self) : i32 { return helper(); } }`
-avec `pub fn helper() : i32 { return 3; }`, et un `class C : W { pub fn m(self) : i32 { return 1; } }` dans
+avec `pub fn helper() : i32 { return 3; }`, et un `class C : W { pub fn
+m(self) : i32 { return 1; } }` dans
 l'application : E0026 sur `C`.
 
 **Ce qui bloque** : abaisser le corps dans l'espace de noms de la crate qui déclare le trait.
@@ -941,11 +837,49 @@ porte pour la mettre de côté puis la rétablir le temps d'un corps ; sans elle
 corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abaissement.
 
 **Garde** : `test_dependency_default_naming_a_free_function_is_refused_not_dropped` et
-`test_generic_dependency_trait_default_is_refused_with_its_reason` (`crates/2-sema/axle_sema/src/tests/workspace_traits.rs`).
+`test_generic_dependency_trait_default_is_refused_with_its_reason`
+(`crates/2-sema/axle_sema/src/tests/workspace_traits.rs`).
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ---
+
+### §464 — Une valeur de bras `match` rendue depuis une fonction garde la fuite/UAF de son enum local 🟡
+
+Le bras qui rend son binder transfère le payload, et le modèle le couvre quand
+le scruté est un paramètre (le callee le prend et le rend) ou quand la valeur
+reste dans le corps (une libération). Mais `fn f() : Guard { let s =
+Slot::Full(new Guard(c)); return match s { Slot::Full(g) => g, … } }` rend le
+payload **et** laisse le teardown du local `s` courir après le `return` : le
+même objet a deux sorties. La forme locale « une libération » tient parce que
+la teardown de `s` est la seule ; la forme rendue n'est ni couverte ni
+refusée.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/payload_binder_move.rs` (le stamp), `drop_insertion` (le teardown du local), `axle_hir_facts::ownership::param::store_away` (le transfert par bras).
+
+**Repro** : `fn mine(s : Slot) : Guard { return match s { Slot::Full(g) => g, Slot::Empty => new Guard(0) }; }` puis `fn f() : Guard { let s : Slot = Slot::Full(new Guard(c)); return match s { Slot::Full(g) => g, Slot::Empty => new Guard(0) }; }` — compteur de drop : 0 ou 2 selon le chemin, jamais 1.
+
+**Ce qui bloque** : refuser la forme (retour d'un binder sur un local scruté) ou lui donner la même transition que le paramètre rendu — la seconde demande que le teardown du local voie la case annulée et que le `return` enregistre la valeur comme propriétaire.
+**Garde** : un `compile_fail` ou un `compile_pass` de la forme rendue, compteur à 1.
+**Sévérité** : 🟡 (fuite ou double libération selon le chemin).
+**Dépendances** : §461 (fermé).
+
+### §465 — Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien 🟡
+
+La marche de rétention traite un callee qui `match` un paramètre d'enum comme
+s'il en prenait une part : le caller retient alors la libération de son enum.
+Quand le callee ne rend jamais le payload (il rend un objet frais, ou rien),
+le payload de l'enum n'est libéré par personne — la retenue protège d'un
+double free qui n'existe pas dans cette forme.
+
+**Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/store_away.rs` (la marche de rétention, `note_arm_value_transfer`), `returns_fresh.rs` (`path_storage`, `match_storage`).
+
+**Repro** : `fn peek(s : Slot) : i32 { return match s { Slot::Full(g) => g.cell as i32, Slot::Empty => 0 }; }` appelé sur un enum local — le payload du local n'est libéré ni par le callee ni par l'appelant.
+
+**Ce qui bloque** : distinguer « le callee rend le payload » (transfert, retenir est juste) de « le callee ne fait que le lire » — le fait est déjà dans `path_storage` (`SoleOwner` contre `FreshAlloc`), il faut le lire au lieu de retenir par défaut.
+**Garde** : un sample `ALLOC_BALANCED` de la forme lue-seulement, compteur de drop à 1.
+**Sévérité** : 🟡 (fuite sur un chemin correct).
+**Dépendances** : §464.
 
 ## Codegen — caches, IR et émission
 
@@ -1074,37 +1008,6 @@ store (le slot racine), au lieu d'un chemin propre.
 **Dépendances** : aucune.
 
 ## Stdlib, runtime et surface
-
-### §406 — `jsonValidate` : récursion mutuelle sans garde de profondeur → stack overflow sur entrée non fiable 🟡
-
-`__jsonParseValue` ↔ `__jsonParseObject` / `__jsonParseArray` s'appellent en
-récursion mutuelle sans aucun compteur de profondeur (aucun `depth` dans le
-fichier). La doc de `jsonValidate` le présente comme la porte de contrôle
-d'entrée non fiable — c'est elle-même le vecteur : chaque niveau d'imbrication
-empile au moins deux frames, et un stack overflow en code compilé Axle est un
-SIGSEGV du processus, pas une exception rattrapable. Le parser frontend a
-`MAX_PARSE_DEPTH = 32` justifié par « a DoS, since the parser is the public
-entry » — la politique n'est pas appliquée au parseur JSON de la stdlib.
-
-**Où** : `crates/5-stdlib/axle_stdlib/axle/text/json.axle` (`__jsonParseValue`, `__jsonParseObject`, `__jsonParseArray`, entrée publique `jsonValidate`).
-
-**Docs** : `.claude/docs/stdlib/text.md`.
-
-**Repro** : `jsonValidate("[" .repeat(200_000) .concat("]" .repeat(200_000)))` —
-crash avant tout `catch`.
-
-**Ce qui bloque** : rien mécaniquement — un compteur de profondeur passé en
-paramètre des trois fonctions, borné à la même constante que le frontend,
-ferme la forme. La question est la politique : refuser au-delà d'une profondeur
-(`ParseException`) ou itératif.
-
-**Garde** : un `compile_pass` du repro ci-dessus attendant une `ParseException`
-à la profondeur refusée, pas un crash.
-
-**Sévérité** : 🟡 (crash/DoS atteignable sur entrée non fiable).
-
-**Dépendances** : aucune.
-
 
 ### §385 — Le doc de `HashMap.getOrDefault` affirme que `get` lève, `get` retourne `null` 🟢
 
@@ -1426,7 +1329,8 @@ permissivité inverse n'est documentée nulle part.
 Le commentaire de `captured_text` affirme « Lossy, and deliberately: a child's
 output is whatever bytes it wrote » — mais `String::from_utf8_lossy` ne
 remplace que l'UTF-8 *invalide* : 0x00 est UTF-8 valide, survit, et `from_rust`
-lève `ILLEGAL_ARGUMENT`. La surface ne déclare aucun `!`. C'est le même nid que la passerelle stricte : l'invariant NUL défendu par
+lève `ILLEGAL_ARGUMENT`. La surface ne déclare aucun `!`. C'est le même nid
+que la passerelle stricte : l'invariant NUL défendu par
 un raise en aval de l'entrée.
 
 **Où** : `crates/5-stdlib/axle_stdlib/native/sys/subprocess.rs` (`getStdout`/`getStderr`), surface `axle/sys/process.axle`.
@@ -1439,27 +1343,6 @@ un raise en aval de l'entrée.
 de matérialisation (locale, enfant, réseau).
 
 **Sévérité** : 🟢 (exception non déclarée).
-
-**Dépendances** : aucune.
-
-### §458 — `print` d'une `string` à NUL intérieur s'arrête au NUL 🟢
-
-La passerelle `stringFromBytesRaw` préserve désormais un NUL intérieur — c'est
-voulu : ses octets viennent d'une string Axle ou d'un alphabet ASCII. Mais
-`print`/`println` décode un `%s` par `CStr` : un NUL dans la valeur tronque la
-sortie au premier octet, silencieusement.
-
-**Où** : `crates/4-runtime/axle_runtime/src/ffi/printf.rs` (`Slot::CStr`, `push_slot`).
-
-**Repro** : `stringFromBytesRaw` sur `A\0B`, puis `print(s)` — seul `A` sort.
-
-**Ce qui bloque** : le slot `%s` doit lire l'en-tête Axle (`ptr - 8`, masque
-`STRING_STATIC_LEN_TAG`) au lieu de `CStr::from_ptr` ; le test `printf_s` qui
-passe des `CString` suit.
-
-**Garde** : un test du shim sur un NUL au milieu et un NUL final.
-
-**Sévérité** : 🟢 (troncature silencieuse d'une sortie, jamais de corruption).
 
 **Dépendances** : aucune.
 
@@ -1487,7 +1370,8 @@ une closure vivante.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/aliasing.rs` (arm des expressions non-aliasing).
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`, `.claude/docs/memory/ownership/escape-analysis.md`.
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`,
+`.claude/docs/memory/ownership/escape-analysis.md`.
 
 **Ce qui bloque** : trancher la sémantique de capture : une closure qui capture
 un local lui survit-elle, et quel mécanisme libère la capture ? Si la réponse
@@ -1662,33 +1546,14 @@ lieu d'avorter.
 
 ## #glm — audit GLM, passe 3 (2026-11-01)
 
-*Les probes ouverts par la passe 2 sont tranchés ici : le probe 1 est le poll absent d'un natif sans `!`
+*Les probes ouverts par la passe 2 sont tranchés ici : le probe 1 est le poll
+absent d'un natif sans `!`
 (corrigé depuis), le probe 2 est clos sans finding (la promesse de couverture de
 `HandleOrigins::minters` est tenue — les formes Index/TupleInit/Ternary/Match
-sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du binder (corrigé depuis) et §427.
+sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du
+binder (corrigé depuis) et §427.
 Ces trois-là, rejoués, ont rejoint le corps du fichier ; restent ici les deux
 findings d'overload et le reste de la passe.*
-
-### §423 — `readAsync` : un 0x00 envoyé par le pair lève `ILLEGAL_ARGUMENT` (classe non déclarée) depuis le poller 🟢
-
-`eager_read` et `ReadOp::try_complete` matérialisent `AxleString::from_bytes`
-sur des octets bruts du réseau, sans filtre. Un pair distant qui envoie 0x00
-fait lever `ILLEGAL_ARGUMENT` dans le contexte du poller io, alors que
-`readAsync` déclare `! IOException`. C'est la première voie de la passerelle NUL contrôlée
-par un attaquant distant.
-
-**Où** : `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` (`eager_read`, `ReadOp::try_complete`), surface `axle/net/net.axle` (`readAsync`).
-
-**Docs** : `.claude/docs/stdlib/net.md`.
-
-**Repro** : un serveur qui renvoie un corps contenant 0x00 à un client en `readAsync` — le await observe une exception de classe non déclarée.
-
-**Garde** : un test d'intégration socket avec NUL dans le flux (le même geste
-que la passerelle stricte et §422).
-
-**Sévérité** : 🟢 (exception non déclarée, entrée distante).
-
-**Dépendances** : §422.
 
 ### §428 — `tail` marqué sur un appel may_throw dont la poll/unwind-arm relit ensuite le frame du caller 🟢
 
@@ -1736,7 +1601,8 @@ compte du **premier** tampon — le sens qui dé-guard un overrun.
 
 **Docs** : `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md`.
 
-**Ce qui le prouverait** : un programme `let a = malloc<i32>(16); a = malloc<i32>(4); use a.length` où le premier malloc serait stampé Confined.
+**Ce qui le prouverait** : un programme `let a = malloc<i32>(16); a =
+malloc<i32>(4); use a.length` où le premier malloc serait stampé Confined.
 
 **Garde** : une ligne dans `len_source::run` — `debug_assert!` que les locals
 de `frame.counts` ne sont pas dans `rebound` : le doublon de fenêtre d'écriture
@@ -1757,7 +1623,9 @@ quand la surface s'est restreinte.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_analyses/length/field_len/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/loops/licm/mod.rs` (l'intro et `HoistRules::admits`).
 
-**Docs** : `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md`, `.claude/docs/sema/analyses/lowering-stamps.md` (les rangées « known gap » qui décrivent un trou inexistant).
+**Docs** : `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md`,
+`.claude/docs/sema/analyses/lowering-stamps.md` (les rangées « known gap » qui
+décrivent un trou inexistant).
 
 **Garde** : la réécriture des phrases ; un test assertant le stamp dans un corps
 hoisté de lambda verrouille le fait corrigé.
@@ -1795,7 +1663,8 @@ du champ était censée rendre impossible.
 
 **Où** : `crates/0-base/axle_hir/src/expr/call_effect.rs` (le `#[serde(skip)]`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` (`carried_body` refusé), `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (l'export).
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`, `.claude/docs/codegen/lowering/exceptions.md`.
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`,
+`.claude/docs/codegen/lowering/exceptions.md`.
 
 **Repro** : une méthode générique stdlib dont un appel intérieur est un site
 levant avec un local possédé au point de l'appel (un temp string vivant à
@@ -1833,7 +1702,8 @@ HIR : le raise et l'alloc codegen-side sont invisibles de sema.
 
 **Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs` (`raise_co_owned`, `pack_args`, l'ordre avant le launch), `crates/4-runtime/axle_runtime/src/concurrency/carrier/spawn.rs` (les quatre refus), `spawn_door.rs`.
 
-**Docs** : `.claude/docs/concurrency/thread-world.md`, `.claude/docs/codegen/lowering/concurrency.md`.
+**Docs** : `.claude/docs/concurrency/thread-world.md`,
+`.claude/docs/codegen/lowering/concurrency.md`.
 
 **Repro** : sous pression de pool (ou plateforme refusant le fault handler) : `try { spawn worker(sharedObj); } catch (e : IllegalStateException) { }` en boucle — fuite monotone de l'objet et du bloc.
 
@@ -1865,7 +1735,8 @@ l'ancien `w`. Le garde qui défend exactement ce piège — `inert::mentions`
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/recognise.rs` (`mentions_local`), `inert.rs` (les deux prédicats voisins).
 
-**Docs** : `.claude/docs/sema/transforms/` (la page de l'idiome upsert), `docs/src/internals/loop-and-idiom-rewrites.md`.
+**Docs** : `.claude/docs/sema/transforms/` (la page de l'idiome upsert),
+`docs/src/internals/loop-and-idiom-rewrites.md`.
 
 **Repro** : `let c = m.getOrDefault(k, 0); m.put(k, k = k2);` (K == V) — après
 fusion, le bras miss insère sous `k2`, la source sous `k`. Variante récepteur :
@@ -1899,7 +1770,8 @@ la condition lit un local qu'un frère écrit.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/fission.rs` (`touched_locals`, la whitelist), `recognise.rs` (`FillByte::Runtime`).
 
-**Docs** : `docs/src/internals/loop-and-idiom-rewrites.md` (section fission), le doc-intro de `array_idioms/mod.rs`.
+**Docs** : `docs/src/internals/loop-and-idiom-rewrites.md` (section fission),
+le doc-intro de `array_idioms/mod.rs`.
 
 **Repro** : les deux formes ci-dessus, avec assert sur le contenu du tampon
 après exécution.

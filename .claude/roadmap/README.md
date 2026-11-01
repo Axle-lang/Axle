@@ -293,13 +293,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§368` | Un trait appliqué ou générique garde son `switch` par site | [`perf.md`](perf.md) |
 | `§372` | Les méthodes de classe se choisissent sur la classe réelle, `@override` exigé (comportement Java/JS) | [`features.md`](features.md) |
 | `§373` | La cible de base `x86-64-v2` active `+fast-shld-rotate` : chaque rotation devient un `shld` | [`perf.md`](perf.md) |
-| `§458` | `print` d'une `string` à NUL intérieur s'arrête au NUL | [`bugs.md`](bugs.md) |
 | `§459` | Une écriture dans un champ inliné du parent n'invalide pas son cache de load | [`bugs.md`](bugs.md) |
-| `§460` | La garde « un natif qui lève déclare son `!` » ne suit pas les helpers d'un autre module | [`perf.md`](perf.md) |
-| `§463` | `check_platform_cross` échoue au lieu de SKIPPER quand la cible manque au toolchain épinglé | [`tooling.md`](tooling.md) |
-| `§461` | Transférer un payload d'enum hors de son scruté est refusé, pas déplacé | [`bugs.md`](bugs.md) |
-| `§380` | La condition d'une boucle est hors du fixpoint du lattice de propriété : un use-after-consume est accepté | [`bugs.md`](bugs.md) |
-| `§383` | Les bras `catch` repartent de l'état pré-`try` : une consommation faite dans le `try` est invisible du handler | [`bugs.md`](bugs.md) |
+| `§464` | Une valeur de bras `match` rendue depuis une fonction garde la fuite/UAF de son enum local | [`bugs.md`](bugs.md) |
+| `§465` | Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien | [`bugs.md`](bugs.md) |
 | `§384` | `FieldStoreRule::Constructor` clé `(classe, champ)` sans identité de récepteur : fuite de la valeur déplacée d'un autre objet | [`bugs.md`](bugs.md) |
 | `§385` | Le doc de `HashMap.getOrDefault` affirme que `get` lève, `get` retourne `null` | [`bugs.md`](bugs.md) |
 | `§386` | `__axle_tls_read` retourne `0` à la fois pour EOF et pour des arguments invalides | [`bugs.md`](bugs.md) |
@@ -322,7 +318,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§403` | Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté | [`bugs.md`](bugs.md) |
 | `§404` | `throw make();` produit deux E0005 pour une seule cause | [`bugs.md`](bugs.md) |
 | `§405` | `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas | [`bugs.md`](bugs.md) |
-| `§406` | `jsonValidate` : récursion mutuelle sans garde de profondeur → stack overflow sur entrée non fiable | [`bugs.md`](bugs.md) |
 | `§408` | branch-outline perd l'écriture d'un local externe jamais lu dans la région | [`bugs.md`](bugs.md) |
 | `§409` | `union_storage` plafonne l'alignement à 8 : payload d'enum vectoriel sous-aligné | [`bugs.md`](bugs.md) |
 | `§410` | Or-patterns : les payloads des branches suivantes sont chargés même après un match antérieur | [`bugs.md`](bugs.md) |
@@ -335,7 +330,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§418` | Le scan natif de `build.rs` ne vérifie que le nom et l'arité : ni les types de paramètres, ni l'ordre, ni le type de retour | [`tooling.md`](tooling.md) |
 | `§420` | Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop | [`bugs.md`](bugs.md) |
 | `§422` | `SubProcess.getStdout` / `getStderr` : un NUL écrit par l'enfant lève l'exception non déclarée | [`bugs.md`](bugs.md) |
-| `§423` | `readAsync` : un 0x00 envoyé par le pair lève `ILLEGAL_ARGUMENT` (classe non déclarée) depuis le poller | [`bugs.md`](bugs.md) |
 | `§424` | `port as u16` sans garde sur `Socket` et `ServerSocket` : -1 devient 65535, 65536 devient 0 | [`bugs.md`](bugs.md) |
 | `§425` | `parseF64` accepte `inf`/`NaN` et convertit l'overflow en infini | [`bugs.md`](bugs.md) |
 | `§426` | `program.lambdas` est une table morte en prod, et dix-sept consommateurs plus quatre pages docs y rattachent des faits | [`refactor.md`](refactor.md) |
