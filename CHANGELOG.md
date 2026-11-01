@@ -24,17 +24,56 @@ under **Breaking**.
 
 ### Breaking
 
+- **`jsonValidate` declares `! ParseException` and refuses a document nested
+  past `MAX_JSON_NESTING_DEPTH` (32) instead of recursing until the process
+  stack overflows.** The validator is the gate for untrusted input, and every
+  object or array level costs at least two stack frames; a document nested far
+  enough ended the process with a SIGSEGV that no `catch` could see. The bound
+  is the one the frontend parser puts on untrusted source. The refusal is a
+  distinct signal from a malformed document's `false`. Migration: add
+  `ParseException` to the enclosing `!` set, or catch it at the call.
 - **`stringFromBytes`, `hexDecode`, `base64Decode`, `base64UrlDecode`,
-  `Process.getStdout` and `Process.getStderr` now declare
+  `Process.getStdout`, `Process.getStderr` and `Socket.readAsync` now declare
   `! IllegalArgumentException`; `setEnv` and `unsetEnv` declare
   `! IllegalStateException`.** The raise was always possible (an interior NUL
   in the bytes, an invalid environment handle) but was not part of the
   declaration, so codegen emitted no poll: the armed exception surfaced at the
-  next unrelated call. Migration: add the clause to the enclosing `!` set, or
-  catch it at the call.
+  next unrelated call. `readAsync` is the remote-input case: a peer's NUL made
+  the chunk's validating byte bridge raise a class its `IOException`
+  declaration did not name. Migration: add the clause to the enclosing `!` set,
+  or catch it at the call.
 
 ### Fixed
 
+- **A `match` payload binder can be handed to a new owner.** `match s {
+  Slot::Full(g) => eat(g) }` where `eat` takes `g` by ownership (or `free(g)`,
+  `return g`, `throw g`, `spawn`, `Shared::wrap`) is now a partial move of the
+  scrutinee: the enum's union slot is cleared for that arm and the binder — not
+  the scrutinee's scope-exit teardown — releases the payload, so the value is
+  freed exactly once. This can reject nothing it accepted; it accepts a shape
+  E0502 used to refuse. A binder whose scrutinee the body did not construct
+  itself, and a root or struct-pattern binder, keep the old refusal.
+- **An enum whose payload a `match` binder moved out is not readable
+  afterwards (E0501).** The slot behind its tag is cleared, so a second `match`
+  would bind null and a pass by value would copy it — the first shape called a
+  destructor on null. The read is now refused. A `match` arm that *yields* its
+  binder (`match s { Slot::Full(x) => x }`) is handled too: over a local the
+  enum constructed in the body, and over a parameter, the payload goes to the
+  caller, which releases the returned value exactly once.
+- **A loop's condition and a `catch` handler now see the ownership state the
+  code before them left.** A binding consumed or freed inside a loop body was
+  read as live by the next turn's condition, and a handler that read a binding
+  its `try` had already handed on or freed was accepted — both read released
+  storage. A loop is now checked over its whole cycle (test, body, and the
+  `for` update where the language puts it), and a handler starts from the join
+  of the states at the points its `try` can raise. This can reject a program
+  that compiled before.
+- **A `string` holding an interior NUL prints whole through `print` /
+  `println`.** The `%s` slot decoded its argument as a C string, so output
+  stopped at the first NUL byte — a truncation that became reachable once
+  `stringFromBytesRaw` preserved such bytes. The slot now reads the string's
+  own length header. `Console::print` / `println` still hand the payload to
+  libc `fputs` / `puts`, which stop at the NUL.
 - **A value read while lowering a call's arguments is no longer served stale
   after the call.** `o.bump(o.counter)` followed by `o.counter` read the
   pre-call value: the load cache was flushed before the arguments were lowered,
