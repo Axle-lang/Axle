@@ -76,11 +76,11 @@ impl LaneSpan<'_> {
 /// local read, a parameter, or an integer literal. Anything that could
 /// carry a side effect (a call, an index, …) is rejected.
 ///
-/// A `Local` bound is safe to duplicate because the loop body is a
-/// single `d[i] = …` store (`HirBlock::single_assign`) — it reassigns
-/// no local, so a bound local holds the same value across both the main
-/// loop and the tail. If `single_assign` is ever widened to admit
-/// multi-statement bodies, this assumption must be revisited.
+/// A `Local` bound is safe to duplicate only when the loop body writes no
+/// local. The store form's body is a single `d[i] = …` store and writes none;
+/// the reduction form's body writes its accumulator, so [`super::reduce`]
+/// refuses a reduction whose accumulator is one of the bounds — the residual
+/// would otherwise size itself from the folded sum.
 ///
 /// A `const`-global bound arrives already a literal (`hir_passes::const_fold`).
 pub(super) fn is_pure_bound(expr: &HirExpr) -> bool {

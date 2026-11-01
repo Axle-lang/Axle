@@ -60,6 +60,17 @@ impl<'e> LaneSpan<'e> {
             inclusive: range.inclusive,
         }
     }
+
+    /// `true` when either bound is a bare read of `local`.
+    ///
+    /// The rewrite evaluates each bound more than once — the main loop's
+    /// condition and trip count, then the residual the reduction appends after
+    /// folding its vector sum into the accumulator — so a bound naming a local
+    /// the body writes is not the value those later reads meant.
+    /// [`super::reduce`] refuses a reduction whose accumulator is such a bound.
+    pub(super) fn reads_binding(self, local: LocalId) -> bool {
+        super::is_local(self.lo, local) || super::is_local(self.hi, local)
+    }
 }
 
 /// A buffer whose guard the vector main loop must restate as a precheck; the

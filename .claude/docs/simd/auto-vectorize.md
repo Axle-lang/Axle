@@ -213,6 +213,7 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 | Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `LaneSpan::is_profitable` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
 | No lane count ≥ 2 fills the trip count, down to `SIMD_BASELINE_LANE_BITS` (128) | `select_lanes` | Halving from the host's widest register stops at the baseline. Taking the widest unconditionally would *lose* loops: 12 iterations fill eight `i32` lanes but not sixteen, so an AVX-512 host would refuse what a baseline host vectorises. |
 | A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. A read of a top-level `const` global reaches this gate already resolved to the literal it names — `hir_passes::const_fold` substitutes every integer global read on the codegen path, from the value sema stamped on the `HirGlobal`. |
+| A reduction whose accumulator is also one of its bounds | `analyze_reduction` (`LaneSpan::reads_binding`) | The fold stores the vector partial sum into the accumulator *before* the residual is built, and the residual re-reads both bounds to size itself and to continue from the partial sum. A bound naming the accumulator would then read the folded value as its own limit, so the residual would not cover the span the scalar loop covered. The scalar loop lowers its bounds once, before the first iteration, so the only faithful rewrite would read the accumulator's initial value for the residual too; the loop stays scalar instead. |
 | A reduction whose operator is not `+` (`max`, `min`, `*`, `-`) | `reduce` | The pass recognises one accumulator shape, `acc = acc + <elementwise>`, and splits it into per-lane partials plus a horizontal add. Every other operator needs its own identity seed and its own horizontal-reduce lowering. |
 | Float negation inside a vectorised addend | `emit::build_vec` | Integer `-x` becomes `0 - x`, exact under wraparound. Float negation is *not* `0.0 - x` — they differ at `x = +0.0`, which IEEE distinguishes from `-0.0` — and the HIR carries no vector unary op, so the loop stays scalar. |
 
@@ -223,10 +224,12 @@ Two further boundaries are worth naming because they are not refusals:
   own runtime guard and its own `axle_panic_oob` block, and no later pass
   revisits it. `tail_is_statically_empty` exists to skip emitting a residual
   that provably runs zero times.
-- **`is_pure_bound` rests on `HirBlock::single_assign`.** A `Local` bound is safe to
-  duplicate only because the body reassigns no local. Widening
-  `single_assign` to admit multi-statement bodies invalidates that
-  assumption and must revisit this gate.
+- **`is_pure_bound` rests on the body writing no local.** The store form's body
+  is a single `d[i] = …` and reassigns nothing; the reduction form's body writes
+  its accumulator, which is why a reduction whose accumulator is one of the
+  bounds is refused rather than duplicated. Widening `single_assign` to admit
+  multi-statement bodies invalidates the store-form assumption and must revisit
+  this gate.
 - **The clone is re-stamped.** The rewrite duplicates the bound and the body
   into the main loop and the tail, so the finished statement is re-numbered once
   at its single installation point (`refresh_stmt_ids`). A duplicate `HirNodeId`
