@@ -48,6 +48,12 @@ const WHITELIST: &[&str] = &[
     // the latch.
     "crates/3-codegen/axle_codegen/src/hir_codegen/loops/emit.rs",
     "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs",
+    // The inclusive range's wrap-exit: the step that leaves the counter type's
+    // domain leaves the loop. Both edges are the loop's own blocks — the exit
+    // and the header — and the body closes them long after this branch, so
+    // there is no join for a region to seal. Same shape as the loop-condition
+    // branch above, on the other side of the body.
+    "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs",
     // Guard chains: n tests where a failure falls to the *next test's* block
     // rather than to a join, and only the last failure reaches a terminal.
     // There is no merge for a region to seal, and no arm that both sides
