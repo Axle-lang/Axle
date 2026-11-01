@@ -13,6 +13,11 @@
 //! shape that cannot honour the transport) probes that slot. The site also hands
 //! the callee the frame's own failure record to write to (see
 //! `ProgramCodegen::failure_record`).
+//!
+//! One call, one cache window: [`lower_call`] discharges what the callee owes
+//! the block caches at the end of the arm — after it lowered its arguments,
+//! never before them, or the loads that lowering recorded (`o.counter` read on
+//! the way into `o.bump(o.counter)`) would outlive the callee that rewrote them.
 
 use std::mem;
 
@@ -51,30 +56,24 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     target: &HirCallTarget,
     operands: CallOperands<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let CallOperands { args, effect, .. } = operands;
-    // A call may clobber a cached local load through an alias handed out by
-    // `addr_of` or through a global; sema's `call_effects` stamps
-    // `preserves_caller_locals` for the proven-safe helpers.
-    if !effect.preserves_caller_locals {
-        cg.clear_local_load_cache();
-    }
-    match target {
+    let CallOperands { effect, .. } = operands;
+    let result = match target {
         HirCallTarget::Function(id) => {
             // Sema's `intrinsic_lowering` stamps a faithful libm binding, which
             // lowers to the `@llvm.<op>.f64` intrinsic instead of a `call @<sym>`.
             if let Some(kind) = function::intrinsic(cg, *id) {
-                return ops::lower_float_intrinsic(cg, kind, args);
+                ops::lower_float_intrinsic(cg, kind, operands.args)
+            } else if let Some(kind) = function::atomic(cg, *id) {
+                // A stdlib atomic cell reached as a plain call.
+                ops::lower_atomic(cg, kind, operands.args)
+            } else {
+                let fn_val = cg.resolve_function(*id)?;
+                lower_llvm_call(cg, fn_val, *id, operands)
             }
-            // The same for a stdlib atomic cell reached as a plain call.
-            if let Some(kind) = function::atomic(cg, *id) {
-                return ops::lower_atomic(cg, kind, args);
-            }
-            let fn_val = cg.resolve_function(*id)?;
-            lower_llvm_call(cg, fn_val, *id, operands)
         }
-        HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, args),
+        HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, operands.args),
         HirCallTarget::VectorBuiltin { shape, op } => {
-            vector_builtins::lower(cg, *shape, *op, args, effect.buffer_bytes)
+            vector_builtins::lower(cg, *shape, *op, operands.args, effect.buffer_bytes)
         }
         HirCallTarget::Method { class, method } => {
             // The class's positional dispatch table names the body, and the
@@ -83,9 +82,10 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // A stdlib atomic-cell method is a class method, so it arrives here
             // and not through `Function`.
             if let Some(kind) = function::atomic(cg, fid) {
-                return ops::lower_atomic(cg, kind, args);
+                ops::lower_atomic(cg, kind, operands.args)
+            } else {
+                lower_llvm_call(cg, fn_val, fid, operands)
             }
-            lower_llvm_call(cg, fn_val, fid, operands)
         }
         // Sema typed the receiver as a trait and resolved the contract slot; the
         // concrete body is selected at runtime by the receiver's `__type_id`.
@@ -97,7 +97,8 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // `Foo(args)` as a call means `new Foo(args)`. It always heap-allocates:
             // a stack-promoted construction arrives as `StackAlloc`, so the
             // receiver here genuinely escapes.
-            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_replay(), None);
+            let site =
+                allocation::AllocSite::invoked(*ty, operands.args, effect.unwind_replay(), None);
             allocation::heap_alloc(cg, site)
         }
         HirCallTarget::Indirect(callee) => lower_indirect_call(cg, callee, operands),
@@ -106,7 +107,12 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             mem::discriminant(target),
         ))),
+    }?;
+    // After the arms, which lower the arguments: see the module doc.
+    if !effect.preserves_caller_locals {
+        cg.clear_local_load_cache();
     }
+    Ok(result)
 }
 
 /// Emit a call to a resolved declaration, with the failure record a fallible
@@ -297,10 +303,13 @@ fn call_result<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
+        HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal, HirNodeId, HirParameter,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, ParamId,
+        Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -352,5 +361,195 @@ mod tests {
         let ctx = Context::new();
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
+    }
+
+    /// How the single argument of the `o.bump(..)` call is written.
+    #[derive(Debug, Clone, Copy)]
+    enum BumpArgument {
+        /// `o.counter` — a field read lowered as part of the call's arguments.
+        Counter,
+        /// `0` — no memory read on the way in.
+        Zero,
+    }
+
+    /// `class C { counter : i32 }` plus `fn C::bump(self, x)` with an empty
+    /// body. `main` binds `o : C = new C()`, calls `o.bump(<argument>)`, then
+    /// reads `o.counter` once more, and returns it.
+    fn method_call_ir(argument: BumpArgument) -> String {
+        let mut hir = HirProgram::new();
+        let class = hir.add_type(HirTypeDef::Class {
+            name: "C".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![HirField {
+                name: "counter".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            }],
+            methods: vec![FunctionId::new(0)],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        let handle_ty = HirType::HeapOwned(Box::new(HirType::User(class)));
+        hir.push_function(HirFunction {
+            name: "C::bump".into(),
+            params: vec![
+                HirParameter {
+                    id: ParamId::new(0),
+                    name: "self".into(),
+                    ty: handle_ty.clone(),
+                    ..Default::default()
+                },
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "x".into(),
+                    ty: HirType::I32,
+                    ..Default::default()
+                },
+            ],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+
+        let o = LocalId::new(0);
+        let receiver = || {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                handle_ty.clone(),
+                HirExprKind::Local(o),
+            )
+        };
+        let counter = || {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Field(HirFieldExpr {
+                    receiver: Box::new(receiver()),
+                    index: 0,
+                    origin: class,
+                    load_attrs: Default::default(),
+                    bytes: Default::default(),
+                }),
+            )
+        };
+        let argument = match argument {
+            BumpArgument::Counter => counter(),
+            BumpArgument::Zero => int_lit(0),
+        };
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            handle_ty.clone(),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty: class,
+                args: vec![],
+                strategy: HirAllocStrategy::LibcMalloc,
+                ctor: Default::default(),
+                escape: Default::default(),
+                unwind: Default::default(),
+                ctor_fid: None,
+            }),
+        );
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Method {
+                    class,
+                    method: MethodId::new(0),
+                },
+                args: vec![receiver(), argument],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let main = HirFunction {
+            name: "main".into(),
+            locals: vec![HirLocal {
+                id: o,
+                name: "o".into(),
+                ty: handle_ty.clone(),
+                ..Default::default()
+            }],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(
+                        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                            local: o,
+                            name: "o".into(),
+                            ty: handle_ty.clone(),
+                            init: Some(alloc),
+                            mutability: Mutability::Mutable,
+                        }),
+                        Span::dummy(),
+                    ),
+                    HirStmt::new(HirStmtKind::Expression(call), Span::dummy()),
+                    HirStmt::new(HirStmtKind::Return(Some(counter())), Span::dummy()),
+                ],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        hir.push_function(main);
+
+        let ctx = Context::new();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        m.ir_text()
+    }
+
+    /// How many `obj.field` loads the IR defines.
+    fn field_load_count(ir: &str) -> usize {
+        ir.lines()
+            .filter(|line| line.contains("%f.load") && line.contains("= load "))
+            .count()
+    }
+
+    /// `o.bump(o.counter)`: lowering the arguments records a load of
+    /// `o.counter`, and the callee may rewrite it. The flush must follow the
+    /// argument lowering — a flush placed before it leaves exactly that load
+    /// live across the call, and the read after it answers with the pre-call
+    /// value.
+    #[test]
+    fn test_method_call_invalidates_a_load_recorded_while_lowering_its_args() {
+        let ir = method_call_ir(BumpArgument::Counter);
+        assert!(
+            ir.contains("C::bump"),
+            "the method call must be emitted — IR was:\n{ir}",
+        );
+        assert_eq!(
+            field_load_count(&ir),
+            2,
+            "the `o.counter` read after the call must reload, not forward the \
+             value recorded while lowering the argument — IR was:\n{ir}",
+        );
+    }
+
+    /// The control: `o.bump(0)` reads no field on the way in, so the read
+    /// after the call is the only one — and it must be a real load.
+    #[test]
+    fn test_method_call_with_a_scalar_argument_keeps_one_field_load() {
+        let ir = method_call_ir(BumpArgument::Zero);
+        assert!(
+            ir.contains("C::bump"),
+            "the method call must be emitted — IR was:\n{ir}",
+        );
+        assert_eq!(
+            field_load_count(&ir),
+            1,
+            "with no field read on the way in, the read after the call is the \
+             only one and must be emitted — IR was:\n{ir}",
+        );
     }
 }

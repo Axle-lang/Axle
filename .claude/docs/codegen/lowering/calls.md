@@ -64,7 +64,7 @@ slot 0 is the current instance.
 
 | Stamp | Read for |
 |---|---|
-| `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared before the call |
+| `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
 | `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail`, unless the callee is tagged (`fail == FailShape::None` in `lower_llvm_call`): its failure record points into this frame |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
