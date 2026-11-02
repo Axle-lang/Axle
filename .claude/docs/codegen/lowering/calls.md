@@ -66,7 +66,7 @@ slot 0 is the current instance.
 |---|---|
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared after the call, once its arguments are lowered (a load recorded while lowering them must not survive the callee) |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
-| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail`, unless the callee is tagged (`fail == FailShape::None` in `lower_llvm_call`): its failure record points into this frame |
+| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail` only when the callee takes no failure record (`fail == FailShape::None` in `lower_llvm_call`) and cannot throw: a tail call ends this frame, and both the record pointer and the post-call exception poll name it |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
 | callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
 | callee `atomic_lowering` | a stdlib atomic-cell method emits the hardware atomic on the cell its handle names instead of a call into the shim — read in both the `Function` and the `Method` arm |

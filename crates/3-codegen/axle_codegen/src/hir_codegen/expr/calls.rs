@@ -146,7 +146,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     // A tagged callee is never tail-marked: the failure record points into this
     // frame, and a tail call lets the callee's frame start where this one ends,
     // so the pointer would name memory the callee may reuse.
-    if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None {
+    // Nor is a throwing one: the post-call unwind arm reads this frame's replay
+    // state, and `tail call` promises that frame is gone.
+    let may_throw = cg.callee_may_throw(callee);
+    if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None && !may_throw {
         site.mark_tail_call();
     }
     // The declaration (`functions::declare`) and this site read the same
@@ -158,7 +161,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         _ => None,
     };
     let result = call_result(cg, CallReturn { raw, fail }, result_ty)?;
-    if cg.callee_may_throw(callee) {
+    if may_throw {
         match tag {
             // The tag says what a probe would, one instruction away and visible to
             // the optimiser.
