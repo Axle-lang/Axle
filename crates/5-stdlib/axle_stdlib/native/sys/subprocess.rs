@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use axle_runtime::marshal::{AxleException, AxleString, INTERIOR_NUL_MESSAGE};
+use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_runtime::wait::TaskLatch;
 use axle_stdlib_macros::axle_native;
@@ -320,19 +320,24 @@ fn __axle_stdlib_process_Process_getStderr(handle: i64, _err: *mut AxleException
 /// would leave the caller with nothing at all for output that is otherwise
 /// readable.
 ///
-/// A NUL is the one byte that cannot be lossily decoded: an `AxleString` is
-/// NUL-terminated for the C boundary, so a payload carrying one would cut that
-/// view short. It raises `IllegalArgumentException` instead, matched by the
-/// `!` on both accessors.
+/// A NUL is substituted like any other byte an Axle `string` cannot carry:
+/// `AxleString` is NUL-terminated for the C boundary. This keeps the accessors
+/// non-throwing, as their surface declares.
 fn captured_text(handle: i64, pick: impl FnOnce(&Captured) -> &Vec<u8>) -> AxleString {
     let text = with_process(handle, String::new(), |state| {
-        String::from_utf8_lossy(pick(&state.output)).into_owned()
+        text_from_captured(pick(&state.output))
     });
-    if text.as_bytes().contains(&0) {
-        AxleException::raise(exception_class_name::ILLEGAL_ARGUMENT, INTERIOR_NUL_MESSAGE);
-        return AxleString::empty();
-    }
     AxleString::from_rust(text)
+}
+
+/// Decode captured bytes as text, one `U+FFFD` per byte the source form cannot
+/// carry: invalid UTF-8, and a NUL (which an `AxleString` cannot hold).
+fn text_from_captured(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes).into_owned();
+    if text.as_bytes().contains(&0) {
+        return text.replace('\0', "\u{FFFD}");
+    }
+    text
 }
 
 #[axle_native]
@@ -650,6 +655,19 @@ mod tests {
         );
         handles::release::<Mutex<ProcessBuilderState>>(builder);
         handles::release::<SharedProcess>(child);
+    }
+
+    /// A child that writes `a\0b` is answered whole, the NUL as `U+FFFD`.
+    #[test]
+    fn test_captured_text_substitutes_an_interior_nul_and_keeps_the_tail() {
+        assert_eq!(text_from_captured(b"a\0b"), "a\u{FFFD}b");
+    }
+
+    /// The control: text with no NUL and valid UTF-8 passes through untouched.
+    #[test]
+    fn test_captured_text_passes_ordinary_text_through() {
+        assert_eq!(text_from_captured(b"plain output\n"), "plain output\n");
+        assert_eq!(text_from_captured("héllo".as_bytes()), "héllo");
     }
 
     /// Every accessor answers its documented sentinel on the null handle

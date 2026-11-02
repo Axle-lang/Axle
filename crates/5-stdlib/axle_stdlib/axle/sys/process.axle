@@ -340,7 +340,11 @@ class Process : Closeable {
     @wait(parks)
     pub extern "C" fn waitFor(self) : i32;
 
-    /** The child's exit status; only meaningful after it has exited. */
+    /**
+     * The child's exit status; only meaningful after it has exited. `-1` when
+     * it ended in a way the platform gives no exit number for — a unix signal
+     * death, or a Windows fault.
+     */
     pub extern "C" fn exitValue(self) : i32;
 
     /** True while the child is still running. */
@@ -357,15 +361,18 @@ class Process : Closeable {
 
     /**
      * The child's captured standard output; empty under `inheritIO`.
-     * @throws IllegalArgumentException when the bytes hold an interior NUL.
+     *
+     * Read as text, lossily: a byte sequence that is not UTF-8 becomes
+     * `U+FFFD`, and so does an interior NUL — an Axle `string` cannot carry
+     * one across the C boundary. The bytes after either stay readable.
      */
-    pub extern "C" fn getStdout(self) : string ! IllegalArgumentException;
+    pub extern "C" fn getStdout(self) : string;
 
     /**
-     * The child's captured standard error; empty under `inheritIO`.
-     * @throws IllegalArgumentException when the bytes hold an interior NUL.
+     * The child's captured standard error; empty under `inheritIO`. Read with
+     * the same lossy substitution as `getStdout`.
      */
-    pub extern "C" fn getStderr(self) : string ! IllegalArgumentException;
+    pub extern "C" fn getStderr(self) : string;
 
     /**
      * `close()` aliases `destroy()` so a try-resources binding can clean

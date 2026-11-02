@@ -307,7 +307,7 @@ Drop `inheritIO()` to capture the output instead:
 use std::sys::process::Process;
 use std::sys::process::ProcessBuilder;
 
-fn main() : i32 ! IOException, IllegalArgumentException {
+fn main() : i32 ! IOException {
     let p : Process = new ProcessBuilder("git")
         .addArg("rev-parse")
         .addArg("HEAD")
