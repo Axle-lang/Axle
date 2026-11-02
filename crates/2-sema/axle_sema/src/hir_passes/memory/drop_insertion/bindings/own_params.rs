@@ -246,6 +246,7 @@ impl Walker<'_> {
             returns_owned_fresh: self.returns_owned_fresh,
             moved_out: &self.moved_out,
             value_dtors: &self.value_destructors,
+            traits: self.trait_ids,
         };
         self.reclaim_locals
             .extend(reclaim.eligible_retargeted_params(f, retargeted));

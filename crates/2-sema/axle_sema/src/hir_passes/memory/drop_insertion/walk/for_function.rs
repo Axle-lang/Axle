@@ -97,6 +97,7 @@ impl<'a> Walker<'a> {
             returns_owned_fresh: tables.returns_owned_fresh,
             moved_out: &moved_out,
             value_dtors: &value_destructors,
+            traits: tables.trait_ids,
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);

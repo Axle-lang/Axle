@@ -56,6 +56,9 @@ pub(in super::super) struct ReclaimInputs<'a> {
     pub(in super::super) moved_out: &'a HashSet<LocalId>,
     /// The classes whose value a destructor frees.
     pub(in super::super) value_dtors: &'a HashSet<TypeId>,
+    /// The trait ids: a `dyn Trait` local is a heap object released by tag
+    /// dispatch, and `User(trait)` alone reads as a struct value.
+    pub(in super::super) traits: &'a HashSet<TypeId>,
 }
 
 impl<'a> ReclaimInputs<'a> {
@@ -73,7 +76,7 @@ impl<'a> ReclaimInputs<'a> {
             .iter()
             .map(|l| (l.id, &l.ty))
             .chain(retargeted.iter().map(|r| (r.binding, &r.ty)))
-            .filter(|(_, ty)| is_reclaimable_local_ty(ty, self.value_dtors))
+            .filter(|(_, ty)| is_reclaimable_local_ty(ty, self.value_dtors, self.traits))
             .map(|(id, _)| id)
             .collect();
         let mut scan = Scan {
@@ -471,6 +474,24 @@ mod tests {
             // No value type carries a teardown in these fixtures: every local
             // under test is an array or an owned object.
             value_dtors: &HashSet::new(),
+            traits: &HashSet::new(),
+        }
+        .eligible_reassigned_locals(&p.functions[0])
+    }
+
+    /// [`eligible_in_program`] with an explicit trait table — a `dyn Trait`
+    /// local is a reclaimable heap object only when the table names its type.
+    fn eligible_with_traits(f: HirFunction, traits: &HashSet<TypeId>) -> HashSet<LocalId> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let facts = OwnershipFacts::build(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts);
+        ReclaimInputs {
+            facts: &facts,
+            returns_owned_fresh: &returns_owned_fresh,
+            moved_out: &HashSet::new(),
+            value_dtors: &HashSet::new(),
+            traits,
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
@@ -786,5 +807,49 @@ mod tests {
             ],
         );
         assert!(eligible(f).is_empty());
+    }
+
+    /// `let mut c : Cell = new Big(1); c = new Big(2);` — a `dyn Trait` local
+    /// owes the displaced value a release.
+    #[test]
+    fn test_eligible_locals_trait_reassigned_is_reclaimed() {
+        let trait_id = TypeId::new(4);
+        let f = func(
+            &[(0, HirType::User(trait_id))],
+            vec![decl(0, fresh()), reassign(0, fresh())],
+        );
+        assert_eq!(
+            eligible_with_traits(f, &HashSet::from([trait_id])),
+            HashSet::from([LocalId::new(0)])
+        );
+    }
+
+    /// The negative: an empty trait table leaves the `User` value untouched.
+    #[test]
+    fn test_eligible_locals_user_not_in_the_trait_table_is_not_reclaimed() {
+        let f = func(
+            &[(0, HirType::User(TypeId::new(4)))],
+            vec![decl(0, fresh()), reassign(0, fresh())],
+        );
+        assert!(eligible_with_traits(f, &HashSet::new()).is_empty());
+    }
+
+    /// A `TraitObject` local names its trait in the type itself.
+    #[test]
+    fn test_eligible_locals_trait_object_is_reclaimed() {
+        let f = func(
+            &[(
+                0,
+                HirType::TraitObject {
+                    trait_id: TypeId::new(4),
+                    args: Vec::new(),
+                },
+            )],
+            vec![decl(0, fresh()), reassign(0, fresh())],
+        );
+        assert_eq!(
+            eligible_with_traits(f, &HashSet::new()),
+            HashSet::from([LocalId::new(0)])
+        );
     }
 }
