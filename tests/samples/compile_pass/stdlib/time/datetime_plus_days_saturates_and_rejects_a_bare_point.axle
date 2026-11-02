@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// std/datetime — the two edges of the module's arithmetic and its parser.
+//
+// `plus*` saturates at the i64 millisecond bounds instead of wrapping into a
+// date in the wrong millennium, and an ISO fraction needs at least one digit
+// after the point: "…:45." is not a fractional second.
+use std::time::datetime::parseIso8601;
+use std::time::datetime::LocalDateTime;
+
+fn refused(s : string) : bool {
+    try {
+        parseIso8601(s);
+    } catch e : ParseException {
+        return true;
+    }
+    return false;
+}
+
+fn main() : i32 ! ParseException {
+    // 2^63 - 1, the ceiling a saturated addition stops at.
+    let max : i64 = 9223372036854775807;
+    // -(2^63), spelled so no literal overflows.
+    let min : i64 = (-9223372036854775807) - 1;
+
+    let top : LocalDateTime = LocalDateTime::fromMillis(max);
+    if (top.plusDays(1).toMillis() != max) { return 1; }
+    if (top.plusHours(1).toMillis() != max) { return 2; }
+    if (top.plusSeconds(1).toMillis() != max) { return 3; }
+
+    let bottom : LocalDateTime = LocalDateTime::fromMillis(min);
+    if (bottom.plusDays(-1).toMillis() != min) { return 4; }
+    if (bottom.plusMinutes(-1).toMillis() != min) { return 5; }
+
+    // The ordinary path still moves: one day is 86 400 000 ms.
+    let epoch : LocalDateTime = LocalDateTime::fromMillis(0);
+    if (epoch.plusDays(1).toMillis() != 86400000) { return 6; }
+    if (epoch.plusDays(-1).toMillis() != -86400000) { return 7; }
+
+    // A point with no digits after it is not a timestamp.
+    if (!refused("2026-05-10T14:23:45.")) { return 8; }
+    if (!refused("2026-05-10T14:23:45.Z")) { return 9; }
+    // One digit is a valid fraction (a tenth of a second).
+    if (parseIso8601("2026-05-10T14:23:45.5Z") % 1000 != 500) { return 10; }
+
+    return 0;
+}

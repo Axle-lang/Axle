@@ -51,7 +51,7 @@ UTC calendar formatting and parsing, using Howard Hinnant's proleptic Gregorian 
 - **Floor division.** `__dtFloorDiv` and `__dtFloorMod` exist because Axle's `/` and `%` truncate toward zero. Truncation would put an instant before the epoch on the wrong day.
 - **Shared renderers.** The `__dtFormat*` renderers serve both the free functions and `LocalDateTime`. A method named like a free function cannot reach that function by its bare name, so both call the renderer.
 
-`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`. It accepts a space in place of the `T` separator, and an optional fraction of the second. The guard is `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
+`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`. It accepts a space in place of the `T` separator, and an optional fraction of the second — a decimal point must be followed by at least one digit. The guard is `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
 
 ### Free functions
 
@@ -64,7 +64,7 @@ UTC calendar formatting and parsing, using Howard Hinnant's proleptic Gregorian 
 | `buildEpochMillis(year, month, day, hour, minute, second, millis)` | `(i32, i32, i32, i32, i32, i32, i32) : i64` | — |
 | `parseIso8601(s)` | `(string) : i64` | `ParseException` |
 
-`buildEpochMillis` is the inverse of the field readers: it takes calendar fields and returns epoch milliseconds.
+`buildEpochMillis` is the inverse of the field readers: it takes calendar fields and returns epoch milliseconds. Every product and sum saturates at the `i64` bounds, like the rest of the module.
 
 ```axle
 use std::time::datetime;
@@ -77,7 +77,7 @@ fn fields() : i32 {
 
 ### `class LocalDateTime`
 
-A heap class holding one `millis : i64`. It is an immutable UTC instant with calendar accessors. Every `plus*` returns a fresh `LocalDateTime`, so a chain of calls never alters a receiver that someone else still holds.
+A heap class holding one `millis : i64`. It is an immutable UTC instant with calendar accessors. Every `plus*` returns a fresh `LocalDateTime`, so a chain of calls never alters a receiver that someone else still holds, and each addition saturates at the `i64` millisecond bounds like the free arithmetic above.
 
 | Method | Signature |
 |---|---|
