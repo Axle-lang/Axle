@@ -28,17 +28,16 @@ use std::text::{addrAsPtr, bufferAddr, bytesToString, spanFits};
 // ─── Stream wrappers — SocketInputStream / SocketOutputStream ─────────
 
 /**
- * Most bytes one native write can be handed.
+ * Most bytes one native transfer call carries, in either direction.
  *
- * The count crosses the FFI as an `i32`, so a larger one does not fail —
- * it *wraps*, and the two ways it lands are both silent: a count that
- * comes out negative writes nothing at all, and one that comes out
- * positive writes a prefix and reports success. Refusing above the bound
- * is what turns either into an error the caller can see.
+ * One bound for reads and writes, so a caller never has to remember which
+ * direction truncates. A read of a larger buffer is served a bound's worth and
+ * the caller's loop reads on; a write of a larger buffer is split here into
+ * calls that each fit. The number is the native read's own clamp
+ * (`MAX_READ_BYTES` in `native/net/stream.rs`); the write side has no such
+ * clamp and takes the same figure so the two directions agree.
  */
-fn maxWriteBytes() : i64 {
-    return 2147483647;
-}
+const MAX_TRANSFER_BYTES : i64 = 65536;
 
 /**
  * A string's UTF-8 bytes, as an owned byte array of exactly that length.
@@ -52,10 +51,8 @@ fn maxWriteBytes() : i64 {
 fn stringBytes(data : string) : i8[] {
     let n : i64 = data.byteLength;
     let mut buf : i8[] = malloc<i8>(n + 1);
-    let mut i : i64 = 0;
-    while (i < n) {
+    for (i of 0..n) {
         buf[i] = data.byteAt(i) as i8;
-        i = i + 1;
     }
     return buf;
 }
@@ -102,13 +99,13 @@ class Wire {
             throw IOException("Wire.readBytes: window is outside the buffer");
         }
         if (len == 0) { return 0; }
-        // The count crosses the FFI as an `i32`. A window wider than that is
-        // served one native call's worth at a time — the caller's loop reads
-        // on — rather than narrowed, where a wrapped count reads as a clean
-        // end of stream on the TLS half.
+        // One native read answers at most a transfer's worth. A wider window
+        // is narrowed here — not widened at the FFI — so the count crosses
+        // as a value the `i32` parameter can hold, and the caller's loop
+        // reads on.
         let mut want : i64 = len;
-        if (want > maxWriteBytes()) {
-            want = maxWriteBytes();
+        if (want > MAX_TRANSFER_BYTES) {
+            want = MAX_TRANSFER_BYTES;
         }
         let at : ptr = addrAsPtr(bufferAddr(buf) + offset);
         if (self.secure) {
@@ -125,31 +122,27 @@ class Wire {
         return got as i64;
     }
 
-    /** Send `data`'s bytes, all of them. */
+    /** Send `data`'s bytes, all of them, in chunks a native call can carry. */
     pub fn writeString(self, data : string) : void ! IOException {
         let n : i64 = data.byteLength;
         if (n <= 0) { return; }
-        if (n > maxWriteBytes()) {
-            throw IOException("HTTP write exceeds what one native call can carry");
-        }
         let buf : i8[] = stringBytes(data);
-        let at : ptr = addrAsPtr(bufferAddr(buf));
-        if (self.secure) {
-            let mut sent : i32 = 0;
-            while (sent < (n as i32)) {
-                let got : i32 = tlsWrite(
-                    self.handle,
-                    addrAsPtr(bufferAddr(buf) + (sent as i64)),
-                    (n as i32) - sent
-                );
+        let mut sent : i64 = 0;
+        while (sent < n) {
+            let mut chunk : i64 = n - sent;
+            if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
+            let at : ptr = addrAsPtr(bufferAddr(buf) + sent);
+            if (self.secure) {
+                let got : i32 = tlsWrite(self.handle, at, chunk as i32);
                 if (got <= 0) {
                     throw IOException(tlsLastError());
                 }
-                sent = sent + got;
+                sent = sent + (got as i64);
+            } else {
+                streamWriteFrom(self.handle, at, chunk as i32);
+                sent = sent + chunk;
             }
-            return;
         }
-        streamWriteFrom(self.handle, at, n as i32);
     }
 }
 
@@ -210,7 +203,8 @@ class SocketInputStream : Closeable {
      * Read up to `len` bytes into `buf[offset .. offset+len)`.
      * @param buf     destination buffer
      * @param offset  first destination index
-     * @param len     maximum bytes to read
+     * @param len     maximum bytes to read; a window above one transfer is
+     *                served `MAX_TRANSFER_BYTES` and the caller reads on
      * @return bytes read, or -1 at EOF
      * @throws IOException if the underlying read fails.
      */
@@ -219,7 +213,9 @@ class SocketInputStream : Closeable {
         if (!spanFits(buf, offset, len)) {
             throw IOException("SocketInputStream.readBytes: window is outside the buffer");
         }
-        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf) + offset), len as i32);
+        let mut want : i64 = len;
+        if (want > MAX_TRANSFER_BYTES) { want = MAX_TRANSFER_BYTES; }
+        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf) + offset), want as i32);
         if (got == 0) { return -1; }
         return got as i64;
     }
@@ -267,8 +263,10 @@ class SocketInputStream : Closeable {
      */
     pub fn readString(self, max : i32) : string ! IOException {
         if (max <= 0) { return ""; }
-        let buf : i8[] = malloc<i8>(max as i64);
-        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf)), max);
+        let mut want : i64 = max as i64;
+        if (want > MAX_TRANSFER_BYTES) { want = MAX_TRANSFER_BYTES; }
+        let buf : i8[] = malloc<i8>(want);
+        let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf)), want as i32);
         if (got <= 0) { return ""; }
         return bytesToString(buf, got as i64);
     }
@@ -322,36 +320,44 @@ class SocketOutputStream : Closeable {
     }
 
     /**
-     * Write `buf[offset .. offset+len)` to the peer.
+     * Write `buf[offset .. offset+len)` to the peer, in chunks of at most
+     * `MAX_TRANSFER_BYTES` so a large buffer is one call's worth at a time
+     * rather than a count that would not cross the FFI whole.
      * @param buf     source buffer
      * @param offset  first source index
      * @param len     number of bytes to write
-     * @throws IOException if `len` is past what one native call carries.
+     * @throws IOException if the underlying write fails.
      */
     pub fn writeBytes(self, buf : i8[], offset : i64, len : i64) : void ! IOException {
         if (len <= 0) { return; }
         if (!spanFits(buf, offset, len)) {
             throw IOException("SocketOutputStream.writeBytes: window is outside the buffer");
         }
-        if (len > maxWriteBytes()) {
-            throw IOException("write length exceeds what one native call can carry");
+        let mut done : i64 = 0;
+        while (done < len) {
+            let mut chunk : i64 = len - done;
+            if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
+            self.writeFrom(addrAsPtr(bufferAddr(buf) + offset + done), chunk as i32);
+            done = done + chunk;
         }
-        self.writeFrom(addrAsPtr(bufferAddr(buf) + offset), len as i32);
     }
 
     /**
-     * Write a string's UTF-8 bytes to the peer.
+     * Write a string's UTF-8 bytes to the peer, in the same chunks.
      * @param data  text to send
-     * @throws IOException if the text is past what one native call carries.
+     * @throws IOException if the underlying write fails.
      */
     pub fn writeString(self, data : string) : void ! IOException {
         let n : i64 = data.byteLength;
         if (n <= 0) { return; }
-        if (n > maxWriteBytes()) {
-            throw IOException("write length exceeds what one native call can carry");
-        }
         let buf : i8[] = stringBytes(data);
-        self.writeFrom(addrAsPtr(bufferAddr(buf)), n as i32);
+        let mut done : i64 = 0;
+        while (done < n) {
+            let mut chunk : i64 = n - done;
+            if (chunk > MAX_TRANSFER_BYTES) { chunk = MAX_TRANSFER_BYTES; }
+            self.writeFrom(addrAsPtr(bufferAddr(buf) + done), chunk as i32);
+            done = done + chunk;
+        }
     }
 
     /**
