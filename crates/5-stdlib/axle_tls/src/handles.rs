@@ -107,8 +107,9 @@ mod tests {
     fn test_the_registry_lock_is_released_before_a_stream_is_worked() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
         let port = listener.local_addr().expect("local_addr").port();
-        let handle =
-            register(TlsStream::connect("127.0.0.1", port, 500).expect("lazy handshake connects"));
+        let handle = register(
+            TlsStream::connect("127.0.0.1", i32::from(port), 500).expect("lazy handshake connects"),
+        );
         assert_ne!(handle, 0, "a poisoned registry would answer 0");
 
         let seen = with(handle, |_| {

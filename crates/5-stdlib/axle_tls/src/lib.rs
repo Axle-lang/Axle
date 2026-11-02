@@ -61,7 +61,7 @@ pub unsafe extern "C" fn __axle_tls_connect(
             return 0;
         }
     };
-    match stream::TlsStream::connect(host, port as u16, timeout_millis) {
+    match stream::TlsStream::connect(host, port, timeout_millis) {
         Ok(s) => handles::register(s),
         Err(e) => {
             set_error(&e);
@@ -72,13 +72,17 @@ pub unsafe extern "C" fn __axle_tls_connect(
 
 /// Read up to `max` decrypted bytes. `0` is end of stream, `-1` an error.
 ///
+/// A null buffer or a non-positive `max` answers [`TLS_ERROR`]: `0` is end of
+/// stream, and a caller must not end a body early on its own bad request.
+///
 /// # Safety
 /// `buf` must be writable for `max` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_tls_read(handle: i64, buf: *mut u8, max: i32) -> i32 {
     clear_error();
     if buf.is_null() || max <= 0 {
-        return 0;
+        set_error("tls read: null buffer or non-positive length");
+        return TLS_ERROR;
     }
     // SAFETY: the caller guarantees `max` writable bytes at `buf`.
     let out = unsafe { slice::from_raw_parts_mut(buf, max as usize) };
@@ -97,13 +101,17 @@ pub unsafe extern "C" fn __axle_tls_read(handle: i64, buf: *mut u8, max: i32) ->
 
 /// Encrypt and send `len` bytes, answering how many were taken or `-1`.
 ///
+/// The write half answers an invalid argument the same way: never `0`, which a
+/// caller reads as "took nothing" and loops on.
+///
 /// # Safety
 /// `buf` must be readable for `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_tls_write(handle: i64, buf: *const u8, len: i32) -> i32 {
     clear_error();
     if buf.is_null() || len <= 0 {
-        return 0;
+        set_error("tls write: null buffer or non-positive length");
+        return TLS_ERROR;
     }
     // SAFETY: the caller guarantees `len` readable bytes at `buf`.
     let data = unsafe { slice::from_raw_parts(buf, len as usize) };
@@ -145,4 +153,59 @@ pub unsafe extern "C" fn __axle_tls_last_error(buf: *mut u8, max: i32) -> i32 {
     // SAFETY: the caller guarantees `max` writable bytes at `buf`.
     let out = unsafe { slice::from_raw_parts_mut(buf, max as usize) };
     last_error_into(out) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ptr;
+
+    use super::*;
+
+    /// A bad argument is an error, not end of stream: `0` is what the Axle
+    /// side reads as "the peer is done", so answering it here would end a body
+    /// early on a mistake the caller made.
+    #[test]
+    fn test_tls_read_invalid_arguments_answer_error_not_end_of_stream() {
+        let mut buf = [0u8; 4];
+        // SAFETY: the null case never dereferences `buf`; the others pass a
+        // live four-byte buffer for a length it can hold.
+        unsafe {
+            assert_eq!(__axle_tls_read(1, ptr::null_mut(), 4), TLS_ERROR);
+            assert_eq!(__axle_tls_read(1, buf.as_mut_ptr(), 0), TLS_ERROR);
+            assert_eq!(__axle_tls_read(1, buf.as_mut_ptr(), -1), TLS_ERROR);
+        }
+        let mut msg = [0u8; 64];
+        assert!(last_error_into(&mut msg) > 0, "a reason is parked");
+    }
+
+    /// The write half answers the same way: `0` would read as "took nothing",
+    /// which a caller loops on for ever.
+    #[test]
+    fn test_tls_write_invalid_arguments_answer_error_not_zero() {
+        let buf = [0u8; 4];
+        // SAFETY: the null case never reads; the others pass a live buffer.
+        unsafe {
+            assert_eq!(__axle_tls_write(1, ptr::null(), 4), TLS_ERROR);
+            assert_eq!(__axle_tls_write(1, buf.as_ptr(), 0), TLS_ERROR);
+            assert_eq!(__axle_tls_write(1, buf.as_ptr(), -1), TLS_ERROR);
+        }
+        let mut msg = [0u8; 64];
+        assert!(last_error_into(&mut msg) > 0, "a reason is parked");
+    }
+
+    /// A port the surface could write but the OS cannot address is refused
+    /// before a socket exists, instead of wrapping into another endpoint.
+    #[test]
+    fn test_tls_connect_refuses_an_unaddressable_port() {
+        let host = std::ffi::CString::new("127.0.0.1").expect("no interior NUL");
+        for port in [-1, 65536] {
+            // SAFETY: `host` is a live NUL-terminated string for the call.
+            let handle = unsafe { __axle_tls_connect(host.as_ptr(), port, 100) };
+            assert_eq!(handle, 0, "port {port} must not open a connection");
+            let mut msg = [0u8; 96];
+            let n = last_error_into(&mut msg);
+            let reason = std::str::from_utf8(&msg[..n]).unwrap_or("");
+            assert!(reason.contains("outside"), "port {port}: {reason}");
+        }
+    }
 }
