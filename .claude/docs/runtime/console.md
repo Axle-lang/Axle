@@ -63,6 +63,10 @@ a NUL, so a value holding an interior NUL reaches the stream whole —
 payload to libc `fputs` / `puts`, which stop at that byte; the two spellings
 differ exactly there.
 
+A format directive with no argument left to consume is printed literally rather
+than dropped: `print("%d %d", 1)` writes `1 %d`, so an argument-count mistake is
+visible in the output.
+
 ## Surface
 
 | Method | Stream | Newline | Lowering |

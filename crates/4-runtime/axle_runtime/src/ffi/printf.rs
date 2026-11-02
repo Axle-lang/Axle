@@ -158,6 +158,9 @@ fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
 /// Replace the `%` directives the `printf_spec` table emits (`%d`, `%ld`, `%lu`,
 /// `%f`, `%s`, `%c`, `%b`) and the escapes. The format never reaches libc's
 /// `printf`, so a directive means what the table says.
+///
+/// A directive with no argument left is copied literally: swallowing it would
+/// hide text the program wrote.
 fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
     let mut output = String::with_capacity(fmt.len());
     let bytes = fmt.as_bytes();
@@ -176,6 +179,9 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                         };
                         push_slot(&mut output, &args[arg_idx], directive);
                         arg_idx += 1;
+                    } else {
+                        output.push('%');
+                        output.push(bytes[i + 1] as char);
                     }
                     i += 2;
                 }
@@ -187,6 +193,10 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                         if arg_idx < args.len() {
                             push_slot(&mut output, &args[arg_idx], Directive::Number);
                             arg_idx += 1;
+                        } else {
+                            output.push('%');
+                            output.push('l');
+                            output.push(spec as char);
                         }
                         i += 3;
                     } else {
@@ -616,6 +626,20 @@ mod tests {
             &[Slot::Show(&1i32), Slot::Show(&2i32), Slot::Show(&3i32)],
         );
         assert_eq!(out, "1 + 2 = 3 (%)");
+    }
+
+    #[test]
+    fn test_printf_directive_without_an_argument_prints_literally() {
+        // Two directives, one argument: the second is copied, so the missing
+        // argument is visible in the output instead of vanishing.
+        let out = interpolate_format("%d %d", &[Slot::Show(&1i32)]);
+        assert_eq!(out, "1 %d");
+    }
+
+    #[test]
+    fn test_printf_length_directive_without_an_argument_prints_literally() {
+        let out = interpolate_format("%ld", &[]);
+        assert_eq!(out, "%ld");
     }
 
     #[test]
