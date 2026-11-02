@@ -231,9 +231,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
-| `§366` | La valeur qu'un local `dyn Trait` réaffecté remplace n'est pas libérée | [`bugs.md`](bugs.md) |
-| `§371` | Les objets d'une classe sans destructeur rangés dans un `T[]` ne sont libérés par personne : seul le tampon l'est | [`bugs.md`](bugs.md) |
-| `§364` | Une case de tableau `Shared<U>[]` écrasée ne décrémente pas l'ancienne valeur ; un littéral `[new T(), …]` n'en libère pas les éléments | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
@@ -292,16 +289,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§360` | Les bornes de `main` dans `dijkstra_heap` survivent à `-O3` | [`perf.md`](perf.md) |
 | `§368` | Un trait appliqué ou générique garde son `switch` par site | [`perf.md`](perf.md) |
 | `§372` | Les méthodes de classe se choisissent sur la classe réelle, `@override` exigé (comportement Java/JS) | [`features.md`](features.md) |
-| `§373` | La cible de base `x86-64-v2` active `+fast-shld-rotate` : chaque rotation devient un `shld` | [`perf.md`](perf.md) |
-| `§459` | Une écriture dans un champ inliné du parent n'invalide pas son cache de load | [`bugs.md`](bugs.md) |
-| `§464` | Une valeur de bras `match` rendue depuis une fonction garde la fuite/UAF de son enum local | [`bugs.md`](bugs.md) |
 | `§465` | Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien | [`bugs.md`](bugs.md) |
-| `§384` | `FieldStoreRule::Constructor` clé `(classe, champ)` sans identité de récepteur : fuite de la valeur déplacée d'un autre objet | [`bugs.md`](bugs.md) |
-| `§385` | Le doc de `HashMap.getOrDefault` affirme que `get` lève, `get` retourne `null` | [`bugs.md`](bugs.md) |
-| `§386` | `__axle_tls_read` retourne `0` à la fois pour EOF et pour des arguments invalides | [`bugs.md`](bugs.md) |
-| `§387` | `printf` : une directive sans argument est silencieusement avalée | [`bugs.md`](bugs.md) |
-| `§388` | `size()` tronque en `i32` sur les trois collections | [`bugs.md`](bugs.md) |
-| `§389` | Le durcissement FFI des flux est asymétrique : lecture bornée à 64 Ko, écriture non bornée | [`bugs.md`](bugs.md) |
 | `§390` | Les closures sont classées « non-aliasing » dans `aliased_operands` — demande de vérification | [`bugs.md`](bugs.md) |
 | `§391` | Le cache de spill d'argument tableau est clé sur `HirNodeId` : un sous-arbre cloné peut relire un spill périmé | [`bugs.md`](bugs.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
@@ -318,41 +306,17 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§403` | Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté | [`bugs.md`](bugs.md) |
 | `§404` | `throw make();` produit deux E0005 pour une seule cause | [`bugs.md`](bugs.md) |
 | `§405` | `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas | [`bugs.md`](bugs.md) |
-| `§408` | branch-outline perd l'écriture d'un local externe jamais lu dans la région | [`bugs.md`](bugs.md) |
-| `§409` | `union_storage` plafonne l'alignement à 8 : payload d'enum vectoriel sous-aligné | [`bugs.md`](bugs.md) |
-| `§410` | Or-patterns : les payloads des branches suivantes sont chargés même après un match antérieur | [`bugs.md`](bugs.md) |
-| `§412` | `Random.nextRangeI32/I64` tire par modulo : biais de `2^64 mod span` (l’hypothèse « hors intervalle » est réfutée par la mesure) | [`bugs.md`](bugs.md) |
-| `§413` | `parseBool` accepte des orthographes non documentées (`"1"`, `"yes"`, `"no"`) | [`bugs.md`](bugs.md) |
-| `§414` | TLS : tous les échecs indistinguables, `port as u16` wrappé, timeout négatif non spécifié | [`bugs.md`](bugs.md) |
-| `§415` | `LocalDateTime.plusDays` wrappe alors que la politique documentée du module temps est la saturation | [`bugs.md`](bugs.md) |
-| `§416` | `parseIso8601` accepte un point décimal sans aucun chiffre | [`bugs.md`](bugs.md) |
+| `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | [`bugs.md`](bugs.md) |
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | [`bugs.md`](bugs.md) |
 | `§418` | Le scan natif de `build.rs` ne vérifie que le nom et l'arité : ni les types de paramètres, ni l'ordre, ni le type de retour | [`tooling.md`](tooling.md) |
 | `§420` | Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop | [`bugs.md`](bugs.md) |
-| `§422` | `SubProcess.getStdout` / `getStderr` : un NUL écrit par l'enfant lève l'exception non déclarée | [`bugs.md`](bugs.md) |
-| `§424` | `port as u16` sans garde sur `Socket` et `ServerSocket` : -1 devient 65535, 65536 devient 0 | [`bugs.md`](bugs.md) |
-| `§425` | `parseF64` accepte `inf`/`NaN` et convertit l'overflow en infini | [`bugs.md`](bugs.md) |
 | `§426` | `program.lambdas` est une table morte en prod, et dix-sept consommateurs plus quatre pages docs y rattachent des faits | [`refactor.md`](refactor.md) |
-| `§427` | `Nullable<T> as ptr` est classé Reinterpret sur la foi d'un commentaire faux : erreur interne sur un programme accepté | [`bugs.md`](bugs.md) |
-| `§428` | `tail` marqué sur un appel may_throw dont la poll/unwind-arm relit ensuite le frame du caller | [`bugs.md`](bugs.md) |
-| `§429` | `FrameLengths` estampe `Const` sans re-vérifier `rebound`, contrairement au chemin voisin `Complete` | [`bugs.md`](bugs.md) |
-| `§430` | Le code de sortie Windows d'un enfant mort par faute rend un `i32` négatif, incohérent avec unix | [`bugs.md`](bugs.md) |
-| `§431` | `CountDownLatch` construit avec un compte négatif naît ouvert, sans doc | [`bugs.md`](bugs.md) |
 | `§432` | Deux doc-intros de passes promettent ce que le code refuse | [`bugs.md`](bugs.md) |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | [`bugs.md`](bugs.md) |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | [`bugs.md`](bugs.md) |
-| `§436` | Upsert : une affectation imbriquée dans la valeur d'update échappe à `mentions_local` — la fusion peut insérer sous une clé périmée | [`bugs.md`](bugs.md) |
-| `§437` | Fission : une écriture d'un énoncé voisin sur un local lu par la borne ou la valeur de remplissage rend le bulk op faux | [`bugs.md`](bugs.md) |
-| `§438` | `CallSites` ne réécrit pas les appels async qui vivent dans les listes d'unwind-cleanup | [`bugs.md`](bugs.md) |
-| `§439` | Un appel de méthode async dispatché par trait ne devient jamais un `CoroCreate` | [`bugs.md`](bugs.md) |
-| `§440` | Des awaits dans des positions eager non descendues atteignent la machine en suspensions inline non documentées | [`bugs.md`](bugs.md) |
 | `§441` | Upsert : la fusion ne rapproche pas les `throws` des rôles émis — faux E0005 sur un programme correct | [`bugs.md`](bugs.md) |
-| `§442` | `realloc_idiom` dépose `range.hi` comme « preserved » sans vérifier `range.lo == 0` | [`bugs.md`](bugs.md) |
-| `§443` | Le label `join.len.gep` nomme deux instructions : le GEP du header et le load de la longueur | [`bugs.md`](bugs.md) |
-| `§444` | `permute` panique sur une table de slots plus courte que les champs, au lieu de l'erreur typée que son propre commentaire annonce | [`bugs.md`](bugs.md) |
 | `§445` | L'ordre des cleanups sur l'arête break/continue contredit la propriété de `cleanup_chain` | [`bugs.md`](bugs.md) |
 | `§446` | Aucun garde codegen contre deux entrées de teardown au même champ de frame | [`bugs.md`](bugs.md) |
-| `§447` | `normalize` : « the ONLY await shape » contredit par son propre code | [`bugs.md`](bugs.md) |
 | `§448` | `tail_is_statically_empty` : l'arithmétique du commentaire se trompe sur le span inclusif | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` est déclaré `StampPass` « n'ajoute jamais » mais réécrit `check` et retargete `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Trois arêtes `requires` manquantes dans le schedule : l'ordre dépend de la déclaration, pas du contrat | [`refactor.md`](refactor.md) |

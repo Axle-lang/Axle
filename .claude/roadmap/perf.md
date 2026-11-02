@@ -34,7 +34,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
-| 373 | La cible de base `x86-64-v2` porte `+fast-shld-rotate` : chaque rotation devient un `shld` | 🟢 | backend / target |
 | 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
 | 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
 | 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
@@ -46,7 +45,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
-| 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `align` retour, `!range` enum) | 🔴 | kernel + codegen |
+| 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
 | 6.2 | Sema → HIR : décisions encore dans codegen (`tbaa`, alignement) | 🟢 | sema/codegen |
 | 119 | `Shared<T>` local à un fil paie le chemin partagé (élision d'allocation perdue) | 🟡 | sema tier + codegen |
@@ -325,9 +324,9 @@ le blocker dominant ne baisse pas ; tests d'IR `field_len_ir.rs` et
 
 ### 6.0 Métadonnées LLVM — les leviers bloqués côté moteur 🔴
 
-**Coût** 🔴 (un intervalle ou un alignement perdu se paie à chaque appel).
+**Coût** 🔴 (un intervalle perdu se paie à chaque appel).
 
-**Le fait.** Trois faits que `axle_sema` prouve déjà n'ont aucun véhicule LLVM
+**Le fait.** Deux faits que `axle_sema` prouve déjà n'ont aucun véhicule LLVM
 atteignable depuis `axle_codegen`. Chacun est bloqué sur une primitive absente, pas
 sur une preuve absente.
 
@@ -338,9 +337,6 @@ sur une preuve absente.
   (`expr::args::announce_arg_range`). **Bloqué** : c'est un attribut
   ConstantRange, que inkwell n'expose pas (`create_enum_attribute`,
   `create_type_attribute`, `create_string_attribute` seulement).
-- **`align(n)` en position retour.** Le kernel expose `apply_param_align` et
-  `apply_call_param_align`, pas `apply_return_align` ; `ReturnAttrPlan` n'a pas de
-  champ d'alignement.
 - **`!range` sur un tag d'énumération.** Un enum se charge comme le struct complet
   et le tag en sort par `extractvalue` ; LLVM n'accepte `!range` que sur un
   `load` / `call` / `invoke`. Il faudrait charger le tag par un `struct_gep` + `load`
@@ -353,21 +349,19 @@ assertion fausse est le pire miscompile du catalogue) ; `hot` (aucun écrivain) 
 
 **Où.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`) ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs` ;
-`crates/3-codegen/axle_codegen_kernel/` (plans `ReturnAttrPlan`, `apply_*_align`).
+`crates/3-codegen/axle_codegen_kernel/` (primitive ConstantRange).
 
 **Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
 `.claude/docs/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
 
-**Fait manquant.** Pour `range` : rien côté sema (le fait existe). Pour `align`
-retour : la taille d'alignement du pointé, déjà calculée par `AbiLayout`. Pour
+**Fait manquant.** Pour `range` : rien côté sema (le fait existe). Pour
 `!range` enum : aucun fait, une représentation.
 
 **Ce qui bloque.** Une primitive d'attribut ConstantRange dans inkwell / llvm-sys
-(côté kernel et llvm-sys) ; un champ `align` dans `ReturnAttrPlan` ; une forme de
-chargement du tag.
+(côté kernel et llvm-sys) ; une forme de chargement du tag.
 
-**Garde.** Un test d'IR par attribut (`range` sur l'argument d'un appel, `align`
-sur le retour) qui échoue sans l'émission.
+**Garde.** Un test d'IR par attribut (`range` sur l'argument d'un appel, `!range`
+sur le tag) qui échoue sans l'émission.
 
 **Dépendances.** §6.3, §6.5 (enum).
 
@@ -1148,53 +1142,6 @@ pas un seuil sur un hôte AVX2 ; la parité de bits entre le clone et la base (m
 forcée sur chaque niveau) pour toute fonction multiversionnée.
 
 **Dépendances.** §324 (un `fma` en ligne dans le clone), §323 (le niveau par défaut).
-
----
-
-### 373. La cible de base `x86-64-v2` active `+fast-shld-rotate` : chaque rotation devient un `shld` 🟢
-
-**Coût** 🟢 (une feature dans `baseline_cpu`, une garde). L'ISA ne change pas : même jeu
-d'instructions garanti, moins un bit de tuning que LLVM attache au nom.
-
-**Le fait.** `x86-64-v2` n'est pas un nom de matériel : c'est une CPU virtuelle dont
-LLVM dérive les features **et** un modèle de tuning, et ce modèle porte
-`+fast-shld-rotate`. Le backend x86 abaisse alors toute rotation (`llvm.fshl` issu d'un
-`rotl`) en `shld reg, reg, imm` au lieu de `rol`. Sur un cœur réel, modèle `llvm-mca`
-`-mcpu=znver5` sur la boucle `add / rot / add / xor` : 403 cycles avec `roll`, 503 avec
-`shldl`, soit 25 % de plus sur la chaîne de dépendance. Un CPU du même niveau d'ISA
-(`nehalem`, `westmere`) n'a pas ce bit, et `x86-64-v3` non plus (il produit `rorx`) :
-
-```
-llc rot.ll -mcpu=x86-64-v2                          → shldl $7, %eax, %eax
-llc rot.ll -mcpu=x86-64-v2 -mattr=-fast-shld-rotate → roll $7, %eax
-llc rot.ll -mcpu=nehalem                            → roll $7, %eax
-llc rot.ll -mcpu=x86-64-v3                          → rorxl $25, %ecx, %eax
-```
-
-**Mesure.** `tests/programs/md5/bench` (64 rotations par bloc sur le chemin scalaire),
-seul ajout `--target-features=-fast-shld-rotate` : à `-O3` 813 → 959 MiB/s (+18 %,
-8,84 → 10,1 M msg/s) ; à `-O1` 656 → 748 (+14 %). Nommer `nehalem` comme base donne
-davantage à `-O1` (868) mais change aussi le modèle de tuning, et `tests/programs/jpeg`
-y perd 10 % à `-O1` : le bit seul est neutre à positif là où peu de rotations tournent
-(jpeg, Kodak 1-12 en `-q 75 --sampling 420` : 10,67 → 10,33 ms à `-O3`, +3,3 % ;
-1,499 → 1,490 ms sur kodim01 à `-O1`, +0,6 %). Pour situer la même charge MD5 sans
-AVX : 930 MiB/s en Rust (`rustc -C opt-level=3`) et 880 en C++ (`clang++ -O3`) — la
-correction passe devant les deux.
-
-**Où.** `crates/3-codegen/axle_codegen_kernel/src/target.rs::baseline_cpu` ; sa doc dit
-que la moitié « features » est vide et doit le rester — ce bit est l'exception qui
-l'oblige à porter `-fast-shld-rotate`.
-
-**Fait manquant.** Un nom de CPU de base qui ne transporte pas un modèle de tuning
-pensé pour du matériel inexistant. Corriger par le nom (`nehalem`) mélange deux axes,
-features et tuning ; corriger par la feature demande d'accepter l'exception dans
-`baseline_cpu`.
-
-**Garde.** Un échantillon à rotation dont l'assembleur au niveau par défaut contient
-`rol` (ou `rorx`) et aucun `shld` : `--emit asm` lu par un test d'intégration sous
-`axle_cli`, ou un watchdog sur un `.axle` figé.
-
-**Dépendances.** §330 (multiversion : le même axe, l'autre moitié).
 
 ---
 
@@ -2562,7 +2509,7 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§304` | ouvert | `announce_arg_range` (`expr/args.rs:141`) émet les `assume` ; la spec `-O1` n'a ni InstCombine, ni CVP, ni GVN. |
 | `§212`, `§213` | ouverts | `field_edges` (`invariant_solve.rs:123`) interroge « chaque paire ordonnée de termes de champ » : ni constante, ni produit. `invariant/static_lengths.rs` couvre le tableau à longueur déclarée. |
 | `§6.8` | ouvert | Les blockers `NoRecognisedLengthAccessor`, `NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed` existent (`bounds_redundancy/miss.rs`, `bounds_dom/sig.rs`, `range/place.rs`) ; `length/len_source.rs` et `length/field_len/` présents. |
-| `§6.0` | ouvert | `ReturnAttrPlan` = `attrs` + `dereferenceable`, sans alignement (`attr_plan.rs:118-124`) ; `apply_param_align` et `apply_call_param_align` existent, pas `apply_return_align` ; les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
+| `§6.0` | ouvert | `range` et `!range` manquent : les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
 | `§6.3` | ouvert | `optimization/metadata/dereferenceable_md.rs` ; `mem/field.rs::attach_dereferenceable`. |
 | `§6.2` | ouvert | `metadata/tbaa/plan.rs` ; `AliasTag::of` lit le verdict `AccessBytes` de sema (`tbaa/tree.rs:338`). |
 | `§308` | ouvert | `AccessBytes::Reinterpreted => AliasTag::None` (`tbaa/tree.rs`) ; `access_bytes` est dans `hir_analyses/layout/access_bytes.rs` ; `projected_from` renvoie `Reinterpreted` pour un récepteur pointeur brut. |

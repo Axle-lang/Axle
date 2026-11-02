@@ -312,13 +312,13 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5806  (38 fichiers)
+  ffi/                                      5816  (38 fichiers)
     contract_tests.rs                        146
     ffi.rs                                    97
     os_env.rs                                294
     os_sleep.rs                              224
     os_time.rs                               298
-    printf.rs                                357
+    printf.rs                                367
     stdio_streams.rs                          83
     win32.rs                                  59
     fs_shims/                               2355  (16 fichiers)
@@ -422,8 +422,8 @@ axle/
 src/
   error.rs                                    67
   handles.rs                                  78
-  lib.rs                                     148
-  stream.rs                                  140
+  lib.rs                                     157
+  stream.rs                                  160
 ```
 
 `axle_reactor`:

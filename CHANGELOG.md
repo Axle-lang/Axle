@@ -21,6 +21,10 @@ under **Breaking**.
   an Axle string or an ASCII alphabet do not pay a fallibility contract that can
   never fire. `bytesToStringStrict(buf, len)` is its validating twin for
   decoders that produce arbitrary bytes.
+- **`ArrayList` / `HashSet` / `HashMap` expose `elementAtChecked(slot)`.** The
+  checked read validates the position (the list's element count, a hash
+  container's control byte) and raises `IndexOutOfBoundsException`;
+  `elementAt` remains the loop protocol's unguarded read.
 
 ### Breaking
 
@@ -32,16 +36,39 @@ under **Breaking**.
   is the one the frontend parser puts on untrusted source. The refusal is a
   distinct signal from a malformed document's `false`. Migration: add
   `ParseException` to the enclosing `!` set, or catch it at the call.
-- **`stringFromBytes`, `hexDecode`, `base64Decode`, `base64UrlDecode`,
-  `Process.getStdout`, `Process.getStderr` and `Socket.readAsync` now declare
-  `! IllegalArgumentException`; `setEnv` and `unsetEnv` declare
-  `! IllegalStateException`.** The raise was always possible (an interior NUL
-  in the bytes, an invalid environment handle) but was not part of the
-  declaration, so codegen emitted no poll: the armed exception surfaced at the
-  next unrelated call. `readAsync` is the remote-input case: a peer's NUL made
-  the chunk's validating byte bridge raise a class its `IOException`
+- **`stringFromBytes`, `hexDecode`, `base64Decode`, `base64UrlDecode` and
+  `Socket.readAsync` now declare `! IllegalArgumentException`; `setEnv` and
+  `unsetEnv` declare `! IllegalStateException`.** The raise was always possible
+  (an interior NUL in the bytes, an invalid environment handle) but was not part
+  of the declaration, so codegen emitted no poll: the armed exception surfaced at
+  the next unrelated call. `readAsync` is the remote-input case: a peer's NUL
+  made the chunk's validating byte bridge raise a class its `IOException`
   declaration did not name. Migration: add the clause to the enclosing `!` set,
   or catch it at the call.
+- **`size()` on every collection and every position on `ArrayList` are `i64`.**
+  `size()` (`ArrayList`, `HashSet`, `HashMap`), `get`,
+  `getOrDefault`, `getUnchecked`, `set`, `setUnchecked`, `replace`, `removeAt`
+  and `indexOf` (return) take or answer `i64`, matching `elementAt` / `nextSlot`
+  and the `Collection` / `List` / `Set` / `Map` contracts. The count no longer
+  truncates above `i32::MAX`, so a container past that length reports its real
+  size instead of wrapping negative. Migration: add `as i32` where an `i32`
+  position is required, or widen the local.
+- **The text parsers accept only the literals the language spells.**
+  `parseBool` takes `true` / `false` (any ASCII case) and refuses `1`, `0`,
+  `yes`, `no`; `parseF64` refuses `inf`, `infinity`, `NaN` and an overflowing
+  exponent (`1e400`); `parseIso8601` refuses a decimal point with no digit.
+  Programs relying on the lenient forms now get `ParseException`.
+- **`LocalDateTime.plusDays` and its siblings saturate at the `i64` millisecond
+  bounds**, matching `std/time`'s policy instead of wrapping to a date in the
+  wrong millennium.
+- **A port outside `0..=65535` is refused at `connect()` / `bind()`** with
+  `IOException`, instead of wrapping (`-1` reached 65535, `65536` became the
+  ephemeral request).
+- **`Random.nextRangeI32/I64` draws uniformly by rejection**, replacing the
+  modulo bias.
+- **`Process.getStdout` / `getStderr` no longer declare or raise
+  `IllegalArgumentException`.** An interior NUL is substituted with U+FFFD, like
+  invalid UTF-8, and the rest of the child's output stays readable.
 
 ### Fixed
 
@@ -100,6 +127,51 @@ under **Breaking**.
   now derives which shims reach the runtime's raise door and fails the build
   when the `.axle` declaration carries no `!` clause — the hole behind the
   stale-exception bug above. It found `setEnv`/`unsetEnv` in the same pass.
+- **Array slots of a class with no destructor are released.** A `P[]` built
+  with `malloc<P>` or a literal freed the buffer and leaked every `new P(…)` in
+  it; the slot walk now frees a heap class whether or not it declares `drop()`.
+  A displaced `Shared<U>[]` slot is decremented, a reassigned `dyn Trait` local
+  releases the value it replaces, and a `match` arm that yields its binder
+  after `return` hands the payload to the caller exactly once.
+- **Four rewrites no longer change a program's result.** An outlined branch
+  that writes an outer local it never reads stays in place; loop fission
+  declines when a sibling writes the range bound or the fill value; the upsert
+  fusion declines when its update value rebinds the key or the container; a
+  bulk copy that starts above index 0 (`dst[2..8] = src[2..8]`) is no longer
+  folded into a `realloc`, which would have kept the wrong prefix.
+- **`defer` over an `async fn` no longer breaks the build.** The deferred call
+  is replayed on the exception path, where it stayed a plain call to the
+  coroutine's resume function and failed LLVM verification; it now creates the
+  coroutine like any other call.
+- **An `async` method implementing a trait method is refused (E0029).** A trait
+  contract is synchronous, so a call through the trait expected a plain value
+  from a body that returns a coroutine frame. Declare the method synchronous.
+- **A write into an inlined child of a parent invalidates the parent's cached
+  value.** `p.a = new Wrap(); let d = p;` read the pre-write parent. The same
+  invalidation now runs for the in-place construction as for any field store.
+- **An or-pattern tests each branch in its own block**, so a later branch's
+  payload read no longer runs after an earlier branch matched.
+- **A may-throw call is no longer marked `tail`.** The post-call unwind arm
+  rereads the caller's frame, which a tail call promises is gone.
+- **`Nullable<T> as ptr` is refused for a value-laid-out `T`** rather than
+  reaching codegen as an internal type mismatch.
+- **An unconsumed `printf` directive prints literally** instead of disappearing
+  (`print("%d %d", 1)` → `1 %d`).
+- **A Windows child killed by a fault answers `-1`**, as a unix signal death
+  does, rather than a large negative platform code.
+- **TLS `read` / `write` answer `-1` for a null buffer or a non-positive
+  length**, not `0`, which a caller reads as end of stream / nothing written.
+
+### Changed
+
+- A plain x86-64 build no longer enables `+fast-shld-rotate`, so a rotation
+  lowers to `rol` instead of the two-register `shld` (measured +18% on MD5).
+- A pointer return states `align(n)` beside `dereferenceable(n)`, the pointee's
+  ABI alignment.
+- **Socket and TLS reads and writes share one 64 KiB transfer bound.** A write
+  of a larger buffer (`writeBytes`, `writeString`) is split into bound-sized
+  native calls instead of being refused past `i32::MAX`; a read of a wider
+  window is served a transfer's worth and the caller reads on.
 
 ## [0.18.3] - 2026-10-29
 
