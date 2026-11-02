@@ -12,7 +12,7 @@
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, HirExpr,
-    HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
 };
 
 /// The prefix a copy carries across: how many elements, and whether its
@@ -92,7 +92,11 @@ pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Opti
     match &st.kind {
         // A bulk copy's checked form reads its lengths from sources the
         // `realloc` guard does not have, so only a proven one is subsumed.
+        // The range must start at zero: `preserved` is the count of leading
+        // elements the deleted copy kept, and a copy from `lo` keeps
+        // `hi - lo` while leaving `[0..lo]` as the allocator returned it.
         HirStmtKind::ArrayCopy(c) => (c.bounds == BulkBounds::Proven
+            && starts_at_zero(&c.range)
             && place_key(&c.dst)? == *dst
             && place_key(&c.src)? == *src)
             .then(|| CopiedPrefix {
@@ -102,6 +106,12 @@ pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Opti
         HirStmtKind::While(_) => copy_loop(st, dst, src),
         _ => None,
     }
+}
+
+/// Whether a bulk range's lower bound is the literal `0` — the only shape whose
+/// `hi` is a preserved *count* rather than an upper index.
+fn starts_at_zero(range: &HirRangeBinary) -> bool {
+    matches!(range.lo.kind, HirExprKind::IntLiteral(0))
 }
 
 /// The counter increment, whichever way the loop body spells it.

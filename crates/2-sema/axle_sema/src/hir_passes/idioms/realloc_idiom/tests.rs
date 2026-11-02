@@ -132,6 +132,12 @@ fn bulk_copy_into_temp() -> HirStmt {
 }
 
 fn array_copy(dst: HirExpr, src: HirExpr) -> HirStmt {
+    array_copy_from(0, dst, src)
+}
+
+/// The bulk copy with an explicit lower bound — an offset copy is not the
+/// prefix a `realloc` carries across.
+fn array_copy_from(lo: i128, dst: HirExpr, src: HirExpr) -> HirStmt {
     HirStmt::new(
         HirStmtKind::ArrayCopy(HirArrayCopyStmt {
             dst,
@@ -139,7 +145,7 @@ fn array_copy(dst: HirExpr, src: HirExpr) -> HirStmt {
             elem_ty: HirType::I64,
             range: HirRangeBinary {
                 inclusive: false,
-                lo: Box::new(int(0)),
+                lo: Box::new(int(lo)),
                 hi: Box::new(int(8)),
                 signedness: Default::default(),
             },
@@ -402,6 +408,19 @@ fn test_realloc_idiom_bulk_array_copy_is_stamped_and_folded() {
         "the bulk copy shape is accepted"
     );
     assert_eq!(block.stmts.len(), 2, "the copy and the free are subsumed");
+}
+
+#[test]
+fn test_realloc_idiom_bulk_copy_that_starts_at_an_offset_is_refused() {
+    // `dst[2..8] = src[2..8]` keeps six elements, and `[0..2]` is whatever the
+    // allocator returned. The stamp's `preserved` is the preserved *count*, so a
+    // copy with a non-zero `lo` is not the prefix `realloc` carries across.
+    let mut block = idiom(array_copy_from(2, self_data(), local(0)));
+    rewrite_block(&mut block);
+    assert_untouched(
+        &block,
+        "a copy that starts at an offset preserves no prefix",
+    );
 }
 
 #[test]
