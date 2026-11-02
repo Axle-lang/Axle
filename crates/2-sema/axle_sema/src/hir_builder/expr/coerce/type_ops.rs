@@ -23,7 +23,8 @@ use axle_hir::{
 use axle_sema_kernel::interval::Interval;
 
 use super::cast_classify::{
-    classify_cast, classify_user_cast, is_enum_type, UserCastReject, UserCastVerdict,
+    classify_cast, classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject,
+    UserCastVerdict,
 };
 use super::fn_ptr_cast;
 use crate::error::msg::types;
@@ -105,6 +106,15 @@ pub(crate) fn cast(
     // op. `fn_ptr_cast` owns the `ptr` ↔ thin C fn pair, one subject one gate.
     if let Some(e) = fn_ptr_cast::try_cast(ctx, &source, &to, span) {
         return e;
+    }
+    // A tagged `T | null` is the `{ i1 present, T }` aggregate, not its payload
+    // and not an address: no cast reinterprets it. Checked before the user-pair
+    // classifier, which would otherwise accept the identity of two `User` ids
+    // and reinterpret the pair as the bare struct (`Entry | null as Entry`).
+    if source.ty != to && nullable_value_cast(ctx, &source.ty, &to) {
+        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
+        ctx.err(SemanticError::invalid_cast(&from_p, &to_p, span));
+        return ctx.make_error(span, to);
     }
     // User↔User goes through a hierarchy-aware classifier first, to tell an
     // upcast (safe Reinterpret) from a downcast (rejected unless a preceding `is`

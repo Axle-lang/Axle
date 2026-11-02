@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// `i32?` lowers to the tagged `{ i1 present, i32 }` pair, not to a pointer, so
+// it cannot be reinterpreted as one. The classifier must reject the cast rather
+// than accept it and leave codegen to report an internal type mismatch on a
+// program sema already accepted.
+fn main() : i32 {
+    let n : i32 | null = null;
+    unsafe {
+        let p : ptr<i32> = n as ptr<i32>;
+        return 0;
+    }
+}

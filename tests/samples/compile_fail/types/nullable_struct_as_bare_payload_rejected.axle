@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0001
+// A `T | null` over a value-laid-out `T` (struct or enum) is the tagged
+// `{ i1 present, T }` pair, not the payload itself. Casting it to the bare
+// payload would reinterpret an aggregate as the value it carries, so the
+// program-aware classifier refuses the pair before the user-id identity can
+// read it as a `Reinterpret`.
+struct Entry {
+    pub n : i32;
+}
+
+fn main() : i32 {
+    let e : Entry | null = null;
+    unsafe {
+        let x : Entry = e as Entry;
+        return 0;
+    }
+}

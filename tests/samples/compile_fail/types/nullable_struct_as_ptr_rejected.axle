@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0001
+// A `T | null` over a value-laid-out `T` (struct or enum) is the tagged
+// `{ i1 present, T }` pair, not a pointer. The type-only classifier cannot tell
+// a struct from a class, so the program table must reject the reinterpretation
+// here rather than let codegen report an internal type mismatch on a program
+// sema already accepted.
+struct Entry {
+    pub n : i32;
+}
+
+fn main() : i32 {
+    let e : Entry | null = null;
+    unsafe {
+        let p : ptr<Entry> = e as ptr<Entry>;
+        return 0;
+    }
+}

@@ -135,6 +135,12 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 
 A reinterpret bridging `Nullable<T>` to another pointer shape sidesteps the `Ptr`-keyed gate; see [Limits / Uncabled](#limits--uncabled).
 
+A nullable is pointer-shaped only when its payload is:
+- **Reference payload** (a class, an exception, a trait object, `string`, an array, a heap wrapper): `null` takes a sentinel, so `Nullable<T>` is `T`.
+- **Inline payload** (a scalar, a struct, an enum): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
+
+The rule is `axle_hir::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
+
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
 - `Superclass → Subclass`: only where an `is` test has already proven the type in the enclosing block — `if (x is Child) { … }`. Inside that block the value is seen as the subclass, so `as Child` is an explicit, zero-cost narrowing rather than a runtime check; a downcast with no `is` proof is E0001 (`downcast_without_is_proof`), and codegen refuses a `Downcast` cast node outright.
