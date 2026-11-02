@@ -94,6 +94,11 @@ pub(in super::super) enum Decline {
     /// A constructor store inside a branch or a nested block, where whether an
     /// earlier store ran is not known.
     NotStraightLine,
+    /// A constructor store whose receiver is not `self`. The `stored` set names
+    /// what **this** object's `zero_init` left unwritten, so a store into
+    /// another object's field neither initialises this one nor may be treated
+    /// as a move of a value this constructor placed.
+    NotSelfReceiver,
 }
 
 /// What becomes of a displaced value: released by this statement, or left
@@ -232,6 +237,11 @@ impl Walker<'_> {
                 if !straight_line {
                     return Verdict::Leave(Decline::NotStraightLine);
                 }
+                // `stored` tracks this object's `zero_init` fields; another
+                // object's store must not insert its pair (see `NotSelfReceiver`).
+                if !matches!(&receiver.kind, HirExprKind::SelfExpr) {
+                    return Verdict::Leave(Decline::NotSelfReceiver);
+                }
                 if stored.insert((origin, index)) {
                     return Verdict::Leave(Decline::FirstStore);
                 }
@@ -339,7 +349,7 @@ fn inlined_container_locals(block: &HirBlock) -> HashSet<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{AccessBytes, HirAssignExpr, HirFieldExpr, HirNodeId, HirType};
+    use axle_hir::{AccessBytes, HirAssignExpr, HirFieldExpr, HirNodeId, HirType, ParamId};
 
     use super::*;
     use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
@@ -522,6 +532,39 @@ mod tests {
                 released_before(w, &store(self_recv(), other_value())),
                 0,
                 "whether the earlier store ran is not known inside a branch"
+            );
+        });
+    }
+
+    /// A constructor's first store through another object's receiver says
+    /// nothing about this object's fields: it neither releases anything nor
+    /// marks the pair as stored, so the first store to `self` is still the one
+    /// that displaces what `zero_init` left.
+    #[test]
+    fn test_field_store_constructor_store_through_another_receiver_does_not_mark_the_field() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = FieldStoreRule::Constructor {
+                stored: HashSet::new(),
+            };
+            let parent = expr(
+                HirType::heap_owned_class(holder()),
+                HirExprKind::Param(ParamId::new(1)),
+            );
+            assert_eq!(
+                released_before(w, &store(parent, other_value())),
+                0,
+                "another object's old field value is not this constructor's to release"
+            );
+            assert_eq!(
+                released_before(w, &store(self_recv(), other_value())),
+                0,
+                "the self store is the field's first initialisation, not a move"
+            );
+            assert_eq!(
+                released_before(w, &store(self_recv(), other_value())),
+                1,
+                "only the second self store ends a generation the constructor placed"
             );
         });
     }
