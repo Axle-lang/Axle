@@ -125,6 +125,22 @@ mod tests {
         __axle_stdlib_concurrent_CountDownLatch___release(handle);
     }
 
+    /// A negative count is read as "no count-downs at all", so the latch is
+    /// born open and `getCount` reports zero. The other reading — a negative
+    /// count that can never be reached — would park every waiter for ever.
+    #[test]
+    fn test_negative_count_latch_is_born_open() {
+        let handle = __axle_stdlib_concurrent_CountDownLatch_new(-3);
+        assert_eq!(__axle_stdlib_concurrent_CountDownLatch_getCount(handle), 0);
+        __axle_stdlib_concurrent_CountDownLatch_waitFor(handle, core::ptr::null_mut());
+        assert!(__axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
+            handle,
+            0,
+            core::ptr::null_mut()
+        ));
+        __axle_stdlib_concurrent_CountDownLatch___release(handle);
+    }
+
     /// A null handle reaches a waiting verb as the `InterruptedException` it
     /// declares, so a `catch` written against the declaration sees it; the
     /// count-down, which declares nothing, raises nothing.

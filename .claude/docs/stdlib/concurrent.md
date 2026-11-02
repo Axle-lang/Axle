@@ -246,7 +246,7 @@ A flag with atomic load, store and compare-and-swap.
 
 ### `class CountDownLatch`
 
-A single-shot barrier. It starts at a count, `countDown()` lowers it, and waiters are released when it reaches zero.
+A single-shot barrier. It starts at a count, `countDown()` lowers it, and waiters are released when it reaches zero. A count at or below zero is already open: a negative count asks for no count-downs at all, the same reading `Semaphore` gives a negative permit count, and `countDown` past zero leaves the count at zero.
 
 | Method | Signature | Throws |
 |---|---|---|

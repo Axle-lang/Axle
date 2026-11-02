@@ -527,7 +527,13 @@ class AtomicBoolean {
 class CountDownLatch {
     handle : i64;
 
-    /** @param count  number of `countDown()` calls before the latch opens. */
+    /**
+     * A latch that opens after `count` count-downs. A count at or below zero
+     * is already open — a negative count asks for "no count-downs at all",
+     * the same reading `Semaphore` gives a negative permit count.
+     *
+     * @param count  number of `countDown()` calls before the latch opens
+     */
     constructor(count : i32) {
         self.handle = 0;
     }
