@@ -13,7 +13,10 @@
 //! `while(true)` dispatch machine, `effective_return_type` is `I64`
 //! (the resume ABI), `async_frame` carries the frame `TypeId`, no claim
 //! about the declared return survives on `returns_fresh_alloc`, and no
-//! plain `Call` to an async fn remains anywhere in the program.
+//! plain `Call` to an async fn remains anywhere in the program — in a body or
+//! in the unwind-cleanup list a raising node replays. A trait contract cannot
+//! be `async`, so an `async` implementation of a trait method is refused by
+//! trait conformance before this pass runs.
 //!
 //! The pass leans on three precedents: `self_tail_call` (structural
 //! body rewrite + id minting), `synth_dtor` (post-freeze type
@@ -39,6 +42,7 @@ use axle_hir::{
     HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirType,
     HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
 };
+use axle_hir_facts::cfg::unwind;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
@@ -254,7 +258,8 @@ impl AsyncFrames {
 
 /// Call-site rewriter: a call to an async fn — named by id (a free
 /// function) or by class slot (a method, static or not) — becomes a
-/// [`HirExprKind::CoroCreate`] of its frame. The expression's type is
+/// [`HirExprKind::CoroCreate`] of its frame, in a body or in the unwind-cleanup
+/// list a raising node carries. The expression's type is
 /// already `Future<T>` (stamped at call typing), and the arguments travel
 /// verbatim: an instance method's receiver is `args[0]` on both sides,
 /// because the frame's first field is the `self` parameter it promoted.
@@ -272,6 +277,7 @@ impl CallSites<'_> {
 impl HirVisitMut for CallSites<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
+        self.rewrite_unwind_cleanups(expr);
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
@@ -302,6 +308,38 @@ impl HirVisitMut for CallSites<'_> {
     }
 }
 
+impl CallSites<'_> {
+    /// Rewrite the statements a raising node replays on its unwind edge.
+    ///
+    /// The canonical walker does not descend a node-carried cleanup list, so a
+    /// `defer work();` over an async `work` would leave a plain call to
+    /// `i64 resume(frame*)`. Both lists a call carries are rewritten.
+    fn rewrite_unwind_cleanups(&mut self, expr: &mut HirExpr) {
+        let span = expr.span;
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            let Some(site) = call.effect.site.as_mut() else {
+                return;
+            };
+            let cleanups = &mut site.unwind_cleanups;
+            if cleanups.stmts.is_empty() && cleanups.withheld.is_empty() {
+                return;
+            }
+            let mut block = HirBlock::new(mem::take(&mut cleanups.stmts), span);
+            self.rewrite_block(&mut block);
+            cleanups.stmts = block.stmts;
+            let mut withheld = HirBlock::new(mem::take(&mut cleanups.withheld), span);
+            self.rewrite_block(&mut withheld);
+            cleanups.withheld = withheld.stmts;
+            return;
+        }
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
+            let mut block = HirBlock::new(mem::take(cleanups), span);
+            self.rewrite_block(&mut block);
+            *cleanups = block.stmts;
+        }
+    }
+}
+
 /// Synthesised-node span: inherits the rewritten source position,
 /// tagged as async lowering (never `Span::dummy` in production).
 fn synth(from: Span) -> Span {
@@ -314,7 +352,7 @@ fn synth(from: Span) -> Span {
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
-    use axle_hir::visitor::{walk_hir_block, HirVisit};
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{
         visitor, ArithOp, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirNodeId,
         HirStmt, HirStmtKind, HirVariableDecl, LocalId, ScalarSignedness,
@@ -1215,5 +1253,111 @@ fn main() : i32 {
             field
         );
         assert_eq!(field.name, "s", "recorded field must be the `s` local");
+    }
+
+    /// An unwind list is replayed on the exception path, where a plain call to a
+    /// resume machine (`i64 resume(frame*)`) receives the user arguments and
+    /// fails LLVM's call verification. The canonical walker does not descend the
+    /// lists a raising node carries, so this reads them explicitly and asserts
+    /// none still names an async fn. `defer work()` over an async `work` is the
+    /// vehicle: the defer's statement lands in the call's replay list.
+    #[test]
+    fn test_async_lowering_unwind_lists_hold_no_plain_call_to_an_async_fn() {
+        let src = r#"
+async fn work() : i32 {
+    await Async::sleep(0);
+    return 1;
+}
+fn trigger(x : i32) : void ! RuntimeException {
+    if (x > 0) { throw RuntimeException("x"); }
+}
+fn f(x : i32) : i32 ! RuntimeException {
+    defer work();
+    trigger(x);
+    return 0;
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+        let p = analyze_code(src).expect("must analyze");
+        let async_ids: HashSet<FunctionId> = p
+            .functions
+            .iter()
+            .filter(|f| f.is_async)
+            .map(|f| f.id)
+            .collect();
+        assert!(!async_ids.is_empty(), "the fixture must hold an async fn");
+
+        /// A plain `Call` to one of `async_ids` anywhere in `block`.
+        struct PlainCall<'a> {
+            async_ids: &'a HashSet<FunctionId>,
+            found: bool,
+        }
+        impl HirVisit for PlainCall<'_> {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Call(c) = &e.kind {
+                    if let HirCallTarget::Function(fid) = c.target {
+                        if self.async_ids.contains(&fid) {
+                            self.found = true;
+                        }
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        fn names_async(stmts: &[HirStmt], span: Span, async_ids: &HashSet<FunctionId>) -> bool {
+            let block = HirBlock::new(stmts.to_vec(), span);
+            let mut scan = PlainCall {
+                async_ids,
+                found: false,
+            };
+            walk_hir_block(&mut scan, &block);
+            scan.found
+        }
+
+        struct Lists<'a> {
+            async_ids: &'a HashSet<FunctionId>,
+            found: bool,
+            /// How many stamped lists the walk visited — a fixture with none
+            /// proves nothing about the descent.
+            visited: usize,
+        }
+        impl HirVisit for Lists<'_> {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let Some(stmts) = unwind::node_unwind_cleanups(e) {
+                    self.visited += 1;
+                    if names_async(stmts, e.span, self.async_ids) {
+                        self.found = true;
+                    }
+                }
+                if let HirExprKind::Call(c) = &e.kind {
+                    let withheld = c.effect.unwind_replay().withheld;
+                    if !withheld.is_empty() {
+                        self.visited += 1;
+                        if names_async(withheld, e.span, self.async_ids) {
+                            self.found = true;
+                        }
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut scan = Lists {
+            async_ids: &async_ids,
+            found: false,
+            visited: 0,
+        };
+        for f in &p.functions {
+            walk_hir_block(&mut scan, &f.body);
+        }
+        assert!(
+            scan.visited > 0,
+            "the fixture must stamp at least one unwind list, or the descent is untested"
+        );
+        assert!(
+            !scan.found,
+            "an unwind list still holds a plain call to an async fn"
+        );
     }
 }
