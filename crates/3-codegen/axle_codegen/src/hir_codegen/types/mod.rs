@@ -12,6 +12,7 @@ pub(crate) mod decl_types;
 pub(crate) mod nullable;
 mod rtti_tag;
 mod table;
+mod union_storage;
 
 pub(in crate::hir_codegen) use callable::FailShape;
 pub(crate) use table::HirTypeMapper;

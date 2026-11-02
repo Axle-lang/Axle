@@ -11,14 +11,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::{abi, IntBits, IntKind};
+use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
-use axle_codegen_kernel::types::{array_type_of, ArrayRepr, Packing, Repr};
+use axle_codegen_kernel::types::{Packing, Repr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
+
+use super::union_storage::union_storage;
 
 /// Declares the LLVM struct of every user type in `hir` in the two phases above,
 /// then refuses a program whose tagged classes would share a runtime tag.
@@ -173,10 +175,11 @@ fn visit_body<'hir>(
 /// direction `phys_field_index` reads ("where did field N go"). A type sema
 /// declined to permute has no entry and comes back untouched.
 ///
-/// A table that is **not a permutation** is refused: two fields on one slot is a
-/// layout every access then addresses wrongly, with no diagnostic. It cannot
-/// happen by construction (one pass writes the table, as a sort); the refusal
-/// keeps an impossible state from becoming a silent one.
+/// A table that is **not a permutation** is refused — including one shorter
+/// than the field list: reading a missing entry would index past the table, and
+/// two fields on one slot is a layout every access then addresses wrongly, with
+/// no diagnostic. It cannot happen by construction (one pass writes the table,
+/// as a sort); the refusal keeps an impossible state from becoming a silent one.
 fn permute<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     id: TypeId,
@@ -280,26 +283,6 @@ fn enum_body<'ctx>(
         max_align = max_align.max(layout.abi_alignment(st));
     }
     Ok(vec![tag, union_storage(cg, max_size, max_align)?.into()])
-}
-
-/// `[K x iA]` storage covering `size` bytes at `align`: the C-union emulation of
-/// an array of the maximum-alignment integer.
-fn union_storage<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    size: u64,
-    align: u32,
-) -> Result<ArrayRepr<'ctx>, CodegenError> {
-    let elem_bits = match align {
-        1 => IntBits::B8,
-        2 => IntBits::B16,
-        4 => IntBits::B32,
-        _ => IntBits::B64,
-    };
-    let elem = cg.types().int(elem_bits);
-    let elem_bytes = elem_bits.bytes().unsigned_abs();
-    // Reworded refusal: what is too large is a union's storage, not a user's count.
-    array_type_of(elem, size.div_ceil(elem_bytes).max(1))
-        .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))
 }
 
 /// Maps each `HirField` of `host` to its LLVM type, in declaration order.
