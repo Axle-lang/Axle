@@ -71,6 +71,35 @@ impl SocketAddr {
     }
 }
 
+/// The largest TCP/UDP port.
+pub(crate) const PORT_MAX: i32 = 65535;
+
+/// A port the surface was handed that is not addressable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct PortOutOfRange {
+    /// The value the caller wrote, so the message names it.
+    pub(crate) port: i32,
+}
+
+impl fmt::Display for PortOutOfRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "port {} is outside 0..={}", self.port, PORT_MAX)
+    }
+}
+
+/// The `u16` a socket operation may act on.
+///
+/// A bare `as u16` wraps: `-1` reaches the OS as 65535 and `65536` as 0
+/// ("pick an ephemeral one"). `0` is accepted — a listener reads it as
+/// "let the OS choose".
+pub(crate) fn checked_port(port: i32) -> Result<u16, PortOutOfRange> {
+    if (0..=PORT_MAX).contains(&port) {
+        Ok(port as u16)
+    } else {
+        Err(PortOutOfRange { port })
+    }
+}
+
 /// The sixteen octets read as eight groups.
 fn groups_of(octets: &[u8; 16]) -> [u16; V6_GROUPS] {
     let mut groups = [0u16; V6_GROUPS];
@@ -192,5 +221,33 @@ mod tests {
         let addr = SocketAddr::new(IpAddr::V4([127, 0, 0, 1]), 8080);
         assert_eq!(addr.port, 8080);
         assert_eq!(addr.ip.to_string(), "127.0.0.1");
+    }
+
+    /// The whole 16-bit space plus the "let the OS choose" request.
+    #[test]
+    fn test_checked_port_accepts_the_range_and_the_os_choice() {
+        assert_eq!(checked_port(0), Ok(0));
+        assert_eq!(checked_port(1), Ok(1));
+        assert_eq!(checked_port(8080), Ok(8080));
+        assert_eq!(checked_port(PORT_MAX), Ok(65535));
+    }
+
+    /// The two values a bare `as u16` would turn into a different endpoint.
+    #[test]
+    fn test_checked_port_refuses_a_negative_port_and_one_past_the_range() {
+        assert_eq!(checked_port(-1), Err(PortOutOfRange { port: -1 }));
+        assert_eq!(checked_port(65536), Err(PortOutOfRange { port: 65536 }));
+        assert_eq!(
+            checked_port(i32::MIN),
+            Err(PortOutOfRange { port: i32::MIN })
+        );
+    }
+
+    #[test]
+    fn test_port_out_of_range_names_the_value_it_refused() {
+        assert_eq!(
+            PortOutOfRange { port: -1 }.to_string(),
+            "port -1 is outside 0..=65535"
+        );
     }
 }

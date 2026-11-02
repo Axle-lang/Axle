@@ -22,6 +22,7 @@ use core::fmt;
 
 use axle_runtime::marshal::AxleException;
 
+use super::addr::PortOutOfRange;
 use crate::native::class_names::{SOCKET_INPUT_STREAM, SOCKET_OUTPUT_STREAM};
 use crate::native::diagnostics;
 use crate::native::errors::AxleError;
@@ -128,6 +129,12 @@ pub(crate) enum Refusal<'a> {
         /// Why the bind failed.
         cause: &'a dyn fmt::Display,
     },
+    /// The requested port is not addressable — its own type carries the
+    /// wording, so the range is stated once.
+    Port {
+        /// The refusal `checked_port` answered.
+        refusal: PortOutOfRange,
+    },
     /// The operation failed, worded by the layer that met the failure.
     Failed(&'a dyn fmt::Display),
 }
@@ -148,6 +155,7 @@ impl fmt::Display for Refusal<'_> {
             Refusal::NoAddress { host } => write!(f, "resolve {}: no address", host),
             Refusal::Connect { host, cause } => write!(f, "connect {}: {}", host, cause),
             Refusal::Bind { port, cause } => write!(f, "port {}: {}", port, cause),
+            Refusal::Port { refusal } => write!(f, "{}", refusal),
             Refusal::Failed(cause) => write!(f, "{}", cause),
         }
     }
