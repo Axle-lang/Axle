@@ -112,6 +112,16 @@ there can reach the probed container through an alias that names neither the
 receiver nor the key, which is why "does it mention the map" is not the question
 that settles it.
 
+The same expression must not **rebind** the receiver or the key. The fused miss
+arm re-reads the key for its insert, after the update value ran, so
+`put(k, k = other)` would insert under the rebound key where the source inserted
+under the one the probe saw; rebinding the receiver lands the write on whatever
+the name means then. `assigns_local` in
+`crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/recognise.rs` reads
+write targets out of the `HirLValue` of an `Assign` / `Compound` / `IncDec`, the
+half a `Local`-leaf walk cannot see. Writing any *other* local in the update
+value stays admitted.
+
 ## Limits
 
 - **A false negative costs a fusion, never correctness.** A `slot_write` that
@@ -140,6 +150,7 @@ that settles it.
 | Guard | Holds |
 |---|---|
 | `slot_preserving.rs` unit tests | the classification: element vs field store, transitivity, cycles, a native callee, allocation |
+| `upsert_idiom/tests.rs` update-value write targets | an update that rebinds the key or the receiver is refused (`test_upsert_update_rebinding_the_key_is_refused`, `test_upsert_update_rebinding_the_map_is_refused`); one that writes an unrelated local still fuses |
 | `tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle` | end to end — `Audited` declares all five roles and writes a field in its `slot_write`; its `writeCount()` must be zero, which it is only if the fusion declined |
 | `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_whose_slot_write_is_unproven` | the refusal by name, with a non-vacuity assertion that the container is still driven |
 | `axle_cli` `upsert_idiom_ir::test_upsert_fuses_exactly_the_eligible_pairs` | the other direction — the stdlib `HashMap` and the proven user container still fuse, and the set of fused pairs is exactly the eligible one |
