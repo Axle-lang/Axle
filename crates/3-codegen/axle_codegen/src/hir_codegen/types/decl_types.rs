@@ -188,19 +188,22 @@ fn permute<'ctx>(
     let Some(slots) = read::class::field_slots(cg, id) else {
         return Ok(tys);
     };
-    // A duplicate slot leaves an unclaimed one behind, which the collect reports.
-    let mut placed: Vec<Option<Repr<'ctx>>> = vec![None; tys.len()];
-    for (logical, ty) in tys.into_iter().enumerate() {
-        let slot = slots[logical] as usize;
+    place_by_slot(slots, tys).ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
+}
+
+/// Place each item at the slot `slots` gives it, or `None` when the table is
+/// not a permutation of the item indices: an entry missing, two items on one
+/// slot, or a slot past the end.
+fn place_by_slot<T>(slots: &[u32], items: Vec<T>) -> Option<Vec<T>> {
+    let mut placed: Vec<Option<T>> = items.iter().map(|_| None).collect();
+    for (logical, item) in items.into_iter().enumerate() {
+        let slot = usize::try_from(*slots.get(logical)?).ok()?;
         if slot >= placed.len() || placed[slot].is_some() {
-            return Err(internal_err(msg::field_slots_not_a_permutation(id)));
+            return None;
         }
-        placed[slot] = Some(ty);
+        placed[slot] = Some(item);
     }
-    placed
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
+    placed.into_iter().collect()
 }
 
 /// The LLVM type of a `__type_id` slot at the width of `kind`, which each
@@ -322,7 +325,29 @@ fn def_kind(def: &HirTypeDef) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::first_tag_collision;
+    use super::{first_tag_collision, place_by_slot};
+
+    /// A permutation places every item at the slot the table names, so the
+    /// physical order is the table's and not the declaration's.
+    #[test]
+    fn test_place_by_slot_permutation_reorders_the_items() {
+        assert_eq!(place_by_slot(&[1, 0], vec!["a", "b"]), Some(vec!["b", "a"]));
+    }
+
+    /// A slot past the end is refused rather than indexed, and so is a second
+    /// item claiming a slot already taken.
+    #[test]
+    fn test_place_by_slot_out_of_range_and_duplicate_are_refused() {
+        assert_eq!(place_by_slot(&[0, 2], vec!["a", "b"]), None);
+        assert_eq!(place_by_slot(&[0, 0], vec!["a", "b"]), None);
+    }
+
+    /// A table shorter than the field list is a refusal, not a panic: the
+    /// missing entry names no slot, and reading one would index past the slice.
+    #[test]
+    fn test_place_by_slot_short_table_is_refused() {
+        assert_eq!(place_by_slot(&[0], vec!["a", "b"]), None);
+    }
 
     /// Two classes deriving to one tag are named back, so the accident is a
     /// build-time message instead of an `x is A` that answers true for a `B`.
