@@ -276,7 +276,7 @@ pub mod machine {
     pub use crate::target::{
         baseline_cpu, build_machine, build_machine_for_key, ensure_backends_for, host_cpu,
         host_triple, pin_reloc_flags, pin_to_triple, records_pic, Machine, MachineCache,
-        MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC,
+        MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC, X86_64_BASELINE_FEATURES,
     };
     pub use crate::units::{emit_units, UnitEmitError};
 }

@@ -349,7 +349,8 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 }
 
 /// The target's portable baseline pair: the architecture's baseline CPU name
-/// (`x86-64-v2` / `generic`) and no feature string. An empty half becomes
+/// (`x86-64-v2` / `generic`) and its one feature correction
+/// (`-fast-shld-rotate` on x86-64, nothing on AArch64). An empty half becomes
 /// `None`, so nothing is stamped for it.
 fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
     let (cpu, features) = machine::baseline_cpu(arch);

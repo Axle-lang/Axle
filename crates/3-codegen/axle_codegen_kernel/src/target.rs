@@ -289,36 +289,31 @@ pub fn host_cpu() -> (String, String) {
     )
 }
 
-/// The portable CPU name for `arch`, and an empty feature string — the default
-/// a build gets when it names no CPU.
+/// The portable CPU name for `arch`, and the tuning feature the name must be
+/// corrected for.
 ///
-/// Tuning for the host is **not** the default: an artefact must run wherever the
-/// target triple says it does, and a binary built at `-O2` on one machine's CPU
-/// and shipped to another dies with `SIGILL` at run time, with no diagnostic
-/// anywhere in the build. [`host_cpu`] is the explicit request
-/// (`--target-cpu native`), reached only when a caller asks for it, never a
-/// default. `x86-64-v2` is the baseline a plain build targets on x86-64: SSE3,
-/// SSSE3, SSE4.1, SSE4.2, POPCNT and CMPXCHG16B, which every x86-64 CPU sold
-/// since about 2009 implements and which Windows 11 requires of the machine it
-/// runs on. It lets the vectoriser use blends, packed min/max and `popcnt`
-/// where the SSE2 floor (`x86-64`) must emulate them. A higher level such as
-/// `x86-64-v3` (AVX2, FMA) would make a plain build die with `SIGILL` on an
-/// older CPU or a VM that hides AVX2, so it stays an explicit request
-/// (`--target-cpu x86-64-v3`), as does the host (`--target-cpu native`).
-/// AArch64 uses the architecture's `generic` model.
+/// Tuning for the host is not the default: a binary built for one machine's CPU
+/// dies with `SIGILL` elsewhere. `x86-64-v2` is the floor a plain build targets;
+/// `x86-64-v3` (AVX2, FMA) and the host stay explicit requests. AArch64 uses
+/// the architecture's `generic` model.
 ///
-/// The feature half is empty and stays so. A baseline is a *named CPU* whose
-/// feature set LLVM derives, so naming a feature here would re-derive what the
-/// name already implies and could contradict it — the reason the name is the
-/// whole answer and no feature string is derivable from it.
+/// `x86-64-v2` is a virtual CPU whose tuning model enables
+/// `+fast-shld-rotate`, lowering every rotation to `shld`; withdrawing that bit
+/// changes no guaranteed instruction, only the tuning.
 #[must_use]
 pub fn baseline_cpu(arch: Arch) -> (String, String) {
-    let name = match arch {
-        Arch::X86_64 => "x86-64-v2",
-        Arch::Aarch64 => "generic",
-    };
-    (name.to_string(), String::new())
+    match arch {
+        Arch::X86_64 => (
+            "x86-64-v2".to_string(),
+            X86_64_BASELINE_FEATURES.to_string(),
+        ),
+        Arch::Aarch64 => ("generic".to_string(), String::new()),
+    }
 }
+
+/// The tuning bit `x86-64-v2` carries that its real hardware does not: LLVM's
+/// virtual model turns a `rol` into `shld`.
+pub const X86_64_BASELINE_FEATURES: &str = "-fast-shld-rotate";
 
 /// Register whichever LLVM backends `triple` needs, once per process.
 ///
