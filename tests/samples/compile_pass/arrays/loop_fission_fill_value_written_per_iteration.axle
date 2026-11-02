@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// The fill value is evaluated once by the runtime-byte `memset` and per
+// iteration by the source loop. A sibling that rewrites it turns the gradient
+// into one repeated value, so the peel must decline and the loop must stay
+// scalar.
+fn main() : i32 {
+    let mut a : u8[8] = u8[8](0);
+    let mut v : u8 = 5;
+    for (let mut i : i32 = 0; i < 8; i = i + 1) {
+        a[i] = v;
+        v = v + 1;
+    }
+    if (a[0] != 5) { return 1; }
+    if (a[1] != 6) { return 2; }
+    if (a[2] != 7) { return 3; }
+    if (a[3] != 8) { return 4; }
+    if (a[4] != 9) { return 5; }
+    if (a[5] != 10) { return 6; }
+    if (a[6] != 11) { return 7; }
+    if (a[7] != 12) { return 8; }
+    return 0;
+}
