@@ -4,7 +4,8 @@
 //! single cleanup, plus the callee facts the driver already holds. Exit: the set
 //! of `LocalId` whose owned slots nothing else holds — the evidence
 //! [`axle_hir::ArrayElementCleanup::classify_with_facts`] requires before naming
-//! a `DtorThenFree`.
+//! a `DtorThenFree`, and the `RefcountDec` / `WeakDec` it names for an
+//! overwritten slot.
 //!
 //! The kernel's release ledger guarantees one release per backing for everything
 //! filed through it. A per-slot walk files nothing: it runs `__dtor` and
@@ -98,7 +99,7 @@ impl ElementFacts<'_, '_> {
         // narrower destructor/trait question and stays so for its other reader.
         let heap_objects = holds_heap_class(ty, self.types, self.handle_classes);
         match self.asked_of {
-            AskedOf::TeardownArrays => owns_objects || heap_objects,
+            AskedOf::TeardownArrays => owns_objects || has_refcount_slot(ty) || heap_objects,
             AskedOf::ObjectArrays => owns_objects || heap_objects,
         }
     }
@@ -231,6 +232,28 @@ pub(super) fn has_per_slot_teardown(
         .is_some_and(|c| has_dtor.contains(&c) || traits.contains(&c))
 }
 
+/// Whether a dynamic `T[]` of this declared type holds slots that owe a
+/// refcount release — the `Shared<U>` / `Weak<U>` arrays.
+///
+/// They are not object owners ([`has_per_slot_teardown`] excludes them: a
+/// decrement balances a count, it does not free storage), but they are still
+/// **owned slots**: overwriting one must decrement what it held. The reclaim
+/// proof is asked about them for that reason, and the same store-never-read
+/// walk answers it.
+fn has_refcount_slot(ty: &HirType) -> bool {
+    let elem = match ty {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } => elem.as_ref(),
+        other => match other.peel_pointer() {
+            Some(elem) => elem,
+            None => return false,
+        },
+    };
+    matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_))
+}
+
 /// Whether a dynamic `T[]` of this declared type holds heap-class objects the
 /// array would own — [`has_per_slot_teardown`] without the destructor
 /// requirement. A struct or enum element is stored inline and is not one, and a
@@ -295,6 +318,7 @@ pub(super) fn stores_fresh_object_shape(value: &HirExpr) -> bool {
     matches!(
         peel_transparent(value).kind,
         HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NullLiteral

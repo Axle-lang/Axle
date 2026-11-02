@@ -377,11 +377,14 @@ the teardown walk's.
   the source's own scope-exit dec bring it to zero exactly once (shared
   ownership).
 
-The OLD slot referent is **not** dec'd when overwritten:
+The OLD slot referent is dec'd when overwritten only under the element-store
+proof (see [Element store reclaim](#element-store-reclaim-user-code)):
 
 - an owning buffer is zero-filled at allocation, so fresh slots are null;
-- overwriting an already-live slot in user code conservatively **leaks** the
-  prior referent (memory-safe, never a double-free);
+- a buffer whose slots are written, never read, takes a `ReclaimSlot` with
+  `RefcountDec` / `WeakDec` before each store, so the prior referent is released;
+- any other buffer conservatively **leaks** the prior referent (memory-safe,
+  never a double-free);
 - collection mutators are different: `instantiate::element_reclaim::insert_reclaim_and_mark_moves`
   inserts `ReclaimSlot` **before** the store to drop the displaced element.
 

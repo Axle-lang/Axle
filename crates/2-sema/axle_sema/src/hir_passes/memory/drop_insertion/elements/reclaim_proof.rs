@@ -158,6 +158,7 @@ impl OwnershipScan<'_> {
         let value = peel_transparent(value);
         match &value.kind {
             HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NullLiteral => true,

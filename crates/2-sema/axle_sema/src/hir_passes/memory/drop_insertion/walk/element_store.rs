@@ -103,6 +103,8 @@ impl Walker<'_> {
             &cleanup,
             ArrayElementCleanup::DtorThenFree(_)
                 | ArrayElementCleanup::TraitObject(_)
+                | ArrayElementCleanup::RefcountDec(..)
+                | ArrayElementCleanup::WeakDec
         ) {
             return;
         }
