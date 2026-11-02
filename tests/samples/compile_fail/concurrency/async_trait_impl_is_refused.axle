@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0029
+// A trait contract is synchronous, so a call through a trait-typed receiver is
+// typed from that contract and expects a plain value. An `async` implementation
+// is lowered to `i64 resume(frame*)`, and dynamic dispatch selects that body at
+// runtime — no call site can become a `CoroCreate`. The implementation is
+// therefore not a signature match and is refused.
+trait Job {
+    fn work(self) : i32;
+}
+
+class Fetcher : Job {
+    pub async fn work(self) : i32 {
+        await Async::sleep(0);
+        return 8;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}
