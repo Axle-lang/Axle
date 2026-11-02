@@ -5,10 +5,17 @@ pub const LL_MATCH_MERGE: &str = "match.merge";
 pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
 // Distinct names for the boolean folds / coercion a match pattern emits,
-// so an `--emit=llvm` dump reads a conjunction / disjunction / null-test /
-// width-cast for what it is instead of a misleading `match.eq`.
+// so an `--emit=llvm` dump reads a conjunction / null-test / width-cast for
+// what it is instead of a misleading `match.eq`.
 pub const LL_MATCH_AND: &str = "match.and";
-pub const LL_MATCH_OR: &str = "match.or";
+/// The block a matching or-pattern branch jumps to.
+pub const LL_MATCH_OR_HIT: &str = "match.or.hit";
+/// The block reached when every or-pattern branch failed.
+pub const LL_MATCH_OR_MISS: &str = "match.or.miss";
+/// The join of the hit and miss paths, where the folded predicate is read.
+pub const LL_MATCH_OR_JOIN: &str = "match.or.join";
+/// The φ carrying the folded or-pattern predicate out of the join.
+pub const LL_MATCH_OR_PHI: &str = "match.or.result";
 pub const LL_MATCH_IS_NULL: &str = "match.is_null";
 pub const LL_MATCH_COERCE: &str = "match.coerce";
 pub const LL_MATCH_VAL: &str = "match.val";

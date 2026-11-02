@@ -13,6 +13,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Value};
 use axle_codegen_kernel::widths::SignFill;
 
+use super::match_pattern::bind_binder_local;
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::{self, VariantPayload, VariantSelector};
@@ -96,7 +97,7 @@ fn bind_enum_payload<'ctx, 'hir>(
         field_types: field_tys,
     } = aggregates::variant_payload_struct(cg, enum_ty, variant_index)?;
     for (field_index, local_id) in binds {
-        let f_ty = *field_tys.get(*field_index as usize).ok_or_else(|| {
+        field_tys.get(*field_index as usize).ok_or_else(|| {
             internal_err(msg::enum_payload_field_index_oor(enum_ty, *field_index))
         })?;
         let f_ptr = cg.ir().struct_gep(
@@ -106,13 +107,7 @@ fn bind_enum_payload<'ctx, 'hir>(
             labels::LL_ENUM_FIELD_GEP,
         )?;
         let val = cg.ir().load_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
-        let alloca = cg.entry_alloca_init(f_ty, val, labels::LL_MATCH_BIND)?;
-        let prev = cg
-            .state
-            .bindings
-            .locals
-            .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
-        bindings.push((local_id.0, prev));
+        bind_binder_local(cg, local_id.0, val, bindings)?;
     }
     Ok(())
 }

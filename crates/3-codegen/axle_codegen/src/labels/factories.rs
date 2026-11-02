@@ -18,6 +18,12 @@ pub fn ll_match_guard(i: usize) -> String {
     format!("match.guard{}", i)
 }
 
+/// The block the or-pattern's branch `i` tests in. The index is the branch's,
+/// so the links of one pattern name distinct blocks.
+pub fn ll_match_or_test(i: usize) -> String {
+    format!("match.or.test{}", i)
+}
+
 pub fn ll_load_local(id: u32) -> String {
     format!("load.local.{}", id)
 }

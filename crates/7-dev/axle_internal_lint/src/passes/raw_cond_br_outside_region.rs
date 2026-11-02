@@ -1,8 +1,8 @@
 //! A two-way branch in codegen is opened by a kernel region, not written by
 //! hand.
 //!
-//! The regions — `CondBranch`, `CondGuard`, `NullGuard`, `FastPath`,
-//! `CountedLoop`, `TagSwitch` — each hold one property a hand-rolled copy
+//! The regions — `CondBranch`, `CondGuard`, `NullGuard`, `GuardChain`,
+//! `FastPath`, `CountedLoop`, `TagSwitch` — each hold one property a hand-rolled copy
 //! loses silently: a φ incoming names the block an arm *ends* in and not the
 //! one it started in, an arm that returned owes no incoming and no branch, an
 //! unreached join is capped rather than left without a terminator, and the
@@ -15,7 +15,7 @@
 //! regions exist to own, and a site that emits it directly has stepped outside
 //! all of them.
 //!
-//! The whitelist holds five files, each emitting a shape no region models —
+//! The whitelist holds six files, each emitting a shape no region models —
 //! and modelling them would mean an engine with one consumer, which is how
 //! `CountedLoop` came to sit unused beside three hand-rolled copies of its own
 //! shape. Each entry names what its branch does that a region does not.
@@ -54,10 +54,11 @@ const WHITELIST: &[&str] = &[
     // there is no join for a region to seal. Same shape as the loop-condition
     // branch above, on the other side of the body.
     "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs",
-    // Guard chains: n tests where a failure falls to the *next test's* block
-    // rather than to a join, and only the last failure reaches a terminal.
-    // There is no merge for a region to seal, and no arm that both sides
-    // reach — the shape is a linked list of tests, not a diamond.
+    // Test chains with no shared hit: n tests where a failure falls to the
+    // *next test's* block rather than to a join, and only the last failure
+    // reaches a terminal. There is no merge for a region to seal, and no arm
+    // that both sides reach — a linked list of tests, not the shared-hit shape
+    // `GuardChain` models.
     "crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/dispatch.rs",
     "crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs",
     // The join-step settle split, and only it: both arms continue into blocks

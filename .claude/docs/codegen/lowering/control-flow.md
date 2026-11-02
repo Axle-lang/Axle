@@ -97,9 +97,12 @@ speculate.
 Two files, because a match is two questions. `expr/match_expr.rs` owns the
 **site**: the arm chain, the result slot, the merge. `expr/match_pattern.rs`
 owns the **test**: one function per pattern family behind a dispatcher that
-stays a single arm per `HirPattern` variant, emitting no control flow at all —
-it answers a `Cond` and records the bindings the pattern brought into scope,
-which the arm's exit unwinds. (`expr/match_enum.rs` is the variant half of the
+stays a single arm per `HirPattern` variant, emitting no control flow of its
+own except the or-pattern's — it answers a `Cond` and records the bindings the
+pattern brought into scope, which the arm's exit unwinds. An or-pattern tests
+each alternative in its own block through the kernel's `GuardChain`, so a later
+alternative's dereferencing sub-pattern never runs after an earlier one matched;
+the hit and miss paths rejoin behind one φ. (`expr/match_enum.rs` is the variant half of the
 second.) A new pattern family lands as one arm and one helper, never as growth
 in the dispatcher.
 
