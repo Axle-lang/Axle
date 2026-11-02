@@ -105,14 +105,28 @@ class ArrayList<T> {
     }
 
     /**
-     * The element in `slot`, a value `nextSlot` returned.
+     * The element in `slot`, a value `nextSlot` returned. This is the iteration
+     * protocol's read: it cannot raise. Use `elementAtChecked` for any other
+     * slot.
      *
-     * @param slot  position to read, in `[0, size)`
+     * @param slot  position to read, the value `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : T {
         return self.data[slot];
     }
 
+    /**
+     * The element in `slot`, refusing a position outside `[0, size)`.
+     *
+     * @param slot  position to read
+     * @throws IndexOutOfBoundsException when `slot` is negative or `>= size`.
+     */
+    pub fn elementAtChecked(self, slot : i64) : T ! IndexOutOfBoundsException {
+        if (slot < 0 || slot >= self.len) {
+            throw IndexOutOfBoundsException("ArrayList.elementAtChecked: slot out of bounds");
+        }
+        return self.data[slot];
+    }
 
     /**
      * Drop every element. Resets the length to zero but keeps the

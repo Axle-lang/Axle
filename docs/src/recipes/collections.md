@@ -232,7 +232,10 @@ When the index cannot be proven safe, the check and the `?? fallback` stay
 exactly as written. You never lose the safety, only the cost when the check is
 provably redundant.
 
-`size()` returns the exact element count as an `i64`.
+`size()` returns the exact element count as an `i64`. A slot `nextSlot`
+returned is read with `elementAt` (the loop protocol's unguarded read); a slot
+from anywhere else is read with `elementAtChecked`, which raises
+`IndexOutOfBoundsException` for a position the collection does not hold.
 
 ### Building from a range
 

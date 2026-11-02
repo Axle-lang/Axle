@@ -91,14 +91,30 @@ class HashSet<T> {
     }
 
     /**
-     * The element in `slot`, an occupied slot `nextSlot` returned.
+     * The element in `slot`, a value `nextSlot` returned. This is the iteration
+     * protocol's read: it cannot raise. Use `elementAtChecked` for any other
+     * slot.
      *
-     * @param slot  occupied position to read
+     * @param slot  an occupied position `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : T {
         return self.keys[slot];
     }
 
+    /**
+     * The element in `slot`, refusing a position that is out of range or holds
+     * no live element. A removed slot is a tombstone whose key was released, so
+     * reading it through `elementAt` is a use after free.
+     *
+     * @param slot  position to read
+     * @throws IndexOutOfBoundsException when `slot` is out of range or not occupied.
+     */
+    pub fn elementAtChecked(self, slot : i64) : T ! IndexOutOfBoundsException {
+        if (slot < 0 || slot >= self.cap || (self.meta[slot] as i32) < 0) {
+            throw IndexOutOfBoundsException("HashSet.elementAtChecked: slot is not occupied");
+        }
+        return self.keys[slot];
+    }
 
     /**
      * Reset every control byte to empty and zero the live / tombstone

@@ -762,7 +762,9 @@ sous `ALLOC_BALANCED` qui évite la lecture.
 ### §347 — `elementAt(slot)` est public et non validé sur les collections 🟡
 
 `ArrayList.elementAt` contrôle la capacité, pas la longueur ; `HashSet` et `HashMap`
-rendent une clé libérée sur un slot tombstone.
+rendent une clé libérée sur un slot tombstone. `elementAtChecked(slot)` est la
+lecture validée ; `elementAt` reste la lecture non gardée du protocole d'itération,
+publique.
 
 **Où** : `crates/5-stdlib/axle_stdlib/` (`ArrayList`, `HashSet`, `HashMap`).
 
@@ -774,8 +776,8 @@ non initialisé ; `set.elementAt(slot)` après `set.remove(k)` rend `k` libéré
 **Ce qui bloque** : le protocole d'itération passe par un curseur entier public ; le
 rendre privé retire la surface au code utilisateur.
 
-**Garde** : à écrire — un échantillon `compile_pass` qui attend
-`IndexOutOfBoundsException`, sous `ALLOC_BALANCED`.
+**Garde** : `element_at_checked_refuses_a_dead_slot.axle` tient la voie validée ;
+reste à refuser (ou rendre privée) la lecture non gardée.
 
 **Sévérité** : 🟡 (lecture hors bornes, clé libérée).
 
@@ -2034,7 +2036,7 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
 | `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
-| `§347` | ouvert | `ArrayList.elementAt` : `return self.data[slot]` (`arraylist.axle:112`), borné par la capacité ; `HashSet.elementAt` : `return self.keys[slot]` (`hashset.axle:98`), sans lecture de l'octet de contrôle. |
+| `§347` | ouvert | `elementAt` reste non gardé (`ArrayList` borné par la capacité, `HashSet` / `HashMap` sans lecture de l'octet de contrôle) ; `elementAtChecked` est la voie validée. |
 | `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
 | `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |
 

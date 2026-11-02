@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// std/collections — `elementAtChecked` is the public slot read: it validates
+// the position (the list's element count, a hash container's control byte) and
+// raises `IndexOutOfBoundsException`, where `elementAt` is the iteration
+// protocol's unguarded read. A live slot answers the same through both.
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn refusedOnce(hit : bool) : i32 {
+    if (hit) { return 1; }
+    return 0;
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(41);
+    xs.add(42);
+    if (xs.elementAt(0) != 41) { return 1; }
+    if (xs.elementAtChecked(1) != 42) { return 2; }
+
+    // The backing buffer has eight slots and two are live: index 2 is inside
+    // the capacity and past the length, which is the read `elementAt` bounds
+    // by capacity and `elementAtChecked` refuses.
+    let mut listRefused : bool = false;
+    try {
+        let ignored : i32 = xs.elementAtChecked(2);
+        if (ignored == 0) { return 3; }
+    } catch e : IndexOutOfBoundsException {
+        listRefused = true;
+    }
+    if (refusedOnce(listRefused) != 1) { return 4; }
+
+    let set : HashSet<i32> = new HashSet<i32>();
+    set.add(7);
+    let setSlot : i64 = set.nextSlot(0);
+    if (set.elementAtChecked(setSlot) != 7) { return 5; }
+    set.remove(7);
+    // The slot is a tombstone now, and the read refuses rather than returning
+    // the element the removal released.
+    let mut setRefused : bool = false;
+    try {
+        let ignored : i32 = set.elementAtChecked(setSlot);
+        if (ignored == 0) { return 6; }
+    } catch e : IndexOutOfBoundsException {
+        setRefused = true;
+    }
+    if (refusedOnce(setRefused) != 1) { return 7; }
+
+    let map : HashMap<i32, i32> = new HashMap<i32, i32>();
+    map.put(9, 90);
+    let mapSlot : i64 = map.nextSlot(0);
+    if (map.elementAtChecked(mapSlot) != 9) { return 8; }
+    map.remove(9);
+    let mut mapRefused : bool = false;
+    try {
+        let ignored : i32 = map.elementAtChecked(mapSlot);
+        if (ignored == 0) { return 9; }
+    } catch e : IndexOutOfBoundsException {
+        mapRefused = true;
+    }
+    if (refusedOnce(mapRefused) != 1) { return 10; }
+
+    return 0;
+}

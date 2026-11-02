@@ -121,15 +121,29 @@ class HashMap<K, V> {
     }
 
     /**
-     * The key in `slot`, an occupied slot `nextSlot` returned. Read the value
-     * with `get(key)`.
+     * The key in `slot`, an occupied slot `nextSlot` returned. This is the
+     * iteration protocol's read: it cannot raise. Use `elementAtChecked` for
+     * any other slot.
      *
-     * @param slot  occupied position to read
+     * @param slot  an occupied position `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : K {
         return self.keys[slot];
     }
 
+    /**
+     * The key in `slot`, refusing a position that is out of range or holds no
+     * live entry. A removed slot is a tombstone whose key was released.
+     *
+     * @param slot  position to read
+     * @throws IndexOutOfBoundsException when `slot` is out of range or not occupied.
+     */
+    pub fn elementAtChecked(self, slot : i64) : K ! IndexOutOfBoundsException {
+        if (slot < 0 || slot >= self.cap || (self.meta[slot] as i32) < 0) {
+            throw IndexOutOfBoundsException("HashMap.elementAtChecked: slot is not occupied");
+        }
+        return self.keys[slot];
+    }
 
     /** Reset every slot to empty and drop all entries and tombstones. */
     pub fn clear(mut self) : void {
