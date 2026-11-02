@@ -182,6 +182,14 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
     }
 }
 
+/// The cache half of [`after_store`] for an in-place construction (`p.a = new
+/// A(…)`): it writes the field GEP without a `store` that door sees, so it owes
+/// the same two invalidations.
+pub(super) fn invalidate_after_in_place_construct(cg: &mut ProgramCodegen) {
+    cg.invalidate_all_gep_values();
+    cg.clear_local_load_cache();
+}
+
 /// Registers a `Local` store with the per-block dead-store tracker, which erases
 /// the prior pending store to the same slot.
 fn track_pending_store_for_dse<'ctx, 'hir>(
