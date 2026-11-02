@@ -23,16 +23,16 @@ fn sift_down(h : ArrayList<i64>, size : i64, from : i64) : void ! IndexOutOfBoun
         }
         let mut smallest : i64 = l;
         let r : i64 = l + 1;
-        if (r < size && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
+        if (r < size && (h.get(r) ?? 0) < (h.get(l) ?? 0)) {
             smallest = r;
         }
-        let sv : i64 = h.get(smallest as i32) ?? 0;
-        let cv : i64 = h.get(i as i32) ?? 0;
+        let sv : i64 = h.get(smallest) ?? 0;
+        let cv : i64 = h.get(i) ?? 0;
         if (cv <= sv) {
             break;
         }
-        h.set(i as i32, sv);
-        h.set(smallest as i32, cv);
+        h.set(i, sv);
+        h.set(smallest, cv);
         i = smallest;
     }
 }
@@ -62,9 +62,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let mut size : i64 = n;
     while (size > 1) {
         let top : i64 = h.get(0) ?? 0;
-        let last : i64 = h.get((size - 1) as i32) ?? 0;
+        let last : i64 = h.get(size - 1) ?? 0;
         h.set(0, last);
-        h.set((size - 1) as i32, top);
+        h.set(size - 1, top);
         size = size - 1;
         sift_down(h, size, 0);
     }
@@ -75,7 +75,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let mut total : i64 = prev;
     let mut j : i64 = 1;
     while (j < n) {
-        let cur : i64 = h.get(j as i32) ?? -1;
+        let cur : i64 = h.get(j) ?? -1;
         if (cur > prev) { return 1; }
         prev = cur;
         total = total + cur;

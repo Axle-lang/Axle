@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// std/collections — mutating a collection from inside `for (x of c)`.
+//
+// The loop binding borrows the slot it was read from, so the loop is
+// memory-safe only while that slot stays live: a body that removes the element
+// the binding names releases its storage, and reading the binding afterwards is
+// a use after free the compiler does not refuse. Taking from the binding before
+// mutating, and never retiring the binding's own slot, is the discipline.
+//
+// This sample retires the key visited on the first turn while the binding names
+// the key of the second turn: a slot other than the binding's, already walked,
+// so the removal is safe whatever order the table iterates in. The sum is the
+// check — a skipped or doubled visit shows up as a wrong total.
+//
+// exit codes: 1 — the walk did not visit every element once
+//             2 — no key was retired
+//             3 — the retired key is still in the set
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let set : HashSet<string> = new HashSet<string>();
+    set.add("a");
+    set.add("bb");
+    set.add("ccc");
+
+    let mut seen : i32 = 0;
+    let mut visits : i32 = 0;
+    let mut firstLength : i32 = 0;
+    let mut retired : bool = false;
+    for (k of set) {
+        let length : i32 = k.length;
+        seen = seen + length;
+        visits = visits + 1;
+        if (visits == 1) {
+            firstLength = length;
+        }
+        if (visits == 2) {
+            if (firstLength == 1) {
+                set.remove("a");
+            } else if (firstLength == 2) {
+                set.remove("bb");
+            } else {
+                set.remove("ccc");
+            }
+            retired = true;
+        }
+    }
+    // "a" + "bb" + "ccc": every element visited exactly once.
+    if (seen != 6) { return 1; }
+    if (!retired) { return 2; }
+    if (set.size() != 2) { return 3; }
+    return 0;
+}

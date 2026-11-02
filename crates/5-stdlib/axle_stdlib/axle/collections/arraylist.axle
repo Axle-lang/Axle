@@ -63,9 +63,9 @@ class ArrayList<T> {
         self.data = malloc<T>(INITIAL_CAPACITY);
     }
 
-    /** Number of elements currently stored. */
-    pub fn size(self) : i32 {
-        return self.len as i32;
+    /** The number of elements stored. */
+    pub fn size(self) : i64 {
+        return self.len;
     }
 
     /**
@@ -113,6 +113,7 @@ class ArrayList<T> {
         return self.data[slot];
     }
 
+
     /**
      * Drop every element. Resets the length to zero but keeps the
      * backing buffer, so subsequent `add`s reuse the existing capacity.
@@ -140,10 +141,8 @@ class ArrayList<T> {
         self.data = malloc<T>(newCap);
         self.cap = newCap;
 
-        let mut i : i64 = 0;
-        while (i < self.len) {
+        for (i of 0..self.len) {
             self.data[i] = oldData[i];
-            i = i + 1;
         }
     }
 
@@ -181,28 +180,15 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to read
      */
-    pub fn get(self, index : i32) : T | null {
-        // The widening is spelled twice — here and at the access — and
-        // binding it once above the guard would be wrong, in all three
-        // accessors. The shape is what `hir_analyses::relational`
-        // recognises as a bounded read, on two conditions: the fault
-        // guard is the body's *leading* statement, and the happy path
-        // mentions no local, because that subtree is cloned and spliced
-        // into the caller when the relational proof discharges the
-        // bound. A shared `let slot : i64 = index as i64;` breaks both
-        // at once, and the whole interprocedural elision — the nullable
-        // box, the poll and the bounds branch, gone at every call site
-        // that can prove its index — goes with it, to save one `sext`.
-        // `crates/6-tools/axle_cli/tests/integration/interproc_fault_ir.rs`
-        // is what turns that trade back into a red test.
-        if (index < 0 || (index as i64) >= self.len) {
+    pub fn get(self, index : i64) : T | null {
+        // The guard is the body's leading statement and the happy path mentions
+        // no local: that is the shape `hir_analyses::relational` splices into
+        // the caller to discharge the bound.
+        if (index < 0 || index >= self.len) {
             return null;
         }
-        // The guard proves `0 <= index < len <= capacity`, so the backing
-        // access is in bounds; skip the redundant per-access check exactly
-        // as `Vec::get` does with `unsafe { get_unchecked }`.
         unsafe {
-            return getUnchecked(self.data, index as i64);
+            return getUnchecked(self.data, index);
         }
     }
 
@@ -212,12 +198,12 @@ class ArrayList<T> {
      * @param index         zero-based position to read
      * @param defaultValue  returned when `index` is out of range
      */
-    pub fn getOrDefault(self, index : i32, defaultValue : T) : T {
-        if (index < 0 || (index as i64) >= self.len) {
+    pub fn getOrDefault(self, index : i64, defaultValue : T) : T {
+        if (index < 0 || index >= self.len) {
             return defaultValue;
         }
         unsafe {
-            return getUnchecked(self.data, index as i64);
+            return getUnchecked(self.data, index);
         }
     }
 
@@ -228,9 +214,9 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to read
      */
-    pub fn getUnchecked(self, index : i32) : T {
+    pub fn getUnchecked(self, index : i64) : T {
         unsafe {
-            return getUnchecked(self.data, index as i64);
+            return getUnchecked(self.data, index);
         }
     }
 
@@ -242,12 +228,12 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite
      * @param value  replacement element stored at `index`
      */
-    pub fn set(mut self, index : i32, value : T) : bool {
-        if (index < 0 || (index as i64) >= self.len) {
+    pub fn set(mut self, index : i64, value : T) : bool {
+        if (index < 0 || index >= self.len) {
             return false;
         }
         unsafe {
-            setUnchecked(self.data, index as i64, value);
+            setUnchecked(self.data, index, value);
         }
         return true;
     }
@@ -260,9 +246,9 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite
      * @param value  replacement element stored at `index`
      */
-    pub fn setUnchecked(mut self, index : i32, value : T) : void {
+    pub fn setUnchecked(mut self, index : i64, value : T) : void {
         unsafe {
-            setUnchecked(self.data, index as i64, value);
+            setUnchecked(self.data, index, value);
         }
     }
 
@@ -274,16 +260,15 @@ class ArrayList<T> {
      * @param index  zero-based position to overwrite; must be in `[0, size)`
      * @param value  replacement element stored at `index`
      */
-    pub fn replace(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
-        if (index < 0 || (index as i64) >= self.len) {
+    pub fn replace(mut self, index : i64, value : T) : T ! IndexOutOfBoundsException {
+        if (index < 0 || index >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.replace: index out of bounds");
         }
-        let slot : i64 = index as i64;
-        // Guard-proven in bounds (`0 <= slot < len <= capacity`) — the
-        // read and write skip their redundant per-access checks.
+        // Guard-proven in bounds (`0 <= index < len <= capacity`) — the read
+        // and write skip their redundant per-access checks.
         unsafe {
-            let previous : T = getUnchecked(self.data, slot);
-            setUnchecked(self.data, slot, value);
+            let previous : T = getUnchecked(self.data, index);
+            setUnchecked(self.data, index, value);
             return previous;
         }
     }
@@ -295,12 +280,11 @@ class ArrayList<T> {
      *
      * @param index  zero-based position to drop; must be in `[0, size)`
      */
-    pub fn removeAt(mut self, index : i32) : T ! IndexOutOfBoundsException {
-        if (index < 0 || (index as i64) >= self.len) {
+    pub fn removeAt(mut self, index : i64) : T ! IndexOutOfBoundsException {
+        if (index < 0 || index >= self.len) {
             throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
         }
-        let slot : i64 = index as i64;
-        let removed : T = self.data[slot];
+        let removed : T = self.data[index];
 
         // Compact into a fresh buffer rather than shifting in place. An
         // in-place left-shift (`data[i] = data[i+1]`) leaves the old last
@@ -315,13 +299,11 @@ class ArrayList<T> {
         let oldData : T[] = self.data;
         self.data = malloc<T>(self.cap);
         let mut w : i64 = 0;
-        let mut rd : i64 = 0;
-        while (rd < self.len) {
-            if (rd != slot) {
+        for (rd of 0..self.len) {
+            if (rd != index) {
                 self.data[w] = oldData[rd];
                 w = w + 1;
             }
-            rd = rd + 1;
         }
         self.len = self.len - 1;
         return removed;
@@ -355,11 +337,9 @@ class ArrayList<T> {
      *
      * @param value  element to search for; matched by `==`
      */
-    pub fn indexOf(self, value : T) : i32 {
-        let mut i : i64 = 0;
-        while (i < self.len) {
-            if (self.data[i] == value) { return i as i32; }
-            i = i + 1;
+    pub fn indexOf(self, value : T) : i64 {
+        for (i of 0..self.len) {
+            if (self.data[i] == value) { return i; }
         }
         return -1;
     }
@@ -606,13 +586,11 @@ class ArrayList<T> {
         // read-only keying loop auto-vectorises to a SIMD OR/AND reduction.
         let mut orAll : i64 = 0;
         let mut andAll : i64 = -1;
-        let mut i : i64 = 0;
         unsafe {
-            while (i < n) {
+            for (i of 0..n) {
                 let k : i64 = sortKey(getUnchecked(self.data, i)) ^ keyMask;
                 orAll = orAll | k;
                 andAll = andAll & k;
-                i = i + 1;
             }
         }
         let diff : i64 = orAll ^ andAll;
@@ -634,86 +612,73 @@ class ArrayList<T> {
         // scatters source → destination and swaps them (ping-pong), so no
         // per-pass copy-back is needed — at most one final copy at the end.
         let mut fromData : bool = true;
-        let mut byteIdx : i64 = 0;
-        while (byteIdx < 8) {
+        for (byteIdx of 0..8) {
             let varying : i64 = (diff >> (byteIdx * 8)) & 255;
             if (varying != 0) {
                 let mut count : i64[256] = i64[256];
                 let shift : i64 = byteIdx * 8;
 
-                // Histogram this byte. `count` is a fixed-size stack array,
-                // so `count[b]` (with `b = key & 255 < 256`) is bounds-
-                // elided by mask-range inference. Source direction is
-                // hoisted out of the loop so the inner body has no branch.
-                i = 0;
+                // Histogram this byte. `count[b]` (with `b < 256`) is
+                // bounds-elided by mask-range inference; the source direction
+                // is chosen outside the loop so the body has no branch.
                 unsafe {
                     if (fromData) {
-                        while (i < n) {
+                        for (i of 0..n) {
                             let b : i64 = ((sortKey(
                                 getUnchecked(self.data, i)
                             ) ^ keyMask) >> shift) & 255;
                             count[b] = count[b] + 1;
-                            i = i + 1;
                         }
                     } else {
-                        while (i < n) {
+                        for (i of 0..n) {
                             let b : i64 = ((sortKey(
                                 getUnchecked(scratch, i)
                             ) ^ keyMask) >> shift) & 255;
                             count[b] = count[b] + 1;
-                            i = i + 1;
                         }
                     }
                 }
 
                 // Prefix-sum the histogram into starting offsets, in place.
                 let mut offset : i64 = 0;
-                let mut d : i64 = 0;
-                while (d < 256) {
+                for (d of 0..256) {
                     let c : i64 = count[d];
                     count[d] = offset;
                     offset = offset + c;
-                    d = d + 1;
                 }
 
                 // Stable scatter source → destination, moving only the
                 // elements. Both directions are spelled out so no buffer
                 // crosses a call boundary and the inner body is branchless.
-                i = 0;
                 unsafe {
                     if (fromData) {
-                        while (i < n) {
+                        for (i of 0..n) {
                             let e : T = getUnchecked(self.data, i);
                             let b : i64 = ((sortKey(e) ^ keyMask) >> shift) & 255;
                             let pos : i64 = count[b];
                             count[b] = pos + 1;
                             setUnchecked(scratch, pos, e);
-                            i = i + 1;
                         }
                     } else {
-                        while (i < n) {
+                        for (i of 0..n) {
                             let e : T = getUnchecked(scratch, i);
                             let b : i64 = ((sortKey(e) ^ keyMask) >> shift) & 255;
                             let pos : i64 = count[b];
                             count[b] = pos + 1;
                             setUnchecked(self.data, pos, e);
-                            i = i + 1;
                         }
                     }
                 }
                 fromData = !fromData;
             }
-            byteIdx = byteIdx + 1;
         }
 
         // An odd number of executed passes leaves the sorted result in the
         // scratch buffer; one final copy brings it back into the list.
         if (!fromData) {
-            i = 0;
             unsafe {
-                while (i < n) {
+                for (i of 0..n) {
                     setUnchecked(self.data, i, getUnchecked(scratch, i));
-                    i = i + 1;
                 }
             }
         }

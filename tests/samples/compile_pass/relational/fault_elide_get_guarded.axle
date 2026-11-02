@@ -13,8 +13,8 @@ fn main() : i32 {
     list.add(30);
     let mut i : i64 = 0;
     let mut total : i64 = 0;
-    while (i < (list.size() as i64)) {
-        let v : i64 = list.get(i as i32) ?? 0;
+    while (i < list.size()) {
+        let v : i64 = list.get(i) ?? 0;
         total = total + v;
         i = i + 1;
     }

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 40
+// An index proven `0 <= parent < h.size()` needs no cast: the `?? 0` box of
+// `h.get(parent)` folds. Paired with `relational_index_narrowed_uncovered`, where
+// the index is narrowed to `i16` first and the box is kept.
+use std::collections::arraylist::ArrayList;
+
+fn siftSum(h : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
+    let mut acc : i64 = 0;
+    let mut i : i64 = n;
+    while (i > 0 && i < h.size()) {
+        let parent : i64 = (i - 1) / 2;         // 0 <= parent < i < h.size()
+        acc = acc + (h.get(parent) ?? 0);
+        i = i - 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let h : ArrayList<i64> = new ArrayList<i64>();
+    h.add(10); h.add(20); h.add(30); h.add(40);
+    try { return siftSum(h, 3) as i32; } catch e : IndexOutOfBoundsException { return 1; }
+}

@@ -14,8 +14,8 @@ fn main() : i32 {
     names.add("cde");
     let mut i : i64 = 0;
     let mut total : i64 = 0;
-    while (i < (names.size() as i64)) {
-        let s : string = names.get(i as i32) ?? "";
+    while (i < names.size()) {
+        let s : string = names.get(i) ?? "";
         total = total + (s.length as i64);
         i = i + 1;
     }

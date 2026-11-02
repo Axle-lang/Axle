@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// std/collections — `size()` answers the exact count as an `i64`; there is no
+// narrower view to keep in step.
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let xs : ArrayList<i32> = new ArrayList<i32>();
+    let s : HashSet<i32> = new HashSet<i32>();
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+
+    for (i of 0..5) {
+        xs.add(i);
+        s.add(i);
+        m.put(i, i * i);
+    }
+    if (xs.size() != 5) { return 1; }
+    if (s.size() != 5) { return 2; }
+    if (m.size() != 5) { return 3; }
+
+    xs.clear();
+    if (xs.size() != 0) { return 4; }
+
+    let n : i64 = xs.size();
+    if (n != 0) { return 5; }
+    return 0;
+}

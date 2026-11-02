@@ -28,12 +28,12 @@ fn main() : i32 {
     let mut sum : i64 = 0;
     i = 0;
     while (i < n) {
-        sum = sum + (l.get(i as i32) ?? 0);
+        sum = sum + (l.get(i) ?? 0);
         i = i + 1;
     }
     println(sum);
     println(l.get(0) ?? 0);
-    println(l.get((n / 2) as i32) ?? 0);
-    println(l.get((n - 1) as i32) ?? 0);
+    println(l.get(n / 2) ?? 0);
+    println(l.get(n - 1) ?? 0);
     return 0;
 }

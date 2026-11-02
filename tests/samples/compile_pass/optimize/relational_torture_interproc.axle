@@ -34,16 +34,16 @@ class Grid {
 }
 
 // Interproc entry-fact: every call site passes n <= list.size(); internal
-// get(i<n) elides. Nested with a quotient inner loop (narrowing i32 cast).
-fn digest(list : ArrayList<i64>, n : i32) : i64 ! IndexOutOfBoundsException {
+// get(i<n) elides. Nested with a quotient inner loop.
+fn digest(list : ArrayList<i64>, n : i64) : i64 ! IndexOutOfBoundsException {
     let mut acc : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         acc = acc + (list.get(i) ?? 0); // i < n <= list.size()
-        let mut d : i64 = i as i64;
+        let mut d : i64 = i;
         while (d > 0) {
             let p : i64 = (d - 1) / 2;
-            acc = acc + (list.get(p as i32) ?? 0); // p < d <= i < n <= size, narrowing i32
+            acc = acc + (list.get(p) ?? 0); // p < d <= i < n <= size
             d = d - 1;
         }
         i = i + 1;
@@ -64,17 +64,13 @@ fn sumGrid(g : Grid, upTo : i64) : i64 {
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let g : Grid = new Grid();
-    let mut k : i64 = 0;
-    while (k < 20) {
+    for (k of 0..20) {
         g.put(k * 3 + 1);
-        k = k + 1;
     }
 
     let list : ArrayList<i64> = new ArrayList<i64>();
-    let mut j : i64 = 0;
-    while (j < 15) {
+    for (j of 0..15) {
         list.add(g.get(j));
-        j = j + 1;
     }
 
     let mut total : i64 = 0;

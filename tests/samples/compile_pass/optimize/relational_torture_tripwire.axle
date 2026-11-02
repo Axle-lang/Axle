@@ -50,17 +50,17 @@ fn main() : i32 ! IndexOutOfBoundsException {
         total = total + (buf.get(s) ?? 0);
         s = s + 1;
     }
-    let mut d : i64 = (buf.size() as i64) - 1;
+    let mut d : i64 = buf.size() - 1;
     while (d > 0) {
         let p : i64 = (d - 1) / 2;
-        total = total + (buf.get(p as i32) ?? 0);
+        total = total + (buf.get(p) ?? 0);
         d = d - 1;
     }
     // TRIPWIRE: a data-dependent OOB set that MUST keep its check (throws → caught).
     // idx = (b.at(0)=0 ... but we force OOB): buf has size 6, set at 6+ must throw.
     let bad : i64 = (b.len * 2) & 15; // 6*2=12, &15 = 12 >= buf.size()=6 → OOB
     try {
-        buf.replace(bad as i32, 999); // MUST throw IndexOutOfBounds (over-elision → heap write)
+        buf.replace(bad, 999); // MUST throw IndexOutOfBounds (over-elision → heap write)
         return 200;               // WRONG: only reached if the check was elided
     } catch e : IndexOutOfBoundsException {
         return ((total + 7) % 100) as i32 + 100; // correct path

@@ -85,9 +85,9 @@ class HashMap<K, V> {
         }
     }
 
-    /** Number of live entries currently stored. */
-    pub fn size(self) : i32 {
-        return self.len as i32;
+    /** The number of live entries stored. */
+    pub fn size(self) : i64 {
+        return self.len;
     }
 
     /** True when no live entries are stored. */
@@ -129,6 +129,7 @@ class HashMap<K, V> {
     pub fn elementAt(self, slot : i64) : K {
         return self.keys[slot];
     }
+
 
     /** Reset every slot to empty and drop all entries and tombstones. */
     pub fn clear(mut self) : void {
@@ -359,8 +360,7 @@ class HashMap<K, V> {
             i = i + 1;
         }
 
-        let mut oldSlot : i64 = 0;
-        while (oldSlot < oldCap) {
+        for (oldSlot of 0..oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
             // MSB clear → occupied (excludes 0x80 empty AND 0xFE
             // tombstone — both have the high bit set). Tombstones
@@ -371,7 +371,6 @@ class HashMap<K, V> {
                 let h : i64 = hash_key(key);
                 self.__insertRaw(key, value, h);
             }
-            oldSlot = oldSlot + 1;
         }
         // oldMeta / oldKeys / oldVals are dynamic arrays — the
         // compiler's auto-free transform drops them at scope exit.
@@ -464,12 +463,11 @@ class HashMap<K, V> {
     }
 
     /**
-     * Single-probe variant of `get` — returns `defaultValue` on miss
-     * instead of throwing. Matches the `getOrDefault` shape so
-     * hot-path lookup loops can avoid the `containsKey + get` double
-     * probe (the only safe way to use `get` without catching the
-     * exception). Algorithm body is identical to `get` ; the only
-     * difference is the miss branch.
+     * Single-probe variant of `get` — returns `defaultValue` on a miss. Both
+     * answer a miss without raising (`get` returns `null`), and both are one
+     * probe, so this is the shape a hot lookup loop writes: it avoids a
+     * second walk for the default. Algorithm body is identical to `get`;
+     * the only difference is the miss branch.
      *
      * @param key           key to look up; matched by `==`
      * @param defaultValue  value returned unchanged when `key` is absent
