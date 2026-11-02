@@ -258,6 +258,13 @@ container never reach this arm as a `HeapAlloc`: the `owned_stack` step
 above already promoted them to `StackAlloc`. A child that reaches it
 therefore belongs to a container that escaped and correctly stays heap.
 
+An **element** store into an owned `T[]` takes the same tie. The array's
+teardown walks its live slots and frees each one (`FreeArray` with a
+`DtorThenFree` cleanup), so an object placed there is force-marked heap just as
+a `HeapOwned` field value is. That is what bounds the per-slot free to heap
+classes: a stack-promoted or arena-resident object would be freed by
+`libc::free` through a pointer the allocator never handed out.
+
 ### The declared convention is not the whole answer
 
 A parameter's declared `OwnershipKind` answers a different question from the

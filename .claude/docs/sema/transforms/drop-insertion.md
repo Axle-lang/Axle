@@ -110,6 +110,13 @@ read out of a field or an array is never released as a second owner. A local
 (`synth_dtor/field_cleanup.rs`). A bare trait-typed field is still refused
 (E0709).
 
+A `dyn Trait` **local** is a reclaimable owned type, so a reassignment
+(`c = new Big(2)`) releases the value it displaces before the store and scope
+exit releases the last one. The type alone cannot answer it — `User(Cell)` is a
+trait or a struct value — so `bindings/reclaimable_ty.rs` reads the program's
+trait set; the release is the same `DropTraitObject` the scope exit emits. A
+`TraitObject { .. }` local names its trait in the type and needs no table.
+
 ### Reassignment
 
 `a = c` moves the one name it names. Every other name that reached `a`'s previous
@@ -244,7 +251,11 @@ owner in. Any doubt leaks, and nothing is double-freed.
 Inside a **constructor**, a field's first store displaces nothing, because the slot
 holds what `zero_init` left. A store releases only when an earlier store to the same
 field sits in the body's own statement list. That covers a field initialiser that
-the constructor assigns over.
+the constructor assigns over. The "same field" is a place, so it carries the
+receiver: only a store through `self` is about this object's `zero_init` value. A
+store through another object's receiver (`parent.next = …`) neither displaces a
+value this constructor placed nor marks the pair as stored, so the first `self`
+store of that field is still its initialisation.
 
 ## Local reclaim
 
@@ -320,6 +331,16 @@ Every other appearance refuses the place: `let k = arr[i]`, an element passed or
 returned, a field that names storage (a borrowed view), or an element store whose
 value may be an alias. A refused place keeps the teardown walk and leaks what a
 store overwrites — never a second release.
+
+The same proof answers two element kinds whose teardown is not a storage
+release, because an overwrite still owes the slot something:
+
+- a `Shared<U>[]` / `Weak<U>[]` slot — the displaced value's count is
+  decremented (`RefcountDec` / `WeakDec`) through the same `ReclaimSlot` the
+  collection mutators use. This is a local array's shape; the field candidate
+  set names only object slots;
+- a heap class with no `drop()` — the displaced object is freed even though
+  there is no destructor to run, in a local array and in a `T[]` field.
 
 `element_reclaim` states that rule once and computes two sets from it:
 `LocalElementOwners` refines a body's `sole_object_owners`, and
@@ -453,11 +474,17 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   stamped `payload_moved_out` alongside the binder, and the ownership flow
   refuses any later read of it (E0501): the slot is cleared, so a second match
   or a pass by value would carry null.
-- The **arm value** is not a binder transfer: when an arm yields its binder
-  (`match s { Slot::Full(x) => x }`), a local scrutinee still releases the
-  payload and the yielded value is an alias; over a parameter, `store_away`
-  marks the parameter `Sole` and `returns_fresh` proves the yielded value the
-  caller's, so the caller surrenders the enum and releases the result.
+- The **arm value** is a binder transfer when an arm yields its binder
+  (`match s { Slot::Full(x) => x }`). Over a parameter, `store_away` marks the
+  parameter `Sole` and `returns_fresh` proves the yielded value the caller's, so
+  the caller surrenders the enum and releases the result. Over a **local**
+  scrutinee the same proof holds only for a stamped binder: the stamp cleared the
+  union slot, so the local's `DropEnumPayload` does not release the payload and
+  `returns_fresh::match_storage` proves the result `SoleOwner`. The leaving walk
+  follows a control-flow carrier, so the value-position spelling
+  `return match s { … => x, … }` stamps exactly as `return x` inside the arm
+  does. An unstamped local still releases the payload; the result stays unproven
+  — a leak, never a double free.
 
 ## Limits / Uncabled
 

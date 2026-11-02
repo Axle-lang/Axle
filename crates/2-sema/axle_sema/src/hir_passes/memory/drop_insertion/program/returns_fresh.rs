@@ -267,6 +267,12 @@ fn returned_storage_under(
     } = collect_binding_writes(&f.body);
     let transferred = Transferred::of(f, &written_locals, &written_params);
     let parked = ParkedLocals::of(&f.body, callees.retains);
+    let payload_binders: HashSet<LocalId> = f
+        .locals
+        .iter()
+        .filter(|local| local.binder_owns_payload)
+        .map(|local| local.id)
+        .collect();
     let mut ctx = PathCtx {
         proven,
         resolve: callees.resolve,
@@ -274,6 +280,7 @@ fn returned_storage_under(
         transferred: &transferred,
         written: &written_locals,
         parked: &parked,
+        payload_binders: &payload_binders,
         fresh_locals: HashMap::new(),
     };
     // The locals that hold a proven value: declared from one and never
@@ -310,6 +317,11 @@ struct PathCtx<'a> {
     /// The locals and parameters the body hands to a second owner: one of them
     /// is not the caller's alone however it was declared or transferred in.
     parked: &'a ParkedLocals,
+    /// The payload binders `payload_binder_move` stamped
+    /// ([`axle_hir::HirLocal::binder_owns_payload`]): their union slot is
+    /// cleared for the arm, so a returned binder hands the payload out instead
+    /// of aliasing what the local enum still releases.
+    payload_binders: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
     fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
@@ -367,15 +379,20 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
 /// Every other arm is judged as its own expression, so a fresh allocation stays
 /// fresh and an unproven value keeps the whole match unproven.
 ///
-/// A **local** scrutinee is deliberately not proven here: the enum still lives
-/// in this body and releases the payload at scope exit, so the value handed
-/// back is an alias — proving it would free the payload twice.
+/// A **local** scrutinee is proven only when the yielding binder is stamped
+/// ([`axle_hir::HirLocal::binder_owns_payload`]): the stamp cleared the union
+/// slot, so the local's scope-exit teardown does not release the payload and
+/// the value handed back has one owner — the caller. `SoleOwner` rather than
+/// `FreshAlloc`, because the enum may itself have arrived from a callee, which
+/// forbids the `noalias` promise.
 fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let scrutinee = peel_transparent(&m.scrutinee);
     let over_parameter = matches!(
-        &peel_transparent(&m.scrutinee).kind,
+        &scrutinee.kind,
         HirExprKind::Param(_) | HirExprKind::SelfExpr
     );
-    if !over_parameter {
+    let over_local = matches!(&scrutinee.kind, HirExprKind::Local(_));
+    if !over_parameter && !over_local {
         return ReturnedStorage::Unproven;
     }
     let mut verdict = ReturnedStorage::FreshAlloc;
@@ -385,7 +402,10 @@ fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
         };
         let body = peel_transparent(&arm.body);
         let yields_binder = match &body.kind {
-            HirExprKind::Local(local) => bindings.iter().any(|(_, binder)| binder == local),
+            HirExprKind::Local(local) => {
+                bindings.iter().any(|(_, binder)| binder == local)
+                    && (over_parameter || ctx.payload_binders.contains(local))
+            }
             _ => false,
         };
         let handed_out = if yields_binder {
@@ -430,8 +450,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
-        ParamId, PassId, Reason, Stamped, TypeId,
+        HirFunctionKind, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId, HirPattern,
+        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, PassId, Reason, Stamped, TypeId,
     };
 
     use super::*;
@@ -1302,6 +1322,132 @@ fn main() : i32 {
             verdicts[make.id.0 as usize],
             ReturnedStorage::FreshAlloc,
             "the caller owns the returned trait application"
+        );
+    }
+
+    /// `fn mine() : Box { let s = Slot::Full(new Box()); return match s {
+    /// Slot::Full(g) => g, Slot::Empty => new Box() }; }` with `g` stamped by
+    /// `payload_binder_move`: the stamp cleared the union slot, so the local `s`
+    /// does not release the payload and the caller solely owns what comes back.
+    /// Without the stamp the same path aliases the local's release.
+    fn match_over_a_local(binder_stamped: bool) -> HirFunction {
+        let enum_ty = TypeId::new(2);
+        let scrutinee = LocalId::new(0);
+        let binder = LocalId::new(1);
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::User(enum_ty),
+            HirExprKind::EnumCtor {
+                enum_ty,
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![heap_alloc()],
+            },
+        );
+        let matched = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::User(enum_ty),
+                    HirExprKind::Local(scrutinee),
+                )),
+                arms: vec![
+                    HirMatchArm {
+                        pattern: HirPattern::EnumVariant {
+                            enum_ty,
+                            variant_index: 0,
+                            discriminant: 0,
+                            bindings: vec![(0, binder)],
+                        },
+                        guard: None,
+                        body: HirExpr::new(
+                            HirNodeId::new(0),
+                            sp(),
+                            box_ty(),
+                            HirExprKind::Local(binder),
+                        ),
+                        span: sp(),
+                    },
+                    HirMatchArm {
+                        pattern: HirPattern::EnumVariant {
+                            enum_ty,
+                            variant_index: 1,
+                            discriminant: 1,
+                            bindings: Vec::new(),
+                        },
+                        guard: None,
+                        body: heap_alloc(),
+                        span: sp(),
+                    },
+                ],
+            }),
+        );
+        let mut binder_local = HirLocal {
+            id: binder,
+            name: "g".into(),
+            ty: box_ty(),
+            span: sp(),
+            ..Default::default()
+        };
+        if binder_stamped {
+            binder_local.set_binder_owns_payload(true);
+        }
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "mine".into(),
+            kind: HirFunctionKind::Free,
+            return_type: box_ty(),
+            locals: vec![
+                HirLocal {
+                    id: scrutinee,
+                    name: "s".into(),
+                    ty: HirType::User(enum_ty),
+                    span: sp(),
+                    ..Default::default()
+                },
+                binder_local,
+            ],
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(
+                        HirStmtKind::VariableDecl(HirVariableDecl {
+                            local: scrutinee,
+                            name: "s".into(),
+                            ty: HirType::User(enum_ty),
+                            init: Some(ctor),
+                            mutability: Mutability::Immutable,
+                        }),
+                        sp(),
+                    ),
+                    HirStmt::new(HirStmtKind::Return(Some(matched)), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_match_over_a_local_with_a_stamped_binder_hands_the_payload_over() {
+        assert_eq!(
+            returned_storage(&match_over_a_local(true)),
+            ReturnedStorage::SoleOwner,
+            "the cleared union slot leaves the returned binder the payload's only owner"
+        );
+    }
+
+    #[test]
+    fn test_match_over_a_local_without_the_stamp_is_unproven() {
+        assert_eq!(
+            returned_storage(&match_over_a_local(false)),
+            ReturnedStorage::Unproven,
+            "the local enum still releases the payload, so the returned value aliases it"
         );
     }
 }

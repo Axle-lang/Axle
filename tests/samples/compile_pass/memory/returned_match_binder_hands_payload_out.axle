@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `return match s { Slot::Full(g) => g, … }` hands the payload out of the local
+// enum: the union slot is cleared for the arm, and the returned binder is the
+// caller's. Each call constructs exactly one `Guard`, so its destructor must
+// run exactly once — twice is a double free, zero is a leak.
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    c : Shared<Counter>;
+
+    constructor(ctr : Shared<Counter>) {
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn f(ctr : Shared<Counter>) : Guard {
+    let s : Slot = Slot::Full(new Guard(ctr));
+    return match s {
+        Slot::Full(g) => g,
+        Slot::Empty => new Guard(ctr),
+    };
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    {
+        let a : Guard = f(ctr);
+        let b : Guard = f(ctr);
+    }
+    if (ctr.hits != 2) { return 1; }
+    return 0;
+}

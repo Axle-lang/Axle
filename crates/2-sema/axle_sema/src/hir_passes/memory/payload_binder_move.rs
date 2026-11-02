@@ -22,7 +22,9 @@
 //! `throw x`, `spawn` hand-over, the `Shared` transitions — plus an
 //! enum-payload operand, which takes sole possession exactly as a consuming
 //! parameter does. Every other use is a read, and a read leaves the scrutinee
-//! the payload.
+//! the payload. A control-flow value in one of those positions carries the arm
+//! bodies that reach it, so `return match s { … => g, … }` is the same transfer
+//! as `return g` written inside the arm.
 //!
 //! ## What the model covers
 //!
@@ -41,8 +43,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal, HirPattern, HirProgram,
-    HirStmt, HirStmtKind, LocalId, PlaceRef,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
+    HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId, PlaceRef,
 };
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -182,9 +184,29 @@ impl<'a> LeavingLocals<'a> {
     /// Note `value` as leaving when it names a binding outright. A projection
     /// (`g.field`) is not the binder: a pattern binding's declared type is the
     /// payload itself, and the payload's own teardown owns what it reaches.
+    ///
+    /// A control-flow value carries the arm bodies that reach the leaving
+    /// position, so every branch is followed: `return match s { … => g, … }`
+    /// hands `g` out exactly as `return g` does, and answering only the bare
+    /// form leaves that payload owned by both the caller and the local enum.
     fn note(&mut self, value: &HirExpr) {
-        if let HirExprKind::Local(id) = &peel_transparent(value).kind {
+        let value = peel_transparent(value);
+        if let HirExprKind::Local(id) = &value.kind {
             self.locals.insert(*id);
+        }
+        let Some(branches) = value.as_control_flow() else {
+            return;
+        };
+        match branches {
+            // A block's value is its tail. `for_each_branch` leaves that
+            // position to the block level (the escape walk's value-out set),
+            // but here the tail is exactly the value that leaves.
+            ControlFlowRef::Block(block) => {
+                if let Some(result) = &block.result {
+                    self.note(result);
+                }
+            }
+            other => other.for_each_branch(|branch| self.note(branch)),
         }
     }
 }
@@ -596,6 +618,25 @@ mod tests {
         assert!(
             stamped(&mut program),
             "a returned binder leaves the frame with the payload"
+        );
+    }
+
+    /// The same transfer spelled as the return value itself:
+    /// `return match s { Slot::Full(g) => g, … }`. The binder leaves through a
+    /// control-flow carrier, and missing it leaves the local enum's teardown
+    /// releasing a payload the caller also owns.
+    #[test]
+    fn test_payload_binder_returned_through_a_value_position_match_is_stamped() {
+        let (mut program, mut f) = scene(local(1, HirType::String), HirType::String);
+        let HirStmtKind::Expression(matched) = &f.body.stmts[1].kind else {
+            panic!("the fixture parks the match in statement position");
+        };
+        let matched = matched.clone();
+        f.body.stmts[1] = HirStmt::new(HirStmtKind::Return(Some(matched)), sp());
+        program.push_function(f);
+        assert!(
+            stamped(&mut program),
+            "the returned match's arm value hands the binder out"
         );
     }
 
