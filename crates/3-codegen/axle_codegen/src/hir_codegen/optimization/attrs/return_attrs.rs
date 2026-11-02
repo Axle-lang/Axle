@@ -27,7 +27,7 @@
 
 use axle_hir::{HirFunction, HirType};
 
-use axle_codegen_kernel::annotate::{AttrKind, ReturnAttrPlan};
+use axle_codegen_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
 
 use crate::hir_codegen::optimization::attrs::pointee;
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -52,14 +52,22 @@ pub(in crate::hir_codegen) fn plan(
     if read::function::returns_fresh_alloc(f) {
         attrs.push(AttrKind::Noalias);
     }
+    // One layout drives both claims, so a class cannot be one size as an
+    // argument and another as a result.
+    let (dereferenceable, align) = match nonnull
+        .then(|| pointee::layout_of(cg, effective_return))
+        .flatten()
+    {
+        Some(layout) => (
+            Some(layout.size),
+            ProvenAlignment::from_abi_alignment(layout.align),
+        ),
+        None => (None, None),
+    };
     ReturnAttrPlan {
         attrs,
-        // The same derivation the parameter slots use, so a class cannot be
-        // one size as an argument and another as a result.
-        dereferenceable: nonnull
-            .then(|| pointee::layout_of(cg, effective_return))
-            .flatten()
-            .map(|l| l.size),
+        dereferenceable,
+        align,
     }
 }
 
@@ -80,6 +88,8 @@ mod tests {
     /// empty struct.
     const CLASS_ID: TypeId = TypeId::new(3);
     const CLASS_SIZE_BYTES: u64 = 16;
+    /// Two `i64` fields: the ABI alignment the plan states.
+    const CLASS_ALIGN_BYTES: u32 = 8;
 
     fn cg_with_class<'ctx, 'hir>(
         context: &'ctx Context,
@@ -127,6 +137,7 @@ mod tests {
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
+                align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
             }
         );
         assert_eq!(
@@ -134,6 +145,7 @@ mod tests {
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef, AttrKind::Noalias],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
+                align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
             }
         );
     }
@@ -153,6 +165,7 @@ mod tests {
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Noalias],
                 dereferenceable: None,
+                align: None,
             }
         );
     }
@@ -201,6 +214,7 @@ mod tests {
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
+                align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
             }
         );
     }

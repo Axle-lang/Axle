@@ -199,8 +199,8 @@ impl RuntimeAttrSet {
     }
 
     /// The return position: `noalias` or nothing. A runtime helper promises
-    /// no byte count — `dereferenceable` is the user-function path's, where a
-    /// class layout backs the claim.
+    /// no byte count and no pointee alignment — `dereferenceable` and `align`
+    /// are the user-function path's, where a class layout backs the claim.
     fn return_plan(self) -> ReturnAttrPlan {
         ReturnAttrPlan {
             attrs: if self.returns_noalias {
@@ -209,6 +209,7 @@ impl RuntimeAttrSet {
                 Vec::new()
             },
             dereferenceable: None,
+            align: None,
         }
     }
 }
@@ -1929,7 +1930,7 @@ mod tests {
                 )],
                 ret: ReturnAttrPlan {
                     attrs: vec![AttrKind::Noalias],
-                    dereferenceable: None,
+                    ..Default::default()
                 },
                 ..Default::default()
             }
