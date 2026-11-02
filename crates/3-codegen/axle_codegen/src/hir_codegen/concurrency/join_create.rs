@@ -69,7 +69,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     let len_gep = cg
         .ir()
         .array_len_field(futures_ptr, labels::LL_JOIN_LEN_GEP)?;
-    let count = cg.ir().load_int_at(len_gep, labels::LL_JOIN_LEN_GEP)?;
+    let count = cg.ir().load_int_at(len_gep, labels::LL_JOIN_LEN_LOAD)?;
 
     // The collector takes the buffer and the element's release: from here on
     // the join owns both, whichever way it ends.

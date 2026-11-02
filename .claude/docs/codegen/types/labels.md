@@ -101,6 +101,10 @@ them:
   value crossing into and back out of the runtime's uniform `i64` slot. One
   name per direction rather than one per encoding: the kernel's
   `widen_to_abi64` names its own intermediate steps.
+- **Join header** — `LL_JOIN_LEN_GEP` and `LL_JOIN_LEN_LOAD` name the header
+  GEP and the length load it feeds. Two instructions, two names: sharing one
+  leaves LLVM renaming the load, and a dump guard asserting on the GEP then
+  reads the wrong instruction.
 - **Nullable** — `LL_NULLABLE_*` (`_PRESENT` / `_VALUE` / `_IS_NULL`
   for the present/null diamond; `_BOTH_PRESENT` / `_NEITHER` / `_SELECT`
   for two-operand nullable combines; `_STREQ` / `_STREQ_MERGE` for
