@@ -324,13 +324,19 @@ extern "C" fn parseU64(s : string) : u64 ! ParseException;
 /**
  * Parse an IEEE-754 `f64`, trimming surrounding Unicode whitespace first.
  *
+ * The grammar is the one a source literal has: `inf`, `infinity`, `NaN` and
+ * an exponent too large for `f64` are refused rather than answered as the
+ * non-finite value they would produce.
+ *
  * @param s    floating-point text to parse
- * @throws ParseException when the text is not a valid float literal.
+ * @throws ParseException when the text is not a finite float literal.
  */
 extern "C" fn parseF64(s : string) : f64 ! ParseException; // IEEE-754
 
 /**
- * Parse `"true"` / `"false"` (after trimming Unicode whitespace).
+ * Parse `"true"` / `"false"` (after trimming Unicode whitespace), in any ASCII
+ * case. `"1"`, `"0"`, `"yes"` and `"no"` are not boolean literals in this
+ * language's source and are refused here too.
  *
  * @param s    bool text to parse
  * @throws ParseException for any other text.
@@ -1424,10 +1430,8 @@ class StringBuilder {
             src = src + width;
         }
 
-        let mut i : i64 = 0;
-        while (i < self.len) {
+        for (i of 0..self.len) {
             self.data[i] = scratch[i];
-            i = i + 1;
         }
         return self;
     }

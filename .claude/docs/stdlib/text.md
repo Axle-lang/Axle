@@ -60,6 +60,12 @@ Called by name in user code:
 | `bytesToStringStrict(buf, len)` | `(i8[], i64) : string` | `IllegalArgumentException` |
 | `bufferAddr(buf)` | `(i8[]) : i64` | — |
 
+The float and boolean parsers accept exactly the literals the source grammar
+has. `parseF64` refuses `inf`, `infinity`, `NaN` and an exponent that overflows
+to an infinity (`1e400`), so its result is always finite; underflow to zero is
+ordinary rounding and is accepted. `parseBool` accepts `true` / `false` in any
+ASCII case and refuses `1`, `0`, `yes` and `no`.
+
 `bytesToString` and `bufferAddr` are the two safe bridges the module's own string builders use. They materialise a `string` from a scratch byte buffer, and they confine the one `array → ptr` decay to a native call inside an `unsafe` block, so a call site carries no raw cast.
 
 Two gateways, not one:

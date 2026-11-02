@@ -290,10 +290,23 @@ fn __axle_stdlib_text_parseU64(s: AxleString, err: *mut AxleException) -> u64 {
     }
 }
 
+/// `f64` text, restricted to finite numbers.
+///
+/// Rust's parser also accepts `inf`/`NaN` and answers `1e400` with an infinity;
+/// neither is a value the source can spell, so both raise `ParseException`.
+/// Underflow stays: a literal too small for `f64` is zero by rounding.
 #[axle_native]
 fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
     match s.as_str().trim().parse::<f64>() {
-        Ok(v) => v,
+        Ok(v) if v.is_finite() => v,
+        Ok(_) => {
+            raise(
+                err,
+                exception_class_name::PARSE_EXCEPTION,
+                format!("parseF64({:?}): not a finite number", s.as_str()),
+            );
+            0.0
+        }
         Err(e) => {
             raise(
                 err,
@@ -305,14 +318,15 @@ fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
     }
 }
 
+/// `true` / `false` in any ASCII case, and nothing else.
 #[axle_native]
 fn __axle_stdlib_text_parseBool(s: AxleString, err: *mut AxleException) -> bool {
     // `to_ascii_lowercase()` would allocate a whole `String` just to compare
-    // against six literals; `eq_ignore_ascii_case` compares in place.
+    // against two literals; `eq_ignore_ascii_case` compares in place.
     let t = s.as_str().trim();
-    if t.eq_ignore_ascii_case("true") || t == "1" || t.eq_ignore_ascii_case("yes") {
+    if t.eq_ignore_ascii_case("true") {
         true
-    } else if t.eq_ignore_ascii_case("false") || t == "0" || t.eq_ignore_ascii_case("no") {
+    } else if t.eq_ignore_ascii_case("false") {
         false
     } else {
         raise(
@@ -498,22 +512,56 @@ mod tests {
     }
 
     #[test]
-    fn parse_bool_accepts_case_insensitive_literals() {
+    fn test_parse_bool_accepts_the_two_literals_in_any_ascii_case() {
         let mut e = AxleException;
         assert!(__axle_stdlib_text_parseBool(s("TRUE"), &mut e));
-        assert!(__axle_stdlib_text_parseBool(s("Yes"), &mut e));
-        assert!(__axle_stdlib_text_parseBool(s("1"), &mut e));
+        assert!(__axle_stdlib_text_parseBool(s("true"), &mut e));
         assert!(!__axle_stdlib_text_parseBool(s("false"), &mut e));
-        assert!(!__axle_stdlib_text_parseBool(s("No"), &mut e));
-        assert!(!__axle_stdlib_text_parseBool(s("0"), &mut e));
+        assert!(!__axle_stdlib_text_parseBool(s("FALSE"), &mut e));
+    }
+
+    /// The numeric and word spellings are refused, not decoded.
+    #[test]
+    fn test_parse_bool_refuses_numeric_and_word_spellings() {
+        for text in ["1", "0", "yes", "no", "y", "n", "on", "off"] {
+            let mut e = AxleException;
+            assert!(
+                !__axle_stdlib_text_parseBool(s(text), &mut e),
+                "{text:?} is not a boolean literal"
+            );
+        }
     }
 
     #[test]
-    fn parse_bool_rejects_unrecognized_input() {
+    fn test_parse_bool_rejects_unrecognized_input() {
         let mut e = AxleException;
         // The unrecognized-input path raises `PARSE_EXCEPTION` and returns
         // `false` as the post-exception placeholder value.
         assert!(!__axle_stdlib_text_parseBool(s("x"), &mut e));
+    }
+
+    /// A float literal, its exponent form and the smallest/largest finite
+    /// values parse; the unit of the check is the value, not its spelling.
+    #[test]
+    fn test_parse_f64_accepts_finite_numbers() {
+        let mut e = AxleException;
+        assert_eq!(__axle_stdlib_text_parseF64(s(" 2.5 "), &mut e), 2.5);
+        assert_eq!(__axle_stdlib_text_parseF64(s("-1e3"), &mut e), -1000.0);
+        assert_eq!(__axle_stdlib_text_parseF64(s("0"), &mut e), 0.0);
+        assert_eq!(
+            __axle_stdlib_text_parseF64(s("1.7976931348623157e308"), &mut e),
+            f64::MAX
+        );
+    }
+
+    /// `inf`, `NaN` and an overflowing exponent are refused.
+    #[test]
+    fn test_parse_f64_refuses_non_finite_spellings_and_overflow() {
+        for text in ["inf", "-inf", "infinity", "NaN", "nan", "1e400", "-1e400"] {
+            let mut e = AxleException;
+            let v = __axle_stdlib_text_parseF64(s(text), &mut e);
+            assert_eq!(v, 0.0, "{text:?} answers the post-exception placeholder");
+        }
     }
 
     #[test]
