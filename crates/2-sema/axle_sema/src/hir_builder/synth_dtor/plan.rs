@@ -64,6 +64,10 @@ pub(super) struct DtorFacts<'a> {
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
     pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
+    /// The program's type table and stdlib handle set, so an element cleanup
+    /// tells a heap class from an inline struct/enum or a handle.
+    pub(super) types: &'a [(TypeId, HirTypeDef)],
+    pub(super) handle_classes: &'a HashSet<TypeId>,
 }
 
 /// The destructor plan for one type definition, or `None` when it
@@ -87,6 +91,8 @@ pub(super) fn plan_for_class(
         owned_strings,
         trait_ids,
         shared_slots,
+        types,
+        handle_classes,
     } = *facts;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
@@ -158,12 +164,19 @@ pub(super) fn plan_for_class(
                 strings: string_elems,
                 objects,
             };
-            owned_field_cleanup(&f.ty, all_dtors, trait_ids, elements, owns_string).map(|cleanup| {
-                OwnedField {
-                    index: i as u32,
-                    ty: f.ty.clone(),
-                    cleanup,
-                }
+            owned_field_cleanup(
+                &f.ty,
+                all_dtors,
+                trait_ids,
+                types,
+                handle_classes,
+                elements,
+                owns_string,
+            )
+            .map(|cleanup| OwnedField {
+                index: i as u32,
+                ty: f.ty.clone(),
+                cleanup,
             })
         })
         .collect();

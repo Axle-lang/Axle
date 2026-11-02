@@ -45,6 +45,7 @@ pub(super) struct Fixture {
     owning_enums: HashSet<TypeId>,
     struct_values: HashSet<TypeId>,
     trait_ids: HashSet<TypeId>,
+    handle_classes: HashSet<TypeId>,
     facts: OwnershipFacts,
     returns_owned_fresh: Vec<ReturnedStorage>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
@@ -74,6 +75,7 @@ impl Fixture {
             owning_enums: HashSet::new(),
             struct_values: HashSet::new(),
             trait_ids: HashSet::new(),
+            handle_classes: HashSet::new(),
             facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
             returns_owned_fresh: Vec::new(),
             returns_owned_closure: Vec::new(),
@@ -109,6 +111,7 @@ impl Fixture {
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,
             trait_ids: &self.trait_ids,
+            handle_classes: &self.handle_classes,
             exit_retention: ExitRetention {
                 facts: &self.facts,
                 strings: &self.strings,

@@ -229,6 +229,8 @@ pub(crate) fn run(program: &mut HirProgram) {
         owned_strings: &owned_strings,
         trait_ids: &trait_ids,
         shared_slots: &shared_slots,
+        types: &program.types,
+        handle_classes: &program.stdlib_handle_classes,
     };
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.

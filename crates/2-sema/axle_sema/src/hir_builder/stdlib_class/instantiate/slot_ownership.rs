@@ -28,8 +28,8 @@ pub(super) enum SlotOwnership {
     /// The slot holds one count of a shared reference.
     CoOwned(ArrayElementCleanup),
     /// A single owner was moved into the slot, with the release it owes — `None`
-    /// for a plain class, which has no destructor, so a `free` here would be
-    /// unmatched by any construction.
+    /// for a value-laid-out or handle element, whose storage the slot does not
+    /// own.
     Moved(Option<ArrayElementCleanup>),
 }
 
@@ -41,7 +41,6 @@ pub(super) fn classify(
     elem: &HirType,
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
-    needs_teardown: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
@@ -68,15 +67,15 @@ pub(super) fn classify(
         // A weak has no `WeakInc`, so the store moves it; the displaced slot is
         // `WeakDec`'d, never torn down as a strong owner.
         HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
-        // A heap-owned **class** moves in; its slot owes what the class owes.
-        // One that owns nothing owes no release (a `free` would be unmatched),
-        // and one with a destructor or heap field owes `DtorThenFree`, else the
-        // overwriting store abandons the displaced element. Any other
-        // `HeapOwned` payload is no container element shape and falls below.
+        // A heap-owned **class** moves in and owes its allocation. The
+        // `HeapOwned` wrapper is the class-instance spelling — a handle stays
+        // bare and a struct or enum is stored inline — so a displaced slot is
+        // freed even when the class declares no destructor: `DtorThenFree`
+        // skips the absent dtor and still releases the object. Asking
+        // `needs_teardown` here would answer "has a dtor", not "owns storage".
         HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
-            let class = inner.peel_class_id();
-            match class.filter(|c| needs_teardown.contains(c)) {
-                Some(c) => SlotOwnership::Moved(Some(ArrayElementCleanup::DtorThenFree(c))),
+            match inner.peel_class_id() {
+                Some(class) => SlotOwnership::Moved(Some(ArrayElementCleanup::DtorThenFree(class))),
                 None => SlotOwnership::Moved(None),
             }
         }
@@ -118,16 +117,9 @@ pub(super) fn cleanup(
     elem: &HirType,
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
-    needs_teardown: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
 ) -> Option<ArrayElementCleanup> {
-    match classify(
-        elem,
-        receiver,
-        owned_string_fields,
-        needs_teardown,
-        trait_ids,
-    ) {
+    match classify(elem, receiver, owned_string_fields, trait_ids) {
         SlotOwnership::Unowned => None,
         SlotOwnership::CoOwned(cleanup) => Some(cleanup),
         SlotOwnership::Moved(cleanup) => cleanup,

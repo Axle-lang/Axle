@@ -38,6 +38,9 @@ pub(in super::super) struct ProgramTables<'a> {
     pub(in super::super) struct_values: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a trait — see `walk::walker::Walker::trait_ids`.
     pub(in super::super) trait_ids: &'a HashSet<TypeId>,
+    /// Every stdlib class whose value is a registry index — an array slot of one
+    /// holds a number, never an allocation to free.
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// The callee conventions and the two producer sets an exit is pruned by —
     /// the one place these three tables are bundled, read by every body.
     pub(in super::super) exit_retention: ExitRetention<'a>,

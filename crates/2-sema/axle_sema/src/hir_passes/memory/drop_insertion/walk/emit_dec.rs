@@ -6,6 +6,7 @@
 //! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, EnvTier, HirExprKind, HirStmt, HirStmtKind,
     HirType, LastDrop, LocalId, NodeBuilder, PointerNullability,
@@ -156,10 +157,13 @@ impl Walker<'_> {
                 elem,
             } = &local_ty
             {
-                let element_cleanup = ArrayElementCleanup::classify_with(
+                let element_cleanup = ArrayElementCleanup::classify_with_facts(
                     elem,
-                    |class| self.destructors.contains(&class),
-                    |id| self.trait_ids.contains(&id),
+                    ElementClassFacts {
+                        has_dtor: |class| self.destructors.contains(&class),
+                        is_trait: |id| self.trait_ids.contains(&id),
+                        is_heap_class: |id| self.is_heap_class(id),
+                    },
                     ElementOwnership::owns_objects(),
                 );
                 let stmt = HirStmtKind::FreeArray {

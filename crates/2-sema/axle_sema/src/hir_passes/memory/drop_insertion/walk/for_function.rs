@@ -111,6 +111,7 @@ impl<'a> Walker<'a> {
             awaited: &awaited,
             owned_arrays: tables.owned_arrays.verdicts(),
             types: tables.types,
+            handle_classes: tables.handle_classes,
             asked_of: AskedOf::TeardownArrays,
         };
         let sole_object_owners = element_facts.sole_object_owners(f);
@@ -155,6 +156,7 @@ impl<'a> Walker<'a> {
             declared_throws: tables.declared_throws,
             types: tables.types,
             trait_ids: tables.trait_ids,
+            handle_classes: tables.handle_classes,
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),

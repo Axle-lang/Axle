@@ -24,6 +24,7 @@
 //! one, and the payload already belongs to the binder.
 
 use axle_common::abi::symbol;
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, HirTypeDef, LocalId, TypeId,
 };
@@ -223,10 +224,13 @@ fn emit_dyn_array_free<'ctx>(
     let HirType::Array { elem, .. } = field_ty else {
         return Err(internal_err(msg::DYN_ARRAY_PAYLOAD_NOT_ARRAY));
     };
-    let element_cleanup = ArrayElementCleanup::classify_with(
+    let element_cleanup = ArrayElementCleanup::classify_with_facts(
         elem,
-        |c| read::class::destructor(cg, c).is_some(),
-        |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
+        ElementClassFacts {
+            has_dtor: |c| read::class::destructor(cg, c).is_some(),
+            is_trait: |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
+            is_heap_class: |c| read::class::is_heap_class(cg, c),
+        },
         ElementOwnership::owns_objects(),
     );
     lower_free_array_ptr(cg, sv, field_ty, &element_cleanup)

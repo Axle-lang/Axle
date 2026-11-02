@@ -30,14 +30,14 @@
 //! buffer's slots are either live or null. That is the allocation's own stamp:
 //! `hir_analyses::alloc_routing` zeroes a `malloc<T>(n)` whose element carries a
 //! per-slot teardown (`HirMallocArray::zero_data`), and the proof admits only
-//! element shapes that classification answers `DtorThenFree` — the same
-//! population. A literal buffer writes every slot. Neither half re-derives the
-//! other.
+//! element shapes classification names a cleanup for — the same population. A
+//! literal buffer writes every slot. Neither half re-derives the other.
 
 use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
     HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
@@ -78,35 +78,31 @@ impl Walker<'_> {
             return;
         }
         let value_ty = assign.value.ty.clone();
-        // Only a release the per-slot walk already knows how to run. A refcount
-        // decrement or a borrowed slot is somebody else's balance, and `None`
-        // owes nothing.
-        //
-        // The cleanup follows the **slot's declared element type**, not the
-        // value being stored: a `dyn Trait[]` may hold a different implementer
-        // in the slot it displaces, so only the run-time dispatch named by the
-        // array's trait can release it. The concrete-class shape is read off
-        // the value, as before — the object being displaced is the one the
-        // value's type describes on every path the proof admits.
-        let (cleanup, slot_ty) = match self.slot_trait_id(receiver) {
-            Some(trait_id) => (
-                ArrayElementCleanup::TraitObject(trait_id),
-                slot_element_type(&receiver.ty)
-                    .cloned()
-                    .unwrap_or_else(|| value_ty.clone()),
-            ),
-            None => (
-                ArrayElementCleanup::classify(
-                    &value_ty,
-                    |class| self.destructors.contains(&class),
-                    ElementOwnership::owns_objects(),
-                ),
-                value_ty.clone(),
+        // The cleanup follows the **slot's declared element type** where the
+        // receiver names one: the displaced object is whatever the slot held.
+        // A `dyn Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
+        // owes a decrement, which is the balance of the count its store took.
+        // The stored value's type is the fallback when the receiver spells no
+        // element.
+        let slot_ty = slot_element_type(&receiver.ty)
+            .cloned()
+            .unwrap_or_else(|| value_ty.clone());
+        let cleanup = match self.slot_trait_id(receiver) {
+            Some(trait_id) => ArrayElementCleanup::TraitObject(trait_id),
+            None => ArrayElementCleanup::classify_with_facts(
+                &slot_ty,
+                ElementClassFacts {
+                    has_dtor: |class| self.destructors.contains(&class),
+                    is_trait: |id| self.trait_ids.contains(&id),
+                    is_heap_class: |id| self.is_heap_class(id),
+                },
+                ElementOwnership::owns_objects(),
             ),
         };
         if !matches!(
             &cleanup,
-            ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
+            ArrayElementCleanup::DtorThenFree(_)
+                | ArrayElementCleanup::TraitObject(_)
         ) {
             return;
         }

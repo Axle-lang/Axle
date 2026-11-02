@@ -142,9 +142,15 @@ impl FieldPlan {
                 },
             };
             let owns_string = owned_strings.contains(&key);
-            let Some(cleanup) =
-                owned_field_cleanup(&ty, &dtor_classes, &trait_ids, elements, owns_string)
-            else {
+            let Some(cleanup) = owned_field_cleanup(
+                &ty,
+                &dtor_classes,
+                &trait_ids,
+                &program.types,
+                &program.stdlib_handle_classes,
+                elements,
+                owns_string,
+            ) else {
                 continue;
             };
             if !is_field_single_owner_free(&cleanup) {

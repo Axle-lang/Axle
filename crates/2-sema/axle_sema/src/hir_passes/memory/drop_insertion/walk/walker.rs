@@ -161,7 +161,7 @@ pub(in super::super) struct Walker<'a> {
     pub(super) declared_throws: &'a [Raised],
     /// The program's type table — read for the `base` chain that says whether
     /// a `catch` clause receives a raised class (`unwind::unwind_reach`).
-    pub(super) types: &'a [(TypeId, HirTypeDef)],
+    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Stores whose superseded buffer was handed to a name that still reaches
     /// it. The reclaim before such a store stands down: the buffer has a
     /// releaser, and the name that has it reads the buffer below the store.
@@ -258,6 +258,9 @@ pub(in super::super) struct Walker<'a> {
     /// teardown is a dispatch over the trait's implementers rather than a
     /// destructor call.
     pub(in super::super) trait_ids: &'a HashSet<TypeId>,
+    /// Every stdlib class whose value is a registry index. An array slot of one
+    /// holds a number, so the element walk must never free it.
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// The struct types that carry a teardown — see
     /// `program::program_tables::ProgramTables::value_destructors`.
     pub(in super::super) value_destructors: HashSet<TypeId>,

@@ -218,15 +218,6 @@ fn substitute_body_types(
         abstract_args,
         ..
     } = *inst;
-    // Which of this instance's own element classes owe a teardown. Asked here,
-    // once, because `class_needs_teardown` reads the program and the closure
-    // below holds it mutably; the answer is per-instantiation, and a class that
-    // owns a heap field answers before its destructor is synthesised.
-    let needs_teardown: HashSet<TypeId> = resolved_args
-        .iter()
-        .filter_map(|a| a.peel_class_id())
-        .filter(|c| !abstract_args && super::bounds::class_needs_teardown(ctx, *c))
-        .collect();
     // A trait-typed element is one owned object too: its slot is acquired by a
     // move and released by the trait's tag dispatch, exactly as a concrete
     // class's is by its destructor.
@@ -271,13 +262,7 @@ fn substitute_body_types(
             // the store gate below: a helper that returns a stored element
             // hands a reference out like any other reader.
             element_ownership::insert_return_incs(new_fn, ids);
-            element_reclaim::resolve_slot_releases(
-                new_fn,
-                ids,
-                owned_string_fields,
-                &needs_teardown,
-                &trait_ids,
-            );
+            element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields, &trait_ids);
         }
         if rewrites_elements && store_inc_allowed {
             element_ownership::insert_element_incs(&mut new_fn.body, ids);
@@ -289,7 +274,6 @@ fn substitute_body_types(
                 new_fn,
                 ids,
                 owned_string_fields,
-                &needs_teardown,
                 &trait_ids,
             );
         }

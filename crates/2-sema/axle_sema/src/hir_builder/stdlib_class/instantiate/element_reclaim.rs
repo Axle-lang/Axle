@@ -73,7 +73,6 @@ pub(super) fn insert_reclaim_and_mark_moves(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
-    needs_teardown: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
 ) {
     let mut marks: Vec<u32> = Vec::new();
@@ -81,7 +80,6 @@ pub(super) fn insert_reclaim_and_mark_moves(
         let mut walker = ReclaimWalker {
             ids,
             owned_string_fields,
-            needs_teardown,
             trait_ids,
             marks: &mut marks,
         };
@@ -113,13 +111,11 @@ pub(super) fn resolve_slot_releases(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
-    needs_teardown: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
 ) {
     let mut walker = ResolveWalker {
         ids,
         owned_string_fields,
-        needs_teardown,
         trait_ids,
     };
     walker.rewrite_block(&mut new_fn.body);
@@ -128,7 +124,6 @@ pub(super) fn resolve_slot_releases(
 struct ResolveWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
-    needs_teardown: &'a HashSet<TypeId>,
     trait_ids: &'a HashSet<TypeId>,
 }
 
@@ -160,7 +155,6 @@ impl HirStmtRewrite for ResolveWalker<'_> {
             &place.ty,
             receiver,
             self.owned_string_fields,
-            self.needs_teardown,
             self.trait_ids,
         ) else {
             return;
@@ -256,7 +250,7 @@ fn movable_source(value: &HirExpr) -> Option<ParamId> {
 /// What one `self.<arr>[slot] = <param>` store does to the slot it writes.
 struct StoreDisposition {
     /// The release the displaced element owes, or `None` when it owes none —
-    /// an owned class, which has no destructor to run on the retired slot.
+    /// a value-laid-out or handle element whose slot owns no allocation.
     cleanup: Option<ArrayElementCleanup>,
     /// How the container takes hold of the incoming element.
     acquire: Acquire,
@@ -268,7 +262,6 @@ struct StoreDisposition {
 struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
-    needs_teardown: &'a HashSet<TypeId>,
     trait_ids: &'a HashSet<TypeId>,
     marks: &'a mut Vec<u32>,
 }
@@ -305,7 +298,6 @@ impl ReclaimWalker<'_> {
             &value.ty,
             receiver,
             self.owned_string_fields,
-            self.needs_teardown,
             self.trait_ids,
         );
         let (cleanup, acquire) = match ownership {

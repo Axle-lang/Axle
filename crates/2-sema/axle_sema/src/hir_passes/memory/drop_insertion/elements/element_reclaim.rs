@@ -30,6 +30,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirFunction, HirFunctionKind, HirProgram,
@@ -175,9 +176,19 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
                 continue;
             };
             if matches!(
-                ArrayElementCleanup::classify(
+                ArrayElementCleanup::classify_with_facts(
                     elem,
-                    |class| destructors.contains(&class),
+                    ElementClassFacts {
+                        has_dtor: |class| destructors.contains(&class),
+                        is_trait: |id| program.is_trait(id),
+                        is_heap_class: |id| {
+                            axle_hir::ty::is_heap_class(
+                                program.types.as_slice(),
+                                &program.stdlib_handle_classes,
+                                id,
+                            )
+                        },
+                    },
                     ElementOwnership::owns_objects(),
                 ),
                 ArrayElementCleanup::DtorThenFree(_)

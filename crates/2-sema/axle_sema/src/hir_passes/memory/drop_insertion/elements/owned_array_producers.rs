@@ -52,6 +52,9 @@ pub(in super::super) struct OwnedArrayInputs<'a> {
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
+    /// Every stdlib class whose value is a registry index — see
+    /// [`axle_hir::HirProgram::stdlib_handle_classes`].
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     pub(in super::super) results: ResultProofs<'a>,
 }
 
@@ -145,6 +148,7 @@ fn hands_back_owned_array(
         awaited: &awaited,
         owned_arrays: verdicts,
         types: inputs.types,
+        handle_classes: inputs.handle_classes,
         asked_of: AskedOf::ObjectArrays,
     };
     if !element_facts.asked_about(&f.return_type) {

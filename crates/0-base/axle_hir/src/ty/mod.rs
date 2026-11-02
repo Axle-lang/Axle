@@ -31,10 +31,13 @@
 //!   exactly that reason.
 //! - [`param_abi`]: whether a `User(id)` crosses a parameter boundary by
 //!   pointer — the one home for the reference-type / record ABI split.
+//! - [`element_class`]: the program facts an array's per-slot classifier needs
+//!   to tell a heap class from an inline value or a stdlib handle.
 
 mod alias;
 mod classify;
 mod dimension;
+mod element_class;
 mod indexable;
 mod layout_repr;
 mod leaves;
@@ -50,6 +53,7 @@ mod tuple;
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
+pub use element_class::{is_heap_class, ClassAnswers, ElementClassFacts};
 pub use layout_repr::{LayoutRepr, RecordPacking};
 pub use tier::Tier;
 pub use tuple::{TupleLabels, TupleShape};
