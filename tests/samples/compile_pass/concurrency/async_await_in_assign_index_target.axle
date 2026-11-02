@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// An `await` in the index of an assignment target is an eager position the
+// hoister does not descend: the await reaches the machine inline, and the store
+// lands at the index the future resolved to. This pins that lowering so the
+// shape cannot regress into a silently wrong suspension.
+async fn one() : i32 {
+    await Async::sleep(0);
+    return 1;
+}
+
+async fn put(a : i32[]) : i32 {
+    a[await one()] = 5;
+    return a[1];
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(4);
+    let r : i32 = await put(a);
+    return r - 5;
+}

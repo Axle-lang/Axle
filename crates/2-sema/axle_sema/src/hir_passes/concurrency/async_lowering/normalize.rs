@@ -1,16 +1,17 @@
-//! Await normalisation — hoist every `await` to its own statement.
+//! Await normalisation — hoist each eager-position `await` to its own statement.
 //!
-//! After this pass the ONLY await shape in an async body is
+//! After this pass an async body's eager awaits read
 //!
 //! ```text
 //! let __awN : T = await <future-expr>;
 //! ```
 //!
-//! and every original use site reads `__awN` instead. The segmenter
-//! then has exactly one suspension shape to split on. Hoisting moves
-//! the await's evaluation before the rest of its host expression —
-//! the documented evaluation-order trade for `g() + await f`
-//! shapes.
+//! and every use site reads `__awN`. Lazy operands (ternary, `match`,
+//! `&&`/`||`/`??`) and the positions this walk does not descend (an
+//! assignment target's index or receiver, a `Compound` value, a block
+//! expression, a `spawn` operand) keep their await inline; codegen lowers those
+//! shapes, and the samples under `tests/samples/compile_pass/concurrency/` pin
+//! them.
 
 use std::mem;
 
@@ -169,8 +170,7 @@ impl Hoister<'_> {
 /// the ones evaluated unconditionally before the host expression — so
 /// those are the arms that return children. Lazily-evaluated operands
 /// stay inline (hoisting would change evaluation order / run a future
-/// unconditionally); leaves and the remaining value forms carry no
-/// await-hoisting site here.
+/// unconditionally); leaves carry no sub-expression.
 ///
 /// Every `HirExprKind` is enumerated (no `_`): a new await-bearing
 /// variant must break this match's compilation rather than have its
