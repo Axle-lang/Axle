@@ -76,6 +76,22 @@ Trusting the count on a re-bound local is not conservative in the direction it
 looks. A re-binding may *shrink* the buffer, which makes the count **larger**
 than the real length: the one direction that un-guards an overrun.
 
+### Frame-resident buffers
+
+A `malloc<T>(k)` whose allocation the frame holds (`HirMallocArray::lives_in_frame`)
+is never re-bound, so `.length` on it is stamped `Const(k)`:
+
+- **Why not a header load.** A load of a slot shared by every iteration of an
+  enclosing loop may be hoisted above the store that writes it.
+- **Same guard as element access.** `FrameLengths` reads the `rebound` set too: a
+  local the body writes keeps its lowering `Header` stamp, because the count
+  belongs to the first buffer.
+- **Premise check.** `run` in
+  [`len_source.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs)
+  asserts in debug builds that the frame count table and the re-bound set are
+  disjoint, so a broken premise fails loudly instead of stamping the first
+  buffer's size on the second.
+
 ### Why the downgrade stops at `Header`
 
 The downgrade stops at `Header` and not at `Unknown` on purpose:
