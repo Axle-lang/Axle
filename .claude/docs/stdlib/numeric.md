@@ -118,7 +118,7 @@ A process-wide xoshiro256** generator. It is seeded on first use from the OS CSP
 | `nextI32` / `nextI64` | `() : i32` / `() : i64` | the full range of the type |
 | `nextF64` | `() : f64` | `[0.0, 1.0)` |
 | `nextBool` | `() : bool` | equal probability |
-| `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` | `[min, max)`, half-open; `nextRangeI64` returns `min` when `max <= min` |
+| `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` | `[min, max)`, half-open and uniform — a draw that would give one residue an extra chance is rejected and redrawn; `min` when `max <= min` |
 
 ### `class Random`
 

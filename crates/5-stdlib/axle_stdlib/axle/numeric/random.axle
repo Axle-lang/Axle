@@ -33,6 +33,10 @@ extern "C" fn nextBool() : bool;
 /**
  * Next uniform `i32` in the half-open range `[min, max)`. Returns `min`
  * unchanged when `max <= min`.
+ *
+ * Uniform, not modulo-derived: a draw that would give one residue an extra
+ * chance is discarded and redrawn, so every value in the interval has the
+ * same probability whatever the span.
  * @param min  inclusive lower bound
  * @param max  exclusive upper bound
  */

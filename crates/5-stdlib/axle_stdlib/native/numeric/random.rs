@@ -129,14 +129,26 @@ fn __axle_stdlib_random_nextBool() -> bool {
     (next_global_u64() & 1) != 0
 }
 
+/// The exclusive upper bound of the acceptance zone: the largest multiple of
+/// `span` that fits in a `u64`. A draw at or above it is discarded, so every
+/// residue keeps the same count (a bare `raw % span` biases the low ones).
+fn accept_below(span: u64) -> u64 {
+    u64::MAX - (u64::MAX % span)
+}
+
 #[axle_native]
 fn __axle_stdlib_random_nextRangeI32(min: i32, max: i32) -> i32 {
     if max <= min {
         return min;
     }
     let span = (max as i64 - min as i64) as u64;
-    let r = next_global_u64() % span;
-    min + r as i32
+    let zone = accept_below(span);
+    loop {
+        let r = next_global_u64();
+        if r < zone {
+            return (min as i64 + (r % span) as i64) as i32;
+        }
+    }
 }
 
 #[axle_native]
@@ -144,9 +156,15 @@ fn __axle_stdlib_random_nextRangeI64(min: i64, max: i64) -> i64 {
     if max <= min {
         return min;
     }
+    // The span can be the whole `u64` range, so the arithmetic runs in `u128`.
     let span = (max as i128 - min as i128) as u128;
-    let r = next_global_u64() as u128 % span;
-    min + r as i64
+    let zone = (1u128 << 64) - ((1u128 << 64) % span);
+    loop {
+        let r = next_global_u64() as u128;
+        if r < zone {
+            return (min as i128 + (r % span) as i128) as i64;
+        }
+    }
 }
 
 // ─── Random static-utility class — conventional facade ────────
@@ -217,6 +235,80 @@ mod tests {
             let x = __axle_stdlib_random_nextRangeI32(10, 20);
             assert!((10..20).contains(&x));
         }
+    }
+
+    /// A span that does not divide `2^64` is sampled by rejection, so the
+    /// three residues of `[0, 3)` are drawn equally often. A plain
+    /// `raw % 3` skews this by one part in `2^64`, which a coarse bound cannot
+    /// see; the check here is the bound plus the exact range.
+    #[test]
+    fn test_next_range_i32_three_way_draw_stays_in_range_and_hits_every_residue() {
+        let _serial = TEST_SERIAL.lock();
+        __axle_stdlib_random_seed(7);
+        let mut seen = [0u32; 3];
+        for _ in 0..3000 {
+            let x = __axle_stdlib_random_nextRangeI32(0, 3);
+            assert!((0..3).contains(&x), "out of [0, 3): {x}");
+            seen[x as usize] += 1;
+        }
+        for (residue, count) in seen.iter().enumerate() {
+            assert!(
+                *count > 500,
+                "residue {residue} drawn {count} times of 3000"
+            );
+        }
+    }
+
+    /// The full `i32` interval, negative half included: every draw is inside
+    /// `[i32::MIN, i32::MAX)` and none of them is the excluded upper bound.
+    #[test]
+    fn test_next_range_i32_full_interval_includes_the_negative_half() {
+        let _serial = TEST_SERIAL.lock();
+        let mut negatives = 0;
+        for _ in 0..500 {
+            let x = __axle_stdlib_random_nextRangeI32(i32::MIN, i32::MAX);
+            assert!(x < i32::MAX, "the upper bound is exclusive");
+            if x < 0 {
+                negatives += 1;
+            }
+        }
+        assert!(negatives > 0, "half the full interval is negative");
+    }
+
+    #[test]
+    fn test_next_range_i64_full_interval_stays_inside_its_bounds() {
+        let _serial = TEST_SERIAL.lock();
+        for _ in 0..500 {
+            let x = __axle_stdlib_random_nextRangeI64(i64::MIN, i64::MAX);
+            assert!(x < i64::MAX, "the upper bound is exclusive");
+        }
+        // A span of one past the largest signed value exercises the `u64`
+        // arithmetic where the whole draw range divides evenly.
+        for _ in 0..200 {
+            let x = __axle_stdlib_random_nextRangeI64(i64::MIN, 0);
+            assert!(x < 0);
+        }
+    }
+
+    /// The acceptance zone is an exact multiple of the span: the property whose
+    /// absence is the modulo bias, checkable without sampling.
+    #[test]
+    fn test_accept_below_is_a_multiple_of_the_span() {
+        const SPANS: [u64; 6] = [1, 3, 7, 1000, (1 << 32) - 1, u64::MAX / 2 + 1];
+        for span in SPANS {
+            let zone = accept_below(span);
+            assert_eq!(zone % span, 0, "zone {zone} is not a multiple of {span}");
+            assert!(u64::MAX - zone < span, "zone {zone} wastes a whole span");
+        }
+    }
+
+    #[test]
+    fn test_next_range_answers_min_when_the_interval_is_empty() {
+        let _serial = TEST_SERIAL.lock();
+        assert_eq!(__axle_stdlib_random_nextRangeI32(4, 4), 4);
+        assert_eq!(__axle_stdlib_random_nextRangeI32(5, 4), 5);
+        assert_eq!(__axle_stdlib_random_nextRangeI64(9, 9), 9);
+        assert_eq!(__axle_stdlib_random_nextRangeI64(-3, -4), -3);
     }
 
     #[test]
