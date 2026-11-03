@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Two overloads differ only in nullability. An `Item | null` argument selects
+// the nullable overload: `peel_class_id` strips the null layer, so without
+// comparing it the two would tie and declaration order would decide. The
+// non-nullable parameter is not a candidate for a value that may be null; a
+// non-null argument still reaches it exactly, beating the nullable overload's
+// widening.
+class Item {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+class Picker {
+    pub fn pick(self, x : Item) : i32 {
+        return 1;
+    }
+
+    pub fn pick(self, x : Item | null) : i32 {
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    let p : Picker = new Picker();
+    let maybe : Item | null = new Item(7);
+    if (p.pick(maybe) != 2) { return 1; }
+    let sure : Item = new Item(7);
+    if (p.pick(sure) != 1) { return 2; }
+    return 0;
+}
