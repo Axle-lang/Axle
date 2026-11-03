@@ -80,6 +80,12 @@ under **Breaking**.
   implements the trait — the call hands the caller a fresh object only when all
   of them return one — so a rebuilt child no longer leaks, and a trait with an
   implementer that returns storage it still owns keeps its store from releasing.
+- **A binding filled after its declaration releases what it was given.** A
+  `let mut rows : Row[];` assigned inside a `try` (or the block an array
+  literal lowers to) declared no value, so the element proof had nothing to read
+  and the array's objects were never freed — one leaked snapshot per refresh in
+  a program that rebuilds a list. The proof now reads the store that fills the
+  binding, and frees the objects on every exit.
 - **Growing an owned array field releases the old buffer only.** A field store
   that replaces an owned array freed the displaced buffer *and* walked its
   slots. When the grow loop had moved every element into the new buffer

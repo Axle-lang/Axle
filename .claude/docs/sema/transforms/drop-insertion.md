@@ -55,7 +55,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `deferred_buffer`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
@@ -326,6 +326,20 @@ the slot and begins the next. `walk/element_store.rs` prepends a `ReclaimSlot`
 before the store — the same statement the collection mutators use — so the
 displaced object is released through the `ArrayElementCleanup` shape the
 teardown walk would use.
+
+What makes a buffer whose slots owe that walk is a fact about the **binding**,
+and it is asked wherever the binding receives its value:
+
+- an initialiser that allocates here, comes from a callee proven to hand back a
+  fresh array whose slots nobody else owns, or is the block an array literal
+  lowers to (`{ let t = malloc<…>; t[0] = new P(); t }`, where the temp owes no
+  release of its own);
+- a binding that **declares no value** and is filled by a store —
+  `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
+  reads the stores, accepts the binding only when every one of them clears the
+  same test, and `elem_disqualifier` treats that store as the acquisition
+  rather than as a rebinding of storage it never examined. Without it, every
+  per-refresh snapshot kept the objects of the array it was handed.
 
 The evidence is stricter than the teardown walk's, because the release runs
 **mid-scope**. `elements/elem_ownership.rs` answers at scope exit, when every read

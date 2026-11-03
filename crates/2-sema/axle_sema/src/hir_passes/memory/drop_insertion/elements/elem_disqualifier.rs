@@ -44,12 +44,14 @@ pub(in super::super) enum Returns {
 }
 
 /// Every candidate `f`'s body disqualifies.
-pub(in super::super) fn disqualify(
-    candidates: &HashSet<LocalId>,
+pub(in super::super) fn disqualify<'a>(
+    candidates: &'a HashSet<LocalId>,
     facts: &ElementFacts<'_, '_>,
     f: &HirFunction,
     returns: Returns,
+    deferred: &'a HashSet<LocalId>,
 ) -> HashSet<LocalId> {
+    let acquires = |value: &HirExpr| facts.acquires_a_fresh_buffer(value);
     let mut d = Disqualifier {
         candidates,
         callees: CalleeReturns {
@@ -57,6 +59,11 @@ pub(in super::super) fn disqualify(
             proven: facts.returns_fresh,
             dispatch: facts.trait_dispatch,
         },
+        // The same question the candidate set asks: a `null` binding filled by
+        // a store the producer verdict clears is an acquisition, not a
+        // rebinding of storage this walk never examined.
+        deferred,
+        acquires: &acquires,
         clean_temps: clean_move_in_locals(f, facts.facts),
         returns,
         out: HashSet::new(),
@@ -70,6 +77,12 @@ struct Disqualifier<'a> {
     candidates: &'a HashSet<LocalId>,
     /// What a call hands the caller, and the callee conventions behind it.
     callees: CalleeReturns<'a>,
+    /// The bindings whose value arrives by a store — the acquisition is not a
+    /// rebinding, and [`Self::visit_expr`] clears it.
+    deferred: &'a HashSet<LocalId>,
+    /// Whether one store's value is a buffer this scope acquired
+    /// ([`ElementFacts::acquires_a_fresh_buffer`]).
+    acquires: &'a dyn Fn(&HirExpr) -> bool,
     /// Locals holding a value this body allocated, that nothing else reads and
     /// that owes no release of its own — [`clean_move_in_locals`], the same
     /// verdict `field_plan` uses to decide whether a store into an owned
@@ -297,7 +310,17 @@ impl HirVisit for Disqualifier<'_> {
             // A `Compound` (`arr[i] += x`) *reads* the old slot before storing,
             // an element read in an unexamined position however the result is
             // used.
-            HirExprKind::Assign(_) => {
+            HirExprKind::Assign(assign) => {
+                // `all = list();` on a binding declared without a value: that
+                // store is where the buffer arrives, and its value is judged by
+                // the producer verdict rather than as a rebinding of storage
+                // this walk never examined.
+                if let HirLValue::Local(id) = &assign.target {
+                    if self.deferred.contains(id) && (self.acquires)(&assign.value) {
+                        self.visit_expr(&assign.value);
+                        return;
+                    }
+                }
                 if let Some((id, _)) = self.element_store(expr) {
                     self.out.insert(id);
                 }

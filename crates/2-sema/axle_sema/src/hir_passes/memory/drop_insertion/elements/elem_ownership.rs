@@ -47,6 +47,7 @@ use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
+use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::{disqualify, Returns};
 use super::owned_array_producers::call_returns;
 
@@ -125,12 +126,54 @@ impl ElementFacts<'_, '_> {
     }
 
     fn owners(self, f: &HirFunction, returns: Returns) -> HashSet<LocalId> {
-        let candidates = candidates(f, &self);
+        let deferred = deferred_acquired(f, &|value| self.acquires_a_fresh_buffer(value));
+        let candidates = candidates(f, &self, &deferred);
         if candidates.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f, returns);
+        let disqualified = disqualify(&candidates, &self, f, returns, &deferred);
         candidates.difference(&disqualified).copied().collect()
+    }
+
+    /// `true` when `value` is a buffer this scope acquired outright: an
+    /// allocation made here, a call proven to hand back a fresh array whose live
+    /// slots nobody else owns, or the block a literal lowers to — whose tail is
+    /// the temp the literal filled, released by the binding that takes it over.
+    /// The one question both a declaration and the store that fills a `null`
+    /// binding ask.
+    pub(in super::super) fn acquires_a_fresh_buffer(&self, value: &HirExpr) -> bool {
+        allocates_fresh_buffer(value, self.awaited)
+            || call_returns_owned_array(value, self)
+            || self.block_tail_acquires(value)
+    }
+
+    /// `true` when `value` is a block whose tail is a binding that block
+    /// declares and fills with a buffer this scope acquired. An array literal
+    /// lowers to exactly that (`{ let t = malloc<…>; t[0] = new P(); t }`), and
+    /// the temp owes no release of its own — the declaration it flows into
+    /// takes the buffer over, which is why only that declaration's slot walk
+    /// can free the objects.
+    fn block_tail_acquires(&self, value: &HirExpr) -> bool {
+        let HirExprKind::Block(block) = &value.kind else {
+            return false;
+        };
+        let Some(tail) = &block.result else {
+            return false;
+        };
+        let HirExprKind::Local(id) = &tail.kind else {
+            return false;
+        };
+        block.stmts.iter().any(|stmt| {
+            matches!(
+                &stmt.kind,
+                HirStmtKind::VariableDecl(decl)
+                    if decl.local == *id
+                        && decl
+                            .init
+                            .as_ref()
+                            .is_some_and(|init| self.acquires_a_fresh_buffer(init))
+            )
+        })
     }
 }
 
@@ -156,10 +199,15 @@ impl ElementFacts<'_, '_> {
 /// A `string[]` is a candidate through an awaited join alone: its other
 /// producers are `ffi_string_ownership`'s array half, which runs once this
 /// pass has emitted the release it upgrades.
-fn candidates(f: &HirFunction, element: &ElementFacts<'_, '_>) -> HashSet<LocalId> {
+fn candidates(
+    f: &HirFunction,
+    element: &ElementFacts<'_, '_>,
+    deferred: &HashSet<LocalId>,
+) -> HashSet<LocalId> {
     let mut out = HashSet::new();
     let mut c = Candidates {
         element,
+        deferred,
         out: &mut out,
     };
     walk_hir_function(&mut c, f);
@@ -168,24 +216,33 @@ fn candidates(f: &HirFunction, element: &ElementFacts<'_, '_>) -> HashSet<LocalI
 
 struct Candidates<'e, 'a, 'b> {
     element: &'e ElementFacts<'a, 'b>,
+    /// The bindings whose value arrives by a store rather than the declaration
+    /// — see [`deferred_acquired`].
+    deferred: &'e HashSet<LocalId>,
     out: &'e mut HashSet<LocalId>,
 }
 
 impl HirVisit for Candidates<'_, '_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = d.init.as_ref() {
-                let candidate = if self.element.asked_about(&d.ty) {
-                    allocates_fresh_buffer(init, self.element.awaited)
-                        || call_returns_owned_array(init, self.element)
-                } else {
+            let candidate = if !self.element.asked_about(&d.ty) {
+                d.init.as_ref().is_some_and(|init| {
                     d.ty.is_dynamic_array()
                         && matches!(d.ty.array_element(), Some(HirType::String))
                         && self.element.awaited.join_slots_owned(init)
-                };
-                if candidate {
-                    self.out.insert(d.local);
-                }
+                })
+            } else {
+                // A value-less binding (`let mut all : ProcInfo[];`) has no
+                // initialiser to read: the store that fills it is the evidence,
+                // and `deferred` already holds the bindings every such store
+                // clears.
+                self.deferred.contains(&d.local)
+                    || d.init
+                        .as_ref()
+                        .is_some_and(|init| self.element.acquires_a_fresh_buffer(init))
+            };
+            if candidate {
+                self.out.insert(d.local);
             }
         }
         walk_hir_stmt(self, stmt);

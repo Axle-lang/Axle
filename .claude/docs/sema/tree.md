@@ -1115,7 +1115,7 @@ src/
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
-  hir_passes/                              38510  (223 fichiers)
+  hir_passes/                              38673  (224 fichiers)
     mod.rs                                    54
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1206,7 +1206,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                19855  (124 fichiers)
+    memory/                                20018  (125 fichiers)
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  23
@@ -1215,7 +1215,7 @@ src/
       payload_binder_move.rs                 327
       ptr_offset.rs                          255
       refcount_balance.rs                    415
-      drop_insertion/                      12545  (73 fichiers)
+      drop_insertion/                      12708  (74 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        293  [test]
@@ -1234,12 +1234,13 @@ src/
           reclaimable_ty.rs                   84
           sole_use_temps.rs                  128
           transferred.rs                      89
-        elements/                           1608  (7 fichiers)
-          elem_disqualifier.rs               317
-          elem_ownership.rs                  335
+        elements/                           1771  (8 fichiers)
+          deferred_buffer.rs                  82
+          elem_disqualifier.rs               340
+          elem_ownership.rs                  392
           element_reclaim.rs                 329
           fresh_arrays.rs                     57
-          mod.rs                              17
+          mod.rs                              18
           owned_array_producers.rs           170
           reclaim_proof.rs                   383
         fields/                              747  (3 fichiers)

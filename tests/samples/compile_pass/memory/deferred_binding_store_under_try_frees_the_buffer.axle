@@ -1,0 +1,32 @@
+// The shape that motivates a deferred binding: the value can only be produced
+// under a `try`, so the declaration cannot carry it. The store inside the `try`
+// is the acquisition, and the buffer and its objects are released once when the
+// call succeeds.
+//
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+class Item {
+    pub v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+fn produce(fail : i32) : Item[] ! IllegalArgumentException {
+    if (fail > 0) {
+        throw IllegalArgumentException("refused");
+    }
+    return [new Item(5), new Item(6)];
+}
+
+fn main() : i32 {
+    let mut items : Item[];
+    try {
+        items = produce(0);
+    } catch e : IllegalArgumentException {
+        return 9;
+    }
+    return (items[0].v + items[1].v - 11) as i32;
+}
