@@ -38,8 +38,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirMatch, HirPattern, HirProgram,
-    HirStmt, HirStmtKind, LocalId, ParamId,
+    FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, LocalId, ParamId, TypeId,
 };
 
 use axle_sema_kernel::dataflow::propagate_joined;
@@ -50,10 +50,13 @@ use crate::call::resolve::{
     resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
 };
 use crate::place::alias;
+use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
 
 mod launch;
+mod payload_transfer;
+mod target;
 
 /// `FunctionId.0` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
@@ -194,6 +197,17 @@ struct Scan<'a> {
     /// The receiver's parameter, so a `self` scrutinee names the parameter it
     /// is, as a bare `Param` does.
     self_param: Option<ParamId>,
+    /// Each local's declared type, so a field store can tell a struct **value**
+    /// — a frame aggregate — from storage the call can reach.
+    local_tys: HashMap<LocalId, HirType>,
+    /// Each parameter's declared type, for the same question about a parameter
+    /// or a `self` receiver.
+    param_tys: Vec<HirType>,
+    /// The struct value types with no registered teardown. A value of one dies
+    /// with the frame; a struct in a type outside this set owns what it holds,
+    /// so a write into its field outlives the call. The set is
+    /// [`trivial_struct_types`]', the same fact the escape analysis reads.
+    trivial_structs: HashSet<TypeId>,
 }
 
 impl<'a> Scan<'a> {
@@ -207,6 +221,9 @@ impl<'a> Scan<'a> {
             ctors,
             payload_binders: HashSet::new(),
             self_param: None,
+            local_tys: HashMap::new(),
+            param_tys: Vec::new(),
+            trivial_structs: trivial_struct_types(program),
         }
     }
 
@@ -221,6 +238,12 @@ impl<'a> Scan<'a> {
             .map(|local| local.id)
             .collect();
         self.self_param = f.receiver_param();
+        self.param_tys = f.params.iter().map(|p| p.ty.clone()).collect();
+        self.local_tys = f
+            .locals
+            .iter()
+            .map(|local| (local.id, local.ty.clone()))
+            .collect();
         self
     }
 
@@ -338,7 +361,7 @@ impl<'a> Scan<'a> {
             HirLValue::Param(id) => return self.bind(Slot::Param(*id), value),
             _ => {}
         }
-        if !outlives_the_binding(target) {
+        if !self.target_outlives(target) {
             return;
         }
         let mut carried = BTreeSet::new();
@@ -347,36 +370,6 @@ impl<'a> Scan<'a> {
         let keep = Keep::of_stored_type(&value.ty, self.program);
         for p in carried {
             self.mark_stored(p, keep);
-        }
-    }
-
-    /// A `match` whose arm value **is one of its own payload binders** hands
-    /// that payload out of the scrutinee. When the scrutinee carries a
-    /// parameter, the callee takes sole possession of what it yields: the
-    /// caller must surrender the enum (it would otherwise release the payload
-    /// too), and the value handed back is the caller's to free.
-    ///
-    /// `Sole`, not `Retained`: this is a transfer the caller may act on, and
-    /// the caller side refuses a field argument for it. One arm yielding its
-    /// binder is enough — on that path the payload leaves the enum.
-    fn note_arm_value_transfer(&mut self, m: &HirMatch) {
-        let yields_binder = m.arms.iter().any(|arm| {
-            let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
-                return false;
-            };
-            let HirExprKind::Local(body) = &alias::peel_transparent(&arm.body).kind else {
-                return false;
-            };
-            let owns_payload = self.payload_binders.contains(body);
-            owns_payload && bindings.iter().any(|(_, binder)| binder == body)
-        });
-        if !yields_binder {
-            return;
-        }
-        let mut carried = BTreeSet::new();
-        self.params_carried_by(&m.scrutinee, &mut carried);
-        for p in carried {
-            self.mark_stored(p, Keep::Sole);
         }
     }
 }
@@ -1050,6 +1043,52 @@ fn forward(h : Holder) : Future<i64> { return start(h); }
             row.get(1),
             Some(&true),
             "an argument handed to an unnameable callee is retained where it stands"
+        );
+    }
+
+    /// A struct value lives in the callee's frame. `Line { src: line }` copies
+    /// the caller's string into a temporary the callee reads and drops; the
+    /// struct owns nothing, so the copy never releases it. Marking it retained
+    /// made every caller leak the whole text it parsed.
+    #[test]
+    fn test_build_leaves_a_parameter_stored_in_a_local_trivial_struct_unmarked() {
+        let src = "struct Line {
+    pub src : string = \"\";
+    pub start : i64 = 0;
+    pub end : i64 = 0;
+}
+fn peek(line : string) : i64 {
+    let after : Line = Line { src: line, start: 0, end: line.byteLength };
+    return after.start;
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        assert_eq!(
+            stored_params(&hir, "peek"),
+            vec![false],
+            "a trivially finalized struct value dies with the frame"
+        );
+    }
+
+    /// The control: a **class** local is a pointer to heap storage. A field
+    /// write through it mutates an object the frame may hand on, so the
+    /// parameter is still retained.
+    #[test]
+    fn test_build_keeps_a_parameter_stored_through_a_local_class_marked() {
+        let src = "class Box {
+    pub data : i64[];
+    constructor() { self.data = malloc<i64>(1); }
+}
+fn keep(xs : i64[]) : void {
+    let mut bx : Box = new Box();
+    bx.data = xs;
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        assert_eq!(
+            stored_params(&hir, "keep"),
+            vec![true],
+            "a write through a class local reaches heap storage"
         );
     }
 

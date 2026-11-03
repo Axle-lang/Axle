@@ -581,6 +581,26 @@ does.
   skips the field's release, and the object is then freed. That is a
   handover, not a dependence fact, and this pass does not perform it.
 
+### A local value's escape is one fact, read by every consumer
+
+`place::escape::FrameEscapes` answers, for one body, which locals can outlive
+its frame. A local escapes through a `return`, a `throw`, a body tail, a `spawn`
+argument, a store into storage the call does not own, an argument to a callee
+that retains it, or **a value it feeds a local that escapes** — `let f =
+after.field(1)` hands `f` a struct copied out of `after`, so the two share one
+answer. A freshly produced value (a concat, a non-aggregate call result) is not
+a dependence edge: it owns nothing of its operands.
+
+Readers of the fact:
+
+- the owned-string disqualifier — a candidate stored into a trivially finalized
+  struct literal bound to a non-escaping local stays freeable, so
+  `let line = slurp(); let row = Line { src: line };` frees `line`; an enum
+  payload, a heap array or a dtor-bearing struct still disqualifies, because each
+  releases the string itself;
+- `store_away` and the non-retaining parameter table;
+- any later pass that must decide whether a store leaves the frame.
+
 ## Limits
 
 - Promotion is decided per function. What crosses a call is read off the
