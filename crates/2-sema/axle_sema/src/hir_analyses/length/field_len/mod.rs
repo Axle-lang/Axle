@@ -51,10 +51,12 @@ pub(in crate::hir_analyses) struct FieldKey {
 /// Entry point — rewrite `Header` to `Const(n)` on every access rooted at a
 /// field whose element count is a whole-program constant.
 ///
-/// The stamp walks the user functions and not the lambdas: a `self.rows[i]`
-/// inside a lambda keeps `Header`. Fewer stamps, never more — the scan still
-/// reads the lambdas' writes, so the fold is only forfeited there, not made
-/// unsound.
+/// The stamp walks every non-native function, and a non-`async` lambda is one:
+/// lowering hoists it to a top-level function before the analyses run. An
+/// `async` lambda is refused (E0700) and never reaches here, so no compiling
+/// body is left unstamped. A hoisted lambda body's writes are read by the scan
+/// like any other function's, so it can disqualify a field exactly as a method
+/// does.
 pub(crate) fn run(program: &mut HirProgram) {
     let lens = scan::qualified_fields(program);
     if lens.is_empty() {

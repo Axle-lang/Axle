@@ -107,10 +107,7 @@ pub(crate) fn cast(
     if let Some(e) = fn_ptr_cast::try_cast(ctx, &source, &to, span) {
         return e;
     }
-    // A tagged `T | null` is the `{ i1 present, T }` aggregate, not its payload
-    // and not an address: no cast reinterprets it. Checked before the user-pair
-    // classifier, which would otherwise accept the identity of two `User` ids
-    // and reinterpret the pair as the bare struct (`Entry | null as Entry`).
+    // A tagged `T | null` is an aggregate: no cast reinterprets it.
     if source.ty != to && nullable_value_cast(ctx, &source.ty, &to) {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(SemanticError::invalid_cast(&from_p, &to_p, span));

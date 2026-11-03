@@ -188,7 +188,10 @@ impl<'a> LeavingLocals<'a> {
     /// A control-flow value carries the arm bodies that reach the leaving
     /// position, so every branch is followed: `return match s { … => g, … }`
     /// hands `g` out exactly as `return g` does, and answering only the bare
-    /// form leaves that payload owned by both the caller and the local enum.
+    /// form leaves that payload owned by both the caller and the local enum. A
+    /// block's value is its tail, the one position `for_each_branch` leaves to
+    /// the block level; it is followed here because the tail is exactly what
+    /// leaves.
     fn note(&mut self, value: &HirExpr) {
         let value = peel_transparent(value);
         if let HirExprKind::Local(id) = &value.kind {
@@ -198,9 +201,6 @@ impl<'a> LeavingLocals<'a> {
             return;
         };
         match branches {
-            // A block's value is its tail. `for_each_branch` leaves that
-            // position to the block level (the escape walk's value-out set),
-            // but here the tail is exactly the value that leaves.
             ControlFlowRef::Block(block) => {
                 if let Some(result) = &block.result {
                     self.note(result);

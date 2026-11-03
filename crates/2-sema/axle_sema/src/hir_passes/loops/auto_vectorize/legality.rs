@@ -56,8 +56,10 @@ impl LaneSpan<'_> {
 
     /// `true` when the residual loop the rewrite appends after the vector main
     /// loop provably runs zero times: both bounds are literals and the trip
-    /// count is an exact multiple of the vector width, so `n_vec == hi` and
-    /// `for i of n_vec..hi` is empty.
+    /// count is an exact multiple of the vector width, so the tail's lower bound
+    /// `n_vec` lands past the original upper bound — equal to `hi` for an
+    /// exclusive range, `hi + 1` for an inclusive one — and the residual
+    /// `n_vec..hi` / `n_vec..=hi` is empty either way.
     ///
     /// Worth testing because the residual is not free. It is emitted with
     /// `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps

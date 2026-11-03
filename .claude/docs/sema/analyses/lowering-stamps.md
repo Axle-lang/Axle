@@ -369,5 +369,4 @@ so the caller surrenders the enum and releases the result.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `field_len` on a field-rooted access inside a lambda body | the stamp runs over user functions only, so such an access keeps `Header` | `hir_analyses::length::field_len::run`, extended to `program.lambdas` |
 | Thread channels other than `spawn` and `extern "C" fn` | not modelled by `thread_locality`; a `Shared<T>` handle passed through another channel would leave a `Plain` class unsound | a new seed in `hir_analyses/memory/thread_locality/seed.rs` |

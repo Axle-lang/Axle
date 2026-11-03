@@ -174,7 +174,10 @@ fn is_reinterpretable_ptr(ty: &HirType) -> bool {
 /// `{ i1 present, T }` pair — the payload is a scalar, a struct or an enum.
 ///
 /// Such a nullable is an aggregate: no cast reinterprets it as the bare payload
-/// or as an address, so the caller refuses the pair. The representation rule is
+/// or as an address, so the caller refuses the pair. The caller asks **before**
+/// the user-pair classifier, whose identity arm would otherwise accept two
+/// `User` ids under the tag and reinterpret the pair as the bare struct
+/// (`Entry | null as Entry`). The representation rule is
 /// [`axle_hir::nullable::is_tagged`], the same one codegen types the nullable
 /// by; re-deciding it here would let the two disagree.
 ///

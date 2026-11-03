@@ -525,6 +525,5 @@ per-statement visit cannot see.
 |---|---|---|
 | Constructor-parameter counts under a stdlib build | withheld by design: a stdlib class can be built from another module, so no module-scoped walk sees every site | a whole-program construction-site enumeration at user-build time, which `constructors::collect` already runs for user programs |
 | `field_len` on a `SafeField` receiver (`obj?.f[i]`) | not stamped: the null-guarded lowering is a different shape | `hir_analyses::length::field_len::stamp`, if the null-guarded branch is given its own field proof |
-| `field_len` on an access inside a lambda body | the scan walks `program.lambdas`, but the stamp runs over user functions only (`hir_analyses::length::field_len::run`), so a lambda's access keeps `Header` | the stamp pass over `program.lambdas` in `hir_analyses::length::field_len::run` |
 | `trip_count` on `do-while`, C-style `for`, and a `for-of` over a runtime bound | `Unknown` by design: nothing in those shapes bounds the exit test | a prover per shape in `hir_analyses::loops::trip_count` |
 | `mul_induction` bound | loose by design, not exact: an upper bound, saturated at the unclassified default | a tighter bound would need an exact per-iteration model of the induction |

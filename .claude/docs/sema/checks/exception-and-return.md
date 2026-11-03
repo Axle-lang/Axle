@@ -235,11 +235,21 @@ See
 ## `return_type.rs` — E0001 return compat
 
 The check is `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`. It
-checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).
+checks each `return expr` is compatible with the declared return type. The rules
+are [`../typing/assignability.md`](../typing/assignability.md)'s `Return`
+context: two integers of the same signedness, an integer into a float, and
+`f32 → f64` are accepted — **including a narrower integer width**. A narrowing
+return is not an error: `hir_passes::numeric::return_widening` wraps the value in
+a truncating `Cast`, so the conversion is explicit in the HIR and codegen has
+nothing to guess. A float into an integer, or a signedness flip, is refused.
 
 ```axle
 fn returnsI32() : i32 {
-    return 42 as i64;           // E0001 narrowing
+    return 42 as i64;           // OK: narrowed by an inserted truncating cast
+}
+
+fn returnsI32FromFloat() : i32 {
+    return 3.9;                 // E0001: float → int is refused
 }
 
 fn returnsString() : string {

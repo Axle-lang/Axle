@@ -117,6 +117,13 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
 
 /// Emit a call to a resolved declaration, with the failure record a fallible
 /// callee takes and the check that follows it.
+///
+/// The LLVM `tail` qualifier is stamped only on a site sema proved eligible
+/// (tail-position `Return`, by-value-scalar arguments) — it permits TCO without
+/// forcing it; `musttail` would need an ABI-match proof — and only when the
+/// callee takes no failure record (the record points into this frame) and
+/// cannot throw (the post-call unwind arm reads this frame's replay state,
+/// which a tail call promises is gone).
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: Function<'ctx>,
@@ -139,15 +146,6 @@ fn lower_llvm_call<'ctx, 'hir>(
     arena_inline::sync_arena_cursor(cg)?;
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
     arena_inline::refill_chunk_slots(cg)?;
-    // The LLVM `tail` qualifier on sites sema proved eligible (tail-position
-    // Return, by-value-scalar args) permits tail-call optimisation without
-    // forcing it; `musttail` would need an ABI-match proof.
-    //
-    // A tagged callee is never tail-marked: the failure record points into this
-    // frame, and a tail call lets the callee's frame start where this one ends,
-    // so the pointer would name memory the callee may reuse.
-    // Nor is a throwing one: the post-call unwind arm reads this frame's replay
-    // state, and `tail call` promises that frame is gone.
     let may_throw = cg.callee_may_throw(callee);
     if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None && !may_throw {
         site.mark_tail_call();
