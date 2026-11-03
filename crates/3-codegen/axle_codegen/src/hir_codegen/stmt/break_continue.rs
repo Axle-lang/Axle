@@ -28,16 +28,16 @@ impl LoopEdge {
 }
 
 /// Leave the innermost loop through `edge`, releasing everything the
-/// loop body acquired first. The order is observable, not cosmetic —
-/// releasing out of order is a use-after-release:
+/// loop body acquired first. The order is observable, not cosmetic:
 ///
 /// 1. `finally` bodies of try-constructs nested inside the loop — user
 ///    code, so a `finally` that exits abruptly seals the block and
 ///    supersedes this transfer (hence the terminator re-check).
-/// 2. owned-`AxleString` frees, then the LLVM-side cleanups (the
-///    `synchronized` unlock last of the resources, so nothing the body
-///    owned is torn down inside a critical section another thread may
-///    already have entered).
+/// 2. the LLVM-side cleanups (the `synchronized` unlock stack), then the
+///    owned-`AxleString` frees — the order `ctx::cleanup::steps` states, so a
+///    step added to that list is not emitted in another order here. The two
+///    touch independent state, so either sequence is sound; the list owns the
+///    order.
 /// 3. the per-iteration arena rewind, reclaiming in bulk whatever the
 ///    steps above may still have been reading.
 ///
@@ -59,8 +59,8 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
+    cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     // A loop target lying outside a live catch handler abandons that handler's
     // caught object; one inside it (the loop is nested in the handler body)
     // leaves the object to the handler's own later exit — hence the snapshot.
