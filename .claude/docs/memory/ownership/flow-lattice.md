@@ -110,6 +110,18 @@ allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise
 is therefore spent in the handler, and its read there is reported.
 
+A call or an allocation counts only when it can actually raise
+(`raises_into_a_handler`): a callee the walker resolves is asked for its declared
+`!` set, and an empty set means it cannot throw. These keep the edge:
+
+- an unresolved target (vtable slot, function value);
+- a native shim, an `async` frame, a carried body;
+- an `await`, a `spawn` and a timed wait.
+
+So a value consumed by a non-throwing call and read by the `catch` is not a
+conditional consume, while an `own` value consumed before a site that can raise
+is still spent in the handler.
+
 Two boundaries keep the join honest. The block's own `let` bindings do not exist
 in the handler, so their states are forgotten from every raise state before the
 join. A `try` whose clauses answer its raises keeps those states off the

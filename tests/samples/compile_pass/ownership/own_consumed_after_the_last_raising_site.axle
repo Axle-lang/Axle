@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A `catch` is entered only from the raise sites of its `try`. A consuming call
+// that cannot throw does not hand the handler a state where the value was
+// already moved, so the handler may still read it.
+//
+// The alternative — treating every call as a raise — reported E0505 on gesso's
+// `ImagePaths.found` / `failed` pair: the `try` consumed a pid and the `catch`
+// read it, yet the only site that can raise ran before the consume.
+
+class Rec {
+    pub n : i64;
+
+    constructor() {
+        self.n = 0;
+    }
+
+    pub fn take(mut self, own value : i64) : void {
+        self.n = value;
+    }
+}
+
+fn mayFail(flag : bool) : i64 ! Exception {
+    if (flag) {
+        throw Exception("no");
+    }
+    return 7;
+}
+
+fn run(r : Rec, flag : bool) : void {
+    let pid : i64 = 5;
+    try {
+        let v : i64 = mayFail(flag);
+        r.take(pid);
+    } catch e : Exception {
+        r.take(pid);
+    }
+}
+
+fn main() : i32 {
+    let r : Rec = new Rec();
+    run(r, false);
+    if (r.n != 5) {
+        return 1;
+    }
+    return 0;
+}

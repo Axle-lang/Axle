@@ -152,7 +152,10 @@ A `catch` is not a sibling arm of the `try`: it is entered from any point the
 protected block can raise, so its entry state is the **join of the states at
 those raising sites** — every `throw`, and every node the unwind-edge predicate
 (`axle_hir_facts::cfg::unwind`) names as able to leave the frame, plus the base
-constructor a `super(...)` runs. A binding the block consumed before the raise
+constructor a `super(...)` runs. A call or an allocation is a raising site only
+when its callee declares a `!` set (see
+[`flow-lattice.md`](../../memory/ownership/flow-lattice.md#a-handler-starts-where-its-try-can-raise)).
+A binding the block consumed before the raise
 is therefore spent in the handler rather than reading as live. The block's own
 `let` bindings are forgotten from those states (they do not exist in the
 handler), a nested `try` with clauses keeps its own raises off the outer

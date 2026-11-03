@@ -327,12 +327,45 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
     }
-    // A node whose evaluation carries an unwind edge can leave the frame here,
-    // so a `try` around it is entered from this point: record the state such a
-    // raise would hand its handler. The node set is `unwind`'s — the same one
-    // the passes that give a raise its cleanup replay read.
-    if unwind::carries_unwind_edge(expr) {
+    if raises_into_a_handler(t, expr) {
         t.note_raise_site(state);
+    }
+}
+
+/// Whether a `catch` can be entered from this node.
+///
+/// A callee the walker can name is asked for its declared effect set; a checked
+/// program attests every `throw`, so an empty set means it cannot raise. An
+/// unnameable callee (a vtable slot, a function value, a builtin), a native
+/// shim, an `async` frame and a carried body keep the conservative answer.
+fn raises_into_a_handler(t: &Tracker<'_>, expr: &HirExpr) -> bool {
+    let may_raise = |fid: u32| {
+        t.program.functions.get(fid as usize).is_some_and(|f| {
+            !f.throws.is_empty()
+                || f.is_native
+                || f.is_async
+                || f.async_frame.is_some()
+                || f.carried_body
+        })
+    };
+    match &expr.kind {
+        HirExprKind::Call(call) => match t.facts.resolve(&call.target) {
+            Some(fid) => may_raise(fid),
+            // A dispatch or a value the resolver cannot name: the callee's
+            // effect set is not a fact here, so keep the edge.
+            None => true,
+        },
+        // An allocation raises through its constructor, which is an ordinary
+        // call; a site whose constructor was not resolved keeps the edge.
+        HirExprKind::StackAlloc(_) | HirExprKind::HeapAlloc(_) | HirExprKind::SharedAlloc(_) => {
+            match expr.allocation_ctor_fid() {
+                Some(fid) => may_raise(fid.0),
+                None => true,
+            }
+        }
+        // An `await`, a spawn, a timed wait: a task may complete exceptionally
+        // whatever its target declares, so these stay raising sites.
+        _ => unwind::carries_unwind_edge(expr),
     }
 }
 
