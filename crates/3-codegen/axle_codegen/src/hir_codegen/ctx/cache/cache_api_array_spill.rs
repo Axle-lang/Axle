@@ -129,4 +129,27 @@ mod tests {
             "a new block must not see the prior block's spill"
         );
     }
+
+    /// The bulk-write door (`memset` / `memcpy` idioms) changes the buffer's
+    /// contents without changing its identity, so the value caches go — the
+    /// spill included. A later occurrence of the same node would otherwise
+    /// re-read the pre-write array.
+    #[test]
+    fn test_array_arg_spill_cache_cleared_by_a_bulk_buffer_write() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_entry(&context, &hir);
+        let node = HirNodeId::new(11);
+
+        let i64_ty = context.types().int(IntBits::B64);
+        let alloca = cg.ir().alloca_in_entry(i64_ty, "spill").expect("alloca");
+        cg.record_array_arg_spill(node, alloca);
+        assert_eq!(cg.cached_array_arg_spill(node), Some(alloca));
+
+        cg.invalidate_loads_through_buffer();
+        assert!(
+            cg.cached_array_arg_spill(node).is_none(),
+            "a bulk write invalidates the value the spill holds"
+        );
+    }
 }

@@ -105,12 +105,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// unchanged, only its contents, so the value caches go and the pointer
     /// caches (`heap_ptr_cache`, `heap_ptr_cache_fn`) stay. Otherwise a
     /// zero-fill loop would wipe the pointer entry `var_decl` primed and force
-    /// a reload of the slot at every later index site.
+    /// a reload of the slot at every later index site. The array-argument spill
+    /// is a value cache — its alloca holds a value read out of the buffer — so
+    /// it goes with them.
     pub(in crate::hir_codegen) fn invalidate_loads_through_buffer(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
         self.state.caches.field_load_cache.clear();
         self.state.caches.arith_cache.clear();
+        self.state.caches.cast_cache.clear();
+        self.state.caches.array_arg_spill_cache.clear();
         self.state.caches.pending_local_stores.clear();
     }
 
