@@ -234,6 +234,33 @@ sur netaudit hors corpus.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct ; le programme ne double-libère pas).
 
+### §467 — netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV 🟡
+
+Un programme réel (netaudit, `~/Documents/personel/axle-netaudit`) meurt dans
+environ une exécution sur deux, entre 10 et 30 s, soit sur
+`axle: index 412 out of bounds for length 0`, soit par SIGSEGV sans message.
+Le taux est **le même sur le compilateur d'avant ce lot** (4/6 sur des
+exécutions de 30 s) et avec la règle des bindings différés désactivée
+(3/6) — il ne vient donc d'aucun des correctifs de ce lot, mais il reste un
+plantage reproductible d'un programme Axle.
+
+**Où** : non établi. Le message est le contrôle de bornes d'Axle ; une longueur
+0 sur un tableau qui devrait être rempli oriente vers une lecture `/proc` qui
+rend zéro entrée (course avec le noyau), ou vers un tampon libéré dont l'en-tête
+est relu.
+
+**Repro** : `axle build` sur le projet, puis lancer `target/netaudit` une
+trentaine de secondes, plusieurs fois.
+
+**Ce qui bloque** : réduire à un sample déterministe — le programme est externe
+et dépend de l'état de la machine. Une fois la cause nommée, elle a sa place ici
+avec son sample et son `EXPECTED_EXIT`.
+
+**Garde** : aucune tant que la cause n'est pas réduite ; ensuite un sample
+`compile_pass` à `EXPECTED_EXIT: 0` qui reproduit la forme de la lecture.
+
+**Sévérité** : 🟡 (arrêt du programme ; pas de corruption silencieuse constatée).
+
 ## Concurrence et runtime
 
 ### §174 — Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) 🟡
