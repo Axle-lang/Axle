@@ -72,6 +72,25 @@ under **Breaking**.
 
 ### Fixed
 
+- **Growing an owned array field releases the old buffer only.** A field store
+  that replaces an owned array freed the displaced buffer *and* walked its
+  slots. When the grow loop had moved every element into the new buffer
+  (`bigger[i] = old[i]`), that walk released strings or objects the new buffer
+  still held, and the next read crashed. The reclaim now keeps the per-slot
+  walk only for a field whose slots the program never reads; otherwise it frees
+  the buffer and leaves the elements to the buffer that owns them.
+- **A `catch` is entered only from sites that can actually raise.** The
+  ownership flow treated every call as a raising site, so a value consumed by a
+  call in a `try` and read again by the `catch` was reported as a conditional
+  consume even when the callee declares no `!` set and cannot throw. The
+  handler's entry now reads the callee's declared effects. `own` is unchanged:
+  consuming a value and then reaching a site that *can* raise is still refused.
+- **A string copied into a trivially finalized local struct is freed.** Storing
+  a `string` into a local `struct` value (`let row = Line { src: text }`) made
+  every caller retain the text, because the string analysis refused any value
+  entering an aggregate while the retention scan already knew that struct dies
+  with the frame. Both now read one escape fact, and the text is freed at scope
+  exit.
 - **Overload selection compares nullability.** An argument of type `C | null`
   used to score as an exact match against a `C` parameter, because the class-id
   comparison peels the nullable layer; the two overloads tied and declaration
