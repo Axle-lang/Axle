@@ -15,6 +15,8 @@
 //! class's `__dtor`, or — for an owned `T[]` — the function [`super::array_drop`]
 //! emits for it, which carries the element walk and the buffer's free.
 
+use std::collections::HashSet;
+
 use axle_common::abi::{
     ASYNC_DROP_ARRAY, ASYNC_DROP_JOIN_STATE, ASYNC_FRAME_DROP_DTOR, ASYNC_FRAME_DROP_KIND,
     ASYNC_FRAME_DROP_OFFSET, ASYNC_FRAME_DROP_STRIDE,
@@ -104,6 +106,15 @@ impl<'a> From<&'a AsyncFrameArrayDrop> for DropEntry<'a> {
     }
 }
 
+/// The first frame field two entries claim, if any.
+fn duplicate_field(entries: &[DropEntry<'_>]) -> Option<u32> {
+    let mut seen = HashSet::new();
+    entries
+        .iter()
+        .map(|entry| entry.field)
+        .find(|field| !seen.insert(*field))
+}
+
 /// Field positions of a descriptor entry, in the order the runtime reads them.
 const ENTRY_OFFSET_FIELD: u32 = 0;
 const ENTRY_KIND_FIELD: u32 = 1;
@@ -135,6 +146,11 @@ fn pin_entry_layout<'ctx>(
 ///
 /// Read through, never compared by address, so two frames whose owned slots
 /// tear down identically share one table.
+///
+/// Two entries on one frame field are refused: `of_frame` concatenates the
+/// value list and the array list, and sema deduplicates each against itself
+/// only, so a slot claimed by both would be released twice on every teardown
+/// path.
 pub(super) fn define<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     name: &str,
@@ -145,6 +161,9 @@ pub(super) fn define<'ctx>(
     let ptr_ty = cg.pointer_type();
     if entries.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
+    }
+    if let Some(field) = duplicate_field(entries) {
+        return Err(internal_err(msg::coro_frame_drop_duplicate_field(field)));
     }
     let global = match cg.mcg.module.global(name) {
         Some(g) => g,
@@ -257,5 +276,48 @@ mod tests {
         assert!(err
             .to_string()
             .contains(msg::CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT));
+    }
+
+    fn value_entry(field: u32) -> DropEntry<'static> {
+        DropEntry {
+            field,
+            release: SlotRelease::Value(AsyncDropKind::String),
+        }
+    }
+
+    /// Two entries on one field would be released twice by the runtime walk;
+    /// the descriptor refuses the list rather than emitting it.
+    #[test]
+    fn test_duplicate_field_is_refused() {
+        let entries = [value_entry(3), value_entry(3)];
+        assert_eq!(duplicate_field(&entries), Some(3));
+    }
+
+    /// The refusal is `define`'s own: a descriptor built from the overlapping
+    /// list never reaches the module, whatever `duplicate_field` answers.
+    #[test]
+    fn test_define_refuses_two_entries_on_one_field() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let frame_st = cg.types().struct_of(&[i64_ty.into()], Packing::Padded);
+        let entries = [value_entry(3), value_entry(3)];
+
+        let Err(err) = define(&mut cg, "overlapping_frame_drops", frame_st, &entries) else {
+            panic!("two entries on field 3 must be refused");
+        };
+
+        assert!(err
+            .to_string()
+            .contains(&msg::coro_frame_drop_duplicate_field(3)));
+    }
+
+    /// The control: distinct fields — including a value and an array on
+    /// different slots — stay accepted.
+    #[test]
+    fn test_distinct_fields_are_accepted() {
+        let entries = [value_entry(2), value_entry(3), value_entry(4)];
+        assert_eq!(duplicate_field(&entries), None);
     }
 }

@@ -53,6 +53,17 @@ pub const CORO_FRAME_DROP_FIELD_IS_STATE_WORD: &str =
 pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
     "coro_create: the frame-drop descriptor entries do not form a constant array";
 
+/// Two entries name the same frame field. Sema deduplicates each list against
+/// itself but not across `async_frame_drops` and `async_array_drops`, so a slot
+/// owned both ways would be released twice on every teardown. The descriptor is
+/// refused rather than emitted with the double entry.
+pub fn coro_frame_drop_duplicate_field(field: u32) -> String {
+    format!(
+        "coro_create: frame field {field} is released by two teardown entries — \
+         the value and array drop lists overlap"
+    )
+}
+
 /// The descriptor entry the target lays out is not the one the runtime walks
 /// (`ASYNC_FRAME_DROP_*`), so a teardown would read the wrong bytes.
 pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =

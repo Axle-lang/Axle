@@ -346,7 +346,10 @@ the result may alias stays with the caller and gets no entry.
   for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
   re-derives a kind — see `axle_runtime::coro::types::SlotDrop`. The builder
   checks the entry type it lays out against `ASYNC_FRAME_DROP_STRIDE` and the
-  three field offsets, and refuses to emit on a mismatch.
+  three field offsets, and refuses to emit on a mismatch. It also refuses two
+  entries on one field: `of_frame` concatenates the value list and the array
+  list, and a slot claimed by both would be released twice on every teardown
+  path.
 - **An owned `T[]` is `ASYNC_DROP_ARRAY`, and its destructor word is a function
   codegen emits** (`concurrency/array_drop.rs`, named by
   `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:
