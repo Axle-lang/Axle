@@ -393,6 +393,34 @@ mod tests {
         errors.iter().filter(|e| e.code == ErrorCode::E0005).count()
     }
 
+    /// `throw make()` where `make` itself declares the thrown class: the throw
+    /// and the call are one uncovered requirement, not two. One E0005, at the
+    /// call's span (the callee's name is the actionable half).
+    #[test]
+    fn test_exception_check_throw_of_a_declaring_call_reports_once() {
+        let body = "fn make() : IllegalStateException ! IllegalStateException {\n\
+                        return new IllegalStateException(\"x\");\n\
+                    }\n\
+                    fn main() : i32 {\n\
+                        throw make();\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// The callee's *other* declared exception still needs its own coverage:
+    /// dropping the duplicate must not drop the set.
+    #[test]
+    fn test_exception_check_throw_of_a_call_still_charges_its_other_exception() {
+        let body = "exception Other {}\n\
+                    fn make() : IllegalStateException ! IllegalStateException, Other {\n\
+                        return new IllegalStateException(\"x\");\n\
+                    }\n\
+                    fn main() : i32 {\n\
+                        throw make();\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 2);
+    }
+
     /// The task raises where its handle is awaited, so a `try` around the
     /// `await` alone covers it — the launch outside the `try` is not charged.
     #[test]

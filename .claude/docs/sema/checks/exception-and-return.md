@@ -53,6 +53,11 @@ coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
 so an exception cannot cross a trait-typed call unhandled even though the
 concrete body is selected only at runtime by `__type_id`.
 
+A `throw f()` is one uncovered requirement when `f` itself declares the thrown
+class: the call arm reports it at the call's span and `check_throw` stays
+silent. Every other class in `f`'s set is still charged by the call arm, and a
+trait or `async` callee keeps both checks.
+
 ### A launched callee raises where its handle is consumed
 
 `spawn f()` and a call to an `async fn` hand back a `Future` handle, and
