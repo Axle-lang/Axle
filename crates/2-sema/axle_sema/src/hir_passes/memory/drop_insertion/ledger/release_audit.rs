@@ -52,22 +52,27 @@ fn enabled() -> bool {
 
 /// Report what one body's walk left open, naming the body and the storage.
 ///
-/// Both readings are printed. `acquired` is storage this body obtained and
+/// The three readings are printed. `acquired` is storage this body obtained and
 /// nobody released — the leak by omission. `unproven` is storage no producer
 /// vouched for, where every claim was refused for want of an origin; it is the
 /// safe direction, and it is printed anyway because a producer that never
 /// states an origin is the fact that keeps storage out of the `acquired` set
-/// altogether.
+/// altogether. `element_conflicts` is the third: two names gave one slot set
+/// contradictory duties, which is a producer bug the kernel settled on
+/// `Withheld` so the slots leak rather than being freed twice.
 pub(in super::super) fn report(f: &HirFunction, closed: Closed<Backed>) {
     if closed.is_empty() || !enabled() {
         return;
     }
     eprintln!(
-        "[own] `{}` closes with {} acquired, {} unproven; acquired={:?} unproven={:?}",
+        "[own] `{}` closes with {} acquired, {} unproven, {} slot conflicts; \
+         acquired={:?} unproven={:?} conflicts={:?}",
         f.name,
         closed.acquired().len(),
         closed.unproven().len(),
+        closed.element_conflicts().len(),
         closed.acquired(),
         closed.unproven(),
+        closed.element_conflicts(),
     );
 }

@@ -162,6 +162,38 @@ things:
     the answer an alias gets)
 ```
 
+## The second axis — what the slots owe
+
+`claim` bounds the release of one **buffer**. It says nothing about the slots
+that buffer holds, and a slot's pointer is a run-time value no name reaches.
+That fact used to live in separate proofs — a teardown's element walk, a store's
+reclaim, a field plan — which could disagree. It now lives **on the backing
+itself** (`ownership::elements`), so `alias` carries it automatically and no reader
+can see a buffer and its elements answer differently.
+
+| Duty | Meaning |
+|---|---|
+| `None` | no per-slot release |
+| `Release` | this backing walks its live slots at its own teardown |
+| `Moved { into }` | every live slot moved to the backing `into`; this backing frees its buffer only, `into` walks |
+| `Withheld` | something outside the ledger releases the slots |
+
+`release_elements(name)` files the walk once — `Granted`, then `Held` for every
+later producer reading the same fact. `move_elements(from, into)` transfers it:
+on the grant, `from` keeps its buffer and stops walking its slots, and `into`
+becomes the one backing that walks them.
+
+Two refusals keep the move honest, and both are verdicts rather than panics:
+
+- **`SharedSource`** — the source has another live name. Moving the slots out
+  from under it would leave that name reading storage the destination owns.
+- **`DestinationBusy`** — either side's slots are already released, withheld or
+  moved. A slot set takes one owner.
+
+A merge that would leave two contradictory duties on one backing — a walk on one
+name and a move on another — settles on `Withheld`, the direction that leaks,
+and is reported by `close().element_conflicts()`. Nothing is resolved silently.
+
 ## Three asymmetries that are load-bearing
 
 **`alias(name, of)` is the declaration; `repoint(name, of)` is the
@@ -350,5 +382,6 @@ ceiling runs between them: both cannot be granted.
 |---|---|---|
 | Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
 | Dropping a `Claim` answer | Not stopped by the compiler: `Claim` is not `#[must_use]`, unlike `Displaced` and `Repointed`. | The attribute on `Claim` in `crates/2-sema/axle_sema_kernel/src/ownership/ledger/report.rs`, once every caller reads the verdict. |
+| Slot duties (`ElementDuty`) | Filed, merged and reported by the kernel; no sema analysis stamps them yet, so `Release` / `Moved` have no producer and no codegen reader. | `drop_insertion` calls `release_elements` / `move_elements` from the element-move recognition; codegen reads the duty where it picks the per-slot cleanup. |
 | `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
 

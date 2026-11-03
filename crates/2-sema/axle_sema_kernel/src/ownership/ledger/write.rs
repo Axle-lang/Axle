@@ -90,6 +90,9 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
                     self.filed.insert(root, by);
                 }
             }
+            // The slot duty rides the backing, so it must merge with the rest
+            // of it. An incompatibility is recorded rather than resolved.
+            self.merge_elements(root, idx);
         }
         Displaced {
             backing: merge.root,
