@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{FunctionId, HirTypeDef, TypeId};
 
+use super::callee_returns::TraitDispatch;
 use super::closure_env::ClosureEnvDrop;
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
@@ -44,6 +45,9 @@ pub(in super::super) struct ProgramTables<'a> {
     /// The callee conventions and the two producer sets an exit is pruned by —
     /// the one place these three tables are bundled, read by every body.
     pub(in super::super) exit_retention: ExitRetention<'a>,
+    /// The bodies a call through a trait-typed receiver may run — what makes a
+    /// trait call's freshness verdict a join over its implementers.
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     /// The callees whose returned array's live slots they proved the caller
     /// owns. Read by the element proof (a call-initialised buffer becomes a
     /// candidate) and by the exit's third producer fact.

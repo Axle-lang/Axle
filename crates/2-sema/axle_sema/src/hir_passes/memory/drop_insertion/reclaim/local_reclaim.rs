@@ -370,6 +370,7 @@ mod tests {
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
     use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
     fn sp() -> Span {
@@ -466,7 +467,8 @@ mod tests {
         // The real verdicts, not an empty slice: a callee that hands its
         // result over is a unique move-in, and a test running without them
         // would exercise a gate the pass never uses.
-        let returns_owned_fresh = returns_fresh::compute(&p, &facts);
+        let dispatch = TraitDispatch::of(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
@@ -485,7 +487,8 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(f);
         let facts = OwnershipFacts::build(&p);
-        let returns_owned_fresh = returns_fresh::compute(&p, &facts);
+        let dispatch = TraitDispatch::of(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,

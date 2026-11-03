@@ -46,6 +46,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupScope, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
@@ -295,6 +296,10 @@ pub(in super::super) struct Walker<'a> {
     /// Only the *sole ownership* half is read here; the stronger `FreshAlloc`
     /// half is codegen's, and is what stamps `noalias`.
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// The bodies a call through a trait-typed receiver may run — read beside
+    /// `returns_owned_fresh` so such a call is judged by the join over its
+    /// implementers rather than as an unresolved target.
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     /// `returns_owned_closure[fid.0]` — `Some(layout)` when that function
     /// returns a fresh heap-env closure on every path. Gates the `Call`-init
     /// `DropClosureEnv` registration for a `let g = make(...)` binding so the

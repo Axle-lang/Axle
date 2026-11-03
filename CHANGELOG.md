@@ -72,6 +72,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A widget a trait method builds is released when the next one displaces it.**
+  A store into an owned array slot (`self.kid[0] = maker.make()`) released the
+  value it overwrote only when the value's origin was proved, and a call through
+  a trait-typed receiver had no origin: the body depends on the receiver's
+  run-time type. The proof now joins the verdict over every class that
+  implements the trait — the call hands the caller a fresh object only when all
+  of them return one — so a rebuilt child no longer leaks, and a trait with an
+  implementer that returns storage it still owns keeps its store from releasing.
 - **Growing an owned array field releases the old buffer only.** A field store
   that replaces an owned array freed the displaced buffer *and* walked its
   slots. When the grow loop had moved every element into the new buffer

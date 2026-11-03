@@ -199,6 +199,41 @@ fuite se mesure en RSS sur un gradient de résultats écartés, hors processus.
 **Dépendances** : aucune entrée ouverte ; le changement d'ABI est à arbitrer, et touche
 `CURRENT_SCHEMA_VERSION` (voir `reference.md`, tripwires §14).
 
+### §466 — Un pool de cellules réutilisées fuit ses cellules déplacées : la remise en place d'une grille grandit sans fin 🟡
+
+`DataGrid` (zaffre) réutilise les cellules d'une passe à l'autre : `kept` rend
+l'indice d'une cellule inchangée (et retire son slot en écrivant `ids[j] = -1`),
+puis `build` recopie `spare[n] = w` et `cells[i] = spare[i]`. L'objet que
+`cells[i]` écrasait n'est libéré par personne : la preuve de reclaim d'élément
+refuse les deux stores, parce que `w` vient de `fetch`, qui peut rendre
+`self.cells[j]` — un `returned_storage` justement `Unproven` — et parce que la
+boucle de recopie lit un tableau candidat dans un autre.
+
+Mesuré sur netaudit : RSS passe de 30 Mo à 92 Mo en 60 s (~1,2 Mo/s), inchangé
+après le correctif qui libère `Rebuilt.kid` (le producteur par dispatch de trait).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/reclaim_proof.rs`,
+`elements/element_reclaim.rs`, et l'application `vendor/zaffre/src/widgets/datagrid.axle`.
+
+**Repro** : `cargo build` puis lancer netaudit une minute et échantillonner
+`/proc/<pid>/status` (`VmRSS`) ; le HIR de `DataGrid.build` ne porte aucun
+`reclaim_slot` sur `self.field#19`/`#22` (les deux tableaux de cellules), et un
+interposeur `LD_PRELOAD` de `malloc`/`free` attribue les blocs perdus aux tableaux
+`malloc<dyn Widget>(N)` du pool (il avorte sous préchargement — l'attribution
+tient donc au HIR, pas à la mesure).
+
+**Ce qui bloque** : le protocole de réutilisation (« `kept` retire le slot qu'il
+rend ») est un fait sur `ids[j] = -1` qu'aucune analyse ne porte. Il faut soit un
+fait de move à granularité d'élément (le slot retiré cesse d'être un nom), soit
+une annotation de handover sur le couple `kept`/`build` — la preuve actuelle est
+par place et par corps, et ne peut pas voir qu'un slot lu dans une boucle a été
+rendu.
+
+**Garde** : un sample de la forme exacte (`ALLOC_BALANCED`), plus la mesure RSS
+sur netaudit hors corpus.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct ; le programme ne double-libère pas).
+
 ## Concurrence et runtime
 
 ### §174 — Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) 🟡

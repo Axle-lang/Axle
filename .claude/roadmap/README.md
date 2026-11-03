@@ -290,6 +290,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§368` | Un trait appliqué ou générique garde son `switch` par site | [`perf.md`](perf.md) |
 | `§372` | Les méthodes de classe se choisissent sur la classe réelle, `@override` exigé (comportement Java/JS) | [`features.md`](features.md) |
 | `§465` | Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien | [`bugs.md`](bugs.md) |
+| `§466` | Un pool de cellules réutilisées fuit ses cellules déplacées : la remise en place d'une grille grandit sans fin | [`bugs.md`](bugs.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |
 | `§394` | Un récepteur de type valeur-tableau se répand dans une alloca d'entrée par site d'accès | [`optimisations.md`](optimisations.md) |

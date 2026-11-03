@@ -19,7 +19,7 @@ use axle_hir::{
 };
 
 use axle_hir_facts::place::addr_taken;
-use axle_hir_facts::place::escape::FrameEscapes;
+use axle_hir_facts::place::escape::{FrameEscapes, FrameFacts};
 
 use super::facts::OwnedStringFacts;
 
@@ -109,9 +109,16 @@ pub(super) fn disqualified_locals(
 ) -> HashSet<u32> {
     // One escape answer for the whole body: a candidate stored into an
     // aggregate is only handed past the frame when that aggregate is.
-    let escapes = FrameEscapes::of(f, &|ty| facts.is_trivial_struct(ty), &|target, index| {
-        facts.arg_is_moved(target, index)
-    });
+    let escapes = FrameEscapes::of(
+        f,
+        &FrameFacts {
+            is_trivial_struct: &|ty| facts.is_trivial_struct(ty),
+            // No inert-value table is in hand here, and `false` is the
+            // conservative answer: every value is followed to what it reads.
+            owns_nothing: &|_| false,
+            retains_arg: &|target, index| facts.arg_is_moved(target, index),
+        },
+    );
     struct Disqualifier<'a> {
         candidates: &'a HashSet<u32>,
         facts: &'a OwnedStringFacts,

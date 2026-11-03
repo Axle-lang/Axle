@@ -48,7 +48,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 | Folder | Answers | Files |
 |---|---|---|
-| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `closure_env`, `join_ownership`, `owned_object` |
+| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `callee_returns`, `closure_env`, `join_ownership`, `owned_object` |
 | `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
 | `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
 | `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
@@ -345,6 +345,22 @@ Every other appearance refuses the place: `let k = arr[i]`, an element passed or
 returned, a field that names storage (a borrowed view), or an element store whose
 value may be an alias. A refused place keeps the teardown walk and leaks what a
 store overwrites — never a second release.
+
+"Aliasing" is asked in one place. `program/callee_returns.rs` answers what a call
+hands the caller, and a store, a return path and the ledger's acquisition all
+read it there:
+
+- a `Function` / `Method` target resolves to one body and takes that body's
+  verdict;
+- a `TraitMethod` target names none — the receiver's run-time `__type_id` picks the
+  body — so its verdict is the **weakest among every row of
+  `HirProgram::trait_dispatch_rows`** for that trait, plus the coercion boxes
+  recorded in `trait_box_rows`. One implementer that hands back storage it still
+  owns (`return self.kept[0]`) makes the whole trait call unproven; a trait with
+  no row, or a row missing the slot, is unproven too, because a call whose
+  implementer set is not fully known must not read as a vacuous proof. The rows
+  are re-derived (`trait_dispatch_rows::build_by_trait`) rather than read off the
+  program, because this pass runs before the analysis that fills that field.
 
 The same proof answers two element kinds whose teardown is not a storage
 release, because an overwrite still owes the slot something:

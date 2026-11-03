@@ -12,7 +12,6 @@ use axle_hir::{
     LocalId, SpawnRuntime,
 };
 
-use axle_hir_facts::ownership::reclaim::can_carry_storage;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::alias::peel_transparent;
@@ -35,7 +34,7 @@ pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, hands_over: bool) 
         HirType::Future(inner) => inner.peel_nullable(),
         other => other,
     };
-    can_carry_storage(value) && !value.is_strong_refcounted() && !hands_over
+    value.can_carry_storage() && !value.is_strong_refcounted() && !hands_over
 }
 
 /// The per-callee verdicts a launch's proof reads, by `FunctionId.0`, built

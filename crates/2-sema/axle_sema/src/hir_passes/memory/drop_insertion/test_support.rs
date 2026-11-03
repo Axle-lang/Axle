@@ -20,6 +20,7 @@ use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;
 use super::elements::owned_array_producers::OwnedArrayProducers;
 use super::fields::field_plan::FieldPlan;
+use super::program::callee_returns::TraitDispatch;
 use super::program::closure_env::ClosureEnvDrop;
 use super::program::program_tables::ProgramTables;
 use super::program::returns_fresh::ReturnedStorage;
@@ -48,6 +49,7 @@ pub(super) struct Fixture {
     handle_classes: HashSet<TypeId>,
     facts: OwnershipFacts,
     returns_owned_fresh: Vec<ReturnedStorage>,
+    trait_dispatch: TraitDispatch,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     handle_teardowns: HashMap<TypeId, FunctionId>,
     native_fns: HashSet<u32>,
@@ -78,6 +80,7 @@ impl Fixture {
             handle_classes: HashSet::new(),
             facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
             returns_owned_fresh: Vec::new(),
+            trait_dispatch: TraitDispatch::default(),
             returns_owned_closure: Vec::new(),
             handle_teardowns: HashMap::new(),
             native_fns: HashSet::new(),
@@ -120,6 +123,7 @@ impl Fixture {
             },
             owned_arrays: &self.owned_arrays,
             returns_owned_fresh: &self.returns_owned_fresh,
+            trait_dispatch: &self.trait_dispatch,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
             raw_index_fns: &self.raw_index_fns,

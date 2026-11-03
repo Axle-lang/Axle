@@ -18,7 +18,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    LocalId,
 };
 
 use crate::ownership::retention::OwnershipFacts;
@@ -124,7 +124,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         HirExprKind::StructInit(literal) => literal
             .fields
             .iter()
-            .filter(|f| can_carry_storage(&f.value.ty))
+            .filter(|f| f.value.ty.can_carry_storage())
             .all(|f| is_fresh_owned_alloc_with(&f.value, temps)),
         // The temp between the producer and its taker. `NoTemps` answers
         // `false`, so this arm is inert for every caller that holds only an
@@ -133,28 +133,6 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         HirExprKind::Local(LocalId(id)) => temps.is_sole_use_fresh(*id),
         _ => false,
     }
-}
-
-/// Whether a field of this type can carry storage the enclosing value would
-/// come to hold — the fields [`is_fresh_owned_alloc`] has to ask about.
-///
-/// Two shapes, and the second is the one a type-only reading misses. A
-/// `T[]`, a `string`, an owned object **name** heap storage, so
-/// [`HirType::names_heap_storage`] finds them. A nested **struct** names none
-/// — it is a value — and yet it carries every pointer its own fields hold, so
-/// a literal built over one obtained those pointers from wherever that value
-/// came from. Asked only about the first kind, `Outer { inner: someStruct }`
-/// read as fresh and its teardown released buffers `someStruct` released
-/// again.
-///
-/// `User` covers an enum and a class-by-value as well as a struct, and asking
-/// about them costs a teardown this pass then declines to file — a leak, which
-/// is the direction the whole module errs in.
-///
-/// The same reading answers what a launch argument hands the task: storage,
-/// rather than a scalar copied into the argument block.
-pub fn can_carry_storage(ty: &HirType) -> bool {
-    ty.names_heap_storage() || matches!(ty, HirType::User(_))
 }
 
 /// `true` when storing `value` into an owned slot moves in a unique owner:

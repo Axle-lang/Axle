@@ -44,6 +44,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 use super::elem_disqualifier::{disqualify, Returns};
@@ -72,6 +73,9 @@ pub(in super::super) enum AskedOf {
 pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
+    /// The bodies a trait-typed call may run, so a trait call's verdict is the
+    /// join over its implementers rather than an unresolved target.
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     /// Every type that names a trait: a `dyn Trait` element owes a per-slot
     /// teardown too, dispatched on the slot's runtime tag.

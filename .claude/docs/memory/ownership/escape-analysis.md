@@ -589,7 +589,14 @@ argument, a store into storage the call does not own, an argument to a callee
 that retains it, or **a value it feeds a local that escapes** — `let f =
 after.field(1)` hands `f` a struct copied out of `after`, so the two share one
 answer. A freshly produced value (a concat, a non-aggregate call result) is not
-a dependence edge: it owns nothing of its operands.
+a dependence edge: it owns nothing of its operands. Neither is a value whose
+type **owns no resource, transitively** (`HirProgram::is_inert_value_ty`): a
+struct of scalars a call hands back is a copy, so following the call into its
+operands would pin the receiver over a value that holds no pointer. That
+exemption is what lets `let c = self.kid[0]; return c.measure(ctx);` — where
+`measure` returns a `Size` of two floats — leave `kid` reclaimable. A caller
+with no inert-value table passes `FrameFacts::owns_nothing` as `|_| false` and
+keeps the conservative answer (the owned-string disqualifier does).
 
 Readers of the fact:
 

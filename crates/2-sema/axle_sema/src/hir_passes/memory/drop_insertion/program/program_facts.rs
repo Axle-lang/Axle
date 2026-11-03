@@ -17,6 +17,7 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use super::callee_returns::TraitDispatch;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
 use super::program_tables::ProgramTables;
@@ -59,6 +60,9 @@ pub(in super::super) struct ProgramFacts {
     /// classifier needs it to tell a heap class — whose slot owns an allocation
     /// — from a handle, which stores a number.
     handle_classes: HashSet<TypeId>,
+    /// The bodies a call through a trait-typed receiver may run, read by the
+    /// freshness verdict and by every element proof.
+    trait_dispatch: TraitDispatch,
     returns_owned_fresh: Vec<ReturnedStorage>,
     returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
     /// The callees whose returned array's live slots they proved the caller
@@ -88,7 +92,8 @@ impl ProgramFacts {
                 .collect()
         };
         let ownership = OwnershipFacts::build(program);
-        let returns_owned_fresh = returns_fresh::compute(program, &ownership);
+        let trait_dispatch = TraitDispatch::of(program);
+        let returns_owned_fresh = returns_fresh::compute(program, &ownership, &trait_dispatch);
         let destructors: HashSet<TypeId> = TypeIndices::compute(program)
             .destructors
             .keys()
@@ -119,6 +124,7 @@ impl ProgramFacts {
             OwnedArrayInputs {
                 facts: &ownership,
                 returns_fresh: &returns_owned_fresh,
+                trait_dispatch: &trait_dispatch,
                 has_dtor: &destructors,
                 traits: &trait_ids,
                 types: &program.types,
@@ -129,7 +135,12 @@ impl ProgramFacts {
         Self {
             // Before any body is rewritten: whether a field is single-owner is
             // asked of the stores the author wrote.
-            field_plan: FieldPlan::build(program, &ownership, &returns_owned_fresh),
+            field_plan: FieldPlan::build(
+                program,
+                &ownership,
+                &returns_owned_fresh,
+                &trait_dispatch,
+            ),
             // The same rule, one question deeper: whether a field's element
             // slots can be released at an overwrite. Also asked of the source.
             element_fields: FieldElementOwners::of(
@@ -137,6 +148,7 @@ impl ProgramFacts {
                 &ownership,
                 &returns_owned_fresh,
                 &destructors,
+                &trait_dispatch,
             ),
             strings,
             fresh_arrays: FreshArrayProducers::of(program),
@@ -151,6 +163,7 @@ impl ProgramFacts {
                 .collect(),
             trait_ids,
             handle_classes,
+            trait_dispatch,
             returns_owned_closure: compute_returns_owned_closure(program),
             owned_arrays,
             native_fns: function_ids(&|f| f.is_native),
@@ -206,6 +219,7 @@ impl ProgramFacts {
             struct_values: &self.struct_values,
             trait_ids: &self.trait_ids,
             handle_classes: &self.handle_classes,
+            trait_dispatch: &self.trait_dispatch,
             exit_retention: ExitRetention {
                 facts: &self.ownership,
                 strings: &self.strings,

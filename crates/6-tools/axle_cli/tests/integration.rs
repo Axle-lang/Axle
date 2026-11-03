@@ -77,6 +77,10 @@
 //!   released on a rebind, and only where the program proved it safe: the
 //!   owning class frees, the literal-storing one must not, and the one whose
 //!   new value reads the old one must not.
+//! - [`trait_producer_reclaim_hir`] — a call through a trait-typed receiver
+//!   counts as a producer only when every implementer hands its result over, so
+//!   the element store that displaces a child releases it for the fresh trait
+//!   and releases nothing for the one with an aliasing implementer.
 //! - [`fused_entries_ir`] — a scalar key/value pair is laid out as one array of
 //!   entries, and a pointer key declines; a layout decision computes the same
 //!   answers either way, so it is read off the instance's field list.
@@ -358,6 +362,9 @@ mod string_temp_release_ir;
 
 #[path = "integration/field_string_reclaim_ir.rs"]
 mod field_string_reclaim_ir;
+
+#[path = "integration/trait_producer_reclaim_hir.rs"]
+mod trait_producer_reclaim_hir;
 
 #[path = "integration/fused_entries_ir.rs"]
 mod fused_entries_ir;

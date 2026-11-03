@@ -24,6 +24,7 @@ use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{self, Raised};
 
 /// What a raising site releases itself: its list, the set that list is, and the
@@ -369,12 +370,12 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
-        let fid = self.exit_retention.facts.resolve(&call.target);
-        fid.is_some_and(|f| {
-            self.returns_owned_fresh
-                .get(f as usize)
-                .is_some_and(|s| s.caller_solely_owns())
-        })
+        CalleeReturns {
+            facts: self.exit_retention.facts,
+            proven: self.returns_owned_fresh,
+            dispatch: self.trait_dispatch,
+        }
+        .hands_over(&call.target)
     }
 
     /// `true` when `init` is a `Call` to a function that provably returns a

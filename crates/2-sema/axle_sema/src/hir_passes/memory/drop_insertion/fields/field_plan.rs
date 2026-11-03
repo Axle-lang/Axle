@@ -46,15 +46,16 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirType, HirTypeDef, SlotOwnership, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::{
-    arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
-};
+use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, ctor_alloc_args, is_safe_move_in};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_builder::synth_dtor::shared_slots::fields_with_shared_slots;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
+    CalleeReturns, TraitDispatch,
+};
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The release a displaced value of an eligible field gets — the cleanup the
@@ -84,6 +85,7 @@ impl FieldPlan {
         program: &HirProgram,
         ownership: &OwnershipFacts,
         returns_owned_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
     ) -> Self {
         let dtor_classes = program.destructor_classes();
         // A `dyn Trait[]` field's slots are released by the same run-time
@@ -114,8 +116,11 @@ impl FieldPlan {
         for f in program.iter_user_functions() {
             let clean = clean_move_in_locals(f, ownership);
             let mut d = FieldDisqualifier {
-                ownership,
-                returns_owned_fresh,
+                callees: CalleeReturns {
+                    facts: ownership,
+                    proven: returns_owned_fresh,
+                    dispatch,
+                },
                 clean: &clean,
                 disqualified: &mut disqualified,
                 stored: &mut stored,
@@ -179,6 +184,7 @@ impl FieldPlan {
             program,
             ownership,
             returns_owned_fresh,
+            dispatch,
             &owned_element_fields,
         );
         plan
@@ -198,9 +204,11 @@ impl FieldPlan {
         program: &HirProgram,
         ownership: &OwnershipFacts,
         returns_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
         fields: &HashSet<(TypeId, u32)>,
     ) {
-        let never_read = FieldElementOwners::never_read(program, ownership, returns_fresh, fields);
+        let never_read =
+            FieldElementOwners::never_read(program, ownership, returns_fresh, dispatch, fields);
         for (origin, index) in fields {
             if never_read.owns_field(*origin, *index) {
                 continue;
@@ -266,10 +274,8 @@ fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
 /// and disqualifies a field whose value is aliased-out or whose store moves
 /// in a non-unique value.
 struct FieldDisqualifier<'a> {
-    ownership: &'a OwnershipFacts,
-    /// Per-`FunctionId` verdict on what a call's result leaves its caller
-    /// holding.
-    returns_owned_fresh: &'a [ReturnedStorage],
+    /// What a call hands the caller, and the callee conventions behind it.
+    callees: CalleeReturns<'a>,
     clean: &'a HashSet<u32>,
     disqualified: &'a mut HashSet<(TypeId, u32)>,
     stored: &'a mut HashSet<(TypeId, u32)>,
@@ -287,11 +293,7 @@ impl FieldDisqualifier<'_> {
         let HirExprKind::Call(call) = &value.kind else {
             return false;
         };
-        self.ownership.resolve(&call.target).is_some_and(|fid| {
-            self.returns_owned_fresh
-                .get(fid as usize)
-                .is_some_and(|s| s.caller_solely_owns())
-        })
+        self.callees.hands_over(&call.target)
     }
 
     /// A field whose whole value escapes to `expr` (peeling casts) — an
@@ -347,7 +349,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         if let HirExprKind::Call(call) = &expr.kind {
             for (i, arg) in call.args.iter().enumerate() {
-                if arg_is_moved(self.ownership, &call.target, i) {
+                if self.callees.retains_arg(&call.target, i) {
                     self.disqualify_escaping(arg);
                 }
             }
@@ -489,8 +491,9 @@ mod tests {
 
     fn solve(p: &HirProgram) -> FieldPlan {
         let ownership = OwnershipFacts::build(p);
-        let fresh = returns_fresh::compute(p, &ownership);
-        FieldPlan::build(p, &ownership, &fresh)
+        let dispatch = TraitDispatch::of(p);
+        let fresh = returns_fresh::compute(p, &ownership, &dispatch);
+        FieldPlan::build(p, &ownership, &fresh, &dispatch)
     }
 
     // ── The eligible baseline ───────────────────────────────────────

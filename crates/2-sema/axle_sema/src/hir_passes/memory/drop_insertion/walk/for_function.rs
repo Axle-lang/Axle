@@ -107,6 +107,7 @@ impl<'a> Walker<'a> {
         let element_facts = ElementFacts {
             facts: retention.facts,
             returns_fresh: tables.returns_owned_fresh,
+            trait_dispatch: tables.trait_dispatch,
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
@@ -124,6 +125,7 @@ impl<'a> Walker<'a> {
             &sole_object_owners,
             retention.facts,
             tables.returns_owned_fresh,
+            tables.trait_dispatch,
         );
         let net_zero_pairs = f.locals_stamped(|l| l.refcount_pair_is_net_zero);
         let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
@@ -181,6 +183,7 @@ impl<'a> Walker<'a> {
             minter: LocalMinter::for_function(f),
             releases: withheld_ledger(f, &released_by_name),
             returns_owned_fresh: tables.returns_owned_fresh,
+            trait_dispatch: tables.trait_dispatch,
             returns_owned_closure: tables.returns_owned_closure,
             exit_retention: retention,
             native_fns: tables.native_fns,

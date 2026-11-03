@@ -1,0 +1,126 @@
+// `Maker.make()` is a trait dispatch: the receiver's run-time `__type_id` picks
+// the body, so the call is fresh only when every implementer hands back an object
+// nothing else owns. Every `Maker` here builds one, so the store that displaces
+// the previous child releases it. `Recycler.reuse()` is the other direction: it
+// hands back a cell it still owns, so the store that would displace the previous
+// child must release nothing.
+//
+// EXPECTED_EXIT: 0
+
+trait Widget {
+    fn cost(self) : i32;
+    fn measure(self) : Size;
+}
+
+trait Maker {
+    fn make(self) : dyn Widget;
+}
+
+trait Recycler {
+    fn reuse(self) : dyn Widget;
+}
+
+/** What a widget asks for: two numbers, and no storage at all. */
+struct Size {
+    pub w : i32;
+}
+
+class Card : Widget {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    fn cost(self) : i32 {
+        return self.v;
+    }
+
+    fn measure(self) : Size {
+        return Size { w: self.v };
+    }
+}
+
+class Doubler : Maker {
+    fn make(self) : dyn Widget {
+        return new Card(2);
+    }
+}
+
+class Holder {
+    maker : dyn Maker[];
+    kid : dyn Widget[];
+
+    constructor(own m : dyn Maker) {
+        self.maker = malloc<dyn Maker>(1 as i64);
+        self.maker[0] = m;
+        self.kid = malloc<dyn Widget>(1 as i64);
+        let d : dyn Maker = self.maker[0];
+        self.kid[0] = d.make();
+    }
+
+    pub fn sync(mut self) : void {
+        let d : dyn Maker = self.maker[0];
+        self.kid[0] = d.make();
+    }
+
+    pub fn cost(self) : i32 {
+        let c : dyn Widget = self.kid[0];
+        return c.cost();
+    }
+
+    /** The child's size — the call hands back a value, not a name for `kid`. */
+    pub fn measure(self) : Size {
+        let c : dyn Widget = self.kid[0];
+        return c.measure();
+    }
+}
+
+class Shelf : Widget, Recycler {
+    kept : dyn Widget[];
+
+    constructor() {
+        self.kept = malloc<dyn Widget>(1 as i64);
+        self.kept[0] = new Card(3);
+    }
+
+    fn cost(self) : i32 {
+        return 0;
+    }
+
+    fn measure(self) : Size {
+        return Size { w: 0 };
+    }
+
+    fn reuse(self) : dyn Widget {
+        return self.kept[0];
+    }
+}
+
+class Aliased {
+    shelf : dyn Recycler[];
+    kid : dyn Widget[];
+
+    constructor(own s : dyn Recycler) {
+        self.shelf = malloc<dyn Recycler>(1 as i64);
+        self.shelf[0] = s;
+        self.kid = malloc<dyn Widget>(1 as i64);
+        let r : dyn Recycler = self.shelf[0];
+        self.kid[0] = r.reuse();
+    }
+
+    pub fn sync(mut self) : void {
+        let r : dyn Recycler = self.shelf[0];
+        self.kid[0] = r.reuse();
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(new Doubler());
+    h.sync();
+    h.sync();
+    let a : Aliased = new Aliased(new Shelf());
+    a.sync();
+    if (h.measure().w != 2) { return 1; }
+    return h.cost() - 2;
+}

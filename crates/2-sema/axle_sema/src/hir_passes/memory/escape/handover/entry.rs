@@ -19,6 +19,7 @@ use super::fate::FateTables;
 use super::last_use::FunctionFacts;
 use super::stamp;
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
 /// Write the handover of every launch in every function of `program`.
@@ -34,7 +35,8 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     program: &mut HirProgram,
     ownership: &OwnershipFacts,
 ) {
-    let returns_fresh = returns_fresh::compute(program, ownership);
+    let dispatch = TraitDispatch::of(program);
+    let returns_fresh = returns_fresh::compute(program, ownership, &dispatch);
     let strings = OwnedStringProducers::build(program);
     let callees = CalleeVerdicts::new(program, returns_fresh::sole_owner_fids(&returns_fresh));
     let proofs = ResultProofs {

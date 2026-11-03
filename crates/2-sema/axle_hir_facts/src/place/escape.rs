@@ -24,7 +24,9 @@
 //! struct the callee copied out of `after`, so if `f` escapes, `after` did too —
 //! and with it the string `after` copied. A call whose result is a fresh value
 //! is not an edge: a concat's result is a new buffer, and treating it as one
-//! would pin every operand of every concatenation.
+//! would pin every operand of every concatenation. Nor is a value whose type
+//! owns no resource, transitively — a `Size` of two floats a call hands back
+//! carries no pointer, so the receiver it read does not leave the frame with it.
 //!
 //! Language-level value semantics, not layering: this module names Axle's HIR
 //! but decides nothing codegen reads.
@@ -45,22 +47,30 @@ pub struct FrameEscapes {
     escaping: HashSet<u32>,
 }
 
+/// The value-type and callee facts one frame's scan asks about.
+///
+/// They differ by caller — the string disqualifier has no freshness verdict to
+/// give — and they travel together, so they are one named group rather than
+/// three positionals (CONV-014). A caller that cannot answer a fact passes one
+/// that answers the conservative side.
+#[derive(Clone, Copy)]
+pub struct FrameFacts<'a> {
+    /// A struct value type with no registered teardown.
+    pub is_trivial_struct: &'a dyn Fn(&HirType) -> bool,
+    /// A value type that owns no resource, transitively
+    /// ([`axle_hir::HirProgram::is_inert_value_ty`]): carrying it out of the
+    /// frame carries no pointer out with it.
+    pub owns_nothing: &'a dyn Fn(&HirType) -> bool,
+    /// The callee keeps argument `i` past the call (`true` when unknown).
+    pub retains_arg: &'a dyn Fn(&HirCallTarget, usize) -> bool,
+}
+
 impl FrameEscapes {
     /// Compute the escaping locals of `f`.
-    ///
-    /// `is_trivial_struct` answers whether a value type is a struct with no
-    /// registered teardown — a frame aggregate that releases nothing it holds.
-    /// `retains_arg` is the caller's per-callee retention answer (`true` when
-    /// argument `i` may be kept past the call).
-    pub fn of(
-        f: &HirFunction,
-        is_trivial_struct: &dyn Fn(&HirType) -> bool,
-        retains_arg: &dyn Fn(&HirCallTarget, usize) -> bool,
-    ) -> Self {
+    pub fn of(f: &HirFunction, facts: &FrameFacts<'_>) -> Self {
         let mut scan = Scan {
             local_tys: f.locals.iter().map(|l| (l.id, l.ty.clone())).collect(),
-            is_trivial_struct,
-            retains_arg,
+            facts,
             deps: HashMap::new(),
             seeds: HashSet::new(),
         };
@@ -94,27 +104,41 @@ pub fn trivial_struct_types(program: &HirProgram) -> HashSet<TypeId> {
         .collect()
 }
 
-struct Scan<'a> {
+/// The value types of `program` that own no resource, transitively
+/// ([`axle_hir::HirProgram::is_inert_value_type`]).
+///
+/// Collected once because the recursion behind that query is per type, and the
+/// scan asks the question of every expression it meets.
+pub fn inert_value_types(program: &HirProgram) -> HashSet<TypeId> {
+    program
+        .types
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| program.is_inert_value_type(*id))
+        .collect()
+}
+
+struct Scan<'a, 'b> {
     local_tys: HashMap<LocalId, HirType>,
-    is_trivial_struct: &'a dyn Fn(&HirType) -> bool,
-    retains_arg: &'a dyn Fn(&HirCallTarget, usize) -> bool,
+    facts: &'a FrameFacts<'b>,
     /// `dst` may carry what `sources` carry.
     deps: HashMap<LocalId, HashSet<LocalId>>,
     /// Locals whose value reaches an outliving position outright.
     seeds: HashSet<LocalId>,
 }
 
-impl Scan<'_> {
+impl Scan<'_, '_> {
     /// Record that `dst` may carry everything `value` carries.
     fn depend(&mut self, dst: LocalId, value: &HirExpr) {
-        for source in carried_locals(value) {
+        for source in self.carried_locals(value) {
             self.deps.entry(dst).or_default().insert(source);
         }
     }
 
     /// Record that everything `value` carries outlives the call.
     fn seed(&mut self, value: &HirExpr) {
-        self.seeds.extend(carried_locals(value));
+        let carried = self.carried_locals(value);
+        self.seeds.extend(carried);
     }
 
     /// A store into `target` of `value`. A field or element write through a
@@ -154,7 +178,36 @@ impl Scan<'_> {
     }
 
     fn is_trivial_struct_ty(&self, ty: Option<&HirType>) -> bool {
-        ty.is_some_and(|ty| (self.is_trivial_struct)(ty))
+        ty.is_some_and(|ty| (self.facts.is_trivial_struct)(ty))
+    }
+
+    /// The locals `value` may hand on.
+    ///
+    /// A scalar carries nothing. A value that **owns no resource, transitively**
+    /// carries nothing either, whatever produced it: a `Size` of two floats a
+    /// call hands back is a copy, so following the call into its operands would
+    /// pin the receiver over a struct that holds no pointer. A **fresh value** —
+    /// a string literal, a concat, a string-returning call — carries no operand
+    /// for the same reason. Every other expression is followed, because it may
+    /// be an alias of what it reads.
+    fn carried_locals(&self, value: &HirExpr) -> HashSet<LocalId> {
+        let value = alias::peel_transparent(value);
+        if value.ty.is_value_primitive() {
+            return HashSet::new();
+        }
+        if (self.facts.owns_nothing)(&value.ty) {
+            return HashSet::new();
+        }
+        if !value.ty.can_carry_storage() && !value.ty.names_heap_storage() {
+            return HashSet::new();
+        }
+        match &value.kind {
+            HirExprKind::StringLiteral(_)
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::StringConcat { .. } => HashSet::new(),
+            HirExprKind::Call(_) if matches!(value.ty, HirType::String) => HashSet::new(),
+            _ => collect_local_reads(value),
+        }
     }
 
     /// Close the dependence graph: a local that escapes hands its escape to
@@ -178,7 +231,7 @@ impl Scan<'_> {
     }
 }
 
-impl HirVisit for Scan<'_> {
+impl HirVisit for Scan<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
@@ -199,7 +252,7 @@ impl HirVisit for Scan<'_> {
             HirExprKind::Compound(compound) => self.store(&compound.target, &compound.value),
             HirExprKind::Call(call) => {
                 for (index, arg) in call.args.iter().enumerate() {
-                    if (self.retains_arg)(&call.target, index) {
+                    if (self.facts.retains_arg)(&call.target, index) {
                         self.seed(arg);
                     }
                 }
@@ -212,26 +265,6 @@ impl HirVisit for Scan<'_> {
             _ => {}
         }
         walk_hir_expr(self, expr);
-    }
-}
-
-/// The locals `value` may hand on.
-///
-/// A scalar carries nothing. A **fresh value** — a string literal, a concat, a
-/// call result that is not an aggregate — carries no operand: the callee made
-/// a new value, and following its operands would pin every concatenation. Every
-/// other expression is followed, because it may be an alias of what it reads.
-fn carried_locals(value: &HirExpr) -> HashSet<LocalId> {
-    let value = alias::peel_transparent(value);
-    if value.ty.is_value_primitive() {
-        return HashSet::new();
-    }
-    match &value.kind {
-        HirExprKind::StringLiteral(_)
-        | HirExprKind::ArithBinary(_)
-        | HirExprKind::StringConcat { .. } => HashSet::new(),
-        HirExprKind::Call(_) if matches!(value.ty, HirType::String) => HashSet::new(),
-        _ => collect_local_reads(value),
     }
 }
 
@@ -257,7 +290,15 @@ mod tests {
             HirType::User(id) => trivial.contains(id),
             _ => false,
         };
-        FrameEscapes::of(f, &facts, &|_, _| false).escapes(id)
+        FrameEscapes::of(
+            f,
+            &FrameFacts {
+                is_trivial_struct: &facts,
+                owns_nothing: &|ty| program.is_inert_value_ty(ty),
+                retains_arg: &|_, _| false,
+            },
+        )
+        .escapes(id)
     }
 
     #[test]
@@ -340,5 +381,27 @@ fn take() : i64 {
             "a concat builds a fresh buffer: returning it does not hand on `a`"
         );
         assert!(escapes(&p, "take", "b"), "b is returned");
+    }
+
+    #[test]
+    fn test_a_call_returning_an_inert_value_is_not_a_dependence_edge() {
+        let p = analyze_code(
+            "struct Size { pub w : i64; }
+class Meter {
+    v : i64;
+    constructor(v : i64) { self.v = v; }
+    pub fn size(self) : Size { return Size { w: self.v }; }
+}
+fn take() : Size {
+    let a : Meter = new Meter(2);
+    return a.size();
+}
+",
+        )
+        .expect("compiles");
+        assert!(
+            !escapes(&p, "take", "a"),
+            "a `Size` of one integer carries nothing of the meter it read"
+        );
     }
 }

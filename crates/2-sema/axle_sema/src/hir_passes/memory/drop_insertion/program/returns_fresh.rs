@@ -36,8 +36,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    collect_binding_writes, visitor, ArraySize, HirExpr, HirExprKind, HirFunction, HirMatch,
+    HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
@@ -47,11 +47,11 @@ use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::{
-    ParkedLocals, RetainsArgument,
-};
+use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
+
+use super::callee_returns::{CalleeReturns, TraitDispatch};
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -70,10 +70,9 @@ use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferre
 pub(in crate::hir_passes) fn compute(
     program: &HirProgram,
     facts: &OwnershipFacts,
+    dispatch: &TraitDispatch,
 ) -> Vec<ReturnedStorage> {
     let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
-    let resolve = |target: &HirCallTarget| facts.resolve(target);
-    let retains = |target: &HirCallTarget, position: usize| facts.retains_arg(target, position);
     // The temps a struct literal on a return path may take a buffer over from
     // — the reading `acquisition` gives the same literal bound by a `let`.
     let strings = OwnedStringProducers::build(program);
@@ -84,22 +83,17 @@ pub(in crate::hir_passes) fn compute(
         .collect();
     let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
     iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
+        let callees = CalleeReturns {
+            facts,
+            proven: verdicts,
+            dispatch,
+        };
         program
             .functions
             .iter()
             .zip(&temps)
             .zip(verdicts.iter().copied())
-            .map(|((f, temps), verdict)| {
-                verdict.max(returned_storage_under(
-                    f,
-                    temps,
-                    verdicts,
-                    ReturnCallees {
-                        resolve: &resolve,
-                        retains: &retains,
-                    },
-                ))
-            })
+            .map(|((f, temps), verdict)| verdict.max(returned_storage_under(f, temps, callees)))
             .collect()
     })
     .widened()
@@ -133,27 +127,19 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
     }
 }
 
-/// [`returned_storage_under`] for one function on its own: no callee verdict
-/// is known, so a call on a return path is `Unproven`.
+/// [`returned_storage_under`] for one function on its own: no callee verdict is
+/// known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
     returned_storage_under(
         f,
         &SoleUseTemps::default(),
-        &[],
-        ReturnCallees {
-            resolve: &|_| None,
-            retains: &|_, _| true,
+        CalleeReturns {
+            facts: &OwnershipFacts::build(&HirProgram::new()),
+            proven: &[],
+            dispatch: &TraitDispatch::default(),
         },
     )
-}
-
-/// What the path analysis asks about a callee: which function a call names, and
-/// whether it keeps an argument past the call.
-#[derive(Clone, Copy)]
-struct ReturnCallees<'a> {
-    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
-    retains: RetainsArgument<'a>,
 }
 
 /// What a call's result leaves the caller holding.
@@ -201,7 +187,7 @@ impl ReturnedStorage {
     }
 
     /// The verdict of a function whose paths yield `self` and `other`.
-    fn meet(self, other: Self) -> Self {
+    pub(super) fn meet(self, other: Self) -> Self {
         self.min(other)
     }
 }
@@ -255,8 +241,7 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
 fn returned_storage_under(
     f: &HirFunction,
     temps: &SoleUseTemps,
-    proven: &[ReturnedStorage],
-    callees: ReturnCallees<'_>,
+    callees: CalleeReturns<'_>,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
@@ -266,7 +251,9 @@ fn returned_storage_under(
         params: written_params,
     } = collect_binding_writes(&f.body);
     let transferred = Transferred::of(f, &written_locals, &written_params);
-    let parked = ParkedLocals::of(&f.body, callees.retains);
+    let parked = ParkedLocals::of(&f.body, &|target, position| {
+        callees.retains_arg(target, position)
+    });
     let payload_binders: HashSet<LocalId> = f
         .locals
         .iter()
@@ -274,8 +261,7 @@ fn returned_storage_under(
         .map(|local| local.id)
         .collect();
     let mut ctx = PathCtx {
-        proven,
-        resolve: callees.resolve,
+        callees,
         temps,
         transferred: &transferred,
         written: &written_locals,
@@ -307,8 +293,7 @@ fn returned_storage_under(
 /// caller transferred in, the slots the body writes after binding them, and
 /// the locals found to hold a proven value.
 struct PathCtx<'a> {
-    proven: &'a [ReturnedStorage],
-    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
+    callees: CalleeReturns<'a>,
     /// The `string` temps a returned struct literal may take a buffer over
     /// from ([`SoleUseTemps`]).
     temps: &'a SoleUseTemps,
@@ -362,9 +347,7 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         {
             ReturnedStorage::SoleOwner
         }
-        HirExprKind::Call(call) => (ctx.resolve)(&call.target)
-            .and_then(|fid| ctx.proven.get(fid as usize).copied())
-            .unwrap_or(ReturnedStorage::Unproven),
+        HirExprKind::Call(call) => ctx.callees.verdict(&call.target),
         HirExprKind::Match(m) => match_storage(m, ctx),
         _ => ReturnedStorage::Unproven,
     }
@@ -449,9 +432,10 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirFunctionKind, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId, HirPattern,
-        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, PassId, Reason, Stamped, TypeId,
+        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr,
+        HirExprKind, HirFunctionKind, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId,
+        HirPattern, HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, PassId, Reason,
+        Stamped, TypeId,
     };
 
     use super::*;
@@ -1070,7 +1054,7 @@ mod tests {
             vec![let_array(0, call_to(1, array_ty())), return_local(0)],
         ));
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(verdicts[0], ReturnedStorage::FreshAlloc);
         assert_eq!(
             verdicts[1],
@@ -1104,7 +1088,7 @@ mod tests {
             )],
         ));
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
     }
 
@@ -1180,7 +1164,10 @@ mod tests {
     fn test_returns_fresh_struct_literal_over_a_parked_producer_is_fresh() {
         let p = struct_over_parked_producer();
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts)[1], ReturnedStorage::FreshAlloc);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p))[1],
+            ReturnedStorage::FreshAlloc
+        );
     }
 
     /// The control: the same body read with no temps proves nothing.
@@ -1225,7 +1212,10 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(native_factory(0, true));
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::FreshAlloc]);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p)),
+            vec![ReturnedStorage::FreshAlloc]
+        );
     }
 
     /// The control: a body-less function nobody stamped — a foreign `extern`
@@ -1235,7 +1225,10 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(native_factory(0, false));
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::Unproven]);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p)),
+            vec![ReturnedStorage::Unproven]
+        );
     }
 
     /// And the seed feeds the fixpoint: a wrapper returning the factory's result
@@ -1260,7 +1253,7 @@ mod tests {
             ..Default::default()
         });
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(
             verdicts[1],
             ReturnedStorage::FreshAlloc,
@@ -1317,7 +1310,7 @@ fn main() : i32 {
             .find(|f| f.name == "make")
             .expect("the fixture declares make");
         let facts = OwnershipFacts::build(&program);
-        let verdicts = compute(&program, &facts);
+        let verdicts = compute(&program, &facts, &TraitDispatch::of(&program));
         assert_eq!(
             verdicts[make.id.0 as usize],
             ReturnedStorage::FreshAlloc,

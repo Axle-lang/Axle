@@ -497,10 +497,10 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     1951  (12 fichiers)
+  stmt/                                     1966  (12 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
-    element_cleanup.rs                       339
+    element_cleanup.rs                       354
     loop_unroll.rs                            48
     loops.rs                                 122
     mod.rs                                   411
@@ -521,7 +521,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3536  (22 fichiers)
+  ty/                                       3543  (22 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
@@ -537,10 +537,10 @@ src/
     render.rs                                 63
     tier.rs                                  311
     tuple.rs                                 189
-    classify/                               1233  (7 fichiers)
+    classify/                               1240  (7 fichiers)
       contents.rs                             86
       mod.rs                                  22
-      ownership.rs                           343
+      ownership.rs                           350
       pointer.rs                             186
       scalar.rs                              326
       storage.rs                             270
@@ -640,18 +640,19 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                 888  [test]
     transfers.rs                             310
-  ownership/                                1274  (10 fichiers)
+  ownership/                                1633  (11 fichiers)
     backing.rs                               302
-    close.rs                                  89
-    mod.rs                                    41
+    close.rs                                 111
+    elements.rs                              318
+    mod.rs                                    48
     resource.rs                              247
     sharing.rs                               244
-    ledger/                                  351  (5 fichiers)
-      mod.rs                                 136
+    ledger/                                  363  (5 fichiers)
+      mod.rs                                 148
       read.rs                                 99
       report.rs                              116
       tests.rs                               930  [test]
-      write.rs                               230  [test]
+      write.rs                               233  [test]
   pass/                                      750  (3 fichiers)
     contract.rs                              240
     order.rs                                 279
@@ -760,9 +761,9 @@ src/
     vector.rs                                 78
     window.rs                                199
     word.rs                                  208
-  cond_branch/                               496  (4 fichiers)
+  cond_branch/                               497  (4 fichiers)
     guard.rs                                 242
-    guard_chain.rs                            98
+    guard_chain.rs                            99
     mod.rs                                    19
     two_way.rs                               137
   metadata/                                  613  (5 fichiers)

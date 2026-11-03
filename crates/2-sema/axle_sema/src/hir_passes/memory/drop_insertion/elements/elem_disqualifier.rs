@@ -25,11 +25,10 @@ use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
-use axle_hir_facts::ownership::reclaim::{arg_is_moved, clean_move_in_locals};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 use axle_hir_facts::place::alias::peel_transparent;
 
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::elem_ownership::{stores_fresh_object_shape, ElementFacts};
 
@@ -53,8 +52,11 @@ pub(in super::super) fn disqualify(
 ) -> HashSet<LocalId> {
     let mut d = Disqualifier {
         candidates,
-        facts: facts.facts,
-        returns_fresh: facts.returns_fresh,
+        callees: CalleeReturns {
+            facts: facts.facts,
+            proven: facts.returns_fresh,
+            dispatch: facts.trait_dispatch,
+        },
         clean_temps: clean_move_in_locals(f, facts.facts),
         returns,
         out: HashSet::new(),
@@ -66,8 +68,8 @@ pub(in super::super) fn disqualify(
 
 struct Disqualifier<'a> {
     candidates: &'a HashSet<LocalId>,
-    facts: &'a OwnershipFacts,
-    returns_fresh: &'a [ReturnedStorage],
+    /// What a call hands the caller, and the callee conventions behind it.
+    callees: CalleeReturns<'a>,
     /// Locals holding a value this body allocated, that nothing else reads and
     /// that owes no release of its own — [`clean_move_in_locals`], the same
     /// verdict `field_plan` uses to decide whether a store into an owned
@@ -147,10 +149,7 @@ impl Disqualifier<'_> {
         let HirExprKind::Call(call) = &v.kind else {
             return false;
         };
-        self.facts
-            .resolve(&call.target)
-            .and_then(|fid| self.returns_fresh.get(fid as usize))
-            .is_some_and(|s: &ReturnedStorage| s.caller_solely_owns())
+        self.callees.hands_over(&call.target)
     }
 
     /// A store whose own value goes nowhere: check condition 1, then walk the
@@ -281,11 +280,11 @@ impl HirVisit for Disqualifier<'_> {
                         // the call. This keeps `arr[i].play()` and
                         // `println(arr[i].name)` from disqualifying every real
                         // program — a method call's receiver is argument 0.
-                        Some((_, idx)) if !arg_is_moved(self.facts, &call.target, i) => {
+                        Some((_, idx)) if !self.callees.retains_arg(&call.target, i) => {
                             self.accept_borrowed_element(idx)
                         }
                         None if self.alias_array(arg).is_some()
-                            && !arg_is_moved(self.facts, &call.target, i) => {}
+                            && !self.callees.retains_arg(&call.target, i) => {}
                         _ => self.visit_expr(arg),
                     }
                 }
