@@ -290,8 +290,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§368` | Un trait appliqué ou générique garde son `switch` par site | [`perf.md`](perf.md) |
 | `§372` | Les méthodes de classe se choisissent sur la classe réelle, `@override` exigé (comportement Java/JS) | [`features.md`](features.md) |
 | `§465` | Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien | [`bugs.md`](bugs.md) |
-| `§390` | Les closures sont classées « non-aliasing » dans `aliased_operands` — demande de vérification | [`bugs.md`](bugs.md) |
-| `§391` | Le cache de spill d'argument tableau est clé sur `HirNodeId` : un sous-arbre cloné peut relire un spill périmé | [`bugs.md`](bugs.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |
 | `§394` | Un récepteur de type valeur-tableau se répand dans une alloca d'entrée par site d'accès | [`optimisations.md`](optimisations.md) |
@@ -302,22 +300,13 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§399` | Le walker du lattice de propriété est un arbre, pas un CFG | [`refactor.md`](refactor.md) |
 | `§400` | La correction mémoire des collections vit dans sema, sans garde-filet dans leur crate | [`refactor.md`](refactor.md) |
 | `§401` | La couverture de catch est comptée par noms (sema) et par ids (codegen) | [`refactor.md`](refactor.md) |
-| `§402` | Le scoring d'overload classe « Exact » un argument `Nullable<C>` contre un paramètre `C` non-nullable | [`bugs.md`](bugs.md) |
-| `§403` | Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté | [`bugs.md`](bugs.md) |
-| `§404` | `throw make();` produit deux E0005 pour une seule cause | [`bugs.md`](bugs.md) |
-| `§405` | `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas | [`bugs.md`](bugs.md) |
 | `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | [`bugs.md`](bugs.md) |
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | [`bugs.md`](bugs.md) |
 | `§418` | Le scan natif de `build.rs` ne vérifie que le nom et l'arité : ni les types de paramètres, ni l'ordre, ni le type de retour | [`tooling.md`](tooling.md) |
-| `§420` | Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop | [`bugs.md`](bugs.md) |
+| `§420` | Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ | [`bugs.md`](bugs.md) |
 | `§426` | `program.lambdas` est une table morte en prod, et dix-sept consommateurs plus quatre pages docs y rattachent des faits | [`refactor.md`](refactor.md) |
-| `§432` | Deux doc-intros de passes promettent ce que le code refuse | [`bugs.md`](bugs.md) |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | [`bugs.md`](bugs.md) |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | [`bugs.md`](bugs.md) |
-| `§441` | Upsert : la fusion ne rapproche pas les `throws` des rôles émis — faux E0005 sur un programme correct | [`bugs.md`](bugs.md) |
-| `§445` | L'ordre des cleanups sur l'arête break/continue contredit la propriété de `cleanup_chain` | [`bugs.md`](bugs.md) |
-| `§446` | Aucun garde codegen contre deux entrées de teardown au même champ de frame | [`bugs.md`](bugs.md) |
-| `§448` | `tail_is_statically_empty` : l'arithmétique du commentaire se trompe sur le span inclusif | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` est déclaré `StampPass` « n'ajoute jamais » mais réécrit `check` et retargete `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Trois arêtes `requires` manquantes dans le schedule : l'ordre dépend de la déclaration, pas du contrat | [`refactor.md`](refactor.md) |
 | `§451` | `cold_if_arms` : une onzième écriture de production sans porte (le compte de §365 a bougé) | [`refactor.md`](refactor.md) |

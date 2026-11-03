@@ -72,6 +72,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **Overload selection compares nullability.** An argument of type `C | null`
+  used to score as an exact match against a `C` parameter, because the class-id
+  comparison peels the nullable layer; the two overloads tied and declaration
+  order picked one. The nullable overload now wins the exact tier, and a value
+  that may be null is never a candidate for a non-nullable parameter.
+- **One uncovered exception is one diagnostic.** `throw make()` where `make`
+  declares the thrown class emitted E0005 twice, at the throw and at the call.
+  The call's diagnostic is kept, once.
+- **`@upsert` fusion declines a container whose emitted roles throw.** The
+  three synthesised calls carry an empty effect, so a `probe` / `slot_read` /
+  `slot_write` declaring `! Foo` turned a program that compiled into E0005 after
+  the fusion. Such a container now keeps its two probes.
+
 - **A `match` payload binder can be handed to a new owner.** `match s {
   Slot::Full(g) => eat(g) }` where `eat` takes `g` by ownership (or `free(g)`,
   `return g`, `throw g`, `spawn`, `Shared::wrap`) is now a partial move of the

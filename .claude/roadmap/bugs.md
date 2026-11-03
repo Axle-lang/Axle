@@ -27,55 +27,38 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
-| `§390` | Les closures sont classées « non-aliasing » dans `aliased_operands` — demande de vérification | 🟢 | sema · drop_insertion · reclaim |
-| `§391` | Le cache de spill d'argument tableau est clé sur `HirNodeId` : un sous-arbre cloné peut relire un spill périmé | 🟢 | codegen · args |
-| `§402` | Le scoring d'overload classe « Exact » un argument `Nullable<C>` contre un paramètre `C` non-nullable | 🟢 | sema · overload |
-| `§403` | Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté | 🟢 | sema · overload |
-| `§404` | `throw make();` produit deux E0005 pour une seule cause | 🟢 | sema · diagnostics |
-| `§405` | `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas | 🟢 | docs · sema |
 | `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | 🟢 | tls |
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
-| `§420` | Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop | 🟡 | stdlib · io |
-| `§432` | Deux doc-intros de passes promettent ce que le code refuse | 🟢 | docs · sema |
+| `§420` | Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ | 🟡 | stdlib · io |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | 🟡 | codegen + runtime · spawn |
-| `§441` | Upsert : la fusion ne rapproche pas les `throws` des rôles émis — faux E0005 sur un programme correct | 🟢 | sema · idioms |
-| `§445` | L'ordre des cleanups sur l'arête break/continue contredit la propriété de `cleanup_chain` | 🟢 | codegen · cleanups |
-| `§446` | Aucun garde codegen contre deux entrées de teardown au même champ de frame | 🟢 | codegen · async |
-| `§448` | `tail_is_statically_empty` : l'arithmétique du commentaire se trompe sur le span inclusif | 🟢 | docs · sema |
 
 ## Fuites et libérations de mémoire
 
-### §420 — Les cinq classes io tiennent un `FILE*` sans déclarer `__release` : fuite de fd au dernier drop 🟡
+### §420 — Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ 🟡
 
-Le codegen appelle la native `__release` d'une classe handle au dernier drop,
-et sema n'enregistre un teardown que depuis une déclaration `__release`. Les
-cinq classes handle de net et toutes celles de concurrent la déclarent (le
-drop ferme le descripteur) ; les cinq classes io (`FileInputStream`,
-`FileOutputStream`, `BufferedReader`, `BufferedWriter`, `PrintWriter`) non :
-leur `handle` est un `FILE*` libc brut et le fichier ne contient aucun
-`__release`. Un objet abandonné sans `close()` garde le fd ouvert jusqu'à
-`exit` — un serveur qui ouvre des fichiers en boucle épuise sa table de
-descripteurs.
+Les cinq classes io (`FileInputStream`, `FileOutputStream`, `BufferedReader`,
+`BufferedWriter`, `PrintWriter`) tiennent un `FILE*` libc dans un champ `i64` et
+ne libèrent rien au dernier drop. Une **variable locale** abandonnée sans
+`close()` est déjà refusée (E0511, `Closeable`), donc la fuite vit dans les
+formes qu'E0511 ne couvre pas : un objet rangé dans un **champ** ou un global,
+dont le teardown de la classe ne ferme pas le descripteur. Un serveur qui garde
+des fichiers ouverts dans un objet long-vivant épuise sa table de descripteurs.
 
-**Où** : `crates/5-stdlib/axle_stdlib/axle/io/io.axle` (les cinq classes handle, aucun `__release`), contre `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (le stamp ne naît que d'une déclaration).
+**Où** : `crates/5-stdlib/axle_stdlib/axle/io/io.axle` (les cinq classes, un champ `handle : i64`, aucun `drop()`), contre `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/` (le teardown d'une classe est synthétisé depuis ses **champs**, et un `i64` n'own rien) et `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (`__release` n'est enregistré que pour une classe **handle** — celle qui déclare une méthode d'instance native ; ces cinq classes n'en déclarent aucune, donc le mécanisme `__release` ne les atteint pas).
 
-**Docs** : `.claude/docs/stdlib/io.md` (le contrat manuel « defer closes »)
-contre `.claude/docs/stdlib/net.md` (le drop ferme).
+**Docs** : `.claude/docs/stdlib/io.md` (le contrat manuel « close() »), `.claude/docs/stdlib/net.md` (le drop ferme), et E0511 (`errors/codes/ownership-and-bounds.md`).
 
-**Repro** : boucle `let r : BufferedReader = BufferedReader::open(p);` sans `close()`, `r` sortant de portée — fds en croissance monotone.
+**Repro** : un champ `r : BufferedReader` sur un objet qui survit à la fonction qui l'a ouvert, sans `close()` sur aucun chemin — le descripteur reste ouvert jusqu'à `exit`.
 
-**Ce qui bloque** : rien mécaniquement — déclarer `__release` (fclose si
-`handle != 0`) sur les cinq classes réutilise le mécanisme existant, zéro
-changement de runtime. La question est la politique doc : io garde son contrat
-manuel et le filet vient en plus.
+**Ce qui bloque** : deux voies, toutes deux plus qu'un one-liner.
+(a) Porter un **destructeur** à travers les métadonnées stdlib : le build doit exporter le `drop()` de la classe (donc `CURRENT_SCHEMA_VERSION`, `METADATA_VERSIONS.md` et la reconstruction des quatre staticlibs), et la synthèse utilisateur doit le matérialiser en `HirFunctionKind::Destructor` alors qu'elle ne crée que `Method` / `Constructor`. (b) Faire passer les cinq classes sur le **circuit handle natif** (`handles::register` + `__release`), ce qui déplace leurs corps `.axle` vers des shims Rust. Déclarer `__release` sur une classe `RegularHeap` ne suffit pas : `register_handle_teardown` sort tôt sur `stdlib_handle_classes`, et la classe n'y entre pas sans méthode d'instance native. La politique doc est tranchée : le drop ferme, `close()` reste la porte idempotente et E0511 garde les locaux.
 
-**Garde** : un test de surface « drop sans close » par classe.
+**Garde** : un test de surface « drop sans close » par classe, sur un objet rangé dans un champ — plus `io.md` mis à jour pour dire que le drop ferme.
 
-**Sévérité** : 🟡 (fuite de descripteur).
+**Sévérité** : 🟡 (fuite de descripteur sur la forme champ/global).
 
-**Dépendances** : aucune.
-
+**Dépendances** : §417 (le filet du même build stdlib).
 
 ### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 
@@ -358,125 +341,6 @@ refuse, à écrire.
 
 **Dépendances** : `§252` (mot réservé partout, diagnostic muet).
 
-### §404 — `throw make();` produit deux E0005 pour une seule cause 🟢
-
-Sur `throw e` où `e` est un appel : le bras `Throw` appelle `check_throw` (E0005
-si le type lancé n'est ni attrapé ni déclaré), puis la marche redescend dans
-l'expression, où le bras `Call` charge à nouveau le `!` du callee (E0005, même
-couverture, même verdict) — deux diagnostics à deux spans pour le même fait.
-Un `throw x;` non-appel n'en produit qu'un : la duplication est spécifique à
-la forme appel.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` (bras `Throw` et bras `Call`).
-
-**Docs** : `.claude/docs/sema/checks/exception-and-return.md`.
-
-**Repro** : `fn make() : MyErr ! MyErr …` puis `fn f() { throw make(); }` —
-deux E0005.
-
-**Ce qui bloque** : rien mécaniquement — le bras `Throw` marque l'expression
-appelée comme déjà chargée (le marqueur que la marche d'expression lit), ou le
-bras `Call` saute un opérande déjà couvert par un `throw` englobant.
-
-**Garde** : un test de diagnostic : le repro produit exactement un E0005.
-
-**Sévérité** : 🟢 (qualité de diagnostic — double émission).
-
-**Dépendances** : aucune.
-
-### §405 — `exception-and-return.md` promet un E0001 narrowing que le code n'émet pas 🟢
-
-Le doc affirme que `return 42 as i64;` dans une fonction `: i32` donne « E0001
-narrowing ». Le code réel : `AssignContext::Return` accepte tout couple
-numérique de même signedness, et `return_widening` enveloppe le `return` dans
-un `Cast` de troncature — aucune erreur. `typing/assignability.md` décrit
-correctement ce relâchement : c'est `exception-and-return.md` qui est
-obsolète. Un lecteur qui s'y fie cherche un diagnostic qui n'existe pas.
-
-**Où** : `.claude/docs/sema/checks/exception-and-return.md` (section return), contre `crates/2-sema/axle_sema/src/assignability/rules.rs` (bras `Return`) et `hir_passes/numeric/return_widening.rs`.
-
-**Docs** : `.claude/docs/sema/checks/exception-and-return.md`,
-`.claude/docs/sema/typing/assignability.md`.
-
-**Ce qui bloque** : rien — la page se corrige en un paragraphe, dans le commit
-qui la corrige.
-
-**Garde** : `axle_doccheck` ne compare pas une page au comportement ; la garde
-est le test de diagnostic existant sur le return numérique (il verrouille
-l'acceptation).
-
-**Sévérité** : 🟢 (doc interne contredite par le code).
-
-**Dépendances** : aucune.
-
-*Les quatre probes ouverts par la passe 2 sont tranchés ici : le probe 1 devient
-le poll absent (corrigé depuis), le probe 2 est clos sans finding (la promesse de couverture
-de `HandleOrigins::minters` est tenue — les formes Index/TupleInit/Ternary/Match
-sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du
-binder (corrigé depuis) et le cast `Nullable as ptr`.
-
-### §402 — Le scoring d'overload classe « Exact » un argument `Nullable<C>` contre un paramètre `C` non-nullable 🟢
-
-`types_compatible` décide du tier `Exact` via `peel_class_id()` des deux côtés
-— et `peel_class_id` démonte `Nullable` (ainsi que les wrappers de pointeur).
-Un argument `Nullable<C>` contre un paramètre `C` non-nullable : les deux
-peèlent vers `C`, le score est `ArgMatch::Exact`. Quand deux overloads de même
-nom ne se distinguent que par la nullabilité, `min_by_key` garde le premier
-déclaré et l'argument va vers un callee que la vérification de signature
-rejette ensuite (E0001), alors qu'un match exact existait.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/resolution.rs` (`types_compatible`), `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_class_id`).
-
-**Docs** : `.claude/docs/sema/typing/assignability.md`.
-
-**Repro** : `fn f(x : C) : i32 …` et `fn f(x : C?) : i32 …`, appel `f(c)` avec
-`let c : C? = null` — le callee non-nullable est choisi.
-
-**Ce qui bloque** : le scoring doit décider sur le type entier, pas sur le
-peeled : soit un second niveau de score (nullabilité, tier pointeur) sous
-l'exactitude, soit le peeled devient le contrat documenté et le diagnostic
-E0001 l'énonce.
-
-**Garde** : un `compile_fail` du repro ci-dessus, et son inverse — le match
-exact nullable doit être choisi.
-
-**Sévérité** : 🟢 (résolution fausse, refus à tort avec diagnostic).
-
-**Dépendances** : §403 (pas de détection d’ambiguïté — le même fichier, autre
-défaut).
-
-### §403 — Overload de méthode : les candidats `Widened` sont à égalité et le premier déclaré gagne, sans ambiguïté 🟢
-
-Le score n'a que deux niveaux (Exact < Widened) ; tous les candidats qui
-n'atteignent l'argument que par widening sont à égalité et `min_by_key` garde
-le premier déclaré. Le widening accepté au tier `CallArgument` est large
-(`i32→f64` comme `i64→f32`) : avec `f(i64)` et `f(f64)` et un argument `i32`,
-l'ordre de déclaration décide en silence. Le même programme au niveau
-constructeur est refusé `E0774 Ambiguous` — deux politiques pour la même
-question. Le commentaire de `resolve_method` décrit en plus une résolution
-« first overload wins » pour constructeurs et `super(args)`, qui passe en
-réalité par `choose_ctor` avec détection d'ambiguïté.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/resolution.rs` (le scoring, et le commentaire de `resolve_method`), contraste `expr/mem/ctor_check.rs` (`choose_ctor`, E0774).
-
-**Docs** : `.claude/docs/sema/typing/assignability.md`.
-
-**Repro** : `fn f(x : f64)` et `fn f(x : i64)` dans une classe, appel `a.f(1)`
-— `f(f64)` est choisi, silencieusement.
-
-**Ce qui bloque** : adopter la politique du constructeur (refuser
-l'ambiguïté widened-vs-widened) est un changement de surface — des programmes
-qui compilent aujourd'hui par ordre de déclaration seraient refusés. C'est
-CONV-035 (docs + CHANGELOG) s'il est tranché ; à défaut, l'ordre de
-déclaration doit être documenté comme la règle.
-
-**Garde** : un `compile_fail` du repro ci-dessus (si E0774 est étendu), ou le
-test qui verrouille « premier déclaré » comme règle documentée.
-
-**Sévérité** : 🟢 (résolution fausse silencieuse / spécification absente).
-
-**Dépendances** : §5.12.
-
 ## Conventions
 
 ### §342 — Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` 🟢
@@ -748,63 +612,6 @@ sur `target/release/axle.exe` — ont été promues dans le corps du fichier, à
 famille, en gardant leur `§`. Restent ici celles dont le mécanisme n'a pas été
 rejoué.*
 
-### §390 — Les closures sont classées « non-aliasing » dans `aliased_operands` — demande de vérification 🟢
-
-> **À reconfirmer :** le mécanisme est lu dans le code ; la sémantique de
-> capture ne l'est pas encore. C'est une demande de vérification, pas un repro
-> démontré.
-
-`HirExprKind::Lambda | Closure | EnvCapture` sont dans l'arm « aucun opérande
-n'atterrit en position d'aliasing » d'`aliased_operands`. Les deux étages du
-reclaim s'appuient sur cette table pour déclarer un local « uniquely owned » et
-libérer sa valeur déplacée. Si une capture par référence (ou par valeur sans
-refcount) n'est pas couverte ailleurs — `borrow_escape`, ou la copie de l'env
-de closure avec comptage — un local capturé puis réaffecté serait reclaimé sous
-une closure vivante.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/aliasing.rs` (arm des expressions non-aliasing).
-
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`,
-`.claude/docs/memory/ownership/escape-analysis.md`.
-
-**Ce qui bloque** : trancher la sémantique de capture : une closure qui capture
-un local lui survit-elle, et quel mécanisme libère la capture ? Si la réponse
-est « capture = déplacement compté », l'arm est correct et l'entrée se ferme
-avec ce fait écrit dans le doc du module.
-
-**Garde** : à écrire après vérification — un sample où une closure capturant un
-local lui survit, sous `ALLOC_BALANCED`.
-
-**Sévérité** : 🟢 (potentiellement un use-after-free ; non confirmé).
-
-**Dépendances** : aucune.
-
-### §391 — Le cache de spill d'argument tableau est clé sur `HirNodeId` : un sous-arbre cloné peut relire un spill périmé 🟢
-
-> **À reconfirmer :** la fenêtre demande deux occurrences du même id dans le
-> même bloc avec un store intermédiaire sur un opérande — non reproduite.
-
-Le cache de spill répond à la seconde occurrence d'un `HirNodeId` par le spill
-de la première. Le commentaire admet qu'« un transform peut cloner un
-sous-arbre sans fresh `HirNodeId`s » ; si entre les deux occurrences un local
-alimentant l'expression a été réécrit, la seconde occurrence lit le tampon de
-la première. C'est la classe de défaut documentée : une map clé par
-`HirNodeId` est couplée à chaque passe qui re-matérialise un nœud.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/cache/cache_api_array_spill.rs`.
-
-**Docs** : `.claude/docs/codegen/lowering/calls.md`.
-
-**Ce qui bloquerait un vrai repro** : identifier une transform qui
-re-matérialise un nœud d'argument dans le même bloc (les passes de `hir_passes`
-qui clonent) et un local réécrit entre les deux occurrences.
-
-**Garde** : à écrire avec le repro.
-
-**Sévérité** : 🟢 (miscompile dans une fenêtre étroite ; non confirmée).
-
-**Dépendances** : aucune.
-
 ## #glm — audit GLM, passe 2 (2026-11-01)
 
 *Même convention : les entrées vérifiées depuis ont rejoint le corps du fichier
@@ -872,29 +679,6 @@ sont parcourues à toute profondeur), les probes 3 et 4 sont le double free du
 binder (corrigé depuis) et le cast `Nullable as ptr`.
 Ces trois-là, rejoués, ont rejoint le corps du fichier ; restent ici les deux
 findings d'overload et le reste de la passe.*
-
-### §432 — Deux doc-intros de passes promettent ce que le code refuse 🟢
-
-Deux intros de module décrivent la passe à un stade antérieur du code :
-`field_len` promet « a lambda keeps `Header` » alors que les lambdas sont
-hoistées en fonctions et **sont** estampées `Const(n)` ; `licm` annonce que
-`is_hoistable_load` admet `arr[k]` / `*p` alors que l'invariance et deux tests
-verrouillent leur refus (« both can trap »). Même nid : une intro pas reprise
-quand la surface s'est restreinte.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_analyses/length/field_len/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/loops/licm/mod.rs` (l'intro et `HoistRules::admits`).
-
-**Docs** : `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md`,
-`.claude/docs/sema/analyses/lowering-stamps.md` (les rangées « known gap » qui
-décrivent un trou inexistant).
-
-**Garde** : la réécriture des phrases ; un test assertant le stamp dans un corps
-hoisté de lambda verrouille le fait corrigé.
-
-**Sévérité** : 🟢 (doc interne mensongère, dans le sens « moins d'élisions »).
-
-**Dépendances** : §426 (la prémisse lambdas-hoistées, dont ces pages portent
-l'autre face).
 
 ## #glm — audit GLM, passe 4 (2026-11-01)
 
@@ -979,96 +763,6 @@ compter les libérations.
 
 **Dépendances** : §174 (l'autre moitié de la famille « chemin d'erreur du
 launch »), §280.
-
-### §441 — Upsert : la fusion ne rapproche pas les `throws` des rôles émis — faux E0005 sur un programme correct 🟢
-
-`shape::is_callable` vérifie arité, types, type de retour et « indexe avec le
-paramètre slot » — pas le jeu de `throws`. La fusion remplace l'appel source à
-`lookup` (dont le programme s'est acquitté des obligations) par des appels à
-`probe`/`slot_read`/`slot_write`, émis avec `effect: Default`. Or
-`exception_check` dérive les jets du callee résolu : si le conteneur déclare
-`probe : … ! Foo` là où `getOrDefault` ne jetait pas, le programme source —
-qui n'a jamais appelé `probe` — est refusé E0005 à la fusion. Le conteneur
-stdlib ne déclare pas de jets sur ses rôles, ce qui masque le trou dans les
-tests existants.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/shape.rs`, `roles.rs`.
-
-**Docs** : `.claude/docs/sema/transforms/` (la page de l'idiome), `@throws`.
-
-**Repro** : un conteneur utilisateur déclare les cinq rôles `@upsert` avec
-`probe ! Foo` et `lookup` sans jets ; un appelant sans `! Foo` du compteur
-compile en source, échoue après fusion.
-
-**Garde** : un test de conteneur à rôles jetant sur `probe` — fusion déclinée
-ou programme accepté, aujourd'hui E0005.
-
-**Sévérité** : 🟢 (refus à tort, avec diagnostic).
-
-**Dépendances** : §298.
-
-### §445 — L'ordre des cleanups sur l'arête break/continue contredit la propriété de `cleanup_chain` 🟢
-
-`cleanup_chain.rs` pose la propriété fondatrice : « two exits run it and must
-agree … a property of this list, not of two call sites keeping their orders
-equal ». Or `unwind_to_loop_edge` (break/continue) ne passe pas par la liste :
-il émet les frees de strings FFI **avant** les cleanups/sync-unlock, l'ordre
-inverse de `STEPS`, avec sa propre justification. Les deux rationales sont
-défendables et aucun des deux n'est un miscompile, mais la « propriété de la
-liste » n'en est pas une — le break est un troisième exit que la liste ne
-couvre pas, et toute nouvelle étape ajoutée à `STEPS` héritera du désaccord.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/break_continue.rs`, contre `ctx/cleanup_chain.rs` et `steps.rs`.
-
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md`.
-
-**Garde** : faire de `unwind_to_loop_edge` un consommateur de la même liste
-(avec le floor), ou corriger le doc de `cleanup_chain.rs` pour nommer trois
-exits et les deux ordres délibérés.
-
-**Sévérité** : 🟢 (doc de contrat contredite par un site).
-
-**Dépendances** : §342 (les cleanups d'unwind, autre fenêtre).
-
-### §446 — Aucun garde codegen contre deux entrées de teardown au même champ de frame 🟢
-
-> **À reconfirmer :** impossible par construction aujourd'hui (sema déduplique
-> par champ avec refus, un champ ne peut pas être value-owned et array-owned) —
-> la même asymétrie que le refus de `permute` : deux des trois refus voisins
-> existent, le troisième non.
-
-`DropEntry::of_frame` concatène `async_frame_drops` et `async_array_drops` ;
-`drop_table::define` refuse un offset hors range et l'offset 0, mais pas un
-doublon de champ — deux entrées au même `byte_offset` seraient toutes deux
-relâchées par `teardown_coro_frame` à chaque teardown, un double free
-systématique.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/coro_create.rs` (`DropEntry::of_frame`), `drop_table.rs`.
-
-**Garde** : un `HashSet<u32>` des champs dans `define`, refus typé ; un test
-sema↔codegen croisant `one_per_field` values/arrays.
-
-**Sévérité** : 🟢 (garde asymétrique sur un impossible par construction).
-
-**Dépendances** : §0.0 (les autres défaillances de teardown).
-
-### §448 — `tail_is_statically_empty` : l'arithmétique du commentaire se trompe sur le span inclusif 🟢
-
-Le commentaire conclut « `n_vec == hi` » pour un tail vide ; pour un span
-inclusif, `build_n_vec` calcule `n_vec = lo + count` = `hi + 1` (count =
-hi−lo+1) et le tail émis est `n_vec..=hi` — le **test** du code (`count %
-lanes == 0`) est correct pour les deux inclusivités, c'est la justification
-écrite qui est fausse : exactement le genre d'arithmétique de commentaire
-qu'un futur remanieur copierait dans un prédicat.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/legality.rs` (`tail_is_statically_empty`).
-
-**Garde** : corriger la phrase — « `n_vec` dépasse `hi` (exclusif) ou vaut
-`hi+1` (inclusif), le range résiduel est vide ».
-
-**Sévérité** : 🟢 (commentaire arithmétiquement faux).
-
-**Dépendances** : aucune.
 
 ## Preuves et contexte
 
