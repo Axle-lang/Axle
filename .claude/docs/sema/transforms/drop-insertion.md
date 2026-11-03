@@ -248,6 +248,20 @@ rewritten. A field qualifies when it is a single-owner owned slot of a standalon
 class, when no value is ever aliased out of it, and when every store moves a unique
 owner in. Any doubt leaks, and nothing is double-freed.
 
+A displaced **array** is the one value whose elements the proof does not carry. It
+says the *buffer* is single-owner, not the slots: a slot read can move an element
+into another owned buffer (the grow idiom `bigger[i] = old[i]`, where the old
+buffer is then overwritten), and no pass tracks a move at element granularity.
+
+- When the field's element cleanup would release a slot the move already handed on
+  (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
+  `TraitObject`, and `WeakDec`, whose move has no matching increment), the reclaim
+  asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
+  written-never-read scan `element_reclaim` uses.
+- A field whose slots nothing reads anywhere in the program keeps the walk.
+- Every other field is freed **bare**: the buffer goes, its elements are
+  abandoned. That is a leak, and it is the direction to be wrong in.
+
 Inside a **constructor**, a field's first store displaces nothing, because the slot
 holds what `zero_init` left. A store releases only when an earlier store to the same
 field sits in the body's own statement list. That covers a field initialiser that

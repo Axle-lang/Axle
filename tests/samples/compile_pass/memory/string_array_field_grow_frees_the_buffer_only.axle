@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// A generic `T[]` field grown by moving every live slot into a bigger buffer
+// must free the displaced buffer only — its elements belong to the new buffer
+// from that store on. Releasing them with it hands `axle_string_free` a string
+// the new buffer still holds, so the next allocation recycles the block and a
+// read of the element answers garbage (or the teardown frees it a second time).
+//
+// The slot reads in the grow loop are what make the walk unsafe: they may move
+// an element out, and no pass tracks a move at element granularity. A field
+// whose slots are never read keeps its element walk.
+//
+// `T → string` is what stamps the field element-owning at instantiation; the
+// same shape is how `Values<string>` grows.
+
+class Bag<T> {
+    items : T[];
+    used : i32 = 0;
+    room : i32;
+
+    constructor(room : i32) {
+        self.room = room;
+        self.items = malloc<T>(room as i64);
+    }
+
+    pub fn add(mut self, own v : T) : void {
+        if (self.used == self.room) {
+            let mut bigger : T[] = malloc<T>((self.room * 2) as i64);
+            for (i of 0..self.used) {
+                bigger[i as i64] = self.items[i as i64];
+            }
+            self.items = bigger;
+            self.room = self.room * 2;
+        }
+        self.items[self.used as i64] = v;
+        self.used = self.used + 1;
+    }
+
+    pub fn at(self, i : i32) : T {
+        return self.items[i as i64];
+    }
+}
+
+fn main() : i32 {
+    let b : Bag<string> = new Bag<string>(2);
+    for (i of 0..64) {
+        b.add("item-" + i.toString());
+    }
+    // Every grow moved the live prefix, and the freed strings were recycled by
+    // the later allocations. Read the whole range back.
+    let mut bytes : i64 = 0;
+    for (i of 0..64) {
+        let text : string = b.at(i);
+        if (text.byteLength < 6) {
+            return 1;
+        }
+        bytes = bytes + text.byteLength;
+    }
+    // 64 x "item-" plus the digits of 0..63: 10 singletons, 54 doubles.
+    if (bytes != 320 + 10 + 108) {
+        return 2;
+    }
+    return 0;
+}

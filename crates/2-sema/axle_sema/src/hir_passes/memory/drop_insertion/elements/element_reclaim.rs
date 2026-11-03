@@ -57,9 +57,46 @@ impl FieldElementOwners {
         returns_fresh: &[ReturnedStorage],
         destructors: &HashSet<TypeId>,
     ) -> Self {
-        let candidates: HashSet<Place> = field_candidates(program, destructors)
-            .into_iter()
-            .map(|(origin, index)| Place::Field { origin, index })
+        Self::prove(
+            program,
+            ownership,
+            returns_fresh,
+            &field_candidates(program, destructors),
+        )
+    }
+
+    /// The subset of `fields` whose element slots nothing ever reads.
+    ///
+    /// A displaced **buffer** is released mid-scope, where the author may
+    /// already have moved each element into another owned buffer — the grow
+    /// idiom `bigger[i] = old[i]`. No pass tracks a move at element
+    /// granularity, so releasing the displaced slots would free an element the
+    /// new buffer owns. A field whose slots are never read cannot have been
+    /// moved out, and only that field may keep its element walk.
+    pub(in super::super) fn never_read(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        fields: &HashSet<(TypeId, u32)>,
+    ) -> Self {
+        Self::prove(program, ownership, returns_fresh, fields)
+    }
+
+    fn prove(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        fields: &HashSet<(TypeId, u32)>,
+    ) -> Self {
+        if fields.is_empty() {
+            return Self::default();
+        }
+        let candidates: HashSet<Place> = fields
+            .iter()
+            .map(|(origin, index)| Place::Field {
+                origin: *origin,
+                index: *index,
+            })
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         for f in program.iter_user_functions() {

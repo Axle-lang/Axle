@@ -183,6 +183,21 @@ fn wraps_owned_class(elem: &HirType) -> bool {
 }
 
 impl ArrayElementCleanup {
+    /// `true` when running this arm over a slot whose element was **moved into
+    /// another buffer** would release it a second time.
+    ///
+    /// `FreeString`, `DtorThenFree` and `TraitObject` release storage, so the
+    /// new buffer and the old one would both free it. `WeakDec` joins them
+    /// because a move has no matching increment — the HIR has no `WeakInc` —
+    /// while `RefcountDec` does not: the move store raises the strong count the
+    /// decrement balances.
+    pub fn releases_a_moved_element(&self) -> bool {
+        matches!(
+            self,
+            Self::FreeString | Self::DtorThenFree(_) | Self::TraitObject(_) | Self::WeakDec
+        )
+    }
+
     /// Pick the per-slot cleanup for a dynamic-array element of type `elem`.
     ///
     /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`
