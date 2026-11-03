@@ -41,7 +41,10 @@ The three the rewrite synthesises calls to are checked for that separately
 parameter carries the slot, read off the body rather than assumed. A container
 that cannot be called the way the rewrite calls it is refused, which is what
 keeps a swapped parameter pair from becoming a wrong answer and a short one from
-becoming an LLVM verification failure.
+becoming an LLVM verification failure. The same check refuses a role that
+declares an exception in `!`: the emitted call carries an empty effect, so a
+class the source never had to handle would become an uncovered throw site after
+the fusion. The source keeps its two probes and its own contract.
 
 Only the two inside the window carry a claim about *behaviour* the compiler
 checks.
