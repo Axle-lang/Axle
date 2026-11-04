@@ -160,15 +160,30 @@ impl HirExpr {
 
     /// `true` for a value read from an element, a field or a pointee, through
     /// any widening, with no effect anywhere inside it.
+    ///
+    /// The guarded form a `??` over a nullable read lowers to is accepted as one
+    /// read: `if (in bounds) { a[i] } else { 0 }` loads a slot and answers a
+    /// literal when it may not. Its guard is the range clamp the `&&` arm above
+    /// clears, so the load cannot run out of range; the node is refused by
+    /// [`HirExpr::is_read_only_expr`] only because that predicate tracks no
+    /// control flow at all.
     fn is_memory_read_value(&self) -> bool {
-        self.is_read_only_expr()
-            && matches!(
-                self.peel_casts().kind,
-                HirExprKind::Index(_)
-                    | HirExprKind::Field(_)
-                    | HirExprKind::SafeField(_)
-                    | HirExprKind::Deref(_)
-            )
+        let value = self.peel_casts();
+        if matches!(
+            value.kind,
+            HirExprKind::Index(_)
+                | HirExprKind::Field(_)
+                | HirExprKind::SafeField(_)
+                | HirExprKind::Deref(_)
+        ) {
+            return value.is_read_only_expr();
+        }
+        let HirExprKind::Ternary(cond) = &value.kind else {
+            return false;
+        };
+        cond.cond.is_read_only_expr()
+            && cond.then_expr.is_memory_read_value()
+            && cond.else_expr.as_literal().is_some()
     }
 }
 
@@ -189,7 +204,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirCmpBinary, HirIndexExpr, HirLogicBinary};
+    use crate::expr::{HirCmpBinary, HirConditional, HirIndexExpr, HirLogicBinary};
     use crate::ops::LogicOp;
     use crate::program::HirProgram;
     use crate::stmt::HirStmt;
@@ -221,6 +236,23 @@ mod tests {
                 bytes: Default::default(),
             }),
         )
+    }
+
+    /// `if (at < BOUND) { array[at] } else { 0 }` — the node a `??` over a
+    /// nullable read lowers to.
+    fn guarded_read(at: u32, default: HirExpr) -> HirExpr {
+        expr(
+            HirType::I64,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(compare(CmpOp::Less, local(at), local(BOUND))),
+                then_expr: Box::new(load(at)),
+                else_expr: Box::new(default),
+            }),
+        )
+    }
+
+    fn zero() -> HirExpr {
+        expr(HirType::I64, HirExprKind::IntLiteral(0))
     }
 
     fn compare(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
@@ -280,6 +312,38 @@ mod tests {
     #[test]
     fn test_is_unpredictable_select_accepts_a_choice_between_two_loads() {
         assert!(sift_choice().is_unpredictable_select());
+    }
+
+    #[test]
+    fn test_is_unpredictable_select_accepts_a_choice_between_two_guarded_reads() {
+        let choice = if_stmt(
+            compare(
+                CmpOp::Less,
+                guarded_read(CANDIDATE, zero()),
+                guarded_read(BOUND, zero()),
+            ),
+            vec![assign(BEST, local(CANDIDATE))],
+        );
+        assert!(
+            choice.is_unpredictable_select(),
+            "a `??` read is one load with a default, not a computed value"
+        );
+    }
+
+    #[test]
+    fn test_is_unpredictable_select_refuses_a_guarded_read_without_a_literal_default() {
+        let choice = if_stmt(
+            compare(
+                CmpOp::Less,
+                guarded_read(CANDIDATE, local(ARRAY)),
+                guarded_read(BOUND, zero()),
+            ),
+            vec![assign(BEST, local(CANDIDATE))],
+        );
+        assert!(
+            !choice.is_unpredictable_select(),
+            "an else arm that names storage is not the guarded read's default"
+        );
     }
 
     #[test]
