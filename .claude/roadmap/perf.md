@@ -427,6 +427,24 @@ est une fonction du type.
 
 ---
 
+### 470. Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` 🟡
+
+**Coût** 🟡 (chaque lecture chaude d'un `ArrayList` / `HashMap` : la longueur lue, une comparaison, sa branche et le ternaire qu'elle ouvre).
+
+**Le fait.** `h.get(0) ?? 0` sortait en `load ptr; load i64` — l'appel replié sur la lecture, sa borne prouvée par le domaine relationnel. Depuis que les positions et `size()` sont `i64`, le plafond lu à travers l'accesseur est `i64::MAX` et la preuve ne ferme plus : le module émet le champ `len`, la comparaison et les blocs `ifx.then` / `ifx.merge` d'un `??`.
+
+Même source, deux compilateurs : v0.18.3 donne `dijkstra_heap` O1 376 / O2 424 (le plancher) et **aucun** bloc `ifx.then` ; HEAD donne 478 / 490 et **32** blocs. `sort_int` O1 passe de 306 à 329. Les trappes ne bougent pas (8 / 6 et 3 / 2) : c'est du code émis en trop, pas une preuve de correction perdue.
+
+**Ce qui est fait.** `e18d09414` borne `size()` d'une classe stdlib par `STDLIB_CONTAINER_SIZE_MAX`, ce qui rouvre la porte produit `2*i+1` ; `sort_int` O2 est redescendu de 411 à 369. Les lectures d'indice simple (`get(0)`, `get(n)`, `get(smallest)`) restent gardées.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (repli de l'accesseur, relais relationnel) et son plafond de conteneur.
+
+**Repro.** `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` à `-O 1` : 32 `ifx.then`, 478 instructions ; le même fichier compilé par v0.18.3 en donne 0 et 376.
+
+**Garde.** Les deux lignes du plancher IR (`ir_floor_table.rs`) portent les chiffres courants ; quand la preuve revient, le ratchet à 5 % force à les baisser.
+
+**Sévérité** : 🟡 (le programme reste correct ; c'est du code en trop sur un chemin chaud).
+
 ## Audit IR : voxel et le corpus de benchmarks
 
 Relevé du `.ll` de voxel à `-O0`…`-O3` puis des 49 benchmarks de `tests/bench/`

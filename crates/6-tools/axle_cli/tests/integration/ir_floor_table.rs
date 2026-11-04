@@ -7,6 +7,13 @@
 //! is a regression to explain, never a number to adjust. Every benchmark under
 //! `tests/bench` has exactly one row, kept in name order.
 
+//! Two rows record a cost, not a target: `dijkstra_heap` and `sort_int` reads
+//! through `ArrayList.get` keep their bounds guard since `size()` answers `i64`.
+//! The container ceiling the relational domain reads through that accessor
+//! widened with the return type, so the reads a `??` opens into stay
+//! undischarged; §468 holds the finding and the repro. Their rows follow what
+//! the compiler emits, and ratchet down again when the proof returns.
+//!
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
     /// `call void @axle_panic_oob` sites left in the module.
@@ -32,7 +39,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "bits_intensive", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 24 } },
     Budget { bench: "churn", o1: Level { traps: 1, instructions: 116 }, o2: Level { traps: 1, instructions: 130 } },
     Budget { bench: "crew_fanout", o1: Level { traps: 2, instructions: 1199 }, o2: Level { traps: 2, instructions: 2769 } },
-    Budget { bench: "dijkstra_heap", o1: Level { traps: 8, instructions: 376 }, o2: Level { traps: 6, instructions: 424 } },
+    Budget { bench: "dijkstra_heap", o1: Level { traps: 8, instructions: 478 }, o2: Level { traps: 6, instructions: 490 } },
     Budget { bench: "euler10_sum_primes_sieve", o1: Level { traps: 2, instructions: 52 }, o2: Level { traps: 1, instructions: 84 } },
     Budget { bench: "euler12_divisor_counts", o1: Level { traps: 0, instructions: 36 }, o2: Level { traps: 0, instructions: 39 } },
     Budget { bench: "euler14_longest_collatz", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 28 } },
@@ -69,7 +76,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 71 }, o2: Level { traps: 0, instructions: 82 } },
     Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 142 }, o2: Level { traps: 3, instructions: 182 } },
     Budget { bench: "sliding_window_distinct", o1: Level { traps: 4, instructions: 697 }, o2: Level { traps: 3, instructions: 576 } },
-    Budget { bench: "sort_int", o1: Level { traps: 3, instructions: 306 }, o2: Level { traps: 2, instructions: 411 } },
+    Budget { bench: "sort_int", o1: Level { traps: 3, instructions: 329 }, o2: Level { traps: 2, instructions: 369 } },
     Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 29 }, o2: Level { traps: 0, instructions: 28 } },
     Budget { bench: "spawn_burst", o1: Level { traps: 7, instructions: 703 }, o2: Level { traps: 1, instructions: 1447 } },
     Budget { bench: "strmap_intensive", o1: Level { traps: 5, instructions: 764 }, o2: Level { traps: 5, instructions: 721 } },

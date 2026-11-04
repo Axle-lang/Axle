@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  688
+  limits.rs                                  691
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -497,14 +497,14 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     1966  (12 fichiers)
+  stmt/                                     1981  (12 fichiers)
     block.rs                                 107
     bounds_precheck.rs                       127
     element_cleanup.rs                       354
     loop_unroll.rs                            48
     loops.rs                                 122
     mod.rs                                   411
-    select_diamond.rs                        186
+    select_diamond.rs                        201
     trip_count.rs                             39
     payloads/                                572  (4 fichiers)
       arrays.rs                              142
