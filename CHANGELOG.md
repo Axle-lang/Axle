@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-04
+
 ### Added
 
 - **`stringFromBytesRaw(buf, len)` — the total byte bridge.** Copies every byte
