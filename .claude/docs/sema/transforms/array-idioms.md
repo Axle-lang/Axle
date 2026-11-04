@@ -156,9 +156,10 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   would be copied into again after it escaped. When distinctness is not
   provable the loop is left as a plain element copy (always correct).
 - **`realloc_idiom` keeps a checked copy's guard.** When it folds a copy
-  loop into a `realloc`, it deletes the copy it subsumes and stamps
-  `CopyBounds::Checked` if the copy was guarded, so codegen still compares
-  the count before the `realloc`. A copy whose count is written between the
+  loop (`while` or `for (i of 0..n)`) into a `realloc`, it deletes the copy it
+  subsumes and stamps `CopyBounds::Checked` if the copy was guarded, or if the
+  range loop carried a bounds precheck whose guard the deletion would drop, so
+  codegen still compares the count before the `realloc`. A copy whose count is written between the
   allocation and the copy is refused, because the guard would read the count
   too early. A bulk copy that starts above zero is refused too: the stamp's
   `preserved` is the element count the deleted copy kept, and
