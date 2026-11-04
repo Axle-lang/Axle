@@ -142,6 +142,8 @@ pub(crate) struct LengthTable {
     fids: HashSet<FunctionId>,
     size_fields: HashMap<TypeId, u32>,
     bits: HashMap<TypeId, u32>,
+    /// The classes whose size counts elements the stdlib keeps in memory.
+    memory_backed: HashSet<TypeId>,
 }
 
 impl LengthTable {
@@ -162,11 +164,21 @@ impl LengthTable {
                     .or_insert(a.len_bits);
             }
         }
+        let memory_backed = accessors
+            .iter()
+            .filter(|(fid, a)| {
+                bits.contains_key(&a.class)
+                    && program.function(**fid).member_name() == COLLECTION_SIZE_MEMBER
+                    && is_stdlib_container(program, a.class)
+            })
+            .map(|(_, a)| a.class)
+            .collect();
         Self {
             accessors,
             fids,
             size_fields,
             bits,
+            memory_backed,
         }
     }
 
@@ -200,6 +212,31 @@ impl LengthTable {
     pub(crate) fn bits(&self, class: TypeId) -> Option<u32> {
         self.bits.get(&class).copied()
     }
+
+    /// Whether `class` is a stdlib container, whose size counts elements held in
+    /// memory and so stays under `axle_common::limits::STDLIB_CONTAINER_SIZE_MAX`.
+    pub(crate) fn is_memory_backed(&self, class: TypeId) -> bool {
+        self.memory_backed.contains(&class)
+    }
+}
+
+/// The member every stdlib collection answers its element count through — the
+/// `Collection::size` contract.
+const COLLECTION_SIZE_MEMBER: &str = "size";
+
+/// Whether `class` is a stdlib collection: declared by the stdlib and holding
+/// its elements in an array field.
+///
+/// The recognition of a length accessor is structural (`return self.<field>`),
+/// so a stdlib class with any integer getter would pass it. The count is bounded
+/// by memory only for a class that keeps elements in memory, which is what the
+/// array field says; a seed or a clock reading has none.
+fn is_stdlib_container(program: &HirProgram, class: TypeId) -> bool {
+    (program.is_stdlib_build || program.is_stdlib_synthesized_class(class))
+        && program
+            .type_def(class)
+            .class_fields()
+            .is_some_and(|fields| fields.iter().any(|field| field.ty.is_array()))
 }
 
 /// A recognised length accessor: the class it belongs to, the size field it
@@ -407,5 +444,66 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
         // `push2` calls `v.add` twice on its container param — the deltas add.
         assert_eq!(effect(&prog, &e, "push2"), SizeEffect::AtLeast(2));
         assert_eq!(effect(&prog, &e, "readOnly"), SizeEffect::AtLeast(0));
+    }
+
+    /// The class owning the `size` accessor of a program's fixture.
+    fn size_class(prog: &HirProgram, table: &LengthTable) -> TypeId {
+        let fid = prog
+            .iter_user_functions()
+            .find(|f| f.member_name() == "size")
+            .expect("the fixture declares a size accessor")
+            .id;
+        table.accessors()[&fid].class
+    }
+
+    /// A count bounded by memory is a property of the stdlib's own collections.
+    /// A user class may return any counter from `size`, so it keeps the width of
+    /// its accessor alone.
+    #[test]
+    fn test_memory_backed_refuses_a_user_class() {
+        let prog = hir();
+        let table = LengthTable::build(&prog);
+        assert!(!table.is_memory_backed(size_class(&prog, &table)));
+    }
+
+    #[test]
+    fn test_memory_backed_admits_a_stdlib_collection() {
+        let mut prog = hir();
+        prog.is_stdlib_build = true;
+        let table = LengthTable::build(&prog);
+        assert!(table.is_memory_backed(size_class(&prog, &table)));
+    }
+
+    /// The recognition of an accessor is structural, so a stdlib class with a
+    /// counter getter passes it; only a class that keeps elements in an array,
+    /// answering through `size`, has a count memory bounds.
+    #[test]
+    fn test_memory_backed_refuses_a_stdlib_counter_without_an_array_or_a_size_member() {
+        const COUNTERS: &str = r#"
+class Gauge {
+    n : i64;
+    constructor() { self.n = 0; }
+    pub fn size(self) : i64 { return self.n; }
+}
+class Seed {
+    state : i64;
+    data : i64[];
+    constructor() { self.state = 0; self.data = malloc<i64>(1); }
+    pub fn current(self) : i64 { return self.state; }
+}
+"#;
+        let mut prog = analyze_code(COUNTERS).expect("analyze");
+        prog.is_stdlib_build = true;
+        let table = LengthTable::build(&prog);
+        assert!(
+            !table.accessors().is_empty(),
+            "the fixture's getters are recognised accessors"
+        );
+        for class in table.size_fields().keys() {
+            assert!(
+                !table.is_memory_backed(*class),
+                "`Gauge` has no array and `Seed` is not read through `size`"
+            );
+        }
     }
 }

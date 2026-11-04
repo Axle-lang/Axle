@@ -51,6 +51,23 @@ pub const REL_MAX_KEYS: usize = 64;
 /// can stay small: the query is `O(hops · E)` and runs at every stamp site.
 pub const REL_MAX_HOPS: u32 = 4;
 
+/// The most elements a stdlib container can report from its size accessor.
+///
+/// A container the stdlib implements keeps its elements in memory, so its count
+/// cannot exceed the bytes its address space holds, and every target Axle
+/// supports exposes at most 2^57 bytes of user address space. 2^62 is a ceiling
+/// no real container reaches, and the product `2 * i + 1` over an index below it
+/// cannot wrap an `i64`. It is a ceiling on the *count*, not on the accessor's
+/// type: an `i64` accessor alone says only `i64::MAX`, which no scaled index can
+/// stay under.
+///
+/// It applies to stdlib collections only: a class the stdlib declares, that keeps
+/// its elements in an array field and answers through `size`. A user class may
+/// return any counter from a method named `size`, and a stdlib class with an
+/// integer getter (a seed, a clock) holds no elements; nothing in memory bounds
+/// either.
+pub const STDLIB_CONTAINER_SIZE_MAX: i64 = 1 << 62;
+
 /// Composition steps allowed the one relational query that must reach a
 /// **constant** rather than another term: the no-overflow gate on a product
 /// (`hir_analyses::relational::invariant::consume::close_products`), which asks how large
