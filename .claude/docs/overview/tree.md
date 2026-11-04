@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  674
+  limits.rs                                  688
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -640,19 +640,18 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                 888  [test]
     transfers.rs                             310
-  ownership/                                1633  (11 fichiers)
+  ownership/                                1274  (10 fichiers)
     backing.rs                               302
-    close.rs                                 111
-    elements.rs                              318
-    mod.rs                                    48
+    close.rs                                  89
+    mod.rs                                    41
     resource.rs                              247
     sharing.rs                               244
-    ledger/                                  363  (5 fichiers)
-      mod.rs                                 148
+    ledger/                                  351  (5 fichiers)
+      mod.rs                                 136
       read.rs                                 99
       report.rs                              116
       tests.rs                               930  [test]
-      write.rs                               233  [test]
+      write.rs                               230  [test]
   pass/                                      750  (3 fichiers)
     contract.rs                              240
     order.rs                                 279
@@ -772,7 +771,7 @@ src/
     mod.rs                                   168
     rewrite.rs                               100
     writer.rs                                247
-  tests/                                   12421  (55 fichiers)  [test]
+  tests/                                   12424  (55 fichiers)  [test]
     abi64.rs                                 399
     addr.rs                                  182
     addr_guards.rs                           318
@@ -800,7 +799,7 @@ src/
     fp_flags.rs                               91
     gep.rs                                   353
     globals.rs                               343
-    guard_chain.rs                            83
+    guard_chain.rs                            86
     guard_split.rs                           179
     identity.rs                               83
     instruction_of.rs                         80

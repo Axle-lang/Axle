@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37853  (290 fichiers)
+  hir_codegen/                             37850  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -434,9 +434,9 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3681  (27 fichiers)
+    expr/                                   3673  (27 fichiers)
       args.rs                                220
-      calls.rs                               311
+      calls.rs                               304
       casts.rs                               302
       control.rs                             198
       dispatcher.rs                          208
@@ -444,7 +444,7 @@ src/
       int_width.rs                            48
       layout_query.rs                         67
       logic.rs                                51
-      match_enum.rs                          174
+      match_enum.rs                          173
       match_expr.rs                          204
       match_pattern.rs                       426
       mod.rs                                  52
@@ -567,7 +567,7 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1200  (14 fichiers)
+    read/                                   1211  (14 fichiers)
       function.rs                            327
       layout.rs                               40
       local.rs                                49
@@ -576,11 +576,11 @@ src/
       parameter.rs                            17
       place.rs                                93
       program.rs                             150
-      class/                                 466  (6 fichiers)
+      class/                                 477  (6 fichiers)
         hierarchy.rs                         151
         layout.rs                            124
-        mod.rs                                27
-        naming.rs                             83
+        mod.rs                                28
+        naming.rs                             93
         policy.rs                             39
         registry.rs                           42
     runtime/                                 427  (4 fichiers)
@@ -593,11 +593,11 @@ src/
       shared_state.rs                         41
       slot.rs                                 79
       spill.rs                                23
-    stmt/                                   1310  (9 fichiers)
+    stmt/                                   1304  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                             118
       dispatcher.rs                          151
-      drop_enum.rs                           288
+      drop_enum.rs                           282
       if_stmt.rs                             166
       mod.rs                                  39
       return_stmt.rs                          30
