@@ -292,6 +292,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§465` | Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien | [`bugs.md`](bugs.md) |
 | `§466` | Un pool de cellules réutilisées fuit ses cellules déplacées : la remise en place d'une grille grandit sans fin | [`bugs.md`](bugs.md) |
 | `§467` | netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV | [`bugs.md`](bugs.md) |
+| `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | [`bugs.md`](bugs.md) |
+| `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | [`bugs.md`](bugs.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |
 | `§394` | Un récepteur de type valeur-tableau se répand dans une alloca d'entrée par site d'accès | [`optimisations.md`](optimisations.md) |

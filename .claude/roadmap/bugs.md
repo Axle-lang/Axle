@@ -32,6 +32,8 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§420` | Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ | 🟡 | stdlib · io |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | 🟡 | codegen + runtime · spawn |
+| `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
+| `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | 🟢 | codegen · args |
 
 ## Fuites et libérations de mémoire
 
@@ -260,6 +262,33 @@ avec son sample et son `EXPECTED_EXIT`.
 `compile_pass` à `EXPECTED_EXIT: 0` qui reproduit la forme de la lecture.
 
 **Sévérité** : 🟡 (arrêt du programme ; pas de corruption silencieuse constatée).
+
+### §468 — Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer 🟡
+
+`fn pick(s : Slot, other : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(other) }; }`
+rend le payload de `A` : le callee en prend la possession, et le caller abandonne
+l'enum (sa libération est retenue, `store_away` marque le paramètre `Sole`). Quand
+le scruté porte la variante `B`, le payload de `B` n'est rendu ni libéré par
+personne : le callee ne lie `y` que pour ne pas l'utiliser, et le caller a
+renoncé à l'enum.
+
+**Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/payload_transfer.rs`
+(`Keep::Sole` posé dès qu'une arme rend son binder), lu par la libération du
+caller dans `drop_insertion`.
+
+**Repro** : une enum `Slot { A(Guard), B(Guard) }` dont `Guard` a un `drop()` qui
+incrémente une cellule `libc_malloc`, `pick(Slot::B(new Guard(cell)), cell2)` dans
+un bloc, puis lecture de `cell` : elle vaut 0 (le `Guard` de `B` n'est jamais
+détruit) au lieu de 1. Aucun double free, aucun crash.
+
+**Ce qui bloque** : la libération des variantes non rendues doit migrer côté callee
+(un `DropEnumPayload` par arme qui ne rend pas son binder) ou le caller doit garder
+la libération conditionnelle à la variante.
+
+**Garde** : un sample `compile_pass` à `EXPECTED_EXIT: 0` qui lit la cellule du
+payload non rendu et exige 1, avec `// ALLOC_BALANCED`.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct ; le sens sûr).
 
 ## Concurrence et runtime
 
@@ -663,6 +692,31 @@ double free qui n'existe pas dans cette forme.
 **Sévérité** : 🟡 (fuite sur un chemin correct).
 
 ## Codegen — caches, IR et émission
+
+### §469 — Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local 🟢
+
+Le spill d'un argument tableau calculé est clé sur `HirNodeId` et réutilisé par
+la seconde occurrence du même nœud dans un bloc. Il est vidé à la rotation de
+bloc et par `invalidate_loads_through_buffer` (les idiomes `memset` / `memcpy`),
+mais **pas** par les autres portes qui vident les caches de valeur
+(`invalidate_all_gep_values`, `invalidate_field_loads`, `invalidate_local_load`).
+Si un transform duplique un sous-arbre sans `HirNodeId` neuf et qu'une écriture
+d'élément, de champ ou de local s'intercale, la seconde occurrence relit la
+copie de la première.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/cache/cache_api.rs`,
+`cache_api_addresses.rs`, `expr/args.rs` (le spill).
+
+**Repro** : non reproduite — il faut un transform qui re-matérialise un argument
+tableau calculé dans le même bloc sans id neuf, avec une écriture entre les deux.
+
+**Ce qui bloque** : nommer ce transform. Vider le spill dans les trois autres
+portes est sans risque pour la correction mais change des comptes d'instructions
+que le plancher d'IR fige.
+
+**Garde** : à écrire avec le repro.
+
+**Sévérité** : 🟢 (miscompile dans une fenêtre étroite ; non confirmée).
 
 ## Stdlib, runtime et surface
 
