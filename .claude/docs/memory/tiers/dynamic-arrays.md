@@ -373,8 +373,10 @@ the teardown walk's.
 - **The fact.** `elements/element_reclaim.rs` admits a buffer only when its slots
   are **written, never read**: `arr.length`, scalar field reads, writes through
   a slot, statement-position stores of fresh unique owners, and (for a field) a
-  whole-field store of a fresh slot-owning buffer. A `let k = arr[i]`, an element
-  passed or returned, or a storage-naming field read refuses the place. Two sets
+  whole-field store of a fresh slot-owning buffer. A `let k = arr[i]` is admitted
+  only while `k` cannot escape the frame and no code runs while it is live
+  (`elements/binding_life.rs`); an element passed or returned, or a
+  storage-naming field read, refuses the place. Two sets
   carry it: `LocalElementOwners` (refining the body's teardown proof) and
   `FieldElementOwners` (a standalone class's field, proved program-wide).
 - **Order.** The store's value is materialised into a pass temporary first, so a

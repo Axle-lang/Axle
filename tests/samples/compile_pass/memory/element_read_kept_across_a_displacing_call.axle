@@ -1,0 +1,44 @@
+// A binding read out of a slot of a `T[]` field names the object in that slot.
+// While it is live, a call that stores into the same slot must not release the
+// object: the binding reads it again after the call.
+//
+// `go` holds `c` across `sync`, which overwrites `kid[0]`. The displaced child
+// stays allocated for `c.cost()`, so the result is the old child's value.
+//
+// EXPECTED_EXIT: 0
+
+class Card {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    pub fn cost(self) : i32 {
+        return self.v;
+    }
+}
+
+class Holder {
+    kid : Card[];
+
+    constructor() {
+        self.kid = malloc<Card>(1);
+        self.kid[0] = new Card(1);
+    }
+
+    pub fn sync(mut self, n : i32) : void {
+        self.kid[0] = new Card(n);
+    }
+
+    pub fn go(mut self) : i32 {
+        let c : Card = self.kid[0];
+        self.sync(7);
+        return c.cost();
+    }
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    return h.go() - 1;
+}

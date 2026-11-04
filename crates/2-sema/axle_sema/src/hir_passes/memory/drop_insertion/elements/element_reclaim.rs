@@ -44,6 +44,7 @@ use axle_hir_facts::place::escape::{
     inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
 };
 
+use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
     OwnershipScan, Place, ReadPolicy,
 };
@@ -170,6 +171,11 @@ impl FieldElementOwners {
                 own_params: &own_params,
                 read_here: HashSet::new(),
                 stored_here: HashSet::new(),
+                // The strict policy admits no binding, so nothing is tracked.
+                bindings: match read_policy {
+                    ReadPolicy::NonEscapingBinding => BindingLife::of(f),
+                    ReadPolicy::Strict => BindingLife::default(),
+                },
             };
             walk_hir_function(&mut scan, f);
             scan.reject_read_then_written();
@@ -242,6 +248,7 @@ impl LocalElementOwners {
             own_params: &own_params,
             read_here: HashSet::new(),
             stored_here: HashSet::new(),
+            bindings: BindingLife::of(f),
         };
         walk_hir_function(&mut scan, f);
         scan.reject_read_then_written();

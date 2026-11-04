@@ -1,0 +1,51 @@
+// A binding read out of a slot of a `T[]` field is read again on every turn of a
+// loop declared after it, and the call at the bottom of the body stores into the
+// same slot. Its last appearance in source order is not its last use: the second
+// turn reads the object the first turn's call would have released.
+//
+// `total` is the old child's value on both turns, so the exit is 0 only when the
+// displaced child stays allocated across the loop.
+//
+// EXPECTED_EXIT: 0
+
+class Card {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    pub fn cost(self) : i32 {
+        return self.v;
+    }
+}
+
+class Holder {
+    kid : Card[];
+
+    constructor() {
+        self.kid = malloc<Card>(1);
+        self.kid[0] = new Card(1);
+    }
+
+    pub fn sync(mut self, n : i32) : void {
+        self.kid[0] = new Card(n);
+    }
+
+    pub fn go(mut self) : i32 {
+        let c : Card = self.kid[0];
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 2) {
+            total = total + c.cost();
+            self.sync(7);
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    return h.go() - 2;
+}

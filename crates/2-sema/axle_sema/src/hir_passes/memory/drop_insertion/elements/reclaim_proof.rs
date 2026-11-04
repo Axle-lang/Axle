@@ -32,6 +32,8 @@ use axle_hir_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
+use super::binding_life::BindingLife;
+
 /// One array place the proof reasons about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Place {
@@ -48,8 +50,9 @@ pub(super) enum ReadPolicy {
     /// asks, because a read may have moved an element out.
     Strict,
     /// A read bound to a local that cannot escape is a borrow that dies with
-    /// the call, so it does not alias past a store in another function. A
-    /// read in any other position still refuses.
+    /// the call, so it does not alias past a store in another function —
+    /// provided no code runs while it is live ([`BindingLife`]). A read in any
+    /// other position still refuses.
     NonEscapingBinding,
 }
 
@@ -82,6 +85,8 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) read_here: HashSet<Place>,
     /// Places this body stores into.
     pub(super) stored_here: HashSet<Place>,
+    /// The admitted bindings, against the code that runs while each is live.
+    pub(super) bindings: BindingLife,
 }
 
 impl OwnershipScan<'_> {
@@ -275,6 +280,13 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        let is_loop = stmt.kind.as_loop().is_some();
+        if is_loop {
+            self.bindings.enter_loop();
+        }
+        if matches!(stmt.kind, HirStmtKind::Defer(_)) {
+            self.bindings.pin_to_body_end();
+        }
         match &stmt.kind {
             // A store in statement position discards its own value, so the
             // object reaches nothing but the slot. A store in value position
@@ -285,13 +297,15 @@ impl HirVisit for OwnershipScan<'_> {
             },
             // `let k = arr[i]` is a second name for one object. The teardown
             // walk tolerates it; a mid-scope release does not, so the place is
-            // refused outright.
+            // refused unless `k` is a frame binding ([`BindingLife`] then holds
+            // its live range).
             HirStmtKind::VariableDecl(decl) => {
                 let read = decl.init.as_ref().and_then(|init| self.element_read(init));
                 match read {
                     Some((place, idx)) => {
                         if self.read_is_a_frame_binding(decl.local) {
                             self.read_here.insert(place);
+                            self.bindings.admit(decl.local, place);
                         } else {
                             self.reject(place);
                         }
@@ -301,6 +315,9 @@ impl HirVisit for OwnershipScan<'_> {
                 }
             }
             _ => walk_hir_stmt(self, stmt),
+        }
+        if is_loop {
+            self.bindings.exit_loop();
         }
     }
 
@@ -323,6 +340,9 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(id) = &expr.kind {
+            self.bindings.pass(*id);
+        }
         // A scalar field of a slot's object is re-read from the slot at every
         // use; a field that names storage is a borrowed view the release would
         // dangle.
@@ -379,5 +399,10 @@ impl HirVisit for OwnershipScan<'_> {
             }
         }
         walk_hir_expr(self, expr);
+        // Code that runs while a binding still names a slot's object may store
+        // into that slot and release the object.
+        for place in self.bindings.named_after(expr) {
+            self.reject(place);
+        }
     }
 }
