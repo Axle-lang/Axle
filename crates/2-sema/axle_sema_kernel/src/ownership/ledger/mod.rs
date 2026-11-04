@@ -60,7 +60,6 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::backing::Backings;
-use super::elements::{ElementConflict, ElementDuty};
 
 mod read;
 mod report;
@@ -121,15 +120,6 @@ pub struct ReleaseLedger<K, P, R = ()> {
     /// is granted: this is the first link, and the other three maps hang off
     /// it.
     pub(super) origins: BTreeMap<usize, Origin>,
-    /// What the **slots** of each backing owe, keyed on the backing's dense
-    /// index. A second axis of the same backing rather than a table beside the
-    /// ledger, so an alias carries it automatically and no reader can see a
-    /// buffer and its elements disagree. See [`super::elements`].
-    pub(super) elements: BTreeMap<usize, ElementDuty>,
-    /// Slot duties that could not be merged, each with the contradiction.
-    /// Reported by [`ReleaseLedger::close`]; the duty itself settles on
-    /// `Withheld`, the direction that leaks rather than freeing twice.
-    pub(super) element_conflicts: BTreeMap<usize, ElementConflict>,
 }
 
 impl<K, P, R> Default for ReleaseLedger<K, P, R> {
@@ -141,8 +131,6 @@ impl<K, P, R> Default for ReleaseLedger<K, P, R> {
             withheld: BTreeMap::new(),
             withheld_by_name: HashMap::new(),
             origins: BTreeMap::new(),
-            elements: BTreeMap::new(),
-            element_conflicts: BTreeMap::new(),
         }
     }
 }

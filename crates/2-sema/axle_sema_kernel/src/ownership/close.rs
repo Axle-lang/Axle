@@ -20,8 +20,6 @@
 
 use std::hash::Hash;
 
-use super::backing::BackingId;
-use super::elements::ElementConflict;
 use super::ledger::{Origin, ReleaseLedger};
 
 /// What a walk left open when it ended, in the caller's names.
@@ -34,7 +32,6 @@ use super::ledger::{Origin, ReleaseLedger};
 pub struct Closed<K> {
     acquired: Vec<K>,
     unproven: Vec<K>,
-    element_conflicts: Vec<(K, ElementConflict)>,
 }
 
 impl<K> Closed<K> {
@@ -57,17 +54,9 @@ impl<K> Closed<K> {
         &self.unproven
     }
 
-    /// Slot duties two names contradicted, each named by the first name that
-    /// reaches the backing. An answer here is a producer bug, and the ledger
-    /// settled it on `Withheld` so the ambiguity leaks instead of freeing the
-    /// same slots twice.
-    pub fn element_conflicts(&self) -> &[(K, ElementConflict)] {
-        &self.element_conflicts
-    }
-
-    /// `true` when none of the three readings found anything.
+    /// `true` when neither reading found anything.
     pub fn is_empty(&self) -> bool {
-        self.acquired.is_empty() && self.unproven.is_empty() && self.element_conflicts.is_empty()
+        self.acquired.is_empty() && self.unproven.is_empty()
     }
 }
 
@@ -94,18 +83,7 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
                 None => unproven.push(name),
             }
         }
-        let mut element_conflicts = Vec::new();
-        for (idx, conflict) in &self.element_conflicts {
-            let Some(name) = self.backings.members(BackingId(*idx)).first().cloned() else {
-                continue;
-            };
-            element_conflicts.push((name, *conflict));
-        }
-        Closed {
-            acquired,
-            unproven,
-            element_conflicts,
-        }
+        Closed { acquired, unproven }
     }
 }
 
