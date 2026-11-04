@@ -21,8 +21,9 @@
 //! expression statement, a `let` initialiser, a `return` operand, a block's
 //! value), and only the arguments that own something. A lifted argument lands
 //! ahead of every predecessor left behind, so one is lifted only while every
-//! argument before it is inert ([`is_inert`]): a storage read or a constant. The
-//! first predecessor that can act closes the door for the rest.
+//! argument before it is inert ([`is_inert`]): a storage read, a constant, or an
+//! integer width change of one. The first predecessor that can act closes the
+//! door for the rest.
 //!
 //! The receiver's handle and an indirect call's callee expression are evaluated
 //! with the call and obey the same rule: a handle read out of an index or a call
@@ -287,7 +288,13 @@ impl HirStmtRewrite for Binder<'_> {
 /// arguments, while one read out of an index or a call does.
 fn is_inert(e: &HirExpr) -> bool {
     if let HirExprKind::Cast(c) = &e.kind {
-        return is_payload_cast(c.kind) && c.expr.is_binding_place();
+        if is_payload_cast(c.kind) {
+            return c.expr.is_binding_place();
+        }
+        // An integer width change of an operand that can neither trap nor act
+        // (`0 as i64`, the literal a parameter of another width receives) does
+        // no work a reordering could expose.
+        return e.is_repeatable_operand();
     }
     matches!(
         e.kind,
@@ -606,6 +613,45 @@ mod tests {
             other => node(other, HirType::I32),
         };
         assert!(bind(&mut call).is_empty());
+    }
+
+    fn cast_to_i64(kind: CastKind, operand: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(operand),
+                to: HirType::I64,
+                kind,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            HirType::I64,
+        )
+    }
+
+    /// A literal handed to a parameter of another width arrives as `0 as i64`.
+    /// The widening does no work, so it must not close the door on the owned
+    /// argument that follows it: that argument's temporary would otherwise
+    /// never be released.
+    #[test]
+    fn test_is_inert_accepts_an_integer_width_change_of_a_constant() {
+        let literal = node(HirExprKind::IntLiteral(0), HirType::I32);
+        assert!(is_inert(&cast_to_i64(CastKind::IntWidening, literal)));
+        let named = node(HirExprKind::Local(LocalId::new(0)), HirType::I32);
+        assert!(is_inert(&cast_to_i64(CastKind::IntTruncation, named)));
+    }
+
+    /// A cast stays inert only while it can neither trap nor act: a checked
+    /// narrowing aborts on an operand that does not fit, and a cast over a call
+    /// carries the call's effect.
+    #[test]
+    fn test_is_inert_refuses_a_cast_that_can_trap_or_act() {
+        let literal = node(HirExprKind::IntLiteral(0), HirType::I64);
+        assert!(!is_inert(&cast_to_i64(
+            CastKind::CheckedIntNarrowing,
+            literal
+        )));
+        let call = a_call(Vec::new(), HirType::I32);
+        assert!(!is_inert(&cast_to_i64(CastKind::IntWidening, call)));
     }
 
     /// A payload view is exactly as inert as the handle under it.
