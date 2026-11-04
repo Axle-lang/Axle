@@ -156,13 +156,13 @@ src/
 
 ```
 axle/
-  collections/                              2027  (4 fichiers)
-    arraylist.axle                           721
+  collections/                              2033  (4 fichiers)
+    arraylist.axle                           700
     collections.axle                         150
-    hashmap.axle                             730
-    hashset.axle                             426
-  concurrent/                                657  (1 fichiers)
-    concurrent.axle                          657
+    hashmap.axle                             742
+    hashset.axle                             441
+  concurrent/                                663  (1 fichiers)
+    concurrent.axle                          663
   core/                                     1086  (5 fichiers)
     ascii.axle                               230
     bits.axle                                224
@@ -182,7 +182,7 @@ axle/
     path.axle                                573
   lang/                                      128  (1 fichiers)
     lang.axle                                128
-  net/                                      3275  (11 fichiers)
+  net/                                      3297  (11 fichiers)
     dns.axle                                 344
     http.axle                                305
     httpbody.axle                            299
@@ -192,36 +192,36 @@ axle/
     httpline.axle                            117
     httpreq.axle                             254
     httpxchg.axle                            231
-    net.axle                                 600
-    tls.axle                                  58
-  numeric/                                   874  (3 fichiers)
+    net.axle                                 616
+    tls.axle                                  64
+  numeric/                                   878  (3 fichiers)
     ieee.axle                                134
     math.axle                                637
-    random.axle                              103
-  sys/                                      1203  (6 fichiers)
+    random.axle                              107
+  sys/                                      1221  (6 fichiers)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             375
+    process.axle                             393
     sys.axle                                 206
     sysinfo.axle                             219
     target.axle                               43
   system/                                    111  (1 fichiers)
     log.axle                                 111
-  text/                                     5504  (12 fichiers)
+  text/                                     5617  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             98
     csv.axle                                 248
-    encoding.axle                            345
+    encoding.axle                            350
     escape.axle                              366
     hashing.axle                             306
-    json.axle                                842
+    json.axle                                904
     regex.axle                               169
-    text.axle                               1401
+    text.axle                               1447
     url.axle                                 455
     uuid.axle                                 93
     version.axle                             489
-  time/                                      653  (2 fichiers)
-    datetime.axle                            508
+  time/                                      679  (2 fichiers)
+    datetime.axle                            534
     time.axle                                145
 ```
 
@@ -243,17 +243,18 @@ native/
     mod.rs                                    18
     thread.rs                                 42
     waiting.rs                                89
-  net/                                      4921  (25 fichiers)
-    addr.rs                                  144
-    async_io.rs                              450
+  net/                                      5010  (26 fichiers)
+    addr.rs                                  173
+    async_io.rs                              368
+    async_ops.rs                             113
     blocking.rs                               70
     connect.rs                               185
     dns.rs                                   140
     inet.rs                                  136
-    mod.rs                                    50
-    refusal.rs                               170
-    server_socket.rs                         252
-    socket.rs                                377
+    mod.rs                                    51
+    refusal.rs                               178
+    server_socket.rs                         266
+    socket.rs                                383
     stream.rs                                338
     timeout.rs                                90
     sys/                                    2519  (13 fichiers)
@@ -272,20 +273,20 @@ native/
         mod.rs                               391
         resolve.rs                           144
         sockaddr.rs                          104
-  numeric/                                   221  (3 fichiers)
+  numeric/                                   239  (3 fichiers)
     math.rs                                   24
     mod.rs                                     4
-    random.rs                                193
-  sys/                                      2536  (12 fichiers)
+    random.rs                                211
+  sys/                                      2564  (12 fichiers)
     mod.rs                                    17
-    process.rs                                68
-    subprocess.rs                            338
+    process.rs                                67
+    subprocess.rs                            352
     sys.rs                                   251
-    subprocess/                             1862  (8 fichiers)
+    subprocess/                             1877  (8 fichiers)
       spawn.rs                               217
-      spawn/                                1645  (7 fichiers)
+      spawn/                                1660  (7 fichiers)
         sys_unix.rs                          405
-        sys_windows.rs                       397
+        sys_windows.rs                       412
         sys_unix/                            285  (2 fichiers)
           actions.rs                         175
           marshal.rs                         110
@@ -296,11 +297,11 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      823  (5 fichiers)
+  text/                                      875  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
     regex.rs                                 336
-    text.rs                                  363
+    text.rs                                  415
     uuid.rs                                   99
 ```
 

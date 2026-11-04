@@ -5,7 +5,7 @@ use std::text::json::jsonI64ToString;
 use std::text::json::jsonBoolToString;
 use std::text::json::jsonNull;
 
-fn main() : i32 {
+fn main() : i32 ! ParseException {
     if (!jsonValidate("{\"a\":1}")) { return 1; }
     if (!jsonValidate("[1,2,3]")) { return 2; }
     if (jsonValidate("not json")) { return 3; }

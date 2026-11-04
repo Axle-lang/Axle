@@ -42,7 +42,7 @@ const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
 // a payload (echoed or not — a peer's hang-up is its own doing), 0 for one that
 // closed without sending, counted through `eofs` so the fan-in can tell them
 // apart.
-fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException {
+fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException, IllegalArgumentException {
     let msg : string = await conn.readAsync(READ_BOUND);
     if (msg.length == 0) {
         eofs.incrementAndGet();
@@ -67,7 +67,7 @@ fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException {
 // connection before awaiting the previous handler, so a handler parked on a
 // silent peer does not hold up acceptance; each handler's answer is summed into
 // `echoed` on the way back.
-async fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI32, n : i32) : i32 ! IOException {
+async fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI32, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
     let conn : Socket = await listener.acceptAsync();
     let handler : Future<i32> = spawn serve(conn, eofs);
@@ -79,7 +79,7 @@ async fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI3
 
 // One connection, one round trip, checking the reply is exactly the one this
 // client's own payload should have produced.
-async fn oneConversation(port : i32, payload : string, expected : string) : i32 ! IOException {
+async fn oneConversation(port : i32, payload : string, expected : string) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync(payload);
@@ -146,7 +146,7 @@ fn main() : i32 {
     } catch e : TimeoutException {
         println(e.message);
         return 5;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         println(e.message);
         return 6;
     }

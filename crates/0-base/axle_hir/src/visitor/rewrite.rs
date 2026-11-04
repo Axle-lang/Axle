@@ -35,6 +35,9 @@
 //! re-emits verbatim. [`rewrite_value_blocks`] / [`rewrite_value_blocks_in_stmt`]
 //! reach those, routing each value-position block to the same `rewrite_block`,
 //! so an owning binding declared in an arm body gets its scope-exit cleanup.
+//! A `match` is diverted as a whole to [`HirStmtRewrite::rewrite_match`], so a
+//! pass that files cleanup for the bindings a *pattern* introduces has one seam
+//! per arm rather than only the arm bodies that happen to be blocks.
 //!
 //! [`walk_block_rewrite`] closes by handing the block's own value expression to
 //! [`HirStmtRewrite::rewrite_block_result`]. A rewriter keyed on a *statement
@@ -45,7 +48,8 @@ use std::mem;
 
 use super::visit_mut::HirVisitMut;
 use super::walk_expr_mut::walk_hir_expr_mut;
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind, HirMatch};
+use crate::pattern::HirPattern;
 use crate::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
 /// In-place statement-list rewriter. A pass implements only the
@@ -76,6 +80,15 @@ pub trait HirStmtRewrite {
     /// statement unchanged.
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         walk_stmt_rewrite(self, stmt, out);
+    }
+
+    /// Rewrite a `match` expression's **arm bodies** — the value-position
+    /// blocks [`walk_stmt_rewrite`] cannot reach, and the seam an arm-scoped
+    /// binding needs. The default routes the pattern bounds, the scrutinee,
+    /// each guard and each body through [`rewrite_value_blocks`], which is the
+    /// descent a pass that does not care about arms sees.
+    fn rewrite_match(&mut self, m: &mut HirMatch) {
+        walk_match_value_blocks(self, m);
     }
 }
 
@@ -204,6 +217,55 @@ pub fn rewrite_value_blocks<V: HirStmtRewrite + ?Sized>(v: &mut V, expr: &mut Hi
     BlockReacher { rewriter: v }.visit_expr(expr);
 }
 
+/// Default [`HirStmtRewrite::rewrite_match`]: the value-position blocks of a
+/// `match`'s pattern bounds, scrutinee, guards and arm bodies, walked in place.
+pub fn walk_match_value_blocks<V: HirStmtRewrite + ?Sized>(v: &mut V, m: &mut HirMatch) {
+    rewrite_value_blocks(v, &mut m.scrutinee);
+    for arm in &mut m.arms {
+        rewrite_pattern_value_blocks(v, &mut arm.pattern);
+        if let Some(guard) = arm.guard.as_mut() {
+            rewrite_value_blocks(v, guard);
+        }
+        rewrite_value_blocks(v, &mut arm.body);
+    }
+}
+
+/// The value-position blocks a pattern can host — the bounds of an
+/// `IntRange`, the constant of a `ConstEq`, and every sub-pattern that holds
+/// one. Exhaustive, so a pattern shape that grows an expression is routed here
+/// rather than skipped.
+pub fn rewrite_pattern_value_blocks<V: HirStmtRewrite + ?Sized>(
+    v: &mut V,
+    pattern: &mut HirPattern,
+) {
+    match pattern {
+        HirPattern::IntRange { lo, hi, .. } => {
+            rewrite_value_blocks(v, lo);
+            rewrite_value_blocks(v, hi);
+        }
+        HirPattern::ConstEq { value, .. } => rewrite_value_blocks(v, value),
+        HirPattern::Or(subs) => {
+            for sub in subs {
+                rewrite_pattern_value_blocks(v, sub);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                rewrite_pattern_value_blocks(v, sub);
+            }
+        }
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::StringLiteral { .. }
+        | HirPattern::NullLiteral
+        | HirPattern::EnumVariant { .. }
+        | HirPattern::Unsupported(_) => {}
+    }
+}
+
 /// Drives the canonical mutable expression walk, diverting every
 /// value-position block to the wrapped statement rewriter's `rewrite_block`
 /// instead of walking it structurally.
@@ -218,6 +280,13 @@ impl<V: HirStmtRewrite + ?Sized> HirVisitMut for BlockReacher<'_, V> {
         // `rewrite_block` descends into the block's own nested value blocks.
         if let HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) = &mut expr.kind {
             self.rewriter.rewrite_block(b);
+            return;
+        }
+        // A `match` is a scope of its own: a pass that files cleanup per block
+        // needs the arm bodies reached as blocks and the arm's bindings known
+        // before each one. Same reason as the diversion above, one level up.
+        if let HirExprKind::Match(m) = &mut expr.kind {
+            self.rewriter.rewrite_match(m);
             return;
         }
         // Any other expression: descend into its children, which surfaces every

@@ -42,6 +42,9 @@ pub const LL_JOIN_COLLECTOR_GEP: &str = "join.collector.gep";
 pub const LL_JOIN_CREATE_CALL: &str = "join.create";
 pub const LL_JOIN_FRAME_DROPS: &str = "axle.join.frame.drops";
 pub const LL_JOIN_LEN_GEP: &str = "join.len.gep";
+/// The load of the length field [`LL_JOIN_LEN_GEP`] addresses. Named apart
+/// because LLVM renames the second of two equal names.
+pub const LL_JOIN_LEN_LOAD: &str = "join.len.load";
 pub const LL_JOIN_RESUME_ENTRY: &str = "join_resume.entry";
 pub const LL_JOIN_RESUME_COUNT_CALL: &str = "join_resume.count";
 pub const LL_JOIN_RESUME_COLLECTOR_LOAD: &str = "join_resume.collector";

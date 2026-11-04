@@ -47,17 +47,25 @@
 # SKIPPED and exits 0, because installing a cross target is not a precondition
 # for touching this repository.
 #
-# # Why the harness holds no fixture pair for it
+# # Why the skip probe asks the pinned toolchain
 #
-# Every other gate reads a tree, so a fixture is a small tree it must reject.
-# This one reads no tree: its input is the real workspace compiled by the real
-# toolchain for each target the machine has installed, and a fixture would have
-# to be a second cargo workspace plus a std for every target in the loop. What a
-# fixture could still pin is the outcome logic — that a missing target reads
-# SKIPPED, and that `AXLE_GATE_STRICT=1` turns it into a failure — by running
-# the gate under a `rustup` shim on `PATH`; until that exists, the strict CI run
-# is the only place a skip is seen to fail. Each target added to the loop below
-# is reached by the loop itself, with no branch that could leave it unasked.
+# `rustup target list --installed` with no `--toolchain` answers for rustup's
+# DEFAULT toolchain, while this repository's build runs on the one
+# `rust-toolchain.toml` pins (or on the `+…` the recipe above puts in `CARGO`).
+# A target installed for one and absent for the other makes the probe say
+# "installed", cargo fail E0463 ("can't find crate for `core`"), and the gate
+# report a machine's missing std as a code regression — the third state
+# written as the second. The probe therefore names the toolchain the loop's
+# cargo will use.
+#
+# # The fixture pair
+#
+# The gate reads no tree, so its reject/accept pair is not a pair of trees: a
+# `rustup` shim on `PATH` (`fixtures/platform_cross/bin`) answers the DEFAULT
+# toolchain with every cross target "installed" and the pinned one with none.
+# A gate that probes the default proceeds to a `cargo` shim that answers E0463
+# and reports red; one that probes the pinned toolchain reads MISSING and exits
+# 0 in non-strict mode. `tools/watchdogs/test_watchdogs.sh` runs it.
 
 set -euo pipefail
 # The repository root — two levels up from `tools/watchdogs/`, and the
@@ -129,6 +137,40 @@ CHECKED=()
 MISSING=()
 WRONG_BLOBS=()
 
+# The toolchain the loop's cargo invokes: the `+toolchain` in CARGO when the
+# recipe above pinned one, otherwise the toolchain `rust-toolchain.toml` makes
+# cargo resolve — never rustup's default when that is a different toolchain.
+build_toolchain() {
+    local arg
+    for arg in "${CARGO[@]}"; do
+        case "$arg" in
+            +*)
+                printf '%s\n' "${arg#+}"
+                return 0
+                ;;
+        esac
+    done
+    { rustup show active-toolchain 2>/dev/null || true; } | awk 'NR == 1 { print $1 }'
+}
+
+# The cross targets installed for that toolchain, one per line. Empty when the
+# toolchain cannot be named or asked — the caller reports the third outcome
+# rather than treating "unknown" as "present".
+toolchain_targets() {
+    local toolchain
+    toolchain="$(build_toolchain)" || return 0
+    [ -n "${toolchain}" ] || return 0
+    rustup target list --installed --toolchain "${toolchain}" 2>/dev/null
+}
+
+INSTALLED_TARGETS="$(toolchain_targets)" || true
+if [ -z "${INSTALLED_TARGETS}" ]; then
+    echo "check_platform_cross: SKIPPED — the installed targets of the toolchain"
+    echo "  this build uses could not be read (rust-toolchain.toml pins"
+    echo "  '$(awk -F'"' '/^channel/ { print $2 }' rust-toolchain.toml 2>/dev/null)')."
+    exit "$(strict_exit)"
+fi
+
 # The Axle triple a cargo target's blobs must carry: the target's own arch and
 # OS, spelled as `axle_common::target::triple_for` spells them — the mapping
 # `Platform::from_rust_target_os` makes, so `x86_64-pc-windows-gnu` expects the
@@ -168,8 +210,9 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu \
     if [ "${HOST}" = "${TARGET}" ]; then
         continue
     fi
-    if ! rustup target list --installed 2>/dev/null | grep -q "^${TARGET}$"; then
+    if ! printf '%s\n' "${INSTALLED_TARGETS}" | grep -qx "${TARGET}"; then
         echo "check_platform_cross: SKIPPED ${TARGET} — rustup target not installed"
+        echo "  for the toolchain this build uses, not rustup's default"
         MISSING+=("${TARGET}")
         continue
     fi

@@ -94,6 +94,7 @@ mod fat_ptr;
 mod fp_flags;
 mod gep;
 mod globals;
+mod guard_chain;
 mod guard_split;
 mod identity;
 mod instruction_of;

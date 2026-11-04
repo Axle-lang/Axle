@@ -1,12 +1,18 @@
 //! The cleanup chain, as one ordered list of steps.
 //!
-//! Two exits run it and must agree: the clean one (`return`, a tail expression,
-//! the fall-through terminator) through
+//! Two function exits run it and must agree: the clean one (`return`, a tail
+//! expression, the fall-through terminator) through
 //! [`emit_function_exit`](crate::hir_codegen::ProgramCodegen::emit_function_exit),
 //! and the unwinding one (`throw`, a post-call propagation, a rethrow). A
 //! `synchronized (m) { … throw }` observes the same sequence as a `return`
 //! from the same body: a property of this list, not of two call sites keeping
 //! their orders equal.
+//!
+//! A **loop edge** (`break` / `continue`, `stmt/break_continue.rs`) is a third
+//! exit. It does not consume this list — its floors are the loop's, and it owes
+//! the loop's `finally` blocks before anything else — but it runs the same
+//! steps in the same order afterwards, and its comment names this list as the
+//! order's owner. A step added here must be emitted there in the same position.
 //!
 //! # Why the steps are data
 //!

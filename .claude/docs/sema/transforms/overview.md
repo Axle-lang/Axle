@@ -70,13 +70,14 @@ memset / memcpy recognition.
 
 ## Interleaved with safety walkers
 
-These six are rows of the blocking-check schedule
+These seven are rows of the blocking-check schedule
 (`hir_builder/pipeline/checks_schedule.rs`), not of the transform tables. They
 are not `TransformsToggle` fields: their check-table gate is `always`, so they
 run at every level and no caller can disable one.
 
 | Pass | Module | Position | Role |
 |---|---|---|---|
+| `payload_binder_move` | `memory/payload_binder_move.rs` | Before `ownership` | Stamps `HirLocal::binder_owns_payload` on a `match` payload binder handed to a new owner and `payload_moved_out` on its enum scrutinee, so the ownership check, `drop_insertion` and the match lowering agree on one releaser. See [`../analyses/lowering-stamps.md`](../analyses/lowering-stamps.md#a-match-payload-binder-that-owns-the-payload). |
 | `param_rc_convention` | `memory/param_rc_convention.rs` | After `ownership`, before `refcount_balance` | Stamps the per-parameter `Shared<T>` calling convention (`Consumes` by default, `Borrows` where proven). `refcount_balance` reads it to skip the co-ownership `RefcountInc` of a `Borrows` slot. |
 | `local_nullability` | `nullability/local_nullability.rs` | After `ownership`, before `refcount_balance` | Stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. It runs before `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard. |
 | `refcount_balance` | `memory/refcount_balance.rs` | After `ownership::check`, before `drop_insertion` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding: `let q = p`, `q = p`, a co-owning store into a field or element, an `EnumCtor` payload, a struct literal field, and a `return` of a parameter or projection. A returned local moves its own count. A plain call argument is a borrow and gets none. Pairs with the per-scope `RefcountDec` that `drop_insertion` emits. Alias sites inside a value-position block are reached through `visitor::rewrite_value_blocks`. |

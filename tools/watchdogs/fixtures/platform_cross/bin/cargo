@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The `cargo` stand-in for the platform-cross skip fixture: a cross check on a
+# target the pinned toolchain does not have fails exactly as the real one does.
+# A gate that probed rustup's default reaches this and reports red, which is the
+# regression the fixture keeps out. A gate that probes the pinned toolchain
+# never runs cargo at all.
+echo "error[E0463]: can't find crate for \`core\`" >&2
+exit 1

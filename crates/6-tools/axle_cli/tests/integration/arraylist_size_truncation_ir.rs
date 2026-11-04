@@ -1,13 +1,12 @@
-//! IR-text guard: `ArrayList.size()` narrows an `i64` length to its `i32`
-//! return, and that truncation carries no `nsw`.
+//! IR-text guard: a program's `l.size() as i32` narrows an `i64` count, and that
+//! truncation carries no `nsw`.
 //!
-//! `size()` is `return self.len as i32`. `len` is declared `i64`, and nothing
-//! bounds it — `add` grows the backing store with no ceiling — so the accessor's
-//! own declared return width is a claim about the container rather than a proof
-//! about its field. `nsw` on the truncation would assert the narrowing keeps the
-//! operand's value (`sext (trunc nsw x) == x`), and LLVM may act on that
-//! promise: a list past `i32::MAX` elements would poison the value, not merely
-//! wrap it. Nothing proves the fit, so the truncation must be the plain form.
+//! `size()` answers an `i64`, and nothing bounds it — `add` grows the backing
+//! store with no ceiling — so the count is not proven to fit an `i32`. `nsw` on
+//! the truncation would assert the narrowing keeps the operand's value
+//! (`sext (trunc nsw x) == x`), and LLVM may act on that promise: a list past
+//! `i32::MAX` elements would poison the value, not merely wrap it. Nothing
+//! proves the fit, so the truncation must be the plain form.
 //!
 //! Read on the **raw** module: this is a claim about what codegen emitted, and
 //! the `-O1` pipeline would fold the `sext (trunc nsw x)` round trip once the

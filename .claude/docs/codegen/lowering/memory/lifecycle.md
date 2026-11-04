@@ -109,7 +109,7 @@ For refcounted or destructor-bearing element types, a per-slot loop:
 3. run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements — carrying a
    `RefcountAtomicity` that selects the atomic-vs-plain strong-count decrement
    and the conditional last-drop `Acquire` fence, exactly like the single-object
-   path; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`)
+   path; a `<class>::__dtor + libc::free` pair for a heap class, the `__dtor` call present only when the class owns a destructor)
 4. then a tier-dispatching buffer free once the walk completes
 
 The variant tag on `ArrayElementCleanup` selects the per-slot shape:
@@ -118,7 +118,7 @@ The variant tag on `ArrayElementCleanup` selects the per-slot shape:
 |---|---|---|
 | `None` | POD | collapses to a single `libc::free(ptr)` |
 | `RefcountDec(class)` | `Shared<U>` | `axle_refcount_decrement(slot)`; on the `== 1` branch, U's dtor (when `class` is `Some`) then `axle_shared_free(slot)` |
-| `DtorThenFree(class)` | user class with `drop()` | `<class>::__dtor(slot)` + `libc::free(slot)` |
+| `DtorThenFree(class)` | heap class, with or without `drop()` | `<class>::__dtor(slot)` when the class has one, then `libc::free(slot)` |
 | `FreeString` | owned `string` | `axle_string_free(slot)` — no dtor branch; safe on a literal (the runtime no-ops on the static tag) and on a zeroed null slot |
 | `WeakDec` | non-owning `Weak<U>` | `axle_weak_decrement(slot)` — never a strong dtor/free, so the `U` a live strong owner holds is untouched |
 
@@ -354,6 +354,12 @@ payload, and routes it to its teardown:
 | dynamic `T[]` | `alloc::array_free::lower_free_array_ptr` (raw-pointer entry) |
 
 Variants with no owning field fall through the switch default.
+
+Every field teardown is wrapped in a `NullGuard`: a slot a `match` arm moved the
+payload out of was cleared to null when the arm body started
+(`expr::match_enum::clear_moved_payload_slots`, from the
+`HirLocal::binder_owns_payload` stamp), and the tag still names that variant. The
+release therefore reads the pointer and skips a slot the binder now owns.
 
 Drop-insertion registers the local as a single value-owner
 (`collectors::collect_owning_enums`), and a local moved into a payload is

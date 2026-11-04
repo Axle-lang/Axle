@@ -19,9 +19,10 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
     AccessBytes, AllocEscape, ArrayElementCleanup, ArraySize, CleanupSetId, FunctionId,
-    HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, ParamId, PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
+    HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirEnumVariant,
+    HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirLocal, HirMatch, HirMatchArm,
+    HirNodeId, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
+    LocalId, ParamId, PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
 };
 
 use super::driver::run;
@@ -1847,5 +1848,185 @@ fn exitArray() : Res[] {
     assert!(
         release_sites(exit).locals.contains(&table),
         "the exit releases the operand the result cannot name"
+    );
+}
+
+/// The binder of a payload a `match` arm hands on owns that payload: on the
+/// arm's surviving path its release runs at the arm's end, never at the
+/// scrutinee's scope exit — the union slot was cleared when the arm body began,
+/// so the scrutinee has nothing left to free there.
+#[test]
+fn test_payload_binder_release_runs_at_the_arm() {
+    let enum_ty = TypeId::new(0);
+    let scrutinee = LocalId::new(0);
+    let binder = LocalId::new(1);
+    let ctor = HirExpr::new(
+        HirNodeId::new(1),
+        sp(),
+        HirType::User(enum_ty),
+        HirExprKind::EnumCtor {
+            enum_ty,
+            variant_index: 0,
+            discriminant: 0,
+            payload: vec![HirExpr::new(
+                HirNodeId::new(2),
+                sp(),
+                HirType::String,
+                HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            )],
+        },
+    );
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: scrutinee,
+            name: "s".into(),
+            ty: HirType::User(enum_ty),
+            init: Some(ctor),
+            mutability: Mutability::Immutable,
+        }),
+        sp(),
+    );
+    let returning = HirIfStmt {
+        condition: HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        ),
+        then_block: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(4),
+                    sp(),
+                    HirType::String,
+                    HirExprKind::Local(binder),
+                ))),
+                sp(),
+            )],
+            sp(),
+        ),
+        else_arm: None,
+    };
+    let arm_body = HirExpr::new(
+        HirNodeId::new(5),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Block(Box::new(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::If(returning), sp())],
+            sp(),
+        ))),
+    );
+    let matched = HirExpr::new(
+        HirNodeId::new(6),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(HirExpr::new(
+                HirNodeId::new(7),
+                sp(),
+                HirType::User(enum_ty),
+                HirExprKind::Local(scrutinee),
+            )),
+            arms: vec![
+                HirMatchArm {
+                    pattern: HirPattern::EnumVariant {
+                        enum_ty,
+                        variant_index: 0,
+                        discriminant: 0,
+                        bindings: vec![(0, binder)],
+                    },
+                    guard: None,
+                    body: arm_body,
+                    span: sp(),
+                },
+                HirMatchArm {
+                    pattern: HirPattern::Wildcard,
+                    guard: None,
+                    body: HirExpr::new(
+                        HirNodeId::new(8),
+                        sp(),
+                        HirType::Unit,
+                        HirExprKind::IntLiteral(0),
+                    ),
+                    span: sp(),
+                },
+            ],
+        }),
+    );
+    let mut prog = HirProgram::new();
+    prog.push_type(HirTypeDef::Enum {
+        name: "Slot".into(),
+        backing: HirType::I32,
+        variants: vec![
+            HirEnumVariant {
+                name: "Full".into(),
+                fields: vec![HirType::String],
+                discriminant: 0,
+                span: sp(),
+            },
+            HirEnumVariant {
+                name: "Empty".into(),
+                fields: Vec::new(),
+                discriminant: 1,
+                span: sp(),
+            },
+        ],
+        implements: Vec::new(),
+        methods: Vec::new(),
+        span: sp(),
+    });
+    prog.push_function(HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        params: Vec::new(),
+        return_type: HirType::String,
+        locals: vec![
+            HirLocal {
+                id: scrutinee,
+                name: "s".into(),
+                ty: HirType::User(enum_ty),
+                span: sp(),
+                ..Default::default()
+            },
+            HirLocal {
+                id: binder,
+                name: "g".into(),
+                ty: HirType::String,
+                span: sp(),
+                binder_owns_payload: true,
+                ..Default::default()
+            },
+        ],
+        body: HirBlock::new(
+            vec![decl, HirStmt::new(HirStmtKind::Expression(matched), sp())],
+            sp(),
+        ),
+        span: sp(),
+        ..Default::default()
+    });
+    prog.analyses_run.escape_analysis = true;
+    let mut errors = Vec::new();
+    run(&mut prog, &mut errors);
+
+    let f = &prog.functions[0];
+    let HirStmtKind::Expression(matched) = &f.body.stmts[1].kind else {
+        panic!("the match stays the second statement");
+    };
+    let HirExprKind::Match(m) = &matched.kind else {
+        panic!("the statement is the match");
+    };
+    let HirExprKind::Block(arm) = &m.arms[0].body.kind else {
+        panic!("a stamped binder gives the arm body a block");
+    };
+    assert!(
+        arm.stmts.iter().any(|stmt| matches!(
+            &stmt.kind,
+            HirStmtKind::StringFree(e)
+                if matches!(&e.kind, HirExprKind::Local(id) if *id == binder)
+        )),
+        "the binder's release must run at the arm's end, on the path that stays \
+         live: {:?}",
+        arm.stmts,
     );
 }

@@ -164,6 +164,14 @@ it is reported instead of silently serving a prefix. `toString` hands the
 backing store straight to the string seam, which copies; there is no
 intermediate array.
 
+## Closing
+
+`close()` is the contract: it is idempotent, it gives the descriptor back, and a
+program may call it as often as it likes. The five `FILE*`-backed classes hold
+no compiler-registered destructor, so an object abandoned without `close()`
+keeps its descriptor until exit — the manual discipline the E0511 check enforces
+for a local, and the caller's own duty for a value stored in a field.
+
 ## Text wrappers over a file stream
 
 `BufferedReader` / `BufferedWriter` / `PrintWriter` add line- and

@@ -14,10 +14,11 @@
 //! |---|---|---|
 //! | `store(self, slot)` | three arguments | `Incorrect number of arguments passed to called function!` — LLVM verification, no span, at the end of the build |
 //! | `store(self, value, slot)` | `(recv, slot, value)` | the two are bound the wrong way round; with `V = i64` the types agree and the program silently computes the wrong answer |
+//! | `probe(self, key) ! Foo` | the same call with an empty effect | an uncovered throw site the source never had: `lookup` did not declare `Foo`, so a correct program is refused E0005 after the fusion |
 //!
-//! Both are refusals rather than diagnostics: a container the rewrite cannot
-//! call is left alone, exactly like one that declared nothing, and the source
-//! keeps its two probes.
+//! All three are refusals rather than diagnostics: a container the rewrite
+//! cannot call is left alone, exactly like one that declared nothing, and the
+//! source keeps its two probes.
 //!
 //! # Which parameter holds the slot
 //!
@@ -64,7 +65,13 @@ pub(super) fn is_callable(
         return false;
     };
 
+    // `lookup` and `insert` are the calls the program already paid for; the
+    // three emitted roles must declare nothing.
+    let emitted_declares_nothing =
+        probe.throws.is_empty() && read.throws.is_empty() && write.throws.is_empty();
+
     arity(probe, 2)
+        && emitted_declares_nothing
         && arity(read, 3)
         && arity(write, 3)
         && probe.return_type == HirType::I64
@@ -314,6 +321,20 @@ mod tests {
     #[test]
     fn test_shape_a_well_formed_container_is_callable() {
         assert!(callable(well_formed()));
+    }
+
+    /// An emitted role that declares an exception makes the synthesised call a
+    /// new throw site: the source never called it, so it never paid for the
+    /// class. The fusion declines and the source keeps its two probes.
+    #[test]
+    fn test_shape_an_emitted_role_that_throws_is_refused() {
+        let exception = HirType::User(TypeId::new(4));
+        for slot in [2, 3, 4] {
+            assert!(
+                !with(slot, |f| f.throws.push(exception.clone())),
+                "method {slot} throws, so the emitted call adds an obligation"
+            );
+        }
     }
 
     // ── arity ───────────────────────────────────────────────────────────────

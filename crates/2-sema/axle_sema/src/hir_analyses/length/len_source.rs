@@ -46,11 +46,17 @@
 //! ## Frame-resident buffers
 //!
 //! A `malloc<T>(k)` the frame holds
-//! ([`axle_hir::HirMallocArray::lives_in_frame`]) is never re-bound, so its
-//! length is always `k`: its count joins the table whether or not lowering
-//! stamped one, and `.length` on it is completed the same way
-//! ([`FrameLengths`]). Together they leave no header load for the slot, whose
-//! header is written at the allocation site.
+//! ([`axle_hir::HirMallocArray::lives_in_frame`]) is never re-bound — the
+//! premise `IndexOnlyLocals` carries — so its length is always `k`: its count
+//! joins the table whether or not lowering stamped one, and `.length` on it is
+//! completed the same way ([`FrameLengths`]). Together they leave no header
+//! load for the slot, whose header is written at the allocation site.
+//!
+//! The `rebound` set guards both paths anyway, and `run` asserts in debug
+//! builds that a frame table and the re-bound set are disjoint. A premise
+//! break therefore reads as a header load in release builds and as a failed
+//! assertion in a test build, never as the first buffer's count on the
+//! second.
 
 use std::collections::{HashMap, HashSet};
 
@@ -70,6 +76,13 @@ use axle_hir::{
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let frame = FrameBufferCounts::of(&f.body);
+        let rebound = collect_binding_writes(&f.body).locals;
+        // A frame-resident buffer is never re-bound: one in both tables is a
+        // premise break, not a decision to make here.
+        debug_assert!(
+            frame.counts.keys().all(|local| !rebound.contains(local)),
+            "a frame-resident buffer's count is its fixed length, yet the body re-binds it"
+        );
         let mut buf_counts: HashMap<LocalId, u64> = f
             .locals
             .iter()
@@ -95,11 +108,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         }
         let mut pass = Complete {
             buf_counts,
-            rebound: collect_binding_writes(&f.body).locals,
+            rebound: rebound.clone(),
         };
         pass.visit_block(&mut f.body);
         FrameLengths {
             counts: &frame.counts,
+            rebound: &rebound,
         }
         .visit_block(&mut f.body);
     }
@@ -141,15 +155,20 @@ impl HirVisit for FrameBufferCounts {
 /// its header is written at the allocation site, so a load carrying
 /// `!invariant.load` may be hoisted above that store and read an unwritten slot.
 /// A constant length leaves no header load to hoist.
+///
+/// A re-bound local keeps the header: the count belongs to the buffer it
+/// declared. The same premise [`Complete::buffer_len`] reads.
 struct FrameLengths<'a> {
     counts: &'a HashMap<LocalId, u64>,
+    rebound: &'a HashSet<LocalId>,
 }
 
 impl HirVisitMut for FrameLengths<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::ArrayLen(len) = &mut expr.kind {
             if let HirExprKind::Local(id) = &len.receiver.kind {
-                if let Some(count) = self.counts.get(id) {
+                let fixed = self.counts.get(id).filter(|_| !self.rebound.contains(id));
+                if let Some(count) = fixed {
                     len.set_len_source(HirLenSource::Const(*count));
                 }
             }

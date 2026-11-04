@@ -3,7 +3,7 @@
 // frees `b` (state → `Dropped`); iter 2 reads `b` to free again,
 // triggering E0506 (use-after-free). Regression target for the
 // loop fixpoint — `b` is **not** body-local, so the new
-// `forget_local_keys` step in `walk_loop_body_fixpoint` must NOT
+// `forget_local_keys` step in `walk_loop_fixpoint` must NOT
 // scrub it from the entry state. The diagnostic continues firing
 // exactly as before.
 

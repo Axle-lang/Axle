@@ -167,6 +167,13 @@ permission) the platform does not distinguish.
 | `getStdout` / `getStderr` | `() : string` | — |
 | `close` (kills child if still running) | `() : void` | `IOException` |
 
+`getStdout` and `getStderr` decode the captured bytes for Axle source and
+never raise. Two substitutions are lossy by design: a byte sequence that is
+not UTF-8 becomes `U+FFFD`, and so does an interior NUL, which an Axle
+`string` cannot carry across the C boundary. The bytes around either
+substitution stay readable. Binary output belongs to a stream the caller
+redirects, not to these accessors.
+
 `destroy()` ends the child through a kill handle the process state keeps
 apart from the child, so it reaches a child a `waitFor` is parked on (the wait
 returns the killed status); a second `waitFor` waits for the first to record
@@ -194,6 +201,15 @@ The platform lives in `native/sys/subprocess/spawn/sys_unix.rs` and
 line. What the portable half above them owns: what a stdio disposition means,
 what an exit status is when the platform has no number for one (`-1`), and
 the vocabulary a refusal is reported in.
+
+**A death with no exit number reads `-1` on both platforms.** On unix that is
+a signal death (`WIFEXITED` false). On Windows a fault death carries an
+NTSTATUS exception code with its top bit set (`0xC000_0005` for an access
+violation), which as an `i32` would be a large negative number no program
+produced; `exit_status` maps any code with that bit to `-1`, the same
+"no exit number" answer. A code with the bit clear keeps its value. A C
+`exit(-1)` arrives as `0xFFFF_FFFF` and still reads `-1`; any other negative
+exit status (`exit(-2)`) also has the bit set and collapses to `-1` too.
 
 Four things the two halves do **not** share, and each is why the seam is
 Rust rather than Axle:

@@ -35,7 +35,7 @@ pub use declare::remove_fn_attr;
 pub(crate) use declare::{
     apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_attr, apply_return_dereferenceable, set_call_conv,
+    apply_return_align, apply_return_attr, apply_return_dereferenceable, set_call_conv,
 };
 pub use effects::{Access, MemoryEffectSpec};
 pub(crate) use kind::enum_kind_id;

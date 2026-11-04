@@ -502,6 +502,13 @@ else             { counts.<insert>(w, __upd); }
 
 `c` keeps its identity, so every later use of it goes on working unchanged.
 
+The update value is computed once, before the branch, and the miss arm then
+re-reads the key for its insert. An update value that **rebinds** the key or the
+container is therefore declined: after `counts.put(w, w = other)` the miss arm
+would insert under the rebound key, where the source inserted under the one the
+probe saw. A write it performs on any other local is fine — the refusal is about
+the two names the fused form re-reads.
+
 ### Why your container gets this too
 
 The rewrite matches **no method names**. A container declares which of its
@@ -561,6 +568,7 @@ the miss path only. An update to a key already present stops paying for it.
 | Bounds check elision for an index read out of an array | Not elided | Nothing states the range of the stored value, so the check stays. Bound the value with `% length` or a loop guard. |
 | Inlining a scalar accessor such as `size()` | Keeps its call | The bounds and nullable analyses need the call. LLVM may still inline it. |
 | Bulk `memset` / `memcpy` over a buffer of runtime length or a parameter | Declined | The loop runs element by element with its per-element check. |
+| Bulk fill/copy beside a statement that writes the range bound or the fill value | Declined | The bulk op evaluates its range and fill value once; the loop re-evaluates them per iteration, so a sibling that moves either keeps the loop scalar. |
 
 ## See also
 

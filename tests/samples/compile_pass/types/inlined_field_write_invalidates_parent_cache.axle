@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// An in-place construction into an inlined child (`p.a = new Wrap()`) rewrites
+// the parent's storage, so a value read through that child *before* the write
+// must not be forwarded *after* it: the construction owes the same cache
+// invalidation any other field store pays.
+//
+// `Wrap` declares no constructor, so the write emits no call whose own
+// invalidation could hide the missing one: the allocation is zero-filled, and
+// the forward from the pre-write read is the whole observable effect.
+//
+// exit codes: 1 — the read before the write saw the wrong value
+//             2 — the read after the write answered the pre-write value
+
+class Wrap {
+    pub(file) value : i64;
+}
+
+class Pair {
+    pub(file) a : Wrap;
+    constructor() { self.a = new Wrap(); }
+}
+
+fn main() : i32 {
+    let mut p : Pair = new Pair();
+    p.a.value = 5;
+    let before : i64 = p.a.value;
+    p.a = new Wrap();
+    let after : i64 = p.a.value;
+    if (before != 5) { return 1; }
+    if (after != 0) { return 2; }
+    return 0;
+}

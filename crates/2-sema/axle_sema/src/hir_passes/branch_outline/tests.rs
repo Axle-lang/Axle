@@ -228,6 +228,39 @@ fn test_branch_outline_region_writing_an_outer_local_stays() {
     );
 }
 
+/// A region that writes an outer local it never reads back: passed by value,
+/// the write lands in the new function's copy and the caller keeps the old
+/// value. The control below drops the write and splits, so the refusal is the
+/// write and not some other clause of the region gate.
+#[test]
+fn test_branch_outline_region_writing_an_outer_local_it_never_reads_stays() {
+    let src = "fn f(b : bool) : i32 {
+    let mut hit : i32 = 0;
+    if (b) {
+        let mut buf : u8[] = malloc<u8>(64);
+        buf[0] = 0 as u8;
+        hit = 1;
+    }
+    return hit;
+}
+fn main() : i32 {
+    return f(true);
+}
+";
+    let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+    assert!(
+        function(&program, "f$tail").is_none(),
+        "a write to an outer local the region never reads must keep it in place"
+    );
+
+    let control = src.replace("        hit = 1;\n", "");
+    let program = crate::tests::analyze_code(&control).expect("the control compiles");
+    assert!(
+        function(&program, "f$tail").is_some(),
+        "without the write the same branch is an admitted region"
+    );
+}
+
 /// The pass takes its own `may_throw` verdicts: with `licm` — the other
 /// transform that computes them early — switched off, a callee that raises
 /// still keeps the region where it is.

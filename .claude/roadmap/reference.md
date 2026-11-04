@@ -449,3 +449,40 @@ des tâches : ce sont les conditions à relire si l'invariant change.
   passes uniforme (bookkeeping interleavé, deux gates) ; les listes internes
   uniformes (`checks_schedule` / `transforms_schedule`) sont déjà sur
   `Schedule`, l'orchestrateur externe est impératif à dessein.
+
+### §457 — La table des faits sema→codegen (passe 4 GLM, 2026-11-01)
+
+*Pas du travail : l'inventaire des faits estampés, relevé par la passe 4 pour
+donner aux audits suivants l'outil que `arch` appelle la table (porteur,
+écrivain unique, fenêtre, lecteurs). Fenêtres : **B** build/lowering, **PC**
+pre-check, **V** checks bloquants, **As** lower_async, **Po** post-check
+(Optimise), **A** analyses, **CG** codegen. Constat structurel vérifié : les
+deux gommes (`inline_trivial`, Po ligne 1 ; l'instanciation générique, B)
+passent avant la phase A, donc les tables latérale clé-`HirNodeId` sont écrites
+après elles — le « clone = clé perdue » tient ; les faits portés par les nœuds
+voyagent avec les clones ; `slot_class` en dernière ligne de Po couvre les
+locaux mintés par cse/licm/branch_outline.*
+
+| Fait | Porteur | Écrivain (fenêtre) | Lecteurs | Défaut non-couru |
+|---|---|---|---|---|
+| `may_throw` / `escapes: ErrorMask` | nœud `HirFunction` | `may_throw::compute` (A, deux runs dont `post_fault`) | ctor_init, loop_bounds_hoist, codegen cleanup | not-throwing |
+| `CallEffect` (tail_position, preserves_caller_locals, unwind) | nœud `HirCallExpr` | `call_effects` (A, deux runs) | codegen `expr::calls` | No / false / vide |
+| `len_source` | nœud Index/LValue/ArrayLen | lowering (dérivé du type) puis `len_source::run` (A) | codegen `gep`/`array_len`, range/bounds | `Unknown` = pas de garde |
+| `check: BoundsCheckPolicy` | nœud Index/LValue | `range`/`bounds_dom`/`bounds_redundancy` (A) **et** `loop_bounds_hoist` (A — §449) | codegen `discharge_bounds` | `Checked` |
+| `scalar_signedness` / `idx_signedness` | nœud Arith/Index | `scalar_signedness` / `index_signedness` (A) | ops arith/cmp/bit, gep | Signed |
+| `access_bytes` | nœud Field/Index/Call | `layout::access_bytes` (A) | mem::field/index/assignment, tbaa, vector_builtins | `Reinterpreted` |
+| `strategy: HirAllocStrategy` | nœud alloc ×3 | `alloc_routing` (A) | codegen tier_resolver, malloc_array | omit (erreur) |
+| `confinement: FrameConfinement` | nœud `HirMallocArray` | `escape::frame_confinement` (PC) | drop_insertion (V), alloc_routing (A) | `Escapes` |
+| `escape` | nœud alloc/closure | `escape_analyse`/`escape_promote` (PC) | drop_insertion, codegen alloc | conservateur |
+| `nullability` | nœud `HirLocal`/`HirParameter` | `local_nullability` (V) | refcount_balance, drop_insertion, codegen | `MaybeNull` (garde émise) |
+| `slot_class` | nœud local/param | `slot_class` (**Po, dernière ligne**) | codegen `read/local` | `Alloca` |
+| `refcount_pair_is_net_zero` | nœud `HirLocal` | `refcount_balance` (V) | refcount_balance, drop_insertion | false |
+| `returns_fresh_alloc` | `HirFunction` | drop_insertion (V) ; effacé par async_lowering (As — §453) ; importé (B) | thread_result_release, ffi_string_ownership, codegen noalias | conservative(false) |
+| `handover` / `result_release` / `unclaimed_release` | nœud `HirSpawn` | escape::handover (PC) + thread_result_release (A) — §454 | drop_insertion, async_check, codegen spawn | fuite, jamais double release |
+| `unwind_cleanups` + `withheld` | nœud porteur | drop_insertion::unwind (V) — décline `carried_body` (§433) | codegen unwind edge | vide = fuite sur chemin levant |
+| `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `tail_call_sites` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / tail_call / cold_fn / unpredictable_branch (A) | malloc_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
+| `subclass_closure` / `trait_dispatch_rows` / `rtti_layout` / `field_inline` / `field_layout` / `thread_locality` | tables program clé TypeId | la chaîne `requires` complète (A) | codegen dispatch/rtti/layout | conservateur |
+| `uses_arena` / `uses_hash_key` / `uses_exceptions` / `has_buffer_realloc` | program, scalaires | arena_usage, hash_key_usage (A, dernier), builders | prologue `main` de codegen | conservateur sauf `has_buffer_realloc` |
+
+Les trous de contrat trouvés sur cette table vivent en §449–§456
+(`refactor.md`) et §433 (`bugs.md`).

@@ -306,6 +306,7 @@ mod router {
         let mut router = AllocRouter {
             has_dtor: HashSet::new(),
             trait_ids: HashSet::new(),
+            heap_classes: HashSet::new(),
         };
         router.visit_expr(&mut e);
         e

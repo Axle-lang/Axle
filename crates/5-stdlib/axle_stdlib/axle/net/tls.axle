@@ -25,11 +25,17 @@ const TLS_ERROR_MAX : i64 = 256;
 @link(symbol = "__axle_tls_connect")
 extern "C" fn tlsConnect(host : string, port : i32, timeoutMillis : i32) : i64;
 
-/** Up to `max` decrypted bytes: the count, `0` at end of stream, `-1` on failure. */
+/**
+ * Up to `max` decrypted bytes: the count, `0` at end of stream, `-1` on
+ * failure. A null buffer or a non-positive `max` is also `-1`, never `0`.
+ */
 @link(symbol = "__axle_tls_read")
 extern "C" fn tlsRead(handle : i64, buf : ptr, max : i32) : i32;
 
-/** Encrypt and send; answers how many bytes were taken, or `-1`. */
+/**
+ * Encrypt and send; answers how many bytes were taken, or `-1`. A null buffer
+ * or a non-positive `len` is `-1`, never `0`.
+ */
 @link(symbol = "__axle_tls_write")
 extern "C" fn tlsWrite(handle : i64, buf : ptr, len : i32) : i32;
 

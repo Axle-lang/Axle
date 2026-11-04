@@ -3,8 +3,10 @@
 //! Only the operations that cannot be reproduced byte-for-byte in
 //! pure Axle stay here:
 //!
-//! - `stringFromBytes` / `__string_concat` — the raw bridges between
-//!   libc buffers and owned `string`s.
+//! - `stringFromBytes` / `stringFromBytesRaw` / `__string_concat` — the raw
+//!   bridges between libc buffers and owned `string`s: the first validating
+//!   (an interior NUL raises `IllegalArgumentException`), the second total
+//!   (a builder that already holds the bytes keeps all of them).
 //! - Unicode-sensitive ops: `__stringIsBlank`, `__stringTrim*`,
 //!   `__stringToLowerCase` / `__stringToUpperCase`.
 //! - Parsing that trims Unicode whitespace (`parseI32` / `parseI64` /
@@ -125,8 +127,16 @@ fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
 /// (UTF-8, lossy — invalid sequences become U+FFFD). The new string
 /// owns an independent allocation, so the caller may free `buf`
 /// immediately after.
+///
+/// An interior NUL is refused: an `AxleString` is NUL-terminated for the C
+/// boundary, so a payload carrying one would cut that view short. `_err` is
+/// the codegen-omitted placeholder; the propagation is the raise itself.
 #[axle_native]
-fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
+fn __axle_stdlib_text_stringFromBytes(
+    buf: *const u8,
+    len: i64,
+    _err: *mut AxleException,
+) -> AxleString {
     if buf.is_null() || len <= 0 {
         return AxleString::empty();
     }
@@ -142,6 +152,34 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     match str::from_utf8(slice) {
         Ok(_) => AxleString::from_bytes(slice),
         Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
+    }
+}
+
+/// The **total** byte bridge the pure-Axle builders use: every byte is copied,
+/// an interior NUL included, and invalid UTF-8 becomes U+FFFD as in
+/// [`__axle_stdlib_text_stringFromBytes`].
+///
+/// It exists because the builders that derive a string from bytes they already
+/// hold (a digit run, a hex alphabet, a substring of an Axle string) can never
+/// produce a NUL, and routing them through the strict bridge would make the
+/// whole string surface checked-throwing for a raise that cannot fire. The
+/// strict bridge stays the public, validating door; this one answers the bytes
+/// as given, because the length header makes them representable.
+#[axle_native]
+fn __axle_stdlib_text_stringFromBytesRaw(buf: *const u8, len: i64) -> AxleString {
+    if buf.is_null() || len <= 0 {
+        return AxleString::empty();
+    }
+    // SAFETY: the caller guarantees `buf` points at ≥ `len` readable bytes;
+    // `len > 0` is checked above. `build` copies the payload into an owned
+    // allocation, so no aliasing outlives this call.
+    let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
+    match str::from_utf8(slice) {
+        Ok(_) => AxleString::build(slice.len(), |out| out.copy_from_slice(slice)),
+        Err(_) => {
+            let lossy = String::from_utf8_lossy(slice);
+            AxleString::build(lossy.len(), |out| out.copy_from_slice(lossy.as_bytes()))
+        }
     }
 }
 
@@ -252,10 +290,23 @@ fn __axle_stdlib_text_parseU64(s: AxleString, err: *mut AxleException) -> u64 {
     }
 }
 
+/// `f64` text, restricted to finite numbers.
+///
+/// Rust's parser also accepts `inf`/`NaN` and answers `1e400` with an infinity;
+/// neither is a value the source can spell, so both raise `ParseException`.
+/// Underflow stays: a literal too small for `f64` is zero by rounding.
 #[axle_native]
 fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
     match s.as_str().trim().parse::<f64>() {
-        Ok(v) => v,
+        Ok(v) if v.is_finite() => v,
+        Ok(_) => {
+            raise(
+                err,
+                exception_class_name::PARSE_EXCEPTION,
+                format!("parseF64({:?}): not a finite number", s.as_str()),
+            );
+            0.0
+        }
         Err(e) => {
             raise(
                 err,
@@ -267,14 +318,15 @@ fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
     }
 }
 
+/// `true` / `false` in any ASCII case, and nothing else.
 #[axle_native]
 fn __axle_stdlib_text_parseBool(s: AxleString, err: *mut AxleException) -> bool {
     // `to_ascii_lowercase()` would allocate a whole `String` just to compare
-    // against six literals; `eq_ignore_ascii_case` compares in place.
+    // against two literals; `eq_ignore_ascii_case` compares in place.
     let t = s.as_str().trim();
-    if t.eq_ignore_ascii_case("true") || t == "1" || t.eq_ignore_ascii_case("yes") {
+    if t.eq_ignore_ascii_case("true") {
         true
-    } else if t.eq_ignore_ascii_case("false") || t == "0" || t.eq_ignore_ascii_case("no") {
+    } else if t.eq_ignore_ascii_case("false") {
         false
     } else {
         raise(
@@ -460,22 +512,56 @@ mod tests {
     }
 
     #[test]
-    fn parse_bool_accepts_case_insensitive_literals() {
+    fn test_parse_bool_accepts_the_two_literals_in_any_ascii_case() {
         let mut e = AxleException;
         assert!(__axle_stdlib_text_parseBool(s("TRUE"), &mut e));
-        assert!(__axle_stdlib_text_parseBool(s("Yes"), &mut e));
-        assert!(__axle_stdlib_text_parseBool(s("1"), &mut e));
+        assert!(__axle_stdlib_text_parseBool(s("true"), &mut e));
         assert!(!__axle_stdlib_text_parseBool(s("false"), &mut e));
-        assert!(!__axle_stdlib_text_parseBool(s("No"), &mut e));
-        assert!(!__axle_stdlib_text_parseBool(s("0"), &mut e));
+        assert!(!__axle_stdlib_text_parseBool(s("FALSE"), &mut e));
+    }
+
+    /// The numeric and word spellings are refused, not decoded.
+    #[test]
+    fn test_parse_bool_refuses_numeric_and_word_spellings() {
+        for text in ["1", "0", "yes", "no", "y", "n", "on", "off"] {
+            let mut e = AxleException;
+            assert!(
+                !__axle_stdlib_text_parseBool(s(text), &mut e),
+                "{text:?} is not a boolean literal"
+            );
+        }
     }
 
     #[test]
-    fn parse_bool_rejects_unrecognized_input() {
+    fn test_parse_bool_rejects_unrecognized_input() {
         let mut e = AxleException;
         // The unrecognized-input path raises `PARSE_EXCEPTION` and returns
         // `false` as the post-exception placeholder value.
         assert!(!__axle_stdlib_text_parseBool(s("x"), &mut e));
+    }
+
+    /// A float literal, its exponent form and the smallest/largest finite
+    /// values parse; the unit of the check is the value, not its spelling.
+    #[test]
+    fn test_parse_f64_accepts_finite_numbers() {
+        let mut e = AxleException;
+        assert_eq!(__axle_stdlib_text_parseF64(s(" 2.5 "), &mut e), 2.5);
+        assert_eq!(__axle_stdlib_text_parseF64(s("-1e3"), &mut e), -1000.0);
+        assert_eq!(__axle_stdlib_text_parseF64(s("0"), &mut e), 0.0);
+        assert_eq!(
+            __axle_stdlib_text_parseF64(s("1.7976931348623157e308"), &mut e),
+            f64::MAX
+        );
+    }
+
+    /// `inf`, `NaN` and an overflowing exponent are refused.
+    #[test]
+    fn test_parse_f64_refuses_non_finite_spellings_and_overflow() {
+        for text in ["inf", "-inf", "infinity", "NaN", "nan", "1e400", "-1e400"] {
+            let mut e = AxleException;
+            let v = __axle_stdlib_text_parseF64(s(text), &mut e);
+            assert_eq!(v, 0.0, "{text:?} answers the post-exception placeholder");
+        }
     }
 
     #[test]

@@ -13,12 +13,15 @@
 //! (`operands_all_external` — not reassigned, address-taken, body-declared, or
 //! the induction). `e` must be one of three surfaces: non-trapping pure
 //! arithmetic (`is_hoistable_init`, no `Div` / `Mod` whose divisor could be
-//! `0` / `-1`); a read of memory (`is_hoistable_load`: `obj.scale`, `arr[k]`,
-//! `*p`, a cast), only when the whole body writes no memory
-//! (`body_writes_memory`); or a call proven pure and non-throwing
-//! (`is_hoistable_call`: `MemoryEffect::None` in the `purity` snapshot, absent
-//! from `may_throw`), under that same veto — the call writes nothing, but the
-//! body's writes could still matter to whatever depended on it running in place.
+//! `0` / `-1`); a read of memory (`is_hoistable_load`: a field read such as
+//! `obj.scale`, a length read, a cast — never an `Index` or a `Deref`, which
+//! can trap if speculated ahead of a zero-trip loop, and
+//! `contains_trapping_load` refuses a subtree holding one anywhere), only when
+//! the whole body writes no memory (`body_writes_memory`); or a call proven
+//! pure and non-throwing (`is_hoistable_call`: `MemoryEffect::None` in the
+//! `purity` snapshot, absent from `may_throw`), under that same veto — the call
+//! writes nothing, but the body's writes could still matter to whatever
+//! depended on it running in place.
 //!
 //! A hoistable sub-expression buried in a still-variant term is extracted on
 //! its own (`SubexprExtractor`), inside the `trivial_leaf_children_mut` family

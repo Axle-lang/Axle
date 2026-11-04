@@ -6,11 +6,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{builtins, HirCallTarget, HirProgram};
+use axle_hir::{builtins, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
-use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_hir_facts::place::escape::trivial_struct_types;
 
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
@@ -42,6 +42,10 @@ pub(crate) struct OwnedStringFacts {
     /// mistaken for one. That is the whole safety argument: a wrong `true` here
     /// frees a pointer the callee still holds.
     non_retaining: Vec<Vec<bool>>,
+    /// Struct value types with no registered teardown. A value of one lives in
+    /// its frame and releases nothing it holds, which is what lets a candidate
+    /// stored into it stay freeable — the same fact the escape analysis reads.
+    trivial_structs: HashSet<TypeId>,
 }
 
 impl OwnedStringFacts {
@@ -57,14 +61,32 @@ impl OwnedStringFacts {
         // Reads the two above: the retention proof's policy on call arguments
         // is stated in terms of which callees have no body and what their
         // signatures declare.
-        let non_retaining = non_retaining_params(program, &native_fns, &ownership);
+        let non_retaining = non_retaining_params(program, &ownership);
         Self {
             producers: OwnedStringProducers::build(program),
             native_fns,
             non_retaining,
             ownership,
             callees: CalleeVerdicts::from_stamps(program),
+            trivial_structs: trivial_struct_types(program),
         }
+    }
+
+    /// `true` when `ty` is a struct **value** whose type carries no teardown.
+    pub(super) fn is_trivial_struct(&self, ty: &HirType) -> bool {
+        matches!(ty, HirType::User(id) if self.trivial_structs.contains(id))
+    }
+
+    /// `true` when `init` is a struct literal whose value is trivially
+    /// finalized — the one aggregate a candidate may be stored into and still
+    /// be freed at scope exit.
+    ///
+    /// Only that shape releases nothing it holds. An enum payload owns its
+    /// string unconditionally (`DropEnumPayload`), a dynamic array's
+    /// `FreeArray` walks its elements, and a dtor-bearing struct frees what its
+    /// fields own — confining any of those would free the candidate twice.
+    pub(super) fn confines_aggregate(&self, init: &HirExpr) -> bool {
+        matches!(&init.kind, HirExprKind::StructInit(_)) && self.is_trivial_struct(&init.ty)
     }
 
     /// What decides whether an awaited value is the awaiter's.
@@ -225,26 +247,13 @@ impl OwnedStringFacts {
 /// The genuinely unanalysable bodies keep the empty row rather than an optimistic
 /// one, for the same reasons `param_rc_convention` skips them: an `extern "C"` callee
 /// has no body to walk, and an `async` one heap-frames every argument.
-fn non_retaining_params(
-    program: &HirProgram,
-    native_fns: &HashSet<u32>,
-    ownership: &OwnershipFacts,
-) -> Vec<Vec<bool>> {
-    // A callee with no body whose declared parameter is not `own` (and which
-    // is not an `async` frame) borrows the argument for the call and nothing
-    // more.
-    let borrows_for_the_call = |target: &HirCallTarget, i: usize| -> bool {
-        // A builtin is answered by the `BUILTINS` effect table, the same SSOT
-        // `arg_is_moved` reads for a direct call — not by the `Builtin` spelling, so
-        // a future retaining builtin is not silently cleared.
-        if let HirCallTarget::Builtin(id) = target {
-            return !builtins::builtin_retains_arg(*id);
-        }
-        let Some(fid) = ownership.resolve(target) else {
-            return false;
-        };
-        native_fns.contains(&fid) && !ownership.retains_arg_async(target, i)
-    };
+///
+/// Each row is a projection of the **retention** table (`retains_arg_async`),
+/// not a second capture walk. The capture walk treats forwarding or an aggregate
+/// store as escape, which disagreed with the retention scan and leaked every
+/// string a callee merely parsed; retention is the question a caller freeing its
+/// buffer asks.
+fn non_retaining_params(program: &HirProgram, ownership: &OwnershipFacts) -> Vec<Vec<bool>> {
     program
         .functions
         .iter()
@@ -252,11 +261,9 @@ fn non_retaining_params(
             if f.is_native || f.is_async || f.async_frame.is_some() {
                 return Vec::new();
             }
-            let self_id = f.receiver_param().map(|id| id.0);
-            let captured = captured_params_with(&f.body, self_id, &borrows_for_the_call);
-            f.params
-                .iter()
-                .map(|p| !captured.contains(&p.id.0))
+            let target = HirCallTarget::Function(f.id);
+            (0..f.params.len())
+                .map(|i| !ownership.retains_arg_async(&target, i))
                 .collect()
         })
         .collect()

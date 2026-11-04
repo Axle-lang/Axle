@@ -48,14 +48,14 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 | Folder | Answers | Files |
 |---|---|---|
-| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `closure_env`, `join_ownership`, `owned_object` |
+| `program/` | the shared-borrow facts every body reads, computed once before the first body is rewritten | `program_facts`, `program_tables`, `collectors`, `returns_fresh`, `callee_returns`, `closure_env`, `join_ownership`, `owned_object` |
 | `bindings/` | what one body's names own, give away or alias | `borrow_alias`, `net_zero_alias`, `moved_out`, `transferred`, `own_params`, `parked_locals`, `explicit_free`, `sole_use_temps`, `classify`, `reclaimable_ty` |
-| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan`, `Withheld`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
+| `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
 | `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `return_exit`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `deferred_buffer`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
@@ -109,6 +109,13 @@ read out of a field or an array is never released as a second owner. A local
 **field** is walked by the class's synthesized destructor
 (`synth_dtor/field_cleanup.rs`). A bare trait-typed field is still refused
 (E0709).
+
+A `dyn Trait` **local** is a reclaimable owned type, so a reassignment
+(`c = new Big(2)`) releases the value it displaces before the store and scope
+exit releases the last one. The type alone cannot answer it — `User(Cell)` is a
+trait or a struct value — so `bindings/reclaimable_ty.rs` reads the program's
+trait set; the release is the same `DropTraitObject` the scope exit emits. A
+`TraitObject { .. }` local names its trait in the type and needs no table.
 
 ### Reassignment
 
@@ -241,10 +248,28 @@ rewritten. A field qualifies when it is a single-owner owned slot of a standalon
 class, when no value is ever aliased out of it, and when every store moves a unique
 owner in. Any doubt leaks, and nothing is double-freed.
 
+A displaced **array** is the one value whose elements the proof does not carry. It
+says the *buffer* is single-owner, not the slots: a slot read can move an element
+into another owned buffer (the grow idiom `bigger[i] = old[i]`, where the old
+buffer is then overwritten), and no pass tracks a move at element granularity.
+
+- When the field's element cleanup would release a slot the move already handed on
+  (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
+  `TraitObject`, and `WeakDec`, whose move has no matching increment), the reclaim
+  asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
+  written-never-read scan `element_reclaim` uses.
+- A field whose slots nothing reads anywhere in the program keeps the walk.
+- Every other field is freed **bare**: the buffer goes, its elements are
+  abandoned. That is a leak, and it is the direction to be wrong in.
+
 Inside a **constructor**, a field's first store displaces nothing, because the slot
 holds what `zero_init` left. A store releases only when an earlier store to the same
 field sits in the body's own statement list. That covers a field initialiser that
-the constructor assigns over.
+the constructor assigns over. The "same field" is a place, so it carries the
+receiver: only a store through `self` is about this object's `zero_init` value. A
+store through another object's receiver (`parent.next = …`) neither displaces a
+value this constructor placed nor marks the pair as stored, so the first `self`
+store of that field is still its initialisation.
 
 ## Local reclaim
 
@@ -302,6 +327,20 @@ before the store — the same statement the collection mutators use — so the
 displaced object is released through the `ArrayElementCleanup` shape the
 teardown walk would use.
 
+What makes a buffer whose slots owe that walk is a fact about the **binding**,
+and it is asked wherever the binding receives its value:
+
+- an initialiser that allocates here, comes from a callee proven to hand back a
+  fresh array whose slots nobody else owns, or is the block an array literal
+  lowers to (`{ let t = malloc<…>; t[0] = new P(); t }`, where the temp owes no
+  release of its own);
+- a binding that **declares no value** and is filled by a store —
+  `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
+  reads the stores, accepts the binding only when every one of them clears the
+  same test, and `elem_disqualifier` treats that store as the acquisition
+  rather than as a rebinding of storage it never examined. Without it, every
+  per-refresh snapshot kept the objects of the array it was handed.
+
 The evidence is stricter than the teardown walk's, because the release runs
 **mid-scope**. `elements/elem_ownership.rs` answers at scope exit, when every read
 of a slot has already happened and an alias parked in a local is harmless. A
@@ -316,10 +355,53 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 - for a field, a whole-field store of a fresh, slot-owning buffer (`malloc<T>(n)`,
   or a literal every element of which is fresh).
 
-Every other appearance refuses the place: `let k = arr[i]`, an element passed or
-returned, a field that names storage (a borrowed view), or an element store whose
-value may be an alias. A refused place keeps the teardown walk and leaks what a
-store overwrites — never a second release.
+One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
+frame (`ReadPolicy::NonEscapingBinding`). The binding is a borrow that dies with
+the call, so it does not alias past a store in another function. Its live range
+is kept honest on two sides:
+
+- a body that reads through the binding **and** stores into the same place
+  refuses it (`reject_read_then_written`);
+- code that runs while the binding is still live — a call, a construction, a
+  release, a task-runtime entry (`NodeEffect`) — refuses the place
+  (`elements/binding_life.rs`), because it can store into the slot and release
+  the object the binding still names. A binding whose last use is an argument of
+  that very call is dead afterwards, so `let c = self.kid[0]; return c.measure();`
+  still reclaims.
+
+A displaced **buffer** keeps the strict rule (`ReadPolicy::Strict`): any read
+refuses it.
+
+Every other appearance refuses the place: an element read outside such a binding,
+an element passed or returned, a field that names storage (a borrowed view), or
+an element store whose value may be an alias. A refused place keeps the teardown
+walk and leaks what a store overwrites — never a second release.
+
+"Aliasing" is asked in one place. `program/callee_returns.rs` answers what a call
+hands the caller, and a store, a return path and the ledger's acquisition all
+read it there:
+
+- a `Function` / `Method` target resolves to one body and takes that body's
+  verdict;
+- a `TraitMethod` target names none — the receiver's run-time `__type_id` picks the
+  body — so its verdict is the **weakest among every row of
+  `HirProgram::trait_dispatch_rows`** for that trait, plus the coercion boxes
+  recorded in `trait_box_rows`. One implementer that hands back storage it still
+  owns (`return self.kept[0]`) makes the whole trait call unproven; a trait with
+  no row, or a row missing the slot, is unproven too, because a call whose
+  implementer set is not fully known must not read as a vacuous proof. The rows
+  are re-derived (`trait_dispatch_rows::build_by_trait`) rather than read off the
+  program, because this pass runs before the analysis that fills that field.
+
+The same proof answers two element kinds whose teardown is not a storage
+release, because an overwrite still owes the slot something:
+
+- a `Shared<U>[]` / `Weak<U>[]` slot — the displaced value's count is
+  decremented (`RefcountDec` / `WeakDec`) through the same `ReclaimSlot` the
+  collection mutators use. This is a local array's shape; the field candidate
+  set names only object slots;
+- a heap class with no `drop()` — the displaced object is freed even though
+  there is no destructor to run, in a local array and in a `T[]` field.
 
 `element_reclaim` states that rule once and computes two sets from it:
 `LocalElementOwners` refines a body's `sole_object_owners`, and
@@ -422,6 +504,48 @@ The same rules govern the `Return` path (`walk/return_exit.rs`, which names
 `block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
 released binding, a `Unit` tail when the frame owes releases, or a primitive tail
 that reads through a released local.
+
+## Payload binders moved out of a `match` scrutinee
+
+A `match` payload binder is a projection of the scrutinee's inline union: codegen
+copies a union field into the binder's own alloca, and the scrutinee's tag-keyed
+`DropEnumPayload` releases the field at scope exit. When the arm hands the binder
+to a new owner, `hir_passes::payload_binder_move` states the **partial move** by
+stamping `HirLocal::binder_owns_payload`; codegen then clears the union slot when
+the arm body starts, and this pass files the binder itself as the arm's release.
+
+- `Walker::rewrite_arm_body` gives the arm body a block when it was a bare
+  expression, sets `pending_binders`, and `rewrite_block` drains them into that
+  block's frame. The release therefore fires at the arm's end, before the arm's
+  value leaves it, and the block-tail hoist keeps a result that still reads the
+  binder ahead of it.
+- `register_binder_cleanup` files a single-owner shape through
+  `file_release_acquired`: a binder has no initialiser to derive an origin from,
+  so the release door's entry point for a moved acquisition states
+  `Origin::Acquired` itself. An arm that moved the payload into a callee still
+  withholds the release — the callee owns it. A strong-refcounted `Shared<T>`
+  binder registers directly — its dec balances the call-site co-ownership —
+  unless a `Shared` transition consumed it.
+- A `T[]` binder classifies its slots with `ElementOwnership::owns_objects`,
+  the same evidence `drop_enum` reads on the union field: the variant owned the
+  payload outright, so the arm's release walks the elements.
+- The stamp covers a top-level `EnumVariant` binder whose scrutinee is a local
+  the body initialises with an `EnumCtor`. Every other binder keeps the
+  ownership check's E0502 and never reaches this pass. The scrutinee local is
+  stamped `payload_moved_out` alongside the binder, and the ownership flow
+  refuses any later read of it (E0501): the slot is cleared, so a second match
+  or a pass by value would carry null.
+- The **arm value** is a binder transfer when an arm yields its binder
+  (`match s { Slot::Full(x) => x }`). Over a parameter, `store_away` marks the
+  parameter `Sole` and `returns_fresh` proves the yielded value the caller's, so
+  the caller surrenders the enum and releases the result. Over a **local**
+  scrutinee the same proof holds only for a stamped binder: the stamp cleared the
+  union slot, so the local's `DropEnumPayload` does not release the payload and
+  `returns_fresh::match_storage` proves the result `SoleOwner`. The leaving walk
+  follows a control-flow carrier, so the value-position spelling
+  `return match s { … => x, … }` stamps exactly as `return x` inside the arm
+  does. An unstamped local still releases the payload; the result stays unproven
+  — a leak, never a double free.
 
 ## Limits / Uncabled
 

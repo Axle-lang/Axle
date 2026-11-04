@@ -317,6 +317,13 @@ runtime calls that restore the state they found.
 runs, which is what makes the two answers unable to disagree: a fifth
 step is one row, and the predicate sees it by construction.
 
+The **loop edge** (`break` / `continue`, `stmt/break_continue.rs`) is the third
+exit. It does not consume the list — its floors are the loop's, and it runs the
+loop's `finally` blocks before anything else — but it then emits the same steps
+in the same order (the unlock stack, then the FFI buffers, then the caught
+objects, then the per-iteration arena scope). A step added to the list is
+emitted there in the same position.
+
 The other two shapes take the exception into SSA *first*
 (`take_exception_into_ssa` — read `class_id` non-clearing, then
 `take_exception`, which clears both runtime slots) so a call inside a

@@ -161,6 +161,19 @@ pub(crate) fn apply_return_attr<'ctx>(
         .add_attribute(AttributeLoc::Return, enum_attr(types.context(), kind));
 }
 
+/// Attach `align(n)` to the **return** position — the return mirror of
+/// [`apply_param_align`]. The caller owes the proof's soundness.
+pub(crate) fn apply_return_align<'ctx>(
+    types: Types<'ctx>,
+    function: Function<'ctx>,
+    alignment: ProvenAlignment,
+) {
+    function.llvm().add_attribute(
+        AttributeLoc::Return,
+        valued_attr(types.context(), LL_ALIGN, u64::from(alignment.bytes())),
+    );
+}
+
 /// Attach `dereferenceable(n)` to the **return** position — the return
 /// mirror of [`apply_param_dereferenceable`], for an allocator whose
 /// returned pointer addresses a known minimum of live bytes. Same

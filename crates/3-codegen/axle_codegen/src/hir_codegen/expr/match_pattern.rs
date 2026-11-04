@@ -12,6 +12,7 @@ use axle_hir::{HirExpr, HirPattern, HirType, StringId, TypeId};
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Int, Value};
+use axle_codegen_kernel::regions::{GuardChain, GuardChainLabels};
 use axle_codegen_kernel::types::IntRepr;
 use axle_codegen_kernel::widths::SignFill;
 
@@ -93,16 +94,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
     match pat {
         HirPattern::Wildcard => Ok(cg.const_bool(true)),
         HirPattern::Binding(local_id) => {
-            // Sema mints a fresh `LocalId` per binder, so a shadowed slot is
-            // rare; `prev` preserves it anyway.
-            let alloca =
-                cg.entry_alloca_init(scrutinee.repr(), scrutinee, labels::LL_MATCH_BIND)?;
-            let prev = cg
-                .state
-                .bindings
-                .locals
-                .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
-            bindings.push((local_id.0, prev));
+            bind_binder_local(cg, local_id.0, scrutinee, bindings)?;
             Ok(cg.const_bool(true))
         }
         // Only an integer literal may be negative, so only its high bit fills
@@ -230,25 +222,65 @@ fn match_struct<'ctx, 'hir>(
     Ok(acc.unwrap_or_else(|| cg.const_bool(true)))
 }
 
-/// Lowers an or-pattern: the branches' predicates folded with `cond_or`. An
-/// empty branch list is a sema bug and an internal error, not a silent
-/// `const_bool(false)` that would compile to an arm that never fires.
+/// Bind `local` to `value` for the arm: an entry-block alloca initialised with
+/// the value, registered in the arm's binding table. `bindings` records the
+/// slot the local had before, which the arm's exit restores.
+///
+/// A `LocalId` binds once per arm — sema mints a fresh id per binder and
+/// refuses a binder inside an or-pattern — so the slot is always fresh.
+pub(super) fn bind_binder_local<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    local: u32,
+    value: Value<'ctx>,
+    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+) -> Result<(), CodegenError> {
+    let alloca = cg.entry_alloca_init(value.repr(), value, labels::LL_MATCH_BIND)?;
+    let prev = cg
+        .state
+        .bindings
+        .locals
+        .insert(local, slot::LocalSlot::Alloca(alloca));
+    bindings.push((local, prev));
+    Ok(())
+}
+
+/// Lowers an or-pattern: one test block per branch, so a branch's
+/// dereferencing sub-pattern runs only while its own predicate holds.
+///
+/// The hit and miss paths join behind a φ carrying the folded answer, so the
+/// caller still reads one predicate. An empty branch list is a sema bug.
 fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     subject: PatternSubject<'ctx>,
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let mut iter = branches.iter();
-    let Some(first) = iter.next() else {
+    let [first, rest @ ..] = branches else {
         return Err(internal_err(msg::MATCH_OR_EMPTY_BRANCHES));
     };
-    let mut acc = pattern_matches(cg, first, subject, bindings)?;
-    for branch in iter {
-        let next = pattern_matches(cg, branch, subject, bindings)?;
-        acc = cg.ir().cond_or(acc, next, labels::LL_MATCH_OR)?;
+    if rest.is_empty() {
+        return pattern_matches(cg, first, subject, bindings);
     }
-    Ok(acc)
+    let mut chain = GuardChain::open(
+        &cg.ir(),
+        GuardChainLabels {
+            hit: labels::LL_MATCH_OR_HIT,
+            miss: labels::LL_MATCH_OR_MISS,
+            join: labels::LL_MATCH_OR_JOIN,
+            test: labels::ll_match_or_test,
+        },
+    )?;
+    for (index, branch) in branches.iter().enumerate() {
+        let predicate = pattern_matches(cg, branch, subject, bindings)?;
+        // The block this link falls to tests the branch after `index`.
+        chain.test(&cg.ir(), predicate, index + 1)?;
+    }
+    Ok(chain.seal(
+        &cg.ir(),
+        cg.const_bool(true),
+        cg.const_bool(false),
+        labels::LL_MATCH_OR_PHI,
+    )?)
 }
 
 /// `null` pattern: matches a null scrutinee pointer. Sema requires a

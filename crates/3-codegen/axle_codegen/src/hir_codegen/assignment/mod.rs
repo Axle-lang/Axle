@@ -68,6 +68,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };
     allocation::construct_in_place(cg, dest_addr.ptr(), site)?;
+    after_store::invalidate_after_in_place_construct(cg);
     // The sub-object's address is its value, as for a read of the field, so
     // `let w = (p.a = new Wrap(1))` and a later `p.a` name one location.
     Ok(dest_addr.ptr().into())

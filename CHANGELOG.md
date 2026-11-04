@@ -13,6 +13,214 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-04
+
+### Added
+
+- **`stringFromBytesRaw(buf, len)` — the total byte bridge.** Copies every byte
+  of a raw buffer into an owned `string`, an interior NUL included, replacing
+  invalid UTF-8 with U+FFFD. It exists so builders that derive their bytes from
+  an Axle string or an ASCII alphabet do not pay a fallibility contract that can
+  never fire. `bytesToStringStrict(buf, len)` is its validating twin for
+  decoders that produce arbitrary bytes.
+- **`ArrayList` / `HashSet` / `HashMap` expose `elementAtChecked(slot)`.** The
+  checked read validates the position (the list's element count, a hash
+  container's control byte) and raises `IndexOutOfBoundsException`;
+  `elementAt` remains the loop protocol's unguarded read.
+
+### Breaking
+
+- **`jsonValidate` declares `! ParseException` and refuses a document nested
+  past `MAX_JSON_NESTING_DEPTH` (32) instead of recursing until the process
+  stack overflows.** The validator is the gate for untrusted input, and every
+  object or array level costs at least two stack frames; a document nested far
+  enough ended the process with a SIGSEGV that no `catch` could see. The bound
+  is the one the frontend parser puts on untrusted source. The refusal is a
+  distinct signal from a malformed document's `false`. Migration: add
+  `ParseException` to the enclosing `!` set, or catch it at the call.
+- **`stringFromBytes`, `hexDecode`, `base64Decode`, `base64UrlDecode` and
+  `Socket.readAsync` now declare `! IllegalArgumentException`; `setEnv` and
+  `unsetEnv` declare `! IllegalStateException`.** The raise was always possible
+  (an interior NUL in the bytes, an invalid environment handle) but was not part
+  of the declaration, so codegen emitted no poll: the armed exception surfaced at
+  the next unrelated call. `readAsync` is the remote-input case: a peer's NUL
+  made the chunk's validating byte bridge raise a class its `IOException`
+  declaration did not name. Migration: add the clause to the enclosing `!` set,
+  or catch it at the call.
+- **`size()` on every collection and every position on `ArrayList` are `i64`.**
+  `size()` (`ArrayList`, `HashSet`, `HashMap`), `get`,
+  `getOrDefault`, `getUnchecked`, `set`, `setUnchecked`, `replace`, `removeAt`
+  and `indexOf` (return) take or answer `i64`, matching `elementAt` / `nextSlot`
+  and the `Collection` / `List` / `Set` / `Map` contracts. The count no longer
+  truncates above `i32::MAX`, so a container past that length reports its real
+  size instead of wrapping negative. Migration: add `as i32` where an `i32`
+  position is required, or widen the local.
+- **The text parsers accept only the literals the language spells.**
+  `parseBool` takes `true` / `false` (any ASCII case) and refuses `1`, `0`,
+  `yes`, `no`; `parseF64` refuses `inf`, `infinity`, `NaN` and an overflowing
+  exponent (`1e400`); `parseIso8601` refuses a decimal point with no digit.
+  Programs relying on the lenient forms now get `ParseException`.
+- **`LocalDateTime.plusDays` and its siblings saturate at the `i64` millisecond
+  bounds**, matching `std/time`'s policy instead of wrapping to a date in the
+  wrong millennium.
+- **A port outside `0..=65535` is refused at `connect()` / `bind()`** with
+  `IOException`, instead of wrapping (`-1` reached 65535, `65536` became the
+  ephemeral request).
+- **`Random.nextRangeI32/I64` draws uniformly by rejection**, replacing the
+  modulo bias.
+- **`Process.getStdout` / `getStderr` no longer declare or raise
+  `IllegalArgumentException`.** An interior NUL is substituted with U+FFFD, like
+  invalid UTF-8, and the rest of the child's output stays readable.
+
+### Fixed
+
+- **A widget a trait method builds is released when the next one displaces it.**
+  A store into an owned array slot (`self.kid[0] = maker.make()`) released the
+  value it overwrote only when the value's origin was proved, and a call through
+  a trait-typed receiver had no origin: the body depends on the receiver's
+  run-time type. The proof now joins the verdict over every class that
+  implements the trait — the call hands the caller a fresh object only when all
+  of them return one — so a rebuilt child no longer leaks, and a trait with an
+  implementer that returns storage it still owns keeps its store from releasing.
+- **A binding filled after its declaration releases what it was given.** A
+  `let mut rows : Row[];` assigned inside a `try` (or the block an array
+  literal lowers to) declared no value, so the element proof had nothing to read
+  and the array's objects were never freed — one leaked snapshot per refresh in
+  a program that rebuilds a list. The proof now reads the store that fills the
+  binding, and frees the objects on every exit.
+- **Growing an owned array field releases the old buffer only.** A field store
+  that replaces an owned array freed the displaced buffer *and* walked its
+  slots. When the grow loop had moved every element into the new buffer
+  (`bigger[i] = old[i]`), that walk released strings or objects the new buffer
+  still held, and the next read crashed. The reclaim now keeps the per-slot
+  walk only for a field whose slots the program never reads; otherwise it frees
+  the buffer and leaves the elements to the buffer that owns them.
+- **A `catch` is entered only from sites that can actually raise.** The
+  ownership flow treated every call as a raising site, so a value consumed by a
+  call in a `try` and read again by the `catch` was reported as a conditional
+  consume even when the callee declares no `!` set and cannot throw. The
+  handler's entry now reads the callee's declared effects. `own` is unchanged:
+  consuming a value and then reaching a site that *can* raise is still refused.
+- **A string copied into a trivially finalized local struct is freed.** Storing
+  a `string` into a local `struct` value (`let row = Line { src: text }`) made
+  every caller retain the text, because the string analysis refused any value
+  entering an aggregate while the retention scan already knew that struct dies
+  with the frame. Both now read one escape fact, and the text is freed at scope
+  exit.
+- **Overload selection compares nullability.** An argument of type `C | null`
+  used to score as an exact match against a `C` parameter, because the class-id
+  comparison peels the nullable layer; the two overloads tied and declaration
+  order picked one. The nullable overload now wins the exact tier, and a value
+  that may be null is never a candidate for a non-nullable parameter.
+- **One uncovered exception is one diagnostic.** `throw make()` where `make`
+  declares the thrown class emitted E0005 twice, at the throw and at the call.
+  The call's diagnostic is kept, once.
+- **`@upsert` fusion declines a container whose emitted roles throw.** The
+  three synthesised calls carry an empty effect, so a `probe` / `slot_read` /
+  `slot_write` declaring `! Foo` turned a program that compiled into E0005 after
+  the fusion. Such a container now keeps its two probes.
+
+- **A `match` payload binder can be handed to a new owner.** `match s {
+  Slot::Full(g) => eat(g) }` where `eat` takes `g` by ownership (or `free(g)`,
+  `return g`, `throw g`, `spawn`, `Shared::wrap`) is now a partial move of the
+  scrutinee: the enum's union slot is cleared for that arm and the binder — not
+  the scrutinee's scope-exit teardown — releases the payload, so the value is
+  freed exactly once. This can reject nothing it accepted; it accepts a shape
+  E0502 used to refuse. A binder whose scrutinee the body did not construct
+  itself, and a root or struct-pattern binder, keep the old refusal.
+- **An enum whose payload a `match` binder moved out is not readable
+  afterwards (E0501).** The slot behind its tag is cleared, so a second `match`
+  would bind null and a pass by value would copy it — the first shape called a
+  destructor on null. The read is now refused. A `match` arm that *yields* its
+  binder (`match s { Slot::Full(x) => x }`) is handled too: over a local the
+  enum constructed in the body, and over a parameter, the payload goes to the
+  caller, which releases the returned value exactly once.
+- **A loop's condition and a `catch` handler now see the ownership state the
+  code before them left.** A binding consumed or freed inside a loop body was
+  read as live by the next turn's condition, and a handler that read a binding
+  its `try` had already handed on or freed was accepted — both read released
+  storage. A loop is now checked over its whole cycle (test, body, and the
+  `for` update where the language puts it), and a handler starts from the join
+  of the states at the points its `try` can raise. This can reject a program
+  that compiled before.
+- **A `string` holding an interior NUL prints whole through `print` /
+  `println`.** The `%s` slot decoded its argument as a C string, so output
+  stopped at the first NUL byte — a truncation that became reachable once
+  `stringFromBytesRaw` preserved such bytes. The slot now reads the string's
+  own length header. `Console::print` / `println` still hand the payload to
+  libc `fputs` / `puts`, which stop at the NUL.
+- **A value read while lowering a call's arguments is no longer served stale
+  after the call.** `o.bump(o.counter)` followed by `o.counter` read the
+  pre-call value: the load cache was flushed before the arguments were lowered,
+  so the argument's load was recorded after the flush and survived the callee.
+- **An element write into an inline array invalidates the cached value of what
+  holds it.** `a[0] = 9; let c = a;` copied the pre-store array; the same hole
+  existed for a field of a struct held inline (`obj.mem[0] = 9`).
+- **An inclusive range ending at the counter type's maximum no longer emits
+  `nsw`/`nuw` on its induction step.** The step that left the type's domain was
+  poison, and the header comparison was then a tautology. Such a loop now
+  carries no wrap flags and exits when its step wraps, so `for i of lo..=INT_MAX`
+  terminates. A range over an unsigned counter no longer carries `nsw` either.
+- **A vectorised reduction whose accumulator is also its loop bound is refused.**
+  `for i of 0..n { n = n + a[i] }` returned a different value at `-O1`/`-O3`
+  than at `-O0`: the fold wrote the accumulator before the residual re-read the
+  bound. It now stays scalar at every level.
+- **Consuming a `match` payload binder the compiler cannot move is refused
+  (E0502).** A root or struct-pattern binder, and a binder whose scrutinee the
+  body did not construct itself, is a projection of storage the scrutinee still
+  releases at scope exit; handing it to an `own` parameter, `free`, `return`,
+  `throw`, `Shared::wrap` or `spawn` gave one value two releasers and corrupted
+  the heap. The other payload binders are moved out instead (see above).
+- **A `#[axle_native]` shim that can raise must declare it.** The stdlib build
+  now derives which shims reach the runtime's raise door and fails the build
+  when the `.axle` declaration carries no `!` clause — the hole behind the
+  stale-exception bug above. It found `setEnv`/`unsetEnv` in the same pass.
+- **Array slots of a class with no destructor are released.** A `P[]` built
+  with `malloc<P>` or a literal freed the buffer and leaked every `new P(…)` in
+  it; the slot walk now frees a heap class whether or not it declares `drop()`.
+  A displaced `Shared<U>[]` slot is decremented, a reassigned `dyn Trait` local
+  releases the value it replaces, and a `match` arm that yields its binder
+  after `return` hands the payload to the caller exactly once.
+- **Four rewrites no longer change a program's result.** An outlined branch
+  that writes an outer local it never reads stays in place; loop fission
+  declines when a sibling writes the range bound or the fill value; the upsert
+  fusion declines when its update value rebinds the key or the container; a
+  bulk copy that starts above index 0 (`dst[2..8] = src[2..8]`) is no longer
+  folded into a `realloc`, which would have kept the wrong prefix.
+- **`defer` over an `async fn` no longer breaks the build.** The deferred call
+  is replayed on the exception path, where it stayed a plain call to the
+  coroutine's resume function and failed LLVM verification; it now creates the
+  coroutine like any other call.
+- **An `async` method implementing a trait method is refused (E0029).** A trait
+  contract is synchronous, so a call through the trait expected a plain value
+  from a body that returns a coroutine frame. Declare the method synchronous.
+- **A write into an inlined child of a parent invalidates the parent's cached
+  value.** `p.a = new Wrap(); let d = p;` read the pre-write parent. The same
+  invalidation now runs for the in-place construction as for any field store.
+- **An or-pattern tests each branch in its own block**, so a later branch's
+  payload read no longer runs after an earlier branch matched.
+- **A may-throw call is no longer marked `tail`.** The post-call unwind arm
+  rereads the caller's frame, which a tail call promises is gone.
+- **`Nullable<T> as ptr` is refused for a value-laid-out `T`** rather than
+  reaching codegen as an internal type mismatch.
+- **An unconsumed `printf` directive prints literally** instead of disappearing
+  (`print("%d %d", 1)` → `1 %d`).
+- **A Windows child killed by a fault answers `-1`**, as a unix signal death
+  does, rather than a large negative platform code.
+- **TLS `read` / `write` answer `-1` for a null buffer or a non-positive
+  length**, not `0`, which a caller reads as end of stream / nothing written.
+
+### Changed
+
+- A plain x86-64 build no longer enables `+fast-shld-rotate`, so a rotation
+  lowers to `rol` instead of the two-register `shld` (measured +18% on MD5).
+- A pointer return states `align(n)` beside `dereferenceable(n)`, the pointee's
+  ABI alignment.
+- **Socket and TLS reads and writes share one 64 KiB transfer bound.** A write
+  of a larger buffer (`writeBytes`, `writeString`) is split into bound-sized
+  native calls instead of being refused past `i32::MAX`; a read of a wider
+  window is served a transfer's worth and the caller reads on.
+
 ## [0.18.3] - 2026-10-29
 
 ### Added

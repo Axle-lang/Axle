@@ -67,13 +67,17 @@ axle_ast.workspace = true
 axle_reactor.workspace = true
 axle_runtime.workspace = true
 bincode.workspace = true
-syn.workspace = true
+# `visit` is the build-time fallibility walk in `build_modules/native_scan`:
+# it asks which calls a `#[axle_native]` body can reach, which is a question
+# over the expression tree, not over its spelling.
+syn = { workspace = true, features = ["visit"] }
 proc-macro2.workspace = true
 
 # tests/ffi_symbols.rs parses native/*.rs to count `#[axle_native]`
-# exports (must be ≥ 50).
+# exports (must be ≥ 50); tests/native_raise.rs compiles the build's
+# fallibility walk, which needs the same `visit` walker.
 [dev-dependencies]
-syn.workspace = true
+syn = { workspace = true, features = ["visit"] }
 axle_lexer.workspace = true
 axle_runtime.workspace = true
 axle_parser.workspace = true

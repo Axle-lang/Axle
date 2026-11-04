@@ -1,20 +1,20 @@
 // EXPECTED_EXIT: 0
-// `ArrayList.size()` narrows an `i64` length to its `i32` return.
+// A program narrows `ArrayList.size()` with `as i32`.
 //
-// The truncation is `self.len as i32`, and `len` is declared `i64` with `add`
-// growing the backing store without a ceiling — so the accessor's own declared
-// width is a claim about the container, not a proof about its field. The
-// truncation must therefore be a plain `trunc`, never `trunc nsw`: `nsw` asserts
-// the narrowing keeps the operand's value, and LLVM may act on it, turning a
-// length past `i32::MAX` into a poison value rather than a wrapped one.
+// `size()` answers an `i64` count, and `add` grows the backing store without a
+// ceiling, so nothing proves the count fits an `i32`. The truncation must
+// therefore be a plain `trunc`, never `trunc nsw`: `nsw` asserts the narrowing
+// keeps the operand's value, and LLVM may act on it, turning a length past
+// `i32::MAX` into a poison value rather than a wrapped one.
 //
 // The IR guard `arraylist_size_truncation_ir` reads this on the raw module,
-// where `size()`'s truncation is still present to be inspected.
+// where the truncation is still present to be inspected.
 use std::collections::ArrayList;
 
 fn main() : i32 {
     let l : ArrayList<i64> = new ArrayList<i64>();
     l.add(7);
-    if (l.size() != 1) { return 1; }
+    let narrowed : i32 = l.size() as i32;
+    if (narrowed != 1) { return 1; }
     return 0;
 }

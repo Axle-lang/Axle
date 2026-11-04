@@ -38,7 +38,6 @@ use axle_hir::{
     HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, SpawnRuntime, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::can_carry_storage;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::alias::peel_transparent;
@@ -89,7 +88,7 @@ impl<'a> LaunchFacts<'a> {
         let names_handle = ty
             .sole_owned_class_id()
             .is_some_and(|id| self.handle_classes.contains(&id));
-        can_carry_storage(ty)
+        ty.can_carry_storage()
             && !ty.is_strong_refcounted()
             && !names_handle
             && self.ownership.retains_arg_async(target, index)
@@ -135,7 +134,7 @@ impl LaunchOrigins for LentLaunches<'_> {
         }
         for (index, arg) in spawn.launch_args().iter().enumerate() {
             if !matches!(spawn.arg_handover(index), ArgHandover::Lent)
-                || !can_carry_storage(&arg.ty)
+                || !arg.ty.can_carry_storage()
             {
                 continue;
             }

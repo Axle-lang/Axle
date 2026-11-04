@@ -54,7 +54,9 @@ The `i64` byte length lives in the 8 bytes immediately before the data
 (`axle_common::limits::STRING_HEADER_SIZE` = 8, so the header sits at
 `ptr - STRING_HEADER_SIZE`), so `length` / `byteAt` / `as_str` are an
 O(1) header load rather than a `strlen` scan. The trailing NUL keeps the
-payload a valid C string for `printf %s` and libc.
+payload a valid C string for the libc calls (`fputs` / `puts` in `Console`)
+and C interop; the printf `%s` slot reads the length header instead, so an
+interior NUL does not cut the output.
 
 The header's **high bit** (`STRING_STATIC_LEN_TAG` = `1 << 63`) is an
 owned-vs-static discriminator. A **literal** global carries it set; a
@@ -117,13 +119,18 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   backing integer width (`enum E : i8`, default `i32`).
 - **Payload-bearing** → `{ iN tag, [K x iA] storage }`, an inline **tagged
   union**: `storage` is sized to the largest variant's payload and aligned
-  to its alignment (the classic "array of the max-alignment integer"
-  emulation). A variant's payload is addressed by GEPing the variant's
-  field struct off the storage pointer (opaque pointers make the
-  reinterpret free). Construction (`aggregates::enum_ctor`) stores the tag
-  then each field; `match` destructuring (`expr::match_enum`) loads them
-  back; an owning (`string`) field is freed by a tag-keyed `DropEnumPayload`
-  at scope exit (`stmt::drop_enum`). See
+  to its alignment. The element is the widest integer the alignment admits
+  (`i8` / `i16` / `i32` / `i64`), and past 8 bytes a bundle of `i64` lanes —
+  LLVM aligns a vector to its size, so a 16-byte payload keeps the alignment
+  its variant struct is addressed at. No payload the language admits today is
+  aligned past 8 bytes (a vector payload is refused), so the lane branch is
+  held by the unit test of `union_storage::storage_lanes` alone. A variant's
+  payload is addressed by
+  GEPing the variant's field struct off the storage pointer (opaque pointers
+  make the reinterpret free). Construction (`aggregates::enum_ctor`) stores
+  the tag then each field; `match` destructuring (`expr::match_enum`) loads
+  them back; an owning (`string`) field is freed by a tag-keyed
+  `DropEnumPayload` at scope exit (`stmt::drop_enum`). See
   [`../lowering/memory.md`](../lowering/memory.md).
 - The write and read sides share one `VariantPayload` from
   `aggregates::enum_layout::variant_payload_struct`: `layout` (the struct a GEP

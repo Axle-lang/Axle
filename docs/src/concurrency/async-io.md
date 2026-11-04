@@ -85,7 +85,7 @@ fn buildResponse(req : string) : string {
     return "HTTP/1.1 200 OK\r\nContent-Length: " + req.length + "\r\n\r\n" + req;
 }
 
-async fn handleClient(peer : Socket) : void ! IOException {
+async fn handleClient(peer : Socket) : void ! IOException, IllegalArgumentException {
     let req  : string = await peer.readAsync(4096);
     let resp : string = buildResponse(req);
     await peer.writeAsync(resp);
@@ -109,13 +109,15 @@ blocked. Every client is its own coroutine, costing only its heap frame.
 | Method | Returns | Throws | Notes |
 |---|---|---|---|
 | `connectAsync()` | `Future<void>` | `IOException` | TCP handshake; suspends until connected. An IP literal registers one I/O wait. A **hostname** resolves and connects on an offload worker |
-| `readAsync(max)` | `Future<string>` | `IOException` | Reads up to `max` bytes |
+| `readAsync(max)` | `Future<string>` | `IOException`, `IllegalArgumentException` | Reads up to `max` bytes. Received bytes holding a NUL are refused with `IllegalArgumentException` rather than copied; use `readBytes` for binary data |
 | `writeAsync(data)` | `Future<void>` | `IOException` | Writes all bytes; suspends until drained |
 | `ServerSocket.acceptAsync()` | `Future<Socket>` | `IOException` | Accepts the next incoming connection |
 
-Each of these throws `IOException`, raised at the `await`. The blocking
-counterparts (`connect`, `readInto`, `writeFrom`, `accept`) are documented
-with the rest of the surface in the [stdlib overview](../stdlib/overview.md).
+Each of these throws `IOException`, raised at the `await`; `readAsync` also
+throws `IllegalArgumentException` when the bytes it received hold a NUL, which
+an Axle `string` cannot carry. The blocking counterparts (`connect`,
+`readInto`, `writeFrom`, `accept`) are documented with the rest of the
+surface in the [stdlib overview](../stdlib/overview.md).
 
 `Socket.close()` is synchronous and can itself raise `IOException`. Its
 signature is `void ! IOException`.
@@ -169,7 +171,7 @@ async fn echoClient(peer : Socket) : void ! IOException {
         }
         await peer.writeAsync(msg);
         echoClient(peer);          // next round, as its own machine
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         peer.close();              // connection error: clean up
     }
 }

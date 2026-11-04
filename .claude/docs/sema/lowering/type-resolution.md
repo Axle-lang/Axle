@@ -85,10 +85,18 @@ one argument matched only through a numeric widening the call-argument
 assignability rule accepts — `i32 → i64`, `i32 → f64`, …). An exact
 overload therefore always beats a widened one of the same name; numeric
 widening is integrated into resolution rather than bolted on afterwards.
+`Exact` compares **nullability** before the class chain: `peel_class_id`
+strips a `Nullable`, so `C | null` against a `C` parameter would otherwise
+score exact and let declaration order decide between two overloads that differ
+only there. A value that may be null never reaches a non-nullable parameter
+exactly; a non-null value reaches a nullable one through the source-widening
+rule, at `Widened`.
 Score ties keep the first entry (declaration order); a most-derived class
 that declares any accepting overload shadows an inherited one. When no
 overload accepts the args the caller falls back to the name-only
-`resolve_method` for a "method not found" diagnostic.
+`resolve_method` for a "method not found" diagnostic. A **constructor** call
+resolves by arity then assignability and *refuses* a tie (E0774), so the two
+call shapes state their tie policy deliberately rather than by accident.
 
 ```
   resolve_overload(class, method, user_args)

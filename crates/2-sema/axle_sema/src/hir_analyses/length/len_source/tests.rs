@@ -173,6 +173,7 @@ fn test_len_source_rebound_buffer_falls_back_to_the_header() {
 #[test]
 fn test_len_source_frame_buffer_length_is_its_constant_count() {
     let counts: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
+    let rebound = HashSet::new();
     let length_of = |id: u32| {
         let mut expr = HirExpr::new(
             HirNodeId::new(3),
@@ -183,7 +184,11 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
                 len_source: HirLenSource::Header,
             }),
         );
-        FrameLengths { counts: &counts }.visit_expr(&mut expr);
+        FrameLengths {
+            counts: &counts,
+            rebound: &rebound,
+        }
+        .visit_expr(&mut expr);
         match &expr.kind {
             HirExprKind::ArrayLen(len) => len.len_source,
             _ => HirLenSource::Unknown,
@@ -191,6 +196,37 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
     };
     assert_eq!(length_of(3), HirLenSource::Const(16));
     assert_eq!(length_of(9), HirLenSource::Header);
+}
+
+/// A frame-resident buffer the body re-binds: the count belongs to the *first*
+/// buffer, so `.length` must keep the header load rather than the constant —
+/// the same downgrade `Complete::buffer_len` performs for an element access.
+#[test]
+fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
+    let counts: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
+    let rebound: HashSet<LocalId> = [LocalId::new(3)].into_iter().collect();
+    let mut expr = HirExpr::new(
+        HirNodeId::new(3),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            receiver: Box::new(local_expr(3, HirType::HeapOwned(Box::new(HirType::I32)))),
+            len_source: HirLenSource::Header,
+        }),
+    );
+    FrameLengths {
+        counts: &counts,
+        rebound: &rebound,
+    }
+    .visit_expr(&mut expr);
+    assert_eq!(
+        match &expr.kind {
+            HirExprKind::ArrayLen(len) => len.len_source,
+            _ => HirLenSource::Unknown,
+        },
+        HirLenSource::Header,
+        "a re-bound buffer's count is not its length"
+    );
 }
 
 /// Only a declaration whose `malloc<T>(k)` the frame holds names a count: the

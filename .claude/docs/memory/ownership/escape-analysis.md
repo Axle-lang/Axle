@@ -258,6 +258,13 @@ container never reach this arm as a `HeapAlloc`: the `owned_stack` step
 above already promoted them to `StackAlloc`. A child that reaches it
 therefore belongs to a container that escaped and correctly stays heap.
 
+An **element** store into an owned `T[]` takes the same tie. The array's
+teardown walks its live slots and frees each one (`FreeArray` with a
+`DtorThenFree` cleanup), so an object placed there is force-marked heap just as
+a `HeapOwned` field value is. That is what bounds the per-slot free to heap
+classes: a stack-promoted or arena-resident object would be freed by
+`libc::free` through a pointer the allocator never handed out.
+
 ### The declared convention is not the whole answer
 
 A parameter's declared `OwnershipKind` answers a different question from the
@@ -573,6 +580,33 @@ does.
 - Reclaiming that object means **moving the field out** of it: its teardown
   skips the field's release, and the object is then freed. That is a
   handover, not a dependence fact, and this pass does not perform it.
+
+### A local value's escape is one fact, read by every consumer
+
+`place::escape::FrameEscapes` answers, for one body, which locals can outlive
+its frame. A local escapes through a `return`, a `throw`, a body tail, a `spawn`
+argument, a store into storage the call does not own, an argument to a callee
+that retains it, or **a value it feeds a local that escapes** — `let f =
+after.field(1)` hands `f` a struct copied out of `after`, so the two share one
+answer. A freshly produced value (a concat, a non-aggregate call result) is not
+a dependence edge: it owns nothing of its operands. Neither is a value whose
+type **owns no resource, transitively** (`HirProgram::is_inert_value_ty`): a
+struct of scalars a call hands back is a copy, so following the call into its
+operands would pin the receiver over a value that holds no pointer. That
+exemption is what lets `let c = self.kid[0]; return c.measure(ctx);` — where
+`measure` returns a `Size` of two floats — leave `kid` reclaimable. A caller
+with no inert-value table passes `FrameFacts::owns_nothing` as `|_| false` and
+keeps the conservative answer (the owned-string disqualifier does).
+
+Readers of the fact:
+
+- the owned-string disqualifier — a candidate stored into a trivially finalized
+  struct literal bound to a non-escaping local stays freeable, so
+  `let line = slurp(); let row = Line { src: line };` frees `line`; an enum
+  payload, a heap array or a dtor-bearing struct still disqualifies, because each
+  releases the string itself;
+- `store_away` and the non-retaining parameter table;
+- any later pass that must decide whether a store leaves the frame.
 
 ## Limits
 

@@ -111,25 +111,29 @@ function unwinding against a loop that is not its own.
 `range/mod.rs` carries the induction variable `i` as a phi-driven SSA
 value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, the shape
 `mem2reg` would produce, so the `-O1` canonicalisation has nothing to
-promote. The post-increment
-(`range/latch.rs::build_induction_inc`) applies wrap flags gated on the
-sema-stamped `range.signedness`:
+promote. The post-increment (`range/latch.rs`, `LatchOverflow`) reads the
+bound form and the sema-stamped `range.signedness`:
 
-- **`nsw` (no-signed-wrap)** — applied **unconditionally**, sound under
-  the `hi < TYPE_MAX` precondition of the element type. `hir_checks::range_check`
-  does not enforce it for a literal inclusive range ending at the type max, so
-  the precondition is the program's contract.
-- **`nuw` (no-unsigned-wrap)** — applied **only** when sema stamped
-  `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
-  can start negative (`for i of -5..5`) steps through `-1 → 0`
-  (`add 0xFFFF_FFFF, 1`), an unsigned wrap that `nuw` would poison; the
-  header then branches on that poison — immediate UB. The step is one
-  `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
+- **Exclusive** (`lo..hi`) — the header enters the body only with `i < hi`, so
+  the step lands on `hi` at most and is representable by construction: one
+  `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` when the
+  counter is signed **and** sema stamped `RangeSignedness::BothNonNeg`, `NSW`
+  when only the signedness holds, `NUW` when only the stamp, and `WRAPPING`
+  otherwise. A signed claim is the counter's own domain; an unsigned range that
+  can start negative (`for i of -5..5`) steps through `-1 → 0` (`add 0xFFFF_FFFF,
+  1`), an unsigned wrap `nuw` would poison on the header branch.
+- **Inclusive** (`lo..=hi`) — the last step leaves `hi`, and `hi` may be the
+  type's last value: a wrap flag there is poison, and the header's `i <= hi`
+  is then a tautology once the value has wrapped. So the step is a plain `add`
+  with no flags, followed by `loop.i.wrap = icmp {ult|slt} next, i` and a
+  `cond_br` that leaves the loop when the step wrapped. A step that left the
+  counter's domain exits instead of re-entering a header that can no longer
+  fail — which is also what makes `..=INT_MAX` terminate.
 
 The comparison predicate (`compare.rs::emit_range_compare`) reads the same
 stamp. It is read into the two answers once each —
 `RangeCompare::reading_of` (a `Signedness` carried on `RangeCompare`) and
-`InductionNuw::of` — and the compare is `IntCmp::ordered(rel, signedness)`,
+`LatchOverflow` — and the compare is `IntCmp::ordered(rel, signedness)`,
 the relation coming from the bound's inclusivity:
 
 | inclusive | `RangeSignedness` | predicate |

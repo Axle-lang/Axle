@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A payload binder that leaves its arm on one path is still the payload's owner
+// on the other. `return g` hands the payload to the caller; when control stays
+// in the arm, the arm's end releases it. The scrutinee's union slot was cleared
+// when the arm body started, so the enum's scope-exit `DropEnumPayload` finds
+// nothing to free on either path — one release, never two.
+//
+// `pick(true)` returns the payload itself and `pick(false)` releases it at the
+// arm's end after `peek` has read it; a release on both paths would free the
+// string the caller gets.
+
+enum Slot {
+    Full(string),
+    Empty,
+}
+
+fn peek(s : string) : i32 {
+    return s.length as i32;
+}
+
+fn pick(flag : bool) : string {
+    let s : Slot = Slot::Full("payload");
+    match s {
+        Slot::Full(g) => {
+            if (flag) {
+                return g;
+            }
+            peek(g);
+        }
+        Slot::Empty => {}
+    }
+    return "none";
+}
+
+fn main() : i32 {
+    let taken : string = pick(true);
+    if (taken.length != 7) {
+        return 1;
+    }
+    let other : string = pick(false);
+    if (other.length != 4) {
+        return 2;
+    }
+    return 0;
+}

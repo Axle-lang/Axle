@@ -37,7 +37,7 @@ use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
-use super::addr::{IpAddr, SocketAddr};
+use super::addr::{checked_port, IpAddr, SocketAddr};
 use super::blocking;
 use super::refusal::{self, Refusal, Subject};
 use super::socket::{LockedServerSocket, Socket};
@@ -61,6 +61,11 @@ pub struct ServerSocket {
     /// blocking one a worker is in ([`sys::accept_until_closed`]) and an async
     /// one the reactor attempts — which is how the close reaches them.
     closed: Arc<AtomicBool>,
+    /// The port as the surface wrote it, checked by `bind()` — the
+    /// constructor cannot raise, and narrowing it here would be the wrap the
+    /// check exists to prevent.
+    requested: i32,
+    /// The port the listener actually carries; 0 until `bind()` lands.
     port: u16,
     listening: bool,
 }
@@ -110,12 +115,16 @@ impl ServerSocket {
         }
     }
 
-    /// Create a new server socket.
-    pub fn new(port: u16) -> AxleResult<Self> {
+    /// Create a new server socket; the port is checked when `bind()` runs.
+    pub fn new(port: i32) -> AxleResult<Self> {
         Ok(Self {
             listener: None,
             closed: Arc::new(AtomicBool::new(false)),
-            port,
+            requested: port,
+            // A valid request is what `getLocalPort()` reads before `bind()`;
+            // an invalid one has no `u16` spelling and reads as the ephemeral
+            // request until `bind()` reports it.
+            port: checked_port(port).unwrap_or(0),
             listening: false,
         })
     }
@@ -127,14 +136,19 @@ impl ServerSocket {
     /// The listener is switched non-blocking here, once, for every accept that
     /// follows — see the module header.
     pub fn bind(&mut self) -> AxleResult<()> {
-        let port = self.port;
+        let port = checked_port(self.requested).map_err(|outside| {
+            AxleError::Network(refusal::message(
+                Subject::Bind,
+                Refusal::Port { refusal: outside },
+            ))
+        })?;
         let bind_error = |e: sys::SysError| {
             AxleError::Network(refusal::message(
                 Subject::Bind,
                 Refusal::Bind { port, cause: &e },
             ))
         };
-        let want = SocketAddr::new(BIND_INTERFACE, self.port);
+        let want = SocketAddr::new(BIND_INTERFACE, port);
         let listener = Sock::bind_listen(&want, sys::LISTEN_BACKLOG_MAX).map_err(bind_error)?;
         listener.set_nonblocking(true).map_err(bind_error)?;
         let bound = listener.local_addr().map_err(bind_error)?;
@@ -198,7 +212,7 @@ fn accept_offloaded(target: AcceptTarget) -> AxleResult<Socket> {
 
 #[axle_native]
 fn __axle_stdlib_net_ServerSocket_new(port: i32, _err: *mut AxleException) -> i64 {
-    match ServerSocket::new(port as u16) {
+    match ServerSocket::new(port) {
         Ok(ss) => handles::register_locked(ss),
         Err(e) => {
             AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
@@ -262,6 +276,25 @@ mod tests {
         let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
         server.bind().expect("bind a loopback listener");
         server
+    }
+
+    /// A port the surface could write but the OS cannot address is refused at
+    /// `bind()`, rather than wrapped into a different endpoint (or into the
+    /// ephemeral request).
+    #[test]
+    fn test_bind_refuses_a_port_outside_the_16_bit_range() {
+        for requested in [-1, 65536] {
+            let mut server =
+                ServerSocket::new(requested).expect("constructing a listener records the port");
+            let Err(err) = server.bind() else {
+                panic!("port {requested} must be refused");
+            };
+            assert!(
+                err.to_string()
+                    .contains(&format!("port {requested} is outside")),
+                "{err}"
+            );
+        }
     }
 
     /// An ephemeral bind reports the port the OS actually gave it — the

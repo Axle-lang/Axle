@@ -39,7 +39,7 @@ fn firstByte(host : string) : i32 ! IOException {
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(host, port)` | `(string, i32)` | — |
-| `connect` | `() : void` | `IOException` |
+| `connect` | `() : void` | `IOException` (including a port outside `0..=65535`) |
 | `getInputStream` | `() : SocketInputStream` | `IOException` |
 | `getOutputStream` | `() : SocketOutputStream` | `IOException` |
 | `isConnected` | `() : bool` | — |
@@ -49,7 +49,7 @@ fn firstByte(host : string) : i32 ! IOException {
 | `connectWithin(millis)` | `(i32) : void` — connect under a deadline covering the name resolution **and** the connect; `0` keeps the default network deadline | `IOException` |
 | `close` | `() : void` | `IOException` |
 | `connectAsync` | `() : Future<void>` | `IOException` |
-| `readAsync(max)` | `(i32) : Future<string>` | `IOException` |
+| `readAsync(max)` | `(i32) : Future<string>` | `IOException`, `IllegalArgumentException` |
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
 `connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async
@@ -66,6 +66,13 @@ connect in `connect.rs`.
   *hostname* resolves and connects there, because a name lookup must not run
   on the event-loop thread — under the same network deadline the blocking
   verbs use (`timeout::resolve_with_timeout`), as `dnsResolveAsync` is.
+- **A NUL in the payload is `IllegalArgumentException`, not EOF.** The chunk
+  goes through the validating byte bridge, which refuses an interior NUL: the
+  payload is also read as a C string at the libc boundary (`Console::print`
+  stops there). `readAsync` declares the class beside `IOException`, so a
+  caller that catches only the transport failure does not run on over it.
+  Binary payloads belong on `SocketInputStream.readBytes`, which moves bytes
+  unchanged.
 
 See the "IO as futures" section of [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 
@@ -273,20 +280,29 @@ are read as text: a text read is lossy by construction (a byte >= 0x80 that is
 not valid UTF-8 becomes U+FFFD), which is why it is a named verb a caller asks
 for rather than what a read does.
 
+**One transfer bound serves both directions.** A native read carries at most
+65536 bytes (`MAX_READ_BYTES` in `native/net/stream.rs`), and the Axle side
+narrows a wider window to it rather than sending a count the `i32` parameter
+could not hold. The write direction has no native clamp, so the Axle wrappers
+split a larger buffer into the same 65536-byte calls — `writeBytes` and
+`writeString` on `SocketOutputStream`, and `Wire.writeString` on both
+transports. A read and a write therefore agree on what one call carries, and no
+count above the FFI's width is ever narrowed silently.
+
 | Class | Method | Signature | Throws |
 |---|---|---|---|
 | both | `rawHandle()` | `() : i64` — native; the stream's own handle, which a method body cannot otherwise name | — |
 | `SocketInputStream` | `readInto(buf, max)` | `(ptr, i32) : i32` — count read, `0` = EOF, `-1` after a raise. `max` clamped to 65536 | `IOException` |
 | `SocketInputStream` | `read()` | `() : i32` — next byte 0..255, `-1` at EOF | `IOException` |
-| `SocketInputStream` | `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — count read, `-1` at EOF | `IOException` |
+| `SocketInputStream` | `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — count read, `-1` at EOF; a window above 65536 is served a transfer's worth | `IOException` |
 | `SocketInputStream` | `skip(n)` | `(i64) : i64` — reads and discards; a socket cannot seek | `IOException` |
 | `SocketInputStream` | `available()` | `() : i64` — always `0`, the honest lower bound (no `FIONREAD` at the boundary) | — |
 | `SocketInputStream` | `readString(max)` | `(i32) : string` — UTF-8 view, lossy by construction; `""` at EOF | `IOException` |
 | `SocketInputStream` | `close` | `() : void` (shuts the read side) | `IOException` |
 | `SocketOutputStream` | `writeFrom(buf, len)` | `(ptr, i32) : void` — blocks until the OS accepts every byte | `IOException` |
 | `SocketOutputStream` | `write(b)` | `(i32) : void` — low 8 bits as one byte | `IOException` |
-| `SocketOutputStream` | `writeBytes(buf, offset, len)` | `(i8[], i64, i64) : void`; a `len` past `i32` is refused, not wrapped | `IOException` |
-| `SocketOutputStream` | `writeString(data)` | `(string) : void` — the text convenience; a length past `i32` is refused, not wrapped | `IOException` |
+| `SocketOutputStream` | `writeBytes(buf, offset, len)` | `(i8[], i64, i64) : void` — split into 65536-byte native calls, so no count wraps | `IOException` |
+| `SocketOutputStream` | `writeString(data)` | `(string) : void` — the text convenience, split the same way | `IOException` |
 | `SocketOutputStream` | `flush` | `() : void` — the kernel owns the send buffer, so there is nothing to drain; what it does is surface a socket error the last write left pending | `IOException` |
 | `SocketOutputStream` | `close` | `() : void` (shuts the write side) | `IOException` |
 
@@ -295,13 +311,22 @@ for rather than what a read does.
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(port)` | `(i32)` | — |
-| `bind` | `() : void` | `IOException` |
+| `bind` | `() : void` | `IOException` (including a port outside `0..=65535`) |
 | `accept` | `() : Socket` | `IOException` |
 | `acceptAsync` | `() : Future<Socket>` | `IOException` |
 | `getLocalPort` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
 `bind()` with port 0 reports the real ephemeral port through `getLocalPort()` (the standard bind(0)+connect pattern).
+
+**A port is checked once, at the operation that can report it.** The surface
+writes a port as an `i32`, and narrowing that with a bare `as u16` wraps: `-1`
+becomes 65535 and `65536` becomes 0 (the ephemeral request). Both reach the
+wrong endpoint silently. `Socket.connect()` and `ServerSocket.bind()` therefore
+refuse a port outside `0..=65535` with an `IOException` naming it, through the
+one `checked_port` helper in `native/net/addr.rs`. `axle_tls` is a leaf over
+`rustls` with no workspace dependency, so its connect carries the same predicate
+in its own file, documented as the deliberate twin.
 
 **The listen backlog is the platform's ceiling** (`sys::LISTEN_BACKLOG_MAX`):
 every platform reads a backlog above its maximum as that maximum — Winsock's

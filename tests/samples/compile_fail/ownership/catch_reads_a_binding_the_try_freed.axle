@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0506
+// A handler is entered from any point its `try` can raise, so the state it
+// starts from is the join of the states at those points. `buf` is freed before
+// the `throw`, and the raise is after it — the handler's read of `buf` is a use
+// after free, not a read of the binding as the block was entered.
+
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Box {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        free(buf);
+        throw Boom("gone");
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+}

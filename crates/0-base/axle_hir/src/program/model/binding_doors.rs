@@ -32,6 +32,18 @@ impl HirLocal {
     pub fn set_frame_reclaims_owned_graph(&mut self, reclaims: bool) {
         self.frame_reclaims_owned_graph = reclaims;
     }
+
+    /// Stamp [`Self::binder_owns_payload`] — the fact's one write door.
+    /// `hir_passes::payload_binder_move` is the single pass that concludes it.
+    pub fn set_binder_owns_payload(&mut self, owns: bool) {
+        self.binder_owns_payload = owns;
+    }
+
+    /// Stamp [`Self::payload_moved_out`] — the fact's one write door.
+    /// `hir_passes::payload_binder_move` is the single pass that concludes it.
+    pub fn set_payload_moved_out(&mut self, moved: bool) {
+        self.payload_moved_out = moved;
+    }
 }
 
 impl HirParameter {

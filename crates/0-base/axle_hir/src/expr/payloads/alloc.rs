@@ -223,8 +223,9 @@ pub struct HirMallocArray {
     pub runtime_check: MallocRuntimeCheck,
     /// Whether codegen must zero the data region after allocation. Stamped
     /// `true` by `alloc_routing` when the element type carries a per-element
-    /// teardown (`ArrayElementCleanup::classify(elem) != None` — a
-    /// `Shared<U>` slot or an owned class with a destructor). `malloc` leaves
+    /// teardown (the shared classifier `ArrayElementCleanup::classify_with_facts`
+    /// names one — a `Shared<U>` slot, or an owned class, which owns its heap
+    /// allocation whether or not it declares a destructor). `malloc` leaves
     /// data uninitialised by contract and the header writes `length = count`,
     /// so the scope-exit `FreeArray`/`DropArray` per-element walk would
     /// `RefcountDec` / `dtor` a garbage pointer in any slot never written

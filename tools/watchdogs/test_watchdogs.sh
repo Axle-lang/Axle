@@ -330,12 +330,39 @@ expect_gate pass check_int_to_ptr_sites.sh \
     "${FIXTURES}/int_to_ptr_sites/good" \
     "an allow-listed door keeps its \`int_to_ptr\`"
 
+# check_platform_cross — the skip probe must ask the toolchain the build uses,
+# not rustup's default. The shims under `fixtures/platform_cross/bin` answer the
+# DEFAULT toolchain with every cross target installed and the pinned one with
+# none, and a cross `cargo` with E0463. A gate that probes the default reaches
+# cargo and reports red; one that asks the pinned toolchain reads the target as
+# missing and exits 0. Strictness off: on a fixture machine the target genuinely
+# is absent, and a skip is the expected outcome (`AXLE_GATE_STRICT=1` would turn
+# it into a failure, which the real CI run already exercises).
+# The shims are copied and made executable: a checkout that drops the mode bit
+# leaves files `PATH` lookup skips, and the gate would then run against the real
+# rustup and pass without ever meeting the fixture.
+platform_cross_shims="$(mktemp -d)"
+cp "${FIXTURES}/platform_cross/bin/"* "${platform_cross_shims}/"
+chmod +x "${platform_cross_shims}/"*
+if AXLE_GATE_STRICT=0 PATH="${platform_cross_shims}:${PATH}" \
+        bash "${SCRIPT_DIR}/check_platform_cross.sh" >/dev/null 2>&1; then
+    echo "  ✓ check_platform_cross.sh: a target missing from the pinned toolchain reads SKIPPED"
+    pass=$((pass + 1))
+else
+    echo "  ✗ check_platform_cross.sh: reported red for a target the pinned toolchain lacks"
+    fail=$((fail + 1))
+fi
+rm -rf "${platform_cross_shims}"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".
 gates=$(cd "$SCRIPT_DIR" && ls check_*.sh 2>/dev/null | wc -l)
-covered=$(grep -oE 'expect_gate (fail|pass) [a-z0-9_]+\.sh' "${BASH_SOURCE[0]}" \
-    | awk '{print $3}' | sort -u | wc -l)
+# `check_platform_cross` is driven directly above (it needs a PATH shim, not a
+# scan root), so the `expect_gate` grep below cannot see it; naming it here
+# keeps the reported coverage ratio true.
+covered=$( { grep -oE 'expect_gate (fail|pass) [a-z0-9_]+\.sh' "${BASH_SOURCE[0]}" \
+    | awk '{print $3}'; echo 'check_platform_cross.sh'; } | sort -u | wc -l)
 
 echo
 echo "== watchdog self-test: ${pass} passed, ${fail} failed =="

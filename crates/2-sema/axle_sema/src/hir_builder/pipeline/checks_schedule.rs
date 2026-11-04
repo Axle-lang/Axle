@@ -105,6 +105,14 @@ fn gate_main_present(flags: &CheckFlags) -> bool {
 fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
+        // Mutating transform: state which `match` payload binders take the
+        // scrutinee's union field. Before `ownership`, whose refusal admits
+        // exactly the binders this stamp covers.
+        transform(
+            "payload_binder_move",
+            &[],
+            transforms::payload_binder_move::run,
+        ),
         check("ownership", &[], checks::ownership::check),
         // Names an owned rvalue argument, so release machinery that recognises
         // sole ownership only in initialiser position can reach it. After
@@ -308,6 +316,7 @@ mod tests {
     /// The declared blocking order — pinned so a reorder or a dropped
     /// step reddens here rather than as a downstream miscompile.
     const EXPECTED_ORDER: &[&str] = &[
+        "payload_binder_move",
         "ownership",
         "own_arg_temps",
         "param_rc_convention",

@@ -305,7 +305,7 @@ impl Child {
         if read == 0 {
             return NO_STATUS;
         }
-        code as i32
+        exit_status(code)
     }
 
     /// Read both pipes to end-of-pipe, alternating between them.
@@ -357,6 +357,20 @@ impl Child {
     }
 }
 
+/// The status the surface answers for the raw `GetExitCodeProcess` code.
+///
+/// An NTSTATUS fault code (top bit set) answers `NO_STATUS`, as unix does for a
+/// signal death; an ordinary exit code keeps its value.
+fn exit_status(code: u32) -> i32 {
+    /// The bit every NTSTATUS exception code sets and no ordinary exit code clears.
+    const NTSTATUS_EXCEPTION_BIT: u32 = 0x8000_0000;
+    if code & NTSTATUS_EXCEPTION_BIT != 0 {
+        NO_STATUS
+    } else {
+        code as i32
+    }
+}
+
 /// One look at `pipe`, appending whatever was pending to `sink`.
 fn pump(pipe: Handle, buf: &mut [u8], sink: &mut Vec<u8>) -> PumpStep {
     let mut available: u32 = 0;
@@ -394,4 +408,30 @@ fn pump(pipe: Handle, buf: &mut [u8], sink: &mut Vec<u8>) -> PumpStep {
         sink.extend_from_slice(bytes);
     }
     PumpStep::Read
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An ordinary exit code is reported as written.
+    #[test]
+    fn test_exit_status_keeps_an_ordinary_exit_code() {
+        assert_eq!(exit_status(0), 0);
+        assert_eq!(exit_status(1), 1);
+        assert_eq!(exit_status(42), 42);
+        assert_eq!(exit_status(255), 255);
+    }
+
+    /// NTSTATUS exception codes — a fault death — answer `NO_STATUS`, the same
+    /// answer unix gives a signal death, rather than a negative `i32`.
+    #[test]
+    fn test_exit_status_maps_an_ntstatus_exception_to_no_status() {
+        // ACCESS_VIOLATION, ILLEGAL_INSTRUCTION, BREAKPOINT.
+        for code in [0xC000_0005u32, 0xC000_001Du32, 0x8000_0003u32] {
+            assert_eq!(exit_status(code), NO_STATUS, "{code:#010X}");
+        }
+        // A C `exit(-1)` arrives as an all-ones code; `-1` is what it wrote.
+        assert_eq!(exit_status(u32::MAX), NO_STATUS);
+    }
 }

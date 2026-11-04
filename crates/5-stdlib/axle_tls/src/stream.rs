@@ -44,10 +44,30 @@ fn client_config() -> Arc<ClientConfig> {
         .clone()
 }
 
+/// The largest TCP port.
+const PORT_MAX: i32 = 65535;
+
+/// The `u16` a connect may act on.
+///
+/// Twin of `native/net/addr.rs::checked_port`: this crate is a leaf over
+/// `rustls` and takes no workspace edge, so the three-line predicate repeats.
+fn checked_port(port: i32) -> Result<u16, String> {
+    if (0..=PORT_MAX).contains(&port) {
+        Ok(port as u16)
+    } else {
+        Err(format!(
+            "tls connect: port {port} is outside 0..={PORT_MAX}"
+        ))
+    }
+}
+
 impl TlsStream {
     /// Resolve, connect, and arm the session. The handshake itself runs on
     /// the first read or write.
-    pub(crate) fn connect(host: &str, port: u16, timeout_millis: i32) -> Result<Self, String> {
+    pub(crate) fn connect(host: &str, port: i32, timeout_millis: i32) -> Result<Self, String> {
+        // Before the name is parsed or a socket exists: an unaddressable port
+        // is a caller error, and reporting it costs neither.
+        let port = checked_port(port)?;
         // Owned before the socket exists: a name rustls will not accept is
         // a caller error, and answering it without having opened a
         // connection is both faster and easier to read.
@@ -160,6 +180,21 @@ mod tests {
             panic!("port 9 refuses a connection");
         };
         assert!(err.contains("127.0.0.1:9"), "{err}");
+    }
+
+    /// The two values a bare `as u16` would turn into a different endpoint
+    /// are refused before any socket is opened.
+    #[test]
+    fn test_connecting_with_an_unaddressable_port_is_refused() {
+        for port in [-1, 65536] {
+            let Err(err) = TlsStream::connect("127.0.0.1", port, 500) else {
+                panic!("port {port} is not addressable");
+            };
+            assert!(
+                err.contains(&format!("port {port} is outside 0..=65535")),
+                "{err}"
+            );
+        }
     }
 
     #[test]

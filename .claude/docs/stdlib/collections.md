@@ -63,25 +63,28 @@ The file also declares `enum Sort { Up, Down }`, the direction argument of `sort
 | Method | Signature | Throws |
 |---|---|---|
 | `add(value)` | `(T) : bool`, always `true` (matches `List` / `Collection`) | — |
-| `get(index)` | `(i32) : T \| null`, `null` when out of range | — |
-| `getOrDefault(index, defaultValue)` | `(i32, T) : T`, `defaultValue` when out of range | — |
-| `getUnchecked(index)` | `(i32) : T`, unguarded: the caller guarantees `0 <= index < size` | — |
-| `set(index, value)` | `(i32, T) : bool`, `false` and nothing written when out of range | — |
-| `setUnchecked(index, value)` | `(i32, T) : void`, unguarded: the caller guarantees the range | — |
-| `replace(index, value)` | `(i32, T) : T`, returns the displaced value | `IndexOutOfBoundsException` |
-| `removeAt(index)` | `(i32) : T`, shifts later elements down | `IndexOutOfBoundsException` |
+| `get(index)` | `(i64) : T \| null`, `null` when out of range | — |
+| `getOrDefault(index, defaultValue)` | `(i64, T) : T`, `defaultValue` when out of range | — |
+| `getUnchecked(index)` | `(i64) : T`, unguarded: the caller guarantees `0 <= index < size` | — |
+| `set(index, value)` | `(i64, T) : bool`, `false` and nothing written when out of range | — |
+| `setUnchecked(index, value)` | `(i64, T) : void`, unguarded: the caller guarantees the range | — |
+| `replace(index, value)` | `(i64, T) : T`, returns the displaced value | `IndexOutOfBoundsException` |
+| `removeAt(index)` | `(i64) : T`, shifts later elements down | `IndexOutOfBoundsException` |
 | `pop()` | `() : T \| null`, removes and returns the last; `null` when empty | — |
-| `indexOf(value)` | `(T) : i32`, `-1` when absent | — |
+| `indexOf(value)` | `(T) : i64`, `-1` when absent | — |
 | `contains(value)` | `(T) : bool` | — |
 | `sort()` | `() : void`, ascending | — |
 | `sort(dir)` | `(Sort) : void`, `Sort::Up` or `Sort::Down` | — |
 | `sortDescending()` | `() : void` | — |
 | `reserve(capacity)` | `(i64) : void`, grows once, never shrinks | — |
-| `size()` / `isEmpty()` | `() : i32` / `() : bool` | — |
+| `size()` / `isEmpty()` | `() : i64` / `() : bool` | — |
 | `clear()` | `() : void`, keeps the buffer | — |
 | `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : T`, the pair `for (x of list)` walks by | — |
+| `elementAtChecked(slot)` | `(i64) : T`, refuses a slot outside `[0, size)` | `IndexOutOfBoundsException` |
 
 `get` and `pop` return a nullable, so the idiomatic checked reads are `xs.get(i) ?? fallback` and `xs.pop()` in a `match`. `removeAt` is the one that throws.
+
+`size()` returns an `i64`, the exact element count the internal length holds. The `Collection` / `List` / `Set` / `Map` contracts declare the same width.
 
 ### Sort algorithm selection
 
@@ -103,9 +106,10 @@ A membership set: an unordered collection of distinct elements, built on the sam
 | `add(value)` | `(T) : bool`, `true` only on a genuine insert |
 | `remove(value)` | `(T) : bool`, `true` when the element was present |
 | `contains(value)` | `(T) : bool` |
-| `size()` / `isEmpty()` | `() : i32` / `() : bool` |
+| `size()` / `isEmpty()` | `() : i64` / `() : bool` |
 | `clear()` | `() : void`, keeps the capacity |
 | `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : T`, the pair `for (x of set)` walks by; the order is the table's, not insertion order |
+| `elementAtChecked(slot)` | `(i64) : T ! IndexOutOfBoundsException`, refuses an out-of-range or unoccupied slot |
 
 ## `class HashMap<K, V>`
 
@@ -118,9 +122,10 @@ A key `K` must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user 
 | `getOrDefault(key, defaultValue)` | `(K, V) : V`, `defaultValue` on a miss | — |
 | `remove(key)` | `(K) : bool`, `true` iff the key was present | — |
 | `containsKey(key)` | `(K) : bool` | — |
-| `size()` / `isEmpty()` | `() : i32` / `() : bool` | — |
+| `size()` / `isEmpty()` | `() : i64` / `() : bool` | — |
 | `clear()` | `() : void` | — |
 | `nextSlot(start)` / `elementAt(slot)` | `(i64) : i64` / `(i64) : K`, the pair `for (key of map)` walks by; the key is read, the value with `get(key)` | — |
+| `elementAtChecked(slot)` | `(i64) : K`, refuses an out-of-range or unoccupied slot | `IndexOutOfBoundsException` |
 
 `get` returns `V | null`, and a miss is `null`, never a throw. `get(k) ?? d` and `getOrDefault(k, d)` are equivalent single-probe miss-with-default forms. A value-primitive `V` keeps its full range under `V | null`, because a present flag rides alongside the payload: a stored `0` is distinct from absence.
 
@@ -175,6 +180,8 @@ A slot is a position in the collection's own storage: an index for the list, a t
 - The loop owns the cursor and re-searches before every read, so it never reads a position the collection has since invalidated.
 - Sema writes the loop as the `while` an author would write over those two calls ([`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md)).
 - The loop binding is a **borrow of the slot's element**, as `get(i)`'s result is.
+
+`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot is a caller error the class does not detect: for the list it may read an allocated-but-unwritten slot, and for a hash container it may read a tombstone whose key was released.
 
 ### The binding after a mutation
 

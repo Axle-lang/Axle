@@ -26,7 +26,7 @@
 //! must say [`SlotOwnership::Borrowed`] and take the leak.
 
 use crate::ids::TypeId;
-use crate::ty::HirType;
+use crate::ty::{ElementClassFacts, HirType};
 use crate::RefcountAtomicity;
 
 /// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
@@ -53,9 +53,8 @@ pub enum ArrayElementCleanup {
     /// to [`crate::RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
     /// stamps [`crate::RefcountAtomicity::Plain`] in place.
     RefcountDec(Option<TypeId>, crate::RefcountAtomicity),
-    /// User class with a `drop()` destructor — the destructor is called
-    /// on every non-null slot, followed by `libc::free(slot)`, before
-    /// the buffer is freed.
+    /// A heap class slot — the class destructor, when it owns one, then
+    /// `libc::free(slot)`. A class with no destructor still owns its allocation.
     DtorThenFree(TypeId),
     /// Owned `string` element — `axle_string_free(slot)` runs on every non-null
     /// slot before the buffer is freed (bare type, no class id — CONV-016; safe
@@ -145,7 +144,60 @@ impl ElementOwnership {
     }
 }
 
+/// `true` when the element is an owned heap instance, `HeapOwned<User(class)>`
+/// — possibly under a nullable layer. A struct, an enum and a handle stay bare.
+fn wraps_owned_class(elem: &HirType) -> bool {
+    match elem {
+        HirType::HeapOwned(inner) => inner.peel_class_id().is_some(),
+        HirType::Nullable(inner) => wraps_owned_class(inner),
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::ArenaRef(..)
+        | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Future(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TraitObject { .. }
+        | HirType::TypeParam(_)
+        | HirType::Error => false,
+    }
+}
+
 impl ArrayElementCleanup {
+    /// `true` when running this arm over a slot whose element was **moved into
+    /// another buffer** would release it a second time.
+    ///
+    /// `FreeString`, `DtorThenFree` and `TraitObject` release storage, so the
+    /// new buffer and the old one would both free it. `WeakDec` joins them
+    /// because a move has no matching increment — the HIR has no `WeakInc` —
+    /// while `RefcountDec` does not: the move store raises the strong count the
+    /// decrement balances.
+    pub fn releases_a_moved_element(&self) -> bool {
+        matches!(
+            self,
+            Self::FreeString | Self::DtorThenFree(_) | Self::TraitObject(_) | Self::WeakDec
+        )
+    }
+
     /// Pick the per-slot cleanup for a dynamic-array element of type `elem`.
     ///
     /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`
@@ -154,8 +206,10 @@ impl ArrayElementCleanup {
     /// never dropped twice.
     ///
     /// The one classifier shared by `hir_passes::drop_insertion` (a
-    /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
-    /// (an owned `T[]` field's destructor cleanup).
+    /// local `T[]`'s scope-exit cleanup), `hir_builder::synth_dtor`
+    /// (an owned `T[]` field's destructor cleanup) and
+    /// `hir_analyses::alloc_routing` (whether a `malloc<T>(n)` buffer must be
+    /// zeroed for that walk).
     ///
     /// `owns` is the evidence, and it gates the two arms that **release
     /// storage** — `FreeString` and `DtorThenFree`. Without it neither can be
@@ -167,7 +221,10 @@ impl ArrayElementCleanup {
     /// shared slot is arithmetic rather than a release.
     ///
     /// `has_dtor(class)` reports whether a user class owns a destructor
-    /// (explicit or synthesised).
+    /// (explicit or synthesised). A heap class **without** one still owns its
+    /// allocation: the `HeapOwned<User(class)>` spelling states that about the
+    /// type, and a bare `User(class)` needs [`Self::classify_with_facts`] to
+    /// tell a class from a struct or a handle.
     pub fn classify(
         elem: &HirType,
         has_dtor: impl Fn(TypeId) -> bool,
@@ -183,18 +240,42 @@ impl ArrayElementCleanup {
     /// deliberately does not carry: a `dyn Trait` slot releases its element
     /// through a run-time dispatch, so naming that cleanup without knowing the
     /// id is a trait would hand the release a concrete-class teardown. A caller
-    /// that cannot answer passes `|_| false` through [`Self::classify`] and the
-    /// element is left alone — the leak side, as everywhere here.
+    /// that cannot answer passes `|_| false` and leaves a bare `User(class)`
+    /// alone; a `HeapOwned<User(class)>` wrapper still states ownership.
     pub fn classify_with(
         elem: &HirType,
         has_dtor: impl Fn(TypeId) -> bool,
         is_trait: impl Fn(TypeId) -> bool,
         owns: ElementOwnership,
     ) -> Self {
+        Self::classify_with_facts(
+            elem,
+            ElementClassFacts {
+                has_dtor,
+                is_trait,
+                is_heap_class: |_| false,
+            },
+            owns,
+        )
+    }
+
+    /// The full classifier, for a caller that also knows which ids name a
+    /// **heap** class. A class without a `drop()` still owns its allocation;
+    /// `is_heap_class` separates it from an inline struct/enum and a handle.
+    pub fn classify_with_facts<D, T, H>(
+        elem: &HirType,
+        facts: ElementClassFacts<D, T, H>,
+        owns: ElementOwnership,
+    ) -> Self
+    where
+        D: Fn(TypeId) -> bool,
+        T: Fn(TypeId) -> bool,
+        H: Fn(TypeId) -> bool,
+    {
         if matches!(elem, HirType::HeapShared(_)) {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
-            let class = elem.peel_class_id().filter(|&c| has_dtor(c));
+            let class = elem.peel_class_id().filter(|&c| facts.answers(c).has_dtor);
             return Self::RefcountDec(class, RefcountAtomicity::default());
         }
         // A `Weak<U>` element releases only its weak count. MUST precede the
@@ -204,16 +285,23 @@ impl ArrayElementCleanup {
         if matches!(elem, HirType::HeapWeak(_)) {
             return Self::WeakDec;
         }
-        // An owned class with a destructor: runs `__dtor` + `libc::free` on
+        // An owned class: runs `__dtor` (when registered) + `libc::free` on
         // every live slot, emitted only against proof no other owner holds them
-        // (`peel_class_id` can't tell the two apart from the element type alone).
+        // (`peel_class_id` can't tell the two apart from the element type
+        // alone).
         if matches!(owns.objects, SlotOwnership::Owned) {
             if let Some(class) = elem.peel_class_id() {
-                if has_dtor(class) {
+                let answers = facts.answers(class);
+                if answers.has_dtor {
                     return Self::DtorThenFree(class);
                 }
-                if is_trait(class) {
+                if answers.is_trait {
                     return Self::TraitObject(class);
+                }
+                // The wrapper a class *instance* carries states that the slot
+                // owns a heap allocation, even with no registered `drop()`.
+                if answers.is_heap_class || wraps_owned_class(elem) {
+                    return Self::DtorThenFree(class);
                 }
             }
         }
@@ -266,6 +354,8 @@ impl ArrayElementCleanup {
 
 #[cfg(test)]
 mod tests {
+    use crate::ty::ElementClassFacts;
+
     use super::*;
 
     // ── ArrayElementCleanup::classify ───────────────────────────────
@@ -324,6 +414,31 @@ mod tests {
         assert_eq!(got, ArrayElementCleanup::None);
     }
 
+    /// The wrapper `HeapOwned<User(class)>` alone says the slot owns a heap
+    /// allocation, so a caller without the type table still frees it.
+    #[test]
+    fn test_classify_heap_owned_class_without_dtor_frees_the_slot() {
+        let class = TypeId::new(3);
+        let heap = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let nullable = HirType::Nullable(Box::new(heap.clone()));
+        for elem in [heap, nullable] {
+            assert_eq!(
+                ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::owns_objects()),
+                ArrayElementCleanup::DtorThenFree(class),
+                "{elem:?} owns a heap instance"
+            );
+        }
+        // The wrapper around a non-class pointee owns no class instance.
+        assert_eq!(
+            ArrayElementCleanup::classify(
+                &HirType::HeapOwned(Box::new(HirType::I32)),
+                |_| false,
+                ElementOwnership::owns_objects()
+            ),
+            ArrayElementCleanup::None
+        );
+    }
+
     #[test]
     fn test_classify_bare_class_without_dtor_is_none() {
         let class = TypeId::new(3);
@@ -333,6 +448,49 @@ mod tests {
         // and not from a withheld proof.
         let got = ArrayElementCleanup::classify(&elem, |_| false, ElementOwnership::owns_objects());
         assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// A heap class with no `drop()` still owns the allocation `new` made, so
+    /// the slot's teardown frees it even though there is no destructor to run.
+    #[test]
+    fn test_classify_heap_class_without_dtor_frees_the_slot() {
+        let class = TypeId::new(3);
+        let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let got = ArrayElementCleanup::classify_with_facts(
+            &elem,
+            ElementClassFacts {
+                has_dtor: |_| false,
+                is_trait: |_| false,
+                is_heap_class: |id| id == class,
+            },
+            ElementOwnership::owns_objects(),
+        );
+        assert_eq!(got, ArrayElementCleanup::DtorThenFree(class));
+    }
+
+    /// The negative half: an inline struct/enum or a handle releases no slot;
+    /// naming `DtorThenFree` would hand `libc::free` an interior pointer.
+    #[test]
+    fn test_classify_inline_or_handle_class_without_dtor_releases_no_slot() {
+        let id = TypeId::new(3);
+        for elem in [
+            HirType::User(id),
+            HirType::Nullable(Box::new(HirType::User(id))),
+        ] {
+            assert_eq!(
+                ArrayElementCleanup::classify_with_facts(
+                    &elem,
+                    ElementClassFacts {
+                        has_dtor: |_| false,
+                        is_trait: |_| false,
+                        is_heap_class: |_| false,
+                    },
+                    ElementOwnership::owns_objects(),
+                ),
+                ArrayElementCleanup::None,
+                "{elem:?} is not a heap class and owns no separate slot"
+            );
+        }
     }
 
     /// An owned `string` element (a collection's stamped backing field)

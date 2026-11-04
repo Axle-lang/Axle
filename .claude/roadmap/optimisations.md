@@ -79,10 +79,13 @@ couche. Les numéros sont stables (`README.md`).
 | 2.5 | Quantiseur : transposition en registres | 🟡 | bloqué (forme des données) |
 | 2.6 | numéro retiré | — | — |
 | 2.7 | Le vectoriseur choisit la mauvaise boucle du nid | 🔴 | ouvert |
+| 2.8 | La conversion couleur (trois stores, lectures à pas 3) reste scalaire : deux tiers de l'écart `-O1` → `-O3` | 🟡 | ouvert |
 | 3.1 | numéro retiré | — | — |
 | 3.2 | numéro retiré | — | — |
 | 3.3 | numéro retiré | — | — |
 | 3.4 | Chemin froid d'un `catch` et enregistrement des classes | 🟢 | partiel |
+| 3.5 | Un spawn à résultat boxé paie un poll même quand la cible ne lève pas | 🟢 | ouvert |
+| 3.6 | La chaîne de catch est une cascade `icmp eq`/`or` en O(sous-classes) | 🟢 | ouvert |
 | 4 | Longueur d'une chaîne comme fait porté par sema | 🟡 | ouvert |
 | 5.1 | TBAA / `noalias` pour tableaux parallèles | 🟡 | partiel (arbre struct-path établi) |
 | 5.2 | Alignement promis par l'allocateur | 🟡 | ouvert |
@@ -92,6 +95,7 @@ couche. Les numéros sont stables (`README.md`).
 | 5.6 | Ce qui ne concerne que le build debug | 🟢 | hors fait manquant |
 | 5.7 | Fast-math en opt-in | 🟡 | ouvert |
 | 5.8 | Tableau statique temporaire copié à chaque site d'appel | 🟢 | ouvert |
+| 5.9 | Un récepteur de type valeur-tableau se rematérialise à chaque site d'accès | 🟢 | ouvert |
 | 6 | Backend et éditeur de liens | 🟢 | ouvert, table |
 | 7 | Bloqué sur un prérequis absent | — | bloqué, table |
 | 8 | Explicitement refusés | — | refusé, table |
@@ -570,6 +574,45 @@ la mauvaise ».
 
 ---
 
+### 2.8 — Un corps à plusieurs stores n'est pas vectorisé, et c'est la conversion couleur
+
+`auto_vectorize` n'admet qu'un corps d'**une** écriture, indexée comme ses sources :
+« the body is not one `d[i] = <expression>` », 39 des 70 refus que le journal de
+décisions enregistre sur `tests/programs/jpeg` (22 autres tombent sur « a bound is not a
+literal », 2 sur « not a same-index rebuild »).
+La conversion RGB → YCbCr de `convertRowsScalar` est trois stores et trois lectures à
+pas 3 (`pixels[3x]`, `[3x+1]`, `[3x+2]`) : elle est refusée. À `-O3`, LLVM la vectorise
+lui-même — `<48 x i8>` chargé, trois `shufflevector` à pas 3, la multiplication fixe en
+`<16 x i32>`, lisible entre l'entrée et `convertRowsScalar.exit` de `transformMcuRow`.
+À `-O1`, où le vectoriseur de LLVM ne tourne pas (`vector.body` : zéro dans l'IR `-O1`
+de jpeg), elle reste scalaire.
+
+**Mesure.** `tests/programs/jpeg`, kodim01, `-q 75 --sampling 420 --bench 7`, par
+duplication de l'appel (le second passage réécrit le même résultat) : l'étape couleur
+coûte 0,625 ms à `-O1` contre 0,220 ms à `-O3`, sur un encodage qui passe de 1,49 à
+0,90 ms. Deux tiers de l'écart `-O1` → `-O3` tiennent donc à cette seule boucle, et
+`-O1` est le niveau par défaut.
+
+**Fait manquant** : les deux faits que sema sait déjà énoncer séparément et n'emploie
+pas ensemble — la boucle a une borne commune aux trois stores, et les trois tableaux
+de destination ne s'aliassent pas (chacun est le champ d'un objet distinct). Le second
+est la preuve d'alias que §5.1 réclame.
+
+**Où** : `hir_passes/loops/auto_vectorize/` (le refus « one store ») ; le cadre existe
+déjà (résidu scalaire, version de réduction).
+**Ce qui bloque** : admettre un corps multi-store demande une preuve de non-alias entre
+destinations, que le module ne sait pas lire (§5.1). La source déplacée `s[3·i + k]`
+est déjà reconnue par le vectoriseur de LLVM ; c'est l'alias qui manque.
+**Bench / repro** : `tests/programs/jpeg` (`bench/run_matrix.ps1`), l'oracle scalaire
+étant déjà écrit (`src/color/ycbcr_scalar.axle`).
+**Garde** : un sample qui compare la conversion vectorisée à l'oracle scalaire sur
+trois largeurs (multiple de 16, résidu, 1 pixel).
+**Coût** : 🟡.
+**Dépendances** : §5.1 (fait d'alias) ; §1.3 si la largeur 16 bits (`pmullw`) est
+visée.
+
+---
+
 ## 3. Les effets — ce qu'un appel ne fait pas
 
 ### 3.4 — Le chemin froid d'un `catch` n'est pas marqué froid
@@ -590,6 +633,44 @@ l'appel de levée). Pour le `catch` lui-même, un `BranchProfile` sur le test du
 > inconditionnellement.
 
 ---
+
+### 3.5 — Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing
+
+`widen_call_result` émet `axle_has_exception()` avant de boxer tout résultat
+composite (`Tuple`, `Array`, `User` non-handle), sans consulter le fait
+`may_throw` du callee — alors que le fid est disponible sur les deux formes
+(`ConstructorLaunch.ctor_fid`, `resolve_callee`). Tous les autres sites du
+fichier sanctionnent leur poll par le stamp ; la règle documentée dans
+`exceptions.md` (« codegen skips the check for calls proven non-throwing »)
+n'est pas suivie ici.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs` (`widen_call_result`).
+
+**Docs** : `.claude/docs/codegen/lowering/exceptions.md`, `.claude/docs/codegen/lowering/concurrency.md`.
+
+**Ce qui manque** : rien — le fait existe (`callee_may_throw`), c'est la lecture
+qui n'est pas faite sur ce site. Le coût est un appel runtime non pliable par
+spawn à résultat composite non-throwing.
+
+**Garde** : un test IR-text : un spawn d'une fonction prouvée non-throwing à
+résultat boxé n'émet pas `axle_has_exception`.
+
+### 3.6 — La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause
+
+Chaque clause `catch` compare le type id de l'exception contre chaque
+sous-classe attrapable par une chaîne d'`icmp`/`or` — O(classes) par clause,
+O(clauses × classes) par site. Le même fichier sait faire autrement : le
+dispatch de trait construit déjà un `TagSwitch` en O(1) par bras.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs` (chaîne de catch).
+
+**Docs** : `.claude/docs/codegen/lowering/exceptions.md`.
+
+**Ce qui manque** : le switch sur les ids pour la chaîne de catch — la forme
+existe dans le fichier, la clause de catch ne l'utilise pas.
+
+**Garde** : un test IR-text sur un catch multi-classes : le bras est un
+`switch`, pas une cascade d'`icmp`.
 
 ## 4. Les chaînes
 
@@ -806,6 +887,25 @@ passe des tableaux temporaires.
 
 ---
 
+### 5.9 — Un récepteur de type valeur-tableau se répand dans une alloca d'entrée par site d'accès
+
+Pour un récepteur de type valeur-tableau non-`Local`/`Param`, chaque accès
+`arr[i]` matérialise le récepteur dans sa propre alloca d'entrée (alloca +
+copie), sans CSE inter-sites : `arr[i]` et `arr[j]` sur la même expression
+calculée dupliquent le spill.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs` (`entry_alloca_init` par site).
+
+**Docs** : `.claude/docs/codegen/lowering/memory.md`.
+
+**Ce qui manque** : un fait « ce récepteur d'accès est déjà matérialisé dans ce
+bloc » (la famille de caches par bloc de `ctx/cache/` est la porte) ; le
+prérequis est de prouver que l'expression réceptrice est pure et sans effet de
+bord entre les deux sites — un fait que le decision journal pourrait porter.
+
+**Garde** : un test IR-text : deux accès sur le même récepteur calculé partagent
+une alloca.
+
 ## 6. Le backend et l'éditeur de liens
 
 | Item | Ce qui bloque |
@@ -871,4 +971,3 @@ Deux gestes qui rendraient des benchs plus rapides sont écartés.
   le débit de lecture reste loin d'un débit stream mono-cœur. Le
   bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
   voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
-

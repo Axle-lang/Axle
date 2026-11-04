@@ -17,6 +17,7 @@ use std::ffi::CStr;
 // the output buffer via `write!`, sparing a `format!` String per slot.
 use std::fmt::Write as _;
 use std::os::raw::{c_char, c_int};
+use std::slice;
 
 #[path = "stdio_streams.rs"]
 mod stdio_streams;
@@ -114,10 +115,11 @@ enum Slot<'a> {
     /// An `i32` the directive above turns into a character, a boolean or a
     /// number.
     CodePoint(i32),
-    /// A `%s` argument as it crossed the C-ABI boundary: NUL-terminated, or
-    /// null. Kept as the pointer so the decode happens once, straight into the
-    /// output buffer.
-    CStr(*const c_char),
+    /// A `%s` argument: the payload pointer of an Axle `string`, or null. Its
+    /// byte length is the header that precedes the payload, not a scan to a
+    /// NUL — a payload may hold one (`stringFromBytesRaw` keeps every byte),
+    /// and a `CStr` view would stop there.
+    AxleString(*const c_char),
 }
 
 /// Append one argument slot, under the directive that consumed it. A code point
@@ -138,11 +140,16 @@ fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
         Slot::Show(d) => {
             let _ = write!(output, "{d}");
         }
-        Slot::CStr(arg) if arg.is_null() => output.push_str("(null)"),
-        Slot::CStr(arg) => {
-            // SAFETY: non-null (the arm above), NUL-terminated, and a literal or
-            // `AxleString` payload that outlives this call.
-            let bytes = unsafe { CStr::from_ptr(*arg) }.to_bytes();
+        Slot::AxleString(arg) if arg.is_null() => output.push_str("(null)"),
+        Slot::AxleString(arg) => {
+            // The length header is the payload's own count; scanning for a NUL
+            // instead would drop everything after an interior one, and
+            // `stringFromBytesRaw` can build exactly such a value.
+            let len = crate::marshal::axle_string_byte_len(*arg);
+            // SAFETY: non-null (the arm above), and every `%s` argument is an
+            // Axle `string` value codegen passes — the header invariant makes
+            // `len` bytes at `arg` readable for the duration of the call.
+            let bytes = unsafe { slice::from_raw_parts(*arg as *const u8, len as usize) };
             push_lossy(output, bytes);
         }
     }
@@ -151,6 +158,9 @@ fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
 /// Replace the `%` directives the `printf_spec` table emits (`%d`, `%ld`, `%lu`,
 /// `%f`, `%s`, `%c`, `%b`) and the escapes. The format never reaches libc's
 /// `printf`, so a directive means what the table says.
+///
+/// A directive with no argument left is copied literally: swallowing it would
+/// hide text the program wrote.
 fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
     let mut output = String::with_capacity(fmt.len());
     let bytes = fmt.as_bytes();
@@ -169,6 +179,9 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                         };
                         push_slot(&mut output, &args[arg_idx], directive);
                         arg_idx += 1;
+                    } else {
+                        output.push('%');
+                        output.push(bytes[i + 1] as char);
                     }
                     i += 2;
                 }
@@ -180,6 +193,10 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                         if arg_idx < args.len() {
                             push_slot(&mut output, &args[arg_idx], Directive::Number);
                             arg_idx += 1;
+                        } else {
+                            output.push('%');
+                            output.push('l');
+                            output.push(spec as char);
                         }
                         i += 3;
                     } else {
@@ -268,7 +285,7 @@ fn emit_formatted(stream: Stream, format: *const c_char, args: &[Slot<'_>]) -> c
 /// printf(format, string_arg) - format string with one string argument
 #[no_mangle]
 pub extern "C" fn axle_printf_s(format: *const c_char, arg: *const c_char) -> c_int {
-    emit_formatted(Stream::Stdout, format, &[Slot::CStr(arg)])
+    emit_formatted(Stream::Stdout, format, &[Slot::AxleString(arg)])
 }
 
 /// printf(format, int_arg) - format string with one i32 argument
@@ -314,7 +331,7 @@ pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
 /// eprintf(format, string_arg) - format string with one string argument, to stderr
 #[no_mangle]
 pub extern "C" fn axle_eprintf_s(format: *const c_char, arg: *const c_char) -> c_int {
-    emit_formatted(Stream::Stderr, format, &[Slot::CStr(arg)])
+    emit_formatted(Stream::Stderr, format, &[Slot::AxleString(arg)])
 }
 
 /// eprintf(format, int_arg) - format string with one i32 argument, to stderr
@@ -354,6 +371,15 @@ mod tests {
     use std::ptr;
 
     use super::*;
+
+    /// An Axle `string` for a `%s` slot: length header, the bytes verbatim
+    /// (an interior NUL included) and the trailing NUL. Ownership transfers to
+    /// the caller, which releases it with `axle_string_free`.
+    fn axle_arg(bytes: &[u8]) -> *const c_char {
+        let owned =
+            crate::marshal::AxleString::build(bytes.len(), |buf| buf.copy_from_slice(bytes));
+        owned.into_raw_i64() as *const c_char
+    }
 
     #[test]
     fn test_decode_format_null_pointer_returns_none() {
@@ -415,22 +441,62 @@ mod tests {
     #[test]
     fn test_axle_printf_s_malformed_argument_writes_the_replacement_character() {
         let fmt = CString::new("%s").expect("no interior NUL");
-        let arg = CString::new(b"ab\xFFcd".to_vec()).expect("no interior NUL");
-        let written = axle_printf_s(fmt.as_ptr(), arg.as_ptr());
+        let arg = axle_arg(b"ab\xFFcd");
+        let written = axle_printf_s(fmt.as_ptr(), arg);
         assert_eq!(written as usize, "ab\u{FFFD}cd".len());
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
+    }
+
+    /// An interior NUL belongs to the payload, not to its end: the whole string
+    /// prints. `stringFromBytesRaw` preserves such a byte, so a `%s` that
+    /// stopped there would silently drop the tail of a line.
+    #[test]
+    fn test_axle_printf_s_prints_a_string_with_an_interior_nul_whole() {
+        let fmt = CString::new("%s").expect("no interior NUL");
+        let arg = axle_arg(b"A\0B");
+        let written = axle_printf_s(fmt.as_ptr(), arg);
+        assert_eq!(written as usize, 3);
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
+    }
+
+    /// The control: the same path over a payload with no NUL, so the assertion
+    /// above is about the interior byte rather than about the length read.
+    #[test]
+    fn test_axle_printf_s_prints_a_string_without_a_nul_whole() {
+        let fmt = CString::new("%s").expect("no interior NUL");
+        let arg = axle_arg(b"AB");
+        let written = axle_printf_s(fmt.as_ptr(), arg);
+        assert_eq!(written as usize, 2);
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
+    }
+
+    /// The rendered text, not just its length: the NUL stays where the payload
+    /// put it and the byte after it is still printed.
+    #[test]
+    fn test_push_slot_renders_an_interior_nul_and_the_bytes_after_it() {
+        let arg = axle_arg(b"A\0B");
+        let out = interpolate_format("%s", &[Slot::AxleString(arg)]);
+        assert_eq!(out.as_bytes(), b"A\0B");
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
     }
 
     #[test]
     fn test_axle_printf_s_null_format_returns_negative_one() {
-        let arg = CString::new("x").expect("no interior NUL");
-        assert_eq!(axle_printf_s(ptr::null(), arg.as_ptr()), -1);
+        let arg = axle_arg(b"x");
+        assert_eq!(axle_printf_s(ptr::null(), arg), -1);
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
     }
 
     #[test]
     fn test_axle_printf_s_null_arg_substitutes_null_literal() {
         // A null string argument prints the C convention `(null)` rather
-        // than dereferencing — the guard in `axle_printf_s` before the
-        // `CStr::from_ptr` call.
+        // than dereferencing — the guard in `axle_printf_s` before the length
+        // header is read.
         let fmt = CString::new("%s").expect("no interior NUL");
         let written = axle_printf_s(fmt.as_ptr(), ptr::null());
         assert_eq!(written as usize, "(null)".len());
@@ -482,8 +548,10 @@ mod tests {
 
     #[test]
     fn test_axle_eprintf_s_null_format_returns_negative_one() {
-        let arg = CString::new("x").expect("no interior NUL");
-        assert_eq!(axle_eprintf_s(ptr::null(), arg.as_ptr()), -1);
+        let arg = axle_arg(b"x");
+        assert_eq!(axle_eprintf_s(ptr::null(), arg), -1);
+        // SAFETY: `arg` came from `axle_arg` and is released once here.
+        unsafe { crate::marshal::axle_string_free(arg) };
     }
 
     #[test]
@@ -558,6 +626,20 @@ mod tests {
             &[Slot::Show(&1i32), Slot::Show(&2i32), Slot::Show(&3i32)],
         );
         assert_eq!(out, "1 + 2 = 3 (%)");
+    }
+
+    #[test]
+    fn test_printf_directive_without_an_argument_prints_literally() {
+        // Two directives, one argument: the second is copied, so the missing
+        // argument is visible in the output instead of vanishing.
+        let out = interpolate_format("%d %d", &[Slot::Show(&1i32)]);
+        assert_eq!(out, "1 %d");
+    }
+
+    #[test]
+    fn test_printf_length_directive_without_an_argument_prints_literally() {
+        let out = interpolate_format("%ld", &[]);
+        assert_eq!(out, "%ld");
     }
 
     #[test]

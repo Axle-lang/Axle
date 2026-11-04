@@ -11,8 +11,9 @@ use axle_hir::{ArraySize, HirType, TypeId};
 
 /// `true` for a local type whose teardown frees a single-owner allocation
 /// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
-/// `FreeArray` / `DropOwnedObject` / `StackDtor`. Refcounted, weak and
-/// owning-enum locals are excluded: their discipline is balance, not release.
+/// `FreeArray` / `DropOwnedObject` / `DropTraitObject` / `StackDtor`.
+/// Refcounted, weak and owning-enum locals are excluded: their discipline is
+/// balance, not release.
 ///
 /// **Exhaustive.** A variant swept into a `_` answers "not reclaimable", which
 /// is a leak of every value the local supersedes and reads at the one call
@@ -21,20 +22,26 @@ use axle_hir::{ArraySize, HirType, TypeId};
 ///
 /// `value_dtors` names the value types that carry a teardown — a struct with
 /// owning fields. A struct local **is** its storage, so a re-assignment
-/// overwrites the fields in place and whatever they held has no name left;
-/// the reclaim releases it before the store, and scope exit releases the
-/// final value.
+/// overwrites the fields in place and whatever they held has no name left; the
+/// reclaim releases it before the store, and scope exit releases the final
+/// value.
+///
+/// `traits` names the trait ids: a `dyn Trait` local is one heap object
+/// released by tag dispatch, which the type alone cannot distinguish from a
+/// struct value.
 pub(in super::super) fn is_reclaimable_local_ty(
     ty: &HirType,
     value_dtors: &HashSet<TypeId>,
+    traits: &HashSet<TypeId>,
 ) -> bool {
     match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
             ..
         }
-        | HirType::HeapOwned(_) => true,
-        HirType::User(tid) => value_dtors.contains(tid),
+        | HirType::HeapOwned(_)
+        | HirType::TraitObject { .. } => true,
+        HirType::User(tid) => value_dtors.contains(tid) || traits.contains(tid),
 
         // A static array is inline in the frame; `Borrow`, `Ptr`, `ArenaRef`
         // and a `Vec` lane name storage somebody else releases. A `string`
@@ -71,7 +78,6 @@ pub(in super::super) fn is_reclaimable_local_ty(
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)
-        | HirType::TraitObject { .. }
         | HirType::TypeParam(_)
         | HirType::Error => false,
     }

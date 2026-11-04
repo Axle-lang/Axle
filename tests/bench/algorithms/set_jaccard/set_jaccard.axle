@@ -61,7 +61,7 @@ fn main() : i32 {
         k = k + 1;
     }
 
-    let union_size : i64 = (a.size() as i64) + (b.size() as i64) - overlap;
+    let union_size : i64 = a.size() + b.size() - overlap;
 
     println(a.size());
     println(b.size());

@@ -7,12 +7,11 @@
 //! is left here is left for a reason a reader can check rather than for want
 //! of moving it.
 //!
-//! `setEnv` / `unsetEnv` are declared `: void` with no `throws` clause, and
-//! their contract is to *refuse* — not to fail — once a thread exists. An
-//! Axle body cannot raise without declaring it, and declaring it would change
-//! the signature of a function the sample corpus calls bare. A native reports
-//! the refusal on the surface as it stands, so the surface stays as it
-//! stands.
+//! `setEnv` / `unsetEnv` are declared `! IllegalStateException`: their
+//! contract is to *refuse* once a thread exists, and a refusal the caller
+//! cannot learn about is a silent wrong answer. The declaration is what makes
+//! codegen poll the call, so the class reaches the caller's `catch` instead of
+//! surviving in the thread-local slot.
 //!
 //! The refusal itself is **not** re-implemented here: it belongs to
 //! [`axle_runtime::process_env`], which owns the single-threaded window and
@@ -29,7 +28,7 @@
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use axle_runtime::marshal::{raise, AxleString};
+use axle_runtime::marshal::{raise, AxleException, AxleString};
 use axle_runtime::process_env::{self, WriteRefused};
 use axle_stdlib_macros::axle_native;
 
@@ -53,14 +52,14 @@ fn report(refusal: WriteRefused, verb: &str) {
 }
 
 #[axle_native]
-fn __axle_stdlib_process_setEnv(key: AxleString, value: AxleString) {
+fn __axle_stdlib_process_setEnv(key: AxleString, value: AxleString, _err: *mut AxleException) {
     if let Err(refusal) = process_env::set(key.as_str(), value.as_str()) {
         report(refusal, "setEnv");
     }
 }
 
 #[axle_native]
-fn __axle_stdlib_process_unsetEnv(key: AxleString) {
+fn __axle_stdlib_process_unsetEnv(key: AxleString, _err: *mut AxleException) {
     if let Err(refusal) = process_env::unset(key.as_str()) {
         report(refusal, "unsetEnv");
     }
@@ -68,6 +67,8 @@ fn __axle_stdlib_process_unsetEnv(key: AxleString) {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use axle_runtime::exception;
     use axle_runtime::marshal::AxleException;
     use axle_runtime::spawn_latch::threads_spawned;
@@ -103,6 +104,7 @@ mod tests {
         __axle_stdlib_process_setEnv(
             AxleString::from_rust(NAME.to_string()),
             AxleString::from_rust("written".to_string()),
+            ptr::null_mut(),
         );
         let refusal = take_raised_class();
         if latched_before || refusal.is_some() {
@@ -121,7 +123,7 @@ mod tests {
             return;
         }
         assert_eq!(process_env::get(NAME).as_deref(), Some("written"));
-        __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()));
+        __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()), ptr::null_mut());
         if take_raised_class().is_none() {
             assert!(!process_env::is_set(NAME));
         }
@@ -134,7 +136,7 @@ mod tests {
         const NAME: &str = "__AXLE_STDLIB_DEFINITELY_UNSET";
         AxleException::reset_last_raised();
         let latched_before = threads_spawned();
-        __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()));
+        __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()), ptr::null_mut());
         match take_raised_class() {
             Some(class) => {
                 assert!(

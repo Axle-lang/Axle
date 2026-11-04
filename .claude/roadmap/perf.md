@@ -34,6 +34,9 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 328 | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | 🟢 | sema + codegen |
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
+| 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
+| 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
+| 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 358 | Un tampon de cadre pèse sur la pile d'une fonction récursive | 🟢 | sema + codegen |
 | 359 | La croissance de `ArrayList` clone le garde de sa copie dans chaque appel inliné | 🟡 | stdlib + sema |
@@ -42,7 +45,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
-| 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `align` retour, `!range` enum) | 🔴 | kernel + codegen |
+| 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
 | 6.2 | Sema → HIR : décisions encore dans codegen (`tbaa`, alignement) | 🟢 | sema/codegen |
 | 119 | `Shared<T>` local à un fil paie le chemin partagé (élision d'allocation perdue) | 🟡 | sema tier + codegen |
@@ -321,9 +324,9 @@ le blocker dominant ne baisse pas ; tests d'IR `field_len_ir.rs` et
 
 ### 6.0 Métadonnées LLVM — les leviers bloqués côté moteur 🔴
 
-**Coût** 🔴 (un intervalle ou un alignement perdu se paie à chaque appel).
+**Coût** 🔴 (un intervalle perdu se paie à chaque appel).
 
-**Le fait.** Trois faits que `axle_sema` prouve déjà n'ont aucun véhicule LLVM
+**Le fait.** Deux faits que `axle_sema` prouve déjà n'ont aucun véhicule LLVM
 atteignable depuis `axle_codegen`. Chacun est bloqué sur une primitive absente, pas
 sur une preuve absente.
 
@@ -334,9 +337,6 @@ sur une preuve absente.
   (`expr::args::announce_arg_range`). **Bloqué** : c'est un attribut
   ConstantRange, que inkwell n'expose pas (`create_enum_attribute`,
   `create_type_attribute`, `create_string_attribute` seulement).
-- **`align(n)` en position retour.** Le kernel expose `apply_param_align` et
-  `apply_call_param_align`, pas `apply_return_align` ; `ReturnAttrPlan` n'a pas de
-  champ d'alignement.
 - **`!range` sur un tag d'énumération.** Un enum se charge comme le struct complet
   et le tag en sort par `extractvalue` ; LLVM n'accepte `!range` que sur un
   `load` / `call` / `invoke`. Il faudrait charger le tag par un `struct_gep` + `load`
@@ -349,21 +349,19 @@ assertion fausse est le pire miscompile du catalogue) ; `hot` (aucun écrivain) 
 
 **Où.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`) ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs` ;
-`crates/3-codegen/axle_codegen_kernel/` (plans `ReturnAttrPlan`, `apply_*_align`).
+`crates/3-codegen/axle_codegen_kernel/` (primitive ConstantRange).
 
 **Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
 `.claude/docs/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
 
-**Fait manquant.** Pour `range` : rien côté sema (le fait existe). Pour `align`
-retour : la taille d'alignement du pointé, déjà calculée par `AbiLayout`. Pour
+**Fait manquant.** Pour `range` : rien côté sema (le fait existe). Pour
 `!range` enum : aucun fait, une représentation.
 
 **Ce qui bloque.** Une primitive d'attribut ConstantRange dans inkwell / llvm-sys
-(côté kernel et llvm-sys) ; un champ `align` dans `ReturnAttrPlan` ; une forme de
-chargement du tag.
+(côté kernel et llvm-sys) ; une forme de chargement du tag.
 
-**Garde.** Un test d'IR par attribut (`range` sur l'argument d'un appel, `align`
-sur le retour) qui échoue sans l'émission.
+**Garde.** Un test d'IR par attribut (`range` sur l'argument d'un appel, `!range`
+sur le tag) qui échoue sans l'émission.
 
 **Dépendances.** §6.3, §6.5 (enum).
 
@@ -428,6 +426,24 @@ est une fonction du type.
 (`check_no_local_id_in_metadata_label.sh`).
 
 ---
+
+### 470. Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` 🟡
+
+**Coût** 🟡 (chaque lecture chaude d'un `ArrayList` / `HashMap` : la longueur lue, une comparaison, sa branche et le ternaire qu'elle ouvre).
+
+**Le fait.** `h.get(0) ?? 0` sortait en `load ptr; load i64` — l'appel replié sur la lecture, sa borne prouvée par le domaine relationnel. Depuis que les positions et `size()` sont `i64`, le plafond lu à travers l'accesseur est `i64::MAX` et la preuve ne ferme plus : le module émet le champ `len`, la comparaison et les blocs `ifx.then` / `ifx.merge` d'un `??`.
+
+Même source, deux compilateurs : v0.18.3 donne `dijkstra_heap` O1 376 / O2 424 (le plancher) et **aucun** bloc `ifx.then` ; HEAD donne 478 / 490 et **32** blocs. `sort_int` O1 passe de 306 à 329. Les trappes ne bougent pas (8 / 6 et 3 / 2) : c'est du code émis en trop, pas une preuve de correction perdue.
+
+**Ce qui est fait.** `e18d09414` borne `size()` d'une classe stdlib par `STDLIB_CONTAINER_SIZE_MAX`, ce qui rouvre la porte produit `2*i+1` ; `sort_int` O2 est redescendu de 411 à 369. Les lectures d'indice simple (`get(0)`, `get(n)`, `get(smallest)`) restent gardées.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (repli de l'accesseur, relais relationnel) et son plafond de conteneur.
+
+**Repro.** `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` à `-O 1` : 32 `ifx.then`, 478 instructions ; le même fichier compilé par v0.18.3 en donne 0 et 376.
+
+**Garde.** Les deux lignes du plancher IR (`ir_floor_table.rs`) portent les chiffres courants ; quand la preuve revient, le ratchet à 5 % force à les baisser.
+
+**Sévérité** : 🟡 (le programme reste correct ; c'est du code en trop sur un chemin chaud).
 
 ## Audit IR : voxel et le corpus de benchmarks
 
@@ -1147,6 +1163,23 @@ forcée sur chaque niveau) pour toute fonction multiversionnée.
 
 ---
 
+### 462. Une plage inclusive paie un `icmp` + `br` de wrap par itération 🟢
+
+**Le fait.** Le latch inclusif ne peut pas porter `nsw`/`nuw` — le pas sort du
+domaine quand `hi` vaut le maximum du type — donc il émet un `add` wrapping
+suivi de `icmp {ult|slt} next, i` et d'un `cond_br` de sortie.
+Une borne littérale prouvée `< TYPE_MAX` rendrait les flags sûrs à nouveau et
+l'itération redeviendrait inconditionnelle.
+
+**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs`
+(`LatchOverflow`) ; le fait se stamperait en sema, avec le bump
+`CURRENT_SCHEMA_VERSION` que tout champ sérialisable exige.
+
+**Coût** 🟢 (un `icmp` + un `br` par itération sur toute plage inclusive).
+
+**Dépendances** : aucune.
+
+
 ## Allocation et propriété
 
 ### 119. Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé 🟡
@@ -1516,6 +1549,24 @@ Chaque point change la forme de l'IR émise, sans changement de comportement de 
   chaque alloca d'entrée, y compris les scalaires promus, où elle est morte.
   `entry_slot` n'a pas la classe du slot en main : sauter ces slots demande que
   l'appelant passe la classe stampée. Marginal (à confirmer).
+- **Une lecture de champ sur une struct passée par valeur copie la struct par lecture.**
+  `field_read_base_ptr` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`)
+  passe par `as_ptr_or_spill` (`crates/3-codegen/axle_codegen/src/hir_codegen/state/spill.rs`),
+  qui matérialise dans une alloca d'entrée toute valeur qui n'est pas déjà un pointeur :
+  un paramètre de type `struct`, déjà logé dans son slot d'entrée, est donc relu en
+  valeur puis recopié dans `recv.tmp`, une fois par champ lu. Compté dans l'IR brut à
+  `-O3` : 76 temporaires dans `md5sum` (380 références), 172 dans `jpeg` (860), pour des
+  structs de 16 à 120 octets. Le slot du paramètre existe déjà — `getelementptr` dedans.
+  **Fait manquant.** Aucun fait sema : c'est la lecture qui doit préférer le slot au
+  temporaire.
+- **Un `let` de type valeur passe par une alloca et est relu à chaque usage.** La fdct
+  de `tests/programs/jpeg` (`transformRowLineVector`) pose 32 allocas de `<16 x i32>`
+  par appel, y stocke ses arguments puis recharge `pair` deux fois
+  (`evenBytes` / `oddBytes`). Même famille : `addrs : i64[16]` dans `md5BatchInto`
+  garde son alloca à `-O3`, 16 stores + 16 loads par groupe de seize messages, parce
+  que la boucle de remplissage à index conditionnel empêche SROA — dérouler ses seize
+  tours, de borne littérale, suffit. Une valeur SSA quand l'initialiseur est pur et que
+  l'adresse n'est jamais prise retire l'aller-retour.
 - **Positive divisor avec dividende possiblement négatif** (E-4, moitié diviseur).
   `positive_range` ne lit que les valeurs dans `nonneg_values`, que le moteur ne
   remplit que si le dividende est aussi prouvé non négatif (`mark_nonneg` couple les
@@ -2476,7 +2527,7 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§304` | ouvert | `announce_arg_range` (`expr/args.rs:141`) émet les `assume` ; la spec `-O1` n'a ni InstCombine, ni CVP, ni GVN. |
 | `§212`, `§213` | ouverts | `field_edges` (`invariant_solve.rs:123`) interroge « chaque paire ordonnée de termes de champ » : ni constante, ni produit. `invariant/static_lengths.rs` couvre le tableau à longueur déclarée. |
 | `§6.8` | ouvert | Les blockers `NoRecognisedLengthAccessor`, `NoUpperRelation`, `LoopContainsCall`, `BoundNotLoopInvariant`, `ObligationNeverPosed` existent (`bounds_redundancy/miss.rs`, `bounds_dom/sig.rs`, `range/place.rs`) ; `length/len_source.rs` et `length/field_len/` présents. |
-| `§6.0` | ouvert | `ReturnAttrPlan` = `attrs` + `dereferenceable`, sans alignement (`attr_plan.rs:118-124`) ; `apply_param_align` et `apply_call_param_align` existent, pas `apply_return_align` ; les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
+| `§6.0` | ouvert | `range` et `!range` manquent : les sources d'inkwell 0.10.0 ne contiennent aucun attribut `ConstantRange`. |
 | `§6.3` | ouvert | `optimization/metadata/dereferenceable_md.rs` ; `mem/field.rs::attach_dereferenceable`. |
 | `§6.2` | ouvert | `metadata/tbaa/plan.rs` ; `AliasTag::of` lit le verdict `AccessBytes` de sema (`tbaa/tree.rs:338`). |
 | `§308` | ouvert | `AccessBytes::Reinterpreted => AliasTag::None` (`tbaa/tree.rs`) ; `access_bytes` est dans `hir_analyses/layout/access_bytes.rs` ; `projected_from` renvoie `Reinterpreted` pour un récepteur pointeur brut. |
@@ -2541,3 +2592,55 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `HirCastExpr::set_narrowing_fit` (public) | portes `settle_value_fit` (`range`) et `refine_width_fit` (`width_stamp`) |
 
 La ligne d'index de `§326` n'avait plus de section : elle a été retirée.
+
+## Stdlib — algorithmes et surface
+
+### 395 — `ArrayList.removeAt` réalloue tout le tampon à chaque suppression
+
+Chaque `removeAt` fait `malloc<T>(self.cap)` (zéro-initialisation de tout le
+tampon) + copie des `len` éléments + abandon de l'ancien tampon. Une boucle de
+suppression pendant parcours paie n allocations et n copies — O(n²) là où un
+shift gauche en place est O(n) au total. Le commentaire justifie la copie par
+le risque de double-déblocage du dernier élément, mais le remède in-place
+existe déjà dans la même stdlib : `HashMap.remove` / `HashSet.remove` décalent
+la responsabilité au slot avec `unsafe { releaseSlot(self.keys, slot) }`. Un
+shift gauche + `releaseSlot(self.data, self.len - 1)` sur le slot vacé donne la
+même unicité de référence sans allocation.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`).
+
+**Docs** : `.claude/docs/stdlib/collections.md`.
+
+**Repro** : 100 000 éléments, `while (list.size() > 0) { list.removeAt(0); }` —
+100 000 allocations de `cap` slots au lieu d'un seul tampon.
+
+**Coût** : 🟡 occasionnel (la suppression en masse est le cas d'usage du
+filtre).
+
+**Dépendances** : le pattern `releaseSlot` est déjà consommé en Axle pur dans
+les deux autres collections — aucune retouche sema attendue, à confirmer en
+écrivant le shift.
+
+---
+
+### 396 — `indexOf` / `lastIndexOf` sont des scans naïfs O(n·m), et `charAt(i)` est O(n)
+
+`__byteIndexOf`, `__stringLastIndexOf`, `contains` et `replace` scanment octet
+par octet sans heuristique de saut : le pire cas (`s = "aaa…b"`, `sub =
+"aaab"`) est O(n·m). Et `__charByteIndex` re-marche la chaîne depuis l'octet 0
+pour localiser le i-ème caractère : une boucle de `charAt(i)` est O(n²). Le
+runtime expose déjà un décompte de préfixe O(1) par appel ; il manque un
+équivalent « curseur » côté surface pour les parcours de caractères.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__byteIndexOf`, `__stringLastIndexOf`, `__charByteIndex`).
+
+**Docs** : `.claude/docs/stdlib/text.md`.
+
+**Coût** : 🟡 occasionnel (les corpus de tests sont petits ; le coût apparaît
+sur les textes longs).
+
+**Dépendances** : une table de sauts (bad-character) est écrivable en Axle pur
+(un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
+(une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
+existante).
+

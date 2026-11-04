@@ -146,9 +146,9 @@ fn scan_program(index: &str) -> HirProgram {
         r#"
 use std::collections::ArrayList;
 
-fn scan(h : ArrayList<i64>, n : i32) : i64 {{
+fn scan(h : ArrayList<i64>, n : i64) : i64 {{
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {{
         total = total + (h.get({index}) ?? 1);
         i = i + 1;

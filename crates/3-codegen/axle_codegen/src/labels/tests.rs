@@ -60,6 +60,19 @@ fn test_ll_match_guard_formats_index() {
     assert_eq!(ll_match_guard(4), "match.guard4");
 }
 
+#[test]
+fn test_ll_match_or_test_formats_index() {
+    assert_eq!(ll_match_or_test(1), "match.or.test1");
+}
+
+/// The or-pattern's per-branch test blocks and the arm blocks must not share a
+/// name for the same index: an or-pattern inside arm 1 would otherwise name one
+/// block twice and LLVM would rename the second.
+#[test]
+fn test_ll_match_or_test_does_not_collide_with_an_arm_block() {
+    assert_ne!(ll_match_or_test(1), ll_match_arm(1));
+}
+
 /// `ll_match_arm` / `ll_match_next` / `ll_match_guard` share the
 /// index `4` here — pairwise distinctness catches a copy-pasted
 /// factory body that forgot to change its literal prefix.
@@ -350,4 +363,14 @@ fn test_ll_thunk_result_slot_is_not_an_argument_slot() {
 #[test]
 fn test_ll_text_section_formats_name() {
     assert_eq!(ll_text_section("axle_main"), ".text.axle_main");
+}
+
+/// The join collector's header GEP and its length load are two instructions:
+/// one name for both makes LLVM rename the load, and an IR-shape guard
+/// asserting on the dump then reads a GEP where it meant a load.
+#[test]
+fn test_ll_join_len_gep_and_load_are_distinct() {
+    assert_eq!(LL_JOIN_LEN_GEP, "join.len.gep");
+    assert_eq!(LL_JOIN_LEN_LOAD, "join.len.load");
+    assert_ne!(LL_JOIN_LEN_GEP, LL_JOIN_LEN_LOAD);
 }

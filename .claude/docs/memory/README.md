@@ -189,8 +189,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
     releases the value it superseded, and the final value is released at scope
     exit (`StringFree`), unless a `return` hands it out.
 - **Refcounted and owned-string array elements.** A `T[]` whose element is
-  `Shared<U>` or a user class with a `drop()` walks the elements before
-  `libc::free(arr)`, so refcount headers and destructors fire per slot. A
+  `Shared<U>` or a heap class (with or without a `drop()`) walks the elements
+  before `libc::free(arr)`, so refcount headers and destructors fire per slot. A
   collection's stamped owned `string[]` backing field
   (`HirProgram::owned_string_array_fields`) walks the same way, with
   `axle_string_free` per non-null slot (`ArrayElementCleanup::FreeString`). A

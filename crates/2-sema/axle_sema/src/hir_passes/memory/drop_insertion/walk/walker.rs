@@ -46,6 +46,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupScope, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
@@ -161,7 +162,7 @@ pub(in super::super) struct Walker<'a> {
     pub(super) declared_throws: &'a [Raised],
     /// The program's type table — read for the `base` chain that says whether
     /// a `catch` clause receives a raised class (`unwind::unwind_reach`).
-    pub(super) types: &'a [(TypeId, HirTypeDef)],
+    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Stores whose superseded buffer was handed to a name that still reaches
     /// it. The reclaim before such a store stands down: the buffer has a
     /// releaser, and the name that has it reads the buffer below the store.
@@ -258,6 +259,9 @@ pub(in super::super) struct Walker<'a> {
     /// teardown is a dispatch over the trait's implementers rather than a
     /// destructor call.
     pub(in super::super) trait_ids: &'a HashSet<TypeId>,
+    /// Every stdlib class whose value is a registry index. An array slot of one
+    /// holds a number, so the element walk must never free it.
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// The struct types that carry a teardown — see
     /// `program::program_tables::ProgramTables::value_destructors`.
     pub(in super::super) value_destructors: HashSet<TypeId>,
@@ -292,6 +296,10 @@ pub(in super::super) struct Walker<'a> {
     /// Only the *sole ownership* half is read here; the stronger `FreshAlloc`
     /// half is codegen's, and is what stamps `noalias`.
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// The bodies a call through a trait-typed receiver may run — read beside
+    /// `returns_owned_fresh` so such a call is judged by the join over its
+    /// implementers rather than as an unresolved target.
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     /// `returns_owned_closure[fid.0]` — `Some(layout)` when that function
     /// returns a fresh heap-env closure on every path. Gates the `Call`-init
     /// `DropClosureEnv` registration for a `let g = make(...)` binding so the
@@ -336,6 +344,15 @@ pub(in super::super) struct Walker<'a> {
     /// (`reclaim::local_reclaim::flow_extra_sites`, solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(in super::super) reclaim_flow_sites: HashSet<HirNodeId>,
+    /// The `match` payload binders a stamped partial move gave the payload to
+    /// ([`HirLocal::binder_owns_payload`](axle_hir::HirLocal::binder_owns_payload)):
+    /// their union slot was cleared when the arm body started, so the binder is
+    /// that arm's releaser.
+    pub(in super::super) binder_owns_payload: HashSet<LocalId>,
+    /// The binders the next block opened must release. Set immediately before
+    /// an arm body's block and drained at that block's frame push, so a nested
+    /// block never inherits an arm's bindings.
+    pub(in super::super) pending_binders: Vec<LocalId>,
     /// Locals whose `T[]` slots hold objects nothing else can reach
     /// (`elements::elem_ownership::sole_object_owners`).
     ///

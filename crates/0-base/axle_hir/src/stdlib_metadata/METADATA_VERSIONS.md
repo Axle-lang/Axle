@@ -1199,3 +1199,25 @@ it: bincode is positional and reports no missing variant.
 **Snapshot:** unmoved — `DropTraitObject` carries the same `TypeId` + `HirExpr` +
 `bool` shape as `DropOwnedObject`, and `TraitObject(TypeId)` fits the payload of the
 widest `ArrayElementCleanup` variant.
+
+## 75 — a `match` payload binder can own the scrutinee's payload
+
+**What changed:** two serialized `HirLocal` fields,
+`binder_owns_payload: bool` and `payload_moved_out: bool`, appended after
+`refcount_pair_is_net_zero`. The first says a `match` binder took the
+scrutinee's union field; the second says an enum local's payload left through
+such a binder.
+
+**Why the bytes move:** `HirLocal` is carried inside every body a generic
+stdlib method exports wholesale, and bincode is positional: the appended bool
+adds one byte to every local record and shifts every field after it. A stale
+v74 blob read under this layout would take the next byte as the following
+local's id.
+
+**What the mis-decode would have cost:** a local's `LocalId.0` read one byte
+off — bindings resolved to the wrong slot in a stdlib generic body. No
+`#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** unmoved — the bool is absorbed by the struct's existing padding
+(`HirLocal` stays 112 bytes), and a default `HirFunction` carries no locals, so
+the encoded-length pins do not move either.

@@ -57,6 +57,16 @@ The bare path flushes stdout after each write (`write_stream` in `ffi/printf.rs`
 so a prompt printed without a newline is visible at once. `Console` does not:
 see the last row of the limits table.
 
+The bare builtins print a `string` by its Axle length header, not by scanning to
+a NUL, so a value holding an interior NUL reaches the stream whole —
+`print("A\0B")` writes three bytes. The `Console` static methods hand the
+payload to libc `fputs` / `puts`, which stop at that byte; the two spellings
+differ exactly there.
+
+A format directive with no argument left to consume is printed literally rather
+than dropped: `print("%d %d", 1)` writes `1 %d`, so an argument-count mistake is
+visible in the output.
+
 ## Surface
 
 | Method | Stream | Newline | Lowering |

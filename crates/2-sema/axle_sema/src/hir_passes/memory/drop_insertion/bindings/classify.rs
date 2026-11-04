@@ -15,6 +15,7 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId,
 };
@@ -23,6 +24,12 @@ use crate::hir_passes::memory::drop_insertion::program::owned_object::{self, Own
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
+    /// `true` when `id` names a heap class — not an inline struct/enum and not
+    /// a stdlib handle, whose value is a registry index.
+    pub(in super::super) fn is_heap_class(&self, id: TypeId) -> bool {
+        axle_hir::ty::is_heap_class(self.types, self.handle_classes, id)
+    }
+
     /// The release a single-heap-object binding owes, answered against this
     /// program's trait set — the one fact the binding's type cannot carry.
     pub(in super::super) fn owned_object_drop(&self, ty: &HirType) -> Option<OwnedObjectDrop> {
@@ -127,10 +134,13 @@ impl Walker<'_> {
         } else {
             SlotOwnership::Borrowed
         };
-        ArrayElementCleanup::classify_with(
+        ArrayElementCleanup::classify_with_facts(
             elem,
-            |class| self.destructors.contains(&class),
-            |id| self.trait_ids.contains(&id),
+            ElementClassFacts {
+                has_dtor: |class| self.destructors.contains(&class),
+                is_trait: |id| self.trait_ids.contains(&id),
+                is_heap_class: |id| self.is_heap_class(id),
+            },
             ElementOwnership {
                 strings: slots,
                 objects: slots,

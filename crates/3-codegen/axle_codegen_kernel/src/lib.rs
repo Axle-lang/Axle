@@ -96,8 +96,8 @@ pub mod ir {
 /// region left open is a compile error and not a block without a terminator.
 pub mod regions {
     pub use crate::cond_branch::{
-        CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
-        NullGuard, NullGuardLabels,
+        CondBranch, CondBranchElse, CondBranchLabels, CondGuard, CondGuardLabels, GuardChain,
+        GuardChainLabels, GuardedEdge, NullGuard, NullGuardLabels,
     };
     pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
     pub use crate::fast_path::{FastPath, FastPathLabels};
@@ -276,7 +276,7 @@ pub mod machine {
     pub use crate::target::{
         baseline_cpu, build_machine, build_machine_for_key, ensure_backends_for, host_cpu,
         host_triple, pin_reloc_flags, pin_to_triple, records_pic, Machine, MachineCache,
-        MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC,
+        MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC, X86_64_BASELINE_FEATURES,
     };
     pub use crate::units::{emit_units, UnitEmitError};
 }

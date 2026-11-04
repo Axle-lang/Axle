@@ -9,10 +9,11 @@ use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy,
     BulkBounds, CmpOp, CopyBounds, FunctionId, HirAllocStrategy, HirArithBinary, HirArrayCopyStmt,
-    HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
-    HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId,
-    HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId,
-    MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
+    HirAssignExpr, HirBoundsPrecheck, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr,
+    HirFieldExpr, HirForOfStmt, HirForPattern, HirFunctionKind, HirIndexExpr, HirLValue,
+    HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef,
+    HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId,
+    RefcountAtomicity, TypeId,
 };
 
 use super::*;
@@ -132,6 +133,12 @@ fn bulk_copy_into_temp() -> HirStmt {
 }
 
 fn array_copy(dst: HirExpr, src: HirExpr) -> HirStmt {
+    array_copy_from(0, dst, src)
+}
+
+/// The bulk copy with an explicit lower bound — an offset copy is not the
+/// prefix a `realloc` carries across.
+fn array_copy_from(lo: i128, dst: HirExpr, src: HirExpr) -> HirStmt {
     HirStmt::new(
         HirStmtKind::ArrayCopy(HirArrayCopyStmt {
             dst,
@@ -139,7 +146,7 @@ fn array_copy(dst: HirExpr, src: HirExpr) -> HirStmt {
             elem_ty: HirType::I64,
             range: HirRangeBinary {
                 inclusive: false,
-                lo: Box::new(int(0)),
+                lo: Box::new(int(lo)),
                 hi: Box::new(int(8)),
                 signedness: Default::default(),
             },
@@ -263,6 +270,86 @@ fn copy_while_checked(dst: HirExpr, src: HirExpr, tail_bump: bool, checks: CopyC
 
 fn copy_while(tail_bump: bool) -> HirStmt {
     copy_while_between(self_data(), local(0), tail_bump)
+}
+
+/// Where the range loop's single store sits in its body.
+#[derive(Clone, Copy)]
+enum StorePosition {
+    /// A statement of the body.
+    Statement,
+    /// The body's value — how a body of type `Unit` parks its last statement.
+    Tail,
+}
+
+/// The shape of a `for (i of lo..hi) { dst[i] = src[i]; }` loop.
+struct RangeCopy {
+    inclusive: bool,
+    lo: i128,
+    checks: CopyChecks,
+    store: StorePosition,
+    prechecks: Vec<HirBoundsPrecheck>,
+}
+
+/// `for (i of 0..8) { dst[i] = src[i]; }` with both accesses proven.
+fn range_copy() -> RangeCopy {
+    RangeCopy {
+        inclusive: false,
+        lo: 0,
+        checks: PROVEN,
+        store: StorePosition::Statement,
+        prechecks: Vec::new(),
+    }
+}
+
+/// The range spelling of the copy: `for (i of lo..8) { dst[i] = src[i]; }`.
+fn copy_for_of_between(dst: HirExpr, src: HirExpr, shape: RangeCopy) -> HirStmt {
+    let store = copy_store(dst, src, shape.checks);
+    let body = match shape.store {
+        StorePosition::Statement => HirBlock::new(vec![store], sp()),
+        StorePosition::Tail => {
+            let HirStmtKind::Expression(tail) = store.kind else {
+                unreachable!("copy_store builds an expression statement");
+            };
+            HirBlock::with_result(Vec::new(), tail, sp())
+        }
+    };
+    HirStmt::new(
+        HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(1)),
+            iterable: expr(
+                HirType::I64,
+                HirExprKind::RangeBinary(HirRangeBinary {
+                    inclusive: shape.inclusive,
+                    lo: Box::new(int(shape.lo)),
+                    hi: Box::new(int(8)),
+                    signedness: Default::default(),
+                }),
+            ),
+            body,
+            bounds_prechecks: shape.prechecks,
+            has_outer_continue: false,
+            meta: HirLoopMeta::default(),
+        }),
+        sp(),
+    )
+}
+
+fn copy_for_of(shape: RangeCopy) -> HirStmt {
+    copy_for_of_between(self_data(), local(0), shape)
+}
+
+/// A hoisted guard in front of a loop — the reason its accesses read `Elided`.
+fn precheck() -> HirBoundsPrecheck {
+    HirBoundsPrecheck {
+        receiver: local(0),
+        len_source: HirLenSource::Unknown,
+        levels: Vec::new(),
+        base: int(0),
+        window: Default::default(),
+        extent: 1,
+        index_limit: None,
+        width: Default::default(),
+    }
 }
 
 /// `free_array(old)` releasing the block only.
@@ -405,6 +492,19 @@ fn test_realloc_idiom_bulk_array_copy_is_stamped_and_folded() {
 }
 
 #[test]
+fn test_realloc_idiom_bulk_copy_that_starts_at_an_offset_is_refused() {
+    // `dst[2..8] = src[2..8]` keeps six elements, and `[0..2]` is whatever the
+    // allocator returned. The stamp's `preserved` is the preserved *count*, so a
+    // copy with a non-zero `lo` is not the prefix `realloc` carries across.
+    let mut block = idiom(array_copy_from(2, self_data(), local(0)));
+    rewrite_block(&mut block);
+    assert_untouched(
+        &block,
+        "a copy that starts at an offset preserves no prefix",
+    );
+}
+
+#[test]
 fn test_realloc_idiom_copy_loop_with_tail_bump_is_stamped_and_folded() {
     let mut block = idiom(copy_while(true));
     rewrite_block(&mut block);
@@ -424,6 +524,118 @@ fn test_realloc_idiom_copy_loop_with_statement_bump_is_stamped_and_folded() {
         "a bump in statement position is accepted"
     );
     assert_eq!(block.stmts.len(), 2);
+}
+
+#[test]
+fn test_realloc_idiom_range_loop_copy_is_stamped_and_folded() {
+    for store in [StorePosition::Statement, StorePosition::Tail] {
+        let mut block = idiom(copy_for_of(RangeCopy {
+            store,
+            ..range_copy()
+        }));
+        rewrite_block(&mut block);
+        let stamp = stamp_of(&block).expect("a `for (i of 0..n)` copy folds");
+        assert_eq!(stamp.copy_bounds, CopyBounds::Proven);
+        assert_eq!(
+            block.stmts.len(),
+            2,
+            "the loop and the free are deleted, whichever way the store is parked"
+        );
+    }
+}
+
+/// `n` of `0..n` is the count the deleted copy preserved: the stamp must carry
+/// that expression, or the `realloc` keeps the wrong number of bytes.
+#[test]
+fn test_realloc_idiom_range_loop_copy_preserves_the_range_end() {
+    let mut block = idiom(copy_for_of(range_copy()));
+    rewrite_block(&mut block);
+    let stamp = stamp_of(&block).expect("the copy folds");
+    assert!(
+        matches!(stamp.preserved.kind, HirExprKind::IntLiteral(8)),
+        "the preserved count is the range's end, got {:?}",
+        stamp.preserved.kind
+    );
+}
+
+/// A guard on either access, or a hoisted precheck standing in for the guards
+/// of the whole loop, is a bounds obligation the folded copy still owes: the
+/// fold keeps it as one comparison ahead of the `realloc`.
+#[test]
+fn test_realloc_idiom_range_loop_copy_keeps_the_guard_it_carried() {
+    let checked = BoundsCheckPolicy::Checked;
+    let shapes = [
+        RangeCopy {
+            checks: CopyChecks {
+                write: checked,
+                ..PROVEN
+            },
+            ..range_copy()
+        },
+        RangeCopy {
+            checks: CopyChecks {
+                read: checked,
+                ..PROVEN
+            },
+            ..range_copy()
+        },
+        RangeCopy {
+            prechecks: vec![precheck()],
+            ..range_copy()
+        },
+    ];
+    for shape in shapes {
+        let mut block = idiom(copy_for_of(shape));
+        rewrite_block(&mut block);
+        let stamp = stamp_of(&block).expect("a guarded range copy still folds");
+        assert_eq!(stamp.copy_bounds, CopyBounds::Checked);
+    }
+}
+
+/// `for (i of 2..8)` keeps six elements and leaves `[0..2]` as the allocator
+/// returned it, and `0..=8` keeps nine: neither is the leading prefix whose
+/// count a `realloc` preserves.
+#[test]
+fn test_realloc_idiom_range_loop_that_is_not_a_leading_prefix_is_refused() {
+    for shape in [
+        RangeCopy {
+            lo: 2,
+            ..range_copy()
+        },
+        RangeCopy {
+            inclusive: true,
+            ..range_copy()
+        },
+    ] {
+        let mut block = idiom(copy_for_of(shape));
+        rewrite_block(&mut block);
+        assert_untouched(&block, "a range that is not `0..n` preserves no prefix");
+    }
+}
+
+/// A body that does anything besides the one store has an effect the fold
+/// would delete with the loop.
+#[test]
+fn test_realloc_idiom_range_loop_with_extra_work_is_refused() {
+    let mut loop_stmt = copy_for_of(range_copy());
+    let HirStmtKind::ForOf(fo) = &mut loop_stmt.kind else {
+        unreachable!("copy_for_of builds a range loop");
+    };
+    fo.body
+        .stmts
+        .push(HirStmt::new(HirStmtKind::Expression(bump()), sp()));
+    let mut block = idiom(loop_stmt);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "a range loop with a second statement is not a copy");
+}
+
+/// The loop must copy the old buffer into the new one: a copy between other
+/// places is not the idiom.
+#[test]
+fn test_realloc_idiom_range_loop_between_other_places_is_refused() {
+    let mut block = idiom(copy_for_of_between(local(2), local(0), range_copy()));
+    rewrite_block(&mut block);
+    assert_untouched(&block, "the loop does not fill the new allocation");
 }
 
 /// A checked access aborts when the count passes a buffer's length, and

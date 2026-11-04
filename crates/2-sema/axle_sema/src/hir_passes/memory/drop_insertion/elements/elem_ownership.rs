@@ -2,9 +2,10 @@
 //!
 //! Entry: a function body as the author wrote it, before [`super`] inserts a
 //! single cleanup, plus the callee facts the driver already holds. Exit: the set
-//! of `LocalId` whose owned-class slots nothing else holds — the evidence
-//! [`axle_hir::ArrayElementCleanup::classify`] requires before naming a
-//! `DtorThenFree`.
+//! of `LocalId` whose owned slots nothing else holds — the evidence
+//! [`axle_hir::ArrayElementCleanup::classify_with_facts`] requires before naming
+//! a `DtorThenFree`, and the `RefcountDec` / `WeakDec` it names for an
+//! overwritten slot.
 //!
 //! The kernel's release ledger guarantees one release per backing for everything
 //! filed through it. A per-slot walk files nothing: it runs `__dtor` and
@@ -43,12 +44,14 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
+use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::{disqualify, Returns};
 use super::owned_array_producers::call_returns;
 
-/// Which `T[]` bindings an element-ownership proof is asked about.
+/// What `T[]` bindings an element-ownership proof is asked about.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in super::super) enum AskedOf {
     /// The arrays whose slots owe a per-slot release — the question a cleanup
@@ -63,12 +66,17 @@ pub(in super::super) enum AskedOf {
 
 /// What the element-ownership proof reads besides the body.
 ///
-/// `has_dtor` is the destructor registry: an element class without one owes no
-/// per-slot release, so asking about it costs a walk and buys nothing.
-/// `awaited` says which joins hand every child's value over.
+/// `has_dtor` is the destructor registry and `traits` the trait set: together
+/// they name the slots whose teardown dispatches, which is one half of "does
+/// this slot owe a release". A heap class with no `drop()` owes one anyway, so
+/// [`holds_heap_class`] is asked beside them. `awaited` says which joins hand
+/// every child's value over.
 pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
+    /// The bodies a trait-typed call may run, so a trait call's verdict is the
+    /// join over its implementers rather than an unresolved target.
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     /// Every type that names a trait: a `dyn Trait` element owes a per-slot
     /// teardown too, dispatched on the slot's runtime tag.
@@ -79,6 +87,10 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) owned_arrays: &'a [bool],
     /// The program's type table, to tell a heap class from a value type.
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
+    /// Every stdlib class whose value is a registry index rather than an
+    /// address ([`axle_hir::HirProgram::stdlib_handle_classes`]). A slot of one
+    /// is not a heap object and must not be freed.
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// Which arrays the proof answers for.
     pub(in super::super) asked_of: AskedOf,
 }
@@ -86,10 +98,14 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
 impl ElementFacts<'_, '_> {
     /// Whether the proof is asked about a binding declared `ty`.
     pub(in super::super) fn asked_about(&self, ty: &HirType) -> bool {
-        let owes_teardown = has_per_slot_teardown(ty, self.has_dtor, self.traits);
+        let owns_objects = has_per_slot_teardown(ty, self.has_dtor, self.traits);
+        // A heap class with no destructor owes a slot free all the same: its
+        // objects are `new`'d allocations. `has_per_slot_teardown` is the
+        // narrower destructor/trait question and stays so for its other reader.
+        let heap_objects = holds_heap_class(ty, self.types, self.handle_classes);
         match self.asked_of {
-            AskedOf::TeardownArrays => owes_teardown,
-            AskedOf::ObjectArrays => owes_teardown || holds_heap_class(ty, self.types),
+            AskedOf::TeardownArrays => owns_objects || has_refcount_slot(ty) || heap_objects,
+            AskedOf::ObjectArrays => owns_objects || heap_objects,
         }
     }
 
@@ -110,17 +126,61 @@ impl ElementFacts<'_, '_> {
     }
 
     fn owners(self, f: &HirFunction, returns: Returns) -> HashSet<LocalId> {
-        let candidates = candidates(f, &self);
+        let deferred = deferred_acquired(f, &|value| self.acquires_a_fresh_buffer(value));
+        let candidates = candidates(f, &self, &deferred);
         if candidates.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f, returns);
+        let disqualified = disqualify(&candidates, &self, f, returns, &deferred);
         candidates.difference(&disqualified).copied().collect()
+    }
+
+    /// `true` when `value` is a buffer this scope acquired outright: an
+    /// allocation made here, a call proven to hand back a fresh array whose live
+    /// slots nobody else owns, or the block a literal lowers to — whose tail is
+    /// the temp the literal filled, released by the binding that takes it over.
+    /// The one question both a declaration and the store that fills a `null`
+    /// binding ask.
+    pub(in super::super) fn acquires_a_fresh_buffer(&self, value: &HirExpr) -> bool {
+        allocates_fresh_buffer(value, self.awaited)
+            || call_returns_owned_array(value, self)
+            || self.block_tail_acquires(value)
+    }
+
+    /// `true` when `value` is a block whose tail is a binding that block
+    /// declares and fills with a buffer this scope acquired. An array literal
+    /// lowers to exactly that (`{ let t = malloc<…>; t[0] = new P(); t }`), and
+    /// the temp owes no release of its own — the declaration it flows into
+    /// takes the buffer over, which is why only that declaration's slot walk
+    /// can free the objects.
+    fn block_tail_acquires(&self, value: &HirExpr) -> bool {
+        let HirExprKind::Block(block) = &value.kind else {
+            return false;
+        };
+        let Some(tail) = &block.result else {
+            return false;
+        };
+        let HirExprKind::Local(id) = &tail.kind else {
+            return false;
+        };
+        block.stmts.iter().any(|stmt| {
+            matches!(
+                &stmt.kind,
+                HirStmtKind::VariableDecl(decl)
+                    if decl.local == *id
+                        && decl
+                            .init
+                            .as_ref()
+                            .is_some_and(|init| self.acquires_a_fresh_buffer(init))
+            )
+        })
     }
 }
 
 /// Condition 0 — **this scope acquired the buffer**, and its elements are a
-/// class whose destructor the per-slot walk would run.
+/// class the per-slot walk releases: a destructor to run, a trait to dispatch
+/// on, or a heap allocation to free even though the class declares no
+/// destructor.
 ///
 /// A buffer that arrives by any other route (a parameter, a field read, a
 /// re-bind) holds objects somebody else filled in, and an alias has no stores of
@@ -139,10 +199,15 @@ impl ElementFacts<'_, '_> {
 /// A `string[]` is a candidate through an awaited join alone: its other
 /// producers are `ffi_string_ownership`'s array half, which runs once this
 /// pass has emitted the release it upgrades.
-fn candidates(f: &HirFunction, element: &ElementFacts<'_, '_>) -> HashSet<LocalId> {
+fn candidates(
+    f: &HirFunction,
+    element: &ElementFacts<'_, '_>,
+    deferred: &HashSet<LocalId>,
+) -> HashSet<LocalId> {
     let mut out = HashSet::new();
     let mut c = Candidates {
         element,
+        deferred,
         out: &mut out,
     };
     walk_hir_function(&mut c, f);
@@ -151,24 +216,33 @@ fn candidates(f: &HirFunction, element: &ElementFacts<'_, '_>) -> HashSet<LocalI
 
 struct Candidates<'e, 'a, 'b> {
     element: &'e ElementFacts<'a, 'b>,
+    /// The bindings whose value arrives by a store rather than the declaration
+    /// — see [`deferred_acquired`].
+    deferred: &'e HashSet<LocalId>,
     out: &'e mut HashSet<LocalId>,
 }
 
 impl HirVisit for Candidates<'_, '_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = d.init.as_ref() {
-                let candidate = if self.element.asked_about(&d.ty) {
-                    allocates_fresh_buffer(init, self.element.awaited)
-                        || call_returns_owned_array(init, self.element)
-                } else {
+            let candidate = if !self.element.asked_about(&d.ty) {
+                d.init.as_ref().is_some_and(|init| {
                     d.ty.is_dynamic_array()
                         && matches!(d.ty.array_element(), Some(HirType::String))
                         && self.element.awaited.join_slots_owned(init)
-                };
-                if candidate {
-                    self.out.insert(d.local);
-                }
+                })
+            } else {
+                // A value-less binding (`let mut all : ProcInfo[];`) has no
+                // initialiser to read: the store that fills it is the evidence,
+                // and `deferred` already holds the bindings every such store
+                // clears.
+                self.deferred.contains(&d.local)
+                    || d.init
+                        .as_ref()
+                        .is_some_and(|init| self.element.acquires_a_fresh_buffer(init))
+            };
+            if candidate {
+                self.out.insert(d.local);
             }
         }
         walk_hir_stmt(self, stmt);
@@ -219,10 +293,37 @@ pub(super) fn has_per_slot_teardown(
         .is_some_and(|c| has_dtor.contains(&c) || traits.contains(&c))
 }
 
+/// Whether a dynamic `T[]` of this declared type holds slots that owe a
+/// refcount release — the `Shared<U>` / `Weak<U>` arrays.
+///
+/// They are not object owners ([`has_per_slot_teardown`] excludes them: a
+/// decrement balances a count, it does not free storage), but they are still
+/// **owned slots**: overwriting one must decrement what it held. The reclaim
+/// proof is asked about them for that reason, and the same store-never-read
+/// walk answers it.
+fn has_refcount_slot(ty: &HirType) -> bool {
+    let elem = match ty {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } => elem.as_ref(),
+        other => match other.peel_pointer() {
+            Some(elem) => elem,
+            None => return false,
+        },
+    };
+    matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_))
+}
+
 /// Whether a dynamic `T[]` of this declared type holds heap-class objects the
 /// array would own — [`has_per_slot_teardown`] without the destructor
-/// requirement. A struct or enum element is stored inline and is not one.
-fn holds_heap_class(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> bool {
+/// requirement. A struct or enum element is stored inline and is not one, and a
+/// stdlib handle holds a registry index rather than an address.
+fn holds_heap_class(
+    ty: &HirType,
+    types: &[(TypeId, HirTypeDef)],
+    handle_classes: &HashSet<TypeId>,
+) -> bool {
     let elem = match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
@@ -236,12 +337,8 @@ fn holds_heap_class(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> bool {
     if matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)) {
         return false;
     }
-    elem.peel_class_id().is_some_and(|class| {
-        matches!(
-            types.get(class.0 as usize),
-            Some((_, HirTypeDef::Class { .. }))
-        )
-    })
+    elem.peel_class_id()
+        .is_some_and(|class| axle_hir::ty::is_heap_class(types, handle_classes, class))
 }
 
 /// `true` when `init` mints the buffer here — see [`candidates`] for the two
@@ -255,6 +352,10 @@ fn holds_heap_class(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> bool {
 /// an alias fills a slot with an object its real owner still releases.
 pub(super) fn allocates_fresh_buffer(init: &HirExpr, awaited: &AwaitedValues<'_>) -> bool {
     match &peel_transparent(init).kind {
+        // Zeroing is `alloc_routing`'s decision, and that analysis runs after
+        // this transform: reading its stamp here would be a write-after-read.
+        // The shared classifier makes the two agree — an element that earns a
+        // per-slot walk is the one the router zeroes.
         HirExprKind::MallocArray(_) => true,
         HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => awaited.join_slots_owned(init),
         // A literal fills its slots at construction, so each element
@@ -278,6 +379,7 @@ pub(super) fn stores_fresh_object_shape(value: &HirExpr) -> bool {
     matches!(
         peel_transparent(value).kind,
         HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NullLiteral

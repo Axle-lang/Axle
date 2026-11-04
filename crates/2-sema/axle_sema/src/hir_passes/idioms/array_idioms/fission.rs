@@ -15,8 +15,10 @@
 //! unconditionally covers the whole range, so it cannot express "stopped early".
 //! Excluding every early exit guarantees the residual loop completes all `N`
 //! iterations, so which one runs first is behaviourally irrelevant. Write targets
-//! are additionally checked against the induction variable and the buffer-root
-//! locals, so no "other" statement can re-point the array or the counter.
+//! are additionally checked against every local the peeled op or the loop header
+//! reads — the induction variable, the buffer roots, the range bound and the fill
+//! value — so no "other" statement can re-point the array, the counter, or a
+//! bound/operand the bulk op evaluates only once.
 //!
 //! The peel leaves the residual loop over the same range, so both the bulk op and
 //! the loop cover `0..n`; fission decides only which runs first, never what either
@@ -24,7 +26,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{
+    collect_local_reads, HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
+    HirStmtKind, LocalId,
+};
 
 use super::alias::peel_local;
 use super::recognise::NormalisedLoop;
@@ -68,7 +73,7 @@ pub(super) fn try_peel(
         found = Some((idx, bulk));
     }
     let (peeled_idx, bulk) = found?;
-    let touched = touched_locals(induction, &bulk)?;
+    let touched = touched_locals(induction, lp.range, &bulk)?;
     let all_others_safe = body
         .stmts
         .iter()
@@ -88,25 +93,49 @@ pub(super) fn try_peel(
     Some((bulk, HirBlock::new(residual_stmts, body.span)))
 }
 
-/// The induction variable plus the buffer-root local(s) the peeled bulk
-/// op touches — an "other" statement must write none of these. `None`
-/// when the bulk is not one of the three array-bulk statements
-/// `recognise_assign` produces: fission then declines (fail-safe), rather
-/// than under-populate `touched` and let a buffer-reassigning statement
-/// slip through as "independent".
-fn touched_locals(induction: LocalId, bulk: &HirStmt) -> Option<HashSet<LocalId>> {
+/// Every local whose write by a sibling would make the residual loop and the
+/// peeled op disagree: the induction, the buffer root(s), and the locals read
+/// by the loop's range, the bulk op's own range, or the fill value.
+///
+/// `None` when `bulk` is not one of the three array-bulk statements
+/// `recognise_assign` produces — fission then declines rather than
+/// under-populate `touched`.
+fn touched_locals(
+    induction: LocalId,
+    range: &HirRangeBinary,
+    bulk: &HirStmt,
+) -> Option<HashSet<LocalId>> {
     let mut touched = HashSet::new();
     touched.insert(induction);
+    extend_range_reads(&mut touched, range);
     let roots: [Option<LocalId>; 2] = match &bulk.kind {
-        HirStmtKind::ArrayFill(f) => [peel_local(&f.dst), None],
-        HirStmtKind::ArrayCopy(c) => [peel_local(&c.dst), peel_local(&c.src)],
+        HirStmtKind::ArrayFill(f) => {
+            extend_range_reads(&mut touched, &f.range);
+            touched.extend(collect_local_reads(&f.value));
+            [peel_local(&f.dst), None]
+        }
+        HirStmtKind::ArrayCopy(c) => {
+            extend_range_reads(&mut touched, &c.range);
+            [peel_local(&c.dst), peel_local(&c.src)]
+        }
         // `dst` and `src` share one buffer root by construction
         // (`array_move.rs` requires it), so the single `dst` root covers both.
-        HirStmtKind::ArrayMove(m) => [peel_local(&m.dst), None],
+        HirStmtKind::ArrayMove(m) => {
+            extend_range_reads(&mut touched, &m.range);
+            [peel_local(&m.dst), None]
+        }
         _ => return None,
     };
     touched.extend(roots.into_iter().flatten());
     Some(touched)
+}
+
+/// Add every local both bounds of `range` read: the range is evaluated once by
+/// the bulk op, so a sibling write to one of them changes its extent.
+fn extend_range_reads(touched: &mut HashSet<LocalId>, range: &HirRangeBinary) {
+    for bound in [&range.lo, &range.hi] {
+        touched.extend(collect_local_reads(bound));
+    }
 }
 
 /// `true` when `stmt` cannot possibly read or write the peeled bulk op's
@@ -211,6 +240,16 @@ mod tests {
     }
 
     fn fill_stmt(dst_id: u32, idx_id: u32, value: HirExpr) -> HirStmt {
+        fill_stmt_of(HirType::I32, dst_id, idx_id, value)
+    }
+
+    /// A fill of a one-byte buffer, the element width a runtime fill value
+    /// reaches (`FillByte::Runtime`).
+    fn fill_byte_stmt(dst_id: u32, idx_id: u32, value: HirExpr) -> HirStmt {
+        fill_stmt_of(HirType::I8, dst_id, idx_id, value)
+    }
+
+    fn fill_stmt_of(elem: HirType, dst_id: u32, idx_id: u32, value: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::Expression(HirExpr::new(
                 HirNodeId::new(0),
@@ -218,10 +257,7 @@ mod tests {
                 HirType::Unit,
                 HirExprKind::Assign(HirAssignExpr {
                     target: HirLValue::Index {
-                        receiver: Box::new(local(
-                            dst_id,
-                            HirType::HeapOwned(Box::new(HirType::I32)),
-                        )),
+                        receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
@@ -263,11 +299,88 @@ mod tests {
         )
     }
 
+    /// `dst[i] = src[i]` — the copy idiom, whose dynamic range is admitted with
+    /// checked bounds (unlike a fill, which the static-count gate refuses).
+    fn copy_stmt(dst_id: u32, src_id: u32, idx_id: u32) -> HirStmt {
+        let receiver = |id: u32| local(id, HirType::HeapOwned(Box::new(HirType::I32)));
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(receiver(dst_id)),
+                        idx: Box::new(local(idx_id, HirType::I64)),
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
+                    },
+                    value: Box::new(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp(),
+                        HirType::I32,
+                        HirExprKind::Index(HirIndexExpr {
+                            receiver: Box::new(receiver(src_id)),
+                            idx: Box::new(local(idx_id, HirType::I64)),
+                            idx_signedness: IndexSignedness::default(),
+                            check: BoundsCheckPolicy::default(),
+                            len_source: HirLenSource::Unknown,
+                            bytes: AccessBytes::default(),
+                        }),
+                    )),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// The two fresh buffers `copy_stmt`'s copy is between, as the alias map the
+    /// distinctness proof reads.
+    fn distinct_buffers() -> AliasMap {
+        let fresh = |id: u32| {
+            HirStmt::new(
+                HirStmtKind::VariableDecl(HirVariableDecl {
+                    local: LocalId::new(id),
+                    name: format!("b{id}"),
+                    ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                    init: Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp(),
+                        HirType::HeapOwned(Box::new(HirType::I32)),
+                        HirExprKind::ArrayRepeat {
+                            value: Box::new(int_lit(0)),
+                            count: Box::new(int_lit(16)),
+                            uninit_ok: false,
+                            strategy: HirAllocStrategy::default(),
+                            fill_byte: None,
+                            headered: false,
+                        },
+                    )),
+                    mutability: Mutability::Mutable,
+                }),
+                sp(),
+            )
+        };
+        AliasMap::build(&HirBlock::new(vec![fresh(0), fresh(3)], sp()))
+    }
+
     fn range8() -> HirRangeBinary {
         HirRangeBinary {
             inclusive: false,
             lo: Box::new(int_lit(0)),
             hi: Box::new(int_lit(8)),
+            signedness: Default::default(),
+        }
+    }
+
+    /// `0..bound` for a bound held in a local, the shape a sibling can move.
+    fn range_to(bound: u32) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(0)),
+            hi: Box::new(local(bound, HirType::I64)),
             signedness: Default::default(),
         }
     }
@@ -534,5 +647,73 @@ mod tests {
             &BodyFacts::of(&aliases, &counts(), &HashSet::new())
         )
         .is_none());
+    }
+
+    /// `a[i] = v; v = v + 1;` — the fill value is evaluated once by the peeled
+    /// op and per iteration by the source loop. A sibling that rebinds `v`
+    /// turns a gradient into a single repeated value, so the peel must decline.
+    #[test]
+    fn test_try_peel_fill_value_written_by_a_sibling_is_rejected() {
+        let body = HirBlock::new(
+            vec![fill_byte_stmt(0, 1, local(2, HirType::I8)), counter_incr(2)],
+            sp(),
+        );
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(peel(
+            LocalId::new(1),
+            &range8(),
+            &body,
+            &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+        )
+        .is_none());
+    }
+
+    /// The control: the same sibling writing an unrelated local leaves the fill
+    /// value alone, and the peel stands.
+    #[test]
+    fn test_try_peel_fill_value_untouched_by_a_sibling_still_peels() {
+        let body = HirBlock::new(
+            vec![fill_byte_stmt(0, 1, local(7, HirType::I8)), counter_incr(2)],
+            sp(),
+        );
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        assert!(peel(
+            LocalId::new(1),
+            &range8(),
+            &body,
+            &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+        )
+        .is_some());
+    }
+
+    /// `for (i = 0; i < n; i++) { dst[i] = src[i]; n = n - 1; }` — the residual
+    /// loop re-evaluates `n`, the peeled `memcpy` evaluates its range once. A
+    /// sibling that moves the bound must decline the peel.
+    #[test]
+    fn test_try_peel_range_bound_written_by_a_sibling_is_rejected() {
+        let body = HirBlock::new(vec![copy_stmt(0, 3, 1), counter_incr(4)], sp());
+        let aliases = distinct_buffers();
+        assert!(peel(
+            LocalId::new(1),
+            &range_to(4),
+            &body,
+            &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+        )
+        .is_none());
+    }
+
+    /// The control: a moving bound is not by itself a refusal — only a sibling
+    /// that writes that same local is.
+    #[test]
+    fn test_try_peel_range_bound_untouched_by_a_sibling_still_peels() {
+        let body = HirBlock::new(vec![copy_stmt(0, 3, 1), counter_incr(2)], sp());
+        let aliases = distinct_buffers();
+        assert!(peel(
+            LocalId::new(1),
+            &range_to(4),
+            &body,
+            &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+        )
+        .is_some());
     }
 }

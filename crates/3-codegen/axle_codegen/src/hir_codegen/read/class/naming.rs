@@ -11,6 +11,16 @@ pub(in crate::hir_codegen) fn is_stdlib_handle(cg: &ProgramCodegen<'_, '_>, id: 
     cg.hir.stdlib_handle_classes.contains(&id)
 }
 
+/// Whether `id` is a class that owns its heap allocation: a user or stdlib
+/// class that is not a handle. Its element slot is freed even when the class
+/// declares no destructor.
+///
+/// The answer is `axle_hir::ty::is_heap_class`, the single home of the rule;
+/// this door only supplies the program's type table and handle set.
+pub(in crate::hir_codegen) fn is_heap_class(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
+    axle_hir::ty::is_heap_class(cg.hir.types.as_slice(), &cg.hir.stdlib_handle_classes, id)
+}
+
 /// The constructor of a stdlib handle class, nominated by the pass that
 /// synthesises it as it pushes the [`FunctionId`] into the class's `methods`:
 /// the only place that knows which entry is the constructor rather than a method

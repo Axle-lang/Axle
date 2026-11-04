@@ -352,20 +352,25 @@ fn buildPayload(name : string, age : i32) : string {
     return sb.toString();
 }
 
-fn isValid(payload : string) : bool {
+fn isValid(payload : string) : bool ! ParseException {
     return jsonValidate(payload);
 }
 ```
 
 | Function | Returns | Effect |
 |---|---|---|
-| `jsonValidate(text)` | `bool` | `true` when `text` is a complete JSON document |
+| `jsonValidate(text)` | `bool` | `true` when `text` is a complete JSON document; throws `ParseException` when it nests deeper than `MAX_JSON_NESTING_DEPTH` |
 | `jsonQuoteString(s)` | `string` | `s` escaped and wrapped in double quotes |
 | `jsonEscapeString(s)` | `string` | `s` escaped, without outer quotes |
 | `jsonI64ToString(v)` | `string` | integer as JSON text |
 | `jsonF64ToString(v)` | `string` | float as JSON text; `NaN` and infinities become `null` |
 | `jsonBoolToString(b)` | `string` | `true` or `false` |
 | `jsonNull()` | `string` | the text `null` |
+
+Validation recurses, and its input is untrusted, so nesting is capped at
+`MAX_JSON_NESTING_DEPTH`. A document past the cap raises `ParseException` — a
+refusal you can catch, where descending into it would overflow the process
+stack and end the program.
 
 The second layer is a cursor, `Json`. `Json.parse` validates a document once,
 and then each accessor reads one **top-level** member by key:
@@ -540,7 +545,7 @@ works. Collect the pieces into an `ArrayList<string>`.
 ```axle
 use std::text::encoding;
 
-fn roundTrip() : string ! ParseException {
+fn roundTrip() : string ! ParseException, IllegalArgumentException {
     let bytes : string = encoding::base64Encode("Hello");   // "SGVsbG8="
     let plain : string = encoding::base64Decode(bytes);     // "Hello"
 
@@ -553,13 +558,15 @@ fn roundTrip() : string ! ParseException {
 | Function | Returns | Notes |
 |---|---|---|
 | `base64Encode(s)` / `base64UrlEncode(s)` | `string` | never fails |
-| `base64Decode(s)` / `base64UrlDecode(s)` | `string` | throws `ParseException` on a bad symbol or invalid UTF-8 |
+| `base64Decode(s)` / `base64UrlDecode(s)` | `string` | throws `ParseException` on a bad symbol or invalid UTF-8, `IllegalArgumentException` on a decoded NUL |
 | `hexEncode(s)` | `string` | two hex digits per byte, never fails |
-| `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit |
+| `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit, `IllegalArgumentException` on a decoded NUL |
 
 The *encode* direction never fails. The *decode* direction throws
-`ParseException` on malformed input, so `base64Decode` and `hexDecode` must sit
-in a function that lists `! ParseException`, or wrap the call in a `catch`.
+`ParseException` on malformed input and `IllegalArgumentException` when the
+decoded bytes hold a NUL (an Axle `string` cannot carry one), so `base64Decode`
+and `hexDecode` must sit in a function that lists both, or wrap the call in a
+`catch`.
 
 ## URLs
 

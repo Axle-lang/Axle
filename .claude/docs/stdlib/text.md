@@ -57,9 +57,22 @@ Called by name in user code:
 | `parseF64` / `parseBool` | `(string) : f64` / `bool` | `ParseException` |
 | `i64ToString` / `f64ToString` | `(i64) : string` / `(f64) : string` | — |
 | `bytesToString(buf, len)` | `(i8[], i64) : string` | — |
+| `bytesToStringStrict(buf, len)` | `(i8[], i64) : string` | `IllegalArgumentException` |
 | `bufferAddr(buf)` | `(i8[]) : i64` | — |
 
+The float and boolean parsers accept exactly the literals the source grammar
+has. `parseF64` refuses `inf`, `infinity`, `NaN` and an exponent that overflows
+to an infinity (`1e400`), so its result is always finite; underflow to zero is
+ordinary rounding and is accepted. `parseBool` accepts `true` / `false` in any
+ASCII case and refuses `1`, `0`, `yes` and `no`.
+
 `bytesToString` and `bufferAddr` are the two safe bridges the module's own string builders use. They materialise a `string` from a scratch byte buffer, and they confine the one `array → ptr` decay to a native call inside an `unsafe` block, so a call site carries no raw cast.
+
+Two gateways, not one:
+
+- **`stringFromBytes(buf : ptr, len)`** — validating. An interior NUL is refused (the payload is NUL-terminated for the C boundary, so a byte inside would cut that view short); it declares `! IllegalArgumentException` and its call site gets a post-call poll.
+- **`stringFromBytesRaw(buf : ptr, len)`** — total. Keeps every byte, and is what `bytesToString` uses: a builder derives its bytes from an Axle string or an ASCII alphabet, so the raise cannot fire there and must not make the whole string surface checked-throwing.
+- **`bytesToStringStrict`** — the validating twin of `bytesToString`, for a decoder whose output is arbitrary bytes (hex, base64).
 
 - **Rendering is a method on the value.**
   - `v.toString()` works for `i32`, `i64`, `f64`, `f32`, `bool` and the four unsigned widths. It resolves through `primitive_methods` onto `__i32ToString`, `__boolToString` and the like.
@@ -185,12 +198,18 @@ An RFC 4180 single-row parser.
 
 Recursive-descent validation and escape helpers, written in pure Axle over byte indexing, with no allocation and no FFI. The one exception is `jsonF64ToString`, which stays native to produce exact IEEE-754 shortest round-trip text. NaN and the infinities render as `null`.
 
-| fn | sig |
-|---|---|
-| `jsonValidate(text)` | `(string) : bool` |
-| `jsonEscapeString(s)` / `jsonQuoteString(s)` | `(string) : string` |
-| `jsonI64ToString(v)` / `jsonF64ToString(v)` / `jsonBoolToString(v)` | `(T) : string` |
-| `jsonNull()` | `() : string` |
+| fn | sig | throws |
+|---|---|---|
+| `jsonValidate(text)` | `(string) : bool` | `ParseException` past the nesting bound |
+| `jsonEscapeString(s)` / `jsonQuoteString(s)` | `(string) : string` | — |
+| `jsonI64ToString(v)` / `jsonF64ToString(v)` / `jsonBoolToString(v)` | `(T) : string` | — |
+| `jsonNull()` | `() : string` | — |
+
+`jsonValidate` bounds object/array nesting at `MAX_JSON_NESTING_DEPTH` (32, exported beside the function):
+
+- **Why** — every container level costs at least two stack frames, so the bound keeps a deeply nested untrusted document from overflowing the process stack (a SIGSEGV that compiled Axle cannot catch). It is the bound the compiler's frontend parser puts on untrusted source.
+- **Signal** — past the bound it raises `ParseException`, distinct from the `false` of a malformed document: a caller can tell "not JSON" from "too deep to read safely".
+- **Readers** — `Json::parse` propagates the refusal. The accessors re-walk a document already validated against the same bound; a deeper one (reachable only through the unvalidated constructor) reads as unreadable and answers their neutral values.
 
 ### `class Json`
 

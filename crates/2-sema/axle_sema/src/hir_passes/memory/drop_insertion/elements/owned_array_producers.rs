@@ -42,6 +42,7 @@ use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{
     allocates_fresh_buffer, AskedOf, ElementFacts,
 };
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The program-level tables the verdict reads.
@@ -49,9 +50,13 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 pub(in super::super) struct OwnedArrayInputs<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
+    pub(in super::super) trait_dispatch: &'a TraitDispatch,
     pub(in super::super) has_dtor: &'a HashSet<TypeId>,
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
+    /// Every stdlib class whose value is a registry index — see
+    /// [`axle_hir::HirProgram::stdlib_handle_classes`].
+    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     pub(in super::super) results: ResultProofs<'a>,
 }
 
@@ -140,11 +145,13 @@ fn hands_back_owned_array(
     let element_facts = ElementFacts {
         facts: inputs.facts,
         returns_fresh: inputs.returns_fresh,
+        trait_dispatch: inputs.trait_dispatch,
         has_dtor: inputs.has_dtor,
         traits: inputs.traits,
         awaited: &awaited,
         owned_arrays: verdicts,
         types: inputs.types,
+        handle_classes: inputs.handle_classes,
         asked_of: AskedOf::ObjectArrays,
     };
     if !element_facts.asked_about(&f.return_type) {

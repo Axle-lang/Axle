@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// An `await` in the value of a compound assignment is an eager position the
+// hoister does not descend: the await reaches the machine inline and the operand
+// is added once the future resolves. Pins the shape's lowering.
+async fn four() : i32 {
+    await Async::sleep(0);
+    return 4;
+}
+
+async fn add() : i32 {
+    let mut x : i32 = 1;
+    x += await four();
+    return x - 5;
+}
+
+fn main() : i32 {
+    return await add();
+}

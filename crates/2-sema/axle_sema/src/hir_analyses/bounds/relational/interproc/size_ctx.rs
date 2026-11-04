@@ -13,6 +13,7 @@
 //!     cannot classify contributes nothing, and the solver's wholesale
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
+use axle_common::limits;
 use axle_hir::{
     CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, ParamId, UnaryOp,
 };
@@ -88,18 +89,28 @@ impl<'a> SizeCtx<'a> {
     /// The largest value the container `e` names can report as its logical size,
     /// read off the **return width** of its recognised `.size()` accessor: a size
     /// returned as `i32` cannot exceed `i32::MAX`, because that is the value the
-    /// accessor hands back. `None` for a non-container expression or a class with
-    /// no recognised accessor — no ceiling then, which only costs a proof.
+    /// accessor hands back. A stdlib collection is further capped at
+    /// `limits::STDLIB_CONTAINER_SIZE_MAX`, since it counts elements held in
+    /// memory — the only bound an `i64` accessor can have. `None` for a
+    /// non-container expression or a class with no recognised accessor — no
+    /// ceiling then, which only costs a proof.
     ///
     /// This is what makes an index bound by a container also bound by a
     /// *constant*, and a constant bound is the only thing that can discharge the
     /// no-overflow side of the product transfer
     /// ([`crate::hir_analyses::relational::invariant::consume::close_products`]).
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
-        let bits = self.lengths.bits(class_of(&e.ty)?)?;
+        let class = class_of(&e.ty)?;
+        let bits = self.lengths.bits(class)?;
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
         // value is `2^(bits-1) − 1`.
-        Some((1i128 << (bits - 1)) - 1)
+        let width_ceiling = (1i128 << (bits - 1)) - 1;
+        // A stdlib container also holds its elements in memory, which bounds the
+        // count well under a 64-bit accessor's range.
+        if self.lengths.is_memory_backed(class) {
+            return Some(width_ceiling.min(i128::from(limits::STDLIB_CONTAINER_SIZE_MAX)));
+        }
+        Some(width_ceiling)
     }
 
     /// The container place `e` reads the size of, when `e` is `recv.size()` — a

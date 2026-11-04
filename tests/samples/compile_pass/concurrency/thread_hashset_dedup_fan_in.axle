@@ -15,18 +15,16 @@ use std::lang::IllegalStateException;
 
 // 300 insertions of `i % m`; with 300 > m every residue 0..m-1 appears, so the
 // deduped size is exactly `m`.
-fn dedup(n : i64, m : i64, out : AtomicI32) : void {
+fn dedup(n : i64, m : i64, out : AtomicI64) : void {
     let s : HashSet<i64> = new HashSet<i64>();
-    let mut i : i64 = 0;
-    while (i < n) {
+    for (i of 0..n) {
         s.add(i % m);
-        i = i + 1;
     }
     out.addAndGet(s.size());
 }
 
 fn main() : i32 ! IllegalStateException {
-    let out : AtomicI32 = new AtomicI32(0);
+    let out : AtomicI64 = new AtomicI64(0);
 
     let a : Thread = Thread::run(dedup, 300, 37, out);
     let b : Thread = Thread::run(dedup, 300, 41, out);

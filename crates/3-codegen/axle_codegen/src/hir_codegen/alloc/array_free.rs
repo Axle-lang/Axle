@@ -218,8 +218,9 @@ pub(in crate::hir_codegen) enum FreeDoor {
 /// possibly `None`) and a spawn thunk's discarded owned result
 /// ([`FreeDoor::Detached`]).
 ///
-/// A class with no destructor is skipped silently: only classes with one reach
-/// `DtorThenFree`, so a missing entry would show up as sema/codegen drift.
+/// A class with no destructor is skipped: `dtor::emit_if_any` owns that
+/// decision, and the allocation is still freed. A class reaches `DtorThenFree`
+/// whenever the slot owns a heap instance, destructor or not.
 pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,

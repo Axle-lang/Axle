@@ -65,6 +65,10 @@ pub(super) const EXACTLY_ONE_OPERAND_READS_ACCUMULATOR: &str =
 pub(super) const ADDEND_READS_ACCUMULATOR: &str = "the addend reads the accumulator";
 /// The addend is not an expression `build_vec` rebuilds from same-index loads.
 pub(super) const ADDEND_NOT_A_SAME_INDEX_REBUILD: &str = "the addend is not a same-index rebuild";
+/// The accumulator is also a loop bound, which the residual re-reads after the
+/// fold writes it.
+pub(super) const ACCUMULATOR_IS_A_LOOP_BOUND: &str =
+    "the accumulator is also a loop bound, which the residual re-reads after the fold writes it";
 
 /// The function has no fresh `LocalId` left for the rewrite's own induction or accumulator.
 pub(super) const LOCAL_ID_SPACE_EXHAUSTED: &str = "the function has no local id left to mint";

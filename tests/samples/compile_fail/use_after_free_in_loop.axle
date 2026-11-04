@@ -4,7 +4,7 @@
 // the body is walked once with the entry state — the `free(x)` on
 // iteration 1 leaves `x` Dropped, but the read on iteration 2 is
 // invisible because the analyser never re-walks the body. With
-// the fixpoint pass added in `walk_loop_body_fixpoint`, the
+// the fixpoint pass in `walk_loop_fixpoint`, the
 // post-body state widens via `meet` and the second read raises
 // E0506 as expected.
 //

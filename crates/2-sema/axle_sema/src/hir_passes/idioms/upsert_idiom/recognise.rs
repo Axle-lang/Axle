@@ -87,9 +87,15 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
     for (update_at, stmt) in stmts.iter().enumerate().skip(i + 1) {
         if let Some(updated) = update_of(stmt, &ops, class, *map, *key_local) {
             // The update expression is emitted inside the fused form, where the
-            // container has already been probed. If it reads the container, the
-            // fusion would change what it observes.
-            if mentions_local(updated, *map) {
+            // container has already been probed and the key is re-read for the
+            // miss arm. A read of the container there observes it after the probe;
+            // a *write* to the container or to the key rebinds the name the miss
+            // arm emits, so the insertion would land somewhere the source never
+            // named.
+            if mentions_local(updated, *map)
+                || assigns_local(updated, *map)
+                || assigns_local(updated, *key_local)
+            {
                 return None;
             }
             // And it is computed there with the slot already taken, so a call
@@ -192,6 +198,37 @@ fn mentions_local(expr: &HirExpr, local: LocalId) -> bool {
                 self.found = true;
             }
             walk_hir_expr(self, e);
+        }
+    }
+    let mut scan = Scan {
+        want: local,
+        found: false,
+    };
+    scan.visit_expr(expr);
+    scan.found
+}
+
+/// Whether `expr` **writes** `local` — the half a read walk cannot see.
+///
+/// An `Assign` / `Compound` / `IncDec` holds its destination in an
+/// [`HirLValue`](axle_hir::HirLValue), not a child expression, and the fused
+/// form re-reads the key for the miss arm.
+fn assigns_local(expr: &HirExpr, local: LocalId) -> bool {
+    use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
+    use axle_hir::HirLValue;
+
+    struct Scan {
+        want: LocalId,
+        found: bool,
+    }
+    impl HirVisit for Scan {
+        fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+            if matches!(lvalue, HirLValue::Local(id) if *id == self.want) {
+                self.found = true;
+            }
+            if !self.found {
+                walk_hir_lvalue(self, lvalue);
+            }
         }
     }
     let mut scan = Scan {

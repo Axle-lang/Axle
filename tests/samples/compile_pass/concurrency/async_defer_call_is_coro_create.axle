@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 7
+// A `defer` over an async function lands its call in the caller's unwind-cleanup
+// list. That list is replayed on the exception path, so a plain call left there
+// hands `i64 resume(frame*)` the user's arguments and LLVM rejects the call.
+// The call site rewriter must descend the list like it descends the body.
+async fn work() : i32 {
+    await Async::sleep(0);
+    return 1;
+}
+
+fn trigger(x : i32) : void ! RuntimeException {
+    if (x > 0) {
+        throw RuntimeException("x");
+    }
+}
+
+fn f(x : i32) : i32 ! RuntimeException {
+    defer work();
+    trigger(x);
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        return f(1);
+    } catch e : RuntimeException {
+        return 7;
+    }
+}

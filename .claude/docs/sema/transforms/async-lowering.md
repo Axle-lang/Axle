@@ -186,7 +186,7 @@ site is E0725's, and one site carries one diagnostic.
 
    (b) Hoist every await into `let __awN = await fut;` — root-position
    awaits in decls / bare exprs / assigns are already the normal form
-   and stay put. After this pass the only suspension shape is
+   and stay put. After this pass the only **segmented** suspension shape is
    `<slot> = await <fut>`. The hoist descends *unconditional* positions
    only: `child_exprs_mut` deliberately does **not** enter `match` arms or
    short-circuit operands (`&&` / `||` / `??`), because hoisting an await
@@ -194,6 +194,19 @@ site is E0725's, and one site carries one diagnostic.
    and break the short-circuit. An await left inside such an arm is lowered
    **inline** (driving the loop where the chosen arm runs), preserving the
    selection — pinned by `compile_pass/concurrency/async_await_in_match.axle`.
+   Other positions `child_exprs_mut` does not descend — an assignment
+   target's index or receiver, a `Compound` value, a block expression, a
+   `spawn` operand — also reach the machine inline, and codegen lowers them
+   there. The two spellable ones are pinned end to end:
+   `async_await_in_assign_index_target.axle` (the store lands at the index the
+   future resolved to) and `async_await_in_compound_value.axle` (the operand is
+   added once the future resolves).
+
+   Hoisting a hoisted await ahead of its host statement also moves it ahead of
+   the host's remaining operands: in `g() + await f`, `f` resolves before `g()`
+   runs. That reordering is the evaluation-order trade the single suspension
+   shape costs, and a program whose operands have order-sensitive side effects
+   around an await observes it.
 2. **`frame`** — synthesise the `__AsyncFrame$<fn>` class
    (post-freeze append, the `synth_dtor` precedent):
 
@@ -292,6 +305,16 @@ the machines — becomes `HirExprKind::CoroCreate { resume, frame_type,
 args }` (one global walk, after all machines are built, so
 async-awaits-async composes).
 
+The walk descends each raising node's **unwind-cleanup lists** as well as the
+statement stream. `defer work();` over an async `work` puts the call in the
+call site's replay snapshot, and the snapshot is replayed on the exception path,
+where a plain `Call` would hand `i64 resume(frame*)` the user's arguments.
+`CallSites::rewrite_unwind_cleanups` rewrites both lists a call carries (the
+statements replayed at once and the withheld ones owed after a `finally`), and
+`test_async_lowering_unwind_lists_hold_no_plain_call_to_an_async_fn` asserts no
+plain call to an async fn survives in any of them
+(`tests/samples/compile_pass/concurrency/async_defer_call_is_coro_create.axle` runs the shape).
+
 A callee is named two ways and both are recognised. A free function
 names itself by `FunctionId`; a method — static or not — names itself
 positionally, by `(class, slot)`, which is why the walk carries a second
@@ -303,6 +326,16 @@ does not match function signature*
 (`async_static_method_coro_create.axle`). The arguments travel verbatim
 in both shapes — an instance method's receiver is `args[0]` on both
 sides, matching the frame's first promoted field.
+
+A third spelling — a trait slot (`HirCallTarget::TraitMethod`) — names no single
+callee: codegen dispatches on the receiver's runtime `__type_id` over the
+implementor rows. A trait contract cannot be declared `async`, so an `async`
+implementation is reached by a call typed from the synchronous contract, with
+the user arguments, and no call site can become a `CoroCreate`. Trait
+conformance refuses the implementation: `signature_matches` compares `is_async`
+and raises the conformance signature diagnostic (`E0029`) before lowering runs.
+Pinned by
+`tests/samples/compile_fail/concurrency/async_trait_impl_is_refused.axle`.
 
 ## Execution model — the event loop
 
@@ -404,6 +437,6 @@ Every synthesised node carries
 |---|---|---|
 | An owned `T[]` local live across a suspension | No frame entry, so a cancel leaks its buffer. `AsyncDropKind` has no array arm. | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
 | `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | `frame_release::FrameSlots::released_slot` gives no entry, so a cancel leaks them. | `frame_release::FrameSlots::released_slot` |
-| `await` in a lazy operand (ternary branch, `match` arm, `&&` / `\|\|` / `??`) | Not hoisted and not segmented. It drives the loop inline, holding the native stack frame until it resolves. | the segmenter, if lazy operands were split into arms |
+| `await` in a lazy operand (ternary branch, `match` arm, `&&` / `\|\|` / `??`) or in a position the hoist does not descend (assignment target index, `Compound` value, block expression, `spawn` operand) | Not hoisted and not segmented. It drives the loop inline, holding the native stack frame until it resolves; the assignment/compound shapes are pinned by samples. | the segmenter, if lazy operands were split into arms |
 | `await` inside a loop, `defer` / `synchronized`, or a `try` with `finally` | Rejected by E0721 / E0722. Not modelled. | a suspension-aware loop and scope model in the segmenter |
 | A result that may alias another owner's storage, cancelled after it resolved | `async_result_drop` is `None`, so it leaks. Deliberate: freeing it would be a second free. | the alias proof in `launch_result`, once a fresh-value proof exists |

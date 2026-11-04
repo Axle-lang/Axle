@@ -9,6 +9,8 @@
 //! its `reclaim_proof` answer the stricter one an overwrite asks, where a release
 //! runs mid-scope and a second name would dangle.
 
+pub(super) mod binding_life;
+pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
 pub(super) mod element_reclaim;

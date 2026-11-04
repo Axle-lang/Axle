@@ -53,6 +53,11 @@ coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
 so an exception cannot cross a trait-typed call unhandled even though the
 concrete body is selected only at runtime by `__type_id`.
 
+A `throw f()` is one uncovered requirement when `f` itself declares the thrown
+class: the call arm reports it at the call's span and `check_throw` stays
+silent. Every other class in `f`'s set is still charged by the call arm, and a
+trait or `async` callee keeps both checks.
+
 ### A launched callee raises where its handle is consumed
 
 `spawn f()` and a call to an `async fn` hand back a `Future` handle, and
@@ -230,11 +235,21 @@ See
 ## `return_type.rs` — E0001 return compat
 
 The check is `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`. It
-checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).
+checks each `return expr` is compatible with the declared return type. The rules
+are [`../typing/assignability.md`](../typing/assignability.md)'s `Return`
+context: two integers of the same signedness, an integer into a float, and
+`f32 → f64` are accepted — **including a narrower integer width**. A narrowing
+return is not an error: `hir_passes::numeric::return_widening` wraps the value in
+a truncating `Cast`, so the conversion is explicit in the HIR and codegen has
+nothing to guess. A float into an integer, or a signedness flip, is refused.
 
 ```axle
 fn returnsI32() : i32 {
-    return 42 as i64;           // E0001 narrowing
+    return 42 as i64;           // OK: narrowed by an inserted truncating cast
+}
+
+fn returnsI32FromFloat() : i32 {
+    return 3.9;                 // E0001: float → int is refused
 }
 
 fn returnsString() : string {

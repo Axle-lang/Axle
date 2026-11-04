@@ -36,8 +36,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    collect_binding_writes, visitor, ArraySize, HirExpr, HirExprKind, HirFunction, HirMatch,
+    HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
@@ -47,11 +47,11 @@ use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::{
-    ParkedLocals, RetainsArgument,
-};
+use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
+
+use super::callee_returns::{CalleeReturns, TraitDispatch};
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -70,10 +70,9 @@ use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferre
 pub(in crate::hir_passes) fn compute(
     program: &HirProgram,
     facts: &OwnershipFacts,
+    dispatch: &TraitDispatch,
 ) -> Vec<ReturnedStorage> {
     let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
-    let resolve = |target: &HirCallTarget| facts.resolve(target);
-    let retains = |target: &HirCallTarget, position: usize| facts.retains_arg(target, position);
     // The temps a struct literal on a return path may take a buffer over from
     // — the reading `acquisition` gives the same literal bound by a `let`.
     let strings = OwnedStringProducers::build(program);
@@ -84,22 +83,17 @@ pub(in crate::hir_passes) fn compute(
         .collect();
     let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
     iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
+        let callees = CalleeReturns {
+            facts,
+            proven: verdicts,
+            dispatch,
+        };
         program
             .functions
             .iter()
             .zip(&temps)
             .zip(verdicts.iter().copied())
-            .map(|((f, temps), verdict)| {
-                verdict.max(returned_storage_under(
-                    f,
-                    temps,
-                    verdicts,
-                    ReturnCallees {
-                        resolve: &resolve,
-                        retains: &retains,
-                    },
-                ))
-            })
+            .map(|((f, temps), verdict)| verdict.max(returned_storage_under(f, temps, callees)))
             .collect()
     })
     .widened()
@@ -133,27 +127,19 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
     }
 }
 
-/// [`returned_storage_under`] for one function on its own: no callee verdict
-/// is known, so a call on a return path is `Unproven`.
+/// [`returned_storage_under`] for one function on its own: no callee verdict is
+/// known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
     returned_storage_under(
         f,
         &SoleUseTemps::default(),
-        &[],
-        ReturnCallees {
-            resolve: &|_| None,
-            retains: &|_, _| true,
+        CalleeReturns {
+            facts: &OwnershipFacts::build(&HirProgram::new()),
+            proven: &[],
+            dispatch: &TraitDispatch::default(),
         },
     )
-}
-
-/// What the path analysis asks about a callee: which function a call names, and
-/// whether it keeps an argument past the call.
-#[derive(Clone, Copy)]
-struct ReturnCallees<'a> {
-    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
-    retains: RetainsArgument<'a>,
 }
 
 /// What a call's result leaves the caller holding.
@@ -201,7 +187,7 @@ impl ReturnedStorage {
     }
 
     /// The verdict of a function whose paths yield `self` and `other`.
-    fn meet(self, other: Self) -> Self {
+    pub(super) fn meet(self, other: Self) -> Self {
         self.min(other)
     }
 }
@@ -255,8 +241,7 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
 fn returned_storage_under(
     f: &HirFunction,
     temps: &SoleUseTemps,
-    proven: &[ReturnedStorage],
-    callees: ReturnCallees<'_>,
+    callees: CalleeReturns<'_>,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
@@ -266,14 +251,22 @@ fn returned_storage_under(
         params: written_params,
     } = collect_binding_writes(&f.body);
     let transferred = Transferred::of(f, &written_locals, &written_params);
-    let parked = ParkedLocals::of(&f.body, callees.retains);
+    let parked = ParkedLocals::of(&f.body, &|target, position| {
+        callees.retains_arg(target, position)
+    });
+    let payload_binders: HashSet<LocalId> = f
+        .locals
+        .iter()
+        .filter(|local| local.binder_owns_payload)
+        .map(|local| local.id)
+        .collect();
     let mut ctx = PathCtx {
-        proven,
-        resolve: callees.resolve,
+        callees,
         temps,
         transferred: &transferred,
         written: &written_locals,
         parked: &parked,
+        payload_binders: &payload_binders,
         fresh_locals: HashMap::new(),
     };
     // The locals that hold a proven value: declared from one and never
@@ -300,8 +293,7 @@ fn returned_storage_under(
 /// caller transferred in, the slots the body writes after binding them, and
 /// the locals found to hold a proven value.
 struct PathCtx<'a> {
-    proven: &'a [ReturnedStorage],
-    resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
+    callees: CalleeReturns<'a>,
     /// The `string` temps a returned struct literal may take a buffer over
     /// from ([`SoleUseTemps`]).
     temps: &'a SoleUseTemps,
@@ -310,6 +302,11 @@ struct PathCtx<'a> {
     /// The locals and parameters the body hands to a second owner: one of them
     /// is not the caller's alone however it was declared or transferred in.
     parked: &'a ParkedLocals,
+    /// The payload binders `payload_binder_move` stamped
+    /// ([`axle_hir::HirLocal::binder_owns_payload`]): their union slot is
+    /// cleared for the arm, so a returned binder hands the payload out instead
+    /// of aliasing what the local enum still releases.
+    payload_binders: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
     fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
@@ -350,11 +347,58 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         {
             ReturnedStorage::SoleOwner
         }
-        HirExprKind::Call(call) => (ctx.resolve)(&call.target)
-            .and_then(|fid| ctx.proven.get(fid as usize).copied())
-            .unwrap_or(ReturnedStorage::Unproven),
+        HirExprKind::Call(call) => ctx.callees.verdict(&call.target),
+        HirExprKind::Match(m) => match_storage(m, ctx),
         _ => ReturnedStorage::Unproven,
     }
+}
+
+/// What a `match` hands back.
+///
+/// Over a **parameter** scrutinee, an arm whose value is one of its own payload
+/// binders hands that payload out of the enum. The callee never owned the
+/// parameter, and `store_away` records such a parameter at the `Sole` rung, so
+/// the caller has surrendered the enum and the value is the caller's to free.
+/// Every other arm is judged as its own expression, so a fresh allocation stays
+/// fresh and an unproven value keeps the whole match unproven.
+///
+/// A **local** scrutinee is proven only when the yielding binder is stamped
+/// ([`axle_hir::HirLocal::binder_owns_payload`]): the stamp cleared the union
+/// slot, so the local's scope-exit teardown does not release the payload and
+/// the value handed back has one owner — the caller. `SoleOwner` rather than
+/// `FreshAlloc`, because the enum may itself have arrived from a callee, which
+/// forbids the `noalias` promise.
+fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let scrutinee = peel_transparent(&m.scrutinee);
+    let over_parameter = matches!(
+        &scrutinee.kind,
+        HirExprKind::Param(_) | HirExprKind::SelfExpr
+    );
+    let over_local = matches!(&scrutinee.kind, HirExprKind::Local(_));
+    if !over_parameter && !over_local {
+        return ReturnedStorage::Unproven;
+    }
+    let mut verdict = ReturnedStorage::FreshAlloc;
+    for arm in &m.arms {
+        let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
+            return ReturnedStorage::Unproven;
+        };
+        let body = peel_transparent(&arm.body);
+        let yields_binder = match &body.kind {
+            HirExprKind::Local(local) => {
+                bindings.iter().any(|(_, binder)| binder == local)
+                    && (over_parameter || ctx.payload_binders.contains(local))
+            }
+            _ => false,
+        };
+        let handed_out = if yields_binder {
+            ReturnedStorage::SoleOwner
+        } else {
+            path_storage(body, ctx)
+        };
+        verdict = verdict.meet(handed_out);
+    }
+    verdict
 }
 
 /// Collects the locals declared from a proven value and never written again —
@@ -388,9 +432,10 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
-        ParamId, PassId, Reason, Stamped, TypeId,
+        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr,
+        HirExprKind, HirFunctionKind, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId,
+        HirPattern, HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, PassId, Reason,
+        Stamped, TypeId,
     };
 
     use super::*;
@@ -1009,7 +1054,7 @@ mod tests {
             vec![let_array(0, call_to(1, array_ty())), return_local(0)],
         ));
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(verdicts[0], ReturnedStorage::FreshAlloc);
         assert_eq!(
             verdicts[1],
@@ -1043,7 +1088,7 @@ mod tests {
             )],
         ));
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
     }
 
@@ -1119,7 +1164,10 @@ mod tests {
     fn test_returns_fresh_struct_literal_over_a_parked_producer_is_fresh() {
         let p = struct_over_parked_producer();
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts)[1], ReturnedStorage::FreshAlloc);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p))[1],
+            ReturnedStorage::FreshAlloc
+        );
     }
 
     /// The control: the same body read with no temps proves nothing.
@@ -1164,7 +1212,10 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(native_factory(0, true));
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::FreshAlloc]);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p)),
+            vec![ReturnedStorage::FreshAlloc]
+        );
     }
 
     /// The control: a body-less function nobody stamped — a foreign `extern`
@@ -1174,7 +1225,10 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(native_factory(0, false));
         let facts = OwnershipFacts::build(&p);
-        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::Unproven]);
+        assert_eq!(
+            compute(&p, &facts, &TraitDispatch::of(&p)),
+            vec![ReturnedStorage::Unproven]
+        );
     }
 
     /// And the seed feeds the fixpoint: a wrapper returning the factory's result
@@ -1199,7 +1253,7 @@ mod tests {
             ..Default::default()
         });
         let facts = OwnershipFacts::build(&p);
-        let verdicts = compute(&p, &facts);
+        let verdicts = compute(&p, &facts, &TraitDispatch::of(&p));
         assert_eq!(
             verdicts[1],
             ReturnedStorage::FreshAlloc,
@@ -1256,11 +1310,137 @@ fn main() : i32 {
             .find(|f| f.name == "make")
             .expect("the fixture declares make");
         let facts = OwnershipFacts::build(&program);
-        let verdicts = compute(&program, &facts);
+        let verdicts = compute(&program, &facts, &TraitDispatch::of(&program));
         assert_eq!(
             verdicts[make.id.0 as usize],
             ReturnedStorage::FreshAlloc,
             "the caller owns the returned trait application"
+        );
+    }
+
+    /// `fn mine() : Box { let s = Slot::Full(new Box()); return match s {
+    /// Slot::Full(g) => g, Slot::Empty => new Box() }; }` with `g` stamped by
+    /// `payload_binder_move`: the stamp cleared the union slot, so the local `s`
+    /// does not release the payload and the caller solely owns what comes back.
+    /// Without the stamp the same path aliases the local's release.
+    fn match_over_a_local(binder_stamped: bool) -> HirFunction {
+        let enum_ty = TypeId::new(2);
+        let scrutinee = LocalId::new(0);
+        let binder = LocalId::new(1);
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::User(enum_ty),
+            HirExprKind::EnumCtor {
+                enum_ty,
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![heap_alloc()],
+            },
+        );
+        let matched = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::User(enum_ty),
+                    HirExprKind::Local(scrutinee),
+                )),
+                arms: vec![
+                    HirMatchArm {
+                        pattern: HirPattern::EnumVariant {
+                            enum_ty,
+                            variant_index: 0,
+                            discriminant: 0,
+                            bindings: vec![(0, binder)],
+                        },
+                        guard: None,
+                        body: HirExpr::new(
+                            HirNodeId::new(0),
+                            sp(),
+                            box_ty(),
+                            HirExprKind::Local(binder),
+                        ),
+                        span: sp(),
+                    },
+                    HirMatchArm {
+                        pattern: HirPattern::EnumVariant {
+                            enum_ty,
+                            variant_index: 1,
+                            discriminant: 1,
+                            bindings: Vec::new(),
+                        },
+                        guard: None,
+                        body: heap_alloc(),
+                        span: sp(),
+                    },
+                ],
+            }),
+        );
+        let mut binder_local = HirLocal {
+            id: binder,
+            name: "g".into(),
+            ty: box_ty(),
+            span: sp(),
+            ..Default::default()
+        };
+        if binder_stamped {
+            binder_local.set_binder_owns_payload(true);
+        }
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "mine".into(),
+            kind: HirFunctionKind::Free,
+            return_type: box_ty(),
+            locals: vec![
+                HirLocal {
+                    id: scrutinee,
+                    name: "s".into(),
+                    ty: HirType::User(enum_ty),
+                    span: sp(),
+                    ..Default::default()
+                },
+                binder_local,
+            ],
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(
+                        HirStmtKind::VariableDecl(HirVariableDecl {
+                            local: scrutinee,
+                            name: "s".into(),
+                            ty: HirType::User(enum_ty),
+                            init: Some(ctor),
+                            mutability: Mutability::Immutable,
+                        }),
+                        sp(),
+                    ),
+                    HirStmt::new(HirStmtKind::Return(Some(matched)), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_match_over_a_local_with_a_stamped_binder_hands_the_payload_over() {
+        assert_eq!(
+            returned_storage(&match_over_a_local(true)),
+            ReturnedStorage::SoleOwner,
+            "the cleared union slot leaves the returned binder the payload's only owner"
+        );
+    }
+
+    #[test]
+    fn test_match_over_a_local_without_the_stamp_is_unproven() {
+        assert_eq!(
+            returned_storage(&match_over_a_local(false)),
+            ReturnedStorage::Unproven,
+            "the local enum still releases the payload, so the returned value aliases it"
         );
     }
 }

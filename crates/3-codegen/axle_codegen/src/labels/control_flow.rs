@@ -53,6 +53,10 @@ pub const LL_FOR_EXIT: &str = "for.exit";
 pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
 pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
+/// The latch compare detecting that the induction step left the counter type's
+/// domain, which is where an inclusive range ending at the type's last value
+/// exits.
+pub const LL_LOOP_IND_WRAP: &str = "loop.i.wrap";
 /// `__string_byte_len`'s length-header read — the pointer stepped
 /// back onto the header, the raw `i64` load, and the length left
 /// once the static-literal tag is masked off.

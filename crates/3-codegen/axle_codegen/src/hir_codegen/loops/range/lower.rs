@@ -12,7 +12,7 @@ use super::blocks::RangeBlocks;
 use super::body::emit_range_body;
 use super::compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
 use super::latch::{
-    emit_range_increment_in_body_tail, emit_range_update, InductionNuw, InductionStep,
+    emit_range_increment_in_body_tail, emit_range_update, InductionStep, LatchOverflow,
 };
 use super::plan::RangeLoopPlan;
 use crate::error::{internal_err, msg, CodegenError};
@@ -63,13 +63,14 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .locals
         .insert(local_id.0, LocalSlot::Direct(i_value));
 
+    let upper = UpperBound::of(range);
     emit_range_compare(
         cg,
         RangeCompare {
             i_value,
             elem_ty: plan.elem_ty,
             hi_expr: &range.hi,
-            upper: UpperBound::of(range),
+            upper,
             body_bb: blocks.body,
             exit_bb: blocks.exit,
             signedness: RangeCompare::reading_of(range.signedness),
@@ -92,8 +93,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     let step = InductionStep {
         induction: i_value,
         header_bb: blocks.header,
+        exit_bb: blocks.exit,
         vectorize_hint: plan.vectorize_hint,
-        nuw: InductionNuw::of(range.signedness),
+        overflow: LatchOverflow::of(range, upper, plan.elem_ty.scalar_signedness()),
     };
     let (next_value, increment_bb) = emit_increment(cg, &blocks, step)?;
 

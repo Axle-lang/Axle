@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
-// A binary heap over an `ArrayList<i64>` is indexed with `i64` positions
-// through the list's `i32` accessors, so every access reads `x as i32 as i64`.
+// A binary heap over an `ArrayList<i64>` whose positions are narrowed with
+// `as i32` before indexing, so every access reads `x as i32 as i64`.
 //
 // Where the relational engine proves an index inside `[0, size())`, the
 // truncation keeps its operand's value and the pair is the identity on `x`.

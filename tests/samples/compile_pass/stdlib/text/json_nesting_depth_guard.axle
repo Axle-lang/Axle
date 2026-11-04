@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// The nesting bound of the JSON validator. Its input is untrusted by
+// definition, and each container level costs at least two stack frames: with no
+// bound, a document nested far enough runs the process out of stack — a SIGSEGV
+// that no `catch` can see. Past `MAX_JSON_NESTING_DEPTH` the validator refuses
+// with the typed `ParseException`.
+//
+// The bound is imported rather than re-stated, so the accepted and refused
+// depths move with the stdlib's own constant; a document that silently changed
+// sides would turn this file red.
+//
+// exit codes:
+//   1 — a document at or just below the bound was refused
+//   2 — a document one level past the bound was accepted
+//   3 — one level past the bound raised nothing
+//   4 — a very deep document was accepted or raised nothing
+
+use std::text::json::MAX_JSON_NESTING_DEPTH;
+use std::text::json::jsonValidate;
+
+/** `depth` arrays around the scalar `0`. */
+fn nestedArrays(depth : i32) : string {
+    return "[".repeat(depth) + "0" + "]".repeat(depth);
+}
+
+fn main() : i32 ! ParseException {
+    // Just below the bound and exactly at it: both are accepted.
+    if (!jsonValidate(nestedArrays(MAX_JSON_NESTING_DEPTH - 1))) { return 1; }
+    if (!jsonValidate(nestedArrays(MAX_JSON_NESTING_DEPTH))) { return 1; }
+
+    // One level past: refused with the typed exception, and `false` is not an
+    // acceptable answer — the refusal is a policy signal, not a syntax error.
+    let mut refused : bool = false;
+    try {
+        if (jsonValidate(nestedArrays(MAX_JSON_NESTING_DEPTH + 1))) { return 2; }
+    } catch e : ParseException {
+        refused = true;
+    }
+    if (!refused) { return 3; }
+
+    // A document nested far past the bound: refused, and no crash.
+    let mut deepRefused : bool = false;
+    try {
+        if (jsonValidate(nestedArrays(10000))) { return 4; }
+    } catch e : ParseException {
+        deepRefused = true;
+    }
+    if (!deepRefused) { return 4; }
+
+    return 0;
+}

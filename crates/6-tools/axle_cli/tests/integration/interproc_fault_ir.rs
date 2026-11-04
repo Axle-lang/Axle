@@ -66,12 +66,13 @@ const DF_UNCOVERED: Reader = Reader {
     sample: "tests/samples/compile_pass/optimize/relational_interproc_dataflow_uncovered.axle",
     function: "sum_first",
 };
-const DF_CAST_COVERED: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_interproc_dataflow_cast_covered.axle",
+const DF_GUARD_COVERED: Reader = Reader {
+    sample: "tests/samples/compile_pass/optimize/relational_interproc_dataflow_guard_covered.axle",
     function: "sum_first",
 };
-const DF_CAST_UNCOVERED: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_interproc_dataflow_cast_uncovered.axle",
+const DF_GUARD_UNCOVERED: Reader = Reader {
+    sample:
+        "tests/samples/compile_pass/optimize/relational_interproc_dataflow_guard_uncovered.axle",
     function: "sum_first",
 };
 const FLOOR_COVERED: Reader = Reader {
@@ -106,20 +107,20 @@ const SELECTION_MAX_UNCOVERED: Reader = Reader {
     sample: "tests/samples/compile_pass/optimize/relational_selection_max_uncovered.axle",
     function: "pick",
 };
-const INDEX_CAST_COVERED: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_index_cast_covered.axle",
+const INDEX_IN_RANGE_COVERED: Reader = Reader {
+    sample: "tests/samples/compile_pass/optimize/relational_index_in_range_covered.axle",
     function: "siftSum",
 };
-const INDEX_CAST_UNCOVERED: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_index_cast_uncovered.axle",
+const INDEX_NARROWED_UNCOVERED: Reader = Reader {
+    sample: "tests/samples/compile_pass/optimize/relational_index_narrowed_uncovered.axle",
     function: "siftSum",
 };
-const CAST_WIDENING: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_cast_widening_covered.axle",
+const SIZE_GUARD_COVERED: Reader = Reader {
+    sample: "tests/samples/compile_pass/optimize/relational_size_guard_covered.axle",
     function: "sum_first",
 };
-const CAST_NARROWING: Reader = Reader {
-    sample: "tests/samples/compile_pass/optimize/relational_cast_narrowing_uncovered.axle",
+const SIZE_GUARD_NARROWED_UNCOVERED: Reader = Reader {
+    sample: "tests/samples/compile_pass/optimize/relational_size_guard_narrowed_uncovered.axle",
     function: "sum_first",
 };
 const SET_COVERED: &str =
@@ -225,30 +226,29 @@ fn relational_quotient_rule_bounds_the_sift_parent_index() {
 }
 
 #[test]
-fn relational_narrowing_index_cast_peels_only_within_the_size_width() {
-    // `h.get(parent as i32)`: the narrowing cast is value-preserving for an index
-    // proven `< h.size()` because the size accessor returns `i32`, so the guard
-    // folds. The control casts to `i16` — narrower than the `i32` size — so a
-    // value `< h.size()` could truncate; the peel is withheld and the guard stays.
+fn relational_index_narrowing_keeps_the_guard_it_cannot_prove() {
+    // `h.get(parent)`: an index proven `< h.size()` needs no cast, so the guard
+    // folds. The control narrows it to `i16` first — narrower than the `i64`
+    // size — so a value `< h.size()` could truncate; the narrowing is not peeled
+    // and the guard stays.
     assert_fewer_unproven_reads(
-        INDEX_CAST_COVERED,
-        INDEX_CAST_UNCOVERED,
+        INDEX_IN_RANGE_COVERED,
+        INDEX_NARROWED_UNCOVERED,
         "the width-gated narrowing peel must fold the guard the sub-width cast keeps",
     );
 }
 
 #[test]
-fn relational_size_guard_peels_only_a_value_preserving_cast() {
+fn relational_size_guard_withholds_a_narrowed_size() {
     // The container is a parameter (opaque size), so the guard is the only proof.
-    // `size_ctx` peels the widening `v.size() as i64` — the entry-fact holds and
-    // the guard folds — but must NOT peel the narrowing `v.size() as i8`, which
-    // can truncate the size: that guard stays. Peeling the narrowing cast would
-    // collapse the two (both elide) — and, for a large container, read out of
-    // bounds.
+    // The guard `n <= v.size()` establishes the entry fact and folds; the guard
+    // `n <= (v.size() as i8)` must NOT, because the narrowing can truncate the
+    // size: that guard stays. Peeling the narrowing cast would collapse the two
+    // (both elide) — and, for a large container, read out of bounds.
     assert_fewer_unproven_reads(
-        CAST_WIDENING,
-        CAST_NARROWING,
-        "only the value-preserving cast may be peeled",
+        SIZE_GUARD_COVERED,
+        SIZE_GUARD_NARROWED_UNCOVERED,
+        "only the uncast size may establish the entry fact",
     );
 }
 
@@ -268,17 +268,15 @@ fn relational_interproc_size_floor_elides_from_concrete_container_growth() {
 }
 
 #[test]
-fn relational_interproc_dataflow_guard_elides_through_a_value_preserving_cast() {
-    // The guard is `if (n <= (v.size() as i64))` — `n` is `i64`, the accessor
-    // returns `i32`. The widening cast preserves the size's value, so peeling it
-    // in `size_ctx::size_call_place` lets the dataflow prove `n <= ContainerSize(v)`
-    // and fold `sum_first`'s guard exactly as the un-cast form does; without the
-    // peel the guard is unrecognised and the covered half keeps every guard like
-    // the unguarded control (the `dijkstra_heap` `size < (h.size() as i64)` shape).
+fn relational_interproc_dataflow_guard_elides_the_read_guard() {
+    // The guard is `if (n <= v.size())`. It lets the dataflow prove
+    // `n <= ContainerSize(v)` at the call and fold `sum_first`'s guard; without
+    // recognising it the covered half keeps every guard like the unguarded control
+    // (the `dijkstra_heap` `size < h.size()` shape).
     assert_fewer_unproven_reads(
-        DF_CAST_COVERED,
-        DF_CAST_UNCOVERED,
-        "the cast guard's dataflow proof must elide the guard the unguarded control keeps",
+        DF_GUARD_COVERED,
+        DF_GUARD_UNCOVERED,
+        "the guard's dataflow proof must elide the guard the unguarded control keeps",
     );
 }
 

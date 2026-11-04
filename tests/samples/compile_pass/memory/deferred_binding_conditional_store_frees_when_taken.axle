@@ -1,0 +1,32 @@
+// A binding that receives its buffer from a store on one branch only is `null`
+// on the other. The element proof accepts it because every store hands this
+// scope a fresh array; the teardown then frees a buffer that may be absent, so
+// the null path must release nothing and the taken path must release the
+// buffer and every object in it.
+//
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+class Item {
+    pub v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+fn build() : Item[] {
+    return [new Item(1), new Item(2)];
+}
+
+fn wanted(n : i32) : i32 {
+    return n;
+}
+
+fn main() : i32 {
+    let mut items : Item[];
+    if (wanted(1) > 0) {
+        items = build();
+    }
+    return (items[0].v + items[1].v - 3) as i32;
+}

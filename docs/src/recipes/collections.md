@@ -74,9 +74,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
 | `replace(i, v)` | `T` | indexed write; returns the value it displaced; throws `IndexOutOfBoundsException` |
 | `removeAt(i)` | `T` | delete at `i` and return the removed value; throws `IndexOutOfBoundsException` |
 | `pop()` | `T \| null` | delete and return the last element; `null` when empty; constant time, no allocation |
-| `indexOf(v)` | `i32` | first index of `v`, or `-1` |
+| `indexOf(v)` | `i64` | first index of `v`, or `-1` |
 | `contains(v)` | `bool` | membership test |
-| `size()` | `i32` | element count |
+| `size()` | `i64` | element count |
 | `isEmpty()` | `bool` | `true` when `size()` is `0` |
 | `clear()` | `void` | remove every element |
 | `sort()` | `void` | ascending, in place (see [Sorting and searching](#sorting-and-searching)) |
@@ -232,6 +232,11 @@ When the index cannot be proven safe, the check and the `?? fallback` stay
 exactly as written. You never lose the safety, only the cost when the check is
 provably redundant.
 
+`size()` returns the exact element count as an `i64`. A slot `nextSlot`
+returned is read with `elementAt` (the loop protocol's unguarded read); a slot
+from anywhere else is read with `elementAtChecked`, which raises
+`IndexOutOfBoundsException` for a position the collection does not hold.
+
 ### Building from a range
 
 ```axle
@@ -336,11 +341,11 @@ so that the sum cannot overflow an `i32`:
 ```axle
 use std::collections::ArrayList;
 
-fn binarySearch(xs : ArrayList<i32>, target : i32) : i32 {
-    let mut lo : i32 = 0;
-    let mut hi : i32 = xs.size() - 1;
+fn binarySearch(xs : ArrayList<i32>, target : i32) : i64 {
+    let mut lo : i64 = 0;
+    let mut hi : i64 = xs.size() - 1;
     while (lo <= hi) {
-        let mid : i32 = lo + (hi - lo) / 2;
+        let mid : i64 = lo + (hi - lo) / 2;
         let v : i32 = xs.get(mid) ?? 0;
         if (v == target) { return mid; }
         if (v < target)  { lo = mid + 1; }
@@ -389,7 +394,7 @@ fn main() : i32 {
 | `getOrDefault(k, default)` | `V` | lookup; `default` on a miss |
 | `containsKey(k)` | `bool` | membership test |
 | `remove(k)` | `bool` | delete; `true` if the key existed |
-| `size()` | `i32` | entry count |
+| `size()` | `i64` | entry count |
 | `isEmpty()` | `bool` | `true` when `size()` is `0` |
 | `clear()` | `void` | remove every entry |
 
@@ -513,7 +518,7 @@ fn main() : i32 {
 | `add(v)` | `bool` | insert; `true` if the value was new |
 | `remove(v)` | `bool` | delete; `true` if the value existed |
 | `contains(v)` | `bool` | membership test |
-| `size()` | `i32` | element count |
+| `size()` | `i64` | element count |
 | `isEmpty()` | `bool` | `true` when `size()` is `0` |
 | `clear()` | `void` | remove every element |
 

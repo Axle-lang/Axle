@@ -167,21 +167,26 @@ fn hasEnv(key : string) : bool {
 /**
  * Set environment variable `key` to `value`; inherited by child processes.
  *
- * **Refused once the program has created a thread**, and silently: a
- * reader holds a pointer into the environment table and a write frees
- * what it replaces, with no lock either side could join. Set what a
- * program needs before it spawns.
+ * **Refused once the program has created a thread**: a reader holds a
+ * pointer into the environment table and a write frees what it replaces,
+ * with no lock either side could join. Set what a program needs before it
+ * spawns. The refusal raises `IllegalStateException` — a program that set a
+ * variable and then read back the old one has no other way to learn why.
  * @param key    environment variable name to assign.
  * @param value  value to bind; overwrites any prior binding.
+ * @throws IllegalStateException when a thread already exists, or when the
+ *         name or value contains a NUL byte.
  */
-extern "C" fn setEnv(key : string, value : string) : void;
+extern "C" fn setEnv(key : string, value : string) : void ! IllegalStateException;
 
 /**
  * Remove environment variable `key` from this process's environment.
  * Refused after a thread exists, for the reason `setEnv` gives.
  * @param key  environment variable name to remove; a no-op when already unset.
+ * @throws IllegalStateException when a thread already exists, or when `key`
+ *         contains a NUL byte.
  */
-extern "C" fn unsetEnv(key : string) : void;
+extern "C" fn unsetEnv(key : string) : void ! IllegalStateException;
 
 /**
  * Read environment variable `key`, falling back when it is unset OR set
@@ -335,7 +340,11 @@ class Process : Closeable {
     @wait(parks)
     pub extern "C" fn waitFor(self) : i32;
 
-    /** The child's exit status; only meaningful after it has exited. */
+    /**
+     * The child's exit status; only meaningful after it has exited. `-1` when
+     * it ended in a way the platform gives no exit number for — a unix signal
+     * death, or a Windows fault.
+     */
     pub extern "C" fn exitValue(self) : i32;
 
     /** True while the child is still running. */
@@ -350,10 +359,19 @@ class Process : Closeable {
     /** The child's process ID. */
     pub extern "C" fn pid(self) : i64;
 
-    /** The child's captured standard output; empty under `inheritIO`. */
+    /**
+     * The child's captured standard output; empty under `inheritIO`.
+     *
+     * Read as text, lossily: a byte sequence that is not UTF-8 becomes
+     * `U+FFFD`, and so does an interior NUL — an Axle `string` cannot carry
+     * one across the C boundary. The bytes after either stay readable.
+     */
     pub extern "C" fn getStdout(self) : string;
 
-    /** The child's captured standard error; empty under `inheritIO`. */
+    /**
+     * The child's captured standard error; empty under `inheritIO`. Read with
+     * the same lossy substitution as `getStdout`.
+     */
     pub extern "C" fn getStderr(self) : string;
 
     /**

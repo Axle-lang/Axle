@@ -13,6 +13,7 @@ use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
+use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, Raised, TryFrame};
@@ -29,6 +30,34 @@ impl Walker<'_> {
                 .errors
                 .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
         }
+    }
+
+    /// File the release an arm's stamped payload binder owes at the arm's end.
+    ///
+    /// A strong-refcounted binder is exactly-*balanced*: its dec pairs with the
+    /// call-site inc when the arm hands it on, so it registers directly — the
+    /// move-withholding concerns a single block, never a count. Every other
+    /// shape files through the one release door, which withholds it when the
+    /// arm gave the payload away: that receiver releases it and the arm owes
+    /// nothing.
+    pub(in super::super) fn register_binder_cleanup(&mut self, local: LocalId) {
+        let Some(ty) = self.local_tys.get(&local).cloned() else {
+            self.errors.push(SemanticError::cleanup_local_type_missing(
+                local.0,
+                self.fn_span,
+            ));
+            return;
+        };
+        if ty.is_strong_refcounted() {
+            if !self.consumed_by_transition(local) {
+                self.register_cleanup(local);
+            }
+            return;
+        }
+        // The binder took the field out of the scrutinee's union, so the move
+        // itself is this body's acquisition — the door that states origins is
+        // told so by the entry point it offers for it.
+        let _ = self.file_release_acquired(local, ReleasePlan::ByType);
     }
 
     /// Rewrite a `try` with its body's floor recorded **and what it receives**,

@@ -34,14 +34,17 @@ pub(in crate::hir_builder::expr::dispatch::calls) struct ResolvedMethod {
 /// (rather than copying base methods into derived tables at registration
 /// time) keeps class_def order-independent: a derived class can be
 /// declared before its base and still resolve its inherited methods.
+///
+/// The name-only door: a lookup with no argument list to score — a static
+/// spelling before its arguments, the closeable check, a bounds probe. A
+/// constructor or `super(…)` does not come through here: `choose_ctor` resolves
+/// those and refuses an ambiguous set. [`resolve_overload`] is the type-aware
+/// variant for call sites.
 pub(in crate::hir_builder::expr::dispatch::calls) fn resolve_method(
     ctx: &LowerCtx,
     class: TypeId,
     method: &str,
 ) -> Option<ResolvedMethod> {
-    // First overload wins when the caller doesn't disambiguate by arg
-    // types (constructor lookup, super-call resolution).
-    // `resolve_overload` is the type-aware variant for call sites.
     // `base_chain` walks the inheritance chain most-derived-first,
     // already bounded against a cyclic `base` link.
     ctx.program.base_chain(class).find_map(|c| {
@@ -166,10 +169,24 @@ fn arg_compatibility(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> Option<A
 
 /// Is `arg` an exact-or-subclass match where the overload's parameter
 /// declares `param`? Two *unrelated* classes never match.
+///
+/// Nullability is part of the match: `peel_class_id` strips a `Nullable`, so
+/// without this guard `C | null` would compare as `C` and an argument that may
+/// be null would score exact against a non-nullable parameter — the two
+/// overloads tie and declaration order decides. The layer is compared before
+/// the class chain, which then decides only once the nullability agrees.
 fn types_compatible(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> bool {
+    if is_nullable(param) != is_nullable(arg) {
+        return false;
+    }
     match (param.peel_class_id(), arg.peel_class_id()) {
         (Some(param_cls), Some(arg_cls)) => ctx.is_subclass_or_same(arg_cls, param_cls),
         // Non-class shapes (primitives, arrays, …) match on identity.
         _ => param == arg,
     }
+}
+
+/// `true` when `ty` carries the null layer — a layer `peel_class_id` removes.
+fn is_nullable(ty: &HirType) -> bool {
+    matches!(ty, HirType::Nullable(_))
 }

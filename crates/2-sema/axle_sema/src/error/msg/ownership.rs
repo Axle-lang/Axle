@@ -34,6 +34,14 @@ impl SemanticError {
     );
 
     def_error!(
+        payload_moved_out(name: &str) = E0501,
+        "Use of '{name}' after a `match` binder moved its payload out earlier on this path",
+        hint = "Match the value once. A later match binds the cleared payload slot, \
+                and passing the value on copies it — either would read storage another \
+                owner already released."
+    );
+
+    def_error!(
         field_transferred_while_owned(place: &str) = E0502,
         "`{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown",
         hint = "Two owners release one allocation. Move the whole object, or assign `{place}` a value of its own so only one owner releases the original."

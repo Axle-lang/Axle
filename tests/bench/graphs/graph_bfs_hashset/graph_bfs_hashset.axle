@@ -74,8 +74,8 @@ fn main() : i32 {
 
     let mut depth_sum : i64 = 0;
     let mut head : i64 = 0;
-    while (head < (queue.size() as i64)) {
-        let packed : i64 = queue.get(head as i32) ?? 0;
+    while (head < queue.size()) {
+        let packed : i64 = queue.get(head) ?? 0;
         head = head + 1;
         let node : i64 = packed % SHIFT;
         let depth : i64 = packed / SHIFT;

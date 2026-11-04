@@ -329,9 +329,10 @@ pub(super) fn seed_params(params: &[axle_hir::HirParameter], state: &mut State) 
     }
 }
 
-/// Dedupe `errors[from..]` by `(code, span)`, preserving the
+/// Dedupe `errors[from..]` by `(code, span, message)`, preserving the
 /// first occurrence. Used after the loop fixpoint so a diagnostic
-/// emitted on every iteration only reaches the user once.
+/// emitted on every iteration only reaches the user once; the message is in the
+/// key so two bindings refused at one call span both reach the user.
 pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
     if from >= errors.len() {
         return;
@@ -339,7 +340,11 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
     let mut seen = HashSet::new();
     let mut write = from;
     for read in from..errors.len() {
-        let key = (errors[read].code, errors[read].span);
+        let key = (
+            errors[read].code,
+            errors[read].span,
+            errors[read].message.clone(),
+        );
         if seen.insert(key) {
             errors.swap(write, read);
             write += 1;

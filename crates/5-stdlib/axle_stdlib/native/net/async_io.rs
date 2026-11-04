@@ -38,24 +38,20 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use axle_common::limits::ASYNC_READ_MAX_BYTES;
 
 use axle_runtime::coro::{
-    register_io, register_io_eager, register_offload, register_ready, IoPollable, OffloadOutcome,
-    PollInterest,
+    register_io, register_io_eager, register_offload, register_ready, OffloadOutcome, PollInterest,
 };
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
 use super::addr::SocketAddr;
+use super::async_ops::{AcceptOp, ReadOp, WriteOp};
 use super::refusal::{self, Refusal, Subject};
-use super::server_socket::AcceptTarget;
-use super::socket::{
-    install_into, still_holds, LockedServerSocket, LockedSocket, SharedStream, Socket,
-};
+use super::socket::{install_into, still_holds, LockedServerSocket, LockedSocket, SharedStream};
 use super::sys::{self, Lookup, Sock};
 use super::{connect, timeout};
 use crate::native::class_names::{SERVER_SOCKET, SOCKET};
@@ -82,9 +78,21 @@ const READ_STACK_SMALL: usize = 1024;
 #[axle_native]
 fn __axle_stdlib_net_Socket_connectAsync(handle: i64, _err: *mut AxleException) -> i64 {
     let target = handles::with::<LockedSocket, _>(handle, |s| s.lock().connect_target());
-    let Some(target) = target else {
-        refusal::raise(Subject::ConnectAsync, Refusal::InvalidHandle(SOCKET));
-        return 0;
+    let target = match target {
+        Some(Ok(target)) => target,
+        Some(Err(out_of_range)) => {
+            refusal::raise(
+                Subject::ConnectAsync,
+                Refusal::Port {
+                    refusal: out_of_range,
+                },
+            );
+            return 0;
+        }
+        None => {
+            refusal::raise(Subject::ConnectAsync, Refusal::InvalidHandle(SOCKET));
+            return 0;
+        }
     };
     // The numeric-only lookup is the literal test: it never reaches the
     // network, so it may run on the event-loop thread.
@@ -263,7 +271,7 @@ fn __axle_stdlib_net_Socket_writeAsync(
 
 /// The connection an async read or write runs on: the descriptor, shared, and
 /// the table it was read from, which says whether it is still the socket's.
-struct StreamShare {
+pub(super) struct StreamShare {
     stream: SharedStream,
     sock: Arc<Sock>,
 }
@@ -275,7 +283,7 @@ impl StreamShare {
     }
 
     /// What the reactor watches for this connection.
-    fn interest(&self, write: bool) -> PollInterest {
+    pub(super) fn interest(&self, write: bool) -> PollInterest {
         PollInterest {
             socket: self.sock.raw(),
             write,
@@ -298,7 +306,7 @@ fn async_stream(handle: i64) -> Option<StreamShare> {
 }
 
 /// Outcome of a single read attempt on a socket handle.
-enum ReadStep {
+pub(super) enum ReadStep {
     /// `n` bytes were read (`0` means clean EOF / closed peer).
     Read(usize),
     /// No data yet; retry when the socket is readable.
@@ -314,7 +322,7 @@ enum ReadStep {
 /// A closed socket is asked before the descriptor is: a local close leaves a
 /// shut-down descriptor that reads as end of stream, and the awaiter is owed
 /// the close, not an empty read.
-fn read_step(on: &StreamShare, buf: &mut [u8]) -> ReadStep {
+pub(super) fn read_step(on: &StreamShare, buf: &mut [u8]) -> ReadStep {
     if on.is_closed() {
         refusal::raise(Subject::ReadAsync, Refusal::SocketClosed);
         return ReadStep::Failed;
@@ -330,7 +338,7 @@ fn read_step(on: &StreamShare, buf: &mut [u8]) -> ReadStep {
 }
 
 /// Outcome of a single write attempt on a socket handle.
-enum WriteStep {
+pub(super) enum WriteStep {
     /// `n` bytes accepted by the kernel (`0` means the peer closed).
     Wrote(usize),
     /// The send buffer is full; retry when the socket is writable.
@@ -343,7 +351,7 @@ enum WriteStep {
 /// io_exception itself on the terminal cases. The single source of the
 /// attempt→step transition — shared by the eager flush in `writeAsync` and
 /// the parked [`WriteOp::try_complete`], so the two cannot diverge.
-fn write_step(on: &StreamShare, chunk: &[u8]) -> WriteStep {
+pub(super) fn write_step(on: &StreamShare, chunk: &[u8]) -> WriteStep {
     if on.is_closed() {
         refusal::raise(Subject::WriteAsync, Refusal::SocketClosed);
         return WriteStep::Failed;
@@ -358,105 +366,17 @@ fn write_step(on: &StreamShare, chunk: &[u8]) -> WriteStep {
     }
 }
 
-// ============================================================================
-// The IoPollable impls
-// ============================================================================
-
-/// Pending accept on a non-blocking listener.
-struct AcceptOp {
-    target: AcceptTarget,
-}
-
-impl IoPollable for AcceptOp {
-    fn interest(&self) -> PollInterest {
-        PollInterest {
-            socket: self.target.listener.raw(),
-            write: false,
-        }
-    }
-
-    fn try_complete(&mut self) -> Option<i64> {
-        if self.target.closed.load(Ordering::Acquire) {
-            refusal::raise(Subject::AcceptAsync, Refusal::ServerSocketClosed);
-            return Some(0);
-        }
-        match self.target.listener.accept() {
-            Ok((sock, addr)) => {
-                let socket = Socket::from_accepted(sock, addr);
-                Some(handles::register_locked(socket))
-            }
-            Err(e) if e.is_would_block() => None,
-            Err(e) => {
-                refusal::raise(Subject::AcceptAsync, Refusal::Failed(&e));
-                Some(0)
-            }
-        }
-    }
-}
-
-/// Pending read: resolves to an AxleString of the next chunk.
-struct ReadOp {
-    on: StreamShare,
-    /// Read buffer pre-allocated at `readAsync` time and reused across
-    /// retries — no extra allocation per retry round.
-    buf: Vec<u8>,
-}
-
-impl IoPollable for ReadOp {
-    fn interest(&self) -> PollInterest {
-        self.on.interest(false)
-    }
-
-    fn try_complete(&mut self) -> Option<i64> {
-        match read_step(&self.on, &mut self.buf) {
-            ReadStep::Read(n) => {
-                let read = self.buf.get(..n).unwrap_or(&[]);
-                Some(AxleString::from_bytes(read).into_raw_i64())
-            }
-            ReadStep::Blocked => None,
-            ReadStep::Failed => Some(0),
-        }
-    }
-}
-
-/// Pending write-all: keeps flushing until every byte landed.
-struct WriteOp {
-    on: StreamShare,
-    data: Vec<u8>,
-    written: usize,
-}
-
-impl IoPollable for WriteOp {
-    fn interest(&self) -> PollInterest {
-        self.on.interest(true)
-    }
-
-    fn try_complete(&mut self) -> Option<i64> {
-        while self.written < self.data.len() {
-            let chunk = self.data.get(self.written..).unwrap_or(&[]);
-            match write_step(&self.on, chunk) {
-                WriteStep::Wrote(0) => {
-                    refusal::raise(Subject::WriteAsync, Refusal::PeerClosed);
-                    return Some(0);
-                }
-                WriteStep::Wrote(n) => self.written += n,
-                WriteStep::Failed => return Some(0),
-                WriteStep::Blocked => return None,
-            }
-        }
-        Some(0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
+    use axle_runtime::coro::IoPollable;
     use axle_runtime::sync::Mutex;
 
     use super::*;
     use crate::native::net::addr::IpAddr;
     use crate::native::net::server_socket::ServerSocket;
+    use crate::native::net::socket::Socket;
 
     /// The loopback address with no port — a peer address for a test socket.
     fn loopback() -> SocketAddr {

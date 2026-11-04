@@ -12,6 +12,10 @@
 //! `{ return; }` guard whose other side is the rest of the body
 //! ([`returns_at_once`]); the `if`'s two blocks are asked directly.
 //!
+//! A capture reaches the new function **by value**, so a region that writes one
+//! would edit its own copy. Reads of non-owning types and writes to locals the
+//! region declares are the admitted cases; every other outer write refuses.
+//!
 //! The two classifiers are exhaustive, so a new statement or expression kind is
 //! refused until someone decides otherwise.
 
@@ -133,10 +137,13 @@ fn admit(
     if scan.refused || !scan.heavy {
         return None;
     }
-    let outer: Vec<LocalId> = scan
-        .read_locals
-        .iter()
-        .copied()
+    // The closure is the caller's bindings the region reads **and** writes: a
+    // written local is captured by value like a read one. Every outer write
+    // refuses below, so the union is what reaches a write never read back.
+    let mut outer: BTreeSet<LocalId> = scan.read_locals.clone();
+    outer.extend(scan.written_locals.iter().copied());
+    let outer: Vec<LocalId> = outer
+        .into_iter()
         .filter(|l| !scan.declared.contains(l))
         .collect();
     let admitted_locals = outer.iter().all(|l| {
@@ -382,10 +389,9 @@ impl HirVisit for Scan<'_> {
         walk_hir_expr(self, expr);
     }
 
+    /// A write target is not a read: `visit_expr` records it in
+    /// `written_locals`, and `admit` unions that set with the reads.
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if let HirLValue::Local(local) = lvalue {
-            self.read_locals.insert(*local);
-        }
         walk_hir_lvalue(self, lvalue);
     }
 }

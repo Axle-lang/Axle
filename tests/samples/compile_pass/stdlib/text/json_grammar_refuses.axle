@@ -10,12 +10,12 @@
 
 use std::text::json::jsonValidate;
 
-fn no(doc : string, code : i32) : i32 {
+fn no(doc : string, code : i32) : i32 ! ParseException {
     if (jsonValidate(doc)) { return code; }
     return 0;
 }
 
-fn main() : i32 {
+fn main() : i32 ! ParseException {
     let mut r : i32 = 0;
 
     // ── Nothing, and trailing content ───────────────────────────────

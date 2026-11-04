@@ -27,11 +27,12 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::can_carry_storage;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
+use axle_hir_facts::place::escape::FrameEscapes;
 
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+
+use super::binding_life::BindingLife;
 
 /// One array place the proof reasons about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -42,12 +43,26 @@ pub(super) enum Place {
     Field { origin: TypeId, index: u32 },
 }
 
+/// How an element read of a candidate is judged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadPolicy {
+    /// Any read refuses the place — the strict question a *displaced buffer*
+    /// asks, because a read may have moved an element out.
+    Strict,
+    /// A read bound to a local that cannot escape is a borrow that dies with
+    /// the call, so it does not alias past a store in another function —
+    /// provided no code runs while it is live ([`BindingLife`]). A read in any
+    /// other position still refuses.
+    NonEscapingBinding,
+}
+
 /// The walk both proofs share: it rejects a candidate at every appearance the
 /// rows above do not clear.
 pub(super) struct OwnershipScan<'a> {
     pub(super) candidates: &'a HashSet<Place>,
-    pub(super) facts: &'a OwnershipFacts,
-    pub(super) returns_fresh: &'a [ReturnedStorage],
+    /// What a call hands the caller — a resolved callee's verdict, or the join
+    /// over every body a trait dispatch may run.
+    pub(super) callees: CalleeReturns<'a>,
     /// Locals holding a value this body allocated, read nowhere but the place
     /// that takes it over — the same `clean_move_in_locals` verdict `field_plan`
     /// reads for a buffer store.
@@ -59,6 +74,19 @@ pub(super) struct OwnershipScan<'a> {
     /// The next `visit_block` is the function body; a nested block's tail is a
     /// value position like any other.
     pub(super) at_body: bool,
+    /// How an element read is judged — see [`ReadPolicy`].
+    pub(super) read_policy: ReadPolicy,
+    /// The body's escaping locals, when the policy admits a binding read.
+    pub(super) escapes: Option<&'a FrameEscapes>,
+    /// The body's `own` parameters. A store of one moves the caller's value
+    /// in, exactly as a clean single-owner temp does.
+    pub(super) own_params: &'a HashSet<u32>,
+    /// Places this body read through an admitted binding.
+    pub(super) read_here: HashSet<Place>,
+    /// Places this body stores into.
+    pub(super) stored_here: HashSet<Place>,
+    /// The admitted bindings, against the code that runs while each is live.
+    pub(super) bindings: BindingLife,
 }
 
 impl OwnershipScan<'_> {
@@ -139,9 +167,9 @@ impl OwnershipScan<'_> {
         };
         let (place, idx) = self.element_read(&field.receiver)?;
         // A struct value can carry the pointers its own fields hold, so it is a
-        // view too — `can_carry_storage` is the same reading a fresh struct
+        // view too — `HirType::can_carry_storage` is the same reading a fresh struct
         // literal is judged by.
-        let view = expr.ty.names_heap_storage() || can_carry_storage(&expr.ty);
+        let view = expr.ty.names_heap_storage() || expr.ty.can_carry_storage();
         Some((place, idx, view))
     }
 
@@ -158,15 +186,13 @@ impl OwnershipScan<'_> {
         let value = peel_transparent(value);
         match &value.kind {
             HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::NullLiteral => true,
             HirExprKind::Local(id) => self.clean.contains(&id.0),
-            HirExprKind::Call(call) => self
-                .facts
-                .resolve(&call.target)
-                .and_then(|fid| self.returns_fresh.get(fid as usize))
-                .is_some_and(|storage: &ReturnedStorage| storage.caller_solely_owns()),
+            HirExprKind::Param(id) => self.own_params.contains(&id.0),
+            HirExprKind::Call(call) => self.callees.hands_over(&call.target),
             _ => false,
         }
     }
@@ -187,13 +213,40 @@ impl OwnershipScan<'_> {
                 elements.iter().all(|e| self.moves_in_unique_object(e))
             }
             HirExprKind::Local(id) => self.clean.contains(&id.0),
+            HirExprKind::Param(id) => self.own_params.contains(&id.0),
             _ => false,
+        }
+    }
+
+    /// `true` when a read bound to `local` is a borrow that dies with the call,
+    /// so it cannot alias past a store in another function.
+    fn read_is_a_frame_binding(&self, local: LocalId) -> bool {
+        match self.read_policy {
+            ReadPolicy::Strict => false,
+            ReadPolicy::NonEscapingBinding => {
+                self.escapes.is_some_and(|escapes| !escapes.escapes(local))
+            }
+        }
+    }
+
+    /// Refuse a place this body both read through a binding and stored into:
+    /// the binding may still name the object when the store reclaims it.
+    pub(super) fn reject_read_then_written(&mut self) {
+        let both: Vec<Place> = self
+            .read_here
+            .iter()
+            .filter(|place| self.stored_here.contains(place))
+            .copied()
+            .collect();
+        for place in both {
+            self.reject(place);
         }
     }
 
     /// The bookkeeping for a statement-position element store, the one store
     /// shape the rows clear.
     fn note_discarded_store(&mut self, place: Place, assign: &HirAssignExpr) {
+        self.stored_here.insert(place);
         if !self.moves_in_unique_object(&assign.value) {
             self.reject(place);
         }
@@ -227,6 +280,13 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        let is_loop = stmt.kind.as_loop().is_some();
+        if is_loop {
+            self.bindings.enter_loop();
+        }
+        if matches!(stmt.kind, HirStmtKind::Defer(_)) {
+            self.bindings.pin_to_body_end();
+        }
         match &stmt.kind {
             // A store in statement position discards its own value, so the
             // object reaches nothing but the slot. A store in value position
@@ -237,18 +297,27 @@ impl HirVisit for OwnershipScan<'_> {
             },
             // `let k = arr[i]` is a second name for one object. The teardown
             // walk tolerates it; a mid-scope release does not, so the place is
-            // refused outright.
+            // refused unless `k` is a frame binding ([`BindingLife`] then holds
+            // its live range).
             HirStmtKind::VariableDecl(decl) => {
                 let read = decl.init.as_ref().and_then(|init| self.element_read(init));
                 match read {
                     Some((place, idx)) => {
-                        self.reject(place);
+                        if self.read_is_a_frame_binding(decl.local) {
+                            self.read_here.insert(place);
+                            self.bindings.admit(decl.local, place);
+                        } else {
+                            self.reject(place);
+                        }
                         self.visit_expr(idx);
                     }
                     None => walk_hir_stmt(self, stmt),
                 }
             }
             _ => walk_hir_stmt(self, stmt),
+        }
+        if is_loop {
+            self.bindings.exit_loop();
         }
     }
 
@@ -271,6 +340,9 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(id) = &expr.kind {
+            self.bindings.pass(*id);
+        }
         // A scalar field of a slot's object is re-read from the slot at every
         // use; a field that names storage is a borrowed view the release would
         // dangle.
@@ -327,5 +399,10 @@ impl HirVisit for OwnershipScan<'_> {
             }
         }
         walk_hir_expr(self, expr);
+        // Code that runs while a binding still names a slot's object may store
+        // into that slot and release the object.
+        for place in self.bindings.named_after(expr) {
+            self.reject(place);
+        }
     }
 }

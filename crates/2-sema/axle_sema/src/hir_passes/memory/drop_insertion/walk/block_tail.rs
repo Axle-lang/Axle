@@ -19,11 +19,13 @@
 //! launch-handle store scan that has to count the stores the walk lifts.
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirMatch, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    HirBlock, HirExpr, HirExprKind, HirMatch, HirPattern, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeBuilder,
 };
 
 use super::terminates;
@@ -32,6 +34,20 @@ use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
     CleanupEntry, CleanupScope, ScopeSerial,
 };
+
+/// Whether the value a `match` arm produces is read.
+///
+/// An arm's tail is a value under `let r = match …` / `return match …`, and a
+/// statement under `match …;` — the same distinction [`DiscardedShape`] makes
+/// for a block, carried into the arm walker so an arm body's tail store is
+/// lifted exactly where the enclosing block would lift it.
+#[derive(Clone, Copy, Debug)]
+pub(in super::super) enum ArmPosition {
+    /// The match's value is dropped: its arms are statement blocks.
+    Discard,
+    /// The match's value is read: its arms are value expressions.
+    Value,
+}
 
 /// Where the blocks nested in an expression sit, when that expression is
 /// reached in a **discarded** position — an expression statement, or the tail
@@ -124,11 +140,76 @@ impl Walker<'_> {
             visitor::rewrite_value_blocks(walker, &mut discarded.scrutinee);
         });
         for arm in &mut discarded.arms {
+            visitor::rewrite_pattern_value_blocks(self, &mut arm.pattern);
             if let Some(guard) = arm.guard.as_mut() {
                 self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, guard));
             }
-            self.reach_discarded_expr(&mut arm.body);
+            let span = arm.span;
+            self.rewrite_arm_body(&mut arm.body, &arm.pattern, span, ArmPosition::Discard);
         }
+    }
+
+    /// Rewrite one arm body in the position its match holds it, with the arm's
+    /// stamped payload binders in scope.
+    ///
+    /// A binder release is owed at the arm's end, and `rewrite_block` files it
+    /// in the frame it pushes. An arm body that is not a block gets one, so the
+    /// release has a scope to run at and the block's tail machinery can hoist
+    /// the value past it when the body reads the binder.
+    pub(super) fn rewrite_arm_body(
+        &mut self,
+        body: &mut HirExpr,
+        pattern: &HirPattern,
+        span: Span,
+        position: ArmPosition,
+    ) {
+        let binders = self.arm_binder_cleanups(pattern);
+        if binders.is_empty() {
+            self.walk_arm_body(body, position);
+            return;
+        }
+        self.wrap_arm_body_in_block(body, span);
+        self.pending_binders = binders;
+        self.walk_arm_body(body, position);
+        self.pending_binders.clear();
+    }
+
+    fn walk_arm_body(&mut self, body: &mut HirExpr, position: ArmPosition) {
+        match position {
+            ArmPosition::Discard => self.reach_discarded_expr(body),
+            ArmPosition::Value => {
+                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, body));
+            }
+        }
+    }
+
+    /// The arm's binders a stamped partial move gave the payload to. Empty for
+    /// a pattern that binds no covered payload, and for every read-only binder,
+    /// whose release stays the scrutinee's.
+    fn arm_binder_cleanups(&self, pattern: &HirPattern) -> Vec<LocalId> {
+        let HirPattern::EnumVariant { bindings, .. } = pattern else {
+            return Vec::new();
+        };
+        bindings
+            .iter()
+            .map(|(_, local)| *local)
+            .filter(|local| self.binder_owns_payload.contains(local))
+            .collect()
+    }
+
+    fn wrap_arm_body_in_block(&mut self, body: &mut HirExpr, span: Span) {
+        if matches!(body.kind, HirExprKind::Block(_)) {
+            return;
+        }
+        let ty = body.ty.clone();
+        let placeholder = self.build_expr(span, ty.clone(), HirExprKind::Error);
+        let inner = mem::replace(body, placeholder);
+        let block = HirBlock {
+            stmts: Vec::new(),
+            result: Some(Box::new(inner)),
+            span,
+        };
+        *body = self.build_expr(span, ty, HirExprKind::Block(Box::new(block)));
     }
 
     /// Stamp the throwing call(s) in a block's tail-expression

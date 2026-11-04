@@ -306,6 +306,13 @@ impl HirType {
     /// promoted to inline storage is a stamp on the binding, not a property
     /// of the type — [`crate::HirLocal::owns_heap_storage`] is the answer
     /// that folds the two.
+    /// `true` when a value of this type may hand on a pointer it was built
+    /// from: it names heap storage, or it is a `User` value (a struct, an enum
+    /// or a class-by-value) whose fields this predicate does not look through.
+    pub fn can_carry_storage(&self) -> bool {
+        self.names_heap_storage() || matches!(self, HirType::User(_))
+    }
+
     pub fn names_heap_storage(&self) -> bool {
         match self {
             HirType::Nullable(inner) => inner.names_heap_storage(),

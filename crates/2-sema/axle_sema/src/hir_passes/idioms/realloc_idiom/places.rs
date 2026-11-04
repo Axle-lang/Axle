@@ -12,7 +12,8 @@
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, HirExpr,
-    HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind,
+    LocalId,
 };
 
 /// The prefix a copy carries across: how many elements, and whether its
@@ -79,20 +80,25 @@ pub(crate) fn is_local(e: &HirExpr, id: LocalId) -> bool {
 /// The prefix `dst[..n] = src[..n]` carried across, whichever way the front
 /// end spells it — the count `n`.
 ///
-/// Both spellings occur and only one of them is the obvious one. A bulk
-/// [`HirStmtKind::ArrayCopy`] is what a `memcpy`-shaped copy lowers to; a
-/// container's own grow helper keeps an explicit `while` loop, because the
-/// bulk-copy recogniser does not claim a field-to-local copy. Matching only the
-/// bulk form saw nothing at all on the container this exists for.
+/// Three spellings occur. A bulk [`HirStmtKind::ArrayCopy`] is what a
+/// `memcpy`-shaped copy lowers to. A container's own grow helper keeps an
+/// explicit loop instead, because the bulk-copy recogniser does not claim a
+/// field-to-local copy: either `while (i < n) { dst[i] = src[i]; i = i + 1 }` or
+/// `for (i of 0..n) { dst[i] = src[i]; }`. Matching only the bulk form saw
+/// nothing at all on the container this exists for.
 ///
-/// Both forms are call-free and branch-free by construction, which is what lets
+/// All three are call-free and branch-free by construction, which is what lets
 /// a caller treat the copy as an inert statement in the window where the old
 /// buffer is stale.
 pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefix> {
     match &st.kind {
         // A bulk copy's checked form reads its lengths from sources the
         // `realloc` guard does not have, so only a proven one is subsumed.
+        // The range must start at zero: `preserved` is the count of leading
+        // elements the deleted copy kept, and a copy from `lo` keeps
+        // `hi - lo` while leaving `[0..lo]` as the allocator returned it.
         HirStmtKind::ArrayCopy(c) => (c.bounds == BulkBounds::Proven
+            && starts_at_zero(&c.range)
             && place_key(&c.dst)? == *dst
             && place_key(&c.src)? == *src)
             .then(|| CopiedPrefix {
@@ -100,8 +106,15 @@ pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Opti
                 bounds: CopyBounds::Proven,
             }),
         HirStmtKind::While(_) => copy_loop(st, dst, src),
+        HirStmtKind::ForOf(fo) => copy_range_loop(fo, dst, src),
         _ => None,
     }
+}
+
+/// Whether a bulk range's lower bound is the literal `0` — the only shape whose
+/// `hi` is a preserved *count* rather than an upper index.
+fn starts_at_zero(range: &HirRangeBinary) -> bool {
+    matches!(range.lo.kind, HirExprKind::IntLiteral(0))
 }
 
 /// The counter increment, whichever way the loop body spells it.
@@ -137,36 +150,10 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefi
         ([s, b], None) => (s, Bump::Stmt(b)),
         _ => return None,
     };
-    // `dst[counter] = src[counter]`.
-    let HirStmtKind::Expression(se) = &store.kind else {
+    let HirStmtKind::Expression(store) = &store.kind else {
         return None;
     };
-    let HirExprKind::Assign(sa) = &se.kind else {
-        return None;
-    };
-    let HirLValue::Index {
-        receiver,
-        idx,
-        check,
-        ..
-    } = &sa.target
-    else {
-        return None;
-    };
-    if place_key(receiver)? != *dst || !is_local(idx, *counter) {
-        return None;
-    }
-    let HirExprKind::Index(read) = &sa.value.kind else {
-        return None;
-    };
-    if place_key(&read.receiver)? != *src || !is_local(&read.idx, *counter) {
-        return None;
-    }
-    let bounds = if guards(*check) || guards(read.check) {
-        CopyBounds::Checked
-    } else {
-        CopyBounds::Proven
-    };
+    let bounds = slot_copy_bounds(store, *counter, dst, src)?;
     // `counter = counter + 1`.
     let bump_expr = match bump {
         Bump::Tail(e) => e,
@@ -190,6 +177,84 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefi
     .then(|| CopiedPrefix {
         count: (*c.rhs).clone(),
         bounds,
+    })
+}
+
+/// `for (i of 0..n) { dst[i] = src[i]; }` — the count `n`, when the body does
+/// exactly that and nothing more.
+///
+/// The range must be exclusive and start at the literal `0`: `n` is then the
+/// count of leading elements the loop keeps, as for a bulk copy. The body is
+/// the single store, parked either as its statement or, for a body of type
+/// `Unit`, as the block's tail.
+///
+/// A loop that carries bounds prechecks has its accesses `Elided` only because
+/// a guard sits in front of it; the fold deletes the loop together with that
+/// guard, so such a copy is `Checked` and keeps one comparison before the
+/// `realloc`.
+fn copy_range_loop(fo: &HirForOfStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefix> {
+    let HirForPattern::Identifier(counter) = &fo.pattern else {
+        return None;
+    };
+    let HirExprKind::RangeBinary(range) = &fo.iterable.kind else {
+        return None;
+    };
+    if range.inclusive || !starts_at_zero(range) {
+        return None;
+    }
+    let store = match (fo.body.stmts.as_slice(), fo.body.result.as_deref()) {
+        ([only], None) => match &only.kind {
+            HirStmtKind::Expression(store) => store,
+            _ => return None,
+        },
+        ([], Some(tail)) => tail,
+        _ => return None,
+    };
+    let accesses = slot_copy_bounds(store, *counter, dst, src)?;
+    let bounds = if fo.bounds_prechecks.is_empty() {
+        accesses
+    } else {
+        CopyBounds::Checked
+    };
+    Some(CopiedPrefix {
+        count: (*range.hi).clone(),
+        bounds,
+    })
+}
+
+/// Whether `store` is `dst[counter] = src[counter]`, and which guard the two
+/// accesses carry: the one question both loop spellings put to their body.
+fn slot_copy_bounds(
+    store: &HirExpr,
+    counter: LocalId,
+    dst: &PlaceKey,
+    src: &PlaceKey,
+) -> Option<CopyBounds> {
+    let HirExprKind::Assign(assign) = &store.kind else {
+        return None;
+    };
+    let HirLValue::Index {
+        receiver,
+        idx,
+        check,
+        ..
+    } = &assign.target
+    else {
+        return None;
+    };
+    if place_key(receiver)? != *dst || !is_local(idx, counter) {
+        return None;
+    }
+    let HirExprKind::Index(read) = &assign.value.kind else {
+        return None;
+    };
+    if place_key(&read.receiver)? != *src || !is_local(&read.idx, counter) {
+        return None;
+    }
+    Some(if guards(*check) || guards(read.check) {
+        CopyBounds::Checked
+    } else {
+        CopyBounds::Proven
     })
 }
 

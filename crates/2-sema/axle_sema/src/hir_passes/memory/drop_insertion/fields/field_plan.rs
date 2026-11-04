@@ -17,6 +17,15 @@
 //! `field_store` releases each displaced value and the container's destructor the
 //! final one: disjoint, uniquely-owned allocations.
 //!
+//! A displaced **array** is the one place the proof stops short. It says the
+//! buffer is single-owner, not that its slots are: a slot read can move an
+//! element into another owned buffer (`bigger[i] = old[i]`), and no pass tracks
+//! that move. So the reclaim of an array whose element cleanup would release a
+//! moved element keeps its walk only when no slot of the field is read anywhere
+//! in the program; otherwise it frees the buffer bare and abandons the elements.
+//! That is a leak, and the alternative — releasing an element the new buffer
+//! owns — is the double free this gate exists to prevent.
+//!
 //! `field_store` splices the release *before* the store it guards, so everything
 //! `V` reads is read after the displaced value is gone. Condition 3 is what makes
 //! that safe: a value never aliased out cannot be reached by `V`, so `V` cannot
@@ -33,18 +42,20 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, SlotOwnership, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::{
-    arg_is_moved, clean_move_in_locals, ctor_alloc_args, is_safe_move_in,
-};
+use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, ctor_alloc_args, is_safe_move_in};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_builder::synth_dtor::shared_slots::fields_with_shared_slots;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
+    CalleeReturns, TraitDispatch,
+};
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The release a displaced value of an eligible field gets — the cleanup the
@@ -74,6 +85,7 @@ impl FieldPlan {
         program: &HirProgram,
         ownership: &OwnershipFacts,
         returns_owned_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
     ) -> Self {
         let dtor_classes = program.destructor_classes();
         // A `dyn Trait[]` field's slots are released by the same run-time
@@ -104,8 +116,11 @@ impl FieldPlan {
         for f in program.iter_user_functions() {
             let clean = clean_move_in_locals(f, ownership);
             let mut d = FieldDisqualifier {
-                ownership,
-                returns_owned_fresh,
+                callees: CalleeReturns {
+                    facts: ownership,
+                    proven: returns_owned_fresh,
+                    dispatch,
+                },
                 clean: &clean,
                 disqualified: &mut disqualified,
                 stored: &mut stored,
@@ -116,6 +131,8 @@ impl FieldPlan {
         // Finalise: a stored, non-disqualified field of a standalone class
         // whose type classifies to a single-owner free.
         let mut eligible = HashMap::new();
+        // The eligible fields whose release would walk their element slots.
+        let mut owned_element_fields: HashSet<(TypeId, u32)> = HashSet::new();
         for key @ (origin, index) in stored {
             if disqualified.contains(&key) {
                 continue;
@@ -142,17 +159,64 @@ impl FieldPlan {
                 },
             };
             let owns_string = owned_strings.contains(&key);
-            let Some(cleanup) =
-                owned_field_cleanup(&ty, &dtor_classes, &trait_ids, elements, owns_string)
-            else {
+            let Some(cleanup) = owned_field_cleanup(
+                &ty,
+                &dtor_classes,
+                &trait_ids,
+                &program.types,
+                &program.stdlib_handle_classes,
+                elements,
+                owns_string,
+            ) else {
                 continue;
             };
             if !is_field_single_owner_free(&cleanup) {
                 continue;
             }
+            if matches!(&cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
+            {
+                owned_element_fields.insert(key);
+            }
             eligible.insert(key, FieldRelease { ty, cleanup });
         }
-        FieldPlan { eligible }
+        let mut plan = FieldPlan { eligible };
+        plan.free_bare_where_elements_moved(
+            program,
+            ownership,
+            returns_owned_fresh,
+            dispatch,
+            &owned_element_fields,
+        );
+        plan
+    }
+
+    /// Free the buffer only for each owned-element field whose slots may have
+    /// moved out, keeping the walk where nothing ever reads them.
+    ///
+    /// A displaced buffer is released mid-scope, after the grow idiom
+    /// `bigger[i] = old[i]` may have moved every slot into the replacement. No
+    /// pass tracks a move at element granularity, so walking those slots would
+    /// free what the new buffer owns; only a field whose slots nothing reads
+    /// proves no move happened. Every other field abandons its elements — a
+    /// leak, never a second release.
+    fn free_bare_where_elements_moved(
+        &mut self,
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
+        fields: &HashSet<(TypeId, u32)>,
+    ) {
+        let never_read =
+            FieldElementOwners::never_read(program, ownership, returns_fresh, dispatch, fields);
+        for (origin, index) in fields {
+            if never_read.owns_field(*origin, *index) {
+                continue;
+            }
+            if let Some(release) = self.eligible.get_mut(&(*origin, *index)) {
+                release.cleanup = FieldCleanup::FreeArray(ArrayElementCleanup::None);
+            }
+        }
     }
 
     /// A plan admitting exactly `(origin, index)`, for a walker test that
@@ -210,10 +274,8 @@ fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
 /// and disqualifies a field whose value is aliased-out or whose store moves
 /// in a non-unique value.
 struct FieldDisqualifier<'a> {
-    ownership: &'a OwnershipFacts,
-    /// Per-`FunctionId` verdict on what a call's result leaves its caller
-    /// holding.
-    returns_owned_fresh: &'a [ReturnedStorage],
+    /// What a call hands the caller, and the callee conventions behind it.
+    callees: CalleeReturns<'a>,
     clean: &'a HashSet<u32>,
     disqualified: &'a mut HashSet<(TypeId, u32)>,
     stored: &'a mut HashSet<(TypeId, u32)>,
@@ -231,11 +293,7 @@ impl FieldDisqualifier<'_> {
         let HirExprKind::Call(call) = &value.kind else {
             return false;
         };
-        self.ownership.resolve(&call.target).is_some_and(|fid| {
-            self.returns_owned_fresh
-                .get(fid as usize)
-                .is_some_and(|s| s.caller_solely_owns())
-        })
+        self.callees.hands_over(&call.target)
     }
 
     /// A field whose whole value escapes to `expr` (peeling casts) — an
@@ -291,7 +349,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         if let HirExprKind::Call(call) = &expr.kind {
             for (i, arg) in call.args.iter().enumerate() {
-                if arg_is_moved(self.ownership, &call.target, i) {
+                if self.callees.retains_arg(&call.target, i) {
                     self.disqualify_escaping(arg);
                 }
             }
@@ -332,8 +390,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirCallExpr, HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter,
-        HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
+        HirCallExpr, HirCallTarget, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirNodeId,
+        HirParameter, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
     };
 
     use super::*;
@@ -433,8 +491,9 @@ mod tests {
 
     fn solve(p: &HirProgram) -> FieldPlan {
         let ownership = OwnershipFacts::build(p);
-        let fresh = returns_fresh::compute(p, &ownership);
-        FieldPlan::build(p, &ownership, &fresh)
+        let dispatch = TraitDispatch::of(p);
+        let fresh = returns_fresh::compute(p, &ownership, &dispatch);
+        FieldPlan::build(p, &ownership, &fresh, &dispatch)
     }
 
     // ── The eligible baseline ───────────────────────────────────────
@@ -671,5 +730,119 @@ mod tests {
             solve(&p).lookup(class, 0).is_none(),
             "a refcounted field is excluded — its balance is refcount_balance's"
         );
+    }
+
+    fn string_array_ty() -> HirType {
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::String),
+        }
+    }
+
+    /// A standalone class whose one field is an element-owning `string[]` —
+    /// the shape a monomorphised `T[] → string[]` field carries.
+    fn string_array_field_class(p: &mut HirProgram, name: &str) -> TypeId {
+        let class = p.push_type(HirTypeDef::Class {
+            name: name.to_string(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "items".to_string(),
+                ty: string_array_ty(),
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        p.owned_string_array_fields.insert((class, 0));
+        class
+    }
+
+    fn fresh_string_array() -> HirExpr {
+        expr(string_array_ty(), HirExprKind::ArrayInit(Vec::new()))
+    }
+
+    fn string_field_read(class: TypeId) -> HirExpr {
+        expr(
+            string_array_ty(),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver()), 0, class)),
+        )
+    }
+
+    /// `let k : string = self.items[0];` — a slot read, which may have moved an
+    /// element out of the field's buffer.
+    fn element_read_decl(class: TypeId) -> HirStmt {
+        let read = expr(
+            HirType::String,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(string_field_read(class)),
+                idx: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        );
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(9),
+                name: "k".to_string(),
+                ty: HirType::String,
+                init: Some(read),
+                mutability: Mutability::Immutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// A displaced buffer whose slots the program reads may have had its
+    /// elements moved into the buffer that replaces it, so the reclaim frees the
+    /// buffer and abandons the elements.
+    #[test]
+    fn test_field_plan_displaced_string_buffer_read_slots_frees_the_buffer_only() {
+        let mut p = HirProgram::new();
+        let class = string_array_field_class(&mut p, "Bag");
+        p.push_function(fn_with_body(
+            "grow",
+            vec![
+                store_stmt(class, fresh_string_array()),
+                element_read_decl(class),
+                store_stmt(class, fresh_string_array()),
+            ],
+        ));
+        let plan = solve(&p);
+        let release = plan
+            .lookup(class, 0)
+            .expect("the field is still single-owner: only its elements moved");
+        match &release.cleanup {
+            FieldCleanup::FreeArray(ArrayElementCleanup::None) => {}
+            other => panic!("a read slot may have moved out; expected a bare free, got {other:?}"),
+        }
+    }
+
+    /// A field whose slots nothing reads cannot have moved an element out, so
+    /// the reclaim keeps the element walk it has always had.
+    #[test]
+    fn test_field_plan_displaced_string_buffer_unread_slots_keeps_the_walk() {
+        let mut p = HirProgram::new();
+        let class = string_array_field_class(&mut p, "Bag");
+        p.push_function(fn_with_body(
+            "replace",
+            vec![
+                store_stmt(class, fresh_string_array()),
+                store_stmt(class, fresh_string_array()),
+            ],
+        ));
+        let plan = solve(&p);
+        let release = plan.lookup(class, 0).expect("the field is eligible");
+        match &release.cleanup {
+            FieldCleanup::FreeArray(ArrayElementCleanup::FreeString) => {}
+            other => panic!("no slot is read, so the walk stays; got {other:?}"),
+        }
     }
 }

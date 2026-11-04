@@ -1,0 +1,69 @@
+//! What the program knows about a class-shaped value, for the element
+//! classifier that must tell a heap class from an inline type or a handle.
+//!
+//! The three answers travel together — every caller that can answer one holds
+//! the program's type table, its trait set and its destructor registry — so
+//! they are one named group rather than three positionals of the same closure
+//! type (CONV-014). The struct lives under `ty` because each field answers a
+//! **type** question; [`crate::ArrayElementCleanup`] consumes them.
+//!
+//! `HirType` alone cannot answer any of them: a `User(TypeId)` names a class, a
+//! struct, an enum, an exception and a trait alike, and only the type table
+//! says which.
+
+use std::collections::HashSet;
+
+use crate::{HirTypeDef, TypeId};
+
+/// `true` when `id` names a heap class: a `Class` definition whose instance
+/// lives behind a pointer, not an inline struct/enum and not a stdlib handle
+/// (whose value is a registry index).
+pub fn is_heap_class(
+    types: &[(TypeId, HirTypeDef)],
+    handle_classes: &HashSet<TypeId>,
+    id: TypeId,
+) -> bool {
+    !handle_classes.contains(&id)
+        && matches!(
+            types.get(id.0 as usize).map(|(_, def)| def),
+            Some(HirTypeDef::Class { .. })
+        )
+}
+
+/// What the program knows about a class-shaped element.
+pub struct ElementClassFacts<D, T, H> {
+    /// Whether the class owns a destructor, explicit or synthesised.
+    pub has_dtor: D,
+    /// Whether the id names a trait rather than a concrete class.
+    pub is_trait: T,
+    /// Whether the id names a heap class whose instance lives behind a pointer
+    /// — a `HirTypeDef::Class` that is not a stdlib handle.
+    pub is_heap_class: H,
+}
+
+impl<D, T, H> ElementClassFacts<D, T, H>
+where
+    D: Fn(TypeId) -> bool,
+    T: Fn(TypeId) -> bool,
+    H: Fn(TypeId) -> bool,
+{
+    /// Apply the three answers to one class id.
+    pub fn answers(&self, id: TypeId) -> ClassAnswers {
+        ClassAnswers {
+            has_dtor: (self.has_dtor)(id),
+            is_trait: (self.is_trait)(id),
+            is_heap_class: (self.is_heap_class)(id),
+        }
+    }
+}
+
+/// The three answers for one class id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassAnswers {
+    /// The class owns a destructor.
+    pub has_dtor: bool,
+    /// The id names a trait.
+    pub is_trait: bool,
+    /// The id names a heap class rather than an inline type or a handle.
+    pub is_heap_class: bool,
+}

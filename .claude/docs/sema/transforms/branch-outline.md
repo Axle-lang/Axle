@@ -91,8 +91,10 @@ The region is **refused**, and the body is left as written, when it:
   arena allocation, `spawn` / `await` and the coroutine constructs, or a binding
   introduced by a `match` pattern;
 - calls anything that may throw, or a constructor that runs a body;
-- reads a caller local that owns something, writes a caller local, or takes the
-  address of a local, a parameter or the receiver;
+- reads a caller local that owns something, writes a caller local (read back or
+  not: a capture reaches `$tail` by value, so the write would land in the
+  callee's copy; `region::admit` closes over `read_locals` ∪ `written_locals`),
+  or takes the address of a local, a parameter or the receiver;
 - writes a parameter, or reads an owned parameter that owns something;
 - reads a receiver that is not passed by pointer;
 - holds a cleanup statement that names a local it does not declare.
@@ -133,8 +135,11 @@ answers `InlineHint::Never`, which becomes `noinline` in the IR (see
   `Never`. The same file checks that the tail declares its receiver
   (`test_branch_outline_tail_declares_its_receiver`). It also checks that the
   following regions stay where they are: a region that writes an outer local
-  (`test_branch_outline_region_writing_an_outer_local_stays`), a region that reads
-  an owning outer local (`test_branch_outline_region_reading_an_owning_outer_local_stays`),
+  (`test_branch_outline_region_writing_an_outer_local_stays`), a region that
+  writes one it never reads back and its splitting control
+  (`test_branch_outline_region_writing_an_outer_local_it_never_reads_stays`), a
+  region that reads an owning outer local
+  (`test_branch_outline_region_reading_an_owning_outer_local_stays`),
   a light region or one that returns early (`test_branch_outline_light_or_returning_region_stays`),
   and a loop that allocates nothing (`test_branch_outline_loop_without_allocation_stays`).
   Two more tests keep a throwing callee and a generic template body in place with
@@ -144,6 +149,10 @@ answers `InlineHint::Never`, which becomes `noinline` in the IR (see
   a split tail that writes through the receiver and reads a caller local. The
   sample calls `put` a thousand times, so the tail runs at every growth, and
   `main` returns non-zero if any byte written before a growth is lost.
+- `tests/samples/compile_pass/functions/outlined_branch_written_outer_local_kept.axle`
+  — the growth branch writes a caller local it never reads, and `main` reads that
+  local after the branch. A split that captured the local by value would return
+  zero; the sample expects the written value.
 
 - `crates/6-tools/axle_cli/tests/integration/branch_outline_ir.rs` — at `-O3` the
   tail is its own `noinline` function, and it is the only function that allocates a

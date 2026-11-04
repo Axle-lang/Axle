@@ -36,6 +36,7 @@
 pub mod addr_taken;
 pub mod alias;
 pub mod counts;
+pub mod escape;
 pub mod index;
 pub mod receiver;
 pub mod root;

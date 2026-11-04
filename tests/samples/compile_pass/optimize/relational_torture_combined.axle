@@ -68,10 +68,10 @@ fn main() : i32 ! IndexOutOfBoundsException {
     }
 
     // quotient + narrowing cast sift-style read over buf (linear decrease → elides)
-    let mut i : i64 = (buf.size() as i64) - 1;
+    let mut i : i64 = buf.size() - 1;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
-        acc = acc + (buf.get(parent as i32) ?? 0); // parent < i < buf.size()
+        acc = acc + (buf.get(parent) ?? 0); // parent < i < buf.size()
         i = i - 1;
     }
 

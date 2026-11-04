@@ -8,7 +8,7 @@
 //! the walk keeps the state they are asked against: the catch stack and the
 //! declared set.
 
-use axle_hir::{HirExpr, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use super::ExceptionVisitor;
 use crate::error::SemanticError;
@@ -40,6 +40,11 @@ impl ExceptionVisitor<'_> {
     /// Coverage check on a `throw expr`. A non-throwable thrown value is
     /// E0014-class (reported here as `throw_non_exception`); a throwable must
     /// be declared in the enclosing `!` set or caught.
+    ///
+    /// `throw f()` is two facts about one class — the thrown value's type and
+    /// the callee's declared `!` set. When `f` declares the thrown class, its
+    /// call arm reports the same uncovered requirement at the call's span, so
+    /// this check stays silent and one cause is one diagnostic.
     pub(super) fn check_throw(&mut self, e: &HirExpr) {
         // One walk yields both chains: the name-chain is the diagnostic's
         // display name, the id-chain (codegen-aligned) decides coverage.
@@ -59,10 +64,39 @@ impl ExceptionVisitor<'_> {
             return;
         }
         if !chain.ids.is_empty() && !chain.is_covered(self.own, &self.catch_stack) {
+            if self.callee_already_charges(e) {
+                return;
+            }
             let name = chain.names.first().cloned().unwrap_or_default();
             self.errors
                 .push(SemanticError::unhandled_thrown_checked(&name, e.span));
         }
+    }
+
+    /// `true` when `e` is a direct call whose callee declares the thrown class
+    /// in its own `!` set — the site the expression walk's call arm charges.
+    ///
+    /// A trait call is left out: its contract is charged through a different
+    /// door, and the thrown value's own class is still this check's to report.
+    fn callee_already_charges(&self, e: &HirExpr) -> bool {
+        let HirExprKind::Call(call) = &e.kind else {
+            return false;
+        };
+        let Some(fid) = self.callee_fid(&call.target) else {
+            return false;
+        };
+        if self.is_async_fn(fid) {
+            return false;
+        }
+        let Some(thrown) = e.ty.peel_class_id() else {
+            return false;
+        };
+        self.program.try_function(fid).is_some_and(|callee| {
+            callee
+                .throws
+                .iter()
+                .any(|t| t.peel_class_id() == Some(thrown))
+        })
     }
 
     /// `true` iff `ty` peels to a class that derives from one of the

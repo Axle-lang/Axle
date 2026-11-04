@@ -18,9 +18,9 @@ use crate::hir_analyses::relational::{
 const EVERY_SITE_PROVES: &str = r#"
 use std::collections::ArrayList;
 
-fn readAll(v : ArrayList<i64>, n : i32) : i64 {
+fn readAll(v : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -43,9 +43,9 @@ fn main() : i32 {
 const ONE_SITE_PASSES_A_LITERAL: &str = r#"
 use std::collections::ArrayList;
 
-fn readAll(v : ArrayList<i64>, n : i32) : i64 {
+fn readAll(v : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -66,10 +66,10 @@ fn main() : i32 {
 const BODY_REASSIGNS_THE_COUNT: &str = r#"
 use std::collections::ArrayList;
 
-fn readAll(v : ArrayList<i64>, n : i32) : i64 {
+fn readAll(v : ArrayList<i64>, n : i64) : i64 {
     n = 1000;
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         i = i + 1;
@@ -89,9 +89,9 @@ fn main() : i32 {
 const BODY_SHRINKS_THE_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
-fn readAll(v : ArrayList<i64>, n : i32) : i64 {
+fn readAll(v : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         total = total + (v.get(i) ?? 0);
         v.clear();
@@ -116,9 +116,9 @@ fn main() : i32 {
 const SITE_FOLLOWS_AN_ADD: &str = r#"
 use std::collections::ArrayList;
 
-fn headSum(h : ArrayList<i64>, n : i32) : i64 {
+fn headSum(h : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         let g : i64 | null = h.get(0);
         total = total + (g ?? 0);
@@ -140,9 +140,9 @@ fn main() : i32 {
 const SITE_ON_AN_EMPTY_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
-fn headSum(h : ArrayList<i64>, n : i32) : i64 {
+fn headSum(h : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
-    let mut i : i32 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         let g : i64 | null = h.get(0);
         total = total + (g ?? 0);

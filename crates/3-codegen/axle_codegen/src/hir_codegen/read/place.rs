@@ -11,11 +11,28 @@
 //! ordinary path. It lives here, in the reading surface, so the statement
 //! dispatcher stays a routing table and the lowerer that acts on the answer is
 //! the one that asks the question.
+//!
+//! [`local_storage`] unpacks the one shape a lowerer cannot address otherwise:
+//! the storage a `match` scrutinee names. Nothing is derived — the stamp that
+//! asked for it names the binder, not the place.
 
-use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirType, LocalId, TypeId};
 
 use super::class;
 use crate::hir_codegen::ProgramCodegen;
+
+/// The local a `match` scrutinee names, when it is a bare `Local` — the
+/// storage a stamped payload-binder move has to clear.
+///
+/// `None` for every other shape. The sema stamp that asks for this covers only
+/// a local, so a miss alongside a stamped binder is a compiler fault the caller
+/// reports rather than a shape to fall back on.
+pub(in crate::hir_codegen) fn local_storage(expr: &HirExpr) -> Option<LocalId> {
+    match &expr.kind {
+        HirExprKind::Local(id) => Some(*id),
+        _ => None,
+    }
+}
 
 /// The class stored **inside** its parent that `expr` names, or `None` when
 /// `expr` names something else — a field left behind a pointer, an array

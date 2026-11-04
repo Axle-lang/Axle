@@ -40,6 +40,13 @@ pub(super) fn signature_matches(
     if func.kind.is_static_method() {
         return false;
     }
+    // A trait contract is synchronous (the grammar has no `async` trait method).
+    // An `async` body lowers to the resume ABI `i64 (ptr)` while the call site is
+    // typed from the contract, so dynamic dispatch would hand the machine the
+    // user's arguments.
+    if func.is_async {
+        return false;
+    }
     let user_params: Vec<&HirType> = func
         .params
         .iter()

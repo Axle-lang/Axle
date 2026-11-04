@@ -30,8 +30,8 @@
 use crate::attributes::{
     apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_attr, apply_return_dereferenceable, set_call_conv, AllocFnKind, AttrKind,
-    MemoryEffectSpec, ProvenAlignment,
+    apply_return_align, apply_return_attr, apply_return_dereferenceable, set_call_conv,
+    AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment,
 };
 use crate::builder::{Function, Types};
 use crate::ir::{IrError, IrResult};
@@ -121,6 +121,8 @@ pub struct ReturnAttrPlan {
     /// `dereferenceable(n)` on the returned pointer — see
     /// [`ParamAttrPlan::dereferenceable`].
     pub dereferenceable: Option<u64>,
+    /// `align(n)` on the returned pointer — the pointee's ABI alignment.
+    pub align: Option<ProvenAlignment>,
 }
 
 /// The whole attribute set of one function, as data.
@@ -207,6 +209,7 @@ pub fn allocator_plan() -> FnAttrPlan {
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noalias],
             dereferenceable: None,
+            align: None,
         },
         ..Default::default()
     }
@@ -309,6 +312,9 @@ pub fn apply_fn_plan<'ctx>(
     }
     if let Some(n) = plan.ret.dereferenceable {
         apply_return_dereferenceable(types, function, n);
+    }
+    if let Some(align) = plan.ret.align {
+        apply_return_align(types, function, align);
     }
     Ok(())
 }

@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// The arm-value shape over a LOCAL scrutinee: `match s { Slot::Full(x) => x }`
+// yields the payload while the enum still owns it, so the enum's scope-exit
+// `DropEnumPayload` is the one releaser and the alias the caller binds is not a
+// second owner. Exactly one `Guard::drop()` runs.
+//   * a missing release leaves the cell at 0 → return 1
+//   * a second release reads 2 → return 2
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_malloc;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let s : Slot = Slot::Full(new Guard(cell));
+        {
+            let g : Guard = match s {
+                Slot::Full(x) => x,
+                Slot::Empty => new Guard(cell),
+            };
+        }
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (seen == 0) {
+        return 1;
+    }
+    if (seen != 1) {
+        return 2;
+    }
+    return 0;
+}

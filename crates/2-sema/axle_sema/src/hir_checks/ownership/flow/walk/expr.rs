@@ -1,14 +1,18 @@
 //! Expression-level walker for the ownership lattice.
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
-    apply_alloc_consume, apply_call_consume, apply_lvalue_write, apply_store_consume,
-    check_field_readable, check_readable, key_of,
+    apply_lvalue_write, check_field_readable, check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
+use crate::hir_checks::ownership::flow::transfers::{
+    apply_alloc_consume, apply_call_consume, apply_store_consume, charge_scrutinee_owned_binder,
+    note_scrutinee_payload_move,
+};
 
 /// Project a compound / inc-dec lvalue **root** to the binding key it
 /// reads-then-writes. A `Local` / `Param` target is the read half of a
@@ -82,7 +86,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // use-after-move diagnostic.
             walk_expr(t, inner, state);
             if let Some(key) = inner.as_place().and_then(key_of) {
-                state.set(key, BindingState::Consumed { at: expr.span });
+                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                    state.set(key, BindingState::Consumed { at: expr.span });
+                }
             }
         }
         HirExprKind::TryUnwrapShared(u) => {
@@ -96,7 +102,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             // drop-insertion must not emit a second scope-exit release.
             walk_expr(t, inner, state);
             if let Some(key) = inner.as_place().and_then(key_of) {
-                state.set(key, BindingState::Consumed { at: expr.span });
+                if !charge_scrutinee_owned_binder(t, key, expr.span, state) {
+                    state.set(key, BindingState::Consumed { at: expr.span });
+                }
             }
         }
         // `Shared::downgrade(s)` / `Weak::upgrade(w)` READ their operand
@@ -229,6 +237,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             if let Some(out) = meet_all(posts) {
                 *state = out;
             }
+            // A moving arm has taken the scrutinee's payload out of its union
+            // slot: every later read of the local must be refused.
+            note_scrutinee_payload_move(t, m, expr.span, state);
         }
         HirExprKind::MatchType(m) => {
             // Mutually-exclusive type branches (only one survives
@@ -249,7 +260,20 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::ArrayLen(l) => walk_expr(t, &l.receiver, state),
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
-        HirExprKind::Spawn(spawn) => walk_expr(t, &spawn.call, state),
+        HirExprKind::Spawn(spawn) => {
+            walk_expr(t, &spawn.call, state);
+            // A launch that gives an argument up keeps it past the caller's
+            // frame; a binder handed over that way is the same second owner a
+            // call would create, and the enum's teardown still runs here.
+            for (index, arg) in spawn.launch_args().iter().enumerate() {
+                if !spawn.arg_handover(index).frame_gives_up() {
+                    continue;
+                }
+                if let Some(key) = arg.as_place().and_then(key_of) {
+                    charge_scrutinee_owned_binder(t, key, expr.span, state);
+                }
+            }
+        }
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
         HirExprKind::HandleIsDone(handle) | HirExprKind::HandleIsAlive(handle) => {
@@ -302,6 +326,46 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             *state = state.meet(&rhs_state);
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
+    }
+    if raises_into_a_handler(t, expr) {
+        t.note_raise_site(state);
+    }
+}
+
+/// Whether a `catch` can be entered from this node.
+///
+/// A callee the walker can name is asked for its declared effect set; a checked
+/// program attests every `throw`, so an empty set means it cannot raise. An
+/// unnameable callee (a vtable slot, a function value, a builtin), a native
+/// shim, an `async` frame and a carried body keep the conservative answer.
+fn raises_into_a_handler(t: &Tracker<'_>, expr: &HirExpr) -> bool {
+    let may_raise = |fid: u32| {
+        t.program.functions.get(fid as usize).is_some_and(|f| {
+            !f.throws.is_empty()
+                || f.is_native
+                || f.is_async
+                || f.async_frame.is_some()
+                || f.carried_body
+        })
+    };
+    match &expr.kind {
+        HirExprKind::Call(call) => match t.facts.resolve(&call.target) {
+            Some(fid) => may_raise(fid),
+            // A dispatch or a value the resolver cannot name: the callee's
+            // effect set is not a fact here, so keep the edge.
+            None => true,
+        },
+        // An allocation raises through its constructor, which is an ordinary
+        // call; a site whose constructor was not resolved keeps the edge.
+        HirExprKind::StackAlloc(_) | HirExprKind::HeapAlloc(_) | HirExprKind::SharedAlloc(_) => {
+            match expr.allocation_ctor_fid() {
+                Some(fid) => may_raise(fid.0),
+                None => true,
+            }
+        }
+        // An `await`, a spawn, a timed wait: a task may complete exceptionally
+        // whatever its target declares, so these stay raising sites.
+        _ => unwind::carries_unwind_edge(expr),
     }
 }
 

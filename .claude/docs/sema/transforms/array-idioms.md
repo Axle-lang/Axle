@@ -28,12 +28,17 @@ A single-statement body reaches `recognise_fill_or_copy` directly. A multi-state
 - Plain local assignment / compound-assignment / increment built from `HirExpr::is_pure_arith_leaf`
 - **No** memory read, call, allocation, `if`, nested loop, `break`, `continue`, `return`, `throw`
 
-Write targets are additionally checked against the induction variable and buffer-root locals, so no "other" statement can re-point the array or loop counter.
+Write targets are additionally checked against **every local the peeled op or the loop header reads**:
+
+- the induction variable and the buffer-root locals, so no "other" statement re-points the counter or the array;
+- the range bound: the residual loop re-evaluates its head per iteration, the bulk op evaluates its range once, so `n = n - 1` beside `dst[i] = src[i]` changes how far the source loop ran;
+- the fill value: `a[i] = v; v = v + 1` is a gradient in the source loop and one repeated value in a `memset`.
 
 **Soundness.** By construction:
 
 - "Other" statements cannot observe or corrupt the peeled buffer (no memory read in whitelist).
 - The residual loop cannot exit early (nothing in whitelist can call, branch, or throw).
+- No whitelisted statement writes a local the residual header or the peeled op evaluates (the write-target check above), so the loop visits the same `N` iterations and the bulk op writes the same values the source loop would have.
 - It always completes the same `N` iterations the original loop would have.
 
 Therefore the peeled bulk op's position relative to the residual loop is irrelevant, making unconditional emission sound even ahead of a loop that might otherwise stop short.
@@ -151,11 +156,15 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   would be copied into again after it escaped. When distinctness is not
   provable the loop is left as a plain element copy (always correct).
 - **`realloc_idiom` keeps a checked copy's guard.** When it folds a copy
-  loop into a `realloc`, it deletes the copy it subsumes and stamps
-  `CopyBounds::Checked` if the copy was guarded, so codegen still compares
-  the count before the `realloc`. A copy whose count is written between the
+  loop (`while` or `for (i of 0..n)`) into a `realloc`, it deletes the copy it
+  subsumes and stamps `CopyBounds::Checked` if the copy was guarded, or if the
+  range loop carried a bounds precheck whose guard the deletion would drop, so
+  codegen still compares the count before the `realloc`. A copy whose count is written between the
   allocation and the copy is refused, because the guard would read the count
-  too early.
+  too early. A bulk copy that starts above zero is refused too: the stamp's
+  `preserved` is the element count the deleted copy kept, and
+  `dst[2..8] = src[2..8]` keeps `hi - lo` elements, not `hi` (`starts_at_zero`
+  guards the bulk arm).
   Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## Shift pattern

@@ -9,7 +9,7 @@
  * `-1` ms on 1970-01-01 instead of 1969-12-31.
  */
 
-use std::time::instantNow;
+use std::time::{instantNow, __saturatingAdd, __saturatingScale};
 
 // ─── ISO-8601 formatting ──────────────────────────────────────
 
@@ -141,11 +141,20 @@ fn buildEpochMillis(
     second : i32,
     millis : i32
 ) : i64 {
-    return __dtDaysFromCivil(year as i64, month as i64, day as i64) * __dtMsPerDay()
-        + (hour as i64) * __dtMsPerHour()
-        + (minute as i64) * __dtMsPerMinute()
-        + (second as i64) * 1000
-        + (millis as i64);
+    let days : i64 = __saturatingScale(
+        __dtDaysFromCivil(year as i64, month as i64, day as i64),
+        __dtMsPerDay()
+    );
+    let hours : i64 = __saturatingScale(hour as i64, __dtMsPerHour());
+    let minutes : i64 = __saturatingScale(minute as i64, __dtMsPerMinute());
+    let seconds : i64 = __saturatingScale(second as i64, 1000);
+    return __saturatingAdd(
+        __saturatingAdd(
+            __saturatingAdd(__saturatingAdd(days, hours), minutes),
+            seconds
+        ),
+        millis as i64
+    );
 }
 
 // ─── Parsing ──────────────────────────────────────────────────
@@ -187,11 +196,18 @@ fn parseIso8601(s : string) : i64 ! ParseException {
     let mut idx : i64 = 19;
     if (idx < len && s.byteAt(idx) == DOT) {
         idx = idx + 1;
+        let mut digits : i64 = 0;
         let mut scale : i64 = 100;
         while (idx < len && __dtIsDigit(s.byteAt(idx))) {
             millis = millis + ((s.byteAt(idx) - __dtZero()) as i64) * scale;
             scale = scale / 10;
             idx = idx + 1;
+            digits = digits + 1;
+        }
+        // A point with nothing after it is not a fractional second, and
+        // accepting it would read "…:45." as a valid instant.
+        if (digits == 0) {
+            throw ParseException(__dtParseFailure(s));
         }
     }
     if (idx < len && s.byteAt(idx) == ZULU) {
@@ -293,35 +309,45 @@ class LocalDateTime {
     }
 
     /**
-     * A new `LocalDateTime` advanced by `days` (may be negative).
+     * A new `LocalDateTime` advanced by `days` (may be negative). The result
+     * saturates at the `i64` millisecond bounds, matching `std/time`'s policy:
+     * a wrapping instant is a date in the wrong millennium, which a caller
+     * cannot tell from a real one.
      * @param days  number of days to add (negative shifts backward)
      */
     pub fn plusDays(self, days : i32) : LocalDateTime {
-        return new LocalDateTime(self.millis + (days as i64) * __dtMsPerDay());
+        return new LocalDateTime(__saturatingAdd(
+            self.millis, __saturatingScale(days as i64, __dtMsPerDay())));
     }
 
     /**
-     * A new `LocalDateTime` advanced by `hours` (may be negative).
+     * A new `LocalDateTime` advanced by `hours` (may be negative), saturated
+     * at the `i64` millisecond bounds.
      * @param hours  number of hours to add (negative shifts backward)
      */
     pub fn plusHours(self, hours : i32) : LocalDateTime {
-        return new LocalDateTime(self.millis + (hours as i64) * __dtMsPerHour());
+        return new LocalDateTime(__saturatingAdd(
+            self.millis, __saturatingScale(hours as i64, __dtMsPerHour())));
     }
 
     /**
-     * A new `LocalDateTime` advanced by `minutes` (may be negative).
+     * A new `LocalDateTime` advanced by `minutes` (may be negative), saturated
+     * at the `i64` millisecond bounds.
      * @param minutes  number of minutes to add (negative shifts backward)
      */
     pub fn plusMinutes(self, minutes : i32) : LocalDateTime {
-        return new LocalDateTime(self.millis + (minutes as i64) * __dtMsPerMinute());
+        return new LocalDateTime(__saturatingAdd(
+            self.millis, __saturatingScale(minutes as i64, __dtMsPerMinute())));
     }
 
     /**
-     * A new `LocalDateTime` advanced by `seconds` (may be negative).
+     * A new `LocalDateTime` advanced by `seconds` (may be negative), saturated
+     * at the `i64` millisecond bounds.
      * @param seconds  number of seconds to add (negative shifts backward)
      */
     pub fn plusSeconds(self, seconds : i32) : LocalDateTime {
-        return new LocalDateTime(self.millis + (seconds as i64) * 1000);
+        return new LocalDateTime(__saturatingAdd(
+            self.millis, __saturatingScale(seconds as i64, 1000)));
     }
 
     /** ISO-8601 rendering, e.g. `"2026-05-10T14:23:45.123Z"`. */

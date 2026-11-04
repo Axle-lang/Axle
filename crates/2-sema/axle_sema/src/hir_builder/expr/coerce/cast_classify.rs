@@ -142,10 +142,16 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
 }
 
 /// Cast-side superset of [`HirType::is_pointer_like`] — adds
-/// `Nullable<T>` because a nullable carries a raw pointer payload and
-/// can therefore be reinterpreted to any other pointer-shaped type
-/// at the LLVM level. The canonical predicate on `HirType` excludes
-/// `Nullable` (it's a value-level option, not a memory wrapper).
+/// `Nullable<T>` when `T` is not a value primitive, because such a nullable
+/// spends a null sentinel on its payload and is therefore the payload's own
+/// representation. The canonical predicate on `HirType` excludes `Nullable`
+/// (it's a value-level option, not a memory wrapper).
+///
+/// A `Nullable<value-primitive>` is **not** a pointer: it lowers to the tagged
+/// `{ i1 present, T }` pair, so reinterpreting it as one would reach codegen as
+/// a struct where a pointer is expected. A `Nullable<User(id)>` is undecidable
+/// from the pair alone and stays on this path; [`nullable_value_cast`] refuses
+/// the ones the program's type table says are tagged.
 ///
 /// Dynamic arrays are deliberately NOT included: a `T[]` carries a
 /// `[capacity|length]` header, so reinterpreting it to another array
@@ -155,7 +161,40 @@ pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
 /// the malloc result, which is already typed `HeapOwned<T>` (a member
 /// of `is_pointer_like`), so it never needs the array form.
 fn is_reinterpretable_ptr(ty: &HirType) -> bool {
-    ty.is_pointer_like() || matches!(ty, HirType::Nullable(_) | HirType::Ptr(_))
+    if matches!(ty, HirType::Ptr(_)) {
+        return true;
+    }
+    if let HirType::Nullable(inner) = ty {
+        return !inner.is_tagged_nullable_inner();
+    }
+    ty.is_pointer_like()
+}
+
+/// `true` when either side of a cast is a `T | null` laid out as the tagged
+/// `{ i1 present, T }` pair — the payload is a scalar, a struct or an enum.
+///
+/// Such a nullable is an aggregate: no cast reinterprets it as the bare payload
+/// or as an address, so the caller refuses the pair. The caller asks **before**
+/// the user-pair classifier, whose identity arm would otherwise accept two
+/// `User` ids under the tag and reinterpret the pair as the bare struct
+/// (`Entry | null as Entry`). The representation rule is
+/// [`axle_hir::nullable::is_tagged`], the same one codegen types the nullable
+/// by; re-deciding it here would let the two disagree.
+///
+/// The type-only [`is_reinterpretable_ptr`] cannot answer it: a `User(id)` is a
+/// pointer only when the program's type table says the id is a reference, so
+/// the answer needs the program.
+pub(super) fn nullable_value_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> bool {
+    is_tagged_nullable(ctx, from) || is_tagged_nullable(ctx, to)
+}
+
+/// Whether `ty` is a `Nullable` whose payload `nullable::is_tagged` calls
+/// inline-laid-out.
+fn is_tagged_nullable(ctx: &LowerCtx, ty: &HirType) -> bool {
+    let HirType::Nullable(inner) = ty else {
+        return false;
+    };
+    axle_hir::nullable::is_tagged(inner, &ctx.program.tagged_nullable_user_ids())
 }
 
 /// `true` when `id` names an `enum` type def.

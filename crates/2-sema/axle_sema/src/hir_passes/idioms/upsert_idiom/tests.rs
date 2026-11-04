@@ -346,6 +346,55 @@ fn test_upsert_update_reading_the_map_is_refused() {
     assert_eq!(fused(stmts).len(), 2);
 }
 
+/// `m.put(k, k = k2)` rebinds the key inside the update value. The fused miss
+/// arm re-reads `k` after that assignment, so the insertion would land under
+/// `k2` where the source inserted under `k`. The write lives in the `HirLValue`
+/// of an `Assign`, invisible to a walk that only looks at `Local` reads.
+#[test]
+fn test_upsert_update_rebinding_the_key_is_refused() {
+    let rebind = expr(
+        HirType::String,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(1)),
+            value: Box::new(local_expr(9, HirType::String)),
+        }),
+    );
+    let stmts = vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, rebind)];
+    refused(stmts);
+}
+
+/// And the same write to the receiver: the miss arm's `put` would address
+/// whatever the name means after the update value ran.
+#[test]
+fn test_upsert_update_rebinding_the_map_is_refused() {
+    let rebind = expr(
+        HirType::Unit,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(local_expr(9, HirType::Unit)),
+        }),
+    );
+    let stmts = vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, rebind)];
+    refused(stmts);
+}
+
+/// The control: an assignment to a local that is neither the receiver nor the
+/// key stays admitted, so the refusal above is about *which* binding is written.
+#[test]
+fn test_upsert_update_rebinding_an_unrelated_local_still_fuses() {
+    let rebind = expr(
+        HirType::I64,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(9)),
+            value: Box::new(local_expr(8, HirType::I64)),
+        }),
+    );
+    accepted(vec![
+        lookup_stmt(2, 0, 1, int(0)),
+        update_stmt(0, 1, rebind),
+    ]);
+}
+
 #[test]
 fn test_upsert_update_calling_anything_is_refused() {
     // The update value is computed with the slot already taken. This call names

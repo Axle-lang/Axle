@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Every `Shared<Big>[]` slot owns one strong count. Overwriting a slot must
+// decrement the value it displaced, and a literal of shared elements must
+// release each element at teardown — neither may wait for the buffer free.
+class Big {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+fn main() : i32 {
+    {
+        let mut xs : Shared<Big>[] = malloc<Shared<Big>>(2);
+        xs[0] = new shared Big(1);
+        xs[1] = new shared Big(2);
+        xs[0] = new shared Big(3);
+        if (xs[0].n != 3) { return 1; }
+    }
+    {
+        let ys : Shared<Big>[] = [new shared Big(4), new shared Big(5)];
+        if (ys[1].n != 5) { return 2; }
+    }
+    return 0;
+}

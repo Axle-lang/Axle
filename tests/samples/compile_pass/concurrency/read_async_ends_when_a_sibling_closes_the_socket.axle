@@ -21,7 +21,7 @@ fn reader(conn : Socket, armed : AtomicI32) : i32 {
     try {
         let got : string = await conn.readAsync(8);
         return 1;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         return 0;
     }
 }

@@ -11,14 +11,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::{abi, IntBits, IntKind};
+use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
-use axle_codegen_kernel::types::{array_type_of, ArrayRepr, Packing, Repr};
+use axle_codegen_kernel::types::{Packing, Repr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
+
+use super::union_storage::union_storage;
 
 /// Declares the LLVM struct of every user type in `hir` in the two phases above,
 /// then refuses a program whose tagged classes would share a runtime tag.
@@ -173,10 +175,11 @@ fn visit_body<'hir>(
 /// direction `phys_field_index` reads ("where did field N go"). A type sema
 /// declined to permute has no entry and comes back untouched.
 ///
-/// A table that is **not a permutation** is refused: two fields on one slot is a
-/// layout every access then addresses wrongly, with no diagnostic. It cannot
-/// happen by construction (one pass writes the table, as a sort); the refusal
-/// keeps an impossible state from becoming a silent one.
+/// A table that is **not a permutation** is refused — including one shorter
+/// than the field list: reading a missing entry would index past the table, and
+/// two fields on one slot is a layout every access then addresses wrongly, with
+/// no diagnostic. It cannot happen by construction (one pass writes the table,
+/// as a sort); the refusal keeps an impossible state from becoming a silent one.
 fn permute<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     id: TypeId,
@@ -185,19 +188,22 @@ fn permute<'ctx>(
     let Some(slots) = read::class::field_slots(cg, id) else {
         return Ok(tys);
     };
-    // A duplicate slot leaves an unclaimed one behind, which the collect reports.
-    let mut placed: Vec<Option<Repr<'ctx>>> = vec![None; tys.len()];
-    for (logical, ty) in tys.into_iter().enumerate() {
-        let slot = slots[logical] as usize;
+    place_by_slot(slots, tys).ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
+}
+
+/// Place each item at the slot `slots` gives it, or `None` when the table is
+/// not a permutation of the item indices: an entry missing, two items on one
+/// slot, or a slot past the end.
+fn place_by_slot<T>(slots: &[u32], items: Vec<T>) -> Option<Vec<T>> {
+    let mut placed: Vec<Option<T>> = items.iter().map(|_| None).collect();
+    for (logical, item) in items.into_iter().enumerate() {
+        let slot = usize::try_from(*slots.get(logical)?).ok()?;
         if slot >= placed.len() || placed[slot].is_some() {
-            return Err(internal_err(msg::field_slots_not_a_permutation(id)));
+            return None;
         }
-        placed[slot] = Some(ty);
+        placed[slot] = Some(item);
     }
-    placed
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| internal_err(msg::field_slots_not_a_permutation(id)))
+    placed.into_iter().collect()
 }
 
 /// The LLVM type of a `__type_id` slot at the width of `kind`, which each
@@ -282,26 +288,6 @@ fn enum_body<'ctx>(
     Ok(vec![tag, union_storage(cg, max_size, max_align)?.into()])
 }
 
-/// `[K x iA]` storage covering `size` bytes at `align`: the C-union emulation of
-/// an array of the maximum-alignment integer.
-fn union_storage<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    size: u64,
-    align: u32,
-) -> Result<ArrayRepr<'ctx>, CodegenError> {
-    let elem_bits = match align {
-        1 => IntBits::B8,
-        2 => IntBits::B16,
-        4 => IntBits::B32,
-        _ => IntBits::B64,
-    };
-    let elem = cg.types().int(elem_bits);
-    let elem_bytes = elem_bits.bytes().unsigned_abs();
-    // Reworded refusal: what is too large is a union's storage, not a user's count.
-    array_type_of(elem, size.div_ceil(elem_bytes).max(1))
-        .map_err(|_| internal_err(msg::UNION_STORAGE_TOO_LARGE))
-}
-
 /// Maps each `HirField` of `host` to its LLVM type, in declaration order.
 ///
 /// A child sema folded into its parent is a `%T.Child` in the struct although its
@@ -339,7 +325,29 @@ fn def_kind(def: &HirTypeDef) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::first_tag_collision;
+    use super::{first_tag_collision, place_by_slot};
+
+    /// A permutation places every item at the slot the table names, so the
+    /// physical order is the table's and not the declaration's.
+    #[test]
+    fn test_place_by_slot_permutation_reorders_the_items() {
+        assert_eq!(place_by_slot(&[1, 0], vec!["a", "b"]), Some(vec!["b", "a"]));
+    }
+
+    /// A slot past the end is refused rather than indexed, and so is a second
+    /// item claiming a slot already taken.
+    #[test]
+    fn test_place_by_slot_out_of_range_and_duplicate_are_refused() {
+        assert_eq!(place_by_slot(&[0, 2], vec!["a", "b"]), None);
+        assert_eq!(place_by_slot(&[0, 0], vec!["a", "b"]), None);
+    }
+
+    /// A table shorter than the field list is a refusal, not a panic: the
+    /// missing entry names no slot, and reading one would index past the slice.
+    #[test]
+    fn test_place_by_slot_short_table_is_refused() {
+        assert_eq!(place_by_slot(&[0], vec!["a", "b"]), None);
+    }
 
     /// Two classes deriving to one tag are named back, so the accident is a
     /// build-time message instead of an `x is A` that answers true for a `B`.

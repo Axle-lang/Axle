@@ -125,9 +125,10 @@ fn target_attrs_default_to_the_baseline_cpu_at_every_level() {
         !baseline.is_empty(),
         "the x86-64 baseline must be a named CPU"
     );
-    assert!(
-        baseline_features.is_empty(),
-        "a baseline CPU implies its own features; none is spelled"
+    assert_eq!(
+        baseline_features,
+        axle_codegen_kernel::machine::X86_64_BASELINE_FEATURES,
+        "the baseline's one tuning correction must reach the machine constructor"
     );
 
     for level in [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3] {

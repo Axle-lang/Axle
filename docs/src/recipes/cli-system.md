@@ -101,7 +101,7 @@ helpers above only answer the questions listed in the table.
 ```axle
 use std::sys::process;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let term : string = process::getEnv("TERM");        // "" if absent
     if (process::hasEnv("DEBUG")) {
         // explicit presence check: useful for "set but empty"

@@ -1,0 +1,47 @@
+// A `defer` runs on the way out of the body, after every statement written below
+// it. The binding it reads names the object in a slot of a `T[]` field, and the
+// call between the two stores into that slot, so the displaced child has to stay
+// allocated until the deferred read has run.
+//
+// `seen` is the old child's value, read by the `defer` after `sync`.
+//
+// EXPECTED_EXIT: 0
+
+class Card {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    pub fn cost(self) : i32 {
+        return self.v;
+    }
+}
+
+class Holder {
+    kid : Card[];
+    pub(file) seen : i32;
+
+    constructor() {
+        self.kid = malloc<Card>(1);
+        self.kid[0] = new Card(1);
+        self.seen = 0;
+    }
+
+    pub fn sync(mut self, n : i32) : void {
+        self.kid[0] = new Card(n);
+    }
+
+    pub fn go(mut self) : void {
+        let c : Card = self.kid[0];
+        defer self.seen = c.cost();
+        self.sync(7);
+    }
+}
+
+fn main() : i32 {
+    let h = new Holder();
+    h.go();
+    return h.seen - 1;
+}

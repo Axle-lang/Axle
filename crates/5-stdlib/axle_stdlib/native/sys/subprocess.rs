@@ -304,12 +304,12 @@ fn __axle_stdlib_process_Process_pid(handle: i64) -> i64 {
 }
 
 #[axle_native]
-fn __axle_stdlib_process_Process_getStdout(handle: i64) -> AxleString {
+fn __axle_stdlib_process_Process_getStdout(handle: i64, _err: *mut AxleException) -> AxleString {
     captured_text(handle, |captured| &captured.stdout)
 }
 
 #[axle_native]
-fn __axle_stdlib_process_Process_getStderr(handle: i64) -> AxleString {
+fn __axle_stdlib_process_Process_getStderr(handle: i64, _err: *mut AxleException) -> AxleString {
     captured_text(handle, |captured| &captured.stderr)
 }
 
@@ -319,11 +319,25 @@ fn __axle_stdlib_process_Process_getStderr(handle: i64) -> AxleString {
 /// an Axle `string` is UTF-8 — refusing to answer because a byte was not
 /// would leave the caller with nothing at all for output that is otherwise
 /// readable.
+///
+/// A NUL is substituted like any other byte an Axle `string` cannot carry:
+/// `AxleString` is NUL-terminated for the C boundary. This keeps the accessors
+/// non-throwing, as their surface declares.
 fn captured_text(handle: i64, pick: impl FnOnce(&Captured) -> &Vec<u8>) -> AxleString {
     let text = with_process(handle, String::new(), |state| {
-        String::from_utf8_lossy(pick(&state.output)).into_owned()
+        text_from_captured(pick(&state.output))
     });
     AxleString::from_rust(text)
+}
+
+/// Decode captured bytes as text, one `U+FFFD` per byte the source form cannot
+/// carry: invalid UTF-8, and a NUL (which an `AxleString` cannot hold).
+fn text_from_captured(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes).into_owned();
+    if text.as_bytes().contains(&0) {
+        return text.replace('\0', "\u{FFFD}");
+    }
+    text
 }
 
 #[axle_native]
@@ -607,7 +621,7 @@ mod tests {
         let builder = builder_for("echo axle-child-marker");
         let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
         assert_eq!(__axle_stdlib_process_Process_waitFor(child), 0);
-        let out = __axle_stdlib_process_Process_getStdout(child);
+        let out = __axle_stdlib_process_Process_getStdout(child, ptr::null_mut());
         assert!(
             out.as_str().contains("axle-child-marker"),
             "captured stdout was {:?}",
@@ -633,7 +647,7 @@ mod tests {
         );
         let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
         __axle_stdlib_process_Process_waitFor(child);
-        let out = __axle_stdlib_process_Process_getStdout(child);
+        let out = __axle_stdlib_process_Process_getStdout(child, ptr::null_mut());
         assert!(
             out.as_str().contains("from-the-builder"),
             "the child did not see the override: {:?}",
@@ -641,6 +655,19 @@ mod tests {
         );
         handles::release::<Mutex<ProcessBuilderState>>(builder);
         handles::release::<SharedProcess>(child);
+    }
+
+    /// A child that writes `a\0b` is answered whole, the NUL as `U+FFFD`.
+    #[test]
+    fn test_captured_text_substitutes_an_interior_nul_and_keeps_the_tail() {
+        assert_eq!(text_from_captured(b"a\0b"), "a\u{FFFD}b");
+    }
+
+    /// The control: text with no NUL and valid UTF-8 passes through untouched.
+    #[test]
+    fn test_captured_text_passes_ordinary_text_through() {
+        assert_eq!(text_from_captured(b"plain output\n"), "plain output\n");
+        assert_eq!(text_from_captured("héllo".as_bytes()), "héllo");
     }
 
     /// Every accessor answers its documented sentinel on the null handle
@@ -651,10 +678,10 @@ mod tests {
         assert_eq!(__axle_stdlib_process_Process_exitValue(0), NO_STATUS);
         assert_eq!(__axle_stdlib_process_Process_pid(0), NO_PID);
         assert!(!__axle_stdlib_process_Process_isAlive(0));
-        assert!(__axle_stdlib_process_Process_getStdout(0)
+        assert!(__axle_stdlib_process_Process_getStdout(0, ptr::null_mut())
             .as_str()
             .is_empty());
-        assert!(__axle_stdlib_process_Process_getStderr(0)
+        assert!(__axle_stdlib_process_Process_getStderr(0, ptr::null_mut())
             .as_str()
             .is_empty());
         __axle_stdlib_process_Process_destroy(0);

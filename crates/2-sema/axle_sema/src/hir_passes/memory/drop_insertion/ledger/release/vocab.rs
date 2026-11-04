@@ -1,0 +1,85 @@
+//! The names and reasons a release is filed under — the vocabulary
+//! [`super::release`]'s filing door takes and the ledger stores.
+//!
+//! Split from the door so the door stays about *filing*: join, state an
+//! origin, claim, register. These are the labels that operation and its
+//! withholdings are written against, read by the walker, the field store and
+//! the audit alike.
+
+use axle_hir::{LocalId, ParamId};
+
+use super::super::super::fields::field_store::Decline;
+use super::super::super::program::collectors::PlaceRoot;
+use super::super::scope::ScopeSerial;
+
+/// A name that can reach heap storage inside one function body.
+///
+/// Two kinds, because a field is a name too. `let old = self.buf` parks a
+/// container's storage in a local, and `free(bx.data)` releases storage the
+/// container's destructor also releases — neither is expressible while only
+/// locals have names. Naming what each reaches, rather than reading the
+/// *shape* of the initialiser, is what makes both answerable.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(in super::super::super) enum Backed {
+    /// A local binding.
+    Local(LocalId),
+    /// A parameter, including the `self` receiver.
+    ///
+    /// A parameter names storage the *caller* allocated, so it is a name this
+    /// scope must be able to reach: `let b = xs` gives that storage a second
+    /// name here, and without the first one there is nothing for the second to
+    /// collapse onto — the ledger grants it a release of a buffer the caller
+    /// also releases.
+    Param(ParamId),
+    /// A field of a container reached through a simple place (`self.f`,
+    /// `x.f`) — the `(root, field-index)` pair
+    /// [`projection_field_key`](crate::hir_passes::memory::drop_insertion::program::collectors::projection_field_key)
+    /// resolves.
+    Field(PlaceRoot, u32),
+}
+
+/// Why a backing is released outside this scope's cleanup.
+///
+/// Three facts, not one, because the strong-refcount discipline reads them
+/// apart. A `Shared<T>` passed to a callee is **borrowed** — the callee never
+/// decs a parameter — so the binding still owns its own strong count and keeps
+/// its dec; only an `own ↔ Shared` transition, whose lowering reclaims the
+/// operand's storage itself, takes the dec away. Collapsing the three into one
+/// boolean is what made "released elsewhere" mean two different things at two
+/// call sites.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in super::super::super) enum Withheld {
+    /// Passed as an `own` argument, stored into an outliving place, spawned.
+    /// The new holder releases it.
+    MovedOut,
+    /// `free(local)`, or a handle the author `close()`s by hand. A second
+    /// `handles::release` on the same `i64` reconstructs a `Box`, so that is a
+    /// double free rather than a no-op.
+    ReleasedByHand,
+    /// A stdlib handle whose registry index the body read out as a bare `i64`
+    /// (`inp.rawHandle()`). Past that call the index has a holder this pass
+    /// cannot name, so the scope hands nothing back — see
+    /// `program::collectors::collect_handle_index_escapes`.
+    HandleIndexEscaped,
+    /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
+    /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
+    TransitionConsumed,
+    /// A parameter the caller kept — `xs : T[]` or `mut xs : T[]`, whose
+    /// convention is documented as "caller retains ownership". The direction
+    /// is the opposite of [`Withheld::MovedOut`]: nothing was handed over, so
+    /// nothing here may hand it back.
+    CallerOwned,
+    /// The value a field store displaces, left alone for this reason — see
+    /// `field_store`. A decision rather than an oversight, so it is filed.
+    DisplacedFieldValue(Decline),
+}
+
+/// One local that read a container field, and the block it was declared in.
+///
+/// The block travels with it because the release it may later be handed is owed
+/// at *that* block's exit — see `Walker::register_cleanup_in`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in super::super::super) struct FieldReader {
+    pub(in super::super::super) local: LocalId,
+    pub(in super::super::super) scope: ScopeSerial,
+}

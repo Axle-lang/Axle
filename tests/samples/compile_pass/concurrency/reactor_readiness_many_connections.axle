@@ -19,7 +19,7 @@
 use std::net::ServerSocket;
 use std::net::Socket;
 
-async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
+async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
     let peer : Socket = await srv.acceptAsync();
     let msg : string = await peer.readAsync(256);
@@ -29,7 +29,7 @@ async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException {
     return rest + 1;
 }
 
-async fn oneClient(port : i32) : i32 ! IOException {
+async fn oneClient(port : i32) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
@@ -62,7 +62,7 @@ fn main() : i32 {
         if (ok != n) { return 1; }
         if (served != n) { return 2; }
         return 0;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         println(e.message);
         return 3;
     }

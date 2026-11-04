@@ -184,6 +184,7 @@ inspects HIR shape:
 | `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
+| `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
 (`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
@@ -210,8 +211,8 @@ Native (`@link(symbol = …)`) declarations are excluded by the call site
 (`functions/declare.rs`, gated `!is_native`): a foreign body's
 return-nullness / freshness is the FFI author's contract.
 
-`align` is not stamped on the return slot: the kernel's parameter plan carries
-`align`, and `ReturnAttrPlan` carries only `attrs` and `dereferenceable`.
+`align` is stamped on the return slot from the same pointee layout as
+`dereferenceable`, through the kernel's `apply_return_align`.
 
 ### Why the pointer wrappers never return null
 
@@ -277,7 +278,6 @@ pointer, unknown dereferenceable size) and emits much more defensive code.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `dereferenceable_or_null(N)` on a nullable parameter | Not emitted: `promised_layout` is gated on `nonnull`, so a nullable pointer parameter earns nothing | `dereferenceable::promised_layout`, behind a nullable-aware gate in sema's `ParamAbiAttrs` |
-| `align` on the return slot | Not modelled: `ReturnAttrPlan` has no alignment field | `ReturnAttrPlan` in `axle_codegen_kernel/src/attr_plan.rs`, read by `return_attrs::plan` |
 | Parameter claims on a native declaration | Withheld unless the binding speaks for its symbol alone (`bindings_speaking_for_their_symbol`); a shared `@strlen` gets none | sema `param_abi_attrs::run`, once a per-binding declaration of a shared symbol can carry its own plan |
 
 ## See also

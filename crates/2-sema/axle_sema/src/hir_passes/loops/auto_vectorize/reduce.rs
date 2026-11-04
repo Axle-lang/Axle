@@ -24,6 +24,11 @@
 //! The scalar tail covers `n_vec..hi` — the iterations the vector width did not
 //! divide — so no element is dropped when the trip count is not a multiple of the
 //! lane count.
+//!
+//! The accumulator is not one of the bounds. The fold writes it before the
+//! residual is built, and the residual re-reads both bounds to size itself, so a
+//! bound naming the accumulator would take the folded sum as its limit; such a
+//! loop stays scalar ([`Blocker::BoundNotLoopInvariant`]).
 
 use axle_ast::Mutability;
 use axle_hir::decision::Blocker;
@@ -38,11 +43,12 @@ use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan,
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
 use crate::hir_passes::loops::auto_vectorize::legality::{is_pure_bound, select_lanes};
 use crate::hir_passes::loops::auto_vectorize::refusal::{
-    ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS, ADDEND_NOT_A_SAME_INDEX_REBUILD,
-    ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC, BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN,
-    BOUND_NOT_PURE, EXACTLY_ONE_OPERAND_READS_ACCUMULATOR, FLOAT_SUM_REASSOCIATES_WITHOUT_FAST,
-    NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
-    NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
+    ACCUMULATOR_IS_A_LOOP_BOUND, ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS,
+    ADDEND_NOT_A_SAME_INDEX_REBUILD, ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC,
+    BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN, BOUND_NOT_PURE, EXACTLY_ONE_OPERAND_READS_ACCUMULATOR,
+    FLOAT_SUM_REASSOCIATES_WITHOUT_FAST, NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE,
+    NO_LANE_WIDTH_FILLS_TRIP_COUNT, NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION,
+    PRECHECK_BOUNDS_ABOVE_ONLY,
 };
 use crate::hir_passes::loops::auto_vectorize::{
     exhausted, is_local, shape_refusal, Refusal, VecCtx, Vectorizer,
@@ -85,8 +91,8 @@ impl ReducePlan {
 impl Vectorizer<'_> {
     /// Legality + classification for the reduction form. Returns a
     /// [`ReducePlan`] only for a body `acc = acc + <vectorisable addend>`
-    /// over an integer accumulator, with pure bounds and every source load
-    /// provably in bounds.
+    /// over an integer accumulator, with pure bounds that do not name the
+    /// accumulator, and every source load provably in bounds.
     pub(super) fn analyze_reduction(&mut self, stmt: &HirStmt) -> Result<ReducePlan, Refusal> {
         let HirStmtKind::ForOf(HirForOfStmt {
             pattern,
@@ -125,6 +131,13 @@ impl Vectorizer<'_> {
             return Err(shape_refusal(ACCUMULATOR_NOT_A_LOCAL));
         };
         let acc = *acc;
+        // The residual re-reads the bounds after the fold writes `acc` (module doc).
+        if LaneSpan::of_range(range).reads_binding(acc) {
+            return Err(Refusal {
+                blocker: Blocker::BoundNotLoopInvariant,
+                detail: ACCUMULATOR_IS_A_LOOP_BOUND,
+            });
+        }
         // `Add` only — the cross-lane fold reassociates the sum, exact for
         // integers unconditionally, legal for floats only under the
         // enclosing function's own `FpMode::Fast` opt-in.
@@ -584,6 +597,61 @@ mod tests {
         )
     }
 
+    /// `for (i of 0..n) { n = n + arr[i] }` — the accumulator *is* the upper
+    /// bound. The scalar loop reads `n` once, before its first iteration; the
+    /// rewrite would fold the partial sum into `n` and then size its residual
+    /// from the folded value.
+    fn reduction_over_its_bound() -> HirStmt {
+        const ACC: u32 = 5;
+        let value = arith(
+            ArithOp::Add,
+            local(ACC, HirType::I32),
+            load(10, 0, HirType::I32),
+            HirType::I32,
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(ACC)),
+                value: Box::new(value),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), span())],
+            span(),
+        );
+        let range = HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            )),
+            hi: Box::new(local(ACC, HirType::I32)),
+            signedness: RangeSignedness::default(),
+        };
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            span(),
+            HirType::Range(Box::new(HirType::I32)),
+            HirExprKind::RangeBinary(range),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable,
+                body,
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            span(),
+        )
+    }
+
     #[test]
     fn test_analyze_reduction_integer_add_returns_some() {
         let mut ids = NodeIdAllocator::new(0);
@@ -659,6 +727,60 @@ mod tests {
                 "`acc = acc {op:?} arr[i]` is out of scope (Add only)"
             );
         }
+    }
+
+    /// A reduction whose accumulator is one of the loop's bounds must stay
+    /// scalar: the residual re-reads the bounds after the fold writes the
+    /// accumulator, so it would size itself from the folded sum.
+    #[test]
+    fn test_analyze_reduction_refuses_an_accumulator_that_is_a_bound() {
+        let mut ids = NodeIdAllocator::new(0);
+        let mut locals = vec![];
+        let mut v = seeded(&mut ids, &mut locals);
+        match v.analyze_reduction(&reduction_over_its_bound()) {
+            Ok(_) => panic!("a reduction over its own upper bound must stay scalar"),
+            Err(refusal) => assert_eq!(
+                refusal.blocker,
+                Blocker::BoundNotLoopInvariant,
+                "the refusal must name the bound the body writes; detail: {}",
+                refusal.detail
+            ),
+        }
+    }
+
+    /// The same loop through the whole pass, at the level the vectorised-vs-
+    /// scalar question is asked: the loop keeps its scalar form, so there is no
+    /// second lowering for an optimisation level to disagree with.
+    #[test]
+    fn test_run_leaves_a_reduction_over_its_own_bound_scalar() {
+        let mut program = axle_hir::HirProgram::new();
+        program.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(vec![reduction_over_its_bound()], span()),
+            span: span(),
+            ..Default::default()
+        });
+        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let changed = super::super::run(&mut program, SimdCapabilities::baseline());
+        let log: Vec<axle_hir::decision::Decision> = r
+            .take()
+            .into_iter()
+            .filter(|d| d.pass == "auto_vectorize")
+            .collect();
+        assert_eq!(changed, Changed::No, "the loop must not be rewritten");
+        assert!(
+            matches!(
+                &program.functions[0].body.stmts[0].kind,
+                HirStmtKind::ForOf(_)
+            ),
+            "the loop must keep its scalar form"
+        );
+        assert!(
+            log.iter()
+                .any(|d| d.outcome == Outcome::Declined(Blocker::BoundNotLoopInvariant)),
+            "the journal must name the bound the body writes: {log:?}"
+        );
     }
 
     /// A span the vector width does not cover exactly keeps its seeded

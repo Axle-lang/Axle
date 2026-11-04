@@ -237,6 +237,48 @@ impl HirLValue {
             | HirLValue::Error => None,
         }
     }
+
+    /// The local whose **own slot** an element write through this lvalue
+    /// redefines, or `None` when the bytes sit behind a buffer pointer.
+    ///
+    /// The static extent decides it. A `T[N]` is inline in whatever holds it —
+    /// the binding, or a struct / array nested inline in the binding — so
+    /// `a[i] = v` and `o.mem[i] = v` write bytes of that slot: a cache holding
+    /// the slot's whole value is stale afterwards. `T[]`, `HeapOwned<T>`,
+    /// `Borrow<T>`, a raw `ptr<T>` and a `Deref` keep a buffer pointer in the
+    /// slot instead, and an element write through one leaves the slot's own
+    /// value alone. A static-array parameter is the ABI's opaque pointer too:
+    /// its slot holds the caller's buffer address, not the buffer.
+    ///
+    /// The walk is iterative and stays inside this method: a named helper over
+    /// `&HirExpr` would be a fact derivation a caller could spell from codegen,
+    /// which CONV-001 sends to a reader in `hir_codegen/read/` instead.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn inline_index_root(&self) -> Option<LocalId> {
+        let HirLValue::Index { receiver, .. } = self else {
+            return None;
+        };
+        // The gate belongs to the indexed receiver alone: the walk below
+        // crosses struct and nested-array parents, which are not arrays.
+        if !receiver.ty.is_static_array() {
+            return None;
+        }
+        let mut place: &HirExpr = receiver.as_ref();
+        loop {
+            match &place.kind {
+                HirExprKind::Local(id) if !place.ty.slot_holds_buffer_pointer() => {
+                    return Some(*id);
+                }
+                HirExprKind::Field(field) if !field.receiver.ty.slot_holds_buffer_pointer() => {
+                    place = field.receiver.as_ref();
+                }
+                HirExprKind::Index(index) if index.receiver.ty.is_static_array() => {
+                    place = index.receiver.as_ref();
+                }
+                _ => return None,
+            }
+        }
+    }
 }
 
 #[cfg(test)]

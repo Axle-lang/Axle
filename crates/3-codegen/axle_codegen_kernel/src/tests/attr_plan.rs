@@ -82,6 +82,7 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noundef],
             dereferenceable: Some(32),
+            align: Some(claim(16)),
         },
     };
     apply_fn_plan(ctx.types(), f, &plan).expect("a well-formed plan applies");
@@ -103,8 +104,8 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
     );
     assert_eq!(
         attr_count(f, AttributeLoc::Return),
-        2,
-        "return position: 1 enum + dereferenceable"
+        3,
+        "return position: 1 enum + dereferenceable + align"
     );
     assert_eq!(
         f.call_convention(),
@@ -291,6 +292,7 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noundef],
             dereferenceable: Some(32),
+            ..Default::default()
         },
     };
     assert!(

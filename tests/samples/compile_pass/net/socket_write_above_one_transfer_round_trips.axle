@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// std/net — a write larger than one native transfer crosses the socket whole.
+//
+// `SocketOutputStream.writeBytes` splits the buffer into 65536-byte native
+// calls, the same bound a read is narrowed to, so a 100 000-byte write is
+// carried in two calls rather than handed over as a count that would not fit
+// the FFI parameter. The server reassembles the same byte pattern and answers
+// the count it read.
+use std::net::ServerSocket;
+use std::net::Socket;
+use std::net::SocketInputStream;
+use std::net::SocketOutputStream;
+
+fn drain(srv : ServerSocket, want : i64) : i32 ! IOException {
+    let peer : Socket = srv.accept();
+    let inp : SocketInputStream = peer.getInputStream();
+    let buf : i8[] = malloc<i8>(65536);
+    let mut total : i64 = 0;
+    while (total < want) {
+        let mut ask : i64 = want - total;
+        if (ask > 65536) { ask = 65536; }
+        let got : i64 = inp.readBytes(buf, 0, ask);
+        if (got <= 0) { break; }
+        for (i of 0..got) {
+            if (buf[i] != 7 as i8) { inp.close(); peer.close(); return -1; }
+        }
+        total = total + got;
+    }
+    inp.close();
+    peer.close();
+    if (total != want) { return -2; }
+    return 0;
+}
+
+fn main() : i32 {
+    let bytes : i64 = 100000;
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let reading : Future<i32> = spawn drain(srv, bytes);
+
+        let client : Socket = new Socket("127.0.0.1", port);
+        client.connect();
+        let out : SocketOutputStream = client.getOutputStream();
+        let mut payload : i8[] = malloc<i8>(bytes);
+        for (i of 0..bytes) {
+            payload[i] = 7 as i8;
+        }
+        out.writeBytes(payload, 0, bytes);
+        out.flush();
+        out.close();
+        client.close();
+
+        let verdict : i32 = await reading;
+        srv.close();
+        if (verdict != 0) { return 1; }
+        return 0;
+    } catch e : IOException {
+        return 2;
+    }
+}

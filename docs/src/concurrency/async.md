@@ -252,7 +252,7 @@ async fn connectTo(host : string, port : i32) : Socket ! IOException {
     return sock;
 }
 
-fn main() : i32 ! IOException {
+fn main() : i32 ! IOException, IllegalArgumentException {
     let sock : Socket = await connectTo("db.internal", 5432);
     await sock.writeAsync("SELECT 1");
     let reply : string = await sock.readAsync(256);

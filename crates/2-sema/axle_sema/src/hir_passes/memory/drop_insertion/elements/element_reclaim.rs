@@ -30,6 +30,8 @@
 
 use std::collections::HashSet;
 
+use axle_common::OwnershipKind;
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirFunction, HirFunctionKind, HirProgram,
@@ -38,8 +40,17 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::escape::{
+    inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
+};
 
-use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{OwnershipScan, Place};
+use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
+use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
+    OwnershipScan, Place, ReadPolicy,
+};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
+    CalleeReturns, TraitDispatch,
+};
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// The `T[]` fields of the program whose element slots are written, never read.
@@ -55,10 +66,62 @@ impl FieldElementOwners {
         ownership: &OwnershipFacts,
         returns_fresh: &[ReturnedStorage],
         destructors: &HashSet<TypeId>,
+        dispatch: &TraitDispatch,
     ) -> Self {
-        let candidates: HashSet<Place> = field_candidates(program, destructors)
-            .into_iter()
-            .map(|(origin, index)| Place::Field { origin, index })
+        Self::prove(
+            program,
+            ownership,
+            returns_fresh,
+            dispatch,
+            &field_candidates(program, destructors),
+            ReadPolicy::NonEscapingBinding,
+        )
+    }
+
+    /// The subset of `fields` whose element slots nothing ever reads.
+    ///
+    /// A displaced **buffer** is released mid-scope, where the author may
+    /// already have moved each element into another owned buffer — the grow
+    /// idiom `bigger[i] = old[i]`. No pass tracks a move at element
+    /// granularity, so releasing the displaced slots would free an element the
+    /// new buffer owns. A field whose slots are never read cannot have been
+    /// moved out, and only that field may keep its element walk.
+    pub(in super::super) fn never_read(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
+        fields: &HashSet<(TypeId, u32)>,
+    ) -> Self {
+        Self::prove(
+            program,
+            ownership,
+            returns_fresh,
+            dispatch,
+            fields,
+            ReadPolicy::Strict,
+        )
+    }
+
+    fn prove(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
+        fields: &HashSet<(TypeId, u32)>,
+        read_policy: ReadPolicy,
+    ) -> Self {
+        if fields.is_empty() {
+            return Self::default();
+        }
+        let trivial = trivial_struct_types(program);
+        let inert = inert_value_types(program);
+        let candidates: HashSet<Place> = fields
+            .iter()
+            .map(|(origin, index)| Place::Field {
+                origin: *origin,
+                index: *index,
+            })
             .collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         for f in program.iter_user_functions() {
@@ -69,16 +132,53 @@ impl FieldElementOwners {
                 continue;
             }
             let clean = clean_move_in_locals(f, ownership);
+            let own_params: HashSet<u32> = f
+                .params
+                .iter()
+                .filter(|p| p.ownership == OwnershipKind::Owned)
+                .map(|p| p.id.0)
+                .collect();
+            let callees = CalleeReturns {
+                facts: ownership,
+                proven: returns_fresh,
+                dispatch,
+            };
+            let escapes = (read_policy == ReadPolicy::NonEscapingBinding).then(|| {
+                FrameEscapes::of(
+                    f,
+                    &FrameFacts {
+                        is_trivial_struct: &|ty| {
+                            matches!(ty, HirType::User(id) if trivial.contains(id))
+                        },
+                        owns_nothing: &|ty| {
+                            matches!(ty, HirType::User(id) if inert.contains(id))
+                        },
+                        retains_arg: &|target, index| {
+                            ownership.retains_arg_async(target, index)
+                        },
+                    },
+                )
+            });
             let mut scan = OwnershipScan {
                 candidates: &candidates,
-                facts: ownership,
-                returns_fresh,
+                callees,
                 clean: &clean,
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
                 at_body: true,
+                read_policy,
+                escapes: escapes.as_ref(),
+                own_params: &own_params,
+                read_here: HashSet::new(),
+                stored_here: HashSet::new(),
+                // The strict policy admits no binding, so nothing is tracked.
+                bindings: match read_policy {
+                    ReadPolicy::NonEscapingBinding => BindingLife::of(f),
+                    ReadPolicy::Strict => BindingLife::default(),
+                },
             };
             walk_hir_function(&mut scan, f);
+            scan.reject_read_then_written();
         }
         Self {
             owners: candidates
@@ -113,20 +213,45 @@ impl LocalElementOwners {
         seeds: &HashSet<LocalId>,
         ownership: &OwnershipFacts,
         returns_fresh: &[ReturnedStorage],
+        dispatch: &TraitDispatch,
     ) -> Self {
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let clean = clean_move_in_locals(f, ownership);
+        let own_params: HashSet<u32> = f
+            .params
+            .iter()
+            .filter(|p| p.ownership == OwnershipKind::Owned)
+            .map(|p| p.id.0)
+            .collect();
+        let escapes = FrameEscapes::of(
+            f,
+            &FrameFacts {
+                is_trivial_struct: &|_| false,
+                owns_nothing: &|_| false,
+                retains_arg: &|target, index| ownership.retains_arg_async(target, index),
+            },
+        );
         let mut scan = OwnershipScan {
             candidates: &candidates,
-            facts: ownership,
-            returns_fresh,
+            callees: CalleeReturns {
+                facts: ownership,
+                proven: returns_fresh,
+                dispatch,
+            },
             clean: &clean,
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
+            read_policy: ReadPolicy::NonEscapingBinding,
+            escapes: Some(&escapes),
+            own_params: &own_params,
+            read_here: HashSet::new(),
+            stored_here: HashSet::new(),
+            bindings: BindingLife::of(f),
         };
         walk_hir_function(&mut scan, f);
+        scan.reject_read_then_written();
         Self {
             owners: seeds
                 .iter()
@@ -143,30 +268,39 @@ impl LocalElementOwners {
     }
 }
 
-/// The declared `T[]` fields whose per-slot teardown is a `DtorThenFree`, on a
-/// class no base or derived view can alias.
+/// The declared `T[]` fields whose per-slot teardown releases storage, on a
+/// class whose field key names exactly one physical slot.
+///
+/// A field is keyed `(declaring class, flattened index)`. The HIR records the
+/// **static receiver type** as the origin, so a subclass reading an inherited
+/// field would carry a different key — which is why a class that is somebody's
+/// base is skipped outright. A class that merely **has** a base is a different
+/// case: its own fields (past the inherited prefix) are reached only through it
+/// or its subclasses, and there are none, so the key is unique. Its inherited
+/// prefix stays out.
 fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<(TypeId, u32)> {
     let bases: HashSet<TypeId> = program
         .types
         .iter()
         .filter_map(|(tid, _)| program.class_base(*tid))
         .collect();
+    let flattened_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut out = HashSet::new();
     for (tid, def) in &program.types {
-        let fields = match def {
+        let (fields, own_from) = match def {
             HirTypeDef::Class { fields, base, .. } => {
-                if base.is_some() || bases.contains(tid) {
+                if bases.contains(tid) {
                     continue;
                 }
-                fields
+                (fields, base.map(flattened_len).unwrap_or(0))
             }
-            HirTypeDef::Struct { fields, .. } => fields,
+            HirTypeDef::Struct { fields, .. } => (fields, 0),
             HirTypeDef::Exception { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        for (index, field) in fields.iter().enumerate() {
+        for (index, field) in fields.iter().enumerate().skip(own_from) {
             let HirType::Array {
                 size: ArraySize::Dynamic,
                 elem,
@@ -174,13 +308,24 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             else {
                 continue;
             };
+            let cleanup = ArrayElementCleanup::classify_with_facts(
+                elem,
+                ElementClassFacts {
+                    has_dtor: |class| destructors.contains(&class),
+                    is_trait: |id| program.is_trait(id),
+                    is_heap_class: |id| {
+                        axle_hir::ty::is_heap_class(
+                            program.types.as_slice(),
+                            &program.stdlib_handle_classes,
+                            id,
+                        )
+                    },
+                },
+                ElementOwnership::owns_objects(),
+            );
             if matches!(
-                ArrayElementCleanup::classify(
-                    elem,
-                    |class| destructors.contains(&class),
-                    ElementOwnership::owns_objects(),
-                ),
-                ArrayElementCleanup::DtorThenFree(_)
+                cleanup,
+                ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
             ) {
                 out.insert((*tid, index as u32));
             }
@@ -301,7 +446,7 @@ mod tests {
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
         let seeds = HashSet::from([LocalId::new(0)]);
-        let owners = LocalElementOwners::of(f, &seeds, &ownership, &[]);
+        let owners = LocalElementOwners::of(f, &seeds, &ownership, &[], &TraitDispatch::default());
         let mut out = HashSet::new();
         if owners.owns(LocalId::new(0)) {
             out.insert(LocalId::new(0).0);
@@ -457,7 +602,13 @@ mod tests {
     fn field_owners(program: &HirProgram) -> FieldElementOwners {
         let ownership = OwnershipFacts::build(program);
         let destructors = HashSet::from([TypeId::new(1)]);
-        FieldElementOwners::of(program, &ownership, &[], &destructors)
+        FieldElementOwners::of(
+            program,
+            &ownership,
+            &[],
+            &destructors,
+            &TraitDispatch::default(),
+        )
     }
 
     fn method_body(stmts: Vec<HirStmt>) -> HirFunction {
@@ -571,7 +722,13 @@ mod tests {
         let f = body(vec![statement(element_store(int(0), fresh_object()))]);
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
-        let owners = LocalElementOwners::of(&f, &HashSet::new(), &ownership, &[]);
+        let owners = LocalElementOwners::of(
+            &f,
+            &HashSet::new(),
+            &ownership,
+            &[],
+            &TraitDispatch::default(),
+        );
         assert!(!owners.owns(LocalId::new(0)));
     }
 }

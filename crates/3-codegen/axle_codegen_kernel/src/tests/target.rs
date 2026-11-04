@@ -24,20 +24,29 @@ fn host_key(cpu: &str) -> MachineKey {
     }
 }
 
-/// The default CPU per architecture is the portable baseline, never the host's,
-/// and its feature half is empty. `x86-64-v2` (SSE4.2 and POPCNT) for x86-64, `generic` for AArch64
+/// The default CPU per architecture is the portable baseline, never the host's.
+/// `x86-64-v2` (SSE4.2 and POPCNT) for x86-64, `generic` for AArch64
 /// — the last assertion is what makes the mapping decision real rather than a
 /// spelling: the wrong arch must not answer the other's name.
+///
+/// The x86-64 half carries exactly one feature, the tuning bit withdrawn from
+/// the virtual-machine level; AArch64 states none. A feature added beside it
+/// would otherwise be a silent change to every shipped binary.
 #[test]
-fn test_baseline_cpu_is_architecture_correct_with_no_features() {
+fn test_baseline_cpu_is_architecture_correct_with_the_one_tuning_correction() {
     let (x86, x86_feats) = baseline_cpu(axle_common::target::Arch::X86_64);
     assert_eq!(
         x86, "x86-64-v2",
         "x86-64's baseline is the v2 level, not the host's CPU and not the AVX2 one"
     );
-    assert!(
-        x86_feats.is_empty(),
-        "a baseline names a CPU; its features are LLVM-derived, not spelled"
+    assert_eq!(
+        x86_feats,
+        crate::machine::X86_64_BASELINE_FEATURES,
+        "a rotation must stay `rol` on hardware of this level, not become `shld`"
+    );
+    assert_eq!(
+        x86_feats, "-fast-shld-rotate",
+        "the correction is the `shld` tuning bit and nothing else"
     );
 
     let (arm, arm_feats) = baseline_cpu(axle_common::target::Arch::Aarch64);
@@ -45,7 +54,7 @@ fn test_baseline_cpu_is_architecture_correct_with_no_features() {
         arm, "generic",
         "AArch64 has no level above its generic model"
     );
-    assert!(arm_feats.is_empty(), "seen above applies to AArch64 too");
+    assert!(arm_feats.is_empty(), "AArch64 states no feature");
     assert_ne!(x86, arm, "the two architectures must not answer one name");
 }
 

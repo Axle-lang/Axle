@@ -256,11 +256,25 @@ therefore a **soundness** gate, not a precision one. It is queried with a deeper
 budget, `REL_PRODUCT_CEILING_HOPS` (`12`), because that chain runs all the way
 out to κ0 rather than stopping at a length term.
 
-The constant it reaches for is the **container-size ceiling**. A class whose
-recognised `.size()` accessor returns `i32` cannot report a size above
-`i32::MAX`, so an index proven `< recv.size()` is thereby `< 2^31`, and a
-`2*i+1` on it fits. That ceiling is injected per node beside the container-size
-floor, as the same kind of type-level fact.
+The constant it reaches for is the **container-size ceiling**, the smaller of two
+bounds:
+
+- **The accessor's width.** A class whose recognised `.size()` accessor returns an
+  `N`-bit integer cannot report a size above `2^(N-1) - 1`. At `i64`, the width the
+  stdlib collections answer, that is `i64::MAX`, and the product gate stays shut
+  on it alone.
+- **The memory it counts**, for a stdlib collection only:
+  `limits::STDLIB_CONTAINER_SIZE_MAX` (`2^62`). A stdlib collection keeps its
+  elements in memory, so its count is bounded by the address space of every
+  supported target, and `2*i+1` over an index below `2^62` cannot wrap. The
+  class must be declared by the stdlib, keep elements in an array field and
+  answer through `size` (`LengthTable::is_memory_backed`). A user class, or a
+  stdlib class with an integer getter and no elements, has no such bound, so it
+  keeps the width alone.
+
+An index proven `< recv.size()` is thereby below that ceiling. The ceiling is
+injected per node beside the container-size floor, as the same kind of type-level
+fact.
 
 The motivating shape is the sift-**child** `l = 2 * i + 1`, whose premise
 `i >= 0` comes back round the loop *from the child itself*. The transfer alone
@@ -361,7 +375,8 @@ The chain is:
    `TP >= the receiver's size width`.
 2. The solve proves `0 <= X < ContainerSize(recv)` for the call.
 3. `size_ceiling` bounds the size by the accessor's declared return width: a
-   size returned as `i32` satisfies `ContainerSize(recv) <= 2^(w-1) - 1`.
+   size returned as `i32` satisfies `ContainerSize(recv) <= 2^(w-1) - 1`. A
+   stdlib container is further capped at `limits::STDLIB_CONTAINER_SIZE_MAX`.
 4. Together these give `0 <= X <= 2^(TP-1) - 1`, so the truncation keeps the
    operand's value.
 5. `relational::dataflow::width_stamp` stamps the cast's `narrowing_fit` witness

@@ -179,3 +179,13 @@ pub fn catch_handler_block_missing(clause: usize) -> String {
 pub const EXIT_RELEASE_IDS_EXHAUSTED: &str =
     "a function registered more exit releases than their ids can name — internal \
      codegen invariant breach";
+
+/// A `match` payload binder stamped as owning the scrutinee's payload, on a
+/// scrutinee this lowering cannot address.
+///
+/// The stamp is only written for a scrutinee the sema pass proved is a local
+/// declared in the body, so this is a drift between the stamp and the match
+/// lowering — never a user program.
+pub const MOVED_BINDER_SCRUTINEE_NOT_A_LOCAL: &str =
+    "a `match` payload binder is stamped as owning the payload, but the scrutinee \
+     names no addressable local — internal codegen invariant breach";

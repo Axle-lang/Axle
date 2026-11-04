@@ -1497,3 +1497,355 @@ peuvent se contredire sans diagnostic.
 **Taille** : S.
 
 **Dépendances** : aucune.
+
+## §397 — Deux dérivations indépendantes de « qui peut lever »
+
+`hir_analyses::may_throw` et `axle_hir_facts::call::from_hir` + `cfg::unwind::carrier`
+dérivent indépendamment la même question (« ce nœud porte-t-il une arête
+d'unwind »). `call_graph.rs` le reconnaît (« mirrors the call-edge resolution
+in `may_throw` ») : un miroir non typé est une dérive en attente — le portage
+d'un bord exigerait de relire les deux ; l'entrée d'un bras de `catch` du lattice
+de propriété lit déjà `cfg::unwind`, donc une divergence déplacerait aussi l'état
+dont un handler part.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`, `crates/2-sema/axle_sema/src/hir_analyses/shared/call_graph.rs`, `.../cfg/unwind.rs`.
+
+**Repro** : `git grep -n "mirrors the call-edge" crates/2-sema` — le commentaire
+du miroir est sa seule garde.
+
+**Garde** : porter la dérivation dans une seule crate et la lire de l'autre, ou
+un test de parité qui marche les deux sur un corpus et refuse une divergence.
+
+**Taille** : M.
+
+**Dépendances** : aucune.
+
+---
+
+## §398 — `InstantiationKey::of` = `format!("{args:?}")` : une clé de cache par Debug-format
+
+La clé de monomorphisation des classes et fonctions génériques est le rendu
+`Debug` du `Vec<HirType>`, alloué à chaque consultation de cache. Le contrat
+« distinct ⇒ distinctes » est porté par un test plutôt que par le type : un
+`Debug` custom ou un champ non imprimé d'une variante `HirType` fusionnerait
+deux instanciations en une (corps partagé, mauvais `type_args`). C'est la
+famille de l'aller-retour par chaîne, côté cache.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/ctx/generics.rs` (`InstantiationKey::of`).
+
+**Docs** : `.claude/docs/sema/typing/traits-and-generics/generics.md`.
+
+**Garde** : un newtype dérivant `Eq`/`Hash` sur une forme structurelle canonique
+(ou `HirType: Hash` dérivé) fait entrer la clé dans le compilateur — le test
+`test_instantiation_key_*` reste comme garde de transition.
+
+**Taille** : S.
+
+**Dépendances** : aucune.
+
+---
+
+## §399 — Le walker du lattice de propriété est un arbre, pas un CFG
+
+Le walker de `hir_checks/ownership/flow` marche les statements comme un arbre.
+Deux trous ont été fermés sans changer la forme : le header de boucle est un
+nœud de son cycle (test, corps et latch réitérés ensemble, l'update `for` au
+latch) et l'entrée d'un bras de `catch` est le meet des états aux sites levants
+du `try`. Ce sont deux fixpoints locaux posés dans un parcours d'arbre : le
+`break` reste un no-op qui laisse la marche continuer après lui, et rien ne
+relie un site à un autre que la récursion. Le projet possède déjà `local_cfg` /
+`cfg::descent`, qui font exactement le pont arbre → CFG pour le reclaim ;
+unifier le lattice sur ce pont remplacerait les fixpoints locaux par un seul
+modèle.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`, contre `crates/2-sema/axle_hir_facts/src/cfg/`.
+
+**Docs** : `.claude/docs/memory/ownership/flow-lattice.md`.
+
+**Ce qui bloque** : le lattice porte des faits par binding (pas par place) et le
+CFG de `axle_hir_facts` ne connaît pas les bindings — le portage demande de
+faire descendre les bindings dans le CFG, ce que `local_cfg` fait pour son
+propre sous-ensemble.
+
+**Taille** : L.
+
+**Dépendances** : aucune.
+
+---
+
+## §426 — `program.lambdas` est une table morte en prod, et dix-sept consommateurs plus quatre pages docs y rattachent des faits
+
+Le builder hoiste **toute** lambda (capturante ou non) dans
+`program.functions` via `LambdaFunction::hoist` ; `push_lambda` n'est appelé
+que par des tests, `program.lambdas` est donc **toujours vide** en prod, et
+`HirExprKind::Lambda` n'est jamais émis (codegen : `LAMBDA_LEAKED_PAST_SEMA`).
+Pourtant dix-sept fichiers de sema parcourent la table (`return_widening`,
+`dce`, `array_idioms`, `slot_class`, `bound_dispatch`, `field_len/scan`,
+`hir_dump`, …), des commentaires affirment le faux (« a body left on
+`HirProgram.lambdas` would be skipped » — scénario impossible), et quatre
+pages `.claude/docs` répètent la prémisse (`lsp/hover.md`, `lsp/lints.md`,
+`sema/analyses/lowering-stamps.md`, `sema/analyses/lowering-stamps/bounds-and-length.md`).
+Deux doc-intros portent l'autre face de la même prémisse (§432).
+
+**Où** : `crates/0-base/axle_hir/src/program/doors.rs` (`push_lambda`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs` (`LambdaFunction::hoist`), les 17 consommateurs (`git grep 'program.lambdas\|\.lambdas()' crates/2-sema`).
+
+**Repro** : `program.lambdas.is_empty()` est vrai post-build, pour tout
+programme avec lambda.
+
+**Ce qui bloque** : le danger n'est pas le vestige, c'est l'invariant porteur
+non écrit — « toute lambda est hoistée en fonction non-native, donc couverte
+par les ~40 passes functions-only » n'existe nulle part comme contrat. Une
+future lambda non hoistée (async-lambda, capture par référence) serait
+silencieusement sautée par chaque analyse functions-only pendant que les
+dix-sept parcours de la table donnent une fausse confiance.
+
+**Garde** : supprimer la table et le variant (le kill propre) ; sinon un
+invariant post-build « `lambdas` vide » dans `axle_hir::program::invariants`,
+et la correction des quatre pages docs dans le même commit.
+
+**Taille** : M.
+
+**Dépendances** : §432 (les doc-intros portées par la même prémisse).
+
+---
+
+## §449 — `loop_bounds_hoist` est déclaré `StampPass` « n'ajoute jamais » mais réécrit `check` et retargete `call.target`
+
+La row est construite par `analysis!` avec l'ensemble d'invalidation vide
+(contrat du schedule : « only ever adds »). Or `flip` écrit
+`i.check = BoundsCheckPolicy::Elided` et retargete `call.target` vers le jumeau
+non gardé, plus `mark_exact` sur l'index — un rewrite déguisé en stamp. Le
+champ `check` est le fait estampé par `range`/`bounds_dom`/`bounds_redundancy`,
+muté bien après sans `destroys` déclaré. Aucun lecteur sema de `check` ne court
+après aujourd'hui, donc pas de miscompile live — mais la déclaration du
+schedule ment, et toute passe bounds future déplacée après lira un `check` que
+le contrat dit figé.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/groups.rs` (`flip`), `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` (la row).
+
+**Garde** : déclarer la row avec `destroys = FactSet::of(SemaFact::BoundsStamps)`
+(ou un fait dédié). Un test interne : « toute row `analysis!` qui écrit un champ
+préalablement écrit par une autre row reddens ».
+
+**Taille** : S.
+
+**Dépendances** : §450 (les arêtes manquantes de la même row).
+
+## §450 — Trois arêtes `requires` manquantes dans le schedule : l'ordre dépend de la déclaration, pas du contrat
+
+- `loop_bounds_hoist` consomme `index_signedness` (`compute_nonneg_locals`
+  fonde sa preuve d'overflow) sans `requires` déclaré — l'index est
+  obligatoire, un réordonnancement ferait lire un ensemble vide sans un seul
+  diagnostic.
+- `malloc_check_downgrade` lit `nonneg_values` (publié par `range`) avec des
+  `requires` transitifs uniquement, à travers `nonneg_params` qui est
+  *optionnelle*.
+- `short_trip` lit `loop_guard_ranges` (écrit par `range` et étendu par
+  `nonneg_params`), mêmes `requires` transitifs.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` (les trois rows), `loops/loop_bounds_hoist/run.rs`, `memory/malloc_check_downgrade.rs`, `loops/short_trip.rs`.
+
+**Garde** : déclarer `range` / `index_signedness` explicitement dans les trois
+rows — une arête transitive à travers une row optionnelle n'est pas un contrat.
+Aucun test ne change pour l'ordre courant.
+
+**Taille** : S.
+
+**Dépendances** : §449.
+
+## §451 — `cold_if_arms` : une onzième écriture de production sans porte (le compte de §365 a bougé)
+
+`program.cold_if_arms = arms;` est une affectation directe d'une table clé par
+`HirNodeId` de condition, hors de la liste de §365 — même canal : deux passes
+peuvent se contredire sans diagnostic. La table suit le sort de
+`unpredictable_branches` (clé sur un nœud que les rewriters remplacent parfois —
+perte de hint advisory).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/effects/cold_fn.rs`.
+
+**Garde** : une porte `set_cold_if_arms` fait entrer le champ dans le lint
+`fact-write-outside-setter` — le garde de §365 s'applique tel quel, et §365
+est à corriger dans le même commit.
+
+**Taille** : S.
+
+**Dépendances** : §365.
+
+## §452 — `set_declared_array_uninit_ok` : deux écrivains du même fait dans deux phases sans arête entre elles
+
+> **À reconfirmer :** les deux reconnaissances portent aujourd'hui sur des
+> formes disjointes (calloc vs déclaration littérale) — dérive programmée, pas
+> constatée.
+
+Le fait « ce tableau déclaré n'a pas besoin d'init » est écrit par
+`calloc_elision` (pre-check) et par `uninit_alloc` (post-check), séparés par
+toute la phase Verify, sans arête `requires`/`forbids` — un flag monotone sans
+porte de retrait : si un transform intermédiaire introduisait un tableau dont
+l'init redevient nécessaire, rien ne rougit.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/calloc_elision.rs`, `uninit_alloc/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
+
+**Garde** : une porte unique avec le protocole dans la porte, ou une arête
+`forbids` de l'une vers l'autre.
+
+**Taille** : S.
+
+**Dépendances** : §453 (le second couple qui demanderait le premier `forbids`).
+
+## §453 — `returns_fresh_alloc` : trois écrivains dans trois phases, dont un effaceur, sans arête déclarée
+
+> **À reconfirmer :** l'ordre positionnel actuel est correct — le mécanisme
+> manque, pas le comportement.
+
+Le fait est écrit par `drop_insertion` (la preuve), remis à
+`conservative(false)` par `async_lowering` (l'effacement documenté), et importé
+des exports par `free_function` (build). Rien dans un schedule n'exprime
+l'effacement : c'est l'ordre positionnel de `clean_program` qui porte le
+contrat. Réordonner `lower_async` après le post-check ferait lire par
+`thread_result_release` une preuve « fresh » sur le corps machine au lieu du
+corps naturel — et licencier un `noalias` faux.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/mod.rs` (l'effacement), `memory/drop_insertion`, `hir_builder/pipeline/free_function.rs`.
+
+**Garde** : un `SemaFact::FreshAllocProof` détruit par la row async_lowering —
+le mécanisme `destroys` existe déjà pour les transforms.
+
+**Taille** : S.
+
+**Dépendances** : §452.
+
+---
+
+## #glm — audit GLM (2026-11-01)
+
+*Les entrées vérifiées depuis (`§397`, `§398`, `§399`, `§426`) ont rejoint le
+corps du fichier et gardent leur `§` ; restent ici les deux pièces non
+rejouées.*
+
+### §400 — La correction mémoire des collections vit dans sema, sans garde-filet dans leur crate
+
+L'acquisition d'élément, `releaseSlot`, l'auto-free des tampons, l'acquisition
+de string au call-site et l'analyse body-to-body de l'ownership FFI vivent
+entièrement dans les passes de `axle_sema`. Le commentaire de `hashmap.axle`
+(`getOrDefault` → `__locate`) le dit crûment : un simple changement de style —
+déléguer à un helper — introduirait une fuite par appel. Les collections sont
+correctes tant que ces analyses ne régressent pas, mais rien dans leur propre
+crate ne le vérifie : cinq copies du probe sont « requises » par un commentaire.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/collections/`, contre `crates/2-sema/axle_sema/src/hir_passes/memory/`.
+
+**Docs** : `.claude/docs/stdlib/collections.md`.
+
+**Garde** : un watchdog de la forme des corps de collections (le corpus
+d'intégration `ALLOC_BALANCED` sur les cinq collections, lancé à chaque PR
+stdlib, est la forme la plus proche d'existant) ; ou l'élargissement du
+compteur d'allocations aux appels runtime, qui rendrait la fuite visible par le
+compteur et non par la lecture.
+
+**Taille** : M.
+
+**Dépendances** : §42 (les deux côtés du compteur d'allocations ne couvrent pas
+les mêmes chemins).
+
+### §401 — La couverture de catch est comptée par noms (sema) et par ids (codegen)
+
+La couverture des clauses `catch` est établie par **noms** côté sema
+(`exception_check`) et par **ids** côté codegen (`catch_closure`) — deux
+ensembles équivalents-mais-différents. `dispatch.rs` choisit le dernier handler
+sans test quand `Rethrow::Never` : si les deux modèles divergent, c'est le
+mauvais handler qui s'exécute, sans diagnostic. C'est le seul endroit du
+backend où « si cet ensemble était faux, X serait faux d'abord » est la seule
+défense.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/`, `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (`catch_closure`, `dispatch.rs`).
+
+**Docs** : `.claude/docs/codegen/lowering/exceptions.md`.
+
+**Ce qui bloque** : faire porter le même ensemble (les deux peuvent lire un
+fait sema : « cette clause couvre ce type id ») — le stamp existe probablement
+sous une forme déjà écrite pour la couverture E0xxx ; la porte est de le nommer
+et de le lire des deux côtés.
+
+**Garde** : un test IR-text où une clause de catch nommée et son id divergent —
+l'actuel est le contrôle : ils ne divergent pas aujourd'hui.
+
+**Taille** : M.
+
+**Dépendances** : §267 (trois parcours des cadres catch).
+
+## #glm — audit GLM, passe 3 (2026-11-01)
+
+*La table `lambdas` n'a pas été rejouée : l'entrée reste ici en attente de
+vérification.*
+
+## #glm — audit GLM, passe 4 (2026-11-01)
+
+### §454 — Le handover lit la preuve `returns_owned_string` avant qu'elle ne soit complète
+
+> **À reconfirmer :** l'inversion de fenêtre est tracée ; la divergence de
+> verdict dépend d'un `spawn f(s)` dont `f` est un producteur string non natif.
+
+`stamp_handovers` (pre-check) documente que `returns_owned_string` « has not
+run yet » pour le *résultat* attendu d'un `await`. Mais la même table alimente
+aussi la preuve `launched_hands_over` pour les *arguments* des lancements — au
+moment du pre-check, elle ne contient que les shims natifs. Un `spawn f(s)` dont
+`f` est un producteur string prouvé plus tard reçoit un handover dégradé, puis
+`thread_result_release` (analyses) relit la table complète : les deux lectures
+d'une même preuve à deux fenêtres différentes peuvent diverger sur un même
+`HirSpawn`. Les deux directions sont des fuites documentées, jamais un release
+d'un alias — incohérence de verdict, pas de sûreté.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/entry.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
+
+**Garde** : un second passage du handover après l'étape qui complète la preuve
+string, ou la preuve portée sur le nœud.
+
+**Taille** : M.
+
+**Dépendances** : §174 (la famille handover).
+
+### §455 — `EnumeratedCalls` déclare les constructeurs complets que ne liste aucune marche
+
+> **À reconfirmer :** le contrat est faux pour cette classe, mais le seul
+> consommateur actuel saute le cas « sites vides » — le bug est latent, porté
+> par la discipline du consommateur.
+
+Le filtre d'`EnumeratedCalls::build` exclut natif/async/template/entrée/valeur/
+override/trait-slot — pas les constructeurs, dont les arêtes ne sont listables
+par aucune marche du module (`HirCallTarget::Constructor` répond `None` à
+`named_function`, et `super(args)` est un énoncé invisible du collecteur). Un
+constructeur répond `complete(ctor) == true` aujourd'hui. Le prochain
+consommateur qui traite zéro site comme une preuve vacuelle semera un fait de
+paramètre sur un constructeur alimenté par `super(0)`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/shared/enumerated_calls.rs`.
+
+**Garde** : rendre le filtre exhaustif (exclure les constructeurs) ou
+documenter le contrat ; un test `!complete(ctor)`.
+
+**Taille** : S.
+
+**Dépendances** : §397 (la même famille de miroirs de marches).
+
+### §456 — `sole_class_bodies` : une rangée de dispatch absente vaut accord sur le corps unique
+
+> **À reconfirmer :** l'écart de preuve est réel, l'impact nul tant qu'E0026
+> avorte la compilation.
+
+`SoleClassBodies::of` accepte le corps unique dès que chaque descendant
+satisfait `rows.get(…).is_none_or(…)` — l'**absence** de rangée vaut accord.
+Une rangée absente a deux causes de nature différente : le descendant
+n'atteint pas le trait, ou `build_row` a refusé une rangée incomplète (E0026
+déjà émis). Dans le second cas le corps statique est minté sur la foi d'un trou
+de table ; l'invariant documenté « this table and the dispatch cannot disagree »
+repose sur une lecture plus faible que ce que la phrase promet.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/sole_class_bodies.rs`.
+
+**Garde** : remplacer `is_none_or` par « la rangée existe et concorde » ; aucun
+test ne change pour les programmes sains.
+
+**Taille** : S.
+
+**Dépendances** : §268 (le voisin de la résolution de constructeurs).
+

@@ -8,10 +8,11 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
-use axle_hir::{HirMatch, HirType};
+use axle_hir::{HirExpr, HirMatch, HirType};
 
 use axle_codegen_kernel::ir::{Addr, Block, Value};
 
+use super::match_enum::clear_moved_payload_slots;
 use super::match_pattern::{pattern_matches, PatternSubject};
 use super::{numeric, slot, ProgramCodegen};
 use crate::error::{msg, CodegenError};
@@ -36,6 +37,9 @@ struct MatchLayout<'ctx, 'a> {
 /// One arm and the context it is lowered in.
 struct MatchArmSite<'a, 'ctx> {
     arm: &'a axle_hir::HirMatchArm,
+    /// The scrutinee expression, read again when an arm takes a payload out of
+    /// its storage.
+    scrutinee: &'a HirExpr,
     index: usize,
     subject: PatternSubject<'ctx>,
     layout: &'a MatchLayout<'ctx, 'a>,
@@ -68,6 +72,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     for (index, arm) in arms.iter().enumerate() {
         let site = MatchArmSite {
             arm,
+            scrutinee,
             index,
             subject,
             layout: &layout,
@@ -90,6 +95,7 @@ fn lower_arm<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let MatchArmSite {
         arm,
+        scrutinee,
         index,
         subject,
         layout,
@@ -120,6 +126,10 @@ fn lower_arm<'ctx, 'hir>(
     }
 
     cg.ir().position(arm_body_bb);
+    // The arm has matched and its guard, if any, has passed: this is the first
+    // point a stamped payload move is committed, and the last before the body
+    // reads the binder.
+    clear_moved_payload_slots(cg, &arm.pattern, scrutinee)?;
     let body_val = cg.lower_expr(&arm.body)?;
     let body = ArmValue {
         value: body_val,

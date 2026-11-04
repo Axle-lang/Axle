@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `P[]` of class objects whose class declares no `drop()`: every slot holds a
+// `new P`, so the array's teardown frees the object as well as the buffer. The
+// elements are stored on the heap — an inline struct or enum would be part of
+// the buffer and freeing a slot would hand the allocator an interior pointer.
+class P {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn mk() : P[] {
+    return [new P(1), new P(2)];
+}
+
+fn main() : i32 {
+    let x : P[] = mk();
+    if (x.length as i32 != 2) { return 1; }
+    if (x[0].n + x[1].n != 3) { return 2; }
+    {
+        let ys : P[] = [new P(3), new P(4)];
+        if (ys[1].n != 4) { return 3; }
+    }
+    return 0;
+}

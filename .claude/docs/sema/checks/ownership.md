@@ -136,22 +136,40 @@ kernel's `MapLattice` (absence there means "unconstrained"), which is why
 this domain does not ride it.
 
 The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`,
-`MatchType`, `??` / `NullCoalesce`, and each `try` / `catch` frame) with a
-clone-and-meet pattern: the per-arm state is forked from the pre-branch state,
-walked independently, then joined — `if` through `then.meet(&else)`, the
-multi-arm forms (`Match` / `MatchType` / `TryCatch`) through the shared
-`meet_all` fold. Expression-position arms ride `walk_branch_body`, the
-statement-position `if` its `walk_scoped_block`; both walk the arm and then
-**forget the arm's own block-scope locals** before the meet, so a `let` bound
-inside one alternative never leaks a binding into the join. That arm-local
-hygiene is applied uniformly across `If` / `Ternary` / `Match` / `MatchType` /
-`NullCoalesce` / `TryCatch`. A consume that only happens on the rhs of `a ?? b`
-widens to `MaybeConsumed` past the merge instead of polluting the
-lhs-succeeded path. Loop bodies (`while` / `do-while` / `for` / `for-of`)
-converge the binding lattice by re-walking the body until the state stabilises,
-a bounded fixpoint (cap 8) driven by the shared L0 engine
-`axle_sema_kernel::dataflow::iterate_to_fixpoint` — the kernel owns the
-converge-until-`state == prev` loop, the `meet` stays here as policy.
+`MatchType`, `??` / `NullCoalesce`) with a clone-and-meet pattern: the per-arm
+state is forked from the pre-branch state, walked independently, then joined —
+`if` through `then.meet(&else)`, the multi-arm forms (`Match` / `MatchType`)
+through the shared `meet_all` fold. Expression-position arms ride
+`walk_branch_body`, the statement-position `if` its `walk_scoped_block`; both
+walk the arm and then **forget the arm's own block-scope locals** before the
+meet, so a `let` bound inside one alternative never leaks a binding into the
+join. That arm-local hygiene is applied uniformly across `If` / `Ternary` /
+`Match` / `MatchType` / `NullCoalesce`. A consume that only happens
+on the rhs of `a ?? b` widens to `MaybeConsumed` past the merge instead of
+polluting the lhs-succeeded path.
+
+A `catch` is not a sibling arm of the `try`: it is entered from any point the
+protected block can raise, so its entry state is the **join of the states at
+those raising sites** — every `throw`, and every node the unwind-edge predicate
+(`axle_hir_facts::cfg::unwind`) names as able to leave the frame, plus the base
+constructor a `super(...)` runs. A call or an allocation is a raising site only
+when its callee declares a `!` set (see
+[`flow-lattice.md`](../../memory/ownership/flow-lattice.md#a-handler-starts-where-its-try-can-raise)).
+A binding the block consumed before the raise
+is therefore spent in the handler rather than reading as live. The block's own
+`let` bindings are forgotten from those states (they do not exist in the
+handler), a nested `try` with clauses keeps its own raises off the outer
+handler's entry, and a bare `try`/`finally` hands them on.
+
+Loops (`while` / `do-while` / `for` / `for-of`) converge the binding lattice
+over the **cycle** — the header test, the body and the latch — until the state
+stabilises, a bounded fixpoint (cap 8) driven by the shared L0 engine
+`axle_sema_kernel::dataflow::iterate_to_fixpoint`. The header is a node of the
+cycle, so the test is re-walked on the state the previous turn left and a
+consume the body performed surfaces there; a `for`'s update runs at the latch,
+where the language puts it; and the state after the loop is the header with the
+test applied. The kernel owns the converge-until-`state == prev` loop, the
+`meet` stays here as policy.
 
 A re-bind through an lvalue (`apply_lvalue_write`) restores a `Local` to
 `LiveOwned` (a later use is valid even after a prior consume), but a **`Param`**
@@ -181,6 +199,23 @@ the field in that shape, so the read-side E0501 cannot see it; a read that *does
 follow is E0501, at the read. A transfer out of a field of `self` stays outside
 this lattice (no binding under `self`) and is refused by `receiver_move` as
 E0765.
+
+A `match` payload binder is such a field: it projects a slot of the scrutinee's
+inline union, and the scrutinee's tag-keyed `DropEnumPayload` still releases it.
+Handing it to a new owner is therefore E0502 — unless
+`hir_passes::payload_binder_move` stamped the binder
+(`HirLocal::binder_owns_payload`), which means sema moved the payload out of the
+scrutinee for that arm: codegen clears the union slot and `drop_insertion` files
+the binder as the arm's releaser. The stamp covers a top-level `EnumVariant`
+binder whose scrutinee is a local the body initialises with an `EnumCtor`; a
+root binding, a struct sub-pattern, or an unproven scrutinee keeps the refusal.
+
+The moving arm leaves the scrutinee itself **partially alive**, which the pass
+states as `HirLocal::payload_moved_out` on that local. The walk is
+flow-sensitive about it: the moving match reads the scrutinee before the move,
+then records it `Consumed`, so any later read — a second `match`, a pass by
+value, an argument — is **E0501** at the read. Binding the cleared slot or
+copying it into another frame would hand a null payload to a destructor.
 
 The walker descends into all statement kinds that can move or borrow a binding:
 

@@ -38,7 +38,7 @@ use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
-use super::addr::SocketAddr;
+use super::addr::{checked_port, PortOutOfRange, SocketAddr};
 use super::connect::{connect_error, offload_connect};
 use super::refusal::{network_refusal, Refusal, Subject};
 use super::server_socket::ServerSocket;
@@ -85,7 +85,10 @@ pub(crate) fn still_holds(stream: &SharedStream, sock: &Arc<Sock>) -> bool {
 pub struct Socket {
     stream: SharedStream,
     host: String,
-    port: u16,
+    /// The port as the surface wrote it. Checked when the connect runs, not
+    /// here: the constructor cannot raise, and narrowing it now would be the
+    /// wrap the check exists to prevent.
+    port: i32,
 }
 
 /// What a connect needs once the socket's lock is let go: the target, and the
@@ -128,13 +131,14 @@ impl Socket {
     }
 
     /// The target of a connect, owned so the lock can be let go before the
-    /// connect parks.
-    pub(crate) fn connect_target(&self) -> ConnectTarget {
-        ConnectTarget {
+    /// connect parks. A port outside `0..=65535` is refused here, at the
+    /// first point that can report it.
+    pub(crate) fn connect_target(&self) -> Result<ConnectTarget, PortOutOfRange> {
+        Ok(ConnectTarget {
             host: self.host.clone(),
-            port: self.port,
+            port: checked_port(self.port)?,
             stream: Arc::clone(&self.stream),
-        }
+        })
     }
 
     /// Wrap a freshly accepted peer connection.
@@ -142,12 +146,12 @@ impl Socket {
         Self {
             stream: Arc::new(Mutex::new(Some(Arc::new(sock)))),
             host: addr.ip.to_string(),
-            port: addr.port,
+            port: i32::from(addr.port),
         }
     }
 
     /// Create a new socket (not yet connected).
-    pub fn new(host: &str, port: u16) -> Self {
+    pub fn new(host: &str, port: i32) -> Self {
         Self {
             stream: Arc::new(Mutex::new(None)),
             host: host.to_string(),
@@ -225,8 +229,8 @@ impl Socket {
             .unwrap_or_else(|| self.host.clone())
     }
 
-    /// The remote port.
-    pub fn get_port(&self) -> u16 {
+    /// The remote (or recorded) port, as the surface wrote it.
+    pub fn get_port(&self) -> i32 {
         self.port
     }
 
@@ -266,14 +270,16 @@ fn raise_unless_raised(e: &AxleError) {
 /// `blocking::offload`); the connection lands in the socket's shared table,
 /// never through the handle the owner may release meanwhile.
 fn connect_handle(handle: i64, timeout: Duration) {
-    let target = handles::with_or_raise::<LockedSocket, _, AxleError>(
+    let target = handles::with_or_raise::<LockedSocket, _, PortOutOfRange>(
         handle,
         handles::HandleRaise::io(SOCKET),
         None,
-        |s| Ok(Some(s.lock().connect_target())),
+        |s| s.lock().connect_target().map(Some),
     );
-    if let Some(Err(e)) = target.map(|target| target.connect(timeout)) {
-        raise_unless_raised(&e);
+    if let Some(target) = target {
+        if let Err(e) = target.connect(timeout) {
+            raise_unless_raised(&e);
+        }
     }
 }
 
@@ -283,7 +289,7 @@ fn connect_handle(handle: i64, timeout: Duration) {
 
 #[axle_native]
 fn __axle_stdlib_net_Socket_new(host: AxleString, port: i32) -> i64 {
-    handles::register_locked(Socket::new(host.as_str(), port as u16))
+    handles::register_locked(Socket::new(host.as_str(), port))
 }
 
 #[axle_native]
@@ -357,7 +363,7 @@ fn __axle_stdlib_net_Socket_getInetAddress(handle: i64) -> AxleString {
 
 #[axle_native]
 fn __axle_stdlib_net_Socket_getPort(handle: i64) -> i32 {
-    handles::with_locked::<Socket, i32>(handle, 0, |s| s.get_port() as i32)
+    handles::with_locked::<Socket, i32>(handle, 0, |s| s.get_port())
 }
 
 #[axle_native]
@@ -391,9 +397,10 @@ mod tests {
         server.bind().expect("bind a loopback listener");
         let port = server.get_local_port();
 
-        let client = Socket::new("127.0.0.1", port);
+        let client = Socket::new("127.0.0.1", port as i32);
         client
             .connect_target()
+            .expect("the listener port is in range")
             .connect(Duration::from_secs(5))
             .expect("connect to the loopback listener");
         let peer = server.accept().expect("accept the client");
@@ -413,9 +420,10 @@ mod tests {
     fn test_get_inet_address_of_a_connected_socket_is_the_resolved_address() {
         let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
         server.bind().expect("bind a loopback listener");
-        let client = Socket::new("localhost", server.get_local_port());
+        let client = Socket::new("localhost", server.get_local_port() as i32);
         client
             .connect_target()
+            .expect("the listener port is in range")
             .connect(Duration::from_secs(5))
             .expect("localhost reaches the loopback listener");
         assert_eq!(client.get_inet_address(), "127.0.0.1");
@@ -501,10 +509,14 @@ mod tests {
     fn test_a_connect_lands_in_the_table_after_the_handle_is_released() {
         let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
         server.bind().expect("bind a loopback listener");
-        let handle = handles::register_locked(Socket::new("127.0.0.1", server.get_local_port()));
+        let handle =
+            handles::register_locked(Socket::new("127.0.0.1", server.get_local_port() as i32));
         let target =
-            handles::with::<LockedSocket, ConnectTarget>(handle, |s| s.lock().connect_target())
-                .expect("a live handle yields its target");
+            handles::with::<LockedSocket, Result<ConnectTarget, PortOutOfRange>>(handle, |s| {
+                s.lock().connect_target()
+            })
+            .expect("a live handle yields its target")
+            .expect("the listener port is in range");
         let table = Arc::clone(&target.stream);
         handles::release::<LockedSocket>(handle);
 
@@ -566,8 +578,23 @@ mod tests {
         let sock = Socket::new("no-such-host.invalid", 80);
         let err = sock
             .connect_target()
+            .expect("80 is in range")
             .connect(Duration::from_secs(5))
             .expect_err("an unknown host cannot be connected to");
         assert!(err.to_string().contains("no-such-host.invalid"));
+    }
+
+    /// A port the surface could write but the OS cannot address is refused
+    /// where the connect is built, rather than wrapped into another endpoint.
+    #[test]
+    fn test_connect_target_refuses_a_port_outside_the_16_bit_range() {
+        assert!(matches!(
+            Socket::new("127.0.0.1", -1).connect_target(),
+            Err(PortOutOfRange { port: -1 })
+        ));
+        assert!(matches!(
+            Socket::new("127.0.0.1", 65536).connect_target(),
+            Err(PortOutOfRange { port: 65536 })
+        ));
     }
 }

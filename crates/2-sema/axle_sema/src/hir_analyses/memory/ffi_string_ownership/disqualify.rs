@@ -19,6 +19,7 @@ use axle_hir::{
 };
 
 use axle_hir_facts::place::addr_taken;
+use axle_hir_facts::place::escape::{FrameEscapes, FrameFacts};
 
 use super::facts::OwnedStringFacts;
 
@@ -106,9 +107,27 @@ pub(super) fn disqualified_locals(
     candidates: &HashSet<u32>,
     facts: &OwnedStringFacts,
 ) -> HashSet<u32> {
+    // One escape answer for the whole body: a candidate stored into an
+    // aggregate is only handed past the frame when that aggregate is.
+    let escapes = FrameEscapes::of(
+        f,
+        &FrameFacts {
+            is_trivial_struct: &|ty| facts.is_trivial_struct(ty),
+            // No inert-value table is in hand here, and `false` is the
+            // conservative answer: every value is followed to what it reads.
+            owns_nothing: &|_| false,
+            retains_arg: &|target, index| facts.arg_is_moved(target, index),
+        },
+    );
     struct Disqualifier<'a> {
         candidates: &'a HashSet<u32>,
         facts: &'a OwnedStringFacts,
+        /// Which locals escape the frame — the same fact `store_away` reads.
+        escapes: &'a FrameEscapes,
+        /// Aggregate literals bound to a local that does not escape. Their
+        /// fields stay in this frame, so a candidate stored there is still
+        /// freeable at scope exit.
+        confined: HashSet<HirNodeId>,
         /// The body is an `async fn`, whose coroutine frame owns the release
         /// through its teardown descriptor rather than a function-exit free.
         is_async: bool,
@@ -150,6 +169,11 @@ pub(super) fn disqualified_locals(
                         self.out.insert(*id);
                     }
                 }
+                if let Some(init) = &decl.init {
+                    if self.facts.confines_aggregate(init) && !self.escapes.escapes(decl.local) {
+                        self.confined.insert(init.id);
+                    }
+                }
             }
             // `throw E(local)` in a body that owns its release through a
             // coroutine frame is the case the allocation arm below must not
@@ -169,6 +193,13 @@ pub(super) fn disqualified_locals(
             walk_hir_stmt(self, stmt);
         }
         fn visit_expr(&mut self, expr: &HirExpr) {
+            // A confined aggregate's fields are read and released in this frame;
+            // descending normally is enough, and the aggregate arms below would
+            // otherwise refuse every candidate it carries.
+            if self.confined.contains(&expr.id) {
+                walk_hir_expr(self, expr);
+                return;
+            }
             // A write to a candidate local through any mutation form
             // disqualifies it from FFI-string ownership.
             if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
@@ -333,6 +364,8 @@ pub(super) fn disqualified_locals(
     let mut d = Disqualifier {
         candidates,
         facts,
+        escapes: &escapes,
+        confined: HashSet::new(),
         is_async: f.is_async,
         throw_allocs: HashSet::new(),
         out: HashSet::new(),

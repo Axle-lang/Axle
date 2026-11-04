@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArrayElementCleanup, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind,
@@ -34,9 +35,25 @@ pub(crate) fn run(program: &mut HirProgram) {
         .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
         .map(|(id, _)| *id)
         .collect();
+    // A user class is heap-laid-out even when it declares no destructor, so a
+    // `malloc<P>(n)` of one must be zeroed before its per-slot free walk. The
+    // registry-index handle classes are excluded: their slots hold no address.
+    let heap_classes: HashSet<TypeId> = program
+        .types
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| {
+            axle_hir::ty::is_heap_class(
+                program.types.as_slice(),
+                &program.stdlib_handle_classes,
+                *id,
+            )
+        })
+        .collect();
     let mut router = AllocRouter {
         has_dtor,
         trait_ids,
+        heap_classes,
     };
     for f in program.functions.iter_mut() {
         router.visit_block(&mut f.body);
@@ -46,6 +63,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(super) struct AllocRouter {
     pub(super) has_dtor: HashSet<TypeId>,
     pub(super) trait_ids: HashSet<TypeId>,
+    pub(super) heap_classes: HashSet<TypeId>,
 }
 
 impl AllocRouter {
@@ -71,10 +89,13 @@ impl AllocRouter {
     /// cannot tell which `malloc<string>` feeds a collection's freeing walk.
     fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
         let widest = ElementOwnership::owns_objects();
-        match ArrayElementCleanup::classify_with(
+        match ArrayElementCleanup::classify_with_facts(
             elem,
-            |c| self.has_dtor.contains(&c),
-            |id| self.trait_ids.contains(&id),
+            ElementClassFacts {
+                has_dtor: |c| self.has_dtor.contains(&c),
+                is_trait: |id| self.trait_ids.contains(&id),
+                is_heap_class: |id| self.heap_classes.contains(&id),
+            },
             widest,
         ) {
             ArrayElementCleanup::RefcountDec(..)

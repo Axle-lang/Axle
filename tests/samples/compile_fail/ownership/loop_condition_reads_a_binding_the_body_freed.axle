@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0506
+// The condition of a loop is part of the loop's cycle: it is re-evaluated on
+// the state the body left, not once on the state the loop was entered with.
+// The body rebinds `x` and frees it, so the next turn's `x.value` reads a
+// dropped binding.
+//
+// The body reads `x` only after rebinding it, which is what keeps the body
+// itself clean on every turn: only the join at the loop header carries the
+// dropped state back into the condition.
+
+class Box {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+fn main() : void {
+    let mut x : Box = new Box(1);
+    while (x.value > 0) {
+        x = new Box(2);
+        free(x);
+    }
+}

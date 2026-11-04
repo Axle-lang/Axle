@@ -131,7 +131,19 @@ The stamp:
 
 **What is recognised.** The fact is *a buffer copied into another and then
 released*. Growth, shrink-to-fit and compaction are all instances; the
-recogniser does not key on a grow helper. The place holding the buffer can be
+recogniser does not key on a grow helper. The copy is one of three spellings:
+
+| Spelling | Count it preserves | Guard it keeps |
+|---|---|---|
+| a bulk `ArrayCopy` from `0` | the range's end | none (only a proven bulk copy is subsumed) |
+| `while (i < n) { dst[i] = src[i]; i = i + 1 }` | `n` | `Checked` when either access is guarded |
+| `for (i of 0..n) { dst[i] = src[i]; }` | `n` | `Checked` when either access is guarded or the loop carries a bounds precheck |
+
+The range loop must be exclusive and start at the literal `0`, and its body must
+be the one store; anything else preserves no leading prefix or deletes work with
+the loop.
+
+The place holding the buffer can be
 re-pointed in two ways, and each brings its own proof:
 
 | | The allocation overwrites the place | The allocation is bound to a temp, then published |

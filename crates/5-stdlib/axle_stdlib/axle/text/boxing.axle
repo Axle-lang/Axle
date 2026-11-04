@@ -26,7 +26,7 @@
  */
 
 use std::core::bytes::{putByte, bytePtrFromAddr};
-use std::text::{stringFromBytes, parseF64, f64ToString, StringBuilder};
+use std::text::{stringFromBytesRaw, parseF64, f64ToString, StringBuilder};
 use std::lang::ParseException;
 // `Float`'s classification predicates and special constants are stated on the
 // IEEE encoding; `std/numeric/ieee` carries that mechanism at both widths.
@@ -68,7 +68,7 @@ fn __formatBinary(value : i64, width : i32) : string {
         i = i - 1;
     }
     unsafe {
-        return stringFromBytes(base as ptr, out);
+        return stringFromBytesRaw(base as ptr, out);
     }
 }
 
@@ -104,7 +104,7 @@ fn __formatHex(value : i64, nibbles : i32) : string {
         i = i - 1;
     }
     unsafe {
-        return stringFromBytes(base as ptr, out);
+        return stringFromBytesRaw(base as ptr, out);
     }
 }
 
@@ -134,7 +134,7 @@ fn __formatOctal(value : i64, groups : i32) : string {
         i = i - 1;
     }
     unsafe {
-        return stringFromBytes(base as ptr, out);
+        return stringFromBytesRaw(base as ptr, out);
     }
 }
 

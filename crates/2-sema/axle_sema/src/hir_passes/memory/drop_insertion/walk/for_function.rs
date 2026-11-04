@@ -97,6 +97,7 @@ impl<'a> Walker<'a> {
             returns_owned_fresh: tables.returns_owned_fresh,
             moved_out: &moved_out,
             value_dtors: &value_destructors,
+            traits: tables.trait_ids,
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
@@ -106,11 +107,13 @@ impl<'a> Walker<'a> {
         let element_facts = ElementFacts {
             facts: retention.facts,
             returns_fresh: tables.returns_owned_fresh,
+            trait_dispatch: tables.trait_dispatch,
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
             owned_arrays: tables.owned_arrays.verdicts(),
             types: tables.types,
+            handle_classes: tables.handle_classes,
             asked_of: AskedOf::TeardownArrays,
         };
         let sole_object_owners = element_facts.sole_object_owners(f);
@@ -122,6 +125,7 @@ impl<'a> Walker<'a> {
             &sole_object_owners,
             retention.facts,
             tables.returns_owned_fresh,
+            tables.trait_dispatch,
         );
         let net_zero_pairs = f.locals_stamped(|l| l.refcount_pair_is_net_zero);
         let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
@@ -143,6 +147,8 @@ impl<'a> Walker<'a> {
             // Container locals whose destructor the escape passes elided (their
             // owned graph is fully off the heap).
             dtor_elided_containers: f.locals_stamped(|l| l.frame_reclaims_owned_graph),
+            binder_owns_payload: f.locals_stamped(|l| l.binder_owns_payload),
+            pending_binders: Vec::new(),
             net_zero_pairs,
             net_zero_sources,
             shared_roots,
@@ -153,6 +159,7 @@ impl<'a> Walker<'a> {
             declared_throws: tables.declared_throws,
             types: tables.types,
             trait_ids: tables.trait_ids,
+            handle_classes: tables.handle_classes,
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),
@@ -176,6 +183,7 @@ impl<'a> Walker<'a> {
             minter: LocalMinter::for_function(f),
             releases: withheld_ledger(f, &released_by_name),
             returns_owned_fresh: tables.returns_owned_fresh,
+            trait_dispatch: tables.trait_dispatch,
             returns_owned_closure: tables.returns_owned_closure,
             exit_retention: retention,
             native_fns: tables.native_fns,

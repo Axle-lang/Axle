@@ -1,6 +1,6 @@
 //! Facts stamped on a `HirLocal`. A binding the current function's table does not
-//! carry (a match-arm binder, an out-of-range fixture id) answers with the
-//! field's safe default, so every reader is total.
+//! carry (an out-of-range fixture id) answers with the field's safe default, so
+//! every reader is total.
 
 use axle_hir::{LocalId, SlotClass};
 
@@ -24,6 +24,17 @@ pub(in crate::hir_codegen) fn owns_ffi_string(cg: &ProgramCodegen<'_, '_>, id: L
 /// (`hir_analyses::load_abi_attrs`), so the load carries `!nonnull`.
 pub(in crate::hir_codegen) fn load_is_nonnull(cg: &ProgramCodegen<'_, '_>, id: LocalId) -> bool {
     cg.current_local(id).is_some_and(|l| l.load_nonnull)
+}
+
+/// Whether this binding is a `match` payload binder that took the scrutinee's
+/// union field (`hir_passes::payload_binder_move`), so codegen clears that slot
+/// when the arm body starts. A binding absent from the table answers `false`:
+/// the scrutinee keeps the payload, the shape every read-only binder has.
+pub(in crate::hir_codegen) fn binder_owns_payload(
+    cg: &ProgramCodegen<'_, '_>,
+    id: LocalId,
+) -> bool {
+    cg.current_local(id).is_some_and(|l| l.binder_owns_payload)
 }
 
 /// The constant element count the binding's initialiser fixed (`T[N]`,

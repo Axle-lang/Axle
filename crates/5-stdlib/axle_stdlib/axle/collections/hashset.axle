@@ -55,9 +55,9 @@ class HashSet<T> {
         }
     }
 
-    /** Number of live elements held in the set. */
-    pub fn size(self) : i32 {
-        return self.len as i32;
+    /** The number of live elements held. */
+    pub fn size(self) : i64 {
+        return self.len;
     }
 
     /** `true` when the set holds no live elements. */
@@ -91,11 +91,28 @@ class HashSet<T> {
     }
 
     /**
-     * The element in `slot`, an occupied slot `nextSlot` returned.
+     * The element in `slot`, a value `nextSlot` returned. This is the iteration
+     * protocol's read: it cannot raise. Use `elementAtChecked` for any other
+     * slot.
      *
-     * @param slot  occupied position to read
+     * @param slot  an occupied position `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : T {
+        return self.keys[slot];
+    }
+
+    /**
+     * The element in `slot`, refusing a position that is out of range or holds
+     * no live element. A removed slot is a tombstone whose key was released, so
+     * reading it through `elementAt` is a use after free.
+     *
+     * @param slot  position to read
+     * @throws IndexOutOfBoundsException when `slot` is out of range or not occupied.
+     */
+    pub fn elementAtChecked(self, slot : i64) : T ! IndexOutOfBoundsException {
+        if (slot < 0 || slot >= self.cap || (self.meta[slot] as i32) < 0) {
+            throw IndexOutOfBoundsException("HashSet.elementAtChecked: slot is not occupied");
+        }
         return self.keys[slot];
     }
 
@@ -301,8 +318,7 @@ class HashSet<T> {
             i = i + 1;
         }
 
-        let mut oldSlot : i64 = 0;
-        while (oldSlot < oldCap) {
+        for (oldSlot of 0..oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
             // MSB clear → occupied (excludes empty AND tombstone, both
             // high-bit set). Tombstones are dropped on rehash.
@@ -311,7 +327,6 @@ class HashSet<T> {
                 let h : i64 = hash_key(value);
                 self.__insertRaw(value, h);
             }
-            oldSlot = oldSlot + 1;
         }
         // oldMeta / oldKeys are dynamic arrays — the compiler's
         // auto-free transform drops them at scope exit.

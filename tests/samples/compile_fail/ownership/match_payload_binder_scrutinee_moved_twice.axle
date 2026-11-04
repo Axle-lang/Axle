@@ -1,0 +1,41 @@
+// EXPECT_ERROR: E0501
+// A `match` binder that takes the scrutinee's payload moves it out of the
+// enum's inline union: the slot behind the value's tag is cleared and the
+// binder's new owner releases it. A second `match` over the same value would
+// bind that cleared slot and hand null to the destructor, so the second read is
+// refused rather than compiled into a crash.
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Slot {
+    Full(Guard),
+    Empty,
+}
+
+fn eat(own g : Guard) : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    let s : Slot = Slot::Full(new Guard(0));
+    let r1 : i32 = match s {
+        Slot::Full(g) => eat(g),
+        Slot::Empty => 0,
+    };
+    let r2 : i32 = match s {
+        Slot::Full(g2) => eat(g2),
+        Slot::Empty => 0,
+    };
+    return r1 + r2;
+}

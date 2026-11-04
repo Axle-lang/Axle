@@ -13,7 +13,7 @@
 use std::net::ServerSocket;
 use std::net::Socket;
 
-async fn serveOne(srv : ServerSocket) : i32 ! IOException {
+async fn serveOne(srv : ServerSocket) : i32 ! IOException, IllegalArgumentException {
     let peer : Socket = await srv.acceptAsync();
     let msg : string = await peer.readAsync(64);
     await peer.writeAsync("echo:" + msg);
@@ -21,7 +21,7 @@ async fn serveOne(srv : ServerSocket) : i32 ! IOException {
     return 1;
 }
 
-async fn client(port : i32) : string ! IOException {
+async fn client(port : i32) : string ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync("ping");
@@ -49,7 +49,7 @@ fn main() : i32 {
         if (!reply.equals("echo:ping")) { return 1; }
         if (served != 1) { return 2; }
         return 0;
-    } catch e : IOException {
+    } catch e : IOException | IllegalArgumentException {
         println(e.message);
         return 3;
     }

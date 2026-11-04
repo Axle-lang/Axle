@@ -17,14 +17,20 @@
 //!   ([`lower_free_array_ptr`]), driven from the raw union pointer.
 //!
 //! Variants with no owning field fall through the `switch` default.
+//!
+//! Every field teardown sits behind a null test. A slot a `match` arm moved the
+//! payload out of was cleared to null at that arm's entry, so the release has to
+//! read the pointer rather than trust the tag: the variant is still the active
+//! one, and the payload already belongs to the binder.
 
 use axle_common::abi::symbol;
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, HirTypeDef, LocalId, TypeId,
 };
 
 use axle_codegen_kernel::ir::Pointer;
-use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
 use axle_codegen_kernel::types::{Packing, Repr};
 
 use super::ProgramCodegen;
@@ -132,7 +138,21 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 labels::LL_ENUM_FIELD_GEP,
             )?;
             let sv = cg.ir().load_ptr_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
+            // A slot a `match` binder took the payload out of was cleared to
+            // null when that arm body started (`clear_moved_payload_slots`).
+            // The tag still names this variant, so the teardown must read the
+            // pointer before deciding there is anything to release.
+            let guard = NullGuard::open(
+                &cg.ir(),
+                sv,
+                NullGuardLabels {
+                    compare: labels::LL_DROP_ENUM_IS_NULL,
+                    work: labels::LL_DROP_ENUM_NONNULL_BB,
+                    join: labels::LL_DROP_ENUM_FIELD_JOIN_BB,
+                },
+            )?;
             emit_field_teardown(cg, field, sv)?;
+            guard.close(&cg.ir())?;
         }
     }
 
@@ -204,10 +224,13 @@ fn emit_dyn_array_free<'ctx>(
     let HirType::Array { elem, .. } = field_ty else {
         return Err(internal_err(msg::DYN_ARRAY_PAYLOAD_NOT_ARRAY));
     };
-    let element_cleanup = ArrayElementCleanup::classify_with(
+    let element_cleanup = ArrayElementCleanup::classify_with_facts(
         elem,
-        |c| read::class::destructor(cg, c).is_some(),
-        |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
+        ElementClassFacts {
+            has_dtor: |c| read::class::destructor(cg, c).is_some(),
+            is_trait: |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
+            is_heap_class: |c| read::class::is_heap_class(cg, c),
+        },
         ElementOwnership::owns_objects(),
     );
     lower_free_array_ptr(cg, sv, field_ty, &element_cleanup)

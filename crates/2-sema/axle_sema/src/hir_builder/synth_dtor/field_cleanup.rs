@@ -8,9 +8,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr, HirStmt,
-    HirStmtKind, HirType, NodeIdAllocator, ParamId, PointerNullability, TypeId,
+    HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, PointerNullability, TypeId,
 };
 
 /// `true` for a field whose value owns a heap allocation this pass
@@ -33,6 +34,8 @@ pub(crate) fn owned_field_cleanup(
     ty: &HirType,
     has_dtor: &HashSet<TypeId>,
     trait_ids: &HashSet<TypeId>,
+    types: &[(TypeId, HirTypeDef)],
+    handle_classes: &HashSet<TypeId>,
     elements: ElementOwnership,
     owns_string: bool,
 ) -> Option<FieldCleanup> {
@@ -40,12 +43,17 @@ pub(crate) fn owned_field_cleanup(
         HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } => Some(FieldCleanup::FreeArray(ArrayElementCleanup::classify_with(
-            elem,
-            |c| has_dtor.contains(&c),
-            |id| trait_ids.contains(&id),
-            elements,
-        ))),
+        } => Some(FieldCleanup::FreeArray(
+            ArrayElementCleanup::classify_with_facts(
+                elem,
+                ElementClassFacts {
+                    has_dtor: |c| has_dtor.contains(&c),
+                    is_trait: |id| trait_ids.contains(&id),
+                    is_heap_class: |id| axle_hir::ty::is_heap_class(types, handle_classes, id),
+                },
+                elements,
+            ),
+        )),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field owns one allocation (filled only
         // by `own`/`new`): released at the parent's destruction, the class dtor
@@ -128,6 +136,8 @@ pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
     owned_field_cleanup(
         ty,
         &HashSet::new(),
+        &HashSet::new(),
+        &[],
         &HashSet::new(),
         ElementOwnership::default(),
         false,
@@ -304,6 +314,8 @@ mod tests {
             ty,
             &no_dtors(),
             &HashSet::new(),
+            &[],
+            &HashSet::new(),
             ElementOwnership::default(),
             false,
         )
@@ -455,6 +467,8 @@ mod tests {
             &ty,
             &with_dtor,
             &HashSet::new(),
+            &[],
+            &HashSet::new(),
             ElementOwnership::default(),
             false,
         ) {
@@ -487,6 +501,8 @@ mod tests {
             let owned = owned_field_cleanup(
                 &ty,
                 &with_dtor,
+                &HashSet::new(),
+                &[],
                 &HashSet::new(),
                 ElementOwnership {
                     strings: SlotOwnership::Owned,

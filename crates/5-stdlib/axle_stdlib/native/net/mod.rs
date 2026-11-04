@@ -38,6 +38,7 @@
 
 pub mod addr;
 pub mod async_io;
+mod async_ops;
 pub mod blocking;
 pub mod connect;
 pub mod dns;
