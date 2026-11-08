@@ -250,6 +250,9 @@ fn blocking_checks(
         check("type_circuit", &[], checks::type_circuit::check),
         check("enum_payload", &[], checks::enum_payload::check),
         check("nullable_repr", &[], checks::nullable_repr::check),
+        // Whether a `User(id)` is a value type is read off its definition, and
+        // while a body lowers a type declared later is still a placeholder.
+        check("shared_value_type", &[], checks::shared_value_type::check),
         // Both of its refusals need the finished type table — a field may name
         // a record declared later, and "is this class inherited from" is
         // answered by every *other* declaration — so neither can be a rule at
@@ -343,6 +346,7 @@ mod tests {
         "type_circuit",
         "enum_payload",
         "nullable_repr",
+        "shared_value_type",
         "extern_layout",
         "catalogued_import",
         "unsupported_features",

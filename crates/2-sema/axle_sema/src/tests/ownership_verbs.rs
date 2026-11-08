@@ -1,5 +1,5 @@
-//! `share`, `unshare`, `downgrade`, `upgrade` lower to the transition nodes the
-//! `Shared<T>` / `Weak<T>` handles have always used.
+//! `share`, `unshare`, `downgrade`, `upgrade` lower to the transition nodes of the
+//! `Shared<T>` / `Weak<T>` handles.
 //!
 //! The assertions read the HIR the real front end produced, not a hand-built
 //! tree: the verbs add syntax, not a node, so what must hold is that each one
@@ -136,6 +136,46 @@ fn test_share_of_a_value_without_a_class_is_refused() {
     assert!(found.contains(&ErrorCode::E0039), "{found:?}");
 }
 
+fn codes_with_values(body: &str) -> Vec<ErrorCode> {
+    let source = format!(
+        "struct Point {{ x : i32; y : i32; }}
+enum Mode {{ Fast, Slow }}
+{CELL}fn main() : i32 {{ {body} return 0; }}"
+    );
+    match analyze_code(&source) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|e| e.code).collect(),
+    }
+}
+
+#[test]
+fn test_share_of_a_struct_or_an_enum_is_refused_once() {
+    for body in [
+        "let p : Point = Point { x: 1, y: 2 }; let s = share p;",
+        "let s = share Point { x: 1, y: 2 };",
+        "let m : Mode = Mode::Fast; let s = share m;",
+        "let p : Point | null = Point { x: 1, y: 2 }; let s = share p;",
+    ] {
+        let found = codes_with_values(body);
+        assert_eq!(found, vec![ErrorCode::E0789], "{body}: {found:?}");
+    }
+}
+
+/// A struct allocated with `new` is an owned pointer: it shares like a class and
+/// `Shared<Point>` stays a writable type.
+#[test]
+fn test_share_of_an_allocated_struct_is_not_refused_as_a_value() {
+    let found =
+        codes_with_values("let s : Shared<Point> = share new Point(); let t : Shared<Point> = s;");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn test_share_of_a_class_is_not_refused_as_a_value() {
+    let found = codes_with_values("let s = share new Cell(1);");
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// A name that merely spells a verb is a name: a function called `upgrade` keeps
 /// its call, and a local called `share` keeps its value.
 #[test]
@@ -145,8 +185,8 @@ fn test_names_spelled_like_the_verbs_still_compile() {
     analyze_code(source).expect("names that look like verbs stay names");
 }
 
-/// The retired spellings are gone: `Shared::wrap(x)` and `malloc<T>(n)` are calls
-/// to functions that do not exist, not a second way to share or to allocate.
+/// `Shared::wrap(x)` and `malloc<T>(n)` are calls to functions that do not exist,
+/// not a second way to share or to allocate.
 #[test]
 fn test_retired_static_spellings_are_not_transitions() {
     for body in [

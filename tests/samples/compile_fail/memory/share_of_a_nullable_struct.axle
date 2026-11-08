@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0789
+// A nullable over a struct is still a value: the wrapper does not make it an object.
+struct Point { x : i32; y : i32; }
+fn main() : i32 {
+    let p : Point | null = Point { x: 1, y: 2 };
+    let s = share p;
+    return 0;
+}

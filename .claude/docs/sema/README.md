@@ -110,7 +110,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation; an exception whose first field is not a `string`) |
 | `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
-| `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr`; `return_type`; `range_check` E0517/E0518 |
+| `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr`; `shared_value_type` E0789 (`share` of a `struct` / `enum` value); `return_type`; `range_check` E0517/E0518 |
 | `ffi/` | `extern_layout`, `catalogued_import` |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |

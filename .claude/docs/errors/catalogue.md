@@ -195,6 +195,7 @@ and keeps no variant.
 | `E0786` | One method answered twice in one impl block | live | `error/msg/oop.rs` |
 | `E0787` | `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten, so the block is where the program signs for writing each one before it reads it | live | `error/msg/memory.rs` |
 | `E0788` | A method taking `own self` returns a field of the consumed receiver (directly, through a local, or from a conditional branch) while the class's teardown runs a user-written `drop()`, itself or through a base. The move withholds the owner's teardown, so the `drop()` would be skipped | live | `error/msg/ownership.rs` |
+| `E0789` | `share` of a `struct` or `enum` *value* (a nullable of one included): a value has a single owner and no pointer to move behind a refcount header. A struct allocated with `new` is a pointer and is unaffected; declare a `class` to share a value | live | `error/msg/oop.rs` |
 
 ## Numbers that are not slots
 

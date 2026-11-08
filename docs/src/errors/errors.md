@@ -161,6 +161,7 @@ The catalogue is organised by concern, not by phase:
 | `E0786`         | One method answered twice in one impl block |
 | `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
 | `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
+| `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared yet |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -687,6 +688,30 @@ class Handle {
 **Fix:** return a value built for the caller, or hold the field as a `Shared<T>`. A class without a
 `drop()` may return a field of a consumed receiver, and an `own self` method that moves nothing out still
 runs the `drop()`.
+
+### E0789 — `share` over a `struct` or an `enum`
+
+`share` hands one *object* to several owners. A `struct` or an `enum` bound by value is copied at every
+assignment, so there is no object to count references to. A struct allocated with `new` is an object and
+shares like a class.
+
+```axle
+struct Point { x : i32; y : i32; }
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    let s = share p;   // ✗ E0789
+    return 0;
+}
+```
+
+```
+✗ E0789 — `Point` is a struct or an enum value, which has a single owner and cannot be shared yet
+  Help: Declare it as a `class` to share it: `share` and `Shared<T>` hand one object to several owners, and a `struct` or `enum` value is copied at every assignment instead.
+```
+
+**Fix:** declare the type as a `class`. Sharing a scalar, a `string`, a class or a freshly allocated array is
+unchanged.
 
 ### A construct from another language
 

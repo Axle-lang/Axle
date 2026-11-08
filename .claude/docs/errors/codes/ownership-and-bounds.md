@@ -174,7 +174,7 @@ caller, give the owner a value of its own, or hold the field as a `Shared<T>`.
 | E0522 | `share x` where `x` was consumed earlier on this path: a double consume |
 
 The transition shapes that are refused today, E0031, E0034 and E0039, are on the
-[types and members page](types-and-members.md#shared-allocation--construction-e0031-e0034-e0039).
+[types and members page](types-and-members.md#shared-allocation--construction-e0031-e0034-e0039-e0789).
 
 ## Concurrency (E0509-E0510)
 

@@ -265,6 +265,14 @@ impl SemanticError {
     );
 
     def_error!(
+        shared_value_type(found: &str) = E0789,
+        "`{found}` is a struct or an enum value, which has a single owner and cannot be shared yet",
+        hint = "Declare it as a `class` to share it: `share` and `Shared<T>` hand one \
+                object to several owners, and a `struct` or `enum` value is copied \
+                at every assignment instead."
+    );
+
+    def_error!(
         plain_new_into_shared(name: &str) = E0034,
         "`new {name}(...)` allocates a plain owned object, but it is assigned to a \
          `Shared<{name}>` slot — a non-shared allocation carries no reference-count \

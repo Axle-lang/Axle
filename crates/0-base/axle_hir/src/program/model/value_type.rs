@@ -38,6 +38,21 @@ impl HirProgram {
         )
     }
 
+    /// `true` when `ty` is a `struct` or an `enum` **value** — bare, or under a
+    /// nullable — as opposed to the owning pointer an allocation (`new T(…)`)
+    /// yields.
+    ///
+    /// `share` moves an owned *pointer* into a refcounted block; a value has
+    /// no address to move, so the operand of a `share` for which this holds
+    /// has nothing to wrap.
+    pub fn is_bare_value_type(&self, ty: &HirType) -> bool {
+        let mut ty = ty;
+        while let HirType::Nullable(inner) = ty {
+            ty = inner;
+        }
+        matches!(ty, HirType::User(id) if self.is_value_type(*id))
+    }
+
     /// `true` when `id` names a `struct` — the one `User` kind whose value
     /// is an **aggregate** rather than a word.
     ///

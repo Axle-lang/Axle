@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0789
+// A payload-free enum is its tag, a value copied at every assignment.
+enum Mode { Fast, Slow }
+fn main() : i32 {
+    let m : Mode = Mode::Fast;
+    let s = share m;
+    return 0;
+}

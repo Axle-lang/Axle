@@ -163,6 +163,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    enum_payload::check      — E0001 (unsupported payload)  │
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
+│    shared_value_type::check — E0789 (`share` of a value)   │
 │    extern_layout::check     — E0749 / E0750                │
 │    catalogued_import::check — E0764                        │
 │    unsupported_features::check  — E0700/E0701/E0705/       │

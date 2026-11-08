@@ -124,7 +124,7 @@ ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
 exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_edge_arity · trait_conformance · impl_method_ambiguity · impl_target_shape
-type_circuit · enum_payload · nullable_repr
+type_circuit · enum_payload · nullable_repr · shared_value_type
 extern_layout · catalogued_import · unsupported_features · aggregate_equality
 print_args · allocation_count
 main_present(gated)
@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4305  (25 fichiers)
-    code.rs                                  445
+  error/                                    4318  (25 fichiers)
+    code.rs                                  450
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3668  (22 fichiers)
+    msg/                                    3676  (22 fichiers)
       access.rs                              233
       annotation.rs                          229
       arith.rs                               132
@@ -367,7 +367,7 @@ src/
       memory.rs                               85
       mod.rs                                  27
       name.rs                                217
-      oop.rs                                 399
+      oop.rs                                 407
       ownership.rs                           123
       pattern.rs                              75
       simd.rs                                157
@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44673  (273 fichiers)
+  hir_builder/                             44676  (273 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -918,8 +918,8 @@ src/
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1252  (8 fichiers)
-      checks_schedule.rs                     311
+    pipeline/                               1255  (8 fichiers)
+      checks_schedule.rs                     314
       clean_program.rs                       250
       exports.rs                             245
       front.rs                               115
@@ -1030,14 +1030,14 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10084  (74 fichiers)
+  hir_checks/                              10142  (75 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
     impl_target_shape.rs                      48
     impl_unsupported_call.rs                 131
     main_present.rs                           63
-    mod.rs                                    52
+    mod.rs                                    53
     unsupported_features.rs                  130
     zero_init_owner.rs                        90
     concurrency/                            1779  (12 fichiers)
@@ -1111,14 +1111,15 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               119
       value_trait_use.rs                      80
-    types/                                   570  (7 fichiers)
+    types/                                   627  (8 fichiers)
       aggregate_equality.rs                  140
       enum_payload.rs                         45
-      mod.rs                                  16
+      mod.rs                                  18
       nullable_repr.rs                       128
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
+      shared_value_type.rs                    55
   hir_passes/                              39476  (226 fichiers)
     mod.rs                                    54
     pipeline.rs                              273
@@ -1407,7 +1408,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   13159  (54 fichiers)  [test]
+  tests/                                   13199  (54 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1431,7 +1432,7 @@ src/
     method_return_summary.rs                 377
     mod.rs                                   216
     object_sharing.rs                        193
-    ownership_verbs.rs                       161
+    ownership_verbs.rs                       201
     param_alias_release.rs                   298
     pipeline_gating.rs                        64
     relational_class_invariant_stamp.rs      313

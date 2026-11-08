@@ -22,7 +22,7 @@ The codes group by the mistake a user makes:
   aggregates.
 - **Breaking a trait or inheritance contract** — E0026, E0029 to E0033, E0040,
   E0041, E0777, E0779 to E0786.
-- **Sharing an object wrongly** — E0031, E0034, E0039: a refcount header is
+- **Sharing an object wrongly** — E0031, E0034, E0039, E0789: a refcount header is
   missing or sits on a value that has no class under it.
 - **Declaring what the compiler does not read** — E0003, E0004, E0011, E0012,
   E0720, E0775, E0778: a name, an annotation, a visibility marker or a
@@ -311,10 +311,10 @@ notice is to already suspect it.
 `u64::MAX`); `0 - x` stays legal too, because a subtraction from zero says out
 loud that it is one.
 
-## Shared allocation & construction (E0031, E0034, E0039)
+## Shared allocation & construction (E0031, E0034, E0039, E0789)
 
 A `Shared<T>` is a refcounted block with a `{strong, weak}` header in front of
-the object's fields. Three constructions put a value where that header is
+the object's fields. Four constructions put a value where that header is
 missing or wrong, and each one is refused.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
@@ -323,6 +323,7 @@ missing or wrong, and each one is refused.
 | E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/types/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
 | E0039 | `share x` / `unshare s` where the payload has no class beneath its pointer wrappers | `` `{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share`, `unshare`) | `concurrency/shared_wrap_non_class.axle` |
 | E0039 | an ownership verb whose operand is in the wrong tier: `share` of a `Shared<T>` or `Weak<T>`, `unshare` / `downgrade` of anything but a `Shared<T>`, `upgrade` of anything but a `Weak<T>` | `` `{verb}` takes {takes}, but the operand is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`refuse_operand_tier`) | `memory/share_of_a_shared_handle.axle`, `unshare_of_an_owned_object.axle`, `downgrade_of_an_owned_object.axle`, `upgrade_of_a_shared_handle.axle` |
+| E0789 | `share x` where `x` is a `struct` or `enum` value (nullable included), not an owned pointer | `` `{found}` is a struct or an enum value, which has a single owner and cannot be shared yet `` | `hir_checks/types/shared_value_type.rs` | `memory/share_of_a_struct.axle`, `memory/share_of_an_enum.axle`, `memory/share_of_an_enum_with_a_payload.axle`, `memory/share_of_a_nullable_struct.axle` |
 
 ```axle
 class Report {
@@ -346,6 +347,15 @@ a refcount header, copying the size of the source type, so a primitive has neith
 fields to copy nor a size the allocator was told about. `share new T[n]`
 is not this case: an array operand is the allocation itself, typed as the handle
 (`share_array_allocation` in the same module).
+
+E0789 is the value-type half. `HirType::User(id)` spells a class and a struct the
+same way, and whether `id` is a value is read off its definition, which a body being
+lowers cannot see for a type declared further down, so the check runs once the type
+table is whole (`shared_value_type`). It reads the operand's *type*: a bare `User(id)`
+(or a nullable of it) is a value, while `new Rect()` is a `HeapOwned` pointer and shares
+like a class, so `Shared<Rect>` as a written type stays legal. Codegen has no lowering
+for a value operand: the refcounted block wraps an object *pointer*. Sharing a value
+type is not decided; declare the type as a `class` to share it.
 
 **Fix:** construct the value shared (`share new T(…)`), share an existing value
 (`share new Foo(…)`, which `unshare` recovers), or copy a

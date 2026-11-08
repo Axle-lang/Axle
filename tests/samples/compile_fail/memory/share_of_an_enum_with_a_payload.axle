@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0789
+enum Shape { Circle(i32), Label(string) }
+fn main() : i32 {
+    let s = share Shape::Circle(3);
+    return 0;
+}

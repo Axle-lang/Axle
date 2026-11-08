@@ -423,7 +423,7 @@ src/
     lang_names.rs                             93
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6236  (43 fichiers)
+  program/                                  6251  (43 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
@@ -442,7 +442,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  2879  (17 fichiers)
+    model/                                  2894  (17 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      172
       annotation_value.rs                     92
@@ -459,7 +459,7 @@ src/
       mod.rs                                  23
       type_def.rs                            296
       type_def_accessors.rs                  196
-      value_type.rs                          262
+      value_type.rs                          277
     query/                                  1137  (10 fichiers)
       accessor.rs                             77
       binding_queries.rs                     120
