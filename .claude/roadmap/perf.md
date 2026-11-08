@@ -263,7 +263,7 @@ d'en-tête, un `load`, un `icmp`, un branchement et un bloc dédié. Aucune pass
 ne se comporte mal : le coût suit le nombre d'instructions et de blocs.
 
 **Pourquoi les bornes ne se déchargent pas.** Sur le cas idéal
-(`for (i of 0..n) a[i]` sur `malloc<i64>(n)`) les passes `bounds_dom`,
+(`for (i of 0..n) a[i]` sur `new i64[n]`) les passes `bounds_dom`,
 `bounds_redundancy`, `range` en laissent une seule. Sur un vrai programme elles en
 laissent des centaines, et `-O2` n'en retire qu'une fraction supplémentaire.
 
@@ -493,7 +493,7 @@ l'API de fenêtrage, pas d'une allocation du programme. Aucune provenance fraîc
 n'est donc présente dans la fonction ni chez son appelant direct, et rien dans le
 langage n'interdit que cet entier égale l'adresse d'un champ de `self`. Une portée
 d'alias par tampon ne serait saine que pour un pointeur dont la sema voit
-l'allocation (`malloc<T>`, tableau local) jusqu'à l'accès, sans passage par un
+l'allocation (`new T[n]`, tableau local) jusqu'à l'accès, sans passage par un
 `i64` stocké ou transmis ; ce chemin n'existe pas dans les boucles mesurées, où le
 tampon traverse un champ ou un paramètre. Le levier réel est un type de pointeur
 qui porte la provenance (§272), pas un fait de plus sur l'`i64`.
@@ -1186,7 +1186,7 @@ l'itération redeviendrait inconditionnelle.
 
 **Coût** 🟡 (allocation par itération dans une boucle locale).
 
-**Le fait.** `new shared Cell(i)` dont le `Shared<Cell>` ne quitte pas l'itération
+**Le fait.** `share new Cell(i)` dont le `Shared<Cell>` ne quitte pas l'itération
 et ne franchit aucun fil est abaissé sur l'allocateur partagé
 (`axle_shared_alloc`, compteur à deux mots, paire inc/dec, libération à zéro).
 `hir_analyses::memory::thread_locality` prouve déjà par classe qu'aucune instance
@@ -1201,7 +1201,7 @@ aucune) plus deux stores atomiques par instance.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/stamp.rs`
 (`atomicity_for`) ; `crates/0-base/axle_hir/src/expr/signedness.rs`
-(`RefcountAtomicity`) ; le lowerer de `new shared` côté codegen.
+(`RefcountAtomicity`) ; le lowerer de `share new` côté codegen.
 
 **Docs.** `.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md`
 (section `thread_locality`), `.claude/docs/memory/tiers/shared-refcount.md`.
@@ -2386,7 +2386,7 @@ page-faults,task-clock`.
 
 **Coût** 🟢 (aucune régression de correction tant que la récursion reste peu profonde).
 
-**Le fait.** Un `malloc<T>(k)` confiné à son cadre prend jusqu'à `STACK_ALLOC_BYTES_MAX`
+**Le fait.** Un `new T[k]` confiné à son cadre prend jusqu'à `STACK_ALLOC_BYTES_MAX`
 (32 Kio) de pile par activation de la fonction, là où le bloc de tas n'en prenait aucune.
 Une fonction récursive qui tient un tel tampon consomme cette pile à chaque niveau ; sur un
 fil dont la pile est petite (une tâche sur pile poolée), la profondeur admissible baisse.
@@ -2394,8 +2394,8 @@ Le plafond est celui que `T[N]` accepte déjà, mais un `malloc` écrit par l'au
 un bloc de tas.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
-(`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/malloc_array.rs`
-(`HirMallocArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
+(`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/new_array.rs`
+(`HirNewArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
 
 **Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §« The frame-resident buffer ».
@@ -2574,7 +2574,7 @@ l'endroit cité, les identifiants existent, et la garde nommée existe.
 | `§95` | ouvert | `#[global_allocator]` (`lib.rs:86`) ; `tests/allocator_stability.rs` n'existe pas, comme dit. |
 | `§6.9` | ouvert | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` présents. |
 | `§356` | ouvert | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), qui enchaîne `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, préchargement manuel. |
-| `§358` | ouvert | `HirMallocArray::frame_region_bytes` (`axle_hir/src/expr/malloc_array.rs:24`) ; `stamp_frame_confinement`. |
+| `§358` | ouvert | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/new_array.rs:24`) ; `stamp_frame_confinement`. |
 | `§359` | ouvert | `__growTo` (`arraylist.axle:138`) ; budget `graph_bfs_hashset` : 6 pièges à `-O1`, 7 à `-O2` (`ir_floor_table.rs:54`). |
 | `§360` | ouvert | `dijkstra_heap` dans `ir_floor_table.rs` ; mesure non rejouée. |
 | `§361` | ouvert | `trait_dispatch::lower` (`expr/trait_dispatch.rs:43`) construit un `TagSwitch` par site ; mesure non rejouée. |
@@ -2597,7 +2597,7 @@ La ligne d'index de `§326` n'avait plus de section : elle a été retirée.
 
 ### 395 — `ArrayList.removeAt` réalloue tout le tampon à chaque suppression
 
-Chaque `removeAt` fait `malloc<T>(self.cap)` (zéro-initialisation de tout le
+Chaque `removeAt` fait `new T[self.cap]` (zéro-initialisation de tout le
 tampon) + copie des `len` éléments + abandon de l'ancien tampon. Une boucle de
 suppression pendant parcours paie n allocations et n copies — O(n²) là où un
 shift gauche en place est O(n) au total. Le commentaire justifie la copie par
@@ -2643,4 +2643,3 @@ sur les textes longs).
 (un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
 (une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
 existante).
-

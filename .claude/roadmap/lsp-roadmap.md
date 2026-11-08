@@ -155,7 +155,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       `hir_analyses::alloc_routing`). No `alloc_tier` module exists in the
       crate yet. The phase-1 spec (an Allocation block on `new` / `malloc` /
       array literals, and `: tier` inlay hints) is in
-      [`../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md`](../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md).
+      [`../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md`](../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md).
       - **Où** `crates/6-tools/axle_lsp/src/memory.rs`, `hover.rs`, `inlay_hints.rs`
       - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/memory/tiers/overview.md`
       - **Ce qui bloque** nothing on the sema side; the transcoding module must be written.

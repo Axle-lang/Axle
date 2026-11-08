@@ -92,7 +92,6 @@ code.
 | 3 | `Result<T, E>` ? | Pas urgent. Le set d'erreurs `! E` couvre la majorité. |
 | 4 | Boxing wrappers ? | Attendre overload resolution FFI. |
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
-| 6 | `malloc` / `free` sont des mots-clés qui ne décrivent pas ce qu'ils font | `malloc<T>(n)` rend un tableau **borné et possédé** (`HirExprKind::MallocArray`), pas un bloc brut ; et parce que les deux noms sont réservés, la vraie liaison libc doit s'appeler `libc_malloc` / `libc_free` (`docs/src/interop/ffi.md`). Trois issues : garder (rupture nulle, le mot-clé continue de mentir) · ajouter `new T[n]` comme orthographe canonique et déprécier `malloc` · renommer sec (rupture sur tout le corpus, `tests/samples` compris). |
 | 7 | `floorToInt` / `truncToInt` / `ceilToInt` rendent `i64` | Cohérent entre eux et documenté (`crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`), mais le choix n'est justifié nulle part, et un appelant qui veut un `i32` écrit un `as i32` à chaque site. Trois issues : ajouter `floorToI32` à côté (aucune rupture) · changer le type de retour (**rupture silencieuse** : le code existant compile encore et tronque) · `floor() : f64` plus un cast explicite unique. |
 
 ### 12. Resumption checklist
@@ -214,7 +213,7 @@ For any pass touching HIR / stdlib / runtime :
   Stage 0 = scaffold `crates/axle_db` (absent de `crates/` à la revue ; Query/Db/MemoryCache + détection
   de cycles), puis Stage 1 (TokenizeQ / ParseModuleQ derrière
   `AXLE_DB_DISABLED=1`). Ce qui reste à cacher est listé en §15.2 ; le
-  plan détaillé est dans `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
+  plan détaillé est dans `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md`.
 - **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : l'oracle d'invariants
   est en place, les générateurs typés non — M-L chacun. Même item que le
   premier point de [`tooling.md`](tooling.md) §15.3.
@@ -321,7 +320,7 @@ extracted from are pruned, which is what it was written for. Each line is
 - 🟠 S2 · `codegen/hir_codegen/expr/control.rs` (`null_coalesce`) + `.../expr/match_expr.rs` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @arch/sema).
 - 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug. (The S1 array-teardown blockers this residual sits on top of are fixed: buffer-free is the single tier-aware `codegen/hir_codegen/alloc/tier_resolver.rs::emit_buffer_free(base, free_size)`, the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled in `codegen/hir_codegen/alloc/{array_free,free}.rs`.)
 - 🟡 S3 (CONV-001, field-surface) · `codegen/alloc/heap.rs` `resolve_ctor` S3-002 — codegen walks the base-class chain to resolve a subclass's inherited ctor; stamping `effective_ctor: Option<FunctionId>` needs a new field on `HirTypeDef::Class` (beaucoup de sites de construction) + a sema pass ordered after the ctor registry. Borderline (reads type-table fields, not `match &kind`), low risk today; deferred.
-- 🟡 S3 (design-contraindicated) · `codegen/alloc/free.rs` `lower_free` S3-003 — the audit's proposed E07xx rejection of `free(arr)` on an ownership-bearing array collides with the documented `E0512`-reserved design (owned arrays are *rewritten* to `FreeArray`, no diagnostic). Open question is whether an *explicit* user `free(arr)` correctly routes to `FreeArray` or slips through as a leak — needs a sema drop-insertion/free routing trace, not a diagnostic. Do not add a rejecting E07xx.
+- 🟡 S3 (design-contraindicated) · `codegen/alloc/free.rs` `lower_free` S3-003 — the audit's proposed E07xx rejection of `drop arr` on an ownership-bearing array collides with the documented `E0512`-reserved design (owned arrays are *rewritten* to `FreeArray`, no diagnostic). Open question is whether an *explicit* user `drop arr` correctly routes to `FreeArray` or slips through as a leak — needs a sema drop-insertion/free routing trace, not a diagnostic. Do not add a rejecting E07xx.
 - 🟠 S2 (unsound-as-framed) · `codegen/mem/index/gep.rs` S2-002 — `Checked` bounds policy is dropped for a const-count buffer passed as a `HeapOwned<T>` param. The framed fix (`HirParameter.static_buf_count` mirroring `HirLocal`) is **unsound**: a param has no single compile-time count (one callee, many call sites with different N). Sound alternative = sema stamps `Elided` where codegen can't recover the length (bounds-policy pass, no user-visible gain). Not a live memory bug — the GEP shape is correct, the check merely unenforced.
 - 🟢 S4 · `codegen/builtins/bits.rs` `lower_abs` F7 — clean delegation to `lower_unary_intrinsic` needs a param-object (call label `LL_ABS` vs `LL_NOOP`, `LLVM_ABS_NO_VALUE` vs `bit_intrinsic_no_value`, width-derivation-from-operand + `bits ∈ {8,16,32,64}` guard vs the fixed-width equality check + poison-arg). Churn/risk exceeds the S4 dedup value; `lower_abs` already lives beside the integer intrinsics in `bits.rs`.
 - 🟢 S4 (latent) · `codegen/expr/numeric.rs` OPS S2-01 residual — the width-coercion helpers (`coerce_to_float` always `sitofp`; `match_int_width` `sext` unless `i1`) assume signed scalars and do not receive the per-operand `ScalarSignedness` stamp (the `arith`/`cmp` sites already read it). No active bug (Axle has no unsigned scalar; `char` codepoint `< 2^31` so `sext == zext`). Thread the stamp into `coerce_numeric` the day an unsigned scalar lands.
@@ -471,8 +470,8 @@ locaux mintés par cse/licm/branch_outline.*
 | `check: BoundsCheckPolicy` | nœud Index/LValue | `range`/`bounds_dom`/`bounds_redundancy` (A) **et** `loop_bounds_hoist` (A — §449) | codegen `discharge_bounds` | `Checked` |
 | `scalar_signedness` / `idx_signedness` | nœud Arith/Index | `scalar_signedness` / `index_signedness` (A) | ops arith/cmp/bit, gep | Signed |
 | `access_bytes` | nœud Field/Index/Call | `layout::access_bytes` (A) | mem::field/index/assignment, tbaa, vector_builtins | `Reinterpreted` |
-| `strategy: HirAllocStrategy` | nœud alloc ×3 | `alloc_routing` (A) | codegen tier_resolver, malloc_array | omit (erreur) |
-| `confinement: FrameConfinement` | nœud `HirMallocArray` | `escape::frame_confinement` (PC) | drop_insertion (V), alloc_routing (A) | `Escapes` |
+| `strategy: HirAllocStrategy` | nœud alloc ×3 | `alloc_routing` (A) | codegen tier_resolver, new_array | omit (erreur) |
+| `confinement: FrameConfinement` | nœud `HirNewArray` | `escape::frame_confinement` (PC) | drop_insertion (V), alloc_routing (A) | `Escapes` |
 | `escape` | nœud alloc/closure | `escape_analyse`/`escape_promote` (PC) | drop_insertion, codegen alloc | conservateur |
 | `nullability` | nœud `HirLocal`/`HirParameter` | `local_nullability` (V) | refcount_balance, drop_insertion, codegen | `MaybeNull` (garde émise) |
 | `slot_class` | nœud local/param | `slot_class` (**Po, dernière ligne**) | codegen `read/local` | `Alloca` |
@@ -480,7 +479,7 @@ locaux mintés par cse/licm/branch_outline.*
 | `returns_fresh_alloc` | `HirFunction` | drop_insertion (V) ; effacé par async_lowering (As — §453) ; importé (B) | thread_result_release, ffi_string_ownership, codegen noalias | conservative(false) |
 | `handover` / `result_release` / `unclaimed_release` | nœud `HirSpawn` | escape::handover (PC) + thread_result_release (A) — §454 | drop_insertion, async_check, codegen spawn | fuite, jamais double release |
 | `unwind_cleanups` + `withheld` | nœud porteur | drop_insertion::unwind (V) — décline `carried_body` (§433) | codegen unwind edge | vide = fuite sur chemin levant |
-| `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `tail_call_sites` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / tail_call / cold_fn / unpredictable_branch (A) | malloc_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
+| `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `tail_call_sites` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / tail_call / cold_fn / unpredictable_branch (A) | array_count_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
 | `subclass_closure` / `trait_dispatch_rows` / `rtti_layout` / `field_inline` / `field_layout` / `thread_locality` | tables program clé TypeId | la chaîne `requires` complète (A) | codegen dispatch/rtti/layout | conservateur |
 | `uses_arena` / `uses_hash_key` / `uses_exceptions` / `has_buffer_realloc` | program, scalaires | arena_usage, hash_key_usage (A, dernier), builders | prologue `main` de codegen | conservateur sauf `has_buffer_realloc` |
 

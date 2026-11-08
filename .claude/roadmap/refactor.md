@@ -210,7 +210,7 @@ tests unitaires `mem/` du runtime, rouges sans le fix si une discipline diverge.
 **Où** : `crates/3-codegen/axle_codegen_kernel/src/builder/{call_args,consts,downcast,instruction,type_family}.rs`
 (`ScalableVector`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc/arena_alloc.rs,builtins/strings.rs,builtins/string_clone.rs,loops/idiom.rs}`
 (`byte_gep` hors preuve) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{mod.rs,expr/mod.rs,expr/leaves/mod.rs,stmt/mod.rs,alloc/mod.rs,runtime/mod.rs}`
-(`allow(unused_imports)`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/malloc_array.rs` (`// SAFETY:`).
+(`allow(unused_imports)`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs` (`// SAFETY:`).
 **Docs** : `.claude/docs/codegen/` (builder kernel, `byte_gep`) > **À reconfirmer :** pages exactes.
 **Proposition** : chaque sous-item ci-dessous se ferme par son propre geste (voir ligne par ligne).
 **Preuve** : `cargo clippy --workspace --all-targets -- -D warnings` (allow inutiles) ;
@@ -246,7 +246,7 @@ tests unitaires `mem/` du runtime, rouges sans le fix si une discipline diverge.
   passe `axle_internal_lint` sur l'arbre syntaxique (pas un `check_*.sh`), avec les
   fixtures rouge/vert de `tests/passes.rs`. Et nommer la constante de `axle_common::limits`
   qui rend le produit `count × sizeof` non débordant, dans les deux `// SAFETY:` de
-  `mem/malloc_array.rs`.
+  `mem/new_array.rs`.
 - 32 bits non supporté : les clés de cache `u64` atténuent le problème immédiat ;
   un support complet demande un balayage des cibles.
 - **Thunk de `spawn` (`concurrency/thunk.rs::emit_ctor_alloc_call`)** refait à la main
@@ -259,7 +259,7 @@ tests unitaires `mem/` du runtime, rouges sans le fix si une discipline diverge.
 
 - `is_same_buffer` (`crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs`) — trivial textual check;
   real alias analysis is gated on the ownership rewrite.
-- `malloc_array` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/malloc_array.rs`) — runtime count check
+- `new_array` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs`) — runtime count check
   would panic on every dynamic-count site; gated on opt-in flag.
 - Linker subprocess timeout (`crates/3-codegen/axle_codegen/src/binary/linker.rs`) — needs
   `wait-timeout` dep or thread+pipe. lld hangs are rare.
@@ -281,7 +281,7 @@ et `runtime_attrs::CATALOG` ne portent aucun blocage actif ; s'ils ne sont pas d
 ouverts, les deux puces partent.
 **Preuve** : `catalog_matches_golden_attribute_matrix_exactly` (plan.rs) reste vert pour
 le matrice dorée ; `assert!` de `IdTable` testé par la suite `axle_sema`.
-**Ce qui bloque** : `is_same_buffer` attend la réécriture d'ownership ; `malloc_array` attend
+**Ce qui bloque** : `is_same_buffer` attend la réécriture d'ownership ; `new_array` attend
 un drapeau opt-in ; le timeout de lien attend une dépendance `wait-timeout` ou un pipe+thread.
 **Taille** : S (chaque sous-item pris seul).
 **Dépendances** : réécriture d'ownership (pour `is_same_buffer`).
@@ -1022,7 +1022,7 @@ la table nomme `cpu_count` comme site d'amorçage.
 Quatre sites codegen écrivent encore le nom du symbole dans le message de leur
 `expect_*` : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_finalizer.rs:76`
 (« axle_arena_finalizers_len answers an i64 count »), `alloc/transitions.rs:72` et
-`mem/malloc_array.rs:342` (« axle_shared_alloc returns a pointer »),
+`mem/new_array.rs:342` (« axle_shared_alloc returns a pointer »),
 `ops/magic_div.rs:162` (`axle_sdiv_magic`, un retour struct). Le symbole vient de
 `axle_common::abi`, le message le recopie : un renommage laisse un message qui ment.
 
@@ -1637,13 +1637,13 @@ préalablement écrit par une autre row reddens ».
   fonde sa preuve d'overflow) sans `requires` déclaré — l'index est
   obligatoire, un réordonnancement ferait lire un ensemble vide sans un seul
   diagnostic.
-- `malloc_check_downgrade` lit `nonneg_values` (publié par `range`) avec des
+- `array_count_check_downgrade` lit `nonneg_values` (publié par `range`) avec des
   `requires` transitifs uniquement, à travers `nonneg_params` qui est
   *optionnelle*.
 - `short_trip` lit `loop_guard_ranges` (écrit par `range` et étendu par
   `nonneg_params`), mêmes `requires` transitifs.
 
-**Où** : `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` (les trois rows), `loops/loop_bounds_hoist/run.rs`, `memory/malloc_check_downgrade.rs`, `loops/short_trip.rs`.
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` (les trois rows), `loops/loop_bounds_hoist/run.rs`, `memory/array_count_check_downgrade.rs`, `loops/short_trip.rs`.
 
 **Garde** : déclarer `range` / `index_signedness` explicitement dans les trois
 rows — une arête transitive à travers une row optionnelle n'est pas un contrat.
@@ -1678,12 +1678,12 @@ est à corriger dans le même commit.
 > constatée.
 
 Le fait « ce tableau déclaré n'a pas besoin d'init » est écrit par
-`calloc_elision` (pre-check) et par `uninit_alloc` (post-check), séparés par
+`calloc_elision` (pre-check) et par `unzeroed_alloc` (post-check), séparés par
 toute la phase Verify, sans arête `requires`/`forbids` — un flag monotone sans
 porte de retrait : si un transform intermédiaire introduisait un tableau dont
 l'init redevient nécessaire, rien ne rougit.
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/calloc_elision.rs`, `uninit_alloc/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/calloc_elision.rs`, `unzeroed_alloc/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
 
 **Garde** : une porte unique avec le protocole dans la porte, ou une arête
 `forbids` de l'une vers l'autre.
@@ -1849,3 +1849,38 @@ test ne change pour les programmes sains.
 
 **Dépendances** : §268 (le voisin de la résolution de constructeurs).
 
+### §503 — `ArrayRepeat.uninit_ok` est un `bool` là où `NewArray.data_init` est un `DataInit`
+
+`T[N](v)` porte `uninit_ok : bool` ; `new T[n]` porte `data_init : DataInit`. Les deux
+disent la même chose — le tampon peut-il commencer non écrit ? — avec deux types, deux
+noms et deux portes d'écriture (CONV-015 : un drapeau sémantique est une énumération).
+Le lecteur qui passe d'une forme à l'autre doit savoir que `uninit_ok == true` est
+`DataInit::Unzeroed`.
+
+**Où** : `crates/0-base/axle_hir/src/expr/` (`ArrayRepeat`),
+`crates/2-sema/axle_sema/src/hir_passes/memory/unzeroed_alloc/`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/repeat.rs`.
+
+**Garde** : remplacer le champ par `data_init: DataInit` derrière un `set_data_init`
+(CONV-040) ; le champ est sérialisé dans le blob de la stdlib, donc
+`CURRENT_SCHEMA_VERSION` monte et `METADATA_VERSIONS.md` reçoit son entrée.
+
+**Taille** : M.
+
+### §504 — `HirAllocStrategy` redit `DataInit` avec le vocabulaire de libc
+
+`HugeCalloc` et `LibcCalloc` sont les paliers d'un tampon zéroïsé, `HugeAlloc` et
+`LibcMalloc` ceux d'un tampon non écrit : le palier répète `data_init`, et codegen
+lit les deux (`zeroes_on_allocation()` fait le pont). Deux faits pour une
+décision peuvent diverger, et les noms disent l'appel de libc (`calloc`, `malloc`) là
+où le lecteur du langage attend ce que le tampon contient (CONV-039).
+
+**Où** : `crates/0-base/axle_hir/src/program/model/alloc_strategy.rs`,
+`crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs`.
+
+**Garde** : ne garder dans la stratégie que le palier (`Libc`, `Huge`, …) et laisser
+`data_init` choisir le sous-appel au site d'émission ; un test IR par palier et par
+valeur de `data_init`.
+
+**Taille** : M.

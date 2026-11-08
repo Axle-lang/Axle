@@ -56,3 +56,44 @@ gate : rien ne vérifie les citations de ce ledger.
     son implémentation. > **À reconfirmer :** la référence « §15.1 » ne résout
     dans aucune page de `.claude/docs/` ni de `docs/`.
   - **Garde** : aucune.
+- **Formes documentées qui ne parsent pas, et contradiction sur le tier `Shared`** :
+  `.claude/docs/memory/ownership/transitions.md:17-26` écrit `let buf : own Buffer`
+  et `Nullable<own T>` ; aucune branche de `parse_type` ne consomme `Token::Own`
+  (il n'est accepté qu'en préfixe de paramètre et en qualificatif de champ, §476).
+  La surface réelle d'un local possédé est `Buffer` (un local est possédé), et une
+  absence est `T | null`, jamais `Nullable<T>`.
+  `.claude/docs/memory/memory.md:118` affirme qu'un slot `Shared<T>` suffit à choisir
+  le tier partagé, alors que `docs/src/memory/shared.md:164-173` et **E0034** disent
+  que c'est `share new T(…)` qui compte (`let p : Shared<Cell> = new Cell()` est
+  refusé).
+  - **Où** : `.claude/docs/memory/ownership/transitions.md`, `.claude/docs/memory/memory.md`.
+  - **Ce qui bloque** : réécrire les deux pages ; `axle_doccheck` vérifie les liens et
+    les chemins, pas la sémantique des exemples.
+  - **Garde** : aucune ; un `compile_pass` sur la forme correcte et un `compile_fail`
+    sur `let x : own T` fixeraient la surface.
+
+### §514 — Des règles du langage que la doc n'écrit pas
+
+Quatre règles que le code applique et qu'aucune page ne dit, relevées par les revues de novembre :
+
+- **`mut` n'est pas exclusif** : deux paramètres `mut` peuvent désigner le même objet
+  (`f(c, c)` compile et s'exécute). Le compilateur ne s'appuie pas sur leur absence (`noalias` n'est
+  émis que pour un `own` seul), donc pas de miscompilation ; mais un lecteur venu de Rust croit à un
+  `&mut` exclusif. La page doit dire « `mut` = accès en écriture, pas exclusivité », et les docs
+  internes parler de `MutBorrow` plutôt que de « mutable borrow ».
+- **L'ordre de sortie de portée** est décrit par paragraphes dispersés
+  (`docs/src/errors/error-handling.md`, `docs/src/memory/memory.md`) : `defer` d'abord, puis `finally`, le
+  destructeur après le `defer` écrit sous la déclaration, le destructeur d'arène au rewind. Un seul
+  tableau d'ordre (LIFO sur tous les enregistrements) manque.
+- **L'analyse d'atomicité ne lit pas les globales** : aujourd'hui inatteignable (aucun global
+  mutable n'existe, un `static` est une constante, `E0720`), donc une hypothèse latente et non un
+  piège. À inscrire dans `reference.md` avec son déclencheur : le jour où un global mutable existe,
+  l'analyse doit le lire (voir `§38`).
+- **`E0504` sur `own self` appelé à travers un `Shared<T>`** : le message doit dire la séquence
+  exécutable (`let u = unshare c; if (u != null) { u.consume(); }`).
+
+**Garde** : `axle_doccheck` pour les liens ; un `compile_fail` qui fixe le texte de `E0504`.
+
+**Où** : `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
+`.claude/roadmap/reference.md`.
+**Taille** : S.

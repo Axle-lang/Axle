@@ -29,6 +29,7 @@
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | 🟡 | Tests, fuzzing et CI |
+| `§471` | Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets | 🟡 | CLI, projet et chaîne de build |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
 | `§16.3` | Snapshot tests (insta) for LSP / diag / IR | — | Tests, fuzzing et CI |
 | `§16.5` | Watchdog fixture coverage | — | Tests, fuzzing et CI |
@@ -44,6 +45,11 @@
 | `§18.4` | Dashboard residuals | — | Benchmarks et mesure |
 | `§18.5` | Long-tail | — | Benchmarks et mesure |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | — | Benchmarks et mesure |
+| `§489` | `axle profile --features` est accepté, affiché, et jamais appliqué | 🟠 | Benchmarks et mesure |
+| `§492` | Aucun outil MCP de profil : un agent lit un rapport de terminal | 🟡 | Benchmarks et mesure |
+| `§493` | Ce que l'arbre instrumenté ne voit pas | 🟡 | Benchmarks et mesure |
+| `§494` | `axle profile --sample` : Windows ignore `--frequency` et `--timeout`, les autres plateformes n'ont rien | 🟢 | Benchmarks et mesure |
+| `§496` | Auditer la mémoire et le CPU d'un programme : plan écrit, rien de construit | 🟠 | Benchmarks et mesure |
 | `§X1` | Une seule déclaration d'outil, deux façades : trancher §234 sans doubler le code | 🟠 | Serveur MCP, introspection et outils pour agents |
 | `§X2` | Les sorties d'outils ne disent pas leur âge : généraliser §92, §210, §255 | 🟠 | Serveur MCP, introspection et outils pour agents |
 | `§X11` | MCP : les familles d'ancrage avant les familles d'analyse | 🟠 | Serveur MCP, introspection et outils pour agents |
@@ -731,7 +737,7 @@ migration se fait une table à la fois, chacune avec sa preuve.
 
 ### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
-Source : `.claude/audit/design/tooling/FUZZING_18_05_2026.md`.
+Source : `.claude/audit/proposals/build-and-testing/FUZZING_18_05_2026.md`.
 The base infra shipped. The `crates/axle_fuzz` workspace exists (excluded
 from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
@@ -1088,6 +1094,108 @@ libérations que le runtime effectue lui-même (un appel explicite aux compteurs
 depuis `axle_runtime`, qui les rendrait visibles sans dépendre du linkage).
 La seconde ne demande pas de seconde archive et se teste seule.
 
+### §492 — Aucun outil MCP de profil : un agent lit un rapport de terminal 🟡
+
+`axle_mcp` expose 22 outils (`crates/7-dev/axle_mcp/src/tools/mod.rs`) et aucun ne
+mesure l'exécution. `axle_trace` est le profileur du **compilateur**
+(`axle_common::Profiler`, passes et temps) ; `axle_run` exécute sous échéance sans
+`--profile-hooks`. Pour savoir où un programme passe son temps, un agent lance
+`axle profile` et lit une sortie colorée faite pour un humain.
+
+Le type de rapport est déjà `Serialize` (`ProfileReport`), mais :
+- la CLI n'a pas de sortie machine (§93), donc pas de `--json` sur `profile` ;
+- le superviseur est dans `axle_bench` et le repliement de l'arbre dans `axle_cli`
+  (`profile_dump.rs`, `profile_map.rs`) ; `axle_mcp` ne dépend ni de l'un ni de l'autre ;
+- `self_ns` n'est pas déterministe (§92), alors que `calls` l'est.
+
+**Forme proposée** : un outil `axle_profile` (verdict d'abord, puis les `top` par
+fonction avec `calls` en tête, `self_ns` et `peak_live` ensuite, bornés par
+`max`), servi par le **même** `Report` que `--json` de la CLI (§X1), de sorte
+qu'il n'y ait qu'une façon de replier. La partie mémoire n'est servie qu'en
+différentiel (§X12, §42).
+
+**Où** : `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/6-tools/axle_cli/src/profile_dump.rs`,
+`crates/6-tools/axle_bench/src/profile/mod.rs`.
+**Docs** : `.claude/docs/overview/introspection.md` ; `.claude/docs/overview/profiler.md` (« Agents »).
+**Taille** : M. **Dépendances** : §X1, §93.
+
+**Ce qui le bloque** : où vit le repliement. Le sortir d'`axle_cli` vers
+`axle_bench` (qui n'a, par conception, aucune dépendance Axle interne) viole sa
+règle ; le mettre dans `axle_mcp` crée une seconde implémentation. Une crate
+partagée, ou un `Report` d'`axle_cli` lib consommé par `axle_mcp`, reste à trancher
+avec §X1 / §234.
+
+**Garde** : le test de parité de §X1 — la façade CLI et la façade MCP rendent
+le même `data` octet pour octet sur le même dump.
+
+### §493 — Ce que l'arbre instrumenté ne voit pas 🟡
+
+Le rapport dit « where the memory went » et nomme « chaque frame ». Quatre
+angles morts, dont un seul est mesuré :
+
+1. **Mémoire dans la staticlib** : chunks d'arène, blocs `Shared<T>`, blocs
+   d'arguments de `spawn`, frames de coroutine, piles de tâches ne sont pas
+   chargés — la moitié mémoire est un plancher (§42). La doc utilisateur le dit ;
+   le rapport, lui, ne le dit pas.
+2. **Stdlib** (*à reconfirmer*) : la stdlib est un bitcode prébâti ; si elle ne
+   porte pas les hooks, `ArrayList.add` et consorts n'ont pas de frame, et leur
+   temps est le `self_ns` de l'appelant. À établir avec `--emit=llvm` sur un
+   programme qui appelle une collection.
+3. **Un gestionnaire `SIGINT` utilisateur** est écrasé par `arm_once`
+   (`libc::signal` sans chaînage vers la disposition précédente) sur unix.
+4. **Les reprises d'`async fn`** (*à reconfirmer*) : chaque `poll` d'une coroutine
+   passe-t-il par `emit_body` et compte-t-il comme un appel ?
+
+**Où** : `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`.
+**Docs** : `.claude/docs/overview/profiler.md` (Limits).
+**Taille** : S pour établir 2 et 4, M pour 1.
+**Ce qui le bloque** : 1 attend §42 ; 2 et 4 n'attendent qu'une lecture de l'IR.
+**Garde** : pour 1, le rapport imprime le plancher (« n bytes allocated inside the
+runtime are not attributed ») dès que le compteur de la staticlib existe ; pour 2
+et 4, un échantillon dont le dump doit contenir la frame attendue.
+
+### §494 — `axle profile --sample` : Windows ignore `--frequency` et `--timeout`, les autres plateformes n'ont rien 🟢
+
+`blondie::trace_command` rend la main quand l'enfant sort : l'échéance ne borne pas
+un échantillonnage ETW, et la fréquence n'est pas honorée (le noyau échantillonne à
+son rythme). Hors Linux et Windows, `profile_program` rend une erreur. Les
+compteurs matériels ne sont collectés nulle part (§9 « Compiler observability »).
+
+**Où** : `crates/6-tools/axle_bench/src/profile/windows.rs`,
+`crates/6-tools/axle_bench/src/profile/mod.rs`.
+**Docs** : `docs/src/toolchain/cli.md` ; `.claude/docs/overview/profiler.md`.
+**Taille** : M. **Dépendances** : aucune (le superviseur Windows sait maintenant demander l'arrêt par un événement nommé).
+**Ce qui le bloque** : `blondie` n'expose pas d'arrêt ; il faudrait arrêter la
+session depuis le superviseur ou remplacer la crate.
+**Garde** : le même test d'échéance, lancé avec `--sample`, sur un hôte Windows
+élevé.
+
+### §496 — Auditer la mémoire et le CPU d'un programme : plan écrit, rien de construit 🟠
+
+Un agent ne sait aujourd'hui ni borner la mémoire d'un corps, ni la mesurer site par site, ni
+lire un profil sans terminal. Le plan (`.claude/audit/proposals/resource-audit/`, six fiches)
+propose deux sources qui se **contrôlent l'une l'autre** : une analyse de ressources de sema
+(plages `lo`/`hi` d'octets et de travail par site, avec des symboles pour le dynamique) et un
+profileur étendu (sites, série et pic, compteurs d'exécution, pile), joints par un oracle
+« mesuré ∈ plage statique », et servis par trois outils MCP (`axle_cost`, `axle_profile`,
+`axle_listing`) plus `axle_matrix stage=cost|profile`, en ASCII borné et déterministe.
+
+**Absorbe** §492 (l'outil MCP de profil) et la « première étape » de §X12. **Recoupe** §X25
+(même magasin de résumés interprocéduraux) et §X28 (les détecteurs lisent les faits de coût).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
+`crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_cli/src/profile_dump.rs`.
+**Docs** : `.claude/audit/proposals/resource-audit/README.md` ; `.claude/docs/overview/profiler.md`.
+**Taille** : L (huit phases livrables seules).
+**Première étape** : P0 — fermer §42 : une mesure qui ment empoisonne l'oracle.
+
+**Ce qui le bloque** : P0 d'abord ; la décision sur la crate `axle_profile` (27 crates) ; la
+porte publique `type_sizes` de codegen ; et §234 / §X1 pour la forme des façades. Les sept
+décisions qui reviennent à l'utilisateur sont listées à la fin de la fiche 06.
+
+**Garde** : l'oracle de P4 — la plage statique contient la mesure sur le corpus `ALLOC_BALANCED`
+(plancher 90), avec un cliquet de non-vacuité et une mutation de l'analyse qui doit le rougir.
+
 ---
 
 ---
@@ -1115,7 +1223,7 @@ mouvement pour toutes les analyses, puisque le `Report` est déjà du JSON.
 
 **Constat (vérifié)** : le registre n'existe que côté MCP — `crates/7-dev/axle_mcp/src/tools/mod.rs` porte le catalogue `tools/list` (schémas écrits à la main en `json!`) et le dispatch `tools/call`. La CLI n'a aucune façade machine (§93) ni sous-commande générique : un outil s'écrit deux fois dès qu'on ajoute une façade CLI.
 
-**Où** : `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/7-dev/axle_mcp/src/tools/handlers.rs`, `crates/6-tools/axle_cli/src/commands/`.
+**Où** : `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`, `crates/6-tools/axle_cli/src/commands/`.
 **Docs** : `.claude/docs/overview/introspection.md` ; `crates/7-dev/axle_mcp/README.md`.
 **Taille** : M.
 **Première étape** : extraire un type `Report` sérialisable (serde) pour un seul outil existant (`axle_check`), que le MCP et la CLI projettent depuis le même appel.
@@ -1668,7 +1776,7 @@ du compilateur, et `expect_fingerprint` (un agent qui dit sur quel état il croi
 travailler). La brique existe et n'est pas câblée — `axle_stdlib_drift::fingerprint`,
 que `crates/7-dev/axle_mcp/src/tools/health.rs` utilise déjà pour la fraîcheur du stdlib.
 
-Source : [`../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
+Source : [`../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
 
 **Où** : `crates/7-dev/axle_mcp/src/tools/health.rs` (consommateur),
 `crates/6-tools/axle_stdlib_drift/src/lib.rs` (la brique, `fingerprint` inclus par `#[path]`).
@@ -1752,7 +1860,7 @@ existe dans les deux surfaces.
 **Ce qui la fermerait** : choisir la surface unique, puis y porter les familles
 non construites — `search.*` / `api.*` / `docs.*` sont d'ailleurs déjà recensées
 comme restées non construites côté MCP. La spec CLI est un draft
-([`../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md`](../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md)),
+([`../audit/proposals/agent-tooling/AXLE_LLM_TOOLING_SPEC.md`](../audit/proposals/agent-tooling/AXLE_LLM_TOOLING_SPEC.md)),
 dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 
 ---
@@ -1813,7 +1921,7 @@ mémoire différents ; l'écart de calendrier (§7 : 1-2 semaines, §15.2 : mult
 **Constat (vérifié)** : aucune couche Salsa n'existe dans le code ; la seule trace est `.claude/roadmap/lsp-roadmap.md` (« P0 — Phase 5 : Salsa incremental layer », non construite).
 
 **Où** : `crates/6-tools/axle_lsp/`, futur module batch sous `crates/6-tools/axle_cli/`.
-**Docs** : `.claude/docs/lsp/` ; `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md` (design §15.2).
+**Docs** : `.claude/docs/lsp/` ; `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` (design §15.2).
 **Taille** : décision S (écrire l'ADR), implémentation L.
 **Première étape** : une page de décision de `@arch` comparant les deux spécifications, sans code.
 
@@ -2226,7 +2334,7 @@ demande un binaire sans passer par du texte source. Surface : `axle build --from
   simple et débogable. Le build depuis AST se justifie pour la validité structurelle par
   construction ou le coût du parsing à grande échelle.
 
-**Constat (vérifié)** : aucune entrée JSON d'AST n'existe ; `axle_ast` (`crates/7-dev/axle_mcp/src/tools/handlers.rs`) n'est qu'une vue filtrée d'une source.
+**Constat (vérifié)** : aucune entrée JSON d'AST n'existe ; `axle_ast` (`crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`) n'est qu'une vue filtrée d'une source.
 
 **Où** : `crates/6-tools/axle_cli/src/commands/` (nouvelle option), `crates/0-base/axle_ast/` (format à figer).
 **Docs** : `docs/src/toolchain/cli.md`.
@@ -2411,7 +2519,7 @@ Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 
 ### 15.2 Incremental build / function-level cache
 
-Source : `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
+Source : `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md`.
 Multi-week. Query system + fingerprinting that lets a re-compile after a
 body-only edit skip parse/sema/codegen for unchanged functions. The target
 architecture is Salsa-style: content-hash inputs, per-`FunctionId`
@@ -2774,3 +2882,77 @@ ou un garde doc).
 
 **Dépendances** : §417 (l'autre garde manquante de la même frontière).
 
+
+---
+
+### §471 — Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets : l'AST ne les porte pas
+
+`axle_fmt` re-scanne la source pour les commentaires (`Trivia`), recule sur les
+octets pour retrouver le début d'un membre (`decl_start` / `prev_boundary` /
+`lead_start`), et l'étendue d'une déclaration n'était pas dans l'AST :
+`Declaration.span` est un marqueur de largeur zéro, si bien qu'un commentaire
+de fin n'était attaché que lorsque le marqueur tombait sur sa ligne. Toute
+déclaration qu'une règle de mise en page déploie (un `use`, une fonction)
+décrochait alors son commentaire au second passage — sept fichiers du corpus
+n'étaient plus un point fixe.
+
+**Où** : `crates/6-tools/axle_fmt/src/{comments,source}.rs`,
+`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs`,
+`crates/0-base/axle_ast/src/declaration/mod.rs`,
+`crates/1-frontend/axle_parser/src/declarations/mod.rs`.
+
+**Docs** : `.claude/docs/fmt/ast-trivia.md` (le design en trois phases).
+
+**État** : phase 1 terminée — `Declaration.extent` et les spans de
+`FunctionDecl` / `ConstructorDecl` / `DestructorDecl` sont posés par le parser,
+et `member_span.rs` n'est plus que trois accesseurs : `decl_start`,
+`method_start`, `prev_boundary`, `lead_start` et leurs scanners d'octets sont
+supprimés. Reste la phase 2, le flux de trivia porté par `Program`.
+
+**Garde** : `tests/preserves_the_program.rs` (point fixe sur le corpus du
+dépôt) et les tests de format par règle.
+
+**Taille** : M.
+
+---
+
+### §501 — Les balayages du corpus refont les mêmes compilations 🟠
+
+Trois tests du binaire d'intégration parcourent les 1 730 échantillons à
+`EXPECTED_EXIT` à tour de rôle et pendant plusieurs minutes : l'équivalence entre
+une et quatre unités de génération (`codegen_unit_equivalence`), celle entre `-O0`,
+`-O1` et `-O2` (`opt_floor_equivalence`), le décompte d'allocations
+(`alloc_balanced`). Ils sont `#[ignore]` pour que `--test integration` reste
+rapide, mais ils pèsent encore, ensemble, la plus grande part d'un run complet.
+
+**Mesuré** (hôte Windows, 24 cœurs logiques) : le binaire complet prend 532 s, et
+86 s sans ces trois-là. Un balayage n'occupe qu'environ un cinquième de la machine
+(la charge moyenne mesurée tourne autour de 22 %) ; la création de processus
+plafonne à quelques centaines par seconde et ne gagne qu'un facteur 4 à 5 de 8 à 24
+fils. Un échantillon coûte, hors processus, ~50 ms de compilation et de liaison et
+~35 ms d'exécution ; un binaire release du compilateur n'en gagne pas plus de 4 %,
+donc le coût n'est pas dans le code Rust.
+
+**Ce qui est refait** : par échantillon, six compilations avec liaison et une
+dizaine d'exécutions, dont la compilation `-O1` à une unité, identique en trois
+endroits (corpus d'exécution, plancher d'optimisation, équivalence d'unités).
+
+**Ce qui bloque** : `compile_sample_to_exe_with` rend un `ScratchExe` possédé,
+supprimé à sa chute, et son commentaire dit pourquoi : deux builds qui partagent un
+chemin s'exécutent l'un l'autre. Mémoïser une compilation entre suites demande de
+décider qui possède l'exécutable et quand il disparaît ; les répétitions de
+`opt_floor_equivalence` servent à détecter les échantillons instables, donc les
+réduire change la couverture.
+
+**Où** : `crates/6-tools/axle_cli/tests/integration/{support,parallel,codegen_unit_equivalence,opt_floor_equivalence,alloc_balanced}.rs`.
+
+**Docs** : `.claude/skills/axle-guide-tests/SKILL.md`.
+
+**Repro** : `cargo test -p axle_cli --test integration -- --ignored`, comparé à la
+même commande sur un seul des trois.
+
+**Garde** : le temps de `-- --ignored`, relevé avant et après.
+
+**Taille** : M.
+
+---

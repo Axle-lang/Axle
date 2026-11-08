@@ -790,7 +790,7 @@ au site.
 Deux motifs subsistent dans l'IR des benchs `collections/` : la garde de signe du
 compte (`arr.size.cmp`) et le produit de taille vérifié (`umul.with.overflow`).
 Les deux mécanismes sont en place et tirent dès qu'une borne existe :
-`malloc_check_downgrade` dégrade la garde de signe sur un compte que `range` a
+`array_count_check_downgrade` dégrade la garde de signe sur un compte que `range` a
 borné, et `proven_count_ceiling` + `array_total_bytes` émettent le produit nu
 quand `plafond × sizeof(elem) + header` tient. Les deux gardes restent
 **séparées** : la non-négativité est ce qui rend la lecture non signée du
@@ -945,11 +945,10 @@ Gardé pour que la raison ne soit pas redécouverte à chaque audit.
 | Item | Raison |
 |---|---|
 | `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
-| `MallocArray` → tier arène | Le codegen n'a **pas** de tier array-arène : `aggregates/array/repeat.rs` hard-error sur `HirAllocStrategy::ArenaBump` (verrouillé par test). Stamper `ArenaBump` serait un miscompile, et violerait CONV-001. |
+| `NewArray` → tier arène | Le codegen n'a **pas** de tier array-arène : `aggregates/array/repeat.rs` hard-error sur `HirAllocStrategy::ArenaBump` (verrouillé par test). Stamper `ArenaBump` serait un miscompile, et violerait CONV-001. |
 | `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais le gain dépend de la cible : un `imul` pipeliné bat souvent shift+add sur un cœur OoO. À gater derrière un bench. |
 | Réductions flottantes | Réassociation illégale sous `FpMode::Contract` ; `@float(fast)` l'ouvre à la source qui l'écrit. |
-| `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non littéral (E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
-| `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
+| `unzeroed_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
 | `monotonic_break` : ne tuer que le flag libre dans un corps de lambda | Précision résiduelle ; faible fréquence. |
 | Acquérir par *store* et non par *appel* | **Refusé.** L'acquisition au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string`, une part des copies est libérée aussitôt par le reclaim
 d'écrasement. Le coût est réel et sa mesure est dans le bench, non recopiée ici. Le récupérer demanderait que le callee sache si l'appelant garde la source : un second contrat de `put` (drapeau par appel, ou `putIfAbsent`), donc un chemin conditionnel — refusé par construction. Et ces copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de Rust clone aussi à chaque insert (vérifié dans l'asm), et la charge reste **devant** lui malgré elles. Le vrai levier n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |

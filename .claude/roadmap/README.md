@@ -140,6 +140,25 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
+| `§492` | Aucun outil MCP de profil : un agent lit un rapport de terminal | [`tooling.md`](tooling.md) |
+| `§493` | Ce que l'arbre instrumenté ne voit pas | [`tooling.md`](tooling.md) |
+| `§494` | `axle profile --sample` : Windows ignore `--frequency` et `--timeout`, les autres plateformes n'ont rien | [`tooling.md`](tooling.md) |
+| `§496` | Auditer la mémoire et le CPU d'un programme : plan écrit, rien de construit | [`tooling.md`](tooling.md) |
+| `§497` | Aucun `assert` d'exécution, et la seule primitive d'abandon dur est un `extern "C"` du module `ffi/` | [`features.md`](features.md) |
+| `§498` | `dyn Trait` est un marqueur qui ne change rien au dispatch | [`features.md`](features.md) |
+| `§499` | Aucune politique de rupture, et rien ne mesure ce que les ruptures cassent | [`features.md`](features.md) |
+| `§507` | Un agrégat n'a qu'un propriétaire : pas de copie implicite, `own` pour transférer, `share` pour partager | [`features.md`](features.md) |
+| `§508` | Trois optimisations dépendent du programme entier, donc changent sans que la ligne change | [`features.md`](features.md) |
+| `§509` | Un getter qui renvoie un champ possédé fuit l'objet entier, sans diagnostic | [`features.md`](features.md) |
+| `§510` | Le contrôle bas niveau s'arrête à `extern "C"` | [`features.md`](features.md) |
+| `§511` | La concurrence expose deux points d'entrée pour un thread, et un `join` qui jette sur le chemin heureux | [`features.md`](features.md) |
+| `§512` | La même intention a plusieurs formes d'appel dans la stdlib | [`features.md`](features.md) |
+| `§513` | `type X = Y` crée un type distinct, pas un alias | [`features.md`](features.md) |
+| `§514` | Des règles du langage que la doc n'écrit pas | [`docs.md`](docs.md) |
+| `§515` | Un type valeur ne se partage pas : `share a` sur un struct est la porte voulue, et elle ne marche pas | [`bugs.md`](bugs.md) |
+| `§501` | Les balayages du corpus refont les mêmes compilations | [`tooling.md`](tooling.md) |
+| `§503` | `ArrayRepeat.uninit_ok` est un `bool` là où `NewArray.data_init` est un `DataInit` | [`refactor.md`](refactor.md) |
+| `§504` | `HirAllocStrategy` redit `DataInit` avec le vocabulaire de libc | [`refactor.md`](refactor.md) |
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`tooling.md`](tooling.md) |
 | `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
 | `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
@@ -164,7 +183,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
-| `§116` | Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable | [`features.md`](features.md) |
 | `§117` | Une lecture ou une écriture de fichier bloquante tient le porteur | [`features.md`](features.md) |
 | `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
 | `§121` | Des sites attendent un enfant hors du watchdog, donc un échantillon qui ne rend pas la main fige encore la suite | [`tooling.md`](tooling.md) |
@@ -240,8 +258,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§365` | Dix faits de sema s'écrivent encore sans porte `set_*` | [`refactor.md`](refactor.md) |
 | `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
 | `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
-| `§294` | Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier | [`features.md`](features.md) |
-| `§295` | Un littéral de tableau ne décaye pas en position d'argument | [`features.md`](features.md) |
 | `§296` | L'initialiseur d'un `static` refuse une constante nommée | [`features.md`](features.md) |
 | `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | [`features.md`](features.md) |
 | `§298` | `@upsert` : cinq rôles publics pour une sonde d'idiome | [`features.md`](features.md) |
@@ -249,6 +265,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§300` | `Thread` absent du prélude | [`features.md`](features.md) |
 | `§301` | Les familles d'erreurs « proches du bug » exigent une déclaration | [`features.md`](features.md) |
 | `§302` | Ergonomie de surface : les propositions de la seconde revue | [`features.md`](features.md) |
+| `§483` | Un motif de `match` refuse un `struct` valeur alors que la classe marche | [`features.md`](features.md) |
+| `§484` | Surface mémoire : ce qui reste après `share` / `unshare` / `new T[n]` | [`features.md`](features.md) |
+| `§486` | Un cycle de références fortes `Shared<T>` n'est pas détecté | [`features.md`](features.md) |
+| `§487` | Une classe atteignable par deux threads seulement via une globale garde un refcount non atomique | [`features.md`](features.md) |
+| `§488` | Une tâche qui se parque en tenant un verrou n'est vue par personne | [`features.md`](features.md) |
+| `§485` | Range types, analyse numérique et itération multidimensionnelle | [`features.md`](features.md) |
 | `§304` | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | [`perf.md`](perf.md) |
 | `§305` | Un thread hôte que le runtime n'a pas créé devient carrier 0 s'il lance la première tâche, et meurt avec ce que d'autres y ont parqué | [`tooling.md`](tooling.md) |
 | `§306` | `floorDiv` garde un `sdiv` suivi de sa correction de signe là où un `ashr` suffit | [`perf.md`](perf.md) |
@@ -294,6 +316,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§467` | netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV | [`bugs.md`](bugs.md) |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | [`bugs.md`](bugs.md) |
 | `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | [`bugs.md`](bugs.md) |
+| `§474` | `mut` n'écrit pas chez l'appelant pour un type valeur, et un struct est passé par copie | [`bugs.md`](bugs.md) |
+| `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | [`bugs.md`](bugs.md) |
+| `§520` | `a ?? d` sur un nullable dont le type est un agrégat en ligne passe `check` et échoue au build | [`bugs.md`](bugs.md) |
+| `§518` | Un local de classe réaffecté ne lance aucun destructeur de ses valeurs | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |
@@ -322,6 +348,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§456` | `sole_class_bodies` : une rangée de dispatch absente vaut accord sur le corps unique | [`refactor.md`](refactor.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§462` | Une plage inclusive paie un `icmp` + `br` de wrap par itération | [`perf.md`](perf.md) |
+| `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 
