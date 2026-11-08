@@ -61,7 +61,12 @@ body may read `self.field` but may not, *through the receiver*:
 
 - **write a field** — `self.field = v` (`receiver_readonly_write`), nor
 - **call a `mut self` / `own self` method** on the receiver
-  (`receiver_readonly_call`) — that would mutate it transitively.
+  (`receiver_readonly_call`) — that would mutate it transitively. The callee
+  is found for every call shape: a free or struct function (`Function`), a
+  class method (`Method`, resolved through the class's method table) and a call
+  through a trait, whose receiver is the one the contract declares
+  (`TraitMethod`). Held by
+  `compile_fail/oop/self_readonly_calls_mut_method.axle`.
 
 Both spellings key on the same E0283. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by

@@ -4,10 +4,32 @@
 
 use std::collections::HashMap;
 
+use axle_common::OwnershipKind;
+
 use crate::expr::HirCallTarget;
 use crate::ids::{FunctionId, TypeId};
 use crate::program::HirProgram;
 use crate::{naming, program, HirTypeDef};
+
+/// The receiver a call's callee declares.
+#[derive(Debug, Clone, Copy)]
+pub struct CalleeReceiver<'a> {
+    /// The callee's method name, as a diagnostic names it.
+    pub method: &'a str,
+    /// How the callee takes its receiver: `Mutable` and `Owned` both let it
+    /// write the object.
+    pub ownership: OwnershipKind,
+}
+
+impl CalleeReceiver<'_> {
+    /// Whether the callee may write the receiver it is handed.
+    pub fn may_write(&self) -> bool {
+        matches!(
+            self.ownership,
+            OwnershipKind::Mutable | OwnershipKind::Owned
+        )
+    }
+}
 
 impl HirProgram {
     /// Resolve a call target to its top-level [`FunctionId`] by its
@@ -26,6 +48,42 @@ impl HirProgram {
     /// carries no positional method slot.
     pub fn resolve_call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         target.named_function(|class, method| self.resolve_method(class, method).map(|f| f.id))
+    }
+
+    /// The receiver a call's callee declares, whichever way the call names it:
+    /// a body ([`Self::resolve_call_fid`]) or, for a call through a trait, the
+    /// contract's own `self` parameter. `None` for a callee with no receiver
+    /// (a static function, a builtin, an indirect call).
+    ///
+    /// The one door for "does this call let its callee write the receiver", so
+    /// the checks, the slot analysis and the editor lint cannot disagree on it.
+    pub fn callee_receiver(&self, target: &HirCallTarget) -> Option<CalleeReceiver<'_>> {
+        if let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = target
+        {
+            let HirTypeDef::Trait { methods, .. } = self.type_def(*trait_id) else {
+                return None;
+            };
+            let contract = methods.get(*method_index as usize)?;
+            let receiver = contract
+                .params
+                .first()
+                .filter(|p| p.name == naming::SELF_PARAM_NAME)?;
+            return Some(CalleeReceiver {
+                method: &contract.name,
+                ownership: receiver.ownership,
+            });
+        }
+        let callee = self.function(self.resolve_call_fid(target)?);
+        let receiver = callee
+            .receiver_param()
+            .and_then(|id| callee.params.iter().find(|p| p.id == id))?;
+        Some(CalleeReceiver {
+            method: &callee.name,
+            ownership: receiver.ownership,
+        })
     }
 
     /// Every class's constructor, as `TypeId → FunctionId`.

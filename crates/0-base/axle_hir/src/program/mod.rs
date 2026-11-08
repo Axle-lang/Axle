@@ -56,6 +56,7 @@ pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
 pub use query::accessor::HirAccessor;
+pub use query::call_resolve::CalleeReceiver;
 pub use query::hierarchy::{base_chain_of, base_chain_walk, class_base_of};
 pub use query::trait_queries::{class_implements, collect_trait_closure, trait_chain_reaches};
 

@@ -1049,7 +1049,7 @@ class Scanner : Closeable {
      * @return the line content without its terminator, or "" at EOF
      * @throws IOException if the scanner has been closed.
      */
-    pub fn nextLine(self) : string ! IOException {
+    pub fn nextLine(mut self) : string ! IOException {
         let NEWLINE_CHAR : i32 = 10; // '\n'
         let CR_CHAR : i32 = 13;      // '\r'
 
@@ -1094,7 +1094,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    pub fn nextI32(self) : i32 ! IOException, ParseException {
+    pub fn nextI32(mut self) : i32 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI32: end of input");
         }
@@ -1106,7 +1106,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    pub fn nextI64(self) : i64 ! IOException, ParseException {
+    pub fn nextI64(mut self) : i64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI64: end of input");
         }
@@ -1118,7 +1118,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid number.
      */
-    pub fn nextF64(self) : f64 ! IOException, ParseException {
+    pub fn nextF64(mut self) : f64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextF64: end of input");
         }

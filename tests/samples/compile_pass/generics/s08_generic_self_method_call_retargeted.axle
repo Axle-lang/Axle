@@ -27,12 +27,12 @@ class Counter<T> {
         self.count = self.count + 1;
     }
     // Self-method call: `self.step()` inside the same generic body.
-    pub fn stepTwice(self) : void {
+    pub fn stepTwice(mut self) : void {
         self.step();
         self.step();
     }
     // Two-level self-call chain: stepThrice -> stepTwice + step.
-    pub fn stepThrice(self) : void {
+    pub fn stepThrice(mut self) : void {
         self.stepTwice();
         self.step();
     }

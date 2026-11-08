@@ -207,6 +207,8 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
 runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF
 without consuming the byte the next read returns. `nextI32` / `nextI64` /
 `nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
+Every reading method advances the pushback slot or the stream, so each declares
+`mut self`; a `let` binding of a `Scanner` calls them, as for any object.
 
 | Method | Signature | Throws |
 |---|---|---|

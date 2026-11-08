@@ -1330,7 +1330,7 @@ class StringBuilder {
      *
      * @param v    `f64` to format and append
      */
-    pub fn appendF64(self, v : f64) : StringBuilder {
+    pub fn appendF64(mut self, v : f64) : StringBuilder {
         return self.append(__f64ToString(v));
     }
 
@@ -1339,7 +1339,7 @@ class StringBuilder {
      *
      * @param v    bool to format and append
      */
-    pub fn appendBool(self, v : bool) : StringBuilder {
+    pub fn appendBool(mut self, v : bool) : StringBuilder {
         if (v) { return self.append("true"); }
         return self.append("false");
     }
