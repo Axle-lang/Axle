@@ -136,23 +136,6 @@ préférence :
 
 ## Les redondances
 
-### Deux façons d'écrire un `Shared<T>`
-
-| Forme | Où c'est documenté |
-|---|---|
-| `let p : Shared<Cell> = new shared Cell(42);` | `memory/ownership/keywords.md` |
-| `Shared::wrap(x)` | `errors/codes/ownership-and-bounds.md` |
-| l'annotation seule (`fn f(x : Shared<Cell>)`) | `declarations.md` |
-
-`new shared T(…)` **produit** un shared ; `Shared::wrap(x)` **promeut** une
-valeur existante (et E0521 refuse de promouvoir un emprunt, E0039 refuse un
-payload primitif). Les deux sont donc nécessaires. Ce qui est redondant c'est
-que le *nom du type* soit aussi le nom de la fonction de promotion, et que la
-distinction ne soit pas visible dans l'orthographe : `new shared` (deux mots)
-vs `Shared::wrap` (nom + `::`). **Verdict : mineur**, mais `shared T(…)` comme
-constructeur unique, ou `Shared::wrap` renommé `Shared::promote`, dirait mieux
-les deux gestes.
-
 ### `Console::println(…)` et `println(…)`
 
 Même builtin, deux orthographes. Le scaffold `axle new` écrit la longue, le

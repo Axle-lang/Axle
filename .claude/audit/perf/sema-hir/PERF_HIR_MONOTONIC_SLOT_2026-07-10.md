@@ -55,7 +55,7 @@ Supprimer le `memset` d'un buffer à compte dynamique (`let buf = i32[n]`) n'a
 pas de cible : ce cas n'existe pas. Sema **rejette** `T[n]` à compte
 non-littéral (`SemanticError::array_repeat_non_const`, `error/msg/types.rs:242`,
 levé `hir_builder/expr/mem/collections.rs:306`) ; le tableau dynamique s'écrit
-`malloc<T>(n)` → `MallocArray`, et `decide_malloc_array`
+`malloc<T>(n)` → `NewArray`, et `decide_new_array`
 (`hir_analyses/alloc_routing/strategy.rs:307`) ne rend que `HugeAlloc` (`:315`)
 ou `LibcMalloc` (`:321`, `:326`) — **jamais `calloc`**. Aucun zero-fill à supprimer. (Le vrai double-write existait pour les
 comptes littéraux — voir `ARRAY_IDIOMS`.)

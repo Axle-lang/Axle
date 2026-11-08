@@ -50,7 +50,7 @@ gardé byte-size == 1, valeur loop-invariante **et** sans effet de bord
 ## P1-c — la garde est correcte, il manque le fait
 
 `is_fresh_array_alloc` (`array_idioms/alias.rs:130`) ne marque `Fresh` que
-`ArrayRepeat` / `MallocArray` / `ArrayInit` ; un `Param` retombe en
+`ArrayRepeat` / `NewArray` / `ArrayInit` ; un `Param` retombe en
 `Origin::Unknown` (`:57`, `:103`, `:105`) et `provably_distinct` (`:77`) rend
 `false`. Deux `T[]` params **peuvent** aliaser à l'appel :
 émettre `memcpy` serait UB. Le fix **enrichit l'analyse**, jamais ne relâche la

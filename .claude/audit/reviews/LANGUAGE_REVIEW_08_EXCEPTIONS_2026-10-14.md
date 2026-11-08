@@ -231,8 +231,7 @@ faisait rien.
 C'est la force du modèle (l'erreur est dans le type, donc le site n'a rien à
 dire) **et** sa faiblesse : un corps de dix lignes ne dit pas *lesquelles* de ses
 lignes peuvent échouer. Le jour où `cause` existe, un marqueur au site
-redeviendrait utile — mais c'est `!` qu'il porterait, pas `?` (voir la
-[`07`](LANGUAGE_REVIEW_07_LECTURE_CROISEE_2026-10-14.md) et [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#les-opérateurs)).
+redeviendrait utile — mais c'est `!` qu'il porterait, pas `?` (voir [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#les-opérateurs)).
 
 ### 3.5 Attraper — la pièce maîtresse
 
@@ -487,7 +486,6 @@ lignes. Mais la famille de warnings est **déclarée et jamais émise** ([`§75`
 | handler qui ne fait que `eprintln` | `E0001` + un `Help` exact | « logger et continuer » n'a **pas** de forme en expression |
 | `a[7]` hors bornes sous `catch e : Exception` | `axle: index 7 out of bounds…`, rc=1 | **la faute implicite tue le processus, inattrapable** |
 | `cause` dans la hiérarchie / le runtime | introuvable | **aucun chaînage**, confirmé |
-| `class A : Wrap<i32>` + l'implémentation **correcte** | `E0029: method `w` … does not match the signature declared by trait `Wrap`` | **un trait générique n'est pas implémentable** ([`§116`]) — donc le `From<T>` de Rust est *inexprimable*, pas seulement absent |
 
 ---
 
