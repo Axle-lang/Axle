@@ -35,6 +35,10 @@ impl Fixture {
         Fixture { base }
     }
 
+    fn write_main(&self, body: &str) {
+        fs::write(self.base.join("src").join("main.axle"), body).expect("main");
+    }
+
     fn write_manifest(&self, body: &str) {
         fs::write(self.base.join("axle.toml"), body).expect("manifest");
     }
@@ -247,5 +251,48 @@ fn test_release_build_of_a_single_file_uses_the_release_level() {
     assert_ne!(
         plain, release,
         "the release mode must change the emitted IR"
+    );
+}
+
+/// A loop asking for sixteen lanes: more than the baseline x86-64 machine
+/// executes, within what AVX-512F does.
+const WIDE_LOOP: &str = "fn main() : i32 {
+    let mut sum : i32 = 0;
+    @vectorize(width: 16)
+    for (i of 0..64) {
+        sum = sum + i;
+    }
+    return sum % 2;
+}
+";
+
+/// `axle check` answers for the program `axle build` compiles: the profile's
+/// `target-features` widen the lanes sema accepts, so a check that ignored them
+/// would refuse what the build accepts.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_check_follows_the_profile_the_build_follows() {
+    let fx = Fixture::new("check_follows_profile");
+    fx.write_main(WIDE_LOOP);
+    fx.write_manifest(
+        "[package]
+name = \"profed\"
+
+[profile.dev]
+target-features = \"+avx512f\"
+",
+    );
+    fx.build_llvm(&[])
+        .unwrap_or_else(|e| panic!("the build accepts it: {e}"));
+    let checked = Command::new(env!("CARGO_BIN_EXE_axle"))
+        .arg("check")
+        .arg(&fx.base)
+        .output()
+        .expect("run axle check");
+    assert!(
+        checked.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&checked.stdout),
+        String::from_utf8_lossy(&checked.stderr)
     );
 }

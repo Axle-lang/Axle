@@ -31,6 +31,35 @@ pub(crate) struct BuildIntent {
 }
 
 impl BuildIntent {
+    /// Fold the manifest's `[profile]` into `opts`, in the order every driver
+    /// shares: an explicit `-O` always wins; otherwise the mode's `[profile]`
+    /// section; otherwise the mode's default — the plain-build level for a plain
+    /// build, the release level for `--release`. The CPU and its features follow
+    /// the same order: a flag, else the profile, else the target's portable
+    /// baseline that the pipeline applies.
+    ///
+    /// One owner for what a build and a check both ask, because sema reads the
+    /// optimisation level and the machine's vector widths from these options: a
+    /// check that skipped the profile would answer about a program nobody builds.
+    pub(crate) fn apply_profile(&self, manifest: &Manifest, opts: &mut PipelineOptions) {
+        let section = if self.release {
+            manifest.profile.release.as_ref()
+        } else {
+            manifest.profile.dev.as_ref()
+        };
+        opts.opt_level = OptLevel::from_u8(self.cli_opt.unwrap_or_else(|| {
+            section
+                .and_then(|s| s.opt_level)
+                .unwrap_or_else(|| self.mode_default_level())
+        }));
+        if opts.target_cpu.is_none() {
+            opts.target_cpu = section.and_then(|s| s.target_cpu.clone());
+        }
+        if opts.target_features.is_none() {
+            opts.target_features = section.and_then(|s| s.target_features.clone());
+        }
+    }
+
     /// The level the command line settled on: an explicit `-O`, else the
     /// mode's default. A build that reads no manifest — a single file —
     /// compiles at exactly this level.
@@ -206,27 +235,7 @@ pub(crate) fn build_project_command(
         manifest.package.axle.as_deref(),
     )?;
 
-    // An explicit `-O` always wins; otherwise the mode's `[profile]`
-    // section; otherwise the mode's default — the plain-build level for a
-    // plain build, the release level for `--release`.
-    let section = if intent.release {
-        manifest.profile.release.as_ref()
-    } else {
-        manifest.profile.dev.as_ref()
-    };
-    opts.opt_level = OptLevel::from_u8(intent.cli_opt.unwrap_or_else(|| {
-        section
-            .and_then(|s| s.opt_level)
-            .unwrap_or_else(|| intent.mode_default_level())
-    }));
-    // The CPU and its features follow the same order: a flag, else the
-    // profile, else the target's portable baseline that the pipeline applies.
-    if opts.target_cpu.is_none() {
-        opts.target_cpu = section.and_then(|s| s.target_cpu.clone());
-    }
-    if opts.target_features.is_none() {
-        opts.target_features = section.and_then(|s| s.target_features.clone());
-    }
+    intent.apply_profile(&manifest, &mut opts);
 
     // The crate graph: the root package plus every transitive path
     // dependency (and `[workspace]` member), dependency-first.

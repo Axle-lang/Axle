@@ -267,7 +267,8 @@ pub(crate) enum Commands {
         args: Vec<String>,
     },
 
-    /// Check syntax and semantics without generating code
+    /// Check syntax and semantics; `--deep` also lowers the program to LLVM IR
+    /// and verifies it, writing nothing
     Check {
         /// Source file (.axle), or a project directory. Omitted = the
         /// project in the current directory.
@@ -285,6 +286,14 @@ pub(crate) enum Commands {
         /// repeated.
         #[arg(long, value_name = "NAMES", value_delimiter = ',')]
         features: Vec<String>,
+
+        /// After sema, lower the program to LLVM IR with no optimisation and
+        /// run the module verifier, so a program sema accepts and codegen
+        /// would refuse fails here instead of at the first build. Nothing is
+        /// linked or written. Slower than a plain check, which never reaches
+        /// codegen.
+        #[arg(long)]
+        deep: bool,
     },
 
     /// List a project's ports: which backends it declares, which module

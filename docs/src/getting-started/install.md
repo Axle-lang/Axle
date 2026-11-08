@@ -127,7 +127,8 @@ axle build  [input]         Compile a file or project to a native binary
 axle run    [input]         Compile and run a file or project
 axle check  [input]         Type-check only, no binary produced.
                             A directory (or nothing) checks that project;
-                            --target checks another platform's port.
+                            --target checks another platform's port;
+                            --deep also lowers to verified LLVM IR.
 axle ports  [dir]           List a project's ports, its seams, and what
                             each port still owes (--target to switch)
 axle fmt    [files]         Format .axle sources in place (--check to verify)

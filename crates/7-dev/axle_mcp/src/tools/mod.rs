@@ -74,8 +74,11 @@ pub fn list_json() -> Value {
     json!([
         tool(
             "axle_check",
-            "Analyse Axle code with sema only (fast, no codegen). Returns verdict + structured diagnostics {code, span, hint}. Cheapest feedback loop.",
-            input_props(&[]),
+            "Analyse Axle code with sema only (fast, no codegen). Returns verdict + structured diagnostics {code, span, hint}. Cheapest feedback loop. With `deep: true` it also lowers the program to LLVM IR (no optimisation, no link) and verifies the module, so a program sema accepts and codegen would refuse fails here instead of at the first build; slower.",
+            input_props(&[(
+                "deep",
+                json!({ "type": "boolean", "description": "after sema, lower to LLVM IR and run module.verify(); default false" }),
+            )]),
         ),
         tool(
             "axle_build",

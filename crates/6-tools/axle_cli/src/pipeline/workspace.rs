@@ -110,6 +110,30 @@ pub fn check_workspace(
     Ok(())
 }
 
+/// [`check_workspace`] followed by a verified lowering of the whole program:
+/// `axle check --deep` on a project of several crates.
+///
+/// # Errors
+/// `Err(())` if a phase fails or codegen refuses the program — diagnostics are
+/// printed to stderr first.
+#[allow(clippy::result_unit_err)]
+pub fn deep_check_workspace(
+    units: &[axle_project::CrateUnit],
+    root: axle_hir::CrateId,
+    opts: &PipelineOptions,
+) -> Result<(), ()> {
+    let prof = make_profiler(opts);
+    let front = front(units, root, &prof)?;
+    let Some(entry) = front.root_frame() else {
+        return Err(());
+    };
+    let index = source_index(&front.frames, entry);
+    let hir = analyze(&front, &index, opts, &prof)?;
+    let lowered = super::lower_and_verify(&hir, &entry.path, opts);
+    render(&prof);
+    lowered.map_err(|codegen_errors| errors::print_codegen_errors(&index, &codegen_errors))
+}
+
 /// What lexing and parsing every crate produced: sema's input, plus what
 /// the diagnostics and the link line need afterwards.
 struct Front {

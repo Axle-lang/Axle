@@ -25,7 +25,7 @@ the matching lines with line numbers.
 
 | Tool | What it does |
 |------|--------------|
-| `axle_check` | Sema only (fast, no codegen) → verdict + structured diagnostics. The cheapest feedback loop. |
+| `axle_check` | Sema only (fast, no codegen) → verdict + structured diagnostics. The cheapest feedback loop. `deep: true` also lowers to LLVM IR (no optimisation, no link) and verifies the module, so a program sema accepts and codegen would refuse fails here too; the verdict and diagnostics keep the same shape. |
 | `axle_build` | Full pipeline → `binary` / `object` / `bitcode` artefact + diagnostics. |
 | `axle_run` | Compile **and execute**, bounded (hard timeout, drained + capped output) → exit + stdout/stderr. |
 | `axle_hir` | Filtered HIR: `summary` (per-function counts — locals split immutable/mutable, plus globals & types) \| `fn:<name>` \| `spy` (every read/write site of a binding — needs `fn`+`name`) \| `full` (bounded). |

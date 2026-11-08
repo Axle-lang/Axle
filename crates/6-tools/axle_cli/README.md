@@ -10,7 +10,7 @@ can read.
 axle new     <NAME> [--lib] [--workspace]   # scaffold a package / workspace
 axle build   [SOURCE] [-O LEVEL] [--release] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--lib-path DIR] [--incremental] [--timings] [-v]
 axle run     [SOURCE] [-O LEVEL] [--release] [--link-lib LIB] [--lib-path DIR] [--pie] [--features NAMES] [-- ARGS]
-axle check   [SOURCE] [--target TRIPLE] [--features NAMES]   # sema only, no codegen
+axle check   [SOURCE] [--target TRIPLE] [--features NAMES] [--deep]   # sema; --deep also lowers to verified LLVM IR (nothing linked or written)
 axle ports   [SOURCE] [--target TRIPLE] [--features NAMES]   # which ports a project declares, and what each owes
 axle fmt     [FILES...] [--check] [--diff] [--json]          # format in place; the three reporting modes write nothing
 axle bench   <SOURCE> [-O LEVEL] [--runs N] [--min-seconds SECS] [--warmup N] [--compare cpp,rust,...] [--format text|json] [--output PATH]

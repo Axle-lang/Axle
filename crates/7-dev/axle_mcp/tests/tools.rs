@@ -22,6 +22,47 @@ fn test_check_valid_program_passes() {
     assert_eq!(verdict(&r), "pass", "{r}");
 }
 
+/// `deep` lowers and verifies after sema; a program that lowers keeps the same verdict.
+#[test]
+fn test_check_deep_valid_program_passes() {
+    let r = axle_mcp::call_tool("axle_check", &json!({ "inline": VALID, "deep": true }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+}
+
+/// A sema failure is reported by sema, in the same shape, whether or not `deep` is asked.
+#[test]
+fn test_check_deep_sema_failure_keeps_the_sema_diagnostics() {
+    let plain = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD }));
+    let deep = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD, "deep": true }));
+    assert_eq!(verdict(&deep), "fail", "{deep}");
+    assert_eq!(plain.get("diagnostics"), deep.get("diagnostics"));
+}
+
+/// A flag of the wrong type is refused: `"deep": "true"` read as `false` would
+/// answer the cheap question while the caller believes the deep one was asked.
+#[test]
+fn test_check_deep_of_the_wrong_type_is_refused() {
+    for deep in [json!("true"), json!(1), json!(null)] {
+        let r = axle_mcp::call_tool("axle_check", &json!({ "inline": VALID, "deep": deep }));
+        assert_eq!(verdict(&r), "fail", "{deep}: {r}");
+        assert_eq!(r.pointer("/error/code"), Some(&json!("E_BAD_ARGS")), "{r}");
+    }
+}
+
+/// The schema advertises the flag, so a client can ask for it.
+#[test]
+fn test_check_tool_schema_declares_deep() {
+    let catalogue = axle_mcp::list_tools();
+    let check = catalogue
+        .as_array()
+        .and_then(|tools| tools.iter().find(|t| t["name"] == "axle_check"))
+        .expect("axle_check is listed");
+    assert_eq!(
+        check.pointer("/inputSchema/properties/deep/type"),
+        Some(&json!("boolean"))
+    );
+}
+
 #[test]
 fn test_check_undefined_name_fails_with_diagnostic() {
     let r = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD }));

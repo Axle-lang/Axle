@@ -42,14 +42,38 @@ fn opt_level(args: &Value) -> OptLevel {
     OptLevel::from_u8(level.min(u64::from(u8::MAX)) as u8)
 }
 
-/// `axle_check` — sema only, the cheapest feedback loop.
+/// A boolean switch of the request: absent is `false`, and a value of any other
+/// type is refused. Reading a mistyped `"deep": "true"` as `false` would answer
+/// the cheap question while the caller believes the expensive one was asked.
+fn flag(args: &Value, key: &str) -> Result<bool, String> {
+    match args.get(key) {
+        None => Ok(false),
+        Some(Value::Bool(on)) => Ok(*on),
+        Some(other) => Err(format!("`{key}` must be true or false, got {other}")),
+    }
+}
+
+/// `axle_check` — sema only, the cheapest feedback loop; with `deep: true`,
+/// also lower the program to LLVM IR with no optimisation and verify the module,
+/// so a program sema accepts and codegen would refuse fails here.
 pub fn check(args: &Value) -> Envelope {
-    match compile_input(args) {
-        Ok(unit) => Envelope::pass(format!(
-            "compile OK — {} function(s)",
-            unit.hir.functions.len()
+    let deep = match flag(args, "deep") {
+        Ok(deep) => deep,
+        Err(message) => return sandbox::bad_arg(message),
+    };
+    let unit = match compile_input(args) {
+        Ok(unit) => unit,
+        Err(fail) => return fail.into_envelope(),
+    };
+    let functions = unit.hir.functions.len();
+    if !deep {
+        return Envelope::pass(format!("compile OK — {functions} function(s)"));
+    }
+    match make_compiler("mcp_check", OptLevel::O0).verify_lowering(&unit.hir) {
+        Ok(()) => Envelope::pass(format!(
+            "compile OK — {functions} function(s), lowering verified"
         )),
-        Err(fail) => fail.into_envelope(),
+        Err(errors) => codegen_fail(&errors, &unit.source),
     }
 }
 
@@ -175,7 +199,10 @@ pub fn expect_fail(args: &Value) -> Envelope {
             "expect must be a non-empty list of codes",
         ));
     }
-    let strict = args.get("strict").and_then(Value::as_bool).unwrap_or(false);
+    let strict = match flag(args, "strict") {
+        Ok(strict) => strict,
+        Err(message) => return sandbox::bad_arg(message),
+    };
 
     match compile_input(args) {
         Ok(_) => Envelope::new(
@@ -226,6 +253,10 @@ pub fn facts(args: &Value) -> Envelope {
 /// unlike `axle_why` / `axle_trace` it needs no journal and cannot be blocked
 /// by one already being live.
 pub fn own(args: &Value) -> Envelope {
+    let unreleased_only = match flag(args, "unreleased") {
+        Ok(on) => on,
+        Err(message) => return sandbox::bad_arg(message),
+    };
     let unit = match compile_input(args) {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
@@ -233,10 +264,7 @@ pub fn own(args: &Value) -> Envelope {
     let filter = introspect::own::Filter {
         function: args.get("fn").and_then(Value::as_str),
         local: args.get("local").and_then(Value::as_str),
-        unreleased_only: args
-            .get("unreleased")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        unreleased_only,
     };
     introspect::own::render(&unit, &filter)
 }

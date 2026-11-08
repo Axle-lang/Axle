@@ -13,7 +13,7 @@ use std::process;
 use clap::Parser;
 use colored::*;
 
-use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_cli::pipeline::{CheckDepth, EmitKind, PipelineOptions};
 use axle_codegen::{OptLevel, TargetSpec};
 
 use cli_args::{Cli, Commands};
@@ -278,6 +278,7 @@ fn main() {
             input,
             target,
             features,
+            deep,
         }) => {
             let input = input.unwrap_or_else(|| PathBuf::from("."));
             println!("{}", format!("Checking {}", input.display()).cyan());
@@ -291,7 +292,12 @@ fn main() {
                 features,
                 ..PipelineOptions::default()
             };
-            if let Err(e) = check_command(&input, opts) {
+            let depth = if deep {
+                CheckDepth::LoweredAndVerified
+            } else {
+                CheckDepth::SemaOnly
+            };
+            if let Err(e) = check_command(&input, opts, depth) {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
