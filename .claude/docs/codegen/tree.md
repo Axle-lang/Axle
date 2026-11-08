@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38036  (290 fichiers)
+  hir_codegen/                             38046  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -318,7 +318,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            205
-    alloc/                                  3221  (19 fichiers)
+    alloc/                                  3217  (19 fichiers)
       arena_alloc.rs                         273
       arena_finalizer.rs                      90
       arena_inline.rs                        395
@@ -333,7 +333,7 @@ src/
       tests.rs                               290  [test]
       tier_resolver.rs                       108
       trait_drop.rs                          145
-      transitions.rs                         195
+      transitions.rs                         191
       refcount/                              595  (4 fichiers)
         count.rs                             141
         dec.rs                               301
@@ -347,9 +347,9 @@ src/
       mod.rs                                 222
       store_shape.rs                          52
       tests.rs                              1506  [test]
-    builtins/                               2264  (13 fichiers)
+    builtins/                               2268  (13 fichiers)
       bits.rs                                242
-      cmp3.rs                                249
+      cmp3.rs                                253
       hash.rs                                336
       mod.rs                                 207
       sortkey.rs                             231
@@ -487,13 +487,13 @@ src/
         lower.rs                             166
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2737  (19 fichiers)
+    mem/                                    2747  (19 fichiers)
       array_alloc_guards.rs                  173
       array_size.rs                          236
       field.rs                               197
       frame_buffer.rs                         80
       mod.rs                                  47
-      new_array.rs                           426
+      new_array.rs                           436
       object_header.rs                       182
       prefetch.rs                            185
       realloc_guard.rs                        92
@@ -626,9 +626,9 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1588  (20 fichiers)
+  labels/                                   1589  (20 fichiers)
     access.rs                                 43
-    aggregates.rs                            162
+    aggregates.rs                            163
     allocation.rs                            179
     builtins.rs                               80
     concurrency.rs                           140

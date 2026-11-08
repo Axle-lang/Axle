@@ -108,38 +108,38 @@ subdirectories.
 
 ```
 src/
-  comments.rs                                389
+  comments.rs                                417
   config.rs                                  185
-  diff.rs                                    155
+  diff.rs                                    165
   error.rs                                    47
   lib.rs                                      75
   project.rs                                  47
   source.rs                                   52
-  doc/                                       292  (2 fichiers)
-    layout.rs                                187
-    mod.rs                                   105
-  lower/                                    3833  (20 fichiers)
+  doc/                                       318  (2 fichiers)
+    layout.rs                                209
+    mod.rs                                   109
+  lower/                                    3894  (20 fichiers)
     align.rs                                  33
     braces.rs                                 64
-    decls.rs                                 341
-    mod.rs                                   182
-    punct.rs                                 181
-    sequence.rs                              314
+    decls.rs                                 349
+    mod.rs                                   185
+    punct.rs                                 206
+    sequence.rs                              319
     stmts.rs                                 400
-    types.rs                                 115
-    uses.rs                                  197
-    verbatim.rs                               94
+    types.rs                                 126
+    uses.rs                                  238
+    verbatim.rs                               52
     decls/                                   775  (4 fichiers)
       aggregates.rs                          260
       extern_block.rs                        233
       member_span.rs                          38
       members.rs                             244
-    exprs/                                  1137  (6 fichiers)
+    exprs/                                  1147  (6 fichiers)
       atoms.rs                               189
-      calls.rs                               350
+      calls.rs                               352
       from_source.rs                         117
       matching.rs                             59
-      mod.rs                                 369
+      mod.rs                                 377
       patterns.rs                             53
 ```
 
