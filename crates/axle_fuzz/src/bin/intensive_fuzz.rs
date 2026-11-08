@@ -176,8 +176,8 @@ fn load_corpus() -> Vec<Vec<u8>> {
 /// Drive the front + middle + back through one mutated input.
 /// Returns `Ok(())` for a clean pipeline pass (or any expected
 /// early-exit at the lex / parse / sema gates), and `Err(msg)` for a
-/// panic or a `module.verify()` rejection — both are real fuzz
-/// signals.
+/// panic, a codegen refusal of a sema-clean program, or a `module.verify()`
+/// rejection — each is a real fuzz signal.
 fn run_one(input: &[u8]) -> Result<(), String> {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| -> Option<String> {
         let src = str::from_utf8(input).ok()?;
@@ -190,13 +190,20 @@ fn run_one(input: &[u8]) -> Result<(), String> {
         LLVM_TARGETS_READY
             .call_once(|| axle_codegen::ensure_backends_for(TargetSpec::host().triple()));
         LLVM_CTX.with(|context| {
-            let module = hir_codegen::compile_hir_to_module_with_meta(
+            // A sema-clean program codegen refuses is the finding this harness
+            // exists for: `axle check` accepted it, and the first build would
+            // report an internal error for source that checked clean.
+            let module = match hir_codegen::compile_hir_to_module_with_meta(
                 &hir,
                 context,
                 "intensive_fuzz",
                 meta,
-            )
-            .ok()?;
+            ) {
+                Ok(module) => module,
+                Err(error) => {
+                    return Some(format!("codegen refused a sema-clean program: {error:?}"));
+                }
+            };
             module.verify().err().map(|e| {
                 format!(
                     "module.verify() rejected codegen output:\n{}\nIR:\n{}",
@@ -208,7 +215,7 @@ fn run_one(input: &[u8]) -> Result<(), String> {
     }));
     match outcome {
         Ok(None) => Ok(()),
-        Ok(Some(verify_msg)) => Err(format!("VERIFY FAILURE: {}", verify_msg)),
+        Ok(Some(finding)) => Err(format!("CODEGEN FINDING: {}", finding)),
         Err(payload) => {
             // `catch_unwind` returns `Box<dyn Any + Send>` — the
             // stdlib's `panic!` macros stash either a `&'static str`

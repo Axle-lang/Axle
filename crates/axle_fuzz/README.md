@@ -67,9 +67,11 @@ raw input into a sequence of allocator / refcount / exception calls to
 surface a panic crossing the FFI boundary (CONV-021/023).
 
 `fuzz_codegen` is the harshest contract: a *sema-clean* HIR that
-emits LLVM IR but fails `module.verify()` is a backend bug. The
-target asserts on verify failure so cargo-fuzz captures the input as
-a reproducer.
+codegen refuses, or that emits LLVM IR failing `module.verify()`, is a
+missing sema check or a backend bug — `axle check` accepted the program
+and the first build rejects it. The target panics on either so cargo-fuzz
+captures the input as a reproducer, and `intensive_fuzz` reports both as
+`CODEGEN FINDING`.
 
 `intensive_fuzz` writes each input to `intensive_fuzz.last` in the working directory
 before it runs it. A parser that overflows its stack aborts the whole process, and

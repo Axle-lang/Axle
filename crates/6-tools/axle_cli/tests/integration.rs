@@ -28,6 +28,8 @@
 //!   program that never exits, on the project path.
 //! - [`fmt_json`] — `axle fmt --json` prints a report for an empty run and for a
 //!   manifest it cannot read.
+//! - [`profile_features`] — `axle profile --features` profiles the port the
+//!   features select, and not the one they do not.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -47,6 +49,9 @@
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
 //!   reading that sees both.
+//! - [`check_build_agreement`] — every program of a generated (type shape x construct) matrix
+//!   that `check` accepts lowers to LLVM IR at `-O0` and `-O2`; a known-divergence table
+//!   fails when it is stale as well as when it is short.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir,decisions}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
@@ -133,6 +138,9 @@ mod doc_blocks;
 
 #[path = "integration/opt_floor_equivalence.rs"]
 mod opt_floor_equivalence;
+
+#[path = "integration/check_build_agreement.rs"]
+mod check_build_agreement;
 
 #[path = "integration/stdlib_uses.rs"]
 mod stdlib_uses;
@@ -462,6 +470,8 @@ mod shared_alloc_fold_keeps_noalias_ir;
 mod fmt_json;
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
+#[path = "integration/profile_features.rs"]
+mod profile_features;
 
 #[path = "integration/field_len_ir.rs"]
 mod field_len_ir;
