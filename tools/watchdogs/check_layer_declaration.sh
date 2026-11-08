@@ -21,8 +21,9 @@
 # Checked:
 #   1. every `crates/*/*/src/lib.rs` carries `//! Layer: L<0-4>`;
 #   2. it carries a `//! Depends on:` line;
-#   3. that line names exactly the `axle_*` crates of `[dependencies]` —
-#      no missing entry, no entry the manifest does not have.
+#   3. that declaration — the whole paragraph that starts at `Depends on:` —
+#      names exactly the `axle_*` crates of `[dependencies]`: no missing entry,
+#      no entry the manifest does not have.
 #
 # `[dev-dependencies]` are deliberately out of scope: a test edge is not a
 # layering edge (`check_layers.sh` takes the same view), and `axle_hir_facts`
@@ -56,17 +57,31 @@ manifest_deps() {
     done <"$manifest" | sort -u
 }
 
-# The `axle_*` crates named on the `//! Depends on:` line, sorted. The line may
-# annotate each with its layer — `axle_common (L1)` — which is for the reader;
-# only the crate names are compared.
+# The `axle_*` crates named by the `//! Depends on:` declaration, sorted. The
+# declaration is a paragraph, not a line: it starts at `Depends on:` and runs
+# through the `//!` lines that continue it, up to the blank `//!` line (or the
+# first line that is not a `//!` comment) that ends it. A header that wraps at
+# the width `rustfmt` keeps is the ordinary case, and reading only its first
+# line declared every wrapped header incomplete. Prose after the paragraph is
+# out of scope: a crate it merely mentions is not an edge it declares.
+#
+# The line may annotate each crate with its layer — `axle_common (L1)` — which
+# is for the reader; only the crate names are compared. A line ending is not part
+# of a line: a checkout that writes CRLF reads the same paragraph.
 declared_deps() {
-    local lib="$1" line
-    line=$(grep -m1 '^//! Depends on:' "$lib" || true)
-    [[ -z "$line" ]] && return 0
+    local lib="$1" paragraph
+    paragraph=$(awk '
+        { sub(/\r$/, "") }
+        /^\/\/! Depends on:/ { inside = 1 }
+        inside && /^\/\/! ?$/ { exit }
+        inside && !/^\/\/!/  { exit }
+        inside                { print }
+    ' "$lib")
+    [[ -z "$paragraph" ]] && return 0
     # `|| true`: a crate with no in-workspace edge declares "nothing", and a
     # grep that matches nothing exits 1 — which under `set -e` would abort the
     # gate mid-scan and report a partial tree as green.
-    { grep -o 'axle_[a-z_]*' <<<"$line" || true; } | sort -u
+    { grep -o 'axle_[a-z_]*' <<<"$paragraph" || true; } | sort -u
 }
 
 while IFS= read -r manifest; do
