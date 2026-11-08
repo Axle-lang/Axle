@@ -15,8 +15,13 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
-| `§474` | `mut` sur un paramètre de type valeur : l'écriture est silencieusement perdue | 🟡 | sema · paramètres / ABI |
+| `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | 🟡 | sema · paramètres / ABI |
+| `§525` | Écrire dans un paramètre non `mut` compile | 🟡 | sema · hir_checks/ownership |
+| `§516` | Une fonction `void` qui s'appelle en dernière instruction sans être éligible à la récursion terminale ne passe pas la vérification LLVM | 🟡 | sema · tail_expr / codegen · exit |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
+| `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
+| `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
+| `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | 🟢 | sema · loops / try |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -64,90 +69,135 @@ des fichiers ouverts dans un objet long-vivant épuise sa table de descripteurs.
 
 **Dépendances** : §417 (le filet du même build stdlib).
 
-### §474 — `mut` n'écrit pas chez l'appelant pour un type valeur, et un struct est passé par copie
+### §474 — `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place
 
-`fn shift(mut p : Point) { p.x = p.x + 10; }` compile et n'a aucun effet : un `struct` est passé
-par valeur (un agrégat `%T.P` dans l'IR), donc le callee mute sa copie. Même résultat pour
-`fn inc(mut n : i32)` et `fn flip(mut e : E)`. Sur une `class`, le même mot écrit dans l'objet de
-l'appelant ; sur un `mut self` de `struct`, le receiver est passé par pointeur. Trois
-comportements pour un mot, dont un qui perd la mutation sans diagnostic.
+Un paramètre `mut` de type **struct** est l'adresse du stockage de l'appelant : une fonction,
+une méthode ou un appel de trait écrit chez l'appelant, `p = S { … }` compris
+(`hir_passes/dispatch/param_passing/`, `.claude/docs/memory/ownership/aggregates.md`). Ce qui
+reste passe encore par copie, sans diagnostic :
 
-La doc interne dit déjà autre chose : `memory/ownership/keywords.md` affirme que les trois formes
-« share one runtime representation, a single pointer » et qu'une écriture dans un paramètre non
-`mut` est refusée. Aucune des deux n'est vraie : `fn w(p : P) { p.x = 1; }` compile.
-
-**Décision** : un paramètre de type valeur est **prêté**, comme une classe ; sa représentation est
-un fait d'ABI estampillé par sema, pas un `AddrOf` dans le HIR.
-
-| Déclaration | Sémantique | Passage |
+| Forme | Repro | Résultat |
 |---|---|---|
-| `p : S` | lecture seule, ne sort pas de l'appel | registres si petit, sinon pointeur `readonly` |
-| `mut p : S` (struct, enum, scalaire) | écrit chez l'appelant, `p = S { … }` aussi | pointeur vers le stockage de l'appelant |
-| `own p : S` | l'appelant le perd | par valeur |
+| `mut` struct d'un constructeur | `constructor(mut p : P) { p.x = 1; }` puis `new H(a)` | `a.x` inchangé |
+| `mut` struct d'une cible de `spawn` | `let t = spawn task(a);` avec `fn task(mut p : P)` | `a.x` inchangé ; la fonction garde la copie à chaque appel, même direct |
+| `mut` struct d'un `async fn`, d'un `extern "C"` | idem | copie |
+| argument sans place | `bump(make())` | copie cachée, aucune erreur |
+
+**Ce qui bloque** : les constructeurs, cibles de `spawn` et `async fn` ont pour appelants des
+sites d'allocation, une tâche et un cadre de coroutine qui possèdent leur copie. Pour le dernier
+cas, le refus d'un argument sans place sous un paramètre `mut` suffirait.
+
+**Garde** : un `compile_pass` par forme qui lit l'écriture en code de sortie
+(`tests/samples/compile_pass/structs/mut_param_*.axle` pour le struct) ; un `compile_fail` pour
+l'argument sans place.
+
+**Sévérité** : 🟡 (écriture perdue en silence, sur des formes plus rares que le struct libre).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/param_passing/stamp.rs`
+(`passing_of`, `spawn_targets`), `crates/0-base/axle_hir/src/program/model/function_methods.rs`
+(`admits_by_address_params`), `.claude/docs/memory/ownership/aggregates.md`.
+
+### §524 — `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien
 
 ```axle
-fn shift(mut p : Point) { p.x = p.x + 10; }
-shift(a);            // variable `let` ou `let mut` : accepté (la signature porte la permission)
-shift(h.pos);        // champ : adresse du champ ;  shift(a[i]) : adresse de l'élément
-shift(make());       // temporaire : copie cachée, l'écriture est perdue, pas d'erreur
-fn w(p : P) { p.x = 1; }   // ✗ erreur : paramètre en lecture seule ; déclarez-le `mut`
+fn inc(mut v : i32) : void { v = v + 1; }
+let mut k = 1;
+inc(k);              // k vaut toujours 1 : la valeur est un mot, copiée
 ```
 
-**Le fait** : `HirParameter.passing : ParamPassing { ByValue, ByAddress }` (le précédent est
-`ReceiverPassing` dans `bound_dispatch.rs`), écrit par un seul setter nommé, lu sur la **signature
-seule** (type + `mut`/`own`) pour que les appels indirects s'accordent. `ByAddress` si `mut`, ou
-si un struct en lecture seule dépasse un seuil de champs scalaires (constante dans
-`axle_common::limits`, mesurée avec les planchers d'IR). Toujours `ByValue` : `extern "C"`,
-`async fn`, cibles de `spawn`, `own`.
+Le passage par valeur est voulu. Ce qui ment est la signature : `mut` promet une écriture chez
+l'appelant que rien ne fait, et la doc le disait jusqu'ici d'un scalaire.
 
-**Ce que ça touche** (un oubli ici est un miscompile, pas une lenteur) :
+**Ce qui bloque** : rien ; refuser le préfixe `mut` sur un paramètre dont le type est un scalaire
+ou un énum sans champ, dans `hir_checks/ownership/mutate.rs`, avec un code d'erreur du catalogue.
+Un paramètre reste réassignable dans son corps sans `mut` (`lower_param`).
 
-| Zone | Ce qui doit suivre |
-|---|---|
-| `param_abi_type` (codegen) et son miroir sema `param_lowers_to_pointer` | prendre `passing` |
-| `bind_params`, lecture et écriture d'un `Param` | nouveau slot `ByAddress` |
-| `slot_class` | un argument passé à un `ByAddress` compte comme adresse prise et muté |
-| `bounds_scope.invalidate_place` | appelé pour chaque place passée à un `mut` (canal d'écriture comme `&x`) |
-| bounds relationnels (`address_escaped_fields`) | un champ de `self` passé en `mut` ne porte plus d'invariant |
-| `param_ref_attrs` | `readonly` / `nocapture` sur les paramètres struct pointeurs |
-| conformance de trait (`signature_matches`) | comparer l'ownership des paramètres (nouveau cas `E0029`) |
-| types fonction (`FunctionSig`) | refuser la coercion d'une fonction `mut` ByAddress vers une valeur fonction |
-| `async fn`, `spawn` | ByValue ; `mut` sur un struct y est refusé (le frame garde un pointeur, `E0769`) |
-| `E0753` et les docs FFI | l'hint devient vrai ; les imports `extern "C"` à record par valeur restent à traiter |
-| E0283 | la règle « écriture refusée » s'étend aux paramètres ordinaires (« not yet » dans ses docs) |
-| schéma | `CURRENT_SCHEMA_VERSION`, `METADATA_VERSIONS.md`, stdlib reconstruite |
+**Garde** : un `compile_fail` ; le CHANGELOG le dit en Breaking.
 
-**Précédent dans le code, à suivre plutôt que `ParamPassing`** : le récepteur d'une méthode de
-struct traverse déjà par adresse, et sans toucher à codegen. `hir_passes/dispatch/bound_dispatch.rs`
-(`ReceiverPassing::ByAddress`, `take_address_of`) et `hir_builder/expr/dispatch/calls/method/struct_receiver.rs`
-déclarent le paramètre `self` comme un pointeur vers le struct et enveloppent l'argument en `&arg` à
-l'appel ; `HirProgram::impl_receiver_param` donne la même réponse aux corps d'`impl`. Le même
-geste pour `mut p : S` (le paramètre est typé pointeur, l'argument est pris par adresse au site d'appel,
-`p.x` s'écrit à travers le pointeur) laisse `param_abi_type`, `bind_params` et `slot_class` en l'état. Ce
-qui reste à décider est la **lecture de la valeur entière** : `let q = p;`, `return p;`, `p = S { … }`
-et la transmission à un autre paramètre `mut` demandent un déréférencement explicite dans le HIR, ce
-que `self` n'a jamais eu à faire.
+**Sévérité** : 🟢 (une promesse trompeuse, aucune miscompilation).
 
-**Pas de `noalias`** sur ces paramètres : `mut` n'est pas exclusif (`f(a, a)` compile).
+### §525 — Écrire dans un paramètre non `mut` compile
+
+```axle
+fn w_struct(p : P) : void { p.x = 99; }   // écrit une copie
+fn w_class(c : C) : void { c.n = 99; }    // écrit chez l'appelant
+```
+
+Le contrat « lecture seule » d'un paramètre ordinaire n'est contrôlé que pour `self` (E0283).
+Le même geste fait deux choses selon le type, sans alerte. `keywords.md` et `aggregates.md` le
+disent « pas encore appliqué ».
+
+**Ce qui bloque** : étendre `hir_checks/ownership/receiver_mut.rs` à tout paramètre `Borrowed`
+(écriture directe, appel `mut self`, argument prêté en `mut`), et migrer ce que le corpus écrit
+dans un paramètre non déclaré `mut`.
+
+**Garde** : un `compile_fail` par forme (champ, élément, appel `mut self`), plus le balayage du
+corpus.
+
+**Sévérité** : 🟡 (un contrat annoncé et non appliqué).
+
+### §526 — Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct
+
+```axle
+fn rebind(mut c : C) : void { c = new C(); }     // classe : seul le nom local change
+fn reset(mut p : P) : void { p = P { x : 0 }; }  // struct : écrit chez l'appelant
+```
+
+Un paramètre `mut` de classe est un pointeur passé par valeur : réassigner le nom ne touche pas
+l'appelant. Pour un struct, le nom est l'adresse du stockage de l'appelant et `p = …` l'écrit.
+Deux sens d'un même `mut` sur une réassignation.
+
+**Ce qui bloque** : une décision : refuser `c = …` sur un paramètre `mut` de classe, ou le
+documenter comme la différence entre un objet et une valeur.
+
+**Garde** : un `compile_fail` si refusé, sinon une phrase dans `keywords.md` et un sample qui
+fige le comportement.
+
+**Sévérité** : 🟢.
+
+### §527 — Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite
+
+```axle
+for q of points { q.x = 5; }   // E0004, et aucun `let mut` à écrire sur q
+```
+
+La variable de boucle est immuable parce qu'une écriture dans le nœud phi serait perdue
+(`hir_builder/stmt/loops.rs`) ; la raison ne vaut que pour un élément struct. Pour un élément de
+classe, `q.x = 5` écrirait l'objet, et seul `q.bump()` (`mut self`) passe. Une ressource de `try`
+est un `let` immuable de la même façon.
+
+**Ce qui bloque** : une décision de syntaxe (un marqueur `mut` à la variable de boucle) ou de
+règle (n'interdire que l'élément struct).
+
+**Garde** : un `compile_pass` qui écrit un champ d'un élément de classe.
+
+**Sévérité** : 🟢.
+
+
+### §516 — Un appel récursif en position terminale d'une fonction `void` que le rewrite de récursion terminale refuse ne passe pas la vérification LLVM 🟡
+
+Une fonction `void` dont la dernière instruction est un appel d'elle-même, et que
+`self_tail_call` ne réécrit pas (un paramètre `own` : `is_tre_shadowable` le refuse), garde
+`return f(…)` dans son corps ; codegen lui répond `ret i8 0` dans une fonction `void`.
 
 **Repro** :
 ```axle
-struct Point { x : i32; y : i32; }
-fn shift(mut p : Point) : void { p.x = p.x + 10; }
-fn main() : i32 { let mut p = Point { x: 1, y: 2 }; shift(p); return p.x; }   // rend 1
+class Node { pub v : i32; constructor() { self.v = 0; } }
+fn rec(own a : Node, n : i32) : void {
+    if (n == 0) { return; }
+    a.v = a.v + 1;
+    rec(a, n - 1);
+}
+fn main() : i32 { let a = new Node(); rec(a, 3); return 0; }
 ```
+`axle build` : `LLVM error: module failed LLVM verification: Found return instr that returns
+non-void in Function of void return type! ret i8 0`. Une fonction non récursive qui finit sur un
+appel `void` (`fn wrap(mut a : Acc) : void { a.total = 5; bump(a); }`) compile.
 
-**Garde** : un `compile_pass` qui vérifie `p.x == 11` (code de sortie) pour un struct, un enum et un
-scalaire ; un test IR qui exige `readonly` sur un gros struct en lecture ; un `compile_fail` pour
-l'écriture dans un paramètre non `mut` ; un test de conformance de trait qui refuse un `mut`
-divergent.
+**Garde** : un `compile_pass` de la fonction ci-dessus avec `EXPECTED_EXIT: 0`.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/types/table.rs` (`param_abi_type`),
-`crates/2-sema/axle_sema/src/hir_analyses/abi/param_abi_attrs.rs`,
-`crates/2-sema/axle_sema/src/hir_passes/` (`slot_class`), `.claude/docs/codegen/lowering/calls.md`,
-`.claude/docs/memory/ownership/keywords.md`.
-**Taille** : L. **Sévérité** : 🟠 (écriture perdue sans diagnostic, plus un coût de copie des gros
-structs). **Dépendances** : §507.
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/exit/clean.rs` (`emit_function_exit`
+reçoit `TailExpr { value: Some(unit) }`), et la passe qui range cet appel en `Return(Some(call))`.
 
 ### §482 — Une libération manuelle conditionnelle d'un local non nullable fuit sur le chemin qui ne l'exécute pas 🟡
 

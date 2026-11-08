@@ -156,6 +156,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§513` | `type X = Y` crée un type distinct, pas un alias | [`features.md`](features.md) |
 | `§514` | Des règles du langage que la doc n'écrit pas | [`docs.md`](docs.md) |
 | `§515` | Un type valeur ne se partage pas : `share a` sur un struct est la porte voulue, et elle ne marche pas | [`bugs.md`](bugs.md) |
+| `§516` | Un appel récursif terminal d'une fonction `void` refusé par le rewrite de récursion terminale ne passe pas la vérification LLVM | [`bugs.md`](bugs.md) |
 | `§501` | Les balayages du corpus refont les mêmes compilations | [`tooling.md`](tooling.md) |
 | `§503` | `ArrayRepeat.uninit_ok` est un `bool` là où `NewArray.data_init` est un `DataInit` | [`refactor.md`](refactor.md) |
 | `§504` | `HirAllocStrategy` redit `DataInit` avec le vocabulaire de libc | [`refactor.md`](refactor.md) |
@@ -316,7 +317,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§467` | netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV | [`bugs.md`](bugs.md) |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | [`bugs.md`](bugs.md) |
 | `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | [`bugs.md`](bugs.md) |
-| `§474` | `mut` n'écrit pas chez l'appelant pour un type valeur, et un struct est passé par copie | [`bugs.md`](bugs.md) |
+| `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | [`bugs.md`](bugs.md) |
+| `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | [`bugs.md`](bugs.md) |
+| `§525` | Écrire dans un paramètre non `mut` compile | [`bugs.md`](bugs.md) |
+| `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | [`bugs.md`](bugs.md) |
+| `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | [`bugs.md`](bugs.md) |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
