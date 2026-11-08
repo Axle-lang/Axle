@@ -52,6 +52,7 @@
 //! - [`check_build_agreement`] — every program of a generated (type shape x construct) matrix
 //!   that `check` accepts lowers to LLVM IR at `-O0` and `-O2`; a known-divergence table
 //!   fails when it is stale as well as when it is short.
+//! - [`check_deep`] — `axle check --deep` through the real executable.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir,decisions}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
@@ -141,6 +142,9 @@ mod opt_floor_equivalence;
 
 #[path = "integration/check_build_agreement.rs"]
 mod check_build_agreement;
+
+#[path = "integration/check_deep.rs"]
+mod check_deep;
 
 #[path = "integration/stdlib_uses.rs"]
 mod stdlib_uses;

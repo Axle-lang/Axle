@@ -10,8 +10,8 @@ use std::process::Command;
 
 use super::ProfileSpec;
 use crate::consts::{
-    AXLE_SUBCMD_BUILD, ENV_AXLE_DEBUG_INFO, ENV_TRUTHY, FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT,
-    FLAG_PROFILE_HOOKS, LANG_AXLE,
+    AXLE_SUBCMD_BUILD, ENV_AXLE_DEBUG_INFO, ENV_TRUTHY, FLAG_FEATURES, FLAG_OPT_SHORT,
+    FLAG_OUTPUT_SHORT, FLAG_PROFILE_HOOKS, LANG_AXLE,
 };
 use crate::error::{msg, BenchError};
 
@@ -40,6 +40,9 @@ pub(super) fn compile(spec: &ProfileSpec<'_>, bin_path: &Path) -> Result<(), Ben
             FLAG_OUTPUT_SHORT,
         ])
         .arg(bin_path);
+    if !spec.features.is_empty() {
+        command.arg(FLAG_FEATURES).arg(spec.features.join(","));
+    }
     if spec.instrument {
         command.arg(FLAG_PROFILE_HOOKS);
     }

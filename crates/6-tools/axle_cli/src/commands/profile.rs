@@ -72,7 +72,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         .cyan()
     );
     if !req.features.is_empty() {
-        // Named rather than silently dropped: a profile of a build with the
+        // Named beside the build it describes: a profile of a build with the
         // wrong features on is a profile of a different program.
         println!("  features: {}", req.features.join(", "));
     }
@@ -86,6 +86,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         input: req.input.as_path(),
         axle_bin: axle_bin.as_path(),
         opt_level: req.opt_level,
+        features: &req.features,
         frequency: req.frequency,
         output_svg: svg_path.as_path(),
         timeout: Duration::from_secs(req.timeout),

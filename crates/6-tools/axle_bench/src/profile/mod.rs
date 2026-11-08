@@ -73,6 +73,11 @@ pub struct ProfileSpec<'a> {
     pub input: &'a Path,
     pub axle_bin: &'a Path,
     pub opt_level: u8,
+    /// Features turned on in the root crate of the build being measured, as
+    /// `axle build --features` takes them. A profile is a measurement of one
+    /// build, and a build without the features it was asked for is a
+    /// different program.
+    pub features: &'a [String],
     pub frequency: u32,
     pub output_svg: &'a Path,
     /// How long the program may run before it is asked to stop. A profile of

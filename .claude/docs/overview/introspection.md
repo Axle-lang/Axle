@@ -256,6 +256,14 @@ nothing to count still reports its zero, one that a plain build says nothing.
   — named there rather than counted here, because a count in two places is a
   count that disagrees with itself. The first tier is total by construction.
 
+## `axle profile` — where a run's time and memory went
+
+Everything above answers about the compiler's decisions or counts a run's
+allocations. The question "which call path spent the time" is
+[`profiler.md`](profiler.md): an instrumented build, a per-thread call tree and two
+flamegraphs. It rides the same allocator redirect as `--alloc-stats`, so the blind
+spot below is its blind spot too, and `axle_mcp` exposes no tool for it.
+
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
