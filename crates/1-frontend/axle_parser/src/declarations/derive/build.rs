@@ -168,6 +168,7 @@ impl Parser {
         let method = FunctionDecl {
             extern_from: None,
             name: name.to_string(),
+            span,
             params,
             return_type,
             return_clause_written: true,

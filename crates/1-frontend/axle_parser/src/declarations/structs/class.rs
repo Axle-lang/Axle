@@ -1,8 +1,8 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
 use axle_ast::{
-    Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
-    Visibility, WhenBlock,
+    Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, DestructorDecl, Span,
+    StructField, Visibility, WhenBlock,
 };
 
 use axle_lexer::Token;
@@ -66,8 +66,9 @@ impl Parser {
         let mut methods = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             self.skip_doc_comments();
+            let start = self.current_span();
             let member_annotations = self.parse_annotations()?;
-            match self.try_parse_member()? {
+            match self.try_parse_member(start)? {
                 MemberProbe::Method(boxed) => match *boxed {
                     DeclarationKind::Function(mut m) => {
                         m.annotations = member_annotations;
@@ -124,6 +125,7 @@ impl Parser {
     /// item is refused rather than silently dropped.
     fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
+        let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
 
         // `when T: Bound { … }` — contextual. Only a `when` followed by an
@@ -139,18 +141,18 @@ impl Parser {
         if self.check(&Token::Constructor) {
             refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Constructor)?;
             return Ok(BodyItem::Member(ClassMember::Constructor(
-                self.parse_constructor()?,
+                self.parse_constructor(start)?,
             )));
         }
 
         if self.check(&Token::Drop) {
             refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Destructor)?;
             return Ok(BodyItem::Member(ClassMember::Destructor(
-                self.parse_destructor()?,
+                self.parse_destructor(start)?,
             )));
         }
 
-        match self.try_parse_member()? {
+        match self.try_parse_member(start)? {
             MemberProbe::Method(boxed) => match *boxed {
                 DeclarationKind::Function(mut method) => {
                     method.annotations = member_annotations;
@@ -230,7 +232,7 @@ impl Parser {
     /// Parse `constructor(params) { body }`. A base constructor is
     /// invoked from inside the body with a `super(args);` statement (the
     /// first statement of a derived constructor), never as an initializer.
-    pub(crate) fn parse_constructor(&mut self) -> Result<ConstructorDecl, ParseError> {
+    pub(crate) fn parse_constructor(&mut self, start: Span) -> Result<ConstructorDecl, ParseError> {
         self.expect(Token::Constructor)?;
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
@@ -244,6 +246,7 @@ impl Parser {
         };
         let body = self.parse_block()?;
         Ok(ConstructorDecl {
+            span: start.merge(self.previous_span()),
             params,
             throws,
             body,
@@ -256,11 +259,15 @@ impl Parser {
     /// reserved `drop` member is the symmetric counterpart of
     /// `constructor`; only the body travels on the AST
     /// (`ClassMember::Destructor`), keyed by sema on the class name.
-    pub(crate) fn parse_destructor(&mut self) -> Result<Block, ParseError> {
+    pub(crate) fn parse_destructor(&mut self, start: Span) -> Result<DestructorDecl, ParseError> {
         self.expect(Token::Drop)?;
         self.expect(Token::LParen)?;
         self.expect(Token::RParen)?;
-        self.parse_block()
+        let body = self.parse_block()?;
+        Ok(DestructorDecl {
+            span: start.merge(self.previous_span()),
+            body,
+        })
     }
 }
 

@@ -27,8 +27,8 @@ pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
         ClassMember::Field(f) => field_doc(cx, f),
         ClassMember::Method(fd) => method_doc(cx, fd),
         ClassMember::Constructor(c) => constructor_doc(cx, c),
-        ClassMember::Destructor(b) => {
-            let body = lower_block(cx, b);
+        ClassMember::Destructor(d) => {
+            let body = lower_block(cx, &d.body);
             attach_block(cx, text("drop()"), body)
         }
     }

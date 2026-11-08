@@ -65,8 +65,8 @@ fn walk_class_members(visitor: &mut dyn AstVisitor, members: &[ClassMember]) {
                 }
                 walk_block(visitor, &ctor.body);
             }
-            ClassMember::Destructor(body) => {
-                walk_block(visitor, body);
+            ClassMember::Destructor(dtor) => {
+                walk_block(visitor, &dtor.body);
             }
         }
     }
@@ -219,9 +219,9 @@ mod tests {
 
     use super::*;
     use crate::declaration::{
-        AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, Mutability,
-        Parameter, StructField, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, Visibility,
-        WhenBlock,
+        AnnotationArg, ClassMember, ConstructorDecl, DestructorDecl, EnumVariant, GenericParam,
+        Mutability, Parameter, StructField, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+        Visibility, WhenBlock,
     };
     use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
@@ -313,6 +313,7 @@ mod tests {
 
     fn empty_function(name: &str) -> FunctionDecl {
         FunctionDecl {
+            span: Span::new(0, 1),
             visibility: Default::default(),
             extern_from: None,
             name: name.to_string(),
@@ -515,18 +516,22 @@ mod tests {
         };
         let method = empty_function("area");
         let ctor = ConstructorDecl {
+            span: Span::new(0, 1),
             params: vec![param("x", AxleType::I32)],
             throws: vec![],
             body: Block::empty(Span::new(0, 1)),
         };
-        let dtor = Block::new(
-            vec![Statement::new(
-                StatementKind::Expression(expr_int(5)),
+        let dtor = DestructorDecl {
+            span: Span::new(0, 1),
+            body: Block::new(
+                vec![Statement::new(
+                    StatementKind::Expression(expr_int(5)),
+                    Span::new(0, 1),
+                    NodeId::new(0),
+                )],
                 Span::new(0, 1),
-                NodeId::new(0),
-            )],
-            Span::new(0, 1),
-        );
+            ),
+        };
         let class = ClassDecl {
             name: "Shape".to_string(),
             base_class: None,

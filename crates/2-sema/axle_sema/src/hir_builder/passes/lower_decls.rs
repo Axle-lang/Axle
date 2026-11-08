@@ -251,7 +251,7 @@ fn lower_class_members(ctx: &mut LowerCtx, c: ClassBody<'_>, id: axle_hir::TypeI
                     )),
                 }
             }
-            ClassMember::Destructor(body) => lower_destructor(ctx, c.name, body, span),
+            ClassMember::Destructor(dtor) => lower_destructor(ctx, c.name, &dtor.body, span),
             ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
     }

@@ -753,6 +753,7 @@ mod tests {
     #[test]
     fn test_walk_statement_declaration_recurses_into_the_nested_function() {
         let inner_func = FunctionDecl {
+            span: Span::dummy(),
             visibility: Default::default(),
             extern_from: None,
             name: "helper".to_string(),
@@ -1002,6 +1003,7 @@ mod tests {
     #[test]
     fn test_walk_statement_declaration_function_throws_not_walked_documents_gap() {
         let func = FunctionDecl {
+            span: Span::dummy(),
             visibility: Default::default(),
             extern_from: None,
             name: "risky".to_string(),

@@ -2,7 +2,7 @@
 
 use axle_ast::{
     AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
-    Parameter, Visibility,
+    Parameter, Span, Visibility,
 };
 
 use axle_lexer::Token;
@@ -46,6 +46,7 @@ impl Parser {
     /// Shared finisher handles: throws, where-clause check, body parsing, FunctionDecl construction.
     pub(crate) fn build_function_decl(
         &mut self,
+        start: Span,
         header: FunctionHeader,
         check_where: bool,
     ) -> Result<DeclarationKind, ParseError> {
@@ -88,9 +89,11 @@ impl Parser {
             self.parse_block()?
         };
 
+        let extent = start.merge(self.previous_span());
         Ok(DeclarationKind::Function(FunctionDecl {
             extern_from: None,
             name: header.name,
+            span: extent,
             params: header.params,
             return_type: header.return_type,
             return_clause_written: header.return_clause_written,
@@ -110,20 +113,25 @@ impl Parser {
     /// Or: extern "C" fn exists() : bool;
     pub(crate) fn parse_fn_function_decl(
         &mut self,
+        start: Span,
         is_async: bool,
         visibility: Visibility,
     ) -> Result<DeclarationKind, ParseError> {
-        self.parse_fn_function_decl_with_modifiers(FnModifiers {
-            is_async,
-            visibility,
-            ..FnModifiers::default()
-        })
+        self.parse_fn_function_decl_with_modifiers(
+            start,
+            FnModifiers {
+                is_async,
+                visibility,
+                ..FnModifiers::default()
+            },
+        )
     }
 
     /// Like `parse_fn_function_decl` but lets the caller pass through
     /// the `static` modifier pre-consumed in the class member loop.
     pub(crate) fn parse_fn_function_decl_with_modifiers(
         &mut self,
+        start: Span,
         mods: FnModifiers,
     ) -> Result<DeclarationKind, ParseError> {
         let extern_abi = self.parse_extern_marker()?;
@@ -144,6 +152,7 @@ impl Parser {
         };
 
         self.build_function_decl(
+            start,
             FunctionHeader {
                 name,
                 params,

@@ -3,6 +3,7 @@ use axle_ast::*;
 #[test]
 fn test_create_simple_program() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "main".to_string(),
@@ -80,6 +81,7 @@ fn test_create_function_with_parameters() {
     };
 
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),

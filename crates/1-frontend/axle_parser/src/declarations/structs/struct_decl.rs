@@ -68,9 +68,10 @@ impl Parser {
     /// inline form's silent skip; should not occur in practice).
     fn parse_struct_member(&mut self) -> Result<Option<StructBodyMember>, ParseError> {
         self.skip_doc_comments();
+        let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
 
-        match self.try_parse_member()? {
+        match self.try_parse_member(start)? {
             // A method carries its own annotations, as it does in a class
             // body: they are what `@target` and the rest are read from,
             // and a method that lost them applies everywhere.

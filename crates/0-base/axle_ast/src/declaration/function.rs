@@ -57,6 +57,11 @@ pub struct ExternBlockOrigin {
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
+    /// From the member's first token — an annotation, a modifier or `fn` —
+    /// through its body. The body's own span starts at `{`; a consumer that
+    /// measures the blank lines above the member or attaches a trailing
+    /// comment needs the member's region instead.
+    pub span: Span,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
     /// The source wrote the `: T` clause. `return_type` is `Void` for both

@@ -5,6 +5,7 @@ use axle_ast::*;
 #[test]
 fn test_declaration_function() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "test".to_string(),

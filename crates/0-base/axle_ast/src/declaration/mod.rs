@@ -28,7 +28,7 @@ pub use annotation::{
     link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS,
     LINK_SYMBOL, TARGET, UPSERT, WAIT,
 };
-pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
+pub use class::{ClassDecl, ClassMember, ConstructorDecl, DestructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
@@ -124,7 +124,17 @@ impl Display for Visibility {
 #[derive(Debug, Clone)]
 pub struct Declaration {
     pub kind: DeclarationKind,
+    /// The declaration's **start marker**: a zero-width span at its first
+    /// token (annotations and `pub` included). Diagnostics point here, so a
+    /// label underlines the item rather than a whole body.
     pub span: Span,
+    /// The declaration's **extent**: from the same first token through its
+    /// last one (`;`, or the closing `}` of a body).
+    ///
+    /// A consumer that reasons about the item as a region — the formatter,
+    /// which attaches a trailing comment and counts the blank lines around
+    /// it — needs the end; a start marker cannot give it.
+    pub extent: Span,
     pub id: NodeId,
     pub annotations: Vec<Annotation>,
     /// Item-level visibility, stamped by the parser from an optional
@@ -138,11 +148,13 @@ pub struct Declaration {
 impl Declaration {
     /// Construct a declaration with the default crate-private
     /// visibility. The parser overrides [`Declaration::visibility`] when
-    /// a leading `pub` is present.
+    /// a leading `pub` is present, and [`Declaration::extent`] once it
+    /// knows where the item ends.
     pub fn new(kind: DeclarationKind, span: Span, id: NodeId) -> Self {
         Self {
             kind,
             span,
+            extent: span,
             id,
             annotations: vec![],
             visibility: Visibility::Private,

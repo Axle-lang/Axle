@@ -7,6 +7,7 @@ use axle_ast::*;
 #[test]
 fn test_decl_function_simple() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "hello".to_string(),
@@ -49,6 +50,7 @@ fn test_decl_function_with_params() {
         },
     ];
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),
@@ -289,6 +291,7 @@ fn test_generic_param_with_constraints() {
 #[test]
 fn test_constructor_decl() {
     let ctor = ConstructorDecl {
+        span: Span::dummy(),
         params: vec![],
         throws: vec![],
         body: Block::empty(Span::new(0, 2)),

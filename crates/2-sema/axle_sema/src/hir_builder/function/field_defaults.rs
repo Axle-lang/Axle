@@ -68,6 +68,7 @@ pub(crate) fn needs_synthetic_constructor(members: &[ClassMember]) -> bool {
 /// path and cannot come out different.
 pub(crate) fn synthetic_constructor(span: axle_diagnostics::Span) -> ConstructorDecl {
     ConstructorDecl {
+        span,
         params: Vec::new(),
         throws: Vec::new(),
         body: AstBlock::empty(span),

@@ -59,11 +59,10 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
 /// with a blank line guaranteed at the field→non-field boundary even when the
 /// author glued them together.
 fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc {
-    let src = cx.src;
     lower_seq_spaced(
         cx,
         members,
-        |m| zero(member_start(src, m)),
+        |m| zero(member_start(m)),
         member_doc,
         end_pos,
         |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
@@ -107,14 +106,13 @@ fn exception_head(e: &ExceptionDecl) -> Doc {
 /// they are conditional: printed as ordinary members — or, as it was, not
 /// printed at all — the class means something else.
 fn when_doc(cx: &mut LowerCtx, w: &WhenBlock, end_pos: u32) -> Doc {
-    let src = cx.src;
     let head = text(format!("when {} : {}", w.type_param, w.bounds.join(" + ")));
     let items: Vec<StructItem> = w.methods.iter().map(StructItem::Method).collect();
     let inner = cx.indented(|cx| {
         lower_seq(
             cx,
             &items,
-            |it| zero(struct_item_start(src, it)),
+            |it| zero(struct_item_start(it)),
             struct_item_doc,
             end_pos,
             SeqLevel::Item,
@@ -146,12 +144,11 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         generic_params(&s.generic_params),
         supertype_suffix(&s.implements)
     ));
-    let src = cx.src;
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
             &items,
-            |it| zero(struct_item_start(src, it)),
+            |it| zero(struct_item_start(it)),
             struct_item_doc,
             body_end,
             |prev, cur| {
@@ -178,14 +175,13 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         format!(" : {}", supertypes.join(", "))
     };
     let head = text(format!("enum {}{}", e.name, clause));
-    let src = cx.src;
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();
     items.extend(e.methods.iter().map(EnumItem::Method));
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
             &items,
-            |it| zero(enum_item_start(src, it)),
+            |it| zero(enum_item_start(it)),
             enum_item_doc,
             body_end,
             |prev, cur| matches!(prev, EnumItem::Variant(_)) && matches!(cur, EnumItem::Method(_)),
