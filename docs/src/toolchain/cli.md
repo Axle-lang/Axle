@@ -13,7 +13,7 @@ section per subcommand, then the flags that cut across them.
 axle new     <NAME> [--lib | --workspace]
 axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND]
 axle run     [SOURCE] [-O LEVEL] [--release] [-- ARGS]
-axle check   [SOURCE] [--target TRIPLE]
+axle check   [SOURCE] [--target TRIPLE] [--deep]
 axle ports   [SOURCE] [--target TRIPLE]
 axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
@@ -125,12 +125,24 @@ binary that is about to be executed is always built fresh.
 ```bash
 axle check                    # analyse the project, generate nothing
 axle check --target x86_64-unknown-linux-gnu
+axle check --deep             # also lower to LLVM IR and verify it
 ```
 
-Lexes, parses and runs sema. It performs no codegen and no link. `--target`
-selects the port that is active, so the half of a program written for another
-platform can be checked without that platform's toolchain. `check` takes
-`--target` and `--features`.
+Lexes, parses and runs sema. By default it performs no codegen and no link, which
+is what keeps it fast. `--target` selects the port that is active, so the half of
+a program written for another platform can be checked without that platform's
+toolchain. `check` takes `--target`, `--features` and `--deep`.
+
+In a project, `check` answers for the plain build: it reads `[profile.dev]` (its
+`target-cpu` and `target-features` decide which vector widths a loop may ask for,
+and its `opt-level` which transforms run), the way `axle build` does. It takes no
+`--release`.
+
+`--deep` goes one step further after sema: it lowers the program to LLVM IR with
+no optimisation and runs the module verifier, writing and linking nothing. A
+program that passes sema and that code generation would refuse is reported as an
+error, with a non-zero exit, instead of at your first build. The editor's checks
+and the default `axle check` stop at sema and do not show those.
 
 ## `ports`
 
