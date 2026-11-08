@@ -15,6 +15,25 @@ under **Breaking**.
 
 ### Breaking
 
+- **A `mut` parameter of a struct type is the caller's own value.** `fn bump(mut p :
+  Point) { p.x = p.x + 1; }` wrote a private copy, so `bump(a)` left `a` unchanged
+  with no diagnostic; the write now reaches the caller, `p = Point { … }` included, and
+  so does a `mut` parameter handed on to another one. The argument may be a local, a
+  field (`bump(h.pos)`) or an array element (`bump(xs[i])`); a temporary
+  (`bump(make())`) has no place to write to and is handed a copy. A function with
+  such a parameter can no longer be used as a function value (`E0792`): call it
+  directly. A function launched by `spawn`, a constructor, an `async fn` and an
+  `extern "C"` function still receive a copy. Migration: a program that relied on
+  the callee mutating a private copy takes the parameter without `mut`, or builds a
+  copy first.
+
+- **A method declared `self` may no longer call a `mut self` method of a class or
+  through a trait.** `fn twice(self) { self.inc(); }` mutated a receiver declared
+  read-only and compiled; it is now `E0283`. Migration: declare the caller
+  `mut self`. In the standard library `Scanner.nextLine`, `nextI32`, `nextI64`, `nextF64` and `StringBuilder.appendF64`,
+  `appendBool` were declared `self` while they advance a cursor or append; they are
+  `mut self` now, which changes nothing for a caller.
+
 - **An `own self` method may not return a field of a class that declares a
   `drop()`** (`E0788`). The move withheld the object's teardown so the buffer
   was not freed twice, and the withheld teardown was the one that runs the
@@ -125,6 +144,11 @@ under **Breaking**.
   capacity this way.
 
 ### Fixed
+
+- **A `mut` parameter that is only handed on is no longer refused as "never mutated".**
+  `fn f(mut c : Counter) { c.bump(); }` (a `mut self` call on the argument) and
+  `fn twice(mut p : Point) { shift(p); }` (the argument forwarded to another `mut`
+  parameter) were `E0281` though they write the caller's value.
 
 - **A struct field default that names a type resolves it where the struct was
   declared.** A dependency's `mode : Mode = Mode::On` failed in the crate that used the
