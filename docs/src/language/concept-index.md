@@ -67,6 +67,10 @@ section covers it.
 | `unsafe { ... }` block | [FFI → unsafe blocks](../interop/ffi.md#unsafe----blocks) |
 | `new T(...)` | [Memory model](../memory/memory.md) |
 | `share new T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
+| `new T[n]` (a buffer of zeroed slots) | [Memory model → Allocating a buffer](../memory/memory.md#allocating-a-buffer-new-tn) |
+| `unsafe { new unzeroed T[n] }` (slots left unwritten) | [Memory model → Skipping the clearing](../memory/memory.md#skipping-the-clearing-new-unzeroed) |
+| `drop x;` (release by hand) | [Memory model → Releasing by hand](../memory/memory.md#releasing-by-hand-drop) |
+| `share x`, `unshare s`, `downgrade s`, `upgrade w` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 
 ## Parameter prefixes
 
@@ -172,6 +176,7 @@ section covers it.
 | `E0700`, `E0701`, `E0705` | Unimplemented features: a lambda capturing `self` or nested in a capturing lambda (E0700), an `async { … }` block (E0701), a nested type declaration (E0705). `E0702`–`E0704` are unused | [Language tour → Lambdas](./tour.md#lambdas) · [Limits / Uncabled](./tour.md#limits--uncabled) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0787` | `new unzeroed T[n]` outside an `unsafe { }` block | [Reading compiler errors](../errors/errors.md#e0787--new-unzeroed-outside-an-unsafe-block) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |

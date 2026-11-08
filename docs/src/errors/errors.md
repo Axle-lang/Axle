@@ -95,7 +95,7 @@ The catalogue is organised by concern, not by phase:
 | `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) assigned or returned into a `Shared<T>` slot |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
-| `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header |
+| `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is retired — its variant was removed, and no diagnostic emits it.) |
 | `E0283`         | A read-only `self` receiver is mutated — a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` |
