@@ -15,6 +15,8 @@ design page when the question is *why* or *how*.
 - @docs/src/toolchain/cli.md — the whole surface: one section per subcommand, the nine `--emit` kinds, what `-O 0`…`-O 3` each run, the exit codes, and which subcommands take `--target` / `--features`.
 - @crates/6-tools/axle_cli/README.md — the crate behind it: the pipeline it threads, the `--incremental` cache contract (and why one-directional), and the "no `panic!` reaches the user" invariant.
 - @crates/6-tools/axle_bench/README.md — the harness `bench` and `profile` reach as a library rather than a separate binary.
+- @.claude/docs/overview/profiler.md — `axle profile`: the instrumented build versus OS sampling, what the two flamegraphs cover and what they do not (the memory half is a floor; Windows timeouts leave no call tree).
+- @.claude/docs/overview/introspection.md and `axle-guide-mcp` — the question-and-answer surface (`axle_why`, `axle_matrix`, `axle_trace`) that replaces reading dumps.
 - @.claude/docs/codegen/binary/linker.md — the link line the driver spawns, and the order it depends on.
 
 ## The manifest, the project, the ports
@@ -40,3 +42,14 @@ consulted without touching a lowering.
 - @.claude/docs/overview/doc-integrity.md — why the crate READMEs are checked by `axle_doccheck` together with everything else: nothing has to agree with them, so an unchecked claim survives.
 - @crates/6-tools/axle_stdlib_drift/README.md — whether the stdlib artefacts baked into a driver still describe the stdlib on disk, and why that answer cannot live inside `axle_stdlib`.
 - @.claude/docs/overview/watchdogs.md — the gates that hold a shipped artefact to its whole set (`check_staticlib_set_is_complete.sh`, `check_staticlib_toolchain_is_pinned.sh`, `check_toolchain_llvm_matches.sh`).
+
+## Manifest keys that are easy to miss
+
+- `[package] axle = "…"` pins the compiler version a package builds against (`0.19`, `>=0.19`, `=0.19.0`); every driver that compiles — `build`, `run`, `check`, the MCP server — stops before parsing and names both the requirement and the running version.
+- `[profile]` sets `opt-level` per mode (release defaults to `3`), so a project that ships fast writes it once; an explicit `-O` wins.
+- `[fmt]` overrides the formatter for the CLI **and** the editor; `axle fmt` has `--check`, `--diff` and `--json` modes that never write (`axle-docs-fmt`).
+- An unrecognised manifest key is **ignored**, not reported — a typo is silent; check a key against @docs/src/toolchain/manifest.md before trusting it.
+
+## Then
+
+`axle-docs-public` for the user-facing toolchain pages (`docs/src/toolchain/`), `axle-hunt-tools` to audit these crates, `axle-guide-findery` to locate where a flag is read.

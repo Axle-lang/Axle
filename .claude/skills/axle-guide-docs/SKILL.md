@@ -41,7 +41,7 @@ work, never history; `git log` is the history.
 
 ## The archive — where a finding that is not open work goes
 
-- @.claude/audit/README.md — the snapshot tree, filed by theme: what a fiche holds that a ledger entry cannot (why it is a risk, which test closes it, what was tried and dropped), and the one path out — `reviews/` → `decisions/` | `design/` | ledger.
+- @.claude/audit/README.md — the snapshot tree, filed by theme: what a fiche holds that a ledger entry cannot (why it is a risk, which test closes it, what was tried and dropped), and the one path out — `reviews/` → `decisions/` | `proposals/` | ledger.
 - @.claude/audit/AXLE_PERF_DEBUG_GUIDE.md — the perf/debug tooling (benchmarking, reading IR and asm, profiling, LLVM verify).
 
 An open finding belongs in the ledger, never only in a fiche: a residual that
@@ -55,3 +55,9 @@ or it is not verified at all, including one you are about to add.
 - @.claude/docs/north-star.md — what is design-only versus shipped, which is the claim a feature page is most likely to drift from.
 - @.claude/docs/overview/philosophy.md — the decisions a change can be judged against: no GC, no borrow checker, what replaces them.
 - @.claude/docs/overview/introspection.md — when the page should be a way to ask the compiler rather than a table restating its current behaviour.
+
+## The public surface and finding stale pages
+
+- The user-facing tree has its own router, `axle-docs-public` (sections, front matter, the generated stdlib reference, when a new page is justified).
+- To find what a change left stale, query by *concept* as well as by name — prose drifts without sharing a word with the old identifier: `axle-guide-findery` (a batch over `docs`, `docs/**` and `crates/**`), then `cargo run -p axle_doccheck -- --full` for the mesh and coverage readings.
+- Ledger work (add, close, id table): `axle-guide-roadmap`.

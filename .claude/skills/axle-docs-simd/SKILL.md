@@ -22,6 +22,8 @@ lexer → sema → HIR → codegen → runtime for the whole subsystem.
 - @.claude/docs/simd/builtins/arithmetic-and-reduction.md — `Fma`, `Sum`, `Max`, `Min`.
 - @.claude/docs/simd/builtins/compare-and-mask.md — `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`: mask representation and NaN behaviour.
 - @.claude/docs/simd/builtins/lanes.md — `Extract` and `Insert`.
+- @.claude/docs/simd/builtins/lanewise.md — the nine lane-by-lane integer operations (`LaneMin`, `LaneMax`, `Abs`, saturating add/sub, `MulHigh`, `DotPairs`, `LeadingZeros`, …): each must match the lane's signedness exactly.
+- @.claude/docs/simd/builtins/convert.md — `Convert`, `Saturate`, `Reinterpret`: changing the lane type, with sign and overflow behaviour stated.
 
 ## Operators
 

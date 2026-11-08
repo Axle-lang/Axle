@@ -10,6 +10,7 @@ not a slogan: every clause below was paid for by a bug a green gate hid.
 
 ## Which surface holds which contract
 
+- @.claude/docs/overview/test-suite.md — the map of every surface that proves the compiler, with what a red in each one means and how to pick the layer for a new test.
 - @CONTRIBUTING.md — `## Writing tests` and `## Definition of done`: the suite CI runs, in order, plus the staticlib and LLVM prerequisites without which a run proves nothing.
 - @tests/samples/README.md — the corpus layout: `compile_pass/`, `compile_fail/` (where the **error code is part of the contract**), `pending_features/`, and how to add a sample.
 - @.claude/rules/CONVENTIONS.md §9 — CONV-032 (naming `test_<unit>_<scenario>_<expected>`), CONV-033 (happy path **and** an error case), CONV-034 (the samples and the invariants are authoritative on what compiles).
@@ -38,7 +39,15 @@ lint pass for that reason.
 ## The run that can actually fail
 
 - Every `cargo test` and `cargo build` runs in the **`guard`** agent, not the main loop (`CLAUDE.md` §1, rule 11): it returns the exit code and the lines that carry information, and has no `Edit` — a red run comes back to be fixed, not adjusted away. `--list` and `--help` are reads and stay.
-- `cargo test -p axle_cli --test integration` compiles **and runs** the samples: a double-free shows up as a wrong exit code or a SIGSEGV, which no IR-text assertion would catch.
+- `cargo test -p axle_cli --test integration` compiles **and runs** the samples: a double-free shows up as a wrong exit code or a SIGSEGV, which no IR-text assertion would catch. Three sweeps that rebuild the whole corpus at several settings (`codegen_unit_equivalence`, `opt_floor_equivalence`, `alloc_balanced`) are `#[ignore]`d so that run stays quick; `cargo test -p axle_cli --test integration -- --ignored` runs exactly those, and CI does.
 - The four staticlibs are separate targets — `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor` — and nothing builds them for you. `RuntimeLibNotFound` means they are missing; tests green against behaviour you removed means an archive from before a toolchain bump.
 - `tools/hooks/before_done.sh` is the advisory `Stop` hook (`cargo fmt` + `axle_internal_lint`). It replaces nothing: it prints and exits 0 by construction.
 - @.claude/docs/overview/pipeline.md — what a stage-by-stage dump can tell you when a sample's failure is not obvious from its exit code.
+
+## More surfaces that hold a contract
+
+- **Sample headers.** A `compile_pass` sample may carry `// EXPECTED_EXIT: N` (compiled **and run**) and `// EXPECTED_STDERR: <text>`; a `compile_fail` sample carries `// EXPECT_ERROR: Exxxx` (the code is part of the contract). The Euler-style `tests/samples/problems/` runner compares each program's one printed line to a solutions file and enforces a `PASS_FLOOR`.
+- **IR guards.** `axle_cli/tests/integration/*_ir.rs` read the emitted IR (raw when the point is what codegen wrote, optimised when it is what survived); `bench_ir_floor` holds every shipped benchmark's bounds traps and instruction count at O1/O2 and fails in **both** directions — lower a row in the change that earned it.
+- **Fuzzing.** `crates/axle_fuzz` (its own workspace) drives lex → parse → sema → codegen → `module.verify()` and the runtime arena, refcount and exception paths; the real build does not run `module.verify()`, so this is the gate that sees invalid-but-linkable IR.
+- **MCP.** `axle_expect_fail` authors a `compile_fail` fixture with its codes; `axle_verify` re-parses and verifies emitted IR (`axle-guide-mcp`).
+- Sweeps for hardening are `axle-guide-bug-hunt`; per-region test growth lists live in the `axle-hunt-*` maps.

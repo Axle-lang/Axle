@@ -23,12 +23,15 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 26 crates, L0–L4, R-01…R-
 - @.claude/docs/north-star.md — the coherent **target** surface against where the shipped branch stands; tells an intended-but-unbuilt construct from an absent one.
 - @.claude/docs/overview/ports.md — one module path, one implementation per target, with no `cfg` expression language (`@target(os = …)`).
 - @.claude/docs/overview/introspection.md — asking the compiler why an optimisation did not apply: the `axle_mcp` tools over the decision journal and the pass trace.
+- @.claude/docs/overview/profiler.md — `axle profile`: the hooks codegen emits, the per-thread call tree the runtime keeps, the dump and the name table, the flamegraphs, and what the profile cannot see.
 
 ## The L0 kernels
 
 - @.claude/docs/overview/kernels.md — the two crates below every Axle domain type (`axle_sema_kernel`, `axle_codegen_kernel`) and what "language-agnostic mechanism" buys.
 - @.claude/docs/overview/kernels/pass-scheduler.md — the pass driver every sema table rides: entries, tiers, ordering constraints, the opaque unit/sink/context it threads.
+- @.claude/docs/overview/test-suite.md — every place the compiler is proven (units, invariants, samples, compile-and-run, IR guards, the IR floor, the sweeps, doc blocks, gates, fuzzing) and how to choose the layer for a new test.
 - @.claude/docs/overview/kernels/dataflow.md — the reusable fixpoint solver skeletons (least fixpoint of a monotone predicate, per-domain instantiations).
+- @.claude/docs/overview/kernels/annotations.md — the annotation engine: a `Registry` of `Spec`s and one `resolve` walk yielding the values a site states and the typed refusals.
 - @.claude/docs/overview/kernels/induction.md — the induction algebra: polynomials over opaque keys, affine recurrences over a loop nest, the covered span and the wrap argument a precheck rests on.
 - @.claude/docs/overview/kernels/domains.md — the abstract domains: the interval lattice, the difference-bound constraints, the bounds oracle.
 - @.claude/docs/overview/kernels/graph.md — control-flow graphs and the dominance oracle over caller-minted node ids.
