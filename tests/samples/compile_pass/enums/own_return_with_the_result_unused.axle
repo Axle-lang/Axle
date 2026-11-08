@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// The call's result is bound and never read: the optimiser may drop the dead
+// binding, but the payload teardown names it by id, so the binding stays bound
+// for as long as that teardown reads it.
+enum Value { Number(i32), Label(string) }
+
+fn pass_through(own x : Value) : Value {
+    return x;
+}
+
+fn main() : i32 {
+    let a : Value = Value::Label("a" + "b");
+    let b = pass_through(a);
+    return 0;
+}

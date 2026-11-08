@@ -13,7 +13,11 @@ the removal until a round removes nothing:
 - **An unused local with a pure initializer.** A `let x = pure_expr;` whose
   binding is never read is dropped. A local that is written but never read is
   kept: its assignment survives, because it is not a pure leaf, and that
-  assignment needs the declaration to write into.
+  assignment needs the declaration to write into. A binding named by a
+  compiler-inserted teardown (`DropEnumPayload`, `DropClosureEnv`) is read too:
+  those statements carry a `LocalId`, not an expression, so the pass reads it
+  off the statement. After `inline_trivial` turns `let b = f(a)` into a pure
+  init, dropping the declaration would leave the teardown on an unbound local.
 - **A pure expression statement.** A bare expression statement with no side
   effect is dropped. `f();` is kept, because the call is the side effect.
 

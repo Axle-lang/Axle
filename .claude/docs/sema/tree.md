@@ -1120,7 +1120,7 @@ src/
       range_check.rs                          80
       return_type.rs                          98
       shared_value_type.rs                    55
-  hir_passes/                              39476  (226 fichiers)
+  hir_passes/                              39489  (226 fichiers)
     mod.rs                                    54
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1382,8 +1382,8 @@ src/
         narrow.rs                            286
         three_way.rs                         136
         vector.rs                             82
-    redundancy/                              931  (5 fichiers)
-      dce.rs                                 140
+    redundancy/                              944  (5 fichiers)
+      dce.rs                                 153
       mod.rs                                   5
       cse/                                   786  (3 fichiers)
         key.rs                               251
