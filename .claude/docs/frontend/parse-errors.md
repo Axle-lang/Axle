@@ -58,11 +58,34 @@ named `loop`, `def` or `and`, and a function named `not` called with parentheses
 pinned by tests that assert **one** error, a span on exactly the word, a hint naming the correct form, and the
 lookalike identifier still parsing (`statements/foreign_tests.rs`).
 
+## A refusal of the whole statement
+
+Most errors leave the cursor in the middle of the statement, and resynchronising from there
+(`synchronize_in_block`: skip to the next token that can start a statement) is the right guess. A refusal of the
+**shape** of a statement is different: a nest or a chain past its bound
+([`README.md`](README.md#bounded-depth)) stops the parser deep inside the construct, where every token left still
+looks like the start of a statement, and resynchronising would read them one by one, each earning an error of its
+own for one mistake.
+
+So such an error carries `Recovery::DiscardStatement` (`ParseError::discarding_statement`), and the block loop that
+catches it returns to where the statement began and consumes all of it (`discard_statement_from`). Where a
+statement ends depends on how it begins: one that carries a block ends at the `}` of its body and goes on through
+`else`, `catch`, `finally`, or the `while` of a `do`; any other ends at its `;`. Brackets are balanced on the way,
+and a closer with nothing open belongs to the enclosing block and is left alone.
+A `do … while (cond);` ends at the `;` after its condition, and an `@annotation(…)` or `defer` in front of a
+statement does not change what kind of statement it is.
+
+The refusals are signposted (a hint names the way out: a `let`, a function, a `match`), so a speculative parse
+reports one instead of retrying another reading of the same text.
+
 ## Adding a refusal
 
 1. Name the shape that cannot be anything else; write the **negative** test first.
 2. Put the message and the hint in `messages.rs` as constants (CONV-008).
-3. Consume the construct (`skip_head_and_block`) so no cascade follows.
+3. Consume the construct (`skip_head_and_block`) so no cascade follows, and mark the error
+   `ParseError::already_consumed`: the block, the type body and the top level skip a token before they scan for the
+   next item, so a refusal that already consumed its construct would otherwise lose the first token of what
+   follows (`Recovery::AlreadyConsumed`, read through `ParseError::resynchronises`).
 4. Assert in a test: error count is one, the span covers exactly the word, the hint names the form, and the
    lookalike name still parses.
 5. Update the public table in `docs/src/errors/errors.md` ("A construct from another language").

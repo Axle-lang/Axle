@@ -5,7 +5,7 @@ use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::messages;
-use crate::parser::Parser;
+use crate::parser::{Nesting, Parser};
 
 mod paren;
 
@@ -65,7 +65,7 @@ fn mark_dyn(ty: AxleType) -> AxleType {
 
 impl Parser {
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
-        self.with_depth(|p| p.parse_type_inner())
+        self.with_depth(Nesting::Expression, |p| p.parse_type_inner())
     }
 
     fn parse_type_inner(&mut self) -> Result<AxleType, ParseError> {
@@ -185,7 +185,9 @@ impl Parser {
             // Anything else after it in type position is a mistake worth naming.
             Token::Extern => {
                 let abi = self.parse_extern_marker()?;
-                let ty = self.parse_base_type()?;
+                // `extern "C" extern "C" …` re-enters this function without going
+                // through `parse_type`, the entry that is bounded.
+                let ty = self.with_depth(Nesting::Expression, |p| p.parse_base_type())?;
                 let AxleType::Function {
                     params,
                     return_type,
@@ -356,7 +358,9 @@ impl Parser {
     pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
         use axle_ast::ExpressionKind;
 
+        let mut links = 0;
         while self.check(&Token::LBracket) {
+            self.count_chain_link(&mut links)?;
             self.advance();
             let size = if !self.check(&Token::RBracket) {
                 let size_expr = self.parse_expression()?;

@@ -71,6 +71,10 @@ emits LLVM IR but fails `module.verify()` is a backend bug. The
 target asserts on verify failure so cargo-fuzz captures the input as
 a reproducer.
 
+`intensive_fuzz` writes each input to `intensive_fuzz.last` in the working directory
+before it runs it. A parser that overflows its stack aborts the whole process, and
+that file is then the reproducer.
+
 `fuzz_hir_meta_roundtrip` seeds from `target/**/build/*/out/*_meta.bin`
 — run `cargo build --workspace` once before the seed script to have
 real metadata blobs to mutate.

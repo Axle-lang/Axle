@@ -150,6 +150,33 @@ pub const HIR_REWRITE_FIXPOINT_ROUNDS: u32 = 3;
 /// hand-written or generated source (real code peaks in the low tens).
 pub const MAX_PARSE_DEPTH: usize = 32;
 
+/// Hard cap on nested **statements**: a block inside a block, a body inside a
+/// body, one more `else if` on a ladder, a `defer` of a `defer`.
+///
+/// [`MAX_PARSE_DEPTH`] bounds the recursion the *parser* performs for
+/// expressions and types, and a statement nest never passes through those
+/// entries. Yet the parser is not the only recursive reader of the tree it
+/// builds: sema's lowering, the formatter and the language server each recurse
+/// once per level of it, and a statement level costs them far more stack than an
+/// expression level. The parser is the one place that can refuse the tree before
+/// they see it, so the bound lives here. It sits below the depth at which the
+/// heaviest of those readers overflows the smallest shipped stack (a Windows main
+/// thread), with margin, and far above what hand-written or generated code
+/// nests. A ladder that long is a `match`, and the diagnostic says so.
+pub const MAX_STATEMENT_DEPTH: usize = 32;
+
+/// Hard cap on the **links of one chain**: the operators of `a + b + c + …`, the
+/// calls and selectors of `a.b().c[0]`, the suffixes of `i32[][]`.
+///
+/// A chain is built by a loop, so the parser's own recursion stays flat however
+/// long it is, and [`MAX_PARSE_DEPTH`] never sees it. The tree it leaves is as
+/// deep as the chain is long, though, and every reader of the tree recurses along
+/// it. The bound is the longest chain the parser will fold: below where the
+/// heaviest reader overflows the smallest shipped stack once it also carries the
+/// deepest nest the other caps admit, and above any expression written by hand
+/// (a generated one is split over `let` bindings).
+pub const MAX_EXPRESSION_CHAIN: usize = 128;
+
 /// Size in bytes above which an array literal initializer is routed
 /// to a heap allocation rather than an entry-block alloca. Below the
 /// threshold sema picks `HirAllocStrategy::StackAlloca` ; above, it

@@ -100,6 +100,118 @@ impl Parser {
         }
     }
 
+    /// Return to `start`, the first token of a statement that was refused as a
+    /// whole, and consume all of it, leaving the cursor on what follows.
+    ///
+    /// The refusal of a nest or a chain stops the parser deep inside the construct,
+    /// where each token left still looks like the beginning of a statement. Reading
+    /// them with [`Self::synchronize_in_block`] would earn an error apiece for one
+    /// mistake, so the construct is dropped instead — the same rule as a refusal
+    /// that [`Self::skip_head_and_block`] consumes.
+    pub(crate) fn discard_statement_from(&mut self, start: usize) {
+        self.pos = start;
+        self.skip_statement();
+    }
+
+    /// Consume one statement from the cursor, and nothing after it.
+    ///
+    /// Where a statement ends depends on how it begins. One that carries a block
+    /// (`if`, a loop, `match`, `try`, `unsafe`, a bare `{`, and a `defer` or an
+    /// `@annotation` before any of them) ends at the `}` that closes its body, and a statement that carries
+    /// another part after it (`else`, `catch`, `finally`, the `while` of a
+    /// `do`) goes on through that part. Any other ends at its `;`. Brackets are
+    /// balanced on the way, so neither a `;` nor a `}` inside a bracket ends
+    /// anything, and a closer with nothing open belongs to the enclosing block and
+    /// is left unconsumed.
+    fn skip_statement(&mut self) {
+        let head = self.statement_head();
+        let started_with_do = matches!(head, Token::Do);
+        let ends_at_brace = Self::carries_a_block(&head);
+        let mut seeking_semicolon = false;
+        let mut open = 0usize;
+        while !self.is_at_end() {
+            match self.peek() {
+                Token::LParen | Token::LBracket | Token::LBrace => open += 1,
+                Token::RParen | Token::RBracket => open = open.saturating_sub(1),
+                Token::RBrace => {
+                    if open == 0 {
+                        return;
+                    }
+                    open -= 1;
+                    if open == 0 && ends_at_brace && !seeking_semicolon {
+                        self.advance();
+                        match self.peek() {
+                            Token::Else | Token::Catch | Token::Finally => continue,
+                            // The `while (cond);` of a `do` ends at its `;`, which a
+                            // statement that ends at a brace would otherwise skip.
+                            Token::While if started_with_do => {
+                                seeking_semicolon = true;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        self.match_token(&Token::Semicolon);
+                        return;
+                    }
+                }
+                Token::Semicolon if open == 0 && (!ends_at_brace || seeking_semicolon) => {
+                    self.advance();
+                    return;
+                }
+                _ => {}
+            }
+            self.advance();
+        }
+    }
+
+    /// The token that says what kind of statement is at the cursor: the first one
+    /// after any `@annotation(…)` and `defer` that decorate it.
+    fn statement_head(&self) -> Token {
+        let mut at = 0;
+        loop {
+            match self.peek_ahead(at) {
+                Token::Defer => at += 1,
+                Token::At => {
+                    // `@`, the annotation's name, and its argument list when it has one.
+                    at += 2;
+                    if matches!(self.peek_ahead(at), Token::LParen) {
+                        let mut depth = 0usize;
+                        loop {
+                            match self.peek_ahead(at) {
+                                Token::LParen => depth += 1,
+                                Token::RParen => depth = depth.saturating_sub(1),
+                                Token::Eof => return Token::Eof,
+                                _ => {}
+                            }
+                            at += 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// Whether a statement that begins with `head` ends at the `}` of its body
+    /// rather than at a `;`.
+    fn carries_a_block(head: &Token) -> bool {
+        matches!(
+            head,
+            Token::LBrace
+                | Token::Unsafe
+                | Token::If
+                | Token::For
+                | Token::While
+                | Token::Do
+                | Token::Match
+                | Token::Try
+                | Token::Synchronized
+        )
+    }
+
     /// Synchronise after a statement error *inside a block*: advance to
     /// the next token that can start a statement, or to the block's `}`
     /// / end of input, without consuming that boundary so the enclosing

@@ -1030,7 +1030,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10149  (75 fichiers)
+  hir_checks/                              10147  (75 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1111,8 +1111,8 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               119
       value_trait_use.rs                      80
-    types/                                   634  (8 fichiers)
-      aggregate_equality.rs                  147
+    types/                                   632  (8 fichiers)
+      aggregate_equality.rs                  145
       enum_payload.rs                         45
       mod.rs                                  18
       nullable_repr.rs                       128
@@ -1464,6 +1464,7 @@ src/
       operators.rs                           156
       scope.rs                               125
       simd.rs                                660
+      types.rs                               160
 ```
 
 ### `axle_hir_facts` — the shared fact layer

@@ -44,8 +44,11 @@ impl Parser {
                 Ok(Some(StructBodyMember::Method(method))) => methods.push(method),
                 Ok(None) => {}
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }
@@ -124,12 +127,21 @@ mod tests {
         for qualifier in ["own", "shared"] {
             let src = format!("class C {{ inner : {qualifier} Leaf; }}");
             let tokens = tokenize(&src).expect("lex");
-            let err = crate::parse(tokens).expect_err("a field qualifier must be refused");
-            assert!(
-                err.iter()
-                    .any(|e| e.message == crate::messages::ERR_FIELD_OWNERSHIP_QUALIFIER),
-                "{qualifier}: {err:?}"
+            let (program, errors) = crate::parse_recovering(tokens);
+            assert_eq!(
+                errors.len(),
+                1,
+                "{qualifier}: one mistake is one error: {errors:?}"
             );
+            assert_eq!(
+                errors[0].message,
+                crate::messages::ERR_FIELD_OWNERSHIP_QUALIFIER
+            );
+            let field_kept = program.declarations.iter().any(|d| {
+                matches!(&d.kind, axle_ast::DeclarationKind::Class(c)
+                    if c.members.iter().any(|m| matches!(m, axle_ast::ClassMember::Field(f) if f.name == "inner")))
+            });
+            assert!(field_kept, "{qualifier}: the field survives its qualifier");
         }
     }
 

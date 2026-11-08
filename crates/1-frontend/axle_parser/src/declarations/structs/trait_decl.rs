@@ -54,8 +54,11 @@ impl Parser {
                 Ok(TraitBodyItem::Method(m)) => methods.push(m),
                 Ok(TraitBodyItem::Impl(block)) => impls.push(block),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }

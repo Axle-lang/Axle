@@ -41,8 +41,11 @@ impl Parser {
                 Ok(EnumBodyMember::Variant(variant)) => variants.push(variant),
                 Ok(EnumBodyMember::Method(method)) => methods.push(method),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }

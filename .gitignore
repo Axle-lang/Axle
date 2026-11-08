@@ -276,3 +276,4 @@ Vagrantfile.local
 
 # Claude
 .claude/settings.local.json
+intensive_fuzz.last

@@ -54,6 +54,44 @@ fn refusal_at_after(source: &str, anchor: &str, word: &str) -> ParseError {
     error
 }
 
+/// The names of the functions `source` still declares after its refusals: an item
+/// that follows a refused construct is read whole, not swallowed by it.
+fn function_names(source: &str) -> Vec<String> {
+    let tokens = tokenize(source).expect("the source lexes");
+    crate::parse_recovering(tokens)
+        .0
+        .declarations
+        .iter()
+        .filter_map(|d| match &d.kind {
+            axle_ast::DeclarationKind::Function(f) => Some(f.name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A refusal consumes what it refuses and nothing after it. Each follow-up here
+/// starts with the token a resynchronising scan would skip first.
+#[test]
+fn test_refusal_leaves_the_next_item_to_be_read() {
+    let after_return_arrow =
+        "fn helper() -> i32 { return 1; }\nfn main() : i32 { let x : i32 = 0; return x; }";
+    assert_eq!(errors_of(after_return_arrow).len(), 1);
+    assert!(function_names(after_return_arrow).contains(&"main".to_string()));
+
+    let after_foreign_block =
+        "fn main() : i32 {\n    loop { break; }\n    if (true) { } else { }\n    return 0;\n}";
+    assert_eq!(errors_of(after_foreign_block).len(), 1);
+    assert!(function_names(after_foreign_block).contains(&"main".to_string()));
+
+    let in_a_class = "class C { fn a() -> i32 { return 1; } fn b() : i32 { return 2; } }";
+    assert_eq!(
+        errors_of(in_a_class).len(),
+        1,
+        "{:#?}",
+        errors_of(in_a_class)
+    );
+}
+
 fn hint_of(error: &ParseError) -> &str {
     error.hint.as_deref().expect("the refusal carries a hint")
 }

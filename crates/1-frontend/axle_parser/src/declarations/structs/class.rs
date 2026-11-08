@@ -109,8 +109,11 @@ impl Parser {
                 Ok(BodyItem::Member(member)) => members.push(member),
                 Ok(BodyItem::When(block)) => when_blocks.push(block),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }
@@ -206,7 +209,9 @@ impl Parser {
         // A field owns what its type says (`T`, `Shared<T>`, `Weak<T>`); a
         // qualifier in front of the type would say nothing the type does not.
         if self.at_field_ownership_qualifier() {
-            return Err(self.error(ERR_FIELD_OWNERSHIP_QUALIFIER));
+            let refusal = self.error(ERR_FIELD_OWNERSHIP_QUALIFIER);
+            self.add_error(refusal);
+            self.advance();
         }
 
         let mut field_type = self.parse_type()?;

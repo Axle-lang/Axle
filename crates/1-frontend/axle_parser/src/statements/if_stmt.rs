@@ -5,7 +5,7 @@ use axle_ast::{Statement, StatementKind};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::parser::Parser;
+use crate::parser::{Nesting, Parser};
 
 impl Parser {
     /// Parse if statement
@@ -22,8 +22,10 @@ impl Parser {
 
         let (else_block, else_if) = if self.match_token(&Token::Else) {
             if self.check(&Token::If) {
-                // else if - parse as nested if statement
-                let else_if_stmt = Box::new(self.parse_if()?);
+                // else if - parse as nested if statement. The tree nests one level
+                // per link, and the link re-enters `parse_if` without going through
+                // `parse_statement`, so it is charged to the statement budget here.
+                let else_if_stmt = Box::new(self.with_depth(Nesting::Statement, |p| p.parse_if())?);
                 (None, Some(else_if_stmt))
             } else {
                 // else block

@@ -52,6 +52,30 @@ Where a prefix does not decide the construct (`new T[n]` against `new T(args)`, 
   other branch to try, and replacing it with the next branch's "expected `)`" would blame a token nobody
   wrote.
 
+## Bounded depth
+
+The parser is the one place that can refuse a tree before the readers that come after it meet it. Sema's lowering,
+the formatter and the language server each recurse once per level of what the parser built, and an overflow aborts
+the process instead of earning a diagnostic. So the parser bounds the **depth of the tree**, in three shapes, each
+with its own constant in `axle_common::limits`:
+
+| Shape | What deepens the tree | Bound | Where it is counted |
+|---|---|---|---|
+| expressions and types | a parenthesised operand, a generic argument, a lambda body, a right-associative operator | `MAX_PARSE_DEPTH` | `with_depth(Nesting::Expression, …)` around `parse_expression_bp` and `parse_type` (and the `extern` marker of a type, which re-enters the base-type parser) |
+| statements | a block inside a block, one more `else if` on a ladder, a `defer` of a `defer` | `MAX_STATEMENT_DEPTH` | `with_depth(Nesting::Statement, …)` around `parse_statement` and around each `else if` link |
+| chains | the operators of `a + b + c`, the calls and selectors of `a.b().c[0]`, the suffixes of `i32[][]` | `MAX_EXPRESSION_CHAIN` | `count_chain_link` in the Pratt loop and in `parse_array_suffix` |
+
+A chain needs its own bound because a loop builds it: the parser's recursion stays flat however long it is, and yet
+the tree is as deep as the chain is long. A statement nest needs its own because it never passes through an
+expression entry. The numbers sit below the depth at which the heaviest reader overflows the smallest shipped stack
+(a Windows main thread), with margin, and above anything the repository's own programs write; an `else if` ladder
+that long is a `match`, and the diagnostic says so.
+
+The bound is only worth its number if what it admits is readable, so a test in `axle_sema`
+(`crates/2-sema/axle_sema/src/tests/nesting_limits.rs`) builds the deepest program the parser accepts in each shape, and all of them at once,
+and analyses it on a 1 MiB stack. A refusal is a signposted error that **discards the whole statement** it
+interrupted (see [`parse-errors.md`](parse-errors.md)), so one construct past a bound earns one error.
+
 ## Recovery
 
 `parse_program` calls `parse_top_level_item` and, on an error, records it and **synchronises** to the next
@@ -83,7 +107,6 @@ a fixed point.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Depth bound on nested **statements** | not built: `with_depth` bounds only the two recursion entries `parse_expression_bp` and `parse_type` (at `limits::MAX_PARSE_DEPTH`, answered by a "nesting is too deep" error), so deeply nested blocks or `if` statements overflow the stack instead of earning an error | `parser/mod.rs` (`with_depth`) around the block and statement recursion |
 | A lossless tree (trivia on every node) | not built; extents plus a comment scan were enough for the formatter | [`../fmt/ast-trivia.md`](../fmt/ast-trivia.md), Phase 3 |
 
 ## See also

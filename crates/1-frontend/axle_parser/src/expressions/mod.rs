@@ -47,11 +47,6 @@ use crate::parser::{Nesting, Parser, Speculation};
 /// names side by side are never an expression.
 pub(crate) const WORD_OPERATORS: [(&str, &str); 2] = [("and", "&&"), ("or", "||")];
 
-/// Operators other languages spell as words, with the symbol each is written as
-/// here. A word right after a finished operand can only be one of them: two
-/// names side by side are never an expression.
-const WORD_OPERATORS: [(&str, &str); 2] = [("and", "&&"), ("or", "||")];
-
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;
 

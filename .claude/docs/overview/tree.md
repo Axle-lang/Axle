@@ -302,7 +302,7 @@ src/
   lib.rs                                      59
   messages.rs                                388
   operator.rs                                 96
-  patterns.rs                                271
+  patterns.rs                                279
   types.rs                                   388
   declarations/                             2690  (19 fichiers)
     annotations.rs                            79
@@ -342,7 +342,7 @@ src/
   parser/                                    954  (5 fichiers)
     cursor.rs                                316
     mod.rs                                   258
-    nesting_tests.rs                         332  [test]
+    nesting_tests.rs                         343  [test]
     recovery.rs                              380
     tests.rs                                 498  [test]
   statements/                               1301  (10 fichiers)
@@ -357,6 +357,7 @@ src/
     throw_try.rs                             125
     variables.rs                             171
   types/                                      94  (1 fichiers)
+    paren.rs                                  94
 ```
 
 `axle_hir`:

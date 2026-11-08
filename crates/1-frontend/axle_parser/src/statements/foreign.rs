@@ -118,11 +118,7 @@ impl Parser {
             self.match_token(&Token::If);
             self.skip_head_and_block();
         }
-        Some(ParseError::with_hint(
-            foreign.message(&word),
-            span,
-            foreign.hint(),
-        ))
+        Some(ParseError::with_hint(foreign.message(&word), span, foreign.hint()).already_consumed())
     }
 
     /// The refusal owed to `for x in xs` and `for (x : xs)`, with the cursor just
@@ -144,11 +140,14 @@ impl Parser {
         let span = self.current_span();
         self.advance();
         self.skip_head_and_block();
-        Some(ParseError::with_hint(
-            messages::for_head_separator(separator),
-            span,
-            messages::HINT_FOR_HEAD_SEPARATOR,
-        ))
+        Some(
+            ParseError::with_hint(
+                messages::for_head_separator(separator),
+                span,
+                messages::HINT_FOR_HEAD_SEPARATOR,
+            )
+            .already_consumed(),
+        )
     }
 
     /// The refusal owed to `fn f() -> T` and `fn f() T {`, with the cursor just
@@ -169,11 +168,7 @@ impl Parser {
         let span = self.current_span();
         self.advance();
         self.skip_head_and_block();
-        Some(ParseError::with_hint(
-            message,
-            span,
-            messages::HINT_RETURN_TYPE,
-        ))
+        Some(ParseError::with_hint(message, span, messages::HINT_RETURN_TYPE).already_consumed())
     }
 
     /// `true` when the tokens from `offset` ahead are a balanced `( … )` and then

@@ -11,7 +11,7 @@ use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_MATCH_ARM_SEPARATOR};
-use crate::parser::Parser;
+use crate::parser::{Nesting, Parser};
 
 impl Parser {
     /// Parse a single base pattern (without Or).
@@ -193,7 +193,15 @@ impl Parser {
     }
 
     /// Parse pattern (for match) — supports Or-patterns: Pat1 | Pat2
+    ///
+    /// A struct pattern holds a pattern per field (`P { a: P { a: … } }`), so this
+    /// entry re-enters itself without passing through an expression entry; it is
+    /// bounded like one.
     pub(crate) fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
+        self.with_depth(Nesting::Expression, |p| p.parse_pattern_inner())
+    }
+
+    fn parse_pattern_inner(&mut self) -> Result<Pattern, ParseError> {
         let first = self.parse_base_pattern()?;
 
         // Check for Or-pattern: Pat1 | Pat2 | ...

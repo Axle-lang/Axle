@@ -287,6 +287,8 @@ mod depth_and_inline {
         assert!(limits::MAX_INHERITANCE_DEPTH > 0);
         assert!(limits::MAX_INSTANTIATE_DEPTH > 0);
         assert!(limits::MAX_PARSE_DEPTH > 0);
+        assert!(limits::MAX_STATEMENT_DEPTH > 0);
+        assert!(limits::MAX_EXPRESSION_CHAIN > 0);
     }
 
     /// The parse-depth cap must sit well below where recursive descent
@@ -296,6 +298,20 @@ mod depth_and_inline {
         assert!(
             limits::MAX_PARSE_DEPTH <= 64,
             "parse depth must stay well under stack limits"
+        );
+    }
+
+    /// The three tree-depth caps are the same promise made for three shapes of
+    /// tree, and each must stay far below the smallest shipped stack. A chain is
+    /// allowed to be longer than a nest because a link costs a reader less stack
+    /// than a level does, never the reverse.
+    #[test]
+    fn test_tree_depth_caps_rank_by_what_a_level_costs() {
+        assert!(limits::MAX_STATEMENT_DEPTH <= 64);
+        assert!(limits::MAX_EXPRESSION_CHAIN <= 512);
+        assert!(
+            limits::MAX_STATEMENT_DEPTH <= limits::MAX_EXPRESSION_CHAIN,
+            "a statement level costs more stack than a chain link"
         );
     }
 
