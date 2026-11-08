@@ -1,5 +1,6 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_common (L1), axle_ast (L1), axle_lexer (L2), axle_parser (L2).
+//! Depends on: axle_common (L1), axle_ast (L1), axle_lexer (L2), axle_parser (L2),
+//! axle_project (L3).
 //!
 //! Axle source formatter.
 //!
@@ -27,16 +28,21 @@
 
 pub(crate) mod comments;
 pub mod config;
+pub mod diff;
 pub(crate) mod doc;
 pub(crate) mod error;
 pub(crate) mod lower;
+mod project;
+mod source;
 
 use std::collections::HashMap;
 
 use comments::Trivia;
-pub use config::{FmtConfig, FmtOverrides};
+pub use config::{FmtConfig, FmtOverrides, UseLayers, UseSort};
+pub use diff::{line_diff, render_plain, DiffLine, DiffLineKind};
 pub use error::FmtError;
 use lower::{lower_program, LowerCtx};
+pub use project::config_for_project;
 
 /// Format `source` under `cfg`.
 ///
@@ -59,7 +65,7 @@ pub fn format_source(source: &str, cfg: &FmtConfig) -> Result<String, Vec<FmtErr
         cfg,
         src: source,
         trivia: Trivia::scan(source),
-        field_align: HashMap::new(),
+        decl_field_cols: HashMap::new(),
         indent_cols: 0,
         in_interpolation: false,
     };

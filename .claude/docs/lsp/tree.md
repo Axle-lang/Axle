@@ -135,7 +135,7 @@ src/
   requests.rs                                434
   requests_nav.rs                             85
   selection.rs                                83
-  server.rs                                  441
+  server.rs                                  437
   stdlib.rs                                   93
   type_hierarchy.rs                          186
   type_nav.rs                                105
@@ -179,14 +179,15 @@ src/
 ```
 src/
   graph.rs                                   332
-  lib.rs                                      70
-  manifest.rs                                387
+  lib.rs                                      71
+  manifest.rs                                437
   model.rs                                   324
   pathutil.rs                                 39
   qualifiers.rs                              150
   unit.rs                                    244
   use_paths.rs                               280
   use_sig.rs                                  53
+  version_req.rs                             125
   ports/                                    1121  (7 fichiers)
     audit.rs                                 179
     mod.rs                                    67

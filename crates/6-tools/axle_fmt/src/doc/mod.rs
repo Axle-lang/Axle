@@ -20,6 +20,10 @@ pub enum Doc {
     Nil,
     /// Literal text that never contains a newline.
     Text(String),
+    /// A line of source copied as written: like [`Doc::Text`], but the renderer
+    /// keeps its trailing whitespace, which may be inside a string literal that
+    /// spans lines.
+    Verbatim(String),
     /// A space when its enclosing group is flat, a newline (+ indent)
     /// when the group is broken.
     Line,
@@ -79,7 +83,7 @@ pub fn if_break(broken: Doc, flat: Doc) -> Doc {
 /// fitting scan measures it as the text it is.
 pub fn flat(d: Doc) -> Doc {
     match d {
-        Doc::Nil | Doc::Text(_) => d,
+        Doc::Nil | Doc::Text(_) | Doc::Verbatim(_) => d,
         // A hard line is forced against the *layout*; inside a token there is
         // no layout to force. A space keeps the two sides apart, which is all
         // the break was carrying.

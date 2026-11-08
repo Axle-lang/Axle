@@ -1,36 +1,54 @@
 # axle_fmt
 
-The Axle source formatter. Both `axle fmt` and the LSP's
-`textDocument/formatting` call into it.
+The Axle source formatter. `axle fmt`, the LSP's
+`textDocument/formatting` and the MCP's `axle_fmt` tool all call into it.
+
+| | |
+|---|---|
+| Layer | L3 — driver-shared tool |
+| Depends on | `axle_common`, `axle_ast`, `axle_lexer`, `axle_parser`, `axle_project` |
+| Depended on by | `axle_cli`, `axle_lsp`, `axle_mcp` |
+| `unsafe` | none |
+| Design pages | [`.claude/docs/fmt/README.md`](../../../.claude/docs/fmt/README.md) |
 
 ## Where it stops
 
 **At the parser.** It tokenises and parses exactly as the front end does, lowers
 the AST to a Wadler/Prettier document algebra, and lays that out under an
 `FmtConfig`. It never reaches sema or codegen, and it depends on nothing that
-does.
+does. Its one dependency that reads the tree around a file is `axle_project`:
+the project model is what resolves the `[fmt]` table and the `use`-layer names
+for the crate being formatted (`config_for_project`).
 
 That boundary is the design, not an omission: a formatter that consulted
 semantic facts would be a formatter that produces different text once a type is
 resolved differently, and reformatting is meant to be a function of the source
 alone.
 
-## What it refuses
+## Invariants
 
-A lex or parse failure returns `Err(Vec<FmtError>)` carrying the upstream
-phases' own typed errors, and the caller **leaves the file untouched**. A
-formatter must never rewrite source it could not read — the one failure mode a
-user cannot recover from is a tool that mangled a broken buffer while they were
-still typing in it.
-
-## What it must not change
-
-It rewrites the file in place, so a construct the lowering forgets to print is
-a construct deleted from the user's source — and nothing goes red, because the
-output still parses and still means something. `tests/preserves_the_program.rs`
-holds the line: each modifier the AST carries survives a round trip, and over
-the repository's own corpus the count of `static` / `dyn` / `extern` / `fn`
-must not drop while the output re-parses and formats to itself.
+- **Never rewrite unreadable source.** A lex or parse failure returns
+  `Err(Vec<FmtError>)` carrying the upstream phases' own typed errors, and the
+  caller **leaves the file untouched**. The one failure mode a user cannot
+  recover from is a tool that mangled a broken buffer while they were still
+  typing in it.
+- **Never lose a token.** The formatter rewrites the file in place, so a
+  construct the lowering forgets to print is a construct deleted from the
+  user's source — and nothing goes red, because the output still parses and
+  still means something. `tests/preserves_the_program.rs` holds the line: each
+  modifier the AST carries survives a round trip, and over the repository's own
+  corpus the count of `static` / `dyn` / `extern` / `fn` must not drop while
+  the output re-parses and formats to itself.
+- **Never invent syntax.** A form the grammar cannot read back
+  (`MethodCall::generic_args`, an async/variadic function type) is not
+  printed, however tempting — a form the parser cannot read leaves the formatted
+  function type unparseable.
+- **Never make a decision the renderer owns.** Lowering emits `Doc`
+  algebra; only `doc::layout` looks at width — except the two column
+  questions asked before it runs (`LowerCtx::indent_cols`, and the
+  alignment runs in `lower/align.rs`), both documented where they live.
+- **Fixed point.** Formatting formatted output changes nothing; idempotency
+  is what `--check` rests on.
 
 ## Comments
 
@@ -55,7 +73,9 @@ something else.
 ## Layout
 
 `comments.rs` recovers the trivia, `lower/` turns the AST into `Doc` nodes split
-by language taxonomy, `doc/` holds the algebra and the width-aware layout pass,
+by language taxonomy (`align.rs` and `braces.rs` carry the two rules shared by
+every sequence and every compound form), `verbatim.rs` the constructs sliced
+back from source, `doc/` holds the algebra and the width-aware layout pass,
 `config.rs` the resolved settings and `error.rs` the typed failures.
 
 ## See also

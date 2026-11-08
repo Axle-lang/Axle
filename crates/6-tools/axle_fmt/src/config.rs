@@ -31,6 +31,67 @@ pub const DEFAULT_MAX_BLANK_LINES: usize = 1;
 /// `0` disables the rule (every `if` body breaks onto its own lines).
 pub const DEFAULT_SINGLE_LINE_IF_MAX_WIDTH: usize = 50;
 
+/// Default `use`-line behaviour: sort them by layer.
+pub const DEFAULT_USE_SORT: UseSort = UseSort::Layers;
+/// Default first path segment naming the standard library / runtime.
+pub const DEFAULT_STDLIB_ROOT: &str = "std";
+/// Default first path segment naming the crate the file belongs to — the
+/// keyword `crate` itself. `config_for_project` fills the project's
+/// dependency crates into their own layer; any root the table does not name
+/// is an external package.
+pub const DEFAULT_OWN_CRATE_ROOT: &str = "crate";
+
+/// How `use` lines are ordered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseSort {
+    /// Sort by layer (stdlib → external packages → this project's other
+    /// crates → this crate), lexicographically within a layer, with a
+    /// blank line between layers.
+    Layers,
+    /// Never touch the author's order.
+    None,
+}
+
+impl UseSort {
+    /// The `[fmt] use_sort` spelling a manifest writes, or the error naming
+    /// it — the accepted set and the message that lists it sit in this one
+    /// match, so a third spelling cannot leave the refusal behind.
+    pub fn from_spelling(s: &str) -> Result<Self, String> {
+        match s {
+            "layers" => Ok(UseSort::Layers),
+            "none" => Ok(UseSort::None),
+            _ => Err(format!(
+                "[fmt] use_sort = \"{s}\" is not one of \"layers\" or \"none\""
+            )),
+        }
+    }
+}
+
+/// The first path segments that name each `use` layer, in the order the
+/// layers read. Everything not named here is an external package. The
+/// drivers fill `workspace_deps` from the project model — `axle_project`
+/// stays free of this crate, so the names travel as plain data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UseLayers {
+    /// First path segments naming the standard library / runtime.
+    pub stdlib_roots: Vec<String>,
+    /// First path segments naming the other crates of this project (its
+    /// path dependencies), each sorted as its own layer.
+    pub workspace_deps: Vec<String>,
+    /// First path segments naming the crate the file belongs to.
+    pub own_crate_roots: Vec<String>,
+}
+
+impl Default for UseLayers {
+    fn default() -> Self {
+        UseLayers {
+            stdlib_roots: vec![DEFAULT_STDLIB_ROOT.to_string()],
+            workspace_deps: Vec::new(),
+            own_crate_roots: vec![DEFAULT_OWN_CRATE_ROOT.to_string()],
+        }
+    }
+}
+
 /// Fully-resolved formatter configuration consumed by the renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FmtConfig {
@@ -52,6 +113,10 @@ pub struct FmtConfig {
     /// Ceiling, in printable columns, under which a single-statement `if`
     /// with no `else` stays on one line. `0` disables the rule.
     pub single_line_if_max_width: usize,
+    /// How `use` lines are ordered.
+    pub use_sort: UseSort,
+    /// The first path segments that name each `use` layer.
+    pub use_layers: UseLayers,
 }
 
 impl Default for FmtConfig {
@@ -64,6 +129,8 @@ impl Default for FmtConfig {
             trailing_comma: DEFAULT_TRAILING_COMMA,
             max_blank_lines: DEFAULT_MAX_BLANK_LINES,
             single_line_if_max_width: DEFAULT_SINGLE_LINE_IF_MAX_WIDTH,
+            use_sort: DEFAULT_USE_SORT,
+            use_layers: UseLayers::default(),
         }
     }
 }
@@ -88,6 +155,11 @@ pub struct FmtOverrides {
     pub max_blank_lines: Option<usize>,
     /// Override for [`FmtConfig::single_line_if_max_width`].
     pub single_line_if_max_width: Option<usize>,
+    /// Override for [`FmtConfig::use_sort`].
+    pub use_sort: Option<UseSort>,
+    /// Overrides for [`FmtConfig::use_layers`], replaced wholesale when
+    /// present — the drivers know the project, the default does not.
+    pub use_layers: Option<UseLayers>,
 }
 
 impl FmtConfig {
@@ -105,6 +177,8 @@ impl FmtConfig {
             single_line_if_max_width: o
                 .single_line_if_max_width
                 .unwrap_or(d.single_line_if_max_width),
+            use_sort: o.use_sort.unwrap_or(d.use_sort),
+            use_layers: o.use_layers.clone().unwrap_or(d.use_layers),
         }
     }
 }

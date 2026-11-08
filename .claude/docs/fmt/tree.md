@@ -47,10 +47,10 @@ intent:
   a *token* rather than of the layout — the `${…}` hole of a string literal —
   must carry no break for the renderer to choose: a break there does not lay the
   expression out, it edits the literal, and the lexer accepts the result in
-  silence. The one column question asked before the renderer is
-  `LowerCtx.indent_cols`, which decides where a trailing comment lands — a fit
+  silence. Two column questions are settled before the renderer runs:
+  `LowerCtx.indent_cols`, which decides where a trailing comment lands (a fit
   measured at column zero for a node that will sit indented is a wrong answer
-  with nothing to catch it.
+  with nothing to catch it), and the run alignment in `lower/align.rs`.
 
 ## What must not change, and what holds it
 
@@ -108,31 +108,38 @@ subdirectories.
 
 ```
 src/
-  comments.rs                                217
-  config.rs                                  111
+  comments.rs                                389
+  config.rs                                  185
+  diff.rs                                    155
   error.rs                                    47
-  lib.rs                                      69
-  doc/                                       286  (2 fichiers)
-    layout.rs                                181
+  lib.rs                                      75
+  project.rs                                  47
+  source.rs                                   52
+  doc/                                       292  (2 fichiers)
+    layout.rs                                187
     mod.rs                                   105
-  lower/                                    3254  (16 fichiers)
-    decls.rs                                 344
-    mod.rs                                   240
-    punct.rs                                 106
-    sequence.rs                              268
-    stmts.rs                                 413
-    types.rs                                  97
-    decls/                                   937  (4 fichiers)
-      aggregates.rs                          267
+  lower/                                    3719  (20 fichiers)
+    align.rs                                  33
+    braces.rs                                 64
+    decls.rs                                 341
+    mod.rs                                   182
+    punct.rs                                 167
+    sequence.rs                              314
+    stmts.rs                                 400
+    types.rs                                 115
+    uses.rs                                  197
+    verbatim.rs                               94
+    decls/                                   778  (4 fichiers)
+      aggregates.rs                          260
       extern_block.rs                        233
-      member_span.rs                         195
-      members.rs                             242
-    exprs/                                   849  (6 fichiers)
-      atoms.rs                               156
-      calls.rs                               108
-      from_source.rs                         103
+      member_span.rs                          38
+      members.rs                             247
+    exprs/                                  1034  (6 fichiers)
+      atoms.rs                               185
+      calls.rs                               293
+      from_source.rs                          94
       matching.rs                             59
-      mod.rs                                 370
+      mod.rs                                 350
       patterns.rs                             53
 ```
 

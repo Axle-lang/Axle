@@ -61,13 +61,18 @@ build does.
 - **`[package]`** — `name` (also the artefact name), `version`, an
   optional `kind` (`bin` or `lib`; inferred from the source layout when
   omitted), an optional `entry` (defaults to `src/main.axle` for a binary
-  and `src/lib.axle` for a library), and an optional `targets` list of
+  and `src/lib.axle` for a library), an optional `targets` list of
   triples the project promises to serve (see [code that differs by
-  operating system](#code-that-differs-by-operating-system)).
+  operating system](#code-that-differs-by-operating-system)), and an
+  optional `axle` version requirement (`0.19`, `>=0.19`, `=0.19.0`) that
+  every compiling driver checks before parsing.
 - **`[workspace]`** — `members`, the list of member crate directories,
   relative to the manifest. Written by `axle new --workspace`.
 - **`[fmt]`** — overrides for `axle fmt` (for example `max_line_width`,
-  `indent_width`, `use_tabs`). Every key is optional.
+  `indent_width`, `use_tabs`, `use_sort`). Every key is optional.
+- **`[profile.dev]` / `[profile.release]`** — `opt-level` per build mode:
+  a plain build follows `dev`, `--release` follows `release`, and an
+  explicit `-O` wins over both. Release defaults to `3`.
 - **`[dependencies]`** — local path dependencies. A dependency is itself
   a project (its own `axle.toml` and `src/`), seen through its
   `src/lib.axle` when it has one — a project with a `src/main.axle` too is

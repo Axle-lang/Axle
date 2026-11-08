@@ -162,6 +162,15 @@ pub struct FmtSection {
     /// stays on one line. `0` disables the rule.
     #[serde(default)]
     pub single_line_if_max_width: Option<usize>,
+    /// How `use` lines are ordered: `"layers"` (the default) or `"none"`.
+    ///
+    /// Kept as the written spelling rather than an enum on purpose:
+    /// `model::discover` degrades a malformed manifest to the defaults, so a
+    /// value refused here would silently drop the whole `[fmt]` table in an
+    /// editor. The driver's conversion (`axle_fmt::config_for_project`)
+    /// refuses it instead, in the same words everywhere.
+    #[serde(default)]
+    pub use_sort: Option<String>,
 }
 
 /// What a crate builds to.

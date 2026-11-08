@@ -191,3 +191,16 @@ fn test_loop_vectorize_and_unroll_decorators_survive() {
         assert_eq!(fmt(&out), out, "the decorated loop is idempotent");
     }
 }
+
+/// A block comment with code after it on its line leads that code, so a blank
+/// line below the statement does not detach the comment from it.
+#[test]
+fn test_block_comment_with_code_after_it_stays_attached() {
+    let src = "fn g() : void {\n    /* why */ foo();\n\n    bar();\n}\n";
+    let once = fmt(src);
+    assert_eq!(
+        once,
+        "fn g() : void {\n    /* why */\n    foo();\n\n    bar();\n}\n"
+    );
+    assert_eq!(fmt(&once), once);
+}

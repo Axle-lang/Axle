@@ -716,7 +716,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44461  (272 fichiers)
+  hir_builder/                             44462  (272 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -876,10 +876,10 @@ src/
         mod.rs                                17
         shared_array.rs                      107
         struct_literal.rs                    401
-    function/                               1422  (10 fichiers)
+    function/                               1423  (10 fichiers)
       builder.rs                             356
       declared.rs                             64
-      field_defaults.rs                      146
+      field_defaults.rs                      147
       implicit_super.rs                       71
       lower_param.rs                          61
       mod.rs                                 283

@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels mean, the ten --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels and [profile] mean, the ten --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -12,10 +12,10 @@ section per subcommand, then the flags that cut across them.
 ```bash
 axle new     <NAME> [--lib | --workspace]
 axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND]
-axle run     [SOURCE] [-O LEVEL] [-- ARGS]
+axle run     [SOURCE] [-O LEVEL] [--release] [-- ARGS]
 axle check   [SOURCE] [--target TRIPLE]
 axle ports   [SOURCE] [--target TRIPLE]
-axle fmt     [FILES...] [--check]
+axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
 axle profile [SOURCE] [-O LEVEL] [-- ARGS]
 ```
@@ -68,7 +68,8 @@ axle build --incremental      # skip codegen and link when nothing changed
 | Flag | Effect |
 |---|---|
 | `-o`, `--output PATH` | where the artefact goes |
-| `-O LEVEL` | optimisation level, `0` to `3` (see [`-O LEVEL`](#-o-level)). Default `1` |
+| `-O LEVEL` | optimisation level, `0` to `3` (see [`-O LEVEL`](#-o-level)). A project build that names none follows the `[profile]` table; a single-file build defaults to `1` |
+| `--release` | build in release mode: `[profile.release]` governs, defaulting to the optimised level |
 | `--optimize` | legacy boolean shortcut for `-O 2`. An explicit `-O` beside it still wins |
 | `--emit KIND` | stop at an intermediate stage (see [`--emit KIND`](#--emit-kind)) |
 | `--incremental` | skip codegen and link on a cache hit, under `.axle-cache/` |
@@ -149,11 +150,26 @@ names a feature becomes active when that feature is on. See
 ```bash
 axle fmt src/                 # format in place
 axle fmt --check src/         # list what would change, exit non-zero, write nothing
+axle fmt --diff src/          # show what would change as a coloured diff, write nothing
+axle fmt --json src/          # print a JSON report, write nothing
 ```
 
 With no path, `fmt` formats every `.axle` file under the current directory. The
 layout comes from the `[fmt]` table of `axle.toml` when there is one. See the
 [manifest reference](./manifest.md). Otherwise the formatter's defaults apply.
+
+All three reporting modes leave every file untouched. `--diff` prints each
+file's would-be change as a coloured line diff and exits non-zero when any file
+differs, like `--check`. `--json` prints one stable report
+(`schema_version` first, one entry per file with its status — `formatted`,
+`would_reformat`, or `error`) for editors and CI; `--json --diff` adds each
+file's plain-text diff to its entry, and the exit code is non-zero while any
+file would change or failed.
+
+A construct the author fenced off with `// fmt: off` … `// fmt: on` — or
+skipped alone with `// fmt-ignore` on the line above — is re-emitted
+byte-for-byte, at item granularity: a SPIR-V table, a LUT, anything whose
+bytes are load-bearing.
 
 ## `bench`
 

@@ -7,6 +7,7 @@
 //! by ownership/escape analysis.
 
 mod lambda;
+mod number;
 mod operators;
 mod parts;
 #[cfg(test)]

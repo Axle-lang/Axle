@@ -6,7 +6,7 @@
 //! surface grammar (`string`, `bool`, `T?`, `T[]`, `ptr<T>`, `i32x4`, …),
 //! not the AST's `Display`, so a formatted type re-parses identically.
 
-use axle_ast::AxleType;
+use axle_ast::{AxleType, GenericParam};
 
 /// Render a type as surface source text.
 pub fn type_str(ty: &AxleType) -> String {
@@ -67,12 +67,30 @@ pub fn type_str(ty: &AxleType) -> String {
 }
 
 /// `<A, B>` for a non-empty generic-argument list, else the empty string.
-fn generics(args: &[AxleType]) -> String {
+pub(crate) fn generics(args: &[AxleType]) -> String {
     if args.is_empty() {
         String::new()
     } else {
         format!("<{}>", list(args))
     }
+}
+
+/// `<T, U : Bound>` for a non-empty generic-parameter list.
+pub(crate) fn generic_params(params: &[GenericParam]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let inner: Vec<String> = params
+        .iter()
+        .map(|g| {
+            if g.constraints.is_empty() {
+                g.name.clone()
+            } else {
+                format!("{} : {}", g.name, g.constraints.join(", "))
+            }
+        })
+        .collect();
+    format!("<{}>", inner.join(", "))
 }
 
 /// Comma-join a list of types.

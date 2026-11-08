@@ -67,11 +67,18 @@ The package-layout spellings live once in `axle_project::layout`, so the CLI and
 
 | Table | Holds |
 |---|---|
-| `[package]` | `name`; optional `kind` (`bin` or `lib`, read as `CrateKind`); optional `entry` override; `targets`. |
+| `[package]` | `name`; optional `kind` (`bin` or `lib`, read as `CrateKind`); optional `entry` override; `targets`; optional `axle` — the compiler-version requirement `version_req::enforce` checks before any compile. |
 | `[link]` | `libs` and search `paths`, threaded to the linker. See [`../codegen/binary/linker.md`](../codegen/binary/linker.md). |
 | `[dependencies]` | Path dependencies. |
 | `[features]`, `[port.<name>]` | The backends the project has. See [`../overview/ports.md`](../overview/ports.md). |
-| `[workspace]`, `[fmt]` | Workspace members, and formatter overrides. |
+| `[workspace]`, `[fmt]` | Workspace members, and formatter overrides (`use_sort` included). |
+| `[profile.dev]`, `[profile.release]` | `opt-level` per build mode: `[profile.dev]` governs a plain build, `[profile.release]` a `--release` one. An explicit `-O` wins over either. |
+
+The `[fmt]` table is parsed here as plain data and folded into an
+`axle_fmt::FmtConfig` by `axle_fmt::config_for_project` — the one conversion
+the CLI, the LSP and the MCP share, so two drivers cannot disagree about what
+"formatted" means. An unknown `[fmt] use_sort` spelling is that function's
+error: the CLI surfaces it, the editor and the MCP degrade to the defaults.
 
 The entry file and its kind are inferred from the layout when they are not written:
 

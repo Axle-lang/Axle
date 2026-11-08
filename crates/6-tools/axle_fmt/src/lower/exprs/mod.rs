@@ -11,20 +11,22 @@ mod atoms;
 mod calls;
 mod from_source;
 mod matching;
+mod patterns;
 
 use calls::{lower_args, method_call, struct_init};
-mod patterns;
 
 use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
 
-use crate::doc::{concat, flat, indent, join, text, Doc};
-use crate::lower::types::type_str;
-use crate::lower::{lower_block, punctuated, punctuated_with_trailing, LowerCtx};
-use atoms::{
-    bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, float_lit,
-    unary_sym,
+use crate::doc::{concat, flat, group, indent, join, text, Doc};
+use crate::lower::types::{generics, type_str};
+use crate::lower::verbatim::verbatim_expr;
+use crate::lower::{
+    authored_layout, bracketed_list, filled_list, lower_block, punctuated, Layout, LowerCtx,
 };
-use from_source::{array_repeat_doc, int_lit, verbatim};
+use atoms::{
+    bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, unary_sym,
+};
+use from_source::{array_repeat_doc, float_lit, int_lit};
 use patterns::lower_pattern;
 
 /// Lower an expression to a document, preserving the author's parentheses
@@ -44,7 +46,7 @@ pub fn lower_expr(cx: &mut LowerCtx, e: &Expression) -> Doc {
 fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
     match &e.kind {
         ExpressionKind::IntLiteral(n) => int_lit(cx, e, *n),
-        ExpressionKind::FloatLiteral(n) => text(float_lit(*n)),
+        ExpressionKind::FloatLiteral(n) => float_lit(cx, e, *n),
         ExpressionKind::StringLiteral(s) => text(escape_string(s)),
         ExpressionKind::CharLiteral(c) => text(escape_char(*c)),
         ExpressionKind::BoolLiteral(b) => text(if *b { "true" } else { "false" }),
@@ -56,14 +58,14 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::Unary { op, operand } => {
             concat(vec![text(unary_sym(op)), sub(cx, operand, 27, false)])
         }
-        ExpressionKind::FieldAccess { object, field } => concat(vec![
-            sub(cx, object, 29, false),
-            text(format!(".{}", field)),
-        ]),
+        ExpressionKind::FieldAccess { object, field } => {
+            calls::field_access(cx, object, ".", field)
+        }
         ExpressionKind::TupleAccess { object, index } => {
             // `a.0.1` lexes `0.1` as one float literal, so a tuple access
             // whose receiver is itself a tuple access must keep parens:
-            // `(a.0).1`.
+            // `(a.0).1`. The special case is why a tuple access stays
+            // terminal in a member chain.
             let obj = if matches!(object.kind, ExpressionKind::TupleAccess { .. }) {
                 concat(vec![text("("), lower_expr(cx, object), text(")")])
             } else {
@@ -71,15 +73,10 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             };
             concat(vec![obj, text(format!(".{}", index))])
         }
-        ExpressionKind::SafeFieldAccess { object, field } => concat(vec![
-            sub(cx, object, 29, false),
-            text(format!("?.{}", field)),
-        ]),
-        ExpressionKind::IndexAccess { object, index } => {
-            let obj = sub(cx, object, 29, false);
-            let idx = lower_expr(cx, index);
-            concat(vec![obj, text("["), idx, text("]")])
+        ExpressionKind::SafeFieldAccess { object, field } => {
+            calls::field_access(cx, object, "?.", field)
         }
+        ExpressionKind::IndexAccess { object, index } => calls::index_access(cx, object, index),
         // `Box<i32>::kindName` — the arguments qualify the **namespace**, not
         // the leaf, so they print between it and the `::`. Dropping them is
         // not formatting: `Box` is the template, `Box<i32>` the instantiation,
@@ -89,23 +86,19 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             namespace,
             name,
             generic_args,
-        } => {
-            let gens = if generic_args.is_empty() {
-                String::new()
-            } else {
-                let inner: Vec<String> = generic_args.iter().map(type_str).collect();
-                format!("<{}>", inner.join(", "))
-            };
-            concat(vec![
-                sub(cx, namespace, 29, false),
-                text(format!("{gens}::{name}")),
-            ])
-        }
+        } => concat(vec![
+            sub(cx, namespace, 29, false),
+            text(format!("{}::{name}", generics(generic_args))),
+        ]),
         // `name: value` — the label prints with the value it labels, so a
         // named argument round-trips through the formatter unchanged.
         ExpressionKind::NamedArg { name, value, .. } => {
             concat(vec![text(format!("{name}: ")), sub(cx, value, 29, false)])
         }
+        // Explicit type arguments where inference *cannot* infer are the
+        // only statement of the call's result type: `narrowChecked<i8>(n)`
+        // has nowhere else to learn its target, so dropping them does not
+        // reformat the call, it deletes that statement.
         ExpressionKind::FunctionCall {
             callee,
             args,
@@ -113,7 +106,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         } => {
             let head = sub(cx, callee, 29, false);
             let list = lower_args(cx, args);
-            concat(vec![head, text(turbofish(generic_args)), list])
+            concat(vec![head, text(generics(generic_args)), list])
         }
         ExpressionKind::MethodCall {
             object,
@@ -148,13 +141,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             shared,
         } => {
             let kw = if *shared { "new shared " } else { "new " };
-            let gens = if generic_args.is_empty() {
-                String::new()
-            } else {
-                let inner: Vec<String> = generic_args.iter().map(type_str).collect();
-                format!("<{}>", inner.join(", "))
-            };
-            let head = text(format!("{}{}{}", kw, class_name, gens));
+            let head = text(format!("{}{}{}", kw, class_name, generics(generic_args)));
             concat(vec![head, lower_args(cx, args)])
         }
         ExpressionKind::ArenaAllocate {
@@ -177,16 +164,30 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             fields,
             spread,
             ..
-        } => struct_init(cx, name, fields, spread.as_deref()),
+        } => struct_init(cx, e.span.start(), name, fields, spread.as_deref()),
         ExpressionKind::ArrayInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
-            punctuated_with_trailing(cx, docs, "[", "]")
+            if items.iter().all(Expression::is_number_literal) {
+                return filled_list(docs, "[", "]", cx.cfg.trailing_comma);
+            }
+            let layout = items.first().map_or(Layout::ByWidth, |first| {
+                if cx.in_interpolation {
+                    return Layout::ByWidth;
+                }
+                let bracket_after = cx
+                    .src
+                    .get(e.span.start() as usize..)
+                    .and_then(|tail| tail.find('['))
+                    .map_or(e.span.start(), |i| e.span.start() + i as u32 + 1);
+                authored_layout(cx.src, bracket_after, first.span.start())
+            });
+            bracketed_list(docs, "[", "]", cx.cfg.trailing_comma, layout)
         }
         ExpressionKind::Spread(inner) => concat(vec![text("..."), sub(cx, inner, 27, false)]),
         ExpressionKind::ArrayRepeat { .. } => array_repeat_doc(cx, e),
         ExpressionKind::TupleInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
-            punctuated(cx, docs, "(", ")")
+            punctuated(docs, "(", ")")
         }
         ExpressionKind::AddressOf(inner) => concat(vec![text("&"), sub(cx, inner, 27, false)]),
         ExpressionKind::Dereference(inner) => concat(vec![text("*"), sub(cx, inner, 27, false)]),
@@ -241,7 +242,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::MatchType { scrutinee, arms } => {
             matching::match_type_expr(cx, scrutinee, arms)
         }
-        ExpressionKind::Error => verbatim(cx, e),
+        ExpressionKind::Error => verbatim_expr(cx, e),
     }
 }
 
@@ -267,7 +268,13 @@ pub(super) fn sub(cx: &mut LowerCtx, e: &Expression, threshold: u8, inclusive: b
 }
 
 /// A `binary` expression: range operators bind their bounds with no
-/// surrounding spaces, every other operator with one space on each side.
+/// surrounding spaces and never break, every other operator keeps one space
+/// on each side and moves to the head of the next line when the expression
+/// overflows.
+///
+/// The break is what lets an operator chain wrap at all: without it an author's
+/// wrap around `||` or a `+` of strings would be joined back into a line the
+/// formatter could not split again.
 fn binary(cx: &mut LowerCtx, left: &Expression, op: &BinaryOp, right: &Expression) -> Doc {
     let prec = bin_prec(op);
     let l = sub(cx, left, prec, false);
@@ -275,7 +282,14 @@ fn binary(cx: &mut LowerCtx, left: &Expression, op: &BinaryOp, right: &Expressio
     if matches!(op, BinaryOp::Range | BinaryOp::RangeInclusive) {
         concat(vec![l, text(bin_sym(op)), r])
     } else {
-        concat(vec![l, text(format!(" {} ", bin_sym(op))), r])
+        group(concat(vec![
+            l,
+            indent(concat(vec![
+                Doc::Line,
+                text(format!("{} ", bin_sym(op))),
+                r,
+            ])),
+        ]))
     }
 }
 
@@ -290,7 +304,7 @@ fn lambda(cx: &mut LowerCtx, params: &[LambdaParam], body: &LambdaBody, is_async
         .collect();
     let head = concat(vec![
         text(if is_async { "async " } else { "" }),
-        punctuated(cx, ps, "(", ")"),
+        punctuated(ps, "(", ")"),
         text(" => "),
     ]);
     let tail = match body {
@@ -324,25 +338,6 @@ fn match_expr(cx: &mut LowerCtx, value: &Expression, arms: &[axle_ast::MatchArm]
         Doc::HardLine,
         text("}"),
     ])
-}
-
-/// The explicit type arguments a call was written with, `<A, B>`, or the
-/// empty string when it was written with none.
-///
-/// Explicit where inference would do is one thing; explicit where inference
-/// *cannot* is another, and the AST holds no difference between them.
-/// `narrowChecked<i8>(n)` has nowhere else to learn its target, so dropping
-/// the arguments does not reformat the call, it deletes the only statement of
-/// what the call returns.
-pub(super) fn turbofish(args: &[axle_ast::AxleType]) -> String {
-    if args.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<{}>",
-            args.iter().map(type_str).collect::<Vec<_>>().join(", ")
-        )
-    }
 }
 
 /// Reconstruct an interpolated string `"…${expr}…"` from its parts.

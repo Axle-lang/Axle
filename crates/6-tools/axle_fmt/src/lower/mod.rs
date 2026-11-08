@@ -11,16 +11,22 @@
 //! freshly-scanned [`Trivia`]. Exit invariant: a [`Doc`] whose every
 //! comment has been drained from the cursor exactly once.
 
+mod align;
+mod braces;
 pub mod decls;
 pub mod exprs;
 mod punct;
 mod sequence;
 pub mod stmts;
+mod uses;
+mod verbatim;
 
+pub(crate) use align::run_column;
 pub use punct::{
-    authored_layout, punctuated, punctuated_kept, punctuated_with, punctuated_with_trailing, Layout,
+    authored_layout, braced_list, bracketed_list, filled, filled_list, punctuated, punctuated_kept,
+    punctuated_with, Layout,
 };
-pub(crate) use sequence::{flat_width, lower_seq, lower_seq_spaced};
+pub(crate) use sequence::{flat_width, lower_seq, lower_seq_spaced, Separation};
 pub mod types;
 
 use std::collections::HashMap;
@@ -31,13 +37,6 @@ use crate::comments::Trivia;
 use crate::config::FmtConfig;
 use crate::doc::{concat, indent, text, Doc};
 
-/// Largest width spread (longest minus shortest entry) within a run for which
-/// columns are still aligned — used both for trailing comments and for field
-/// `:` columns. Beyond it the padding on the short entries would be "abusive",
-/// so each falls back to its natural width. Keeps `x = 1; // a` next to
-/// `longCall(a, b); // b` from pushing the first comment 20 columns right.
-pub(crate) const ALIGN_MAX_SPREAD: usize = 24;
-
 /// What a sequence's entries are, which decides whether documentation above
 /// an entry earns a blank line of its own.
 ///
@@ -46,8 +45,11 @@ pub(crate) const ALIGN_MAX_SPREAD: usize = 24;
 /// statement and stays exactly where the author put it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SeqLevel {
-    /// A top-level declaration, an aggregate member, or an enum variant.
+    /// A top-level declaration, an aggregate member, or an enum method.
     Item,
+    /// An enum variant: documentation above it is its own remark, so it does
+    /// not force a blank line between two variants the author wrote together.
+    Variant,
     /// A statement within a brace-delimited block.
     Statement,
 }
@@ -65,9 +67,9 @@ pub struct LowerCtx<'a> {
     /// Field-declaration `:`-alignment: maps a field's source start offset to
     /// the column its name part is padded to, so a run of sibling fields lines
     /// their `:` up. Empty unless an aggregate body populated it (see
-    /// `members::populate_field_align_class` / `_struct`); a field not present pads to its own
-    /// width (a single space before `:`).
-    pub field_align: HashMap<u32, usize>,
+    /// `members::populate_decl_field_cols_class` / `_struct`); a field not present
+    /// pads to its own width (a single space before `:`).
+    pub decl_field_cols: HashMap<u32, usize>,
     /// Columns of indentation the node being lowered will be emitted at.
     ///
     /// The [`Doc`] algebra is free of columns on purpose, and every decision
@@ -110,15 +112,48 @@ pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
     // Grouped first: an `extern "<abi>" from "<lib>" { … }` block reaches
     // the AST desugared into one declaration per member, and the library
     // it named has no other spelling. See [`decls::extern_block`].
-    let items = decls::extern_block::group(&program.declarations, cx.src);
-    lower_seq(
+    let mut items = decls::extern_block::group(&program.declarations, cx.src);
+    let extents: Vec<(u32, u32)> = items
+        .iter()
+        .map(|item| (item.span().start(), item.span().end()))
+        .collect();
+    cx.trivia.discard_regions_inside(&extents);
+    let sorted = uses::sort_runs(&mut items, cx);
+    let cfg = cx.cfg;
+    lower_seq_spaced(
         cx,
         &items,
         decls::extern_block::TopItem::span,
-        decls::extern_block::top_item_doc,
+        top_item_doc,
         u32::MAX,
+        |prev, cur| sorted.separation(prev, cur, &cfg.use_layers),
         SeqLevel::Item,
     )
+}
+
+/// Lower one top-level item, honouring the `// fmt: off` / `// fmt-ignore`
+/// regions: an item whose span meets one is sliced back out of the source
+/// instead of reconstructed. Item granularity is the contract — the
+/// constructs the directives guard (a SPIR-V table, a LUT, an atlas) are
+/// declarations, and per-statement slicing inside a block would have to
+/// re-indent the slice's lines to the block's own depth, which no byte
+/// scanner can do faithfully.
+fn top_item_doc(cx: &mut LowerCtx, item: &decls::extern_block::TopItem) -> Doc {
+    let span = item.span();
+    if cx.trivia.is_fmt_off(span.start()) {
+        return verbatim_item(cx, span);
+    }
+    decls::extern_block::top_item_doc(cx, item)
+}
+
+/// Re-emit a top-level item's exact source text, from its first token (ahead
+/// of the annotations and `pub`) through its last. Drains the interior comments
+/// from the cursor (the slice already contains them) so they are not re-emitted
+/// before the following item.
+fn verbatim_item(cx: &mut LowerCtx, extent: axle_ast::Span) -> Doc {
+    let doc = verbatim::verbatim_lines(cx, extent.start(), extent.end());
+    let _ = cx.trivia.take_before(extent.end());
+    doc
 }
 
 /// Lower a brace-delimited block. An empty block with no interior
@@ -148,96 +183,6 @@ pub fn lower_block(cx: &mut LowerCtx, block: &Block) -> Doc {
     ])
 }
 
-/// Count the blank lines immediately preceding byte offset `pos`, capped
-/// at `max`. Walks back over the trailing run of whitespace and newlines
-/// from the last non-blank byte: `n` newlines in that run means `n - 1`
-/// blank lines. Anchoring on `pos` alone keeps the count correct across a
-/// compound statement whose AST span under-covers its trailing block.
-pub(crate) fn blank_lines_before(src: &str, pos: u32, max: usize) -> usize {
-    let bytes = src.as_bytes();
-    let mut i = (pos as usize).min(bytes.len());
-    let mut newlines = 0usize;
-    while i > 0 {
-        i -= 1;
-        match bytes[i] {
-            b'\n' => newlines += 1,
-            b' ' | b'\t' | b'\r' => {}
-            _ => break,
-        }
-    }
-    newlines.saturating_sub(1).min(max)
-}
-
-/// Byte offset just past the `}` that closes the first `{` at or after
-/// `start`, balancing nesting and ignoring braces inside `"…"` / `'…'`
-/// literals and `//` / `/* … */` comments. `None` if no balanced `{ … }`
-/// follows. Used to recover a declaration's full source extent when its AST
-/// span covers only the leading keyword.
-pub(crate) fn brace_balanced_end(src: &str, start: u32) -> Option<u32> {
-    let b = src.as_bytes();
-    let n = b.len();
-    let mut i = start as usize;
-    let mut depth: i32 = 0;
-    let mut opened = false;
-    while i < n {
-        match b[i] {
-            b'"' | b'\'' => {
-                let q = b[i];
-                i += 1;
-                while i < n && b[i] != q {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
-            }
-            b'/' if i + 1 < n && b[i + 1] == b'/' => {
-                while i < n && b[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'/' if i + 1 < n && b[i + 1] == b'*' => {
-                i += 2;
-                while i + 1 < n && !(b[i] == b'*' && b[i + 1] == b'/') {
-                    i += 1;
-                }
-                i += 2;
-            }
-            b'{' => {
-                depth += 1;
-                opened = true;
-                i += 1;
-            }
-            b'}' => {
-                depth -= 1;
-                i += 1;
-                if opened && depth == 0 {
-                    return Some(i as u32);
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    None
-}
-
-/// Emit the source bytes `start..end` verbatim, split into hard-broken
-/// lines so the [`Doc`] never carries an embedded newline. Used for surface
-/// constructs the formatter does not yet reconstruct (a `trait` body's
-/// impl blocks) — preserving them exactly rather than dropping them.
-pub(crate) fn verbatim_lines(cx: &LowerCtx, start: u32, end: u32) -> Doc {
-    let slice = match cx.src.get(start as usize..end as usize) {
-        Some(s) => s,
-        None => return Doc::Nil,
-    };
-    let mut parts: Vec<Doc> = Vec::new();
-    for (i, line) in slice.split('\n').enumerate() {
-        if i > 0 {
-            parts.push(Doc::HardLine);
-        }
-        parts.push(text(line.trim_end().to_string()));
-    }
-    concat(parts)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,7 +196,7 @@ mod tests {
             cfg: &cfg,
             src,
             trivia: Trivia::scan(src),
-            field_align: HashMap::new(),
+            decl_field_cols: HashMap::new(),
             indent_cols: 0,
             in_interpolation: false,
         };

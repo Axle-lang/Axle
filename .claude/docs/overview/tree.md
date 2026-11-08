@@ -253,16 +253,16 @@ src/
   program.rs                                  29
   statement.rs                               189
   types.rs                                   297
-  declaration/                              1192  (13 fichiers)
+  declaration/                              1223  (13 fichiers)
     annotation.rs                            106
-    class.rs                                  72
+    class.rs                                  86
     enum_decl.rs                              35
     exception.rs                              46
     extern_abi.rs                             90
-    function.rs                              210
-    mod.rs                                   257
+    function.rs                              215
+    mod.rs                                   269
     struct_decl.rs                            69
-    tests.rs                                 183  [test]
+    tests.rs                                 185  [test]
     trait_decl.rs                            163
     type_alias.rs                              9
     use_decl.rs                               84
@@ -304,26 +304,26 @@ src/
   operator.rs                                 96
   patterns.rs                                271
   types.rs                                   384
-  declarations/                             2635  (19 fichiers)
+  declarations/                             2667  (19 fichiers)
     annotations.rs                            79
-    extern_marker.rs                         200
-    functions.rs                             279
-    mod.rs                                   254
+    extern_marker.rs                         203
+    functions.rs                             288
+    mod.rs                                   258
     use_decl.rs                              161
-    derive/                                  669  (7 fichiers)
-      build.rs                               233
+    derive/                                  670  (7 fichiers)
+      build.rs                               234
       clone.rs                                54
       eq.rs                                   59
       hashable.rs                             57
       mod.rs                                 148
       ord.rs                                  63
       tostring.rs                             55
-    structs/                                 993  (7 fichiers)
-      class.rs                               267
-      enum_decl.rs                           166
+    structs/                                1008  (7 fichiers)
+      class.rs                               274
+      enum_decl.rs                           167
       exception.rs                            67
-      mod.rs                                 183
-      struct_decl.rs                         101
+      mod.rs                                 189
+      struct_decl.rs                         102
       trait_decl.rs                          189
       type_alias.rs                           20
   expressions/                              1542  (10 fichiers)

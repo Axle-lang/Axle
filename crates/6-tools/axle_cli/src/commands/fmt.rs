@@ -96,6 +96,7 @@ fn config_for(path: &Path) -> FmtConfig {
         trailing_comma: model.fmt.trailing_comma,
         max_blank_lines: model.fmt.max_blank_lines,
         single_line_if_max_width: model.fmt.single_line_if_max_width,
+        ..FmtOverrides::default()
     })
 }
 

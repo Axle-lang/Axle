@@ -663,3 +663,32 @@ fn test_exception_base_is_printed_when_a_trait_follows_it() {
 fn test_exception_implicit_base_stays_unwritten_alone() {
     assert_formats("exception Boom : Exception {}\n", "exception Boom {}\n");
 }
+
+/// A blank line above a member opens it, and a modifier or an annotation is
+/// part of the member: the blank is measured from the member's first token, not
+/// from the `fn` keyword, which would read every `static` / `pub` / `@ann` member
+/// as glued to the one above it.
+#[test]
+fn test_blank_line_above_a_modified_or_annotated_member_survives() {
+    let src = "class C {\n    fn a() : void {\n    }\n\n    static fn b() : void {\n    }\n\n    pub fn c() : void {\n    }\n\n    @inline\n    fn d() : void {\n    }\n}\n";
+    let expected = "class C {\n    fn a() : void {}\n\n    static fn b() : void {}\n\n    pub fn c() : void {}\n\n    @inline\n    fn d() : void {}\n}\n";
+    assert_formats(src, expected);
+}
+
+/// A documented enum variant is its own item, but the doc comment above it
+/// does not separate it from the variant before: the author wrote the
+/// variants as one list, and the formatter keeps that list.
+#[test]
+fn test_documented_enum_variants_are_not_forced_apart() {
+    let src = "enum E {\n    /** One. */\n    A,\n    /** Two. */\n    B,\n}\n";
+    assert_formats(src, src);
+}
+
+/// The alignment run stops at the blank line the author put *above* a field's
+/// doc comment: the run is measured from where the field's doc comment starts, so
+/// unrelated fields are not padded to one column.
+#[test]
+fn test_field_alignment_stops_at_a_blank_above_the_doc() {
+    let src = "struct S {\n    a : i32 = 0;\n\n    /** Doc. */\n    veryLongName : i32 = 0;\n}\n";
+    assert_formats(src, src);
+}

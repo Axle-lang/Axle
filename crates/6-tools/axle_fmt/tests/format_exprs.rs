@@ -269,6 +269,63 @@ fn test_array_literal_wraps_one_per_line_when_overflowing() {
     );
 }
 
+/// A long run of numbers is data: it fills its lines instead of standing one
+/// per line, and a run the formatter once exploded does not stay exploded.
+#[test]
+fn test_numeric_array_fills_its_lines() {
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let stacked = "fn f() : i32[] {
+    return [
+        119734787,
+        65536,
+        524299,
+        86,
+        0,
+        -131089,
+        1,
+        393227,
+        1,
+        1280527431,
+    ];
+}
+";
+    let out = format_source(stacked, &cfg).expect("format");
+    let expected = "fn f() : i32[] {
+    return [
+        119734787, 65536, 524299, 86, 0,
+        -131089, 1, 393227, 1,
+        1280527431,
+    ];
+}
+";
+    assert_eq!(out, expected);
+    assert_eq!(
+        format_source(&out, &cfg).expect("reformat"),
+        out,
+        "a filled array is idempotent"
+    );
+}
+
+/// The rule is about numbers: a list of anything else keeps one entry per line.
+#[test]
+fn test_array_of_names_still_stacks_when_the_author_stacked_it() {
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let src = "fn f() : void {
+    let a = [
+        x,
+        y,
+    ];
+}
+";
+    assert_eq!(format_source(src, &cfg).expect("format"), src);
+}
+
 #[test]
 fn test_struct_literal_wraps_one_field_per_line_when_overflowing() {
     let cfg = FmtConfig {
@@ -288,4 +345,253 @@ fn test_unclosed_paren_expression_is_a_format_error() {
     // decline rather than guess.
     let result = format_source("fn f() : i32 { return (1 + 2; }\n", &FmtConfig::default());
     assert!(result.is_err(), "an unbalanced expression must not format");
+}
+
+#[test]
+fn test_method_chain_that_fits_stays_glued() {
+    // Width is the only trigger: a chain inside the page keeps the shape
+    // its author wrote, however many links it has.
+    assert_formats(
+        "fn f(atlas : Atlas) : i32 { return atlas.load(\"tiles\").at(3, 7).sample(uv); }\n",
+        "fn f(atlas : Atlas) : i32 {\n    return atlas.load(\"tiles\").at(3, 7).sample(uv);\n}\n",
+    );
+}
+
+#[test]
+fn test_method_chain_that_overflows_breaks_one_call_per_line() {
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let src = "fn f(ft : Freetype) : void { ft.new_face(font_path, 0).set_pixel_sizes(0, 16).load_glyph(code); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = "fn f(ft : Freetype) : void {\n    ft\n        .new_face(font_path, 0)\n        .set_pixel_sizes(0, 16)\n        .load_glyph(code);\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_safe_chain_breaks_with_question_dots_leading() {
+    let cfg = FmtConfig {
+        max_line_width: 30,
+        ..Default::default()
+    };
+    let src = "fn f(p : Page | null) : void { p?.fetch(url)?.parse()?.render(); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = "fn f(p : Page | null) : void {\n    p\n        ?.fetch(url)\n        ?.parse()\n        ?.render();\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_field_and_index_links_stay_glued() {
+    // Only a call can open a line: `g.viewport.origin.cells[i]` has no break
+    // of its own, and splitting it reads as damage. The line runs long
+    // because no break exists — the renderer never invents one.
+    let cfg = FmtConfig {
+        max_line_width: 30,
+        ..Default::default()
+    };
+    let src = "fn f(g : Grid) : void { g.viewport.origin.cells[i] = 0; }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = "fn f(g : Grid) : void {\n    g.viewport.origin.cells[i] = 0;\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_single_call_chain_stays_glued_and_breaks_its_arguments() {
+    // One call is not a chain to break: the argument list is the better
+    // place to pay, so the receiver and the call stay on one line.
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let src = "fn f(s : Session) : bool { return s.env.scene.isSolid(111, 222, 333); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = concat!(
+        "fn f(s : Session) : bool {\n",
+        "    return s.env.scene.isSolid(\n",
+        "        111,\n",
+        "        222,\n",
+        "        333\n",
+        "    );\n",
+        "}\n"
+    );
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_sole_literal_argument_opens_through_a_single_call_chain() {
+    // `.push(` stays attached and the literal opens its fields.
+    let cfg = FmtConfig::default();
+    let src = "class Binds {\n    pub fn bindAxis(mut self, a : i32) : void {\n        self.binds.push(ActionBinding { action: a, kind: BIND_AXIS, a: axis, b: 0, scale: scale, dead: dead });\n    }\n}\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = concat!(
+        "class Binds {\n",
+        "    pub fn bindAxis(mut self, a : i32) : void {\n",
+        "        self.binds.push(ActionBinding {\n",
+        "            action: a,\n",
+        "            kind: BIND_AXIS,\n",
+        "            a: axis,\n",
+        "            b: 0,\n",
+        "            scale: scale,\n",
+        "            dead: dead,\n",
+        "        });\n",
+        "    }\n",
+        "}\n"
+    );
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_long_operator_chain_breaks_before_the_operator() {
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let src =
+        "fn f(a : bool, b : bool, c : bool) : bool { return (a && b) || (b && c) || (a && c); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    for line in out.lines() {
+        assert!(
+            line.chars().count() <= 40,
+            "a break exists for this expression, so no line may overflow: {line:?} in\n{out}"
+        );
+    }
+    assert!(
+        out.lines().any(|l| l.trim_start().starts_with("|| ")),
+        "the operator leads its continuation line, got:\n{out}"
+    );
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_sole_struct_literal_argument_is_hugged() {
+    // `f(Vec3 { … })` breaks the literal's fields and keeps the parentheses
+    // against it; breaking the call's list instead reads as a block argument.
+    let cfg = FmtConfig {
+        max_line_width: 30,
+        ..Default::default()
+    };
+    let src = "fn f() : void { g(Vec3 { x: 111, y: 222, z: 333 }); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected =
+        "fn f() : void {\n    g(Vec3 {\n        x: 111,\n        y: 222,\n        z: 333,\n    });\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_chain_never_breaks_inside_interpolation() {
+    // The `${…}` hole is a token: whatever the width, a break there would
+    // edit the literal. A chain of calls is the shape that would break (two
+    // links past the width), and the hole's line overflows rather than edit it.
+    let cfg = FmtConfig {
+        max_line_width: 30,
+        ..Default::default()
+    };
+    let src = "fn f(a : Agent) : string { return \"at ${a.name().trim().upper()}\"; }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected = "fn f(a : Agent) : string {\n    return \"at ${a.name().trim().upper()}\";\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_trailing_literal_argument_is_hugged_past_its_prefix() {
+    // `handleEvent(g, Event {` stays on one line: the earlier arguments keep
+    // their place and the literal opens its fields.
+    let src = "fn f(g : G) : void { handleEvent(g, Event { kind: EventKind::MouseButtonDown, timestamp: 0, button: MouseButton::Left, x: at.x, y: at.y }); }\n";
+    let out = format_source(src, &FmtConfig::default()).expect("format");
+    let expected = concat!(
+        "fn f(g : G) : void {\n",
+        "    handleEvent(g, Event {\n",
+        "        kind: EventKind::MouseButtonDown,\n",
+        "        timestamp: 0,\n",
+        "        button: MouseButton::Left,\n",
+        "        x: at.x,\n",
+        "        y: at.y,\n",
+        "    });\n",
+        "}\n"
+    );
+    assert_eq!(out, expected, "first format");
+    assert_eq!(
+        format_source(&out, &FmtConfig::default()).expect("reformat"),
+        out
+    );
+}
+
+#[test]
+fn test_an_authored_multiline_literal_stays_multiline() {
+    // The literal fits on one line at this width, but the author stacked it:
+    // a table the author chose is not the formatter's to flatten.
+    let cfg = FmtConfig {
+        max_line_width: 120,
+        ..Default::default()
+    };
+    let src =
+        "fn f() : T {\n    return T {\n        a: 1,\n        b: 2,\n        c: 3,\n    };\n}\n";
+    assert_eq!(format_source(src, &cfg).expect("format"), src);
+}
+
+#[test]
+fn test_an_authored_multiline_array_stays_multiline() {
+    let cfg = FmtConfig {
+        max_line_width: 120,
+        ..Default::default()
+    };
+    let src =
+        "fn f() : void {\n    let mut a = [\n        alpha1111,\n        beta2222,\n    ];\n}\n";
+    assert_eq!(format_source(src, &cfg).expect("format"), src);
+}
+
+#[test]
+fn test_a_float_literal_keeps_the_author_s_exponent() {
+    // Printing the `f64` would expand `1.0e30` into thirty-one digits; the
+    // literal is read back from the source instead.
+    assert_formats(
+        "fn f() : f64 { return 1.0e30; }\n",
+        "fn f() : f64 {\n    return 1.0e30;\n}\n",
+    );
+    assert_formats(
+        "fn f() : f64 { return -1.0e30; }\n",
+        "fn f() : f64 {\n    return -1.0e30;\n}\n",
+    );
+}
+
+#[test]
+fn test_a_lone_long_argument_is_not_paren_broken() {
+    // Nothing inside a lone string can break, so `f(` / `"…"` / `)` buys
+    // nothing: the call stays on one line and runs long.
+    let cfg = FmtConfig {
+        max_line_width: 40,
+        ..Default::default()
+    };
+    let src = "fn f() : void { log(\"a long message that cannot be broken anywhere\"); }\n";
+    let out = format_source(src, &cfg).expect("format");
+    let expected =
+        "fn f() : void {\n    log(\"a long message that cannot be broken anywhere\");\n}\n";
+    assert_eq!(out, expected, "first format");
+    assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
+}
+
+#[test]
+fn test_a_one_argument_list_joins_even_when_written_broken() {
+    // A single argument has nothing to line up with: keeping the author's
+    // break would keep a break the formatter wrote itself, for good.
+    assert_formats(
+        "fn f() : void {\n    log(\n        \"short\"\n    );\n}\n",
+        "fn f() : void {\n    log(\"short\");\n}\n",
+    );
+}
+
+/// A list written stacked inside `${…}` is laid out by width like every other
+/// list there, so the output is a fixed point.
+#[test]
+fn test_a_stacked_array_inside_an_interpolation_is_idempotent() {
+    let once = fmt("fn f() : string { return \"${[\na,\nb][0]}\"; }\n");
+    assert_eq!(fmt(&once), once);
 }

@@ -8,7 +8,7 @@
 //!
 //! Entry: the lowering context and one member. Exit: its `Doc`, plus the
 //! `:`-alignment column a run of sibling fields shares, left in
-//! `LowerCtx.field_align` by the two `populate_field_align_*` passes the body
+//! `LowerCtx.decl_field_cols` by the two `populate_decl_field_cols_*` passes the body
 //! runs before it lowers anything.
 
 use std::mem;
@@ -16,10 +16,13 @@ use std::mem;
 use axle_ast::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
 
 use super::{annotation_doc, function_decl_doc, params_doc, throws_doc};
+use crate::comments::leading_block_start;
 use crate::doc::{concat, text, Doc};
+use crate::lower::braces::attach;
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
-use crate::lower::{blank_lines_before, lower_block, LowerCtx, ALIGN_MAX_SPREAD};
+use crate::lower::{lower_block, run_column, LowerCtx};
+use crate::source::{blank_lines_before, line_start};
 
 /// Lower one class member.
 pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
@@ -29,7 +32,7 @@ pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
         ClassMember::Constructor(c) => constructor_doc(cx, c),
         ClassMember::Destructor(d) => {
             let body = lower_block(cx, &d.body);
-            attach_block(cx, text("drop()"), body)
+            attach(cx, text("drop()"), body)
         }
     }
 }
@@ -38,11 +41,11 @@ pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
 pub(super) fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
     let head = concat(vec![
         text("constructor"),
-        params_doc(cx, &c.params),
+        params_doc(&c.params),
         throws_doc(&c.throws),
     ]);
     let body = lower_block(cx, &c.body);
-    attach_block(cx, head, body)
+    attach(cx, head, body)
 }
 
 /// The text of a field declaration up to (but not including) the ` : ` — its
@@ -74,7 +77,7 @@ pub(super) fn field_prefix(f: &StructField) -> String {
 }
 
 /// A field declaration ending in `;`, with its annotations on their own
-/// preceding lines. The name part is padded to `cx.field_align` (when the
+/// preceding lines. The name part is padded to `cx.decl_field_cols` (when the
 /// field is part of an aligned run) so a block of fields lines their `:` —
 /// and therefore their types — up.
 pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
@@ -87,7 +90,7 @@ pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
     }
     let prefix = field_prefix(f);
     let width = cx
-        .field_align
+        .decl_field_cols
         .get(&f.span.start())
         .copied()
         .unwrap_or_else(|| prefix.chars().count());
@@ -108,12 +111,13 @@ pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
     concat(parts)
 }
 
-/// Populate `cx.field_align` for a class body: within each run of fields that
+/// Populate `cx.decl_field_cols` for a class body: within each run of fields that
 /// are adjacent (no intervening method / constructor / destructor) and
 /// unbroken by a blank line, pad every name part to the run's widest so their
 /// `:` align. A run shorter than two fields, or whose width spread exceeds
-/// [`ALIGN_MAX_SPREAD`], is left at natural width ("within reason").
-pub(super) fn populate_field_align_class(cx: &mut LowerCtx, members: &[ClassMember]) {
+/// `MAX_SPREAD` (`lower/align.rs`), is left at natural width ("within
+/// reason").
+pub(super) fn populate_decl_field_cols_class(cx: &mut LowerCtx, members: &[ClassMember]) {
     let mut group: Vec<(u32, usize)> = Vec::new();
     for m in members {
         match m {
@@ -127,9 +131,9 @@ pub(super) fn populate_field_align_class(cx: &mut LowerCtx, members: &[ClassMemb
     align_field_group(cx, &group);
 }
 
-/// As [`populate_field_align_class`], for a struct's field list (the struct
+/// As [`populate_decl_field_cols_class`], for a struct's field list (the struct
 /// grammar groups fields together, so they form a single contiguous group).
-pub(super) fn populate_field_align_struct(cx: &mut LowerCtx, fields: &[StructField]) {
+pub(super) fn populate_decl_field_cols_struct(cx: &mut LowerCtx, fields: &[StructField]) {
     let group: Vec<(u32, usize)> = fields
         .iter()
         .map(|f| (f.span.start(), field_prefix(f).chars().count()))
@@ -137,27 +141,37 @@ pub(super) fn populate_field_align_struct(cx: &mut LowerCtx, fields: &[StructFie
     align_field_group(cx, &group);
 }
 
-/// Split a contiguous field group into blank-line-separated runs and align
-/// each. Each entry is `(field source start, name-part width)`.
+/// Split a contiguous field group into runs and align each. Each entry is
+/// `(field source start, name-part width)`.
+///
+/// A run ends at the first field the author separated — a blank line, or a
+/// leading comment / annotation block above it. The documented field is its
+/// own unit: the sequencer puts a blank line above its doc comment, so a run
+/// that crossed it would align the same file differently before and after
+/// that blank exists, and formatting would stop being a fixed point.
 fn align_field_group(cx: &mut LowerCtx, group: &[(u32, usize)]) {
     let mut i = 0;
     while i < group.len() {
         let mut j = i + 1;
-        while j < group.len() && blank_lines_before(cx.src, group[j].0, 1) == 0 {
+        while j < group.len() && !field_opens_a_run(cx, group[j].0) {
             j += 1;
         }
-        let run = &group[i..j];
-        if run.len() >= 2 {
-            let max = run.iter().map(|&(_, w)| w).max().unwrap_or(0);
-            let min = run.iter().map(|&(_, w)| w).min().unwrap_or(0);
-            if max - min <= ALIGN_MAX_SPREAD {
-                for &(start, _) in run {
-                    cx.field_align.insert(start, max);
-                }
+        let widths: Vec<usize> = group[i..j].iter().map(|&(_, w)| w).collect();
+        if let Some(col) = run_column(&widths) {
+            for &(start, _) in &group[i..j] {
+                cx.decl_field_cols.insert(start, col);
             }
         }
         i = j;
     }
+}
+
+/// Whether the field beginning at `pos` is separated from the field above it
+/// — by a blank line, or by a leading comment / annotation block the author
+/// wrote directly above it.
+fn field_opens_a_run(cx: &LowerCtx, pos: u32) -> bool {
+    let lead = leading_block_start(cx.src, pos);
+    lead < line_start(cx.src, pos) || blank_lines_before(cx.src, lead, 1) > 0
 }
 
 /// An enum variant, terminated by `,`.
@@ -229,14 +243,5 @@ pub(super) fn enum_item_doc(cx: &mut LowerCtx, it: &EnumItem) -> Doc {
     match it {
         EnumItem::Variant(v) => variant_doc(cx, v),
         EnumItem::Method(m) => method_doc(cx, m),
-    }
-}
-
-/// Attach an already-lowered block to `head`, honouring brace placement.
-pub(super) fn attach_block(cx: &LowerCtx, head: Doc, body: Doc) -> Doc {
-    if cx.cfg.brace_on_same_line {
-        concat(vec![head, text(" "), body])
-    } else {
-        concat(vec![head, Doc::HardLine, body])
     }
 }

@@ -14,15 +14,16 @@ mod members;
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
-    FunctionDecl, GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
-    DERIVE, SELF_RECEIVER_NAME,
+    FunctionDecl, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl, DERIVE,
+    SELF_RECEIVER_NAME,
 };
 
-use crate::doc::{concat, text, Doc};
-use crate::lower;
+use super::verbatim;
+use crate::doc::{concat, group, indent, text, Doc};
+use crate::lower::braces;
 use crate::lower::exprs::lower_expr;
-use crate::lower::types::type_str;
-use crate::lower::{lower_block, punctuated, LowerCtx};
+use crate::lower::types::{generic_params, type_str};
+use crate::lower::{filled, lower_block, punctuated, LowerCtx};
 
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.
@@ -40,7 +41,7 @@ pub(crate) fn lower_decl_skipping_annotations(
 ) -> Doc {
     // The verbatim slice already carries the annotations and `pub`.
     if is_verbatim_decl(decl) {
-        return verbatim_decl(cx, decl.span);
+        return verbatim_decl(cx, decl.extent);
     }
     let mut parts: Vec<Doc> = Vec::new();
     for ann in decl.annotations.iter().skip(skipped) {
@@ -50,7 +51,7 @@ pub(crate) fn lower_decl_skipping_annotations(
     if let Some(marker) = decl.visibility.marker() {
         parts.push(text(format!("{marker} ")));
     }
-    parts.push(lower_decl_kind(cx, &decl.kind, decl.span));
+    parts.push(lower_decl_kind(cx, &decl.kind, decl.extent));
     concat(parts)
 }
 
@@ -64,23 +65,21 @@ fn is_verbatim_decl(decl: &Declaration) -> bool {
             && decl.annotations.iter().any(|a| a.name == DERIVE))
 }
 
-/// Re-emit a declaration's exact source text, from its first token to the
-/// `}` that balances its body. Drains the interior comments from the cursor
-/// (the slice already contains them) so they are not re-emitted before the
-/// following declaration — which would break idempotency.
-fn verbatim_decl(cx: &mut LowerCtx, span: axle_ast::Span) -> Doc {
-    let start = span.start();
-    let end = lower::brace_balanced_end(cx.src, start).unwrap_or(span.end());
-    let doc = lower::verbatim_lines(cx, start, end);
-    let _ = cx.trivia.take_before(end);
+/// Re-emit a declaration's exact source text over its extent. Drains the
+/// interior comments from the cursor (the slice already contains them) so they
+/// are not re-emitted before the following declaration — which would break
+/// idempotency.
+fn verbatim_decl(cx: &mut LowerCtx, extent: axle_ast::Span) -> Doc {
+    let doc = verbatim::verbatim_lines(cx, extent.start(), extent.end());
+    let _ = cx.trivia.take_before(extent.end());
     doc
 }
 
-/// Route a declaration kind to its lowerer. `span` is the declaration's
-/// full source span; aggregate bodies use its end to drain the comments
-/// before their `}`, and a `trait` is re-emitted verbatim from it.
-fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Span) -> Doc {
-    let body_end = span.end();
+/// Route a declaration kind to its lowerer. `extent` is the declaration's
+/// source extent; aggregate bodies use its end to drain the comments before
+/// their `}`, and a `trait` is re-emitted verbatim over it.
+fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, extent: axle_ast::Span) -> Doc {
+    let body_end = extent.end();
     match kind {
         DeclarationKind::Function(f) => function_decl_doc(cx, f),
         DeclarationKind::Variable(v) => const_decl_doc(cx, v),
@@ -89,7 +88,7 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
         DeclarationKind::Exception(e) => aggregates::exception_doc(cx, e, body_end),
         // A `trait` reaches here only through a direct call; `lower_decl`
         // routes it (and `@derive` classes) to the verbatim path first.
-        DeclarationKind::Trait(_) => verbatim_decl(cx, span),
+        DeclarationKind::Trait(_) => verbatim_decl(cx, extent),
         DeclarationKind::Enum(e) => aggregates::enum_doc(cx, e, body_end),
         DeclarationKind::TypeAlias(t) => type_alias_doc(t),
         DeclarationKind::Use(u) => use_doc(u),
@@ -114,7 +113,7 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(fn_modifiers(f)),
         text(format!("fn {}", f.name)),
         text(generic_params(&f.generic_params)),
-        params_doc(cx, &f.params),
+        params_doc(&f.params),
         return_clause(f),
         throws_doc(&f.throws),
     ]);
@@ -124,11 +123,7 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         return concat(vec![head, text(";")]);
     }
     let body = lower_block(cx, &f.body);
-    if cx.cfg.brace_on_same_line {
-        concat(vec![head, text(" "), body])
-    } else {
-        concat(vec![head, Doc::HardLine, body])
-    }
+    braces::attach(cx, head, body)
 }
 
 /// The space-terminated modifier prefix of a function, in the order the
@@ -149,9 +144,9 @@ fn fn_modifiers(f: &FunctionDecl) -> String {
 }
 
 /// A breakable parameter list `(a : T, mut b : U)`.
-pub fn params_doc(cx: &LowerCtx, params: &[Parameter]) -> Doc {
+pub fn params_doc(params: &[Parameter]) -> Doc {
     let docs: Vec<Doc> = params.iter().map(param_doc).collect();
-    punctuated(cx, docs, "(", ")")
+    punctuated(docs, "(", ")")
 }
 
 /// One parameter: optional `@noalias`, ownership prefix, `name : type`.
@@ -184,24 +179,6 @@ fn ownership_prefix(o: &OwnershipKind) -> &'static str {
     }
 }
 
-/// `<T, U : Bound>` for a non-empty generic-parameter list.
-pub fn generic_params(params: &[GenericParam]) -> String {
-    if params.is_empty() {
-        return String::new();
-    }
-    let inner: Vec<String> = params
-        .iter()
-        .map(|g| {
-            if g.constraints.is_empty() {
-                g.name.clone()
-            } else {
-                format!("{} : {}", g.name, g.constraints.join(", "))
-            }
-        })
-        .collect();
-    format!("<{}>", inner.join(", "))
-}
-
 /// The trailing ` ! E1, E2` error set, or nothing.
 pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
     if throws.is_empty() {
@@ -212,15 +189,15 @@ pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
 }
 
 /// A binding — `let name [: T] [= v];`, or `let mut` when it is written.
-/// `semicolon` is false in a `for`-header, where the loop's own clause
-/// separators terminate it.
-pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc {
+/// [`DeclEnd::Open`] in a `for`-header, where the loop's own clause separators
+/// terminate it.
+pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, end: DeclEnd) -> Doc {
     let keyword = if v.mutability == Mutability::Mutable {
         "let mut"
     } else {
         "let"
     };
-    var_decl_with(cx, v, keyword, semicolon)
+    var_decl_with(cx, v, keyword, end)
 }
 
 /// A file-scope constant — `const NAME [: T] [= v];`.
@@ -230,10 +207,10 @@ pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc
 /// node alone cannot say which site it was written at, and printing the wrong
 /// one would rewrite a file-scope constant into a binding on every `axle fmt`.
 pub fn const_decl_doc(cx: &mut LowerCtx, v: &VariableDecl) -> Doc {
-    var_decl_with(cx, v, "const", true)
+    var_decl_with(cx, v, "const", DeclEnd::Semicolon)
 }
 
-fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, semicolon: bool) -> Doc {
+fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, end: DeclEnd) -> Doc {
     let mut head = String::from(keyword);
     head.push(' ');
     head.push_str(&v.name);
@@ -248,30 +225,43 @@ fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, semicolon: 
         parts.push(text(" = "));
         parts.push(lower_expr(cx, init));
     }
-    if semicolon {
+    if end == DeclEnd::Semicolon {
         parts.push(text(";"));
     }
     concat(parts)
 }
 
 /// A destructuring binding — `let (a, b) = init;`, or `let mut` when any name
-/// is written.
+/// is written. [`DeclEnd::Open`] in a `for`-header, like [`var_decl_doc`].
 ///
 /// The name list is never broken across lines: it is a fixed, short list of
 /// bare identifiers, and a wrap would put the `=` on a line whose left side
 /// reads as a call.
-pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl) -> Doc {
+pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl, end: DeclEnd) -> Doc {
     let keyword = if d.mutability == Mutability::Mutable {
         "let mut"
     } else {
         "let"
     };
     let names: Vec<&str> = d.bindings.iter().map(|b| b.name.as_str()).collect();
-    concat(vec![
+    let mut parts = vec![
         text(format!("{} ({}) = ", keyword, names.join(", "))),
         lower_expr(cx, &d.initializer),
-        text(";"),
-    ])
+    ];
+    if end == DeclEnd::Semicolon {
+        parts.push(text(";"));
+    }
+    concat(parts)
+}
+
+/// How a declaration ends: a statement takes its `;`, while the same declaration
+/// as the head of a `for` is closed by the loop's own clause separators.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclEnd {
+    /// The declaration is a statement of its own.
+    Semicolon,
+    /// The construct around it ends it.
+    Open,
 }
 
 /// A `type Alias = Target;` declaration.
@@ -297,41 +287,56 @@ pub(crate) fn annotation_doc(cx: &mut LowerCtx, ann: &Annotation) -> Doc {
         .collect();
     concat(vec![
         text(format!("@{}", ann.name)),
-        punctuated(cx, docs, "(", ")"),
+        punctuated(docs, "(", ")"),
     ])
 }
 
 /// A `use a::b::{c, d as e};` declaration, reconstructed from its path
 /// prefix and tree.
+///
+/// The group is a breakable `Doc`, not a string: a list of imports is the one
+/// list a file routinely outgrows the page with, and the author's own wrap
+/// must not be joined back into a line nothing could split.
 fn use_doc(u: &UseDecl) -> Doc {
     let prefix: Vec<String> = u.path.iter().map(|s| s.name.clone()).collect();
-    let prefix = prefix.join("::");
-    let tail = use_tree(&u.tree);
-    let path = if prefix.is_empty() {
-        tail
+    let head = if prefix.is_empty() {
+        Vec::new()
     } else {
-        format!("{}::{}", prefix, tail)
+        vec![text(format!("{}::", prefix.join("::")))]
     };
-    text(format!("use {};", path))
+    concat(vec![
+        text("use "),
+        concat(head),
+        use_tree_doc(&u.tree),
+        text(";"),
+    ])
 }
 
 /// Render the tail of a `use` path: a single leaf (with optional alias)
-/// or a braced group.
-fn use_tree(tree: &UseTree) -> String {
+/// or a braced group, broken one entry per line when it does not fit.
+fn use_tree_doc(tree: &UseTree) -> Doc {
     match tree {
-        UseTree::Leaf { name, alias, .. } => leaf(name, alias),
+        UseTree::Leaf { name, alias, .. } => text(leaf(name, alias)),
         UseTree::Group(items) => {
-            let inner: Vec<String> = items.iter().map(use_item).collect();
-            format!("{{{}}}", inner.join(", "))
+            let docs: Vec<Doc> = items.iter().map(use_item_doc).collect();
+            group(concat(vec![
+                text("{"),
+                indent(concat(vec![Doc::SoftLine, filled(docs, ",")])),
+                Doc::SoftLine,
+                text("}"),
+            ]))
         }
     }
 }
 
 /// Render one entry inside a `use` group.
-fn use_item(item: &UseItem) -> String {
+fn use_item_doc(item: &UseItem) -> Doc {
     match item {
-        UseItem::Leaf { name, alias, .. } => leaf(name, alias),
-        UseItem::Nested { segment, tree } => format!("{}::{}", segment.name, use_tree(tree)),
+        UseItem::Leaf { name, alias, .. } => text(leaf(name, alias)),
+        UseItem::Nested { segment, tree } => concat(vec![
+            text(format!("{}::", segment.name)),
+            use_tree_doc(tree),
+        ]),
     }
 }
 
