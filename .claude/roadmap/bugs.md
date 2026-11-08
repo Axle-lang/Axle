@@ -17,8 +17,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§474` | `mut` sur un paramètre de type valeur : l'écriture est silencieusement perdue | 🟡 | sema · paramètres / ABI |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
-| `§520` | `a ?? d` sur un nullable dont le type est un agrégat en ligne passe `check` et échoue au build | 🟡 | codegen · `??` / sema · types nullables |
-| `§518` | Un local de classe réaffecté ne lance aucun destructeur de ses valeurs | 🟡 | sema · drop_insertion |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -119,6 +117,17 @@ si un struct en lecture seule dépasse un seuil de champs scalaires (constante d
 | E0283 | la règle « écriture refusée » s'étend aux paramètres ordinaires (« not yet » dans ses docs) |
 | schéma | `CURRENT_SCHEMA_VERSION`, `METADATA_VERSIONS.md`, stdlib reconstruite |
 
+**Précédent dans le code, à suivre plutôt que `ParamPassing`** : le récepteur d'une méthode de
+struct traverse déjà par adresse, et sans toucher à codegen. `hir_passes/dispatch/bound_dispatch.rs`
+(`ReceiverPassing::ByAddress`, `take_address_of`) et `hir_builder/expr/dispatch/calls/method/struct_receiver.rs`
+déclarent le paramètre `self` comme un pointeur vers le struct et enveloppent l'argument en `&arg` à
+l'appel ; `HirProgram::impl_receiver_param` donne la même réponse aux corps d'`impl`. Le même
+geste pour `mut p : S` (le paramètre est typé pointeur, l'argument est pris par adresse au site d'appel,
+`p.x` s'écrit à travers le pointeur) laisse `param_abi_type`, `bind_params` et `slot_class` en l'état. Ce
+qui reste à décider est la **lecture de la valeur entière** : `let q = p;`, `return p;`, `p = S { … }`
+et la transmission à un autre paramètre `mut` demandent un déréférencement explicite dans le HIR, ce
+que `self` n'a jamais eu à faire.
+
 **Pas de `noalias`** sur ces paramètres : `mut` n'est pas exclusif (`f(a, a)` compile).
 
 **Repro** :
@@ -186,61 +195,6 @@ de « libéré partout » : le treillis de flux joint `Dropped` à tout état en
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
 
-
-### §520 — `a ?? d` sur un `T | null` dont `T` est un agrégat en ligne passe `check` et échoue au build
-
-Un tuple, un tableau statique, un tableau statique de structs et une valeur fonction typés
-`T | null` sont acceptés par `axle check`, puis la valeur par défaut de `??` fait échouer le
-lowering : le φ du `??` porte un `ptr` sur une arête et l'agrégat sur l'autre.
-
-```axle
-fn main() : i32 {
-    let a : (i32, i32) | null = null;
-    let b = a ?? (1, 2);
-    return b.0;
-}
-```
-`axle build` : `Internal codegen error: IR-assembly invariant violated: phi: an incoming
-value's type differs from the φ type (edge 1 carries "ptr", the φ is "{ i32, i32 }")`. Les
-mêmes quatre formes (`i32[3]`, `P[2]`, `(i32) => i32`) échouent de la même manière. La
-matrice ne les voyait pas : son gabarit écrivait `({T}) | null`, et une parenthèse seule
-formait un tuple à un élément, jamais un `T | null`.
-
-Deux réponses : refuser ces `T | null` à la déclaration (comme le struct possédant, `E0001`), ou
-donner à la valeur nullable d'un agrégat en ligne une représentation que le φ sache joindre.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/` (le lowering de `??`),
-`crates/2-sema/axle_sema/src/hir_checks/types/` (la porte d'un type nullable).
-
-**Garde** : `check_build_agreement::KNOWN_DIVERGENCES` liste les quatre lignes ; une ligne devenue
-cohérente est une ligne périmée que le balayage refuse.
-
-**Sévérité** : 🟡 (erreur interne de codegen invisible à `check`). **Dépendances** : aucune.
-
-### §518 — Un local de classe réaffecté ne lance aucun destructeur de ses valeurs 🟡
-
-Un objet qui vit dans le cadre (promu sur la pile) et dont le local est réaffecté ne reçoit pas de
-`StackDtor` : `stack_alloc_class_with_dtor` rend `None` pour un local « rebound », au motif qu'un
-destructeur enregistré sur le *local* tournerait deux fois.
-
-```axle
-class Guard { cell : i64; constructor(c : i64) { self.cell = c; }
-              drop() { /* incrémente le compteur à l'adresse cell */ } }
-fn rebound(cell : i64) : void {
-    let mut g : Guard = new Guard(cell);
-    g = new Guard(cell);        // aucun des deux destructeurs ne tourne
-}
-```
-Exécuté : 0 destructeur sur 2 attendus. Le destructeur est un effet visible du programme, pas
-seulement de la mémoire.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/classify.rs`
-(`stack_alloc_class_with_dtor`).
-
-**Garde** : un `compile_pass` à compteur de destructeur (modèle :
-`memory/nullable_class_local_runs_its_destructor.axle`).
-
-**Sévérité** : 🟡. **Dépendances** : aucune.
 
 ### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 

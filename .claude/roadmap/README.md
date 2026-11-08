@@ -318,8 +318,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | [`bugs.md`](bugs.md) |
 | `§474` | `mut` n'écrit pas chez l'appelant pour un type valeur, et un struct est passé par copie | [`bugs.md`](bugs.md) |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | [`bugs.md`](bugs.md) |
-| `§520` | `a ?? d` sur un nullable dont le type est un agrégat en ligne passe `check` et échoue au build | [`bugs.md`](bugs.md) |
-| `§518` | Un local de classe réaffecté ne lance aucun destructeur de ses valeurs | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |

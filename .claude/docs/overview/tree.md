@@ -530,7 +530,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3563  (22 fichiers)
+  ty/                                       3580  (22 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
@@ -546,14 +546,14 @@ src/
     render.rs                                 63
     tier.rs                                  311
     tuple.rs                                 189
-    classify/                               1260  (7 fichiers)
+    classify/                               1277  (7 fichiers)
       contents.rs                             86
       mod.rs                                  22
       ownership.rs                           370
       pointer.rs                             186
-      scalar.rs                              326
+      scalar.rs                              343
       storage.rs                             270
-      tests.rs                               368  [test]
+      tests.rs                               378  [test]
   verdict/                                  1244  (13 fichiers)
     abi.rs                                   344
     arith.rs                                  33

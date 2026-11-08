@@ -1030,7 +1030,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10183  (75 fichiers)
+  hir_checks/                              10203  (75 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1111,16 +1111,16 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               119
       value_trait_use.rs                      80
-    types/                                   632  (8 fichiers)
+    types/                                   652  (8 fichiers)
       aggregate_equality.rs                  145
       enum_payload.rs                         45
       mod.rs                                  18
-      nullable_repr.rs                       128
+      nullable_repr.rs                       148
       print_args.rs                           63
       range_check.rs                          80
       return_type.rs                          98
       shared_value_type.rs                    55
-  hir_passes/                              39549  (226 fichiers)
+  hir_passes/                              39573  (226 fichiers)
     mod.rs                                    54
     pipeline.rs                              273
     temp_local.rs                            114
@@ -1211,7 +1211,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20820  (127 fichiers)
+    memory/                                20844  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1307,9 +1307,9 @@ src/
           terminates.rs                       29
           walker.rs                          398
           walker_ops.rs                      435
-      escape/                               3311  (25 fichiers)
+      escape/                               3335  (25 fichiers)
         frame_confinement.rs                 111
-        mod.rs                               177
+        mod.rs                               178
         origin.rs                            144
         owned_stack.rs                       214
         owned_util.rs                        112
@@ -1327,8 +1327,8 @@ src/
             mod.rs                            45
             visit.rs                         228
             walker.rs                        195
-        collector/                           570  (2 fichiers)
-          mod.rs                             262
+        collector/                           593  (2 fichiers)
+          mod.rs                             285
           walk.rs                            308
         handover/                            805  (6 fichiers)
           entry.rs                           133
