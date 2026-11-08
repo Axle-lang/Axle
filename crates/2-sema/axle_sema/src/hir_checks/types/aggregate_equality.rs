@@ -5,7 +5,7 @@
 //! A read-only check over the lowered HIR. Equality lowers to a comparison of two
 //! *words*: a numeric compare, a pointer identity on a class / exception / trait
 //! object, `__stringEquals` on a `string`, an enum's tag. An **aggregate** (a
-//! `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector) is none of those, and
+//! `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value) is none of those, and
 //! what "equal" means for a field the author never put in the identity is a
 //! decision, not a derivation.
 //!
@@ -21,7 +21,8 @@
 //! aggregate reaching codegen's scalar core is then an internal breach.
 //!
 //! Still accepted: `x == null` over a `T | null` aggregate, a present-flag test
-//! `cmp::nullable` answers without the payload. Ordering needs no arm:
+//! `cmp::nullable` answers without the payload, and a function value tested
+//! against the `null` literal, which types as the function itself. Ordering needs no arm:
 //! `binary::cmp` refuses every non-numeric operand at lowering.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -47,7 +48,9 @@ struct AggregateEquality<'a> {
 impl HirVisit for AggregateEquality<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::CmpBinary(cb) = &expr.kind {
-            if matches!(cb.op, CmpOp::Eq | CmpOp::NotEq) {
+            let tests_null = matches!(cb.lhs.kind, HirExprKind::NullLiteral)
+                || matches!(cb.rhs.kind, HirExprKind::NullLiteral);
+            if matches!(cb.op, CmpOp::Eq | CmpOp::NotEq) && !tests_null {
                 self.check_operands(&cb.lhs.ty, &cb.rhs.ty, expr.span);
             }
         }
@@ -89,7 +92,10 @@ impl AggregateEquality<'_> {
                 size: ArraySize::Static(_),
                 ..
             } => true,
-            HirType::Tuple(_) | HirType::Vec { .. } => true,
+            // A function value is a code address paired with its captured
+            // environment: two lambdas of one body differ by environment, and
+            // no comparison lowering reads the pair.
+            HirType::Tuple(_) | HirType::Vec { .. } | HirType::Function(_) => true,
             // Comparable exactly when its payload is (`cmp::nullable` folds in the
             // present flag); the bare `null` literal never reaches here.
             HirType::Nullable(inner) => self.is_aggregate(inner),
@@ -119,7 +125,6 @@ impl AggregateEquality<'_> {
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::ArenaRef(..)
-            | HirType::Function(_)
             // An applied trait object is an address like the bare one.
             | HirType::TraitObject { .. }
             // Already refused or never compared: `Unit` is an errored operand,

@@ -382,7 +382,7 @@ codegen.
 | E0746 | retired (see Limits / Uncabled) | — | — | — |
 | E0747 | `Name { …, ..base }` where `base` is not a `Name` | `` `..base` in a `{expected} { ... }` literal must supply a `{expected}`, but the base has type `{found}` `` | `hir_builder/expr/mem/struct_literal.rs` (`fill_from_spread`) | `structs/struct_spread_wrong_type.axle` |
 | E0760 | A `struct` field default that the expression alone does not settle | `the default for `{name}.{field}` is not a constant — a struct default is evaluated at every literal that omits the field` | `hir_builder/type_def/field_default.rs` | `structs/field_default_reads_a_name.axle` |
-| E0761 | `a == b` / `a != b` where an operand is an aggregate | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle` |
+| E0761 | `a == b` / `a != b` where an operand is an aggregate (a struct, tuple, `T[N]`, vector or function value) | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle`, `operators/function_equality_has_no_lowering.axle` |
 
 **E0740 and E0777 explained.** Both codes name the same zero-initialised state.
 E0740 is the constructor that finishes without writing a non-nullable heap field,

@@ -182,7 +182,7 @@ declares them.
 
 ```
 src/
-  contract_tests.rs                          820  [test]
+  contract_tests.rs                          836  [test]
   edit_distance.rs                            56
   hashing.rs                                  42
   id_alloc.rs                                 61
@@ -191,7 +191,7 @@ src/
   lang.rs                                    147
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  691
+  limits.rs                                  718
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -298,12 +298,12 @@ src/
 
 ```
 src/
-  error.rs                                    98
+  error.rs                                   127
   lib.rs                                      59
-  messages.rs                                379
+  messages.rs                                388
   operator.rs                                 96
   patterns.rs                                271
-  types.rs                                   384
+  types.rs                                   388
   declarations/                             2690  (19 fichiers)
     annotations.rs                            79
     extern_marker.rs                         203
@@ -326,12 +326,12 @@ src/
       struct_decl.rs                         102
       trait_decl.rs                          189
       type_alias.rs                           20
-  expressions/                              1677  (12 fichiers)
+  expressions/                              1686  (12 fichiers)
     alloc.rs                                 160
     infix.rs                                 180
     lambda.rs                                148
     match_expr.rs                             69
-    mod.rs                                   266
+    mod.rs                                   275
     ownership_verbs_tests.rs                 268  [test]
     postfix.rs                               221
     prefix.rs                                414
@@ -339,9 +339,9 @@ src/
     struct_literal.rs                         87
     tests.rs                                 544  [test]
     unzeroed_array_tests.rs                   64  [test]
-  parser/                                    789  (4 fichiers)
+  parser/                                    869  (4 fichiers)
     cursor.rs                                316
-    mod.rs                                   176
+    mod.rs                                   256
     recovery.rs                              297
     tests.rs                                 498  [test]
   statements/                               1289  (10 fichiers)

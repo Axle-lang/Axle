@@ -361,7 +361,7 @@ impl SemanticError {
     }
 
     /// `a == b` on an aggregate operand — a `struct`, a tuple, a fixed-size
-    /// array, a SIMD vector, or a `T | null` over one against anything but
+    /// array, a SIMD vector, a function value, or a `T | null` over one against anything but
     /// `null`. There is no structural comparison to lower it to, and no
     /// derivation could supply one: which fields are part of a value's
     /// identity is a decision its author makes.
