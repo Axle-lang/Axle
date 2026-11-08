@@ -127,8 +127,8 @@ pub use program::{
     HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
     HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound, HirTraitMethod,
     HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering, MapUpsertOps,
-    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
-    TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
+    NodeIdAllocator, ParamAbiAttrs, ParamPassing, ParamRcConvention, SlotClass, TraitBoxRow,
+    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};

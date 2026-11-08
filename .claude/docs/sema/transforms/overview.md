@@ -41,7 +41,7 @@ explained. It is not always a statement about removability. The four
 canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
 by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
 upstream of a verifier is that skipping them moves no diagnostic, which
-`axle_sema/tests/transform_independence.rs` holds. `factory_inline`,
+`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `factory_inline`,
 `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
 and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
 intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
@@ -50,6 +50,7 @@ list is in [`../pipeline/config.md`](../pipeline/config.md)).
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
+| 0 | `param_passing` | `dispatch/param_passing/` | **Stamps** `HirParameter::passing` from the signature (a `mut` struct parameter is `ByAddress`) and rewrites each argument bound to such a parameter into `&place`, the shape a struct `mut self` receiver has. Mandatory and on in the LSP preset: the checks after it read the stamp and the lent address. See [`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md) |
 | 1 | `const_fold` | `numeric/const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`). Declares the drop plan when a fold makes an allocation's count or fill constant |
 | 2 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
 | 3 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |

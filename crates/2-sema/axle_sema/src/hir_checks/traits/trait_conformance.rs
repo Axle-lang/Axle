@@ -360,6 +360,7 @@ mod tests {
             container_move: Default::default(),
             rc_convention: Default::default(),
             nullability: Default::default(),
+            passing: Default::default(),
         };
         let rest: Vec<HirParameter> = params
             .into_iter()
@@ -375,6 +376,7 @@ mod tests {
                 container_move: Default::default(),
                 rc_convention: Default::default(),
                 nullability: Default::default(),
+                passing: Default::default(),
             })
             .collect();
         HirFunction {
@@ -664,6 +666,7 @@ mod tests {
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                     nullability: Default::default(),
+                    passing: Default::default(),
                 })
                 .collect(),
             return_type: ret,

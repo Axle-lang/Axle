@@ -10,12 +10,13 @@ use std::collections::{HashMap, HashSet};
 use std::vec::Vec;
 
 use axle_common::IntBits;
-use axle_hir::{nullable, ArraySize, HirType, HirTypeDef, TypeId};
+use axle_hir::{nullable, ArraySize, HirType, HirTypeDef, ParamPassing, TypeId};
 
 use axle_codegen_kernel::types::{
     array_type_of, FloatBits, Packing, PointerRepr, Repr, StructRepr, Types,
 };
 
+use super::callable::AbiParam;
 use crate::error::{internal_err, msg, CodegenError};
 
 /// Mapper from [`HirType`] to LLVM [`Repr`], caching named user types
@@ -313,8 +314,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// shape.
     pub(in crate::hir_codegen) fn param_abi_type(
         &self,
-        ty: &HirType,
+        param: AbiParam<'_>,
     ) -> Result<Repr<'ctx>, CodegenError> {
+        let AbiParam { ty, passing } = param;
+        // The caller's storage, whatever the type: a struct parameter written
+        // through is its address, not an aggregate to copy in.
+        if passing == ParamPassing::ByAddress {
+            return Ok(self.pointer_type().into());
+        }
         if ty.is_static_array() {
             return Ok(self.pointer_type().into());
         }
@@ -398,7 +405,7 @@ mod tests {
         let fty = m
             .callable_fn_type(
                 &HirType::I32,
-                &[&HirType::I32],
+                &[AbiParam::of_function_value(&HirType::I32)],
                 CallShape::Thin,
                 FailShape::None,
             )

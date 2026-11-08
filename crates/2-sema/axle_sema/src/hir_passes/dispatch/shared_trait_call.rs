@@ -41,8 +41,10 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut}
 use axle_hir::{
     naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirType,
-    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, TypeId,
+    HirTypeDef, InlineRequest, NodeIdAllocator, ParamId, ParamPassing, TypeId,
 };
+
+use super::param_passing::AddressLender;
 
 /// The dispatcher's first parameter name. Not `self`: the function is free and
 /// declares no receiver, and a `self`-spelled parameter would claim one the
@@ -222,20 +224,23 @@ fn dispatcher_function(
     )];
     for (slot, param) in method.params.iter().enumerate() {
         let id = ParamId::new(slot as u32 + 1);
-        params.push(HirParameter {
+        let mut forwarded = HirParameter {
             id,
             name: param.name.clone(),
             ty: param.ty.clone(),
             ownership: param.ownership,
             span,
             ..Default::default()
+        };
+        // The dispatcher takes each argument the way the contract passes it,
+        // and hands the contract call the same address it was lent.
+        forwarded.set_passing(param.passing);
+        params.push(forwarded);
+        let value = HirExpr::new(ids.fresh(), span, param.ty.clone(), HirExprKind::Param(id));
+        args.push(match param.passing {
+            ParamPassing::ByAddress => AddressLender { ids: &mut *ids }.lend(value),
+            ParamPassing::ByValue => value,
         });
-        args.push(HirExpr::new(
-            ids.fresh(),
-            span,
-            param.ty.clone(),
-            HirExprKind::Param(id),
-        ));
     }
     let result_ty = method.return_type.clone();
     // The dispatcher declares what the contract declares: the one `TraitMethod`

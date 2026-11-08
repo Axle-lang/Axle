@@ -152,6 +152,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 container_move: Default::default(),
                 rc_convention: Default::default(),
                 nullability: Default::default(),
+                passing: Default::default(),
             },
             HirParameter {
                 id: ParamId::new(1),
@@ -164,6 +165,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 container_move: Default::default(),
                 rc_convention: Default::default(),
                 nullability: Default::default(),
+                passing: Default::default(),
             },
         ],
         return_type: HirType::Unit,
@@ -1550,6 +1552,7 @@ mod struct_init_field_slot {
             container_move: Default::default(),
             rc_convention: Default::default(),
             nullability: Default::default(),
+            passing: Default::default(),
         }
     }
 

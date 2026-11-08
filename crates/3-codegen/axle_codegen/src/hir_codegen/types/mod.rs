@@ -14,5 +14,5 @@ mod rtti_tag;
 mod table;
 mod union_storage;
 
-pub(in crate::hir_codegen) use callable::FailShape;
+pub(in crate::hir_codegen) use callable::{AbiParam, FailShape};
 pub(crate) use table::HirTypeMapper;

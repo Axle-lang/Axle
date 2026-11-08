@@ -1,15 +1,17 @@
 //! **E0281** `mut<T>` parameter declared but never mutated.
 //!
 //! Walks the function body for assignments / compound-assigns /
-//! inc-dec whose target is a `HirLValue::Param(id)`. Any `mut<T>`
-//! parameter whose id never appears as such surfaces as E0281.
+//! inc-dec whose target is a `HirLValue::Param(id)`, and for a parameter
+//! lent on by address (`&p`, the shape `param_passing` gives an argument
+//! bound to a `mut` struct parameter): the callee may write it. Any
+//! `mut<T>` parameter whose id never appears as either surfaces as E0281.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirFunction};
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
 
-use axle_hir_facts::place::root::{root_binding_of_lvalue, RootBinding};
+use axle_hir_facts::place::root::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 
 use crate::error::SemanticError;
 
@@ -46,6 +48,12 @@ impl HirVisit for MutationTracker {
             // E0281 is parameter-only; ignore root bindings that
             // bottom out on a `Local`.
             if let Some(RootBinding::Param(root)) = root_binding_of_lvalue(lv) {
+                self.mutated.insert(root);
+            }
+        }
+        // Lending the parameter on is a write the callee may perform.
+        if let HirExprKind::AddrOf(place) = &expr.kind {
+            if let Some(RootBinding::Param(root)) = root_binding_of_expr(place) {
                 self.mutated.insert(root);
             }
         }

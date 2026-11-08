@@ -23,13 +23,15 @@ distinct, so it is a type (see the last section).
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
 | `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | **Not enforced for an ordinary parameter**: a write through it compiles, to the caller's object for a class and to a private copy for a struct. The receiver is enforced (**E0283**, below). |
-| `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
+| `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter counting as a mutation (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
 For a class, an exception or a trait the three forms share one runtime
 representation, a single pointer, and the contract is the only difference. A
-struct or an enum is passed as an aggregate value, so `mut` on one writes a copy
-(see the limits below).
+`mut` parameter of a **struct** type is the caller's own storage, passed as its
+address ([`aggregates.md`](aggregates.md)); a struct under any other prefix, an
+enum and a scalar are passed as values, so `mut` on an enum or a scalar writes a
+copy (see the limits below).
 
 The compiler's enum for these contracts is `axle_common::OwnershipKind`, with
 three variants: `Borrowed`, `Mutable` and `Owned`.
@@ -153,4 +155,4 @@ not blessed".
 | Item | State | Where it would plug in |
 |---|---|---|
 | Read-only enforcement of an ordinary parameter | Not enforced: `fn w(k : K) { k.n = 1; }` compiles, and so does `fn w(p : P) { p.x = 1; }` on a struct, where it writes a private copy. Only the `self` receiver is checked (E0283). | `hir_checks/ownership/receiver_mut.rs`, extended past the receiver |
-| `mut` on a struct, an enum or a scalar parameter | Writes a copy: the caller's value does not change, with no diagnostic | the by-address parameter in [`aggregates.md`](aggregates.md) |
+| `mut` on an enum or a scalar parameter | Writes a copy: the caller's value does not change, with no diagnostic | the by-address parameter of [`aggregates.md`](aggregates.md), whose `param_passing` stamp admits only a struct today |

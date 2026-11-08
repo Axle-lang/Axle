@@ -22,6 +22,7 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 |---|---|---|---|---|
 | `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
 | `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
+| `HirParameter.passing` | `ParamPassing` | `hir_passes::param_passing` | `types/table.rs::param_abi_type`, `functions/bind_params.rs` | the parameter is the caller's address (`ByAddress`, a `mut` struct) or a value; not persisted, recomputed from the signature |
 | `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
@@ -65,6 +66,10 @@ handle classes lower to `i64` and do not. A local `Class | Exception` list
 would under-count traits, and an under-count is what would grant a false
 `noalias`.
 
+A **by-address** parameter (`HirParameter.passing`, a `mut` struct) is an LLVM
+pointer whatever its HIR type says, so it counts as a pointer sibling here: a
+lone `own` pointer beside it earns no structural `noalias`.
+
 **Native bindings** stamp these only when they speak for their symbol alone:
 the one native linking that symbol (`HirFunction::linked_symbol`), and the
 runtime catalogue (`abi::runtime_fn`) does not declare it. Two bindings of one
@@ -90,6 +95,10 @@ off the keyword would be a miscompile.
 
 Details that matter:
 
+- A **by-address** parameter (`HirParameter.passing`) never earns `readonly` or
+  `writeonly`: `mut` says the callee *may* write the caller's value, and a
+  whole-value store `p = v` or a hand-over to another by-address callee is a
+  write the walk does not see as one. `nocapture` follows the capture proof.
 - `writeonly` is **excluded for a dynamic array `T[]`**. Codegen's bounds
   guard loads the length header *through* the parameter, a read the HIR does
   not carry. A static `T[N]` has a compile-time length and stays eligible.

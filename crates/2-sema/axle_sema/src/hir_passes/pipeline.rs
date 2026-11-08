@@ -45,6 +45,7 @@ pub struct TransformsToggle {
     pub gather_prefetch: bool,
     pub branch_outline: bool,
     pub ptr_offset: bool,
+    pub param_passing: bool,
 }
 
 impl TransformsToggle {
@@ -103,6 +104,7 @@ impl TransformsToggle {
             Transform::GatherPrefetch => &mut self.gather_prefetch,
             Transform::BranchOutline => &mut self.branch_outline,
             Transform::PtrOffset => &mut self.ptr_offset,
+            Transform::ParamPassing => &mut self.param_passing,
         }
     }
 

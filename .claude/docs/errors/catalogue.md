@@ -199,6 +199,8 @@ and keeps no variant.
 | `E0790` | A float (`f32` / `f64`) as the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`): `NaN != NaN` and a float's identity is its rounding, so a stored key could never be found again. Raised at the instantiation | live | `error/msg/oop.rs` |
 | `E0791` | A carried-body collection (`HashMap` / `ArrayList` / `HashSet`) instantiated with a `T \| null` over a `struct` or `enum`: its readers answer `V \| null`, so a stored null and an absent entry would be one answer with no single representation | live | `error/msg/oop.rs` |
 
+| `E0792` | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address, and a call through a value passes every argument by value, so the write would land in a copy | live | `error/msg/unsupported.rs` |
+
 ## Numbers that are not slots
 
 These appear in prose across the family pages but are **not** variants of

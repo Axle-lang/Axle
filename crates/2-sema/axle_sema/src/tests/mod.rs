@@ -196,6 +196,7 @@ mod nullable_owner_release;
 mod object_sharing;
 mod ownership_verbs;
 mod param_alias_release;
+mod param_passing;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;
 mod relational_consume;

@@ -12,6 +12,7 @@ use super::binding::{self, HirParameter};
 use super::function::HirFunction;
 use super::function_hints::Wait;
 use super::function_kind::HirFunctionKind;
+use super::param_passing::ParamPassing;
 use crate::ids::{LocalId, ParamId};
 use crate::naming;
 use crate::program::HirAccessor;
@@ -150,6 +151,34 @@ impl HirFunction {
     /// this one refuses.
     pub fn is_source_body(&self) -> bool {
         !self.is_native && !self.is_async && !self.is_template_body
+    }
+
+    /// `true` when this kind of function may take a `mut` struct parameter by
+    /// address ([`ParamPassing::ByAddress`]).
+    ///
+    /// Not an `extern "C"` function, whose record parameter the C convention
+    /// classifies into registers; not an `async fn`, whose frame owns its
+    /// arguments; not a function value's code, whose indirect callers know a
+    /// signature without a passing; not a constructor or destructor, whose
+    /// callers are the allocation sites.
+    pub fn admits_by_address_params(&self) -> bool {
+        let callers_know_the_address = !matches!(
+            self.kind,
+            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
+        );
+        callers_know_the_address
+            && !self.is_native
+            && !self.c_export
+            && !self.is_async
+            && self.async_frame.is_none()
+            && self.closure_env.is_none()
+    }
+
+    /// `true` when some parameter is passed by address.
+    pub fn has_by_address_param(&self) -> bool {
+        self.params
+            .iter()
+            .any(|p| p.passing == ParamPassing::ByAddress)
     }
 
     /// Iterator over parameters declared `mut<T>`. Used by the

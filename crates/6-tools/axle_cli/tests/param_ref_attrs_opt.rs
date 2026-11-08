@@ -339,3 +339,72 @@ fn main() : i32 {
         );
     }
 }
+
+/// A helper with a `mut` struct parameter writes it, by field and as a whole
+/// value, and the caller reads the result back through every other access. The
+/// parameter is the caller's own storage, so `-O2` / `-O3` must keep both
+/// stores: a callee read as writing a copy, or a pointer stamped `readonly` or
+/// `writeonly`, would let the optimiser drop them and the exit code would show
+/// the stale value.
+#[test]
+fn test_write_through_mut_struct_param_survives_o2_o3() {
+    let src = "\
+struct P { x : i32; y : i32; }
+@inline(never)
+fn bump(mut p : P) : void { p.x = p.x + 1; }
+@inline(never)
+fn reset(mut p : P) : void { p = P { x : 20, y : 30 }; }
+fn main() : i32 {
+    let mut a = P { x : 1, y : 2 };
+    bump(a);
+    bump(a);
+    if (a.x != 3 || a.y != 2) { return 3; }
+    reset(a);
+    if (a.x != 20 || a.y != 30) { return 4; }
+    return 0;
+}
+";
+    for opt in [OptLevel::O2, OptLevel::O3] {
+        let exe = compile_at("mut_struct_param", src, opt);
+        assert_eq!(
+            run_exit(exe.path()),
+            Some(0),
+            "a write through a `mut` struct parameter must reach the caller at {opt:?}"
+        );
+    }
+}
+
+/// The signature of a `mut` struct parameter is the caller's address, and no
+/// pointee claim is made about it: `readonly` or `writeonly` there is the
+/// permission to delete the store the parameter exists for.
+#[test]
+fn test_mut_struct_param_is_a_pointer_with_no_pointee_claim() {
+    let src = "\
+struct P { x : i32; }
+@inline(never)
+fn bump(mut p : P) : void { p.x = p.x + 1; }
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    bump(a);
+    return a.x;
+}
+";
+    for (opt, emit) in [
+        (OptLevel::O0, EmitKind::LlvmRaw),
+        (OptLevel::O2, EmitKind::Llvm),
+    ] {
+        let ir = compile_ir("mut_struct_sig", src, opt, emit);
+        let define = ir
+            .lines()
+            .find(|l| l.starts_with("define") && l.contains("@bump("))
+            .unwrap_or_else(|| panic!("`bump` stays out of line at {opt:?}:\n{ir}"));
+        assert!(
+            define.contains("(ptr"),
+            "the parameter is a pointer, not the aggregate, at {opt:?}: {define}"
+        );
+        assert!(
+            !define.contains("readonly") && !define.contains("writeonly"),
+            "a `mut` parameter carries no pointee claim at {opt:?}: {define}"
+        );
+    }
+}

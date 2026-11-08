@@ -43,7 +43,8 @@ use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
-    nullable, FunctionId, HirProgram, HirType, ParamAbiAttrs, PointerNullability, Reason, TypeId,
+    nullable, FunctionId, HirProgram, HirType, ParamAbiAttrs, ParamPassing, PointerNullability,
+    Reason, TypeId,
 };
 
 /// Stamp `abi_attrs` on every parameter of every function in
@@ -64,7 +65,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let pointer_params = f
             .params
             .iter()
-            .filter(|p| param_carries_pointer(&p.ty, &ids))
+            .filter(|p| p.passing == ParamPassing::ByAddress || param_carries_pointer(&p.ty, &ids))
             .count();
         let fid = f.id;
         let fname = f.name.clone();

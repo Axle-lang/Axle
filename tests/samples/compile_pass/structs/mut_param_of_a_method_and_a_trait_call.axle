@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// The same convention on a method with a `mut` struct parameter, on a call
+// through a trait contract, on a struct method whose receiver is `mut self`
+// beside a `mut` parameter, and on a `mut` parameter that is itself the
+// receiver of a `mut self` method.
+//
+// exit codes:
+//   1 — a class method's `mut` parameter did not write through
+//   2 — a call through the trait did not write through
+//   3 — a struct method's `mut` parameter did not write through
+//   4 — the `mut self` receiver and the `mut` parameter did not both write
+//   5 — a `mut` parameter used as a `mut self` receiver did not write through
+
+struct P { x : i32; }
+
+trait Shifter {
+    fn shift(self, mut p : P) : void;
+}
+
+class Adder : Shifter {
+    pub step : i32;
+    constructor(step : i32) { self.step = step; }
+    fn shift(self, mut p : P) : void { p.x = p.x + self.step; }
+}
+
+struct Acc {
+    total : i32;
+    fn feed(mut self, mut p : P) : void {
+        self.total = self.total + p.x;
+        p.x = 0;
+    }
+    fn add(mut self, n : i32) : void { self.total = self.total + n; }
+}
+
+fn fill(mut a : Acc) : void { a.add(5); }
+
+fn main() : i32 {
+    let adder = new Adder(10);
+    let mut a = P { x : 1 };
+    adder.shift(a);
+    if (a.x != 11) { return 1; }
+
+    let through : Shifter = adder;
+    let mut b = P { x : 2 };
+    through.shift(b);
+    if (b.x != 12) { return 2; }
+
+    let mut acc = Acc { total : 0 };
+    let mut c = P { x : 4 };
+    acc.feed(c);
+    if (c.x != 0) { return 3; }
+    if (acc.total != 4) { return 4; }
+
+    let mut other = Acc { total : 1 };
+    fill(other);
+    if (other.total != 6) { return 5; }
+    return 0;
+}

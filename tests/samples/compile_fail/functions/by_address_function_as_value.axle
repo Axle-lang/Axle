@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0792
+// A call through a function value hands every argument over by value, so a
+// function whose `mut` struct parameter takes the caller's value by address
+// cannot be named as one: the write would land in a copy.
+struct P { x : i32; }
+
+fn bump(mut p : P) : void { p.x = p.x + 1; }
+
+fn apply(f : (P) => void, p : P) : void { f(p); }
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    apply(bump, a);
+    return a.x;
+}

@@ -15,13 +15,13 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
-use axle_hir::{HirFunction, SlotClass};
+use axle_hir::{HirFunction, ParamPassing, SlotClass};
 
-use axle_codegen_kernel::calls;
-use axle_codegen_kernel::ir::Function;
+use axle_codegen_kernel::ir::{Addr, Function};
+use axle_codegen_kernel::{calls, downcast};
 
-use crate::error::CodegenError;
-use crate::hir_codegen::types::FailShape;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::types::{AbiParam, FailShape};
 use crate::hir_codegen::{read, slot, ProgramCodegen};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
@@ -47,14 +47,25 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     );
     for (i, p) in abi_params.iter().enumerate() {
         let incoming = calls::nth_param(llvm_fn, i)?;
-        let s = match p.slot_class {
+        let s = match (read::parameter::passing(p), p.slot_class) {
             // The alloca lives in the entry BB so mem2reg can sink
             // it at -O2+.
-            SlotClass::Alloca => {
-                let llvm_ty = cg.mcg.type_mapper.param_abi_type(&p.ty)?;
+            (ParamPassing::ByValue, SlotClass::Alloca) => {
+                let llvm_ty = cg.mcg.type_mapper.param_abi_type(AbiParam::declared(p))?;
                 slot::ParamSlot::Alloca(cg.entry_alloca_init(llvm_ty, incoming, &p.name)?)
             }
-            SlotClass::Direct => slot::ParamSlot::Direct(incoming),
+            (ParamPassing::ByValue, SlotClass::Direct) => slot::ParamSlot::Direct(incoming),
+            // The incoming pointer is the storage itself: nothing is spilled,
+            // so a read, a field write and a whole-value store all reach the
+            // caller's value.
+            (ParamPassing::ByAddress, SlotClass::Alloca) => {
+                let storage = downcast::expect_ptr(incoming, msg::BY_ADDRESS_PARAM_NOT_POINTER)?;
+                let value_ty = cg.mcg.type_mapper.map(&p.ty)?;
+                slot::ParamSlot::Alloca(Addr::assume(storage, value_ty))
+            }
+            (ParamPassing::ByAddress, SlotClass::Direct) => {
+                return Err(internal_err(msg::BY_ADDRESS_PARAM_DIRECT_SLOT));
+            }
         };
         cg.state.bindings.params.insert(p.id.0, s);
     }

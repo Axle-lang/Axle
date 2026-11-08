@@ -680,6 +680,32 @@ fn main() : i32 {
 }
 ```
 
+A `mut` **parameter** is the exception to the copy: it is the caller's own
+value, so the function's writes are what the caller reads back:
+
+```axle
+struct Point {
+    x : i32;
+    y : i32;
+}
+
+fn bump(mut p : Point) : void {
+    p.x = p.x + 1;                   // writes the caller's `Point`
+}
+
+fn main() : i32 {
+    let mut a = Point { x: 1, y: 2 };
+    bump(a);
+    return a.x;                      // 2
+}
+```
+
+The argument names a place — a local, a field (`bump(h.pos)`), an array element
+(`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
+handed a copy. A function with a `mut` struct parameter cannot be used as a
+function value (**E0792**): a call through a value passes every argument by
+value.
+
 A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value
 comes from a binding of the same name may be written in shorthand:

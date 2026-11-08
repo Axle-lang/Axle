@@ -34,7 +34,7 @@ use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::ctx::cache::block_cache_state::FailureSource;
 use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::read::function;
-use crate::hir_codegen::types::FailShape;
+use crate::hir_codegen::types::{AbiParam, FailShape};
 use crate::hir_codegen::{ops, vector_builtins};
 use crate::labels;
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
@@ -220,7 +220,8 @@ fn lower_indirect_call<'ctx, 'hir>(
     let HirType::Function(sig) = &callee.ty else {
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
-    let param_refs: Vec<&HirType> = sig.params.iter().collect();
+    let param_refs: Vec<AbiParam<'_>> =
+        sig.params.iter().map(AbiParam::of_function_value).collect();
     let callee_val = cg.lower_expr(callee)?;
     // The ABI sema stamped on the type says which shape this is; thin and fat
     // look alike in a register. A thin value *is* the code pointer; a fat one has

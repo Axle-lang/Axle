@@ -36,6 +36,19 @@ fn publish_escape_proof(program: &mut HirProgram) {
 pub(super) fn pre_check_schedule(
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
+        // How each parameter crosses the call boundary, and the place each
+        // by-address argument is lent. First, so every pass below reads the
+        // call in the shape codegen emits, and after `bound-dispatch`, which
+        // settles the body a trait call reaches.
+        Row {
+            label: "param_passing",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |t, _| t.param_passing,
+            body: RowBody::Rewrite(param_passing::run),
+        }
+        .into_entry(),
         // Declares the drop plan on a narrow verdict: `fold_program` answers
         // `Yes` only when a fold made an allocation's count or fill constant —
         // the one rewrite here `alloc_routing` reads.

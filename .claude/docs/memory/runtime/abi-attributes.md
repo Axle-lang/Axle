@@ -88,7 +88,10 @@ pointer parameters therefore gets no structural `noalias`.
 `param_abi_type` lowering. A pointer-like type, `String`, an `Array`, a raw
 `Ptr`, a function pointer or a non-handle `User(id)` counts. A `User(id)` is
 decided by `HirTypeDef::param_abi_is_pointer`, so a class, an exception and a
-trait all count. Stdlib handle classes lower to `i64` and do not.
+trait all count. Stdlib handle classes lower to `i64` and do not. A parameter
+stamped `ByAddress` (a `mut` struct) is a pointer whatever its type says, and
+counts as a pointer sibling: it forfeits the structural `noalias` of an `own`
+pointer beside it, and earns no `readonly` or `writeonly`.
 
 ## Why it matters
 

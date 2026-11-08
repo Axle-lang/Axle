@@ -51,7 +51,9 @@ pub(crate) enum ParamSlot<'ctx> {
     Direct(Value<'ctx>),
     /// Mutated or address-taken param, bound to an entry-block alloca initialised
     /// from the incoming value, with the type it was created at (see
-    /// [`LocalSlot::Alloca`]).
+    /// [`LocalSlot::Alloca`]). A by-address parameter is also an `Alloca`, but the
+    /// slot is the incoming pointer itself, the caller's storage, and nothing is
+    /// copied into it.
     Alloca(Addr<'ctx>),
 }
 

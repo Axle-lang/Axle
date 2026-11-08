@@ -1,8 +1,10 @@
 # Aggregates — one owner, no implicit copy, `own` to transfer, `share` to share
 
-> **SPEC ONLY — NOT IMPLEMENTED.** The decisions below are taken; no code provides them yet. Read this for
-> intent and for the list of what each step must touch; never cite it as shipped behaviour. The pages
-> [`keywords.md`](keywords.md) and [`transitions.md`](transitions.md) describe what the compiler does today.
+> **PARTLY IMPLEMENTED.** One part of this page is code: a `mut` parameter of a **struct** type is the caller's own
+> storage, passed by address (the sections *Parameters* and *What a by-address argument must reach*). The rest: one
+> owner, no implicit copy, `own` as an expression, `share` of a value, is decided and not built. Read it for intent and
+> for the list of what each step must touch, never cite it as shipped behaviour. The pages [`keywords.md`](keywords.md)
+> and [`transitions.md`](transitions.md) describe what the compiler does for those.
 
 **What.** The rule for a value that is an *aggregate*: a `struct`, an array, a class object (and, for the same
 reason, an enum with a payload, a tuple and a static `T[N]`). **Why.** Today what `let b = a;` means for a struct
@@ -50,14 +52,16 @@ parameter cannot be bound or stored (E0513, as for a class).
 
 ## Parameters: lent, written through, or taken
 
-A parameter of a value type is **lent** like a class. The representation is an ABI fact stamped by sema from the
-signature alone (type and `mut` / `own` prefix), never from the body, so an indirect call and a trait call agree.
+A parameter of a value type is **lent** like a class. The passage is an ABI fact stamped by sema from the signature
+alone (type, `mut` / `own` prefix and the kind of function that declares it), never from the body, so an indirect call
+and a trait call agree.
 
-| Declaration | Meaning | Passage |
-|---|---|---|
-| `p : S` | read only, does not outlive the call | registers when small, else a `readonly` pointer |
-| `mut p : S` (struct, enum, scalar) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage |
-| `own p : S` | the caller loses it | by value |
+| Declaration | Meaning | Passage | State |
+|---|---|---|---|
+| `p : S` | read only, does not outlive the call | registers when small, else a `readonly` pointer | by value; a write compiles and lands in a private copy |
+| `mut p : S` (struct) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
+| `mut p : S` (enum, scalar) | the same | a pointer to the caller's storage | not implemented: writes a copy |
+| `own p : S` | the caller loses it | by value | by value |
 
 ```axle
 fn shift(mut p : Point) { p.x = p.x + 10; }
@@ -65,35 +69,58 @@ shift(a);            // a `let` or `let mut` variable: accepted, the signature c
 shift(h.pos);        // a field: the field's address
 shift(a[i]);         // an element: the element's address, bounds checked at the call
 shift(make());       // a temporary: a hidden copy, the write is lost, no error
-fn w(p : P) { p.x = 1; }     // error: a read-only parameter; declare it `mut`
+fn w(p : P) { p.x = 1; }     // error: a read-only parameter; declare it `mut`   (not enforced yet)
 ```
 
 Two `mut` arguments may name one place (`f(a, a)`); the compiler grants no `noalias` on such parameters, because
 `mut` means *may write*, not *exclusive*.
 
-The fact is `HirParameter.passing`, a two-variant enum written through one named setter (CONV-040), in the manner of
-`ReceiverPassing` in `bound_dispatch.rs`. The HIR keeps the parameter typed as a value; codegen reads the fact in
-`param_abi_type`, binds the parameter to a `ByAddress` slot beside `Direct` and `Alloca`, and passes the address of
-the argument's place (a temporary when it has none).
+**The fact** is `HirParameter.passing`, a two-variant enum (`ByValue`, `ByAddress`) written through one named setter
+(CONV-040) by `hir_passes::param_passing`. The field is not persisted: it is a verdict over one program's type table,
+recomputed from the signature for every function, a precompiled one included. A parameter is `ByAddress` when it is
+`mut`, its type is a struct, and `HirFunction::admits_by_address_params` holds for its function. Trait contract
+parameters are stamped by the same rule, since a trait call is emitted from the contract and the body it reaches binds
+its parameter from its own signature; trait conformance compares the two (`signature_matches` refuses a body that takes
+by address what the contract passes by value, or the reverse).
+
+**The lending** is the same pass: every argument bound to a `ByAddress` parameter of a resolved callee (a direct call,
+a method call, a trait call through its contract, the dispatcher `shared_trait_call` synthesises) becomes `&argument`,
+typed as the pointer the callee's slot is. That is the shape a struct `mut self` receiver already has (`&receiver`,
+`calls/method/struct_receiver.rs`), so every analysis that models an address taken reads it as a write channel, and
+nothing downstream asks the callee. The pass runs once, after bound-dispatch has settled which body a trait call
+reaches and before the safety walkers.
+
+**The body** keeps the parameter typed as the struct. Codegen reads the stamp in `param_abi_type` (the LLVM slot is
+`ptr`) and in `bind_params`, which binds the parameter to the `Alloca` slot over the *incoming pointer* instead of a
+spill of the value: a read, a field write and a whole-value store all reach the caller's storage, and a parameter handed
+on to another `mut` parameter passes the same address down. `slot_class` stamps such a parameter `Alloca`, since there
+is no register value to keep. An argument with no place (a call result, a literal) is addressed through the entry-block
+temporary the `&` of a non-place already gets.
 
 Always by value, whatever the declaration: an `extern "C"` function (the C convention classifies a record into
-registers), an `async fn` and the target of a `spawn` (the coroutine frame and the task own their arguments), and an
-`own` parameter.
+registers) and a C export, an `async fn` (the coroutine frame owns its arguments), the function a `spawn` launches (the
+task owns the copy it runs from, and the launching frame may be gone), a constructor and a destructor (their callers are
+the allocation sites), the code of a lambda, and an `own` parameter. A function with a by-address parameter cannot be
+named as a function value: an indirect call knows a signature of types and would hand it a copy (**E0792**).
 
 ## What a by-address argument must reach
 
 A write channel that an analysis does not model is a miscompile, not a slowdown. Each of these must learn that an
 argument passed to a `ByAddress` parameter is an address taken and a write:
 
-| Where | What follows |
+| Where | How it is met |
 |---|---|
-| `slot_class` | the argument's binding becomes an `Alloca` |
-| bounds scope (`invalidate_place`) | the facts keyed on the place go, as for `&x` |
-| relational bounds (`address_escaped_fields`) | a `self` field passed `mut` bears no invariant |
-| `param_ref_attrs` | a struct pointer parameter earns `readonly` and `nocapture` |
-| trait conformance (`signature_matches`) | the ownership prefix of every parameter is compared, not only the types |
-| function types (`FunctionSig`) | carry no ownership, so a function with a `mut` by-address parameter is refused as a function value |
-| `E0283` | the rule that refuses a write through a read-only `self` extends to every ordinary parameter |
+| `slot_class` | the lent `&arg` marks the binding address-taken; a by-address parameter is itself stamped `Alloca` |
+| bounds, at lowering and in `range` | the facts keyed on a binding go on `&x`; a struct binding carries no integer range, and a field or element yields no key |
+| relational bounds (`address_escaped_fields`) | `&self.f` is an escaped field; the lent `self.f` is that node |
+| `param_ref_attrs` | a by-address parameter never earns `readonly` or `writeonly` (`mut` is *may write*); `nocapture` follows the capture proof |
+| `param_abi_attrs` | a by-address parameter counts as a pointer sibling, so a lone `own` pointer beside it earns no structural `noalias` |
+| trait conformance (`signature_matches`) | the passing of every parameter is compared, not only the types |
+| function types (`FunctionSig`) | carry no passing, so a function with a by-address parameter is refused as a function value (E0792, `hir_checks/unsupported_features.rs`) |
+| tail-call and caller-local caches | the pointer-typed argument is not a by-value scalar, so the call is neither `tail` nor assumed to preserve caller locals |
+| self-recursive tail rewrite | a by-address parameter is not shadowable: the shadow would hold a copy |
+| `E0281` | a `mut` parameter lent on to another by-address parameter counts as mutated |
+| `E0283` | the rule that refuses a write through a read-only `self` extends to every ordinary parameter; not part of this mechanism |
 
 ## Sharing
 
@@ -108,7 +135,10 @@ owns a resource cannot be nullable (the tagged form carries no teardown), so its
 | Item | State | Where it would plug in |
 |---|---|---|
 | Whole rule | Not implemented; today the contract of `let b = a` follows the type's contents | `Keep::of_stored_type` read from the kind; the explicit `own` node in `hir_checks::ownership` |
-| By-address parameters | Not implemented; a struct crosses as an aggregate and `mut` writes a copy | `param_abi_type`, `bind_params`, `slot_class` |
+| By-address `mut` parameter of an enum or a scalar | Not implemented; the value crosses in a register and `mut` writes a copy | `hir_passes::param_passing::stamp`, then the lending, since a scalar argument is not an `&place` |
+| By-address passage of a read-only struct above a size threshold | Not implemented; a plain struct parameter is an aggregate by value | the same stamp, and `readonly` from `param_ref_attrs` |
+| Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
+| Struct `mut` parameter of a constructor, a spawn target, an `async fn`, an `extern "C"` function | By value, so the write lands in a copy | their callers, which would have to lend an address |
 | `share` of a value type | Refused until the shared block holds the bytes inline | the shared allocation and the field access through a handle |
 | Array copy | No stdlib primitive duplicates an array, which rebuilding a struct that holds one needs | a stdlib function |
 | `unshare` of a struct that owns a resource | Return shape undecided | the transition lowering |

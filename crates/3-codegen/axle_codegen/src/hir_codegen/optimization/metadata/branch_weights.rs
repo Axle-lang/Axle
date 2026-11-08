@@ -265,6 +265,7 @@ mod tests {
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                     nullability: Default::default(),
+                    passing: Default::default(),
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -277,6 +278,7 @@ mod tests {
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                     nullability: Default::default(),
+                    passing: Default::default(),
                 },
             ],
             return_type: HirType::String,

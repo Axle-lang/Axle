@@ -212,6 +212,7 @@ The HIR-level passes that run by default:
 
 | Pass | Role |
 |---|---|
+| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
 | `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |

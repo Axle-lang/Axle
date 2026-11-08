@@ -25,7 +25,7 @@ run_recovering()
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
      ├─ synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
-     ├─ pre-check transforms  (const_fold … escape_promote)
+     ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
      ├─ blocking checks       (32 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
@@ -103,7 +103,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ├────────────────────────────────────────────────────────────┤
 │ 2. Pre-check transforms                                    │
 │    (hir_passes::transforms_schedule::run_pre_check)        │
-│    const_fold                                              │
+│    param_passing (HirParameter::passing, lent `&place`)    │
+│    → const_fold                                            │
 │    → peephole + abs_idiom + array_idioms                   │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │

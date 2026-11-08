@@ -66,6 +66,16 @@ impl SemanticError {
     );
 
     def_error!(
+        by_address_function_as_value(function: &str, parameter: &str) = E0792,
+        "`{function}` cannot be used as a value: its `mut` parameter `{parameter}` takes \
+         the caller's struct by address",
+        hint = "A call through a function value hands every argument over by value, so \
+                the callee would write a copy and the caller would never see it. Call \
+                `{function}` directly, or give the function value a function that takes \
+                the struct by value."
+    );
+
+    def_error!(
         lambda_param_type_unresolved() = E0730,
         "cannot infer the type of a lambda parameter",
         hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \

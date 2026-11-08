@@ -86,6 +86,10 @@ pub struct TransformsToggle {
     // `(p as i64 + k) as ptr<T>` folded into one in-bounds byte GEP;
     // post-check, last before slot_class
     pub ptr_offset: bool,
+
+    // How each parameter crosses the call boundary, and the place a
+    // by-address one is lent; pre-check, first row. Mandatory (`Lower`)
+    pub param_passing: bool,
 }
 ```
 
@@ -149,7 +153,7 @@ or `TransformsToggle::floor()`. The CLI derives that bit from
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::full()` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `unzeroed_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `ptr_offset`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::full()` | Every shipped transform (`param_passing`, `const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `unzeroed_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `ptr_offset`, `slot_class`). `diagnostics = All`. `-O1` and above. |
 | `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
 | `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 

@@ -144,6 +144,12 @@ p.shift(10);                            // `mut self` — the write is visible o
 - **Value semantics.** Assigning a struct, passing it to a function, or
   reading it into a derived literal **copies** every field. Mutating one
   binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **A `mut` parameter is the exception.** `fn bump(mut p : Point)` takes the
+  caller's own value by address, so a write through `p`, a whole-value
+  `p = Point { … }` included, is what the caller reads back. The argument is a
+  place (a local, a field, an element); a temporary is lent a copy
+  (`tests/samples/compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle`,
+  [`../memory/ownership/aggregates.md`](../memory/ownership/aggregates.md)).
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.

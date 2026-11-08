@@ -181,6 +181,15 @@ pub const DIRECT_PARAM_ADDR_OF: &str =
      writes it and no site takes its address, so a mutable-or-address-taken \
      param must not reach here";
 
+/// A by-address parameter whose LLVM slot is not a pointer.
+pub const BY_ADDRESS_PARAM_NOT_POINTER: &str =
+    "a parameter sema stamped ByAddress was declared with a non-pointer LLVM type — \
+     the signature and the body disagree about its passing";
+/// A by-address parameter stamped for a register slot.
+pub const BY_ADDRESS_PARAM_DIRECT_SLOT: &str =
+    "a parameter sema stamped ByAddress was given the Direct slot class — its \
+     storage is the caller's, so slot_class must stamp it Alloca";
+
 /// An operand that should have lowered to a pointer did not. `site` names the
 /// call site (`"refcount_dec"`, `"free"`, `"ffi_string_free"`), and every site
 /// that calls `expect_pointer` holds the invariant "the operand lowers to a

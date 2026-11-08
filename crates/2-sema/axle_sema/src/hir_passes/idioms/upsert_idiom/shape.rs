@@ -200,6 +200,7 @@ mod tests {
             container_move: Default::default(),
             rc_convention: Default::default(),
             nullability: Default::default(),
+            passing: Default::default(),
             abi_attrs: Default::default(),
             slot_class: Default::default(),
         }

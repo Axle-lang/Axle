@@ -13,11 +13,12 @@
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin, trait
 //!   method, lambda, import, constructor, …)
+//! * E0792 — a function with a `mut` struct parameter named as a function value
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    NestedItemRef,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    NestedItemRef, ParamPassing,
 };
 
 use super::harness;
@@ -74,6 +75,7 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.check_spawn_target(&spawn.call, expr.span);
                 walk_hir_expr(self, &spawn.call);
             }
+            HirExprKind::FnValue(fid) => self.check_function_value(*fid, expr.span),
             // `Global` is accepted (top-level `let x = …` reads); codegen's
             // `GLOBAL_LEAKED_PAST_SEMA` is its backstop. Lowering never builds a
             // call to an `Import` outside a spawn target, where it is refused below.
@@ -83,6 +85,24 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
 }
 
 impl<'a> UnsupportedCheck<'a> {
+    /// E0792 when `fid` takes a parameter by address: an indirect call knows
+    /// only a signature of types, so it could not pass the address.
+    fn check_function_value(&mut self, fid: FunctionId, span: axle_diagnostics::Span) {
+        let Some(f) = self.program.try_function(fid) else {
+            return;
+        };
+        if let Some(p) = f
+            .params
+            .iter()
+            .find(|p| p.passing == ParamPassing::ByAddress)
+        {
+            self.errors
+                .push(SemanticError::by_address_function_as_value(
+                    &f.name, &p.name, span,
+                ));
+        }
+    }
+
     /// Emit the E0710..E0713 matching a `spawn` target codegen would reject, at
     /// the spawn-site span.
     fn check_spawn_target(&mut self, inner: &HirExpr, span: axle_diagnostics::Span) {

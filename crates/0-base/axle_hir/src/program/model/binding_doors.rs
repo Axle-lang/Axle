@@ -6,6 +6,7 @@
 //! concludes it.
 
 use super::binding::{HirLocal, HirParameter, ParamRcConvention, SlotClass};
+use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
 
 impl HirLocal {
@@ -47,6 +48,12 @@ impl HirLocal {
 }
 
 impl HirParameter {
+    /// Stamp [`Self::passing`] — the fact's one write door.
+    /// `hir_passes::param_passing` is the single pass that concludes it.
+    pub fn set_passing(&mut self, passing: ParamPassing) {
+        self.passing = passing;
+    }
+
     /// Stamp [`Self::slot_class`] — the fact's one write door.
     /// `hir_passes::slot_class` is the single pass that concludes it.
     pub fn set_slot_class(&mut self, slot_class: SlotClass) {

@@ -41,11 +41,14 @@ pub enum Transform {
     BranchOutline,
     /// Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP.
     PtrOffset,
+    /// Stamps how each parameter crosses the call boundary and lends the caller's
+    /// place to a by-address one.
+    ParamPassing,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 20] = [
+    pub const ALL: [Transform; 21] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -66,6 +69,7 @@ impl Transform {
         Transform::GatherPrefetch,
         Transform::BranchOutline,
         Transform::PtrOffset,
+        Transform::ParamPassing,
     ];
 
     /// Whether this transform may be left out.
@@ -95,6 +99,15 @@ impl Transform {
             // change which programs can run at all, which is a behaviour change
             // and not a lost optimisation.
             Transform::SelfTailCall => PassTier::Lower,
+            // Stamps `HirParameter::passing`, the fact codegen declares each
+            // signature and binds each parameter from, and rewrites every
+            // argument bound to a by-address parameter into `&place`. Without
+            // it a `mut` struct parameter is read as a value by the body and
+            // passed as one by the caller: the write lands in a copy, and the
+            // checks after it (conformance, `E0281`) read a signature it never
+            // stamped. It also sits before every verifier, which refuses an
+            // optional row.
+            Transform::ParamPassing => PassTier::Lower,
             // Stamps `AllocEscape` on every allocation and closure — the fact
             // `drop_insertion` reads to decide who owes a scope-exit release.
             //
@@ -187,6 +200,7 @@ impl Transform {
             Transform::GatherPrefetch => "gather_prefetch",
             Transform::BranchOutline => "branch_outline",
             Transform::PtrOffset => "ptr_offset",
+            Transform::ParamPassing => "param_passing",
         }
     }
 

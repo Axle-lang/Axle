@@ -8,6 +8,7 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 
+use super::param_passing::ParamPassing;
 use crate::ids::{LocalId, MethodId, ParamId};
 use crate::ty::HirType;
 use crate::verdict::PointerNullability;
@@ -127,6 +128,10 @@ pub struct HirParameter {
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
     pub nullability: PointerNullability,
+    /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
+    /// persisted: recomputed from the signature by `set_passing`'s one writer.
+    #[serde(skip)]
+    pub passing: ParamPassing,
     /// Storage class decided by sema's `slot_class` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,

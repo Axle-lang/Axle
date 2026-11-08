@@ -241,6 +241,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             container_move: Default::default(),
             rc_convention: Default::default(),
             nullability: Default::default(),
+            passing: Default::default(),
         }],
         return_type: HirType::I32,
         body: HirBlock::new(
