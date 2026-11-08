@@ -84,6 +84,9 @@ bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what 
 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
+# the three whole-corpus sweeps (codegen units, optimisation levels, allocation
+# counter): `#[ignore]`d so the line above stays quick, run explicitly here and in CI
+cargo test -p axle_cli --test integration -- --ignored
 ```
 
 If you drive this repository through Claude Code, the three `cargo test` lines

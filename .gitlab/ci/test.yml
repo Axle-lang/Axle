@@ -251,6 +251,9 @@ test:unit:
     - cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
     - export AXLE_LIB_DIR="$CI_PROJECT_DIR/target/debug"
     - cargo nextest run --workspace --no-fail-fast
+    # Three whole-corpus sweeps are `#[ignore]`d so a local run stays quick;
+    # they run here, as their own step.
+    - cargo nextest run -p axle_cli --test integration --run-ignored ignored-only --no-fail-fast
     - sccache --show-stats
 
 # Source-based code coverage via `cargo-llvm-cov` (rustc's profiler

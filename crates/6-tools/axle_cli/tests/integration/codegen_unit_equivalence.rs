@@ -93,6 +93,7 @@ fn render(bytes: &[u8]) -> String {
 /// Every runnable sample must behave identically as one object file and as
 /// several.
 #[test]
+#[ignore = "whole-corpus sweep: builds every sample at one and at four codegen units; run with `cargo test -p axle_cli --test integration -- --ignored`"]
 fn test_codegen_units_split_build_matches_the_single_module_build() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
     let targets: Vec<Target> = collect_axle_files(&samples_dir)

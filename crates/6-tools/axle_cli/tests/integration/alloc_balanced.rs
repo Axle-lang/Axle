@@ -106,6 +106,7 @@ fn tally_of(source: &str, tag: &str) -> Option<(u64, u64)> {
 
 /// Every marked sample releases exactly what it allocates.
 #[test]
+#[ignore = "whole-corpus sweep: builds every marked sample with the allocation counter; run with `cargo test -p axle_cli --test integration -- --ignored`"]
 fn every_marked_sample_releases_what_it_allocates() {
     let samples = marked_samples();
     assert!(
