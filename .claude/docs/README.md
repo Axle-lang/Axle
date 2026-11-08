@@ -51,6 +51,7 @@ binary, linked with the four runtime staticlibs
 | [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [writing a page](overview/writing-docs.md) (what a page has to be for the gate to have something worth keeping true) + [commits](overview/commits.md) (the plan before the first commit, one subject per commit, the branch order, and verifying each commit compiles alone) + [ports](overview/ports.md) (one module path, one implementation per declared backend) + [watchdogs](overview/watchdogs.md) (what each CI gate holds, and the harness that proves it still looks for something) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
+| [`frontend/`](frontend/) | Lexer, parser and AST: total and recovering, speculation, signposted parse errors, the constructs of other languages refused by name |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
 | [`codegen/`](codegen/) | LLVM codegen: lowering, optimization, binary emission |
 | [`lsp/`](lsp/) | Language Server Protocol: capabilities, semantic tokens, completion, identifier spans, VS Code extension |

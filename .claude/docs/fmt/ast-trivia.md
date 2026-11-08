@@ -94,3 +94,8 @@ removes the byte scanners without touching a single node the compiler walks.
 | `FunctionDecl` is constructed in tests and visitors | The field is part of every literal; the parser is the only production constructor |
 | A declaration's extent and a node's span diverge | The extent is only read by the formatter; the compiler keeps using the inner spans |
 | The lexer's error recovery loses trivia | Trivia is collected before an error can stop the parse, from the token stream already produced |
+
+## See also
+
+- [`README.md`](README.md) — the formatter and the extents it consumes
+- [`../frontend/README.md`](../frontend/README.md) — the front end that carries them
