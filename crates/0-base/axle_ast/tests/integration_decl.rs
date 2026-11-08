@@ -38,7 +38,6 @@ fn test_declaration_struct() {
         field_type: AxleType::I32,
         annotations: vec![],
         visibility: Visibility::Private,
-        is_shared: false,
         mutability: Mutability::Mutable,
         is_readonly: false,
         default: None,

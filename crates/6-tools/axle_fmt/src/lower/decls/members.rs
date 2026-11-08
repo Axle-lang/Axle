@@ -95,9 +95,6 @@ pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
         .copied()
         .unwrap_or_else(|| prefix.chars().count());
     let mut head = format!("{prefix:<width$} : ");
-    if f.is_shared {
-        head.push_str("shared ");
-    }
     head.push_str(&type_str(&f.field_type));
     parts.push(text(head));
     // A field's default is not decoration: it is what makes the field

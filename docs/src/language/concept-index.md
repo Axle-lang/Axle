@@ -33,7 +33,7 @@ section covers it.
 | `=>` (the arm arrow in `match`, an impl-block arm, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `(params) => expr` (lambda / closure), `(A) => R` (its type) | [Language tour → Lambdas](./tour.md#lambdas) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
+| `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private on a class member, open on a struct or enum member) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `static` **field** (one slot for the class, read `Class::FIELD`) · `field : T = v` on a class (initialiser) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `constructor` / `drop()` (destructor) | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |

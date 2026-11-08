@@ -12,6 +12,7 @@ use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages::{
     OrphanAnnotationSite, ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
+    ERR_FIELD_OWNERSHIP_QUALIFIER,
 };
 use crate::parser::Parser;
 
@@ -173,7 +174,7 @@ impl Parser {
         }
     }
 
-    /// Parse a struct/class field: [visibility] [const] name : [own|shared] type
+    /// Parse a struct/class field: [visibility] [const] name : type
     /// Shared by struct and class fields; both carry their annotations.
     pub(crate) fn parse_struct_field(
         &mut self,
@@ -188,14 +189,10 @@ impl Parser {
         let field_name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
 
-        // Parse ownership qualifier: `own` or `shared` (optional).
-        // `own` sets `is_shared = false` (exclusive ownership).
-        // `shared` sets `is_shared = true` (shared ownership).
-        let mut is_shared = false;
-        if self.match_token(&Token::Own) {
-            is_shared = false;
-        } else if self.match_token(&Token::Shared) {
-            is_shared = true;
+        // A field owns what its type says (`T`, `Shared<T>`, `Weak<T>`); a
+        // qualifier in front of the type would say nothing the type does not.
+        if self.check(&Token::Own) || self.check(&Token::Shared) {
+            return Err(self.error(ERR_FIELD_OWNERSHIP_QUALIFIER));
         }
 
         let mut field_type = self.parse_type()?;
@@ -220,7 +217,6 @@ impl Parser {
             field_type,
             annotations,
             visibility: mods.visibility,
-            is_shared,
             mutability: mods.mutability,
             is_readonly: mods.is_readonly,
             default,

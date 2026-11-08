@@ -117,6 +117,28 @@ mod tests {
             .kind
     }
 
+    /// A field owns what its type says, so a qualifier in front of the type is
+    /// refused rather than parsed and ignored.
+    #[test]
+    fn test_parse_field_ownership_qualifier_is_refused() {
+        for qualifier in ["own", "shared"] {
+            let src = format!("class C {{ inner : {qualifier} Leaf; }}");
+            let tokens = tokenize(&src).expect("lex");
+            let err = crate::parse(tokens).expect_err("a field qualifier must be refused");
+            assert!(
+                err.iter()
+                    .any(|e| e.message == crate::messages::ERR_FIELD_OWNERSHIP_QUALIFIER),
+                "{qualifier}: {err:?}"
+            );
+        }
+    }
+
+    /// A field typed `Shared<T>` states its ownership in the type, the only form.
+    #[test]
+    fn test_parse_field_shared_type_is_accepted() {
+        parse_struct("class C { inner : Shared<Leaf>; }");
+    }
+
     /// A struct method's annotations are parsed and must land on it: an
     /// annotation nobody can read is a condition that decides nothing.
     #[test]

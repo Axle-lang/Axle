@@ -34,9 +34,10 @@ class Cache {
 A method's grammar is the field's with the type dropped, so
 `pub static fn parse(s : string)` and `pub static MAX : i32 = 1` put the same
 two words in the same order — one rule, not two. The unmarked rung follows the
-declaration form: the declaring class for a `class` member, the declaring file
-for a `struct` or `enum` one, since a struct **is** its state and hiding it
-from the file that wrote it would make the literal unwritable.
+declaration form: the declaring class for a `class` member, and for a `struct`
+or `enum` member the struct itself — open data, as visible as the type that
+holds it, since a struct **is** its state. A struct that needs an invariant is a
+class; a struct member can still be narrowed by writing a rung.
 
 The rule, its module key and its exemptions are in
 [`sema/checks/visibility.md`](../sema/checks/visibility.md).
@@ -45,7 +46,7 @@ The rule, its module key and its exemptions are in
 
 | Modifier | Effect |
 |---|---|
-| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
+| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: open, as visible as the type itself), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |

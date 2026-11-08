@@ -172,6 +172,12 @@ pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 pub const ERR_SYNCHRONIZED_REQUIRES_LOCK: &str =
     "`synchronized` requires a lock expression — write `synchronized (lock) { … }`";
 
+// === Field ownership qualifier ===
+// `x : own T` and `x : shared T` parsed once and were read by nothing, while
+// the formatter kept one and erased the other. The type already says who owns
+// the field, so the qualifier is refused rather than accepted and ignored.
+pub const ERR_FIELD_OWNERSHIP_QUALIFIER: &str = "`own` / `shared` is not a field qualifier — a field owns what its type says: `T`, `Shared<T>` or `Weak<T>`";
+
 // === `drop` operand ===
 // `drop` is a prefix statement like `return`: its operand follows it bare. A
 // parenthesised operand is the call spelling of a function, refused so the

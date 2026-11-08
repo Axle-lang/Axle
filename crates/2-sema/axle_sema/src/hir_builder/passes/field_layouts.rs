@@ -147,7 +147,6 @@ mod tests {
             field_type: AxleType::I32,
             annotations: Vec::new(),
             visibility: Visibility::Public,
-            is_shared: false,
             mutability: Default::default(),
             is_readonly: false,
             default: None,

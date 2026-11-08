@@ -808,7 +808,7 @@ before it did:
 
 | Marker | Who reaches the member |
 |---|---|
-| *(none)* | The class that declares it — for a `struct` or `enum`, the file |
+| *(none)* | The class that declares it — for a `struct` or `enum`, everyone who can reach the type |
 | `pub(derived)` | That class and every type deriving from it |
 | `pub(file)` | The file the class is declared in |
 | `pub(crate)` | The crate |
@@ -826,8 +826,10 @@ a place, and it covers subclasses and trait implementers alike.
 
 The unmarked rung follows the declaration form. A class hides its state
 behind its methods, so an unmarked class member belongs to that class. A
-struct *is* its state, so its unmarked members belong to the file — which
-is what keeps `Vec2 { x, y }` readable in the code that declared it.
+struct *is* its state, so its unmarked members are open: as visible as the
+struct itself, which keeps `Vec2 { x, y }` readable wherever `Vec2` is. A
+struct that must protect an invariant is a class; a struct member can still be
+narrowed with `pub(file)` or `pub(crate)`.
 
 Two members take no marker at all. A **constructor** is reached by
 `new C(…)`, and a class you can name is a class you can build. A **trait

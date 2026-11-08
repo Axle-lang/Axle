@@ -253,7 +253,7 @@ src/
   program.rs                                  29
   statement.rs                               189
   types.rs                                   297
-  declaration/                              1223  (13 fichiers)
+  declaration/                              1222  (13 fichiers)
     annotation.rs                            106
     class.rs                                  86
     enum_decl.rs                              35
@@ -261,7 +261,7 @@ src/
     extern_abi.rs                             90
     function.rs                              215
     mod.rs                                   269
-    struct_decl.rs                            69
+    struct_decl.rs                            68
     tests.rs                                 185  [test]
     trait_decl.rs                            163
     type_alias.rs                              9
@@ -300,11 +300,11 @@ src/
 src/
   error.rs                                    98
   lib.rs                                      59
-  messages.rs                                289
+  messages.rs                                295
   operator.rs                                 96
   patterns.rs                                271
   types.rs                                   384
-  declarations/                             2667  (19 fichiers)
+  declarations/                             2663  (19 fichiers)
     annotations.rs                            79
     extern_marker.rs                         203
     functions.rs                             288
@@ -318,8 +318,8 @@ src/
       mod.rs                                 148
       ord.rs                                  63
       tostring.rs                             55
-    structs/                                1008  (7 fichiers)
-      class.rs                               274
+    structs/                                1004  (7 fichiers)
+      class.rs                               270
       enum_decl.rs                           167
       exception.rs                            67
       mod.rs                                 189
