@@ -54,12 +54,14 @@ pub enum DataInit {
 /// Mutability qualifier on variable / parameter bindings.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mutability {
-    /// `let mut`-declared binding — writable, and the only form that is.
+    /// A binding whose name may be re-bound and whose body may be written
+    /// directly: `let mut`, and every parameter and `self` whatever their
+    /// ownership prefix.
     #[default]
     Mutable,
-    /// `let` / `const`-declared binding — every write that bottoms out on it
-    /// is rejected at sema (E0004), and because the value cannot change sema
-    /// carries its inferred range across the whole scope.
+    /// A `let` binding — every write that bottoms out on it is rejected at
+    /// sema (E0004), and because the value cannot change sema carries its
+    /// inferred range across the whole scope.
     Immutable,
 }
 
@@ -67,12 +69,15 @@ pub enum Mutability {
 ///
 /// Inferred from the prefix-keyword syntax in the param list:
 /// `mut name: T`, `own name: T`, or default (`name: T` = Borrowed).
-/// The three variants share the same machine representation; only
-/// the calling-convention contract differs. Refcounted handles are
-/// not an ownership kind — they are the `Shared<T>` type wrapper.
+/// For a class, an exception or a trait the three variants share one
+/// machine representation and only the calling-convention contract differs;
+/// a struct under `Mutable` is passed by address and under the others by
+/// value. Refcounted handles are not an ownership kind — they are the
+/// `Shared<T>` type wrapper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum OwnershipKind {
-    /// Default — read-only borrow, caller retains ownership.
+    /// Default — a borrow, read-only by contract (enforced for the receiver,
+    /// not for an ordinary parameter), caller retains ownership.
     #[default]
     Borrowed,
     /// `mut name: T` — mutable borrow, caller retains ownership.

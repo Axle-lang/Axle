@@ -344,15 +344,16 @@ fn share(p : Shared<Point>) : void {
 
 | Form              | The callee may…                                | Ownership         |
 |-------------------|------------------------------------------------|-------------------|
-| `p : T` (default) | read `p` only, for the duration of the call    | stays with caller |
+| `p : T` (default) | read `p`, for the duration of the call (by contract) | stays with caller |
 | `mut p : T`       | read **and mutate** `p` in place               | stays with caller |
 | `own p : T`       | do anything, including store or free `p`       | **transferred** to callee |
 | `p : Shared<T>`   | take a co-owning refcounted reference          | shared            |
 
 `mut` and `own` are **prefix qualifiers** (they sit before the
-name). They don't change the runtime representation — a parameter
-still compiles to one pointer regardless. Only the *contract*
-differs, and that contract is what lets escape analysis work:
+name). For a class a parameter compiles to one pointer whatever the prefix,
+and only the *contract* differs; a `struct` under `mut` is the caller's own
+storage passed by address, and a scalar or an enum is passed by value. The
+contract is what lets escape analysis work:
 
 - **Borrowed (default)** params cannot be stored, returned, or
   sent to a task — they end with the call. Because the callee

@@ -52,15 +52,15 @@ parameter cannot be bound or stored (E0513, as for a class).
 
 ## Parameters: lent, written through, or taken
 
-A parameter of a value type is **lent** like a class. The passage is an ABI fact stamped by sema from the signature
+A `struct` parameter is **lent** like a class; an enum or a scalar is a word and is copied. The passage is an ABI fact stamped by sema from the signature
 alone (type, `mut` / `own` prefix and the kind of function that declares it), never from the body, so an indirect call
 and a trait call agree.
 
 | Declaration | Meaning | Passage | State |
 |---|---|---|---|
-| `p : S` | read only, does not outlive the call | registers when small, else a `readonly` pointer | by value; a write compiles and lands in a private copy |
+| `p : S` | read only by contract, does not outlive the call | by value, as an aggregate | a write compiles and lands in a private copy |
 | `mut p : S` (struct) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
-| `mut p : S` (enum, scalar) | the same | a pointer to the caller's storage | not implemented: writes a copy |
+| `mut p : S` (enum, scalar) | nothing: the value is a word, copied | by value | `mut` is accepted and changes nothing |
 | `own p : S` | the caller loses it | by value | by value |
 
 ```axle
@@ -135,7 +135,7 @@ owns a resource cannot be nullable (the tagged form carries no teardown), so its
 | Item | State | Where it would plug in |
 |---|---|---|
 | Whole rule | Not implemented; today the contract of `let b = a` follows the type's contents | `Keep::of_stored_type` read from the kind; the explicit `own` node in `hir_checks::ownership` |
-| By-address `mut` parameter of an enum or a scalar | Not implemented; the value crosses in a register and `mut` writes a copy | `hir_passes::param_passing::stamp`, then the lending, since a scalar argument is not an `&place` |
+| `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | By-address passage of a read-only struct above a size threshold | Not implemented; a plain struct parameter is an aggregate by value | the same stamp, and `readonly` from `param_ref_attrs` |
 | Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
 | Struct `mut` parameter of a constructor, a spawn target, an `async fn`, an `extern "C"` function | By value, so the write lands in a copy | their callers, which would have to lend an address |

@@ -33,8 +33,9 @@ pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> 
 /// Bind a parameter's name in the current scope frame, for functions and
 /// lambdas alike. A repeat is E0003 and the first occurrence keeps the binding,
 /// so references agree with its ABI slot; [`fn_name::DISCARD_PARAM`] never binds,
-/// so reading `_` is an undefined variable. Bound mutable, like a `let`: the
-/// callee owns a copy, and `OwnershipKind` still carries the calling convention.
+/// so reading `_` is an undefined variable. Bound `Mutable` whatever the prefix:
+/// the scope entry answers "may the name be re-bound in the body", and whether
+/// the callee writes the caller's value is `OwnershipKind`'s calling convention.
 pub(in crate::hir_builder) fn bind_param(
     ctx: &mut LowerCtx,
     name: &str,

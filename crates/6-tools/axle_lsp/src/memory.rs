@@ -70,8 +70,8 @@ fn render(
 
 fn ownership_label(o: OwnershipKind) -> &'static str {
     match o {
-        OwnershipKind::Borrowed => "borrowed — read-only, caller keeps ownership (`&`)",
-        OwnershipKind::Mutable => "mutable borrow — caller keeps ownership (`mut`)",
+        OwnershipKind::Borrowed => "borrowed — read-only by contract, caller keeps ownership",
+        OwnershipKind::Mutable => "mut — the callee may write the argument, caller keeps ownership",
         OwnershipKind::Owned => "owned — ownership transferred in (`own`)",
     }
 }

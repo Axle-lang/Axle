@@ -135,7 +135,8 @@ n = n + 1;                // the marker is what allows this
 
 **One marker, one meaning.** `mut` after `let` says the *binding* is
 written; `mut` in a parameter list says the callee may write through the
-argument (`fn f(mut x : i32)`) — a different channel, and a declaration
+argument (`fn f(mut p : Point)` with a struct or a class; on a scalar or an enum the
+value is copied and `mut` changes nothing) — a different channel, and a declaration
 may carry both.
 
 A destructuring binding takes the same marker, and it covers every name it
@@ -151,13 +152,12 @@ let mut (a, b) = pair();   // both names writable
 - **Immutable root.** Sema rejects every write that bottoms out on an
   immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
   through an index (`x[0] = 7`), or through a deref (`*x = 7`). The
-  direct, field and index forms surface as **E0004 "Cannot assign to
-  immutable variable"**. The refusal is on the *binding*, so a writable
-  binding reaches a container it holds: `let mut a = …; a[0] = 1;` is legal
-  and `let a = …; a[0] = 1;` is not.
-
-  > **Unverified:** that the deref form (`*x = 7`) reports E0004; the
-  > lvalue path for a deref was not traced to its check.
+  direct, field, index and deref forms all surface as **E0004 "Cannot
+  assign to immutable variable"**. The refusal is on the *binding*, so a
+  writable binding reaches a container it holds: `let mut a = …; a[0] = 1;`
+  is legal and `let a = …; a[0] = 1;` is not. A method declared `mut self`
+  is not such a write: its signature carries the permission, so
+  `let c = new C(); c.bump();` is valid.
 - **Range tracking.** For an immutable binding the value cannot change
   after its initialiser, so sema carries the inferred `[lo, hi]` range
   across the whole scope and uses it for bounds analysis on later reads.

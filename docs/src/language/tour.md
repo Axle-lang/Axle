@@ -951,15 +951,19 @@ fn main() : i32 { return 0; }
 
 | Prefix | Contract | Caller after the call |
 |---|---|---|
-| *(none)* — borrowed | Read-only use; the borrow cannot escape the call | Keeps ownership |
+| *(none)* — borrowed | Read-only by contract; the borrow cannot escape the call | Keeps ownership |
 | `mut` | The callee may write through the argument | Keeps ownership |
 | `own` | The callee takes the value | Must not use it again |
 | `Shared<T>` (type, not prefix) | A refcounted handle | Keeps a handle |
 
-`mut` and `own` are prefix qualifiers — they don't change the
-runtime representation, only the contract. `Shared<T>` is a real
-type wrapper (refcounted, 16-byte header) — written in the type
-position, not as a prefix.
+`mut` and `own` are prefix qualifiers. For a class, an exception or a trait they
+don't change the runtime representation, only the contract. A `struct` is lent by
+address under `mut` (the callee writes the caller's value) and passed by value under
+any other prefix; a scalar or an enum is always passed by value, so `mut` on one
+changes nothing the caller can see. The read-only contract of a plain parameter is
+enforced for `self` (**E0283**) and not yet for an ordinary parameter.
+`Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
+type position, not as a prefix.
 
 See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
