@@ -57,6 +57,16 @@ impl Parser {
                     None => self.parse_identifier_expr(),
                 }
             }
+            // `not x` is Python; two names side by side are never an expression, so
+            // the word can be told from a function called `not`.
+            Token::Identifier(name)
+                if name == "not" && matches!(self.peek_ahead(1), Token::Identifier(_)) =>
+            {
+                Err(self.error_hint(
+                    &messages::word_operator("not", "!"),
+                    messages::HINT_WORD_OPERATOR,
+                ))
+            }
             Token::Identifier(_) => self.parse_identifier_expr(),
             // `ptr` is also a legal identifier in expression position (a field
             // or a local named `ptr`).

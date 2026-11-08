@@ -90,6 +90,11 @@ impl Parser {
         if let Some(e) = self.retired_native_spelling() {
             return Err(e);
         }
+        // `function f() { … }` and `loop { … }` at file scope: named here, or the
+        // declaration parsers below would each misread the first word.
+        if let Some(e) = self.refuse_foreign_statement() {
+            return Err(e);
+        }
 
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(start, is_async, visibility)?,
@@ -159,6 +164,12 @@ impl Parser {
                 return Err(self.error_hint(
                     messages::ERR_STATEMENT_AT_TOP_LEVEL,
                     messages::HINT_STATEMENT_AT_TOP_LEVEL,
+                ))
+            }
+            Token::RBrace => {
+                return Err(self.error_hint(
+                    messages::ERR_UNMATCHED_CLOSING_BRACE,
+                    messages::HINT_UNMATCHED_CLOSING_BRACE,
                 ))
             }
             _ => return Err(self.error(&messages::expected_declaration(&self.peek()))),

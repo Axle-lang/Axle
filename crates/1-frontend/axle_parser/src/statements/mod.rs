@@ -4,21 +4,24 @@
 //! The central `parse_statement` dispatcher delegates to thematic
 //! submodules:
 //! - [`if_stmt`] — `if` / `else`
-//! - [`loops`] — `for`, `while`, `do-while`, `for-of`, `for-in`
-//! - [`switch`] — `switch` with `case`/`default`
+//! - [`loops`] — `for`, `while`, `do-while`, `for-of`
+//! - [`foreign`] — statement keywords of another language, refused where they begin
 //! - [`match_stmt`] — `match` as a statement
 //! - [`throw_try`] — `throw`, `try-catch`, `try-with-resources`
-//! - [`jumps`] — `return`, `defer`, `unset`, `free`, `synchronized`
+//! - [`jumps`] — `return`, `defer`, `unset`, `drop`, `synchronized`
 //! - [`variables`] — variable declarations
 
 pub(crate) mod variables;
 
+mod foreign;
 mod if_stmt;
 mod jumps;
 mod loops;
 mod match_stmt;
 mod throw_try;
 
+#[cfg(test)]
+mod foreign_tests;
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +39,10 @@ impl Parser {
     /// Parse statement - dispatcher.
     pub fn parse_statement(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
+
+        if let Some(refusal) = self.refuse_foreign_statement() {
+            return Err(refusal);
+        }
 
         match self.peek() {
             Token::LBrace => {

@@ -142,6 +142,9 @@ impl Parser {
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
+        if let Some(refusal) = self.refuse_foreign_return_clause() {
+            return Err(refusal);
+        }
 
         // Return type is optional; defaults to void when no `:` clause follows.
         let return_clause_written = self.match_token(&Token::Colon);
