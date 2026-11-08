@@ -155,12 +155,7 @@ fn main() : i32 { let a = f() catch e { return 1; }; return 0; }"## },
 
 /// Programs `check` accepts and a build refuses, each an open defect named by its
 /// `<construct>__<shape>` program. Empty unless a divergence is known and not yet fixed.
-const KNOWN_DIVERGENCES: &[&str] = &[
-    "coalesce__arr3",
-    "coalesce__fn",
-    "coalesce__sarrP",
-    "coalesce__tuple",
-];
+const KNOWN_DIVERGENCES: &[&str] = &[];
 
 /// One generated program.
 struct Program {

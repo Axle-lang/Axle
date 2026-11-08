@@ -8,7 +8,7 @@
 use axle_common::IntKind;
 
 use crate::expr::ScalarSignedness;
-use crate::ty::HirType;
+use crate::ty::{ArraySize, HirType};
 
 impl HirType {
     /// The machine integer this type *is*, or `None` when it is not one.
@@ -292,7 +292,24 @@ impl HirType {
     /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
     /// scalar is classified at that single enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
-        self.is_value_primitive()
+        self.is_value_primitive() || self.is_inline_aggregate()
+    }
+
+    /// `true` for the aggregates laid out inline whose type alone says so: a
+    /// tuple, a static `T[N]`, a function value (the `{ code, environment }`
+    /// pair) and a SIMD vector. Like a `struct`, none has a bit pattern to
+    /// spare, so a `T | null` over one carries its present flag alongside.
+    pub fn is_inline_aggregate(&self) -> bool {
+        matches!(
+            self,
+            HirType::Tuple(_)
+                | HirType::Array {
+                    size: ArraySize::Static(_),
+                    ..
+                }
+                | HirType::Function(_)
+                | HirType::Vec { .. }
+        )
     }
     /// `true` while the front end has not settled what this type is:
     /// the `Unit` a literal carries before its slot is known, and the

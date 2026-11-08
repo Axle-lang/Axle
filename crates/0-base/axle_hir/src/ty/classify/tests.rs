@@ -142,6 +142,16 @@ fn is_tagged_nullable_inner_only_value_primitives() {
     ] {
         assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
     }
+    // An aggregate laid out inline has no spare pattern either.
+    for t in [
+        HirType::Tuple(Vec::new().into()),
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(3),
+        },
+    ] {
+        assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
+    }
     for t in [
         HirType::Unit,
         HirType::String,

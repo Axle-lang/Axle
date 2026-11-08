@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A `T | null` over an aggregate laid out inline — a tuple, a static array, an
+// array of structs, a function value — has no spare bit pattern for `null`, so it
+// carries a present flag beside the payload like a `struct` does. The
+// representation rule once stopped at the scalars and the structs, so these four
+// were accepted by `check` and refused at lowering with a phi whose edges disagreed
+// on the type. `a ?? d` and `a != null` read the flag and the payload.
+struct P { x : i32; y : i32; }
+fn pick(a : (i32, i32) | null, d : (i32, i32)) : i32 { let r = a ?? d; return r.0 + r.1; }
+fn arr(a : i32[3] | null) : i32 { let r = a ?? [4, 5, 6]; return r[0] + r[2]; }
+fn parr(a : P[2] | null) : i32 { let r = a ?? [P { x: 1, y: 2 }, P { x: 3, y: 4 }]; return r[1].y; }
+fn call(f : ((i32) => i32) | null) : i32 { let g = f ?? ((x : i32) => x + 100); return g(1); }
+fn present(a : (i32, i32) | null) : i32 { if (a != null) { return 1; } return 0; }
+fn main() : i32 {
+    let none : (i32, i32) | null = null;
+    let some : (i32, i32) | null = (3, 4);
+    let a3 : i32[3] | null = [7, 8, 9];
+    if (pick(none, (10, 20)) != 30) { return 1; }
+    if (pick(some, (10, 20)) != 7) { return 2; }
+    if (arr(null) != 10) { return 3; }
+    if (arr(a3) != 16) { return 4; }
+    if (parr(null) != 4) { return 5; }
+    if (present(none) != 0 || present(some) != 1) { return 6; }
+    if (call(null) != 101) { return 7; }
+    return 0;
+}
