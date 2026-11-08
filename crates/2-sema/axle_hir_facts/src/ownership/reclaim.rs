@@ -108,6 +108,9 @@ impl FreshTemps for NoTemps {
 /// [`is_fresh_owned_alloc`], with what the caller knows about the temps a
 /// lowering introduced between a producer and the place that takes it over.
 pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool {
+    // A cast over a producer is the same storage under another type: the
+    // widening to `T | null` that a nullable slot's initialiser carries.
+    let expr = expr.peel_casts();
     if expr.allocation_shape().is_some() {
         return true;
     }
@@ -136,9 +139,11 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
 }
 
 /// `true` when storing `value` into an owned slot moves in a unique owner:
-/// a fresh allocation, or a clean single-owner temp local.
+/// a fresh allocation, a clean single-owner temp local, or `null`, which moves
+/// in nothing: the store only empties the slot.
 pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
     match &value.kind {
+        HirExprKind::NullLiteral => true,
         HirExprKind::Local(LocalId(id)) => clean.contains(id),
         _ => is_fresh_owned_alloc(value),
     }

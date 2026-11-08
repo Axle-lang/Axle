@@ -521,6 +521,23 @@ nothing.
 other path's scope exit take over: a local dropped inside an `if` is not
 released when the condition is false. Drop it on every path, or not at all.
 
+**Releasing on one path: `x = null`.** A variable that may be released early
+says so in its type. A `T | null` owns what it holds while it is not null, and
+assigning `null` releases that value; the scope exit then releases whatever is
+still there, and does nothing when the variable is empty. The same holds for a field
+(`h.buf = null`) and for a slot of a `(T | null)[]` (`slots[i] = null`). The price of the
+type is a proof at each use: `buf[i]`, `buf.length` and a method call on a `T | null` are
+refused until `if (buf != null)`, `?.` or `??` has narrowed it.
+
+```axle
+let mut buf : i32[] | null = new i32[1024];
+if (done) { buf = null; }    // released here on this path only
+// scope exit: releases buf if it still holds a buffer
+```
+
+`drop` itself refuses a nullable operand and points at the assignment: two
+spellings for one release would leave the reader asking whether they differ.
+
 ---
 
 ## `defer` for ad-hoc cleanup

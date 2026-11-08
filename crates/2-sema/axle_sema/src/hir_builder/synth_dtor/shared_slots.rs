@@ -112,7 +112,7 @@ struct Scan<'a> {
 impl Scan<'_> {
     fn classify(&self, value: &HirExpr) -> Wrote {
         let v = peel_transparent(value);
-        if matches!(v.kind, HirExprKind::NullLiteral) || is_safe_move_in(v, self.clean) {
+        if is_safe_move_in(v, self.clean) {
             return Wrote::Unique;
         }
         match &v.kind {

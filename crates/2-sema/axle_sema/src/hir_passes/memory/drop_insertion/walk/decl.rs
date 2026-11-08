@@ -174,7 +174,7 @@ impl Walker<'_> {
         // counterpart, so alias balancing is a collapse, handled below.
         let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
-        if decl.ty.is_dynamic_array() {
+        if decl.ty.peel_nullable().is_dynamic_array() {
             // A buffer the frame holds is reclaimed when the frame pops: filing
             // the dispatcher free would hand a stack address to `libc::free`.
             // Asked of the classifier the allocation site reads, so the two

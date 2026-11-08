@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A class with a destructor held in a `T | null` local still has it run when the
+// scope ends. The nullable type widens the initialiser with a cast, and a
+// destructor registered only for a bare allocation never saw through it: the
+// program answered correctly and the destructor did not run.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn scoped(cell : i64) : void {
+    let g : Guard | null = new Guard(cell);
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    scoped(cell);
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+        libc_free(cell as ptr);
+    }
+    if (seen == 0) { return 1; }
+    if (seen != 1) { return 2; }
+    return 0;
+}

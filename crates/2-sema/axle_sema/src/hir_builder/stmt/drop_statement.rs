@@ -14,7 +14,10 @@ pub(crate) fn lower(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     let v = expr::convert_expression(ctx, value);
     // `Error` is the post-diagnostic placeholder upstream; re-reporting it
     // would stack a second message on one mistake.
-    if !matches!(v.ty, HirType::Error) && !v.ty.is_freeable() {
+    if matches!(v.ty, HirType::Nullable(_)) {
+        let found = ctx.pretty_type(&v.ty);
+        ctx.err(SemanticError::drop_of_nullable(&found, v.span));
+    } else if !matches!(v.ty, HirType::Error) && !v.ty.is_freeable() {
         let found = ctx.pretty_type(&v.ty);
         // Anchored on the operand, not the whole `drop expr;`, so ariadne
         // underlines the offending expression — `throw`'s convention.

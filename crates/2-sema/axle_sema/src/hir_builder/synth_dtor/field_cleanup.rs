@@ -54,6 +54,29 @@ pub(crate) fn owned_field_cleanup(
                 elements,
             ),
         )),
+        // `T | null` over an owned buffer or object owns what `T` owns while it
+        // is not null; every release below skips a null, so an emptied field
+        // costs the teardown nothing.
+        HirType::Nullable(inner)
+            if matches!(
+                inner.as_ref(),
+                HirType::HeapOwned(_)
+                    | HirType::Array {
+                        size: ArraySize::Dynamic,
+                        ..
+                    }
+            ) =>
+        {
+            owned_field_cleanup(
+                inner,
+                has_dtor,
+                trait_ids,
+                types,
+                handle_classes,
+                elements,
+                owns_string,
+            )
+        }
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field owns one allocation (filled only
         // by `own`/`new`): released at the parent's destruction, the class dtor
@@ -92,7 +115,8 @@ pub(crate) fn owned_field_cleanup(
         HirType::User(tid) if has_dtor.contains(tid) => Some(FieldCleanup::NestedValue(*tid)),
 
         // Scalars, `Unit`, a tuple of them, a function value, a `Future` handle,
-        // a `Range`, a `Nullable` payload, a `User` value with no teardown,
+        // a `Range`, a `Nullable` over anything the arm above does not name, a
+        // `User` value with no teardown,
         // a `TypeParam` in an uninstantiated template, and the error type: none is
         // heap this object owns.
         HirType::I8
@@ -447,11 +471,16 @@ mod tests {
     }
 
     #[test]
-    fn test_a_nullable_owner_is_not_released_through_its_wrapper() {
-        // `Nullable` is a representation, not an owner: the teardown shapes
-        // are chosen from the payload elsewhere. Pinned so a change here is
-        // deliberate rather than incidental.
+    fn test_a_nullable_buffer_field_is_released_like_the_buffer() {
+        // The type is the contract that the field may be empty; the release
+        // skips a null, so the teardown is the buffer's own.
         let ty = HirType::Nullable(Box::new(dyn_array(HirType::I32)));
+        assert!(matches!(cleanup(&ty), Some(FieldCleanup::FreeArray(_))));
+    }
+
+    #[test]
+    fn test_a_nullable_scalar_field_owns_nothing() {
+        let ty = HirType::Nullable(Box::new(HirType::I32));
         assert!(cleanup(&ty).is_none());
     }
 

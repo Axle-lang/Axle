@@ -25,6 +25,20 @@ fn test_drop_of_a_static_array_is_refused_as_not_releasable() {
 }
 
 #[test]
+fn test_drop_of_a_nullable_value_is_refused_with_the_null_assignment_as_the_way() {
+    let errors = analyze_code(
+        "fn main() : i32 { let mut a : i32[] | null = new i32[2]; drop a; return 0; }",
+    )
+    .expect_err("a nullable value is released by assigning null");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("`drop` cannot release a `i32[]?`")),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn test_drop_of_a_field_of_a_shared_value_is_refused() {
     let source = format!(
         "{CELL}

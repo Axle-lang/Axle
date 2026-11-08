@@ -46,7 +46,9 @@ impl Walker<'_> {
         decl: &axle_hir::HirVariableDecl,
     ) -> Option<TypeId> {
         let init = decl.init.as_ref()?;
-        let HirExprKind::StackAlloc(alloc) = &init.kind else {
+        // The widening to `T | null` a nullable local's initialiser carries is
+        // the same storage under another type.
+        let HirExprKind::StackAlloc(alloc) = &init.peel_casts().kind else {
             return None;
         };
         // A rebound local gets none: the registration names the *local* and

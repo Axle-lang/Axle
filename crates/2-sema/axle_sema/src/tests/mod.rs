@@ -191,6 +191,7 @@ mod local_nullability;
 mod loop_hoist_displaced;
 mod loop_hoist_purity;
 mod method_return_summary;
+mod nullable_owner_release;
 mod object_sharing;
 mod param_alias_release;
 mod pipeline_gating;

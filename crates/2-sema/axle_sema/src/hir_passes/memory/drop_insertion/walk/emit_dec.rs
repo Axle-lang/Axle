@@ -177,15 +177,24 @@ impl Walker<'_> {
         // picks the per-slot release shape — `Shared<U>[]` releases each
         // refcount, `User<U>[]` calls the destructor per slot before the buffer
         // is freed.
+        //
+        // A `T[] | null` local reaches here too: the release is this one, which
+        // skips a null buffer, never the plan-driven `DropArray` that frees
+        // `ptr - header` unconditionally.
         if let HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } = &local_ty
+        } = local_ty.peel_nullable()
         {
             let element_cleanup = self.classify_array_element(elem, local);
+            let buffer = self.build_expr(
+                span,
+                local_ty.peel_nullable().clone(),
+                HirExprKind::Local(local),
+            );
             return HirStmt::new(
                 HirStmtKind::FreeArray {
-                    ptr: inner,
+                    ptr: buffer,
                     element_cleanup,
                 },
                 span,

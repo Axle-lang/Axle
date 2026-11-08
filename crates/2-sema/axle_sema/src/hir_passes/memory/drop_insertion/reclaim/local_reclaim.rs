@@ -237,7 +237,10 @@ impl Scan<'_> {
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {
-        if !(is_fresh_owned_alloc(value) || self.owns_result(value)) {
+        // `null` owns nothing, so storing it supersedes a value without
+        // taking one: it is the one definition that is neither fresh nor foreign.
+        let owns_nothing = matches!(value.kind, HirExprKind::NullLiteral);
+        if !(owns_nothing || is_fresh_owned_alloc(value) || self.owns_result(value)) {
             self.non_fresh_def.insert(local);
         }
         // A huge-tier (mmap) allocation disqualifies **whole-local**:

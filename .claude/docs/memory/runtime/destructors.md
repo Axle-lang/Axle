@@ -104,6 +104,25 @@ type: an owned object (class or trait) runs its destructor then goes back, under
 a null guard because a projection may already be emptied; a dynamic `T[]` field
 or a raw `ptr<T>` keeps the bare `Free`.
 
+**A nullable local owns what it holds while it is not null.** `T[] | null` and
+`T | null` register their scope-exit release like the plain type, but under a
+guard that skips a null: `FreeArray` for an array (never the plan-driven
+`DropArray`, which frees `ptr - header` unconditionally), a nullable
+`DropOwnedObject` for an object. A store of `null` into one is a reclaim site
+like any reassignment of an owned local (`local_reclaim`): the superseded value
+is released before the store, and `null` is the definition that takes no value
+and disqualifies nothing. That is how a release on one path is written, and why
+`drop` of a nullable operand is refused (E0001, `drop_of_nullable`): the type is
+the contract that the variable may be empty, so emptying it is an assignment.
+`is_fresh_owned_alloc` looks through the widening cast a nullable initialiser
+carries, since the cast changes the type and not the storage.
+
+A nullable **field** is the same contract. `owned_field_cleanup` classifies
+`T[] | null` and `T | null` over an owned object as the payload, so the
+synthesised destructor releases it (every field release skips a null already),
+and `is_safe_move_in` counts a store of `null` as moving in nothing, so
+`self.buf = null` releases the buffer it empties.
+
 What the statement may name is decided before it reaches here. The escape
 analyses file the operand as an **escape**, so the allocation it names is a heap
 one — a stack slot or an arena bump pointer is not something the allocator can
