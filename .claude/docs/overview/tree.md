@@ -202,7 +202,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3508  (29 fichiers)
+  abi/                                      3518  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -228,10 +228,10 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                604
+    symbol.rs                                608
     symbol_dispatch.rs                        40
-    runtime_fn/                              746  (2 fichiers)
-      catalogue.rs                           610
+    runtime_fn/                              752  (2 fichiers)
+      catalogue.rs                           616
       mod.rs                                 136
 ```
 

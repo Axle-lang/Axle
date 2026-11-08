@@ -578,6 +578,12 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     RuntimeFnDef {
         axle_name: None,
+        llvm_symbol: symbol::PROF_CATCH,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: None,
         llvm_symbol: symbol::SIMD_INIT,
         params: &[],
         ret: ReturnTy::Void,

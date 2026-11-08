@@ -388,11 +388,11 @@ src/
     stats/                                   701  (2 fichiers)
       alloc_stats.rs                         431
       alloc_track.rs                         270
-  profile/                                   870  (6 fichiers)
+  profile/                                   888  (6 fichiers)
     dump.rs                                  270
-    hooks.rs                                 135
+    hooks.rs                                 152
     interrupt.rs                             117
-    mod.rs                                    75
+    mod.rs                                    76
     registry.rs                              115
     tree.rs                                  158
   simd_dispatch/                             718  (4 fichiers)
@@ -431,7 +431,7 @@ src/
 ```
 src/
   ids.rs                                      33
-  lib.rs                                     269
+  lib.rs                                     270
   platform.rs                                 96
   poller.rs                                   63
   queue.rs                                   396

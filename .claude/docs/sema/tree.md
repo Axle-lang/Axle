@@ -348,8 +348,8 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4339  (25 fichiers)
-    code.rs                                  459
+  error/                                    4330  (25 fichiers)
+    code.rs                                  450
     diag.rs                                  168
     mod.rs                                    24
     msg/                                    3688  (22 fichiers)

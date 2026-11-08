@@ -66,6 +66,13 @@ path, which runs no exit hook. Handing back a depth lets the next enclosing exit
 repair the stack. The token lives in an entry-block `alloca` so `mem2reg` sinks it
 to a register.
 
+**The catch.** A handler takes control with the thrower's frame still on the shadow
+stack, since its exit hook never ran. The start of every `try`'s dispatch chain
+calls `__axle_prof_catch(depth)`, which pops what the exception abandoned and keeps
+the catching function's own frame: what the function calls from there on is recorded
+under it, and the thrower keeps the time it spent. The repair is not left to the
+next clean exit, which is too late for the calls in between.
+
 **The flag.** `--profile-hooks` is hidden and set by `axle profile` on the
 throwaway build. It is a flag, not an environment variable, so the build cache
 keys on it like everything else that changes the emitted code. It **implies the

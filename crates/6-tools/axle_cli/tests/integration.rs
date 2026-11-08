@@ -26,10 +26,12 @@
 //!   driven through the real executable.
 //! - [`profile_deadline`] — `axle profile` returns on its deadline for a
 //!   program that never exits, on the project path.
-//! - [`fmt_json`] — `axle fmt --json` prints a report for an empty run and for a
-//!   manifest it cannot read.
 //! - [`profile_features`] — `axle profile --features` profiles the port the
 //!   features select, and not the one they do not.
+//! - [`profile_catch`] — a call after a `catch` is recorded under the function
+//!   that caught, not under the callee that threw.
+//! - [`fmt_json`] — `axle fmt --json` prints a report for an empty run and for a
+//!   manifest it cannot read.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -472,6 +474,8 @@ mod shared_alloc_fold_keeps_noalias_ir;
 
 #[path = "integration/fmt_json.rs"]
 mod fmt_json;
+#[path = "integration/profile_catch.rs"]
+mod profile_catch;
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
 #[path = "integration/profile_features.rs"]

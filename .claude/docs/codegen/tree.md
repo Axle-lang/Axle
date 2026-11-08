@@ -270,10 +270,10 @@ src/
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1535  (8 fichiers)
+  compiler/                                 1547  (8 fichiers)
     alloc_stats.rs                            60
     codegen_options.rs                        49
-    emit.rs                                  341
+    emit.rs                                  353
     fold.rs                                  122
     intent.rs                                103
     mod.rs                                   345
@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38015  (290 fichiers)
+  hir_codegen/                             38036  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -415,9 +415,9 @@ src/
         dispatch.rs                           36
         mod.rs                                49
         steps.rs                             121
-    exceptions/                             1595  (13 fichiers)
+    exceptions/                             1597  (13 fichiers)
       caught_object.rs                       134
-      dispatch.rs                            271
+      dispatch.rs                            273
       exit_release.rs                        109
       finally.rs                             136
       mod.rs                                  42
@@ -463,14 +463,14 @@ src/
         locals.rs                             76
         mod.rs                                12
         string_literal.rs                    147
-    functions/                               914  (8 fichiers)
+    functions/                               933  (8 fichiers)
       arena_scope.rs                          72
       bind_params.rs                          62
       declare.rs                             349
       emit_body.rs                           160
       main_prologue.rs                        93
       mod.rs                                  16
-      prof_hooks.rs                           91
+      prof_hooks.rs                          110
       return_policy.rs                        71
     loops/                                  2131  (13 fichiers)
       bulk_bounds.rs                         135
@@ -626,7 +626,7 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1587  (20 fichiers)
+  labels/                                   1588  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            162
     allocation.rs                            179
@@ -635,7 +635,7 @@ src/
     control_flow.rs                          125
     exceptions.rs                             88
     factories.rs                             125
-    functions.rs                              38
+    functions.rs                              39
     guards.rs                                 39
     intrinsics.rs                            178
     matching.rs                               60

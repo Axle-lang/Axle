@@ -11,6 +11,7 @@ pub const LL_ENTRY_BB: &str = "entry";
 pub const LL_PROF_DEPTH_SLOT: &str = "prof.depth";
 pub const LL_PROF_ENTER: &str = "prof.enter";
 pub const LL_PROF_EXIT: &str = "prof.exit";
+pub const LL_PROF_CATCH: &str = "prof.catch";
 pub const LL_CALL: &str = "call";
 
 // ── Function values (fat pointer `{ ptr code, ptr env }`) ────────────────────

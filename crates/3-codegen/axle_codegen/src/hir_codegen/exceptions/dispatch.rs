@@ -13,6 +13,7 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CaughtExceptionOwner, ExitRelease, PendingException, TryScope};
+use crate::hir_codegen::functions::prof_hooks;
 use crate::hir_codegen::{dispatch_stmt, read, ProgramCodegen};
 use crate::labels;
 
@@ -64,6 +65,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
     cg.ir().position(layout.dispatch_bb);
+    prof_hooks::emit_catch(cg)?;
     match (layout.rethrow_bb, catches.split_last()) {
         (Some(rethrow_bb), _) => {
             let chain = ClauseChain {

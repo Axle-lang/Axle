@@ -57,6 +57,23 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
     });
 }
 
+/// A `catch` took control back in the function that entered at `depth`: drop the
+/// frames the exception abandoned and keep that function's own, which sits at
+/// `depth`.
+///
+/// The abandoned frames are popped, not discarded, so the time the thrower spent
+/// is still credited to it and to its callers up to the catching function.
+#[no_mangle]
+pub extern "C" fn __axle_prof_catch(depth: i64) {
+    with_tree(|tree| {
+        let mut tree = tree.lock();
+        let own_frame_top = (depth.max(0) as usize).saturating_add(1);
+        while tree.stack.len() > own_frame_top {
+            tree.pop();
+        }
+    });
+}
+
 /// A node of a thread's call tree: the path that asked for a block when it is
 /// the one an allocation was charged to, the path that returned it when it is
 /// only recorded. The same pair either way, so the type is one.
