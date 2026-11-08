@@ -3,13 +3,14 @@
 //! Walks the function body for assignments / compound-assigns /
 //! inc-dec whose target is a `HirLValue::Param(id)`, and for a parameter
 //! lent on by address (`&p`, the shape `param_passing` gives an argument
-//! bound to a `mut` struct parameter): the callee may write it. Any
-//! `mut<T>` parameter whose id never appears as either surfaces as E0281.
+//! bound to a `mut` struct parameter), or lent on as an argument the callee
+//! takes `mut` (`c.inc()`, `bump(p)`): the callee may write it. Any `mut<T>`
+//! parameter whose id never appears as one of these surfaces as E0281.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
 
 use axle_hir_facts::place::root::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 
@@ -17,7 +18,11 @@ use crate::error::SemanticError;
 
 /// Walk one function body and emit E0281 for every `mut<T>`
 /// parameter whose binding is never on the LHS of a write.
-pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(super) fn check_function(
+    program: &HirProgram,
+    f: &HirFunction,
+    errors: &mut Vec<SemanticError>,
+) {
     // The `mut self` receiver is exempt: its mutability is a semantic contract
     // ("this method may mutate the receiver"), not an ordinary `mut<T>` param
     // whose declared mutation must be observed — a `mut self` that happens not
@@ -27,7 +32,10 @@ pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     if muts.is_empty() {
         return;
     }
-    let mut tracker = MutationTracker::default();
+    let mut tracker = MutationTracker {
+        program,
+        mutated: HashSet::new(),
+    };
     tracker.visit_block(&f.body);
 
     for p in muts {
@@ -37,12 +45,12 @@ pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     }
 }
 
-#[derive(Default)]
-struct MutationTracker {
+struct MutationTracker<'a> {
+    program: &'a HirProgram,
     mutated: HashSet<u32>,
 }
 
-impl HirVisit for MutationTracker {
+impl HirVisit for MutationTracker<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(lv) = expr.lvalue_write_target() {
             // E0281 is parameter-only; ignore root bindings that
@@ -55,6 +63,13 @@ impl HirVisit for MutationTracker {
         if let HirExprKind::AddrOf(place) = &expr.kind {
             if let Some(RootBinding::Param(root)) = root_binding_of_expr(place) {
                 self.mutated.insert(root);
+            }
+        }
+        if let HirExprKind::Call(call) = &expr.kind {
+            for lent in self.program.lent_arguments(call) {
+                if let Some(RootBinding::Param(root)) = root_binding_of_expr(lent) {
+                    self.mutated.insert(root);
+                }
             }
         }
         walk_hir_expr(self, expr);
@@ -124,7 +139,7 @@ mod tests {
 
     fn run(f: &HirFunction) -> Vec<SemanticError> {
         let mut errors = Vec::new();
-        check_function(f, &mut errors);
+        check_function(&HirProgram::new(), f, &mut errors);
         errors
     }
 

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use axle_common::OwnershipKind;
 
-use crate::expr::HirCallTarget;
+use crate::expr::{HirCallExpr, HirCallTarget, HirExpr};
 use crate::ids::{FunctionId, TypeId};
 use crate::program::HirProgram;
 use crate::{naming, program, HirTypeDef};
@@ -84,6 +84,46 @@ impl HirProgram {
             method: &callee.name,
             ownership: receiver.ownership,
         })
+    }
+
+    /// The arguments of `call` that its callee takes as `mut`: the places it
+    /// may write, receiver included. Empty for a callee that names no body or
+    /// contract (a builtin, an indirect call, a constructor).
+    ///
+    /// The one door for "which of these arguments does the call let the callee
+    /// write", beside [`Self::callee_receiver`], which asks it of the receiver
+    /// alone.
+    pub fn lent_arguments<'a>(&'a self, call: &'a HirCallExpr) -> Vec<&'a HirExpr> {
+        call.args
+            .iter()
+            .zip(self.callee_params(&call.target))
+            .filter(|(_, param)| param.ownership == OwnershipKind::Mutable)
+            .map(|(argument, _)| argument)
+            .collect()
+    }
+
+    /// The parameters a call's callee declares, receiver first: a body's, or a
+    /// trait contract's for a call through the trait. Empty when the target
+    /// names neither.
+    fn callee_params(&self, target: &HirCallTarget) -> &[program::HirParameter] {
+        if let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = target
+        {
+            return match self.type_def(*trait_id) {
+                HirTypeDef::Trait { methods, .. } => methods
+                    .get(*method_index as usize)
+                    .map_or(&[], |contract| &contract.params[..]),
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Class { .. }
+                | HirTypeDef::Exception { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. } => &[],
+            };
+        }
+        self.resolve_call_fid(target)
+            .map_or(&[], |fid| &self.function(fid).params[..])
     }
 
     /// Every class's constructor, as `TypeId → FunctionId`.

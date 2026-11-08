@@ -19,7 +19,7 @@ hir_checks/ownership/
 
 | Sub-module | Codes | Role |
 |---|---|---|
-| `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
+| `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
@@ -47,10 +47,11 @@ fn maybeUpdate(mut x : MyClass) {
 
 The write counter tallies assignments / compound-assigns / inc-dec whose
 root binding is the parameter — a whole-binding write (`x = ...`), a field
-write (`x.field = ...`), or an element write (`x.0 = ...`). A method call
-(`x.push(v)`) is **not** counted: distinguishing a mutating method from a
-read-only one needs callee introspection the E0281 walker does not do. If
-the write counter is 0, warn.
+write (`x.field = ...`), or an element write (`x.0 = ...`). A call that lends
+the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
+`bump(x)` with `mut p`) counts too, through `HirProgram::lent_arguments`. A call
+to a method that does not take `mut self` does not. If the write counter is 0,
+warn.
 
 ## E0283 — read-only `self` receiver mutated
 
@@ -326,7 +327,6 @@ object whose own `drop()` the base does not know is not seen.
 | Item | State | Where it would plug in |
 |---|---|---|
 | E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
-| E0281 counts only writes; a mutating method call (`x.push(v)`) is not a write | by design today; needs callee introspection to tell a mutating method from a read-only one | `hir_checks/ownership/mutate.rs` |
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
