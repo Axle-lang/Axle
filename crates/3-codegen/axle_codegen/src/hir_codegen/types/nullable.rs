@@ -58,8 +58,9 @@ pub(in crate::hir_codegen) fn is_nullable_object(
     )
 }
 
-/// `v` as the tagged `{ i1, T }` struct a `Nullable<value-primitive>` target slot
-/// demands, dispatching on the LLVM shape of `v`, which identifies the source:
+/// `v` as the tagged `{ i1, T }` struct a `T | null` target slot demands when `T`
+/// is not pointer-shaped, dispatching on the LLVM shape of `v`, which identifies
+/// the source:
 ///
 /// * a value whose LLVM type *is* the target's `{ i1, T }`: an existing
 ///   `Nullable<T>` flowing on, passed through;

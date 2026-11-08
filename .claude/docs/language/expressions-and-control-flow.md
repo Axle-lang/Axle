@@ -102,8 +102,8 @@ receiver in a local first.
 receiver: when `receiver` is null the whole expression short-circuits to
 `null` instead of dereferencing, so the result type is the member's type made
 nullable. This is the sanctioned way to reach into a `T | null` without first
-narrowing it — the plain forms `nullable.field` and `nullable.method()` are
-both **E0001**, and their hints point here.
+narrowing it — the plain forms `nullable.field`, `nullable.method()` and
+`nullable[i]` are all **E0001**, and their hints point here.
 
 Both forms work on every receiver shape: a primitive or `string`, a class, and
 a trait-typed value alike. The guard binds the receiver to a temp evaluated

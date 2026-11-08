@@ -272,10 +272,10 @@ impl HirType {
         }
     }
 
-    /// `true` for the scalar value primitives that, wrapped in `T | null`,
-    /// need the tagged `{ i1, T }` representation: their value space has no
-    /// spare null sentinel (every bit pattern, `0` included, is valid), so
-    /// a present flag must ride alongside the payload. Pointer-shaped
+    /// `true` for the value primitives and the inline aggregates that, wrapped
+    /// in `T | null`, need the tagged `{ i1, T }` representation: their value
+    /// space has no spare null sentinel (every bit pattern, `0` included, is
+    /// valid), so a present flag must ride alongside the payload. Pointer-shaped
     /// inners (`String`, classes, heap wrappers) instead use the opaque
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
@@ -287,7 +287,8 @@ impl HirType {
     /// `HirType` cannot reach. The full verdict therefore lives on the
     /// program-aware sibling `HirTypeMapper::is_tagged_nullable_inner`
     /// (codegen) and its sema mirror in `param_abi_attrs`; this predicate
-    /// answers the primitive half they both start from.
+    /// answers the half a `HirType` alone can: the primitives and the aggregates
+    /// whose type says they are inline.
     ///
     /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
     /// scalar is classified at that single enumerated site.

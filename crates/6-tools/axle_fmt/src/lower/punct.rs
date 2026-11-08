@@ -10,9 +10,9 @@
 use crate::doc::{concat, group, if_break, indent, join, text, Doc};
 
 /// A comma-separated list inside `open`/`close` delimiters that lays out
-/// flat (`(a, b)`) or one-per-line when it overflows. No trailing comma:
-/// the surface grammar rejects one in a call-argument / parameter / tuple
-/// list, so this form stays universally valid.
+/// flat (`(a, b)`) or one-per-line when it overflows. No trailing comma is
+/// written: a list that fits on one line takes none, and the form stays valid
+/// wherever the list is spelled.
 pub fn punctuated(items: Vec<Doc>, open: &str, close: &str) -> Doc {
     punctuated_inner(items, open, close, ",", false, BreakKind::Soft)
 }

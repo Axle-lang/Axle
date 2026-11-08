@@ -125,7 +125,8 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
 /// `T | null`: the inner's own coercion plus the flag that says to print
 /// `null` instead.
 ///
-/// Over a **value** primitive a nullable is a tagged `{ i1, T }` pair, so the
+/// Over a payload that is not pointer-shaped (a value primitive, an inline
+/// aggregate, a struct) a nullable is a tagged `{ i1, T }` pair, so the
 /// payload is extracted and the tag says absent; over a **pointer** it is the
 /// pointer itself with `null` as its own sentinel, so the question is a null
 /// compare. `nullable::is_tagged_nullable_inner` decides which shape applies.

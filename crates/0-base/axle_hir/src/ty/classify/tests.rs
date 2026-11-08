@@ -124,12 +124,12 @@ fn is_integer_rejects_char_pointers_and_vectors() {
 }
 
 /// `is_tagged_nullable_inner` decides the `T | null` representation:
-/// a non-pointer scalar (`0` is a valid value, no spare null
-/// sentinel) needs the tagged `{ i1, T }` struct, while every
+/// a non-pointer scalar or an inline aggregate (`0` is a valid value, no spare
+/// null sentinel) needs the tagged `{ i1, T }` struct, while every
 /// pointer-shaped inner — and `Unit`, the bare `null` literal's
 /// floor — keeps the opaque-pointer (null = null pointer) form.
 #[test]
-fn is_tagged_nullable_inner_only_value_primitives() {
+fn is_tagged_nullable_inner_value_primitives_and_inline_aggregates() {
     for t in [
         HirType::I8,
         HirType::I16,
