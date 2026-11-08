@@ -716,7 +716,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44467  (272 fichiers)
+  hir_builder/                             44465  (272 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -749,7 +749,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16635  (108 fichiers)
+    expr/                                  16633  (108 fichiers)
       layout_query.rs                        154
       mod.rs                                 347
       tests.rs                               324  [test]
@@ -776,13 +776,13 @@ src/
         mod.rs                                73
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1307  (8 fichiers)
+      coerce/                               1305  (8 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
         into_slot.rs                         268
         mod.rs                                19
-        string_concat.rs                     232
+        string_concat.rs                     230
         type_ops.rs                          273
         unary.rs                             155
       ctrl/                                 2054  (9 fichiers)
@@ -1403,7 +1403,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   12823  (51 fichiers)  [test]
+  tests/                                   12879  (52 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1425,7 +1425,7 @@ src/
     loop_hoist_displaced.rs                  434
     loop_hoist_purity.rs                     379
     method_return_summary.rs                 377
-    mod.rs                                   213
+    mod.rs                                   214
     object_sharing.rs                        193
     param_alias_release.rs                   298
     pipeline_gating.rs                        64
@@ -1442,6 +1442,7 @@ src/
     stdlib_factory_release.rs                 55
     store_consume.rs                         327
     strict_errors.rs                         167
+    string_concat_fresh.rs                    55
     super_call_self_attrs.rs                  87
     tail_release_order.rs                     73
     workspace.rs                             704

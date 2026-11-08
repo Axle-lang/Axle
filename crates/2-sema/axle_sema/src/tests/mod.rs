@@ -208,6 +208,7 @@ mod short_trip_loops;
 mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;
+mod string_concat_fresh;
 mod super_call_self_attrs;
 mod tail_release_order;
 mod workspace;

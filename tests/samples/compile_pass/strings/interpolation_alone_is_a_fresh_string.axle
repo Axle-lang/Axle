@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// An interpolation holding one operand and no text is still a new string.
+//
+// `"${i}"` was built as a one-part concatenation, and a one-part concatenation
+// was lowered by returning its part: the string handed to the callee was the
+// stringified temporary itself. Both temporaries were released at the end of the
+// loop body, one buffer twice. The runtime caught it as an abort after a few
+// turns; before that the freed block was reused and the callee read garbage.
+//
+// The loop runs past the allocator's reuse window on purpose, and the callee
+// reads the string it is given, so an aliased or freed buffer shows both as a
+// wrong total and as a crash.
+
+fn consume(s : string) : i32 {
+    return s.byteLength;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    for (i of 0..12) {
+        total = total + consume("${i}");
+    }
+    println("total=${total}");
+    // 0..9 are one byte each, 10 and 11 are two.
+    if (total != 14) {
+        return 1;
+    }
+    return 0;
+}

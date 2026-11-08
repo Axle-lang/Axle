@@ -122,10 +122,11 @@ pub const TAGGED_RETURN_NOT_A_PAIR: &str =
 pub const STRING_LITERAL_NOT_CONSTANT: &str =
     "a string literal must fold to a constant global with its payload past the length header";
 
-/// A `StringConcat` with no parts; sema builds it from at least two operands.
-pub const STRING_CONCAT_EMPTY: &str =
-    "StringConcat reached codegen with no parts — sema invariant violated \
-     (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
+/// A `StringConcat` with fewer than two parts; sema builds it from at least two
+/// operands. A one-part join returns its operand, which another name releases.
+pub const STRING_CONCAT_TOO_FEW_PARTS: &str =
+    "StringConcat reached codegen with fewer than two parts — sema invariant \
+     violated (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
 
 /// `HirExprKind::Global(id)` whose id has no entry in
 /// `HirProgram::globals` — sema registers one per top-level global, so a

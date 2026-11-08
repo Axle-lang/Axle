@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2161  (16 fichiers)
+  error/                                    2162  (16 fichiers)
     mod.rs                                   152
-    msg/                                    2009  (15 fichiers)
+    msg/                                    2010  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1056  (7 fichiers)
+      invariants/                           1057  (7 fichiers)
         concurrency.rs                       137
         control_flow.rs                      191
-        hir_contract.rs                      175
+        hir_contract.rs                      176
         lowering_sites.rs                    207
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37850  (290 fichiers)
+  hir_codegen/                             37851  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -434,7 +434,7 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3673  (27 fichiers)
+    expr/                                   3674  (27 fichiers)
       args.rs                                220
       calls.rs                               304
       casts.rs                               302
@@ -453,7 +453,7 @@ src/
       payload_lowerers.rs                     59
       range_value.rs                         126
       rtti.rs                                132
-      strings.rs                             107
+      strings.rs                             108
       stubs.rs                                29
       super_call.rs                           38
       trait_dispatch.rs                      157
