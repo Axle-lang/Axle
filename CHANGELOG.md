@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-09
+
 ### Breaking
 
 - **A `mut` parameter of a struct type is the caller's own value.** `fn bump(mut p :
