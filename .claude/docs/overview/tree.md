@@ -366,7 +366,7 @@ src/
   analysis.rs                                110
   ids.rs                                     437
   lib.rs                                     182
-  naming.rs                                   56
+  naming.rs                                   57
   ops.rs                                     196
   pattern.rs                                 140
   suspension.rs                              167
@@ -417,10 +417,10 @@ src/
       operators.rs                           187
       tests.rs                               149  [test]
       type_ops.rs                            121  [test]
-  naming/                                    638  (5 fichiers)
+  naming/                                    642  (5 fichiers)
     handles.rs                               133
     iteration.rs                              63
-    lang_names.rs                             93
+    lang_names.rs                             97
     member_keys.rs                           214
     temporaries.rs                           135
   program/                                  6251  (43 fichiers)

@@ -9,6 +9,7 @@
 //! bounds-check elision). Same word, unrelated concept.
 
 use axle_diagnostics::Span;
+use axle_hir::naming;
 use axle_hir::program::{self, collect_trait_closure};
 use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
 
@@ -51,6 +52,25 @@ pub(super) fn verify(
             .push(SemanticError::generic_owned_element_unsupported(
                 &elem, span,
             ));
+        return false;
+    }
+
+    if let Some(bad) = nullable_value_in_carried_collection(ctx, template_id, args) {
+        let elem = ctx.pretty_type(bad);
+        let collection = ctx.pretty_type_id(template_id);
+        ctx.errors.push(SemanticError::nullable_value_element(
+            &elem,
+            &collection,
+            span,
+        ));
+        return false;
+    }
+
+    if let Some(key) = float_key_in_hashing_collection(ctx, template_id, args) {
+        let key_ty = ctx.pretty_type(key);
+        let collection = ctx.pretty_type_id(template_id);
+        ctx.errors
+            .push(SemanticError::float_hash_key(&key_ty, &collection, span));
         return false;
     }
 
@@ -181,6 +201,41 @@ fn first_defaulted_omitted_method(
         }
     }
     None
+}
+
+/// `Some(elem)` when the template is a carried-body collection and an argument
+/// is a `T | null` over a `struct` or `enum` (E0791). A class or a primitive
+/// under the nullable has its own refusal or representation.
+fn nullable_value_in_carried_collection<'a>(
+    ctx: &LowerCtx,
+    template_id: TypeId,
+    args: &'a [HirType],
+) -> Option<&'a HirType> {
+    if !template_is_carried_collection(ctx, template_id) {
+        return None;
+    }
+    args.iter()
+        .find(|a| matches!(a, HirType::Nullable(_)) && ctx.program.is_bare_value_type(a))
+}
+
+/// `Some(key)` when `template_id` is a hashing collection keyed by a float
+/// (E0790). The key is the first type argument; a value type argument is not
+/// asked.
+fn float_key_in_hashing_collection<'a>(
+    ctx: &LowerCtx,
+    template_id: TypeId,
+    args: &'a [HirType],
+) -> Option<&'a HirType> {
+    // The stdlib's own collections only: a user class that happens to be called
+    // `HashMap` has no hashing behind it, so a float key is as good as any there.
+    if !template_is_carried_collection(ctx, template_id) {
+        return None;
+    }
+    let name = ctx.pretty_type_id(template_id);
+    if !naming::HASHING_COLLECTION_NAMES.contains(&name.as_str()) {
+        return None;
+    }
+    args.first().filter(|key| key.is_float())
 }
 
 /// `Some(elem)` when the template is a carried-body generic collection and one

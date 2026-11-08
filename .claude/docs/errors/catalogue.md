@@ -196,6 +196,8 @@ and keeps no variant.
 | `E0787` | `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten, so the block is where the program signs for writing each one before it reads it | live | `error/msg/memory.rs` |
 | `E0788` | A method taking `own self` returns a field of the consumed receiver (directly, through a local, or from a conditional branch) while the class's teardown runs a user-written `drop()`, itself or through a base. The move withholds the owner's teardown, so the `drop()` would be skipped | live | `error/msg/ownership.rs` |
 | `E0789` | `share` of a `struct` or `enum` *value* (a nullable of one included): a value has a single owner and no pointer to move behind a refcount header. A struct allocated with `new` is a pointer and is unaffected; declare a `class` to share a value | live | `error/msg/oop.rs` |
+| `E0790` | A float (`f32` / `f64`) as the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`): `NaN != NaN` and a float's identity is its rounding, so a stored key could never be found again. Raised at the instantiation | live | `error/msg/oop.rs` |
+| `E0791` | A carried-body collection (`HashMap` / `ArrayList` / `HashSet`) instantiated with a `T \| null` over a `struct` or `enum`: its readers answer `V \| null`, so a stored null and an absent entry would be one answer with no single representation | live | `error/msg/oop.rs` |
 
 ## Numbers that are not slots
 

@@ -17,7 +17,7 @@ The codes group by the mistake a user makes:
 - **Spreading or concatenating arrays wrongly** — E0735 to E0737.
 - **Joining futures wrongly** — E0738, E0739.
 - **Passing a value where the trait or type parameter cannot be used** — E0601
-  to E0610.
+  to E0610, E0790, E0791.
 
 ## Lambda / closures (E0730-E0734)
 
@@ -125,6 +125,8 @@ and the fix is to make the type satisfy the bound or to name the type argument.
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected, by a concrete scrutinee or at a generic instantiation. Raised in sema, carrying the author's message, so the residual node never reaches codegen | `this `match type` arm is marked unsupported: {msg}` | `error/msg/oop.rs` (`match_type_unsupported`) | `compile_fail/generics/match_type_unsupported_selected.axle` |
 | E0603 | A generic free function call cannot infer a type parameter from its arguments: the parameter appears only in the return type, or in no inferable position | `` cannot infer the type argument(s) of generic function `{name}` from its arguments `` | `error/msg/oop.rs` (`cannot_infer_type_args`) | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
 | E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a by-value owned or heap-class element | `generic collection element `{ty}` must be a value or primitive type` | `error/msg/oop.rs` (`generic_owned_element_unsupported`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`owned_element_in_carried_collection`) | `compile_fail/generics/owned_class_element_in_arraylist.axle` |
+| E0790 | A float is the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`) | `` `{collection}` cannot be keyed by `{ty}`: a float is not a reliable key `` | `error/msg/oop.rs` (`float_hash_key`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`float_key_in_hashing_collection`) | `compile_fail/generics/hashset_keyed_by_a_float.axle`, `compile_fail/generics/hashmap_keyed_by_a_float.axle` |
+| E0791 | A carried-body collection is instantiated with a `T \| null` over a `struct` or `enum` | `` `{collection}` cannot hold `{ty}`: a stored null and an absent entry would be the same answer `` | `error/msg/oop.rs` (`nullable_value_element`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`nullable_value_in_carried_collection`) | `compile_fail/generics/hashmap_value_nullable_struct.axle` |
 | E0605 | A trait with no implementing class at all is used as a value, parameter or field type | `trait `{name}` has no implementors and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_implementors`) | `compile_fail/oop/trait_no_implementor_value_type.axle` |
 | E0606 | A class satisfies a trait bound structurally but omits a method the trait supplies a default for, without declaring `: Trait` | `class `{class}` relies on trait `{trait_name}`'s default method `{method}` through structural conformance` | `hir_builder/stdlib_class/instantiate/bounds.rs` (`structural_default_reliance`), `error/msg/oop.rs` (`relies_on_structural_default`) | `compile_fail/bounds/structural_default_reliance.axle` |
 | E0608 | A non-generic free function is called with explicit type arguments | `function `{name}` is not generic but is called with type arguments` | `error/msg/oop.rs` (`type_args_on_non_generic`) | `compile_fail/generics/explicit_type_args_free_call.axle` |
@@ -143,6 +145,18 @@ per-element refcount increment, so an owned element would be leaked. `Shared<U>`
 and `string` elements are not refused: the per-instance element-ownership pass
 balances co-owned `Shared<U>` stores, and the synthesised destructor frees the
 owned `string` slots. Fix: use a value or primitive element type.
+
+**E0790.** `hash_key` has no lowering for a float: `NaN != NaN` breaks the equality a
+probe ends on, and a float's identity is its rounding. The key is the first type
+argument of a collection in `HASHING_COLLECTION_NAMES`; a float *value* is
+unaffected, and `ArrayList<f64>` stays legal. Fix: key by an integer or by a
+`string` the value formats to.
+
+**E0791.** `HashMap.get` and `ArrayList.get` / `pop` answer `V | null`. A pointer-shaped
+element (a class) keeps its one null; a `T | null` over a `struct` or `enum` is the
+tagged `{ present, value }` pair, and `V | null` over it has no representation that
+keeps a stored null apart from an absent entry. Fix: hold the element itself and
+track presence separately, or declare the element a `class`.
 
 **E0605 and E0610.** Trait dispatch selects a body by the receiver's runtime
 type id, reading a row from the trait's dispatch table. A trait with no row has

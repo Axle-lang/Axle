@@ -266,10 +266,27 @@ impl SemanticError {
 
     def_error!(
         shared_value_type(found: &str) = E0789,
-        "`{found}` is a struct or an enum value, which has a single owner and cannot be shared yet",
+        "`{found}` is a struct or an enum value, which has a single owner and cannot be shared",
         hint = "Declare it as a `class` to share it: `share` and `Shared<T>` hand one \
                 object to several owners, and a `struct` or `enum` value is copied \
                 at every assignment instead."
+    );
+
+    def_error!(
+        float_hash_key(ty: &str, collection: &str) = E0790,
+        "`{collection}` cannot be keyed by `{ty}`: a float is not a reliable key",
+        hint = "`NaN != NaN` and a float's identity is its rounding, so a stored \
+                key could never be found again. Key by an integer, or by a `string` \
+                the value formats to; keep floats in an `ArrayList<{ty}>`."
+    );
+
+    def_error!(
+        nullable_value_element(ty: &str, collection: &str) = E0791,
+        "`{collection}` cannot hold `{ty}`: a stored null and an absent entry would be the same answer",
+        hint = "A reader of the collection answers `T | null`, which for an element \
+                that is already `T | null` over a struct or enum is ambiguous. Hold \
+                the element itself and track presence with a separate `bool`, or \
+                declare the element type as a `class`."
     );
 
     def_error!(

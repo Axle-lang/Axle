@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0791
+// `get` answers `V | null`; with `V = Point | null` a stored null and a missing
+// key would be one answer, and the pair has no single representation.
+use std::collections::HashMap;
+
+struct Point { x : i32; y : i32; }
+
+fn main() : i32 {
+    let m = new HashMap<string, Point | null>();
+    m.put("k", Point { x: 1, y: 2 });
+    let v = m.get("k");
+    return 0;
+}

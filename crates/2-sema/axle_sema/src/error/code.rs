@@ -385,18 +385,18 @@ pub enum ErrorCode {
     E0785,
     /// One method is answered twice in one impl block.
     E0786,
-    /// `new unzeroed T[n]` outside an `unsafe { … }` block: the slots are left
-    /// unwritten, so the caller takes the promise to write each before reading it.
+    /// `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten.
     E0787,
-    /// A method taking `own self` moves a field of `self` out of the object — a `return` of it,
-    /// directly or through a local — and the class's teardown runs a user-written `drop()`. The
-    /// move withholds the owner's teardown, so the `drop()` would never run.
+    /// A method taking `own self` moves a field of `self` out — a `return` of it, directly or
+    /// through a local — while the class runs a user-written `drop()`, which the move would skip.
     /// Raised by `hir_checks::ownership::receiver_move`.
     E0788,
-    /// `share` of a `struct` or an `enum` value — a value has a single owner and no pointer to
-    /// move, while a refcounted block wraps an object's address.
-    /// Raised by `hir_checks::types::shared_value_type`.
+    /// `share` of a `struct` or `enum` value: no pointer to move behind a refcount header.
     E0789,
+    /// A float as the key of a hashing collection: `NaN != NaN`, so a stored key is never found.
+    E0790,
+    /// A carried-body collection of a nullable `struct` or `enum`: null and absent coincide.
+    E0791,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -439,7 +439,7 @@ error_code_wire!(
     E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760,
     E0761, E0762, E0763, E0764, E0765, E0766, E0767, E0769, E0770, E0772, E0773, E0774, E0775,
     E0776, E0777, E0778, E0779, E0780, E0781, E0782, E0783, E0784, E0785, E0786, E0787, E0788,
-    E0789,
+    E0789, E0790, E0791,
 );
 
 impl fmt::Display for ErrorCode {

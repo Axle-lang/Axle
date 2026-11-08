@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4318  (25 fichiers)
-    code.rs                                  450
+  error/                                    4328  (25 fichiers)
+    code.rs                                  454
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3676  (22 fichiers)
+    msg/                                    3682  (22 fichiers)
       access.rs                              233
       annotation.rs                          229
       arith.rs                               132
@@ -367,7 +367,7 @@ src/
       memory.rs                               85
       mod.rs                                  27
       name.rs                                217
-      oop.rs                                 407
+      oop.rs                                 413
       ownership.rs                           123
       pattern.rs                              75
       simd.rs                                157
@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44676  (273 fichiers)
+  hir_builder/                             44700  (273 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -927,7 +927,7 @@ src/
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7629  (37 fichiers)
+    stdlib_class/                           7653  (37 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -944,10 +944,10 @@ src/
       synthesize_struct.rs                   130
       synthesize_trait.rs                    203
       type_ref.rs                            198
-      instantiate/                          4620  (21 fichiers)
+      instantiate/                          4644  (21 fichiers)
         args.rs                              156
         body_subst.rs                        108
-        bounds.rs                            305
+        bounds.rs                            329
         build.rs                             375
         element_ownership.rs                 369
         element_reclaim.rs                   432
