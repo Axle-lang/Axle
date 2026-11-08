@@ -29,6 +29,14 @@ impl SemanticError {
     );
 
     def_error!(
+        index_on_nullable_receiver(ty: &str) = E0001,
+        "cannot index a possibly-null receiver of type `{ty}` — the binding is \
+         not proven non-null in this scope",
+        hint = "Narrow first with `if (x != null) {{ x[i] }}`, or coalesce a \
+                fallback with `(x ?? fallback)[i]`."
+    );
+
+    def_error!(
         method_on_nullable_receiver(method: &str, ty: &str) = E0001,
         "cannot call method `{method}` on possibly-null receiver of \
          type `{ty}` — the binding is not proven non-null in this scope",

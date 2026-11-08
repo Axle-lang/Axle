@@ -138,6 +138,9 @@ fn index_access_lvalue(
 ) -> HirLValue {
     let receiver = convert_expression(ctx, object);
     let receiver = shared_array::array_view(ctx, receiver);
+    if !access::require_non_null_indexable(ctx, &receiver, span) {
+        return HirLValue::Error;
+    }
     // Indexing through a raw `ptr<T>` is unchecked pointer arithmetic —
     // only legal inside `unsafe` (mirror of `deref_lvalue` and
     // `field_access_lvalue`).
