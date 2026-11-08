@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4328  (25 fichiers)
-    code.rs                                  454
+  error/                                    4339  (25 fichiers)
+    code.rs                                  459
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3682  (22 fichiers)
+    msg/                                    3688  (22 fichiers)
       access.rs                              233
       annotation.rs                          229
       arith.rs                               132
@@ -367,7 +367,7 @@ src/
       memory.rs                               85
       mod.rs                                  27
       name.rs                                217
-      oop.rs                                 413
+      oop.rs                                 419
       ownership.rs                           123
       pattern.rs                              75
       simd.rs                                157
@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44700  (273 fichiers)
+  hir_builder/                             44726  (273 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -927,7 +927,7 @@ src/
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7653  (37 fichiers)
+    stdlib_class/                           7679  (37 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -944,10 +944,10 @@ src/
       synthesize_struct.rs                   130
       synthesize_trait.rs                    203
       type_ref.rs                            198
-      instantiate/                          4644  (21 fichiers)
+      instantiate/                          4670  (21 fichiers)
         args.rs                              156
         body_subst.rs                        108
-        bounds.rs                            329
+        bounds.rs                            355
         build.rs                             375
         element_ownership.rs                 369
         element_reclaim.rs                   432
@@ -1408,7 +1408,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   13199  (54 fichiers)  [test]
+  tests/                                   13311  (55 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1430,7 +1430,8 @@ src/
     loop_hoist_displaced.rs                  434
     loop_hoist_purity.rs                     379
     method_return_summary.rs                 377
-    mod.rs                                   216
+    mod.rs                                   217
+    nesting_limits.rs                        111
     object_sharing.rs                        193
     ownership_verbs.rs                       201
     param_alias_release.rs                   298
@@ -1463,7 +1464,6 @@ src/
       operators.rs                           156
       scope.rs                               125
       simd.rs                                660
-      types.rs                               160
 ```
 
 ### `axle_hir_facts` — the shared fact layer

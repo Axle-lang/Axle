@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2165  (16 fichiers)
+  error/                                    2169  (16 fichiers)
     mod.rs                                   152
-    msg/                                    2013  (15 fichiers)
+    msg/                                    2017  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1060  (7 fichiers)
+      invariants/                           1064  (7 fichiers)
         concurrency.rs                       137
         control_flow.rs                      191
         hir_contract.rs                      176
-        lowering_sites.rs                    210
+        lowering_sites.rs                    214
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37968  (290 fichiers)
+  hir_codegen/                             38015  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -368,7 +368,7 @@ src/
       drop_env.rs                             85
       env_layout.rs                           29
       mod.rs                                  26
-    concurrency/                            2951  (20 fichiers)
+    concurrency/                            2978  (20 fichiers)
       abi64_map.rs                           108
       array_drop.rs                          112
       await_op.rs                            236
@@ -387,7 +387,7 @@ src/
       spawn_args_layout.rs                    46
       spawn_door.rs                           86
       tests.rs                               513  [test]
-      thunk.rs                               413
+      thunk.rs                               440
       thunk_cache.rs                          86
     ctx/                                    2988  (23 fichiers)
       cleanup_chain.rs                       194
@@ -434,7 +434,7 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3674  (27 fichiers)
+    expr/                                   3694  (27 fichiers)
       args.rs                                220
       calls.rs                               304
       casts.rs                               302
@@ -457,10 +457,10 @@ src/
       stubs.rs                                29
       super_call.rs                           38
       trait_dispatch.rs                      157
-      leaves/                                327  (5 fichiers)
+      leaves/                                347  (5 fichiers)
         globals.rs                            40
         literals.rs                           72
-        locals.rs                             56
+        locals.rs                             76
         mod.rs                                12
         string_literal.rs                    147
     functions/                               914  (8 fichiers)
@@ -626,9 +626,9 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1583  (20 fichiers)
+  labels/                                   1587  (20 fichiers)
     access.rs                                 43
-    aggregates.rs                            158
+    aggregates.rs                            162
     allocation.rs                            179
     builtins.rs                               80
     concurrency.rs                           140

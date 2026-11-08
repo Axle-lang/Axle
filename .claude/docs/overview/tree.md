@@ -339,24 +339,24 @@ src/
     struct_literal.rs                         87
     tests.rs                                 544  [test]
     unzeroed_array_tests.rs                   64  [test]
-  parser/                                    869  (4 fichiers)
+  parser/                                    954  (5 fichiers)
     cursor.rs                                316
-    mod.rs                                   256
-    recovery.rs                              297
+    mod.rs                                   258
+    nesting_tests.rs                         332  [test]
+    recovery.rs                              380
     tests.rs                                 498  [test]
-  statements/                               1289  (10 fichiers)
+  statements/                               1301  (10 fichiers)
     foreign.rs                               237
     foreign_tests.rs                         203  [test]
-    if_stmt.rs                                47
+    if_stmt.rs                                49
     jumps.rs                                  94
     loops.rs                                 296
     match_stmt.rs                             46
-    mod.rs                                   273
+    mod.rs                                   283
     tests.rs                                 822  [test]
     throw_try.rs                             125
     variables.rs                             171
   types/                                      94  (1 fichiers)
-    paren.rs                                  94
 ```
 
 `axle_hir`:

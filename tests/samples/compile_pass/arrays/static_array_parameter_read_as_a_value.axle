@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A static array parameter crosses the ABI as a pointer to its storage, and is
+// read as the array value wherever the language consumes one: returned,
+// copied into a binding, stored into a field, passed to a generic parameter,
+// launched into a task.
+struct Pair { x : i32; y : i32; }
+
+class Holder {
+    pub v : i32[3];
+    constructor() { self.v = [0, 0, 0]; }
+    pub fn set(mut self, x : i32[3]) : void { self.v = x; }
+}
+
+fn give_back(own x : i32[3]) : i32[3] { return x; }
+fn copy_of(x : i32[3]) : i32 { let b = x; return b[0] + b[2]; }
+fn identity<U>(v : U) : U { return v; }
+fn sum(x : i32[3]) : i32 { return x[0] + x[1] + x[2]; }
+fn first_y(x : Pair[2]) : i32 { return x[1].y; }
+fn pairs_back(own x : Pair[2]) : Pair[2] { return x; }
+
+fn main() : i32 ! IllegalStateException {
+    let a : i32[3] = [1, 2, 3];
+    let b = give_back(a);
+    if (b[2] != 3) { return 1; }
+
+    let c : i32[3] = [4, 5, 6];
+    if (copy_of(c) != 10) { return 2; }
+
+    let d : i32[3] = [7, 8, 9];
+    let e = identity(d);
+    if (e[1] != 8) { return 3; }
+
+    let h = new Holder();
+    h.set([10, 20, 30]);
+    if (h.v[1] != 20) { return 4; }
+
+    let f : i32[3] = [1, 1, 1];
+    let t = spawn sum(f);
+    if (await t != 3) { return 5; }
+
+    let ps : Pair[2] = [Pair { x: 1, y: 2 }, Pair { x: 3, y: 4 }];
+    let qs = pairs_back(ps);
+    if (qs[1].x != 3) { return 6; }
+    let u = spawn first_y(qs);
+    if (await u != 4) { return 7; }
+    return 0;
+}

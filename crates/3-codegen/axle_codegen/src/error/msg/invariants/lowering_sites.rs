@@ -208,3 +208,7 @@ pub const SPAWN_HANDED_OBJECT_ARG: &str = "spawn handed object";
 
 /// The site a transferred spawn array argument's pointer read names.
 pub const SPAWN_HANDED_ARRAY_ARG: &str = "spawn handed array";
+
+/// The site "static array parameter slot holds a pointer" in a downcast refusal.
+pub const STATIC_ARRAY_PARAM_SLOT_HOLDS_A_POINTER: &str =
+    "static array parameter slot holds a pointer";

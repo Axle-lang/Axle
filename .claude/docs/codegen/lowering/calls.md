@@ -29,6 +29,16 @@ declaration and its call sites agree by construction rather than by review.
 | stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_abi_param` excludes the stdlib handle set, even though the definition answers `param_abi_is_pointer` true |
 | `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
 
+The pointer is the *parameter's* shape, not the expression's: a `Param` of
+type `T[N]` read as a value (a `return`, a `let`, a field store, a generic
+parameter, a launch argument) loads the aggregate through the slot's pointer
+(`leaves::locals::load_param`), exactly as a local of the same type reads, while
+an index receiver and an array argument resolve the slot themselves and keep the
+address. A function *returns* a static array as the aggregate, there being no
+`sret`. A `spawn` argument block holds the aggregate and is released before the
+target runs, so the thunk spills it to a slot of its own frame and passes that
+slot's address (`thunk::target_abi_args`).
+
 The class-or-trait / record split is not re-derived here: `types/table.rs` seeds its
 id set from `HirTypeDef::param_abi_is_pointer`, answered once in `axle_hir`, and
 reads the set. A class, an exception and a trait are references (a pointer

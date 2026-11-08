@@ -142,6 +142,10 @@ pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 // pointer for what it is — an argument backing store, possibly stack/inline.
 pub const LL_ARRAY_ARG_PTR_LOAD: &str = "array.arg.ptr.load";
 
+/// The aggregate a static-array parameter's pointer is read through when the
+/// array is consumed as a value.
+pub const LL_ARRAY_PARAM_VALUE_LOAD: &str = "array.param.value.load";
+
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 /// The `ptrtoint` a slot that holds an address as an integer takes.

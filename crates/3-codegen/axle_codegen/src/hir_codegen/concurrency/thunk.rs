@@ -195,14 +195,15 @@ fn emit_thunk<'ctx, 'hir>(
         }
         SpawnKind::Function(target) => {
             let mut call_args = CallArgs::with_capacity(unpacked.len());
-            call_args.extend(unpacked.iter().copied());
+            call_args.extend(target_abi_args(cg, args_plan, &unpacked)?);
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             ThunkValue::Native(downcast::call_site_basic(site))
         }
         SpawnKind::Constructor(launch) => {
-            ThunkValue::Native(Some(launch.emit(cg, &unpacked)?.into()))
+            let abi_args = target_abi_args(cg, args_plan, &unpacked)?;
+            ThunkValue::Native(Some(launch.emit(cg, &abi_args)?.into()))
         }
     };
 
@@ -279,6 +280,32 @@ fn widen_call_result<'ctx, 'hir>(
         joined,
         msg::SPAWN_THUNK_COMPOSITE_RETURN_PHI_IS_I64,
     )?)
+}
+
+/// The unpacked arguments as the target's ABI takes them.
+///
+/// A static `T[N]` is an aggregate in the argument block but a pointer to its
+/// storage at a call, so the loaded value is spilled to a slot of the thunk's
+/// own frame: the block is released before the target runs and cannot be the
+/// storage the target reads.
+fn target_abi_args<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    args_plan: &SpawnArgsPlan<'_, 'ctx>,
+    unpacked: &[Value<'ctx>],
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    args_plan
+        .arg_exprs
+        .iter()
+        .zip(unpacked)
+        .map(|(arg, value)| {
+            if !arg.ty.is_static_array() {
+                return Ok(*value);
+            }
+            let slot = cg.ir().slot_in_entry(value.repr(), labels::LL_ADDROF_TMP)?;
+            cg.ir().store_at(slot, *value)?;
+            Ok(slot.ptr().into())
+        })
+        .collect()
 }
 
 /// Load every arg from the packed heap struct. Empty arg lists skip
