@@ -388,8 +388,8 @@ src/
     stats/                                   701  (2 fichiers)
       alloc_stats.rs                         431
       alloc_track.rs                         270
-  profile/                                   888  (6 fichiers)
-    dump.rs                                  270
+  profile/                                   861  (6 fichiers)
+    dump.rs                                  243
     hooks.rs                                 152
     interrupt.rs                             117
     mod.rs                                    76

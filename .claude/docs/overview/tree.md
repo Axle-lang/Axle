@@ -202,7 +202,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3518  (29 fichiers)
+  abi/                                      3627  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -217,7 +217,7 @@ src/
     mod_path.rs                               29
     narrow_trap.rs                            71
     printf_spec.rs                           118
-    profile_format.rs                          8
+    profile_format.rs                        117
     program_symbol.rs                         45
     reactor_symbol.rs                         54
     rtti.rs                                   91

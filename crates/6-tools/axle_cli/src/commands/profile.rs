@@ -26,7 +26,7 @@ use axle_common::abi::{crate_symbol, runtime_symbol, stdlib_symbol};
 
 use axle_bench::profile::flamegraph;
 use axle_bench::{Ended, Sampler};
-use axle_cli::profile_dump::{self, Measure, Profile};
+use axle_cli::profile_dump::{self, FunctionTable, Measure, Profile};
 use axle_cli::profile_map::{self, MappedFn};
 use axle_cli::project;
 use axle_project::Manifest;
@@ -299,11 +299,12 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
     };
     // The table the build wrote beside the binary. Without it every frame is
     // an id, which is still a shape but not an answer.
-    let table = report
+    let entries = report
         .binary_path
         .as_ref()
         .and_then(|bin| profile_dump_table(Path::new(bin)))
         .unwrap_or_default();
+    let table = FunctionTable::new(&entries);
 
     if profile.paths.is_empty() {
         println!(
@@ -365,7 +366,7 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
             println!(
                 "    {:>10} {:>11} {:>10}  {}  {}",
                 fmt_bytes(row.value),
-                fmt_bytes(row.secondary),
+                fmt_bytes(row.live_bytes),
                 row.calls,
                 row.name,
                 row.site.dimmed()
@@ -387,7 +388,7 @@ fn profile_dump_table(binary: &Path) -> Option<Vec<Option<MappedFn>>> {
 /// Fold one reading of the tree and write it as `<stem>.<kind>.svg`.
 fn render_graph(
     profile: &Profile,
-    table: &[Option<MappedFn>],
+    table: &FunctionTable<'_>,
     measure: Measure,
     svg: &Path,
     kind: &str,

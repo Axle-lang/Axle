@@ -42,7 +42,7 @@ Three artefacts cross a boundary, and each has one writer and one reader:
 |---|---|---|---|
 | the hooked binary | `axle build --profile-hooks` | the supervisor | `Profiling` in `crates/3-codegen/axle_codegen/src/compiler/intent.rs` |
 | `<binary>.axlemap` (function table) | `profile_map::write`, from the driver | `profile_map::read` | none: the header line is private to `crates/6-tools/axle_cli/src/profile_map.rs` |
-| the dump (`AXLE_PROFILE_OUT`) | the runtime, at exit | `profile_dump::read` | the header, in `axle_common::abi::profile_format`; the env name, in `axle_common::abi::runtime_env` |
+| the dump (`AXLE_PROFILE_OUT`) | the runtime, at exit | `profile_dump::read` | the whole line — header, `node` keyword, column order, writer and reader — in `axle_common::abi::profile_format`; the env name, in `axle_common::abi::runtime_env` |
 
 ## Compiler side: the hooks
 
@@ -139,6 +139,10 @@ the instant it is taken, or the profile would show nothing taking any time.
 node 12;7;3 1200 5000000 4096 2048 4096
 #    path   calls self_ns alloc live  peak
 ```
+
+One line is written by `profile_format::write_node` and read by `read_node`, so a
+column cannot move on one side alone, and a row one column short is refused rather
+than guessed at.
 
 The path is function ids, outermost first, because the runtime has no name table
 and putting one in the binary is what this design avoids. The destination comes

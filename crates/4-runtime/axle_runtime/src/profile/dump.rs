@@ -5,23 +5,21 @@
 //!
 //! # The format, and why it carries ids
 //!
-//! ```text
-//! # axle-profile 1
-//! node 12;7;3 1200 5000000 4096 2048
-//! #    path    calls self_ns alloc live
-//! ```
+//! The line layout is [`axle_common::abi::profile_format`]'s, shared with the
+//! reader. What this module adds is the path: function **ids**, innermost last.
 //!
-//! The path is function **ids**, innermost last, and not names: the runtime
-//! has no name table and putting one in the binary is the thing this design
-//! exists to avoid. The compiler already knows every name, so the driver
-//! writes the table beside the binary and the reader joins the two.
+//! Ids and not names: the runtime has no name table, and putting one in the
+//! binary is the thing this design exists to avoid. The compiler already knows
+//! every name, so the driver writes the table beside the binary and the reader
+//! joins the two.
 //!
 //! Text rather than a binary format because it is written once, at exit, and
 //! read by one consumer — the cost is a rounding error against the run it
 //! describes, and a profile a person can open in an editor is worth more than
 //! the bytes it saves.
 
-use axle_common::abi::{profile_format, runtime_env};
+use axle_common::abi::profile_format::{self, NodeCounters, PATH_SEPARATOR};
+use axle_common::abi::runtime_env;
 
 use super::tree::{Node, NodeId, ROOT};
 use crate::os_env::{self, MAX_VALUE_BYTES};
@@ -78,20 +76,17 @@ pub(super) fn write_dump() {
             let Some(path) = render_path(&nodes, NodeId(index as u32)) else {
                 continue;
             };
-            let live = node.live_bytes.max(0) as u64;
-            out.push_str("node ");
-            out.push_str(&path);
-            out.push(' ');
-            push_u64(&mut out, node.calls);
-            out.push(' ');
-            push_u64(&mut out, node.self_ns);
-            out.push(' ');
-            push_u64(&mut out, node.alloc_bytes);
-            out.push(' ');
-            push_u64(&mut out, live);
-            out.push(' ');
-            push_u64(&mut out, node.peak_live);
-            out.push('\n');
+            profile_format::write_node(
+                &mut out,
+                &path,
+                NodeCounters {
+                    calls: node.calls,
+                    self_ns: node.self_ns,
+                    alloc_bytes: node.alloc_bytes,
+                    live_bytes: node.live_bytes.max(0) as u64,
+                    peak_live: node.peak_live,
+                },
+            );
         }
     }
     // Under the lock rather than copied out of it: the buffer is a kilobyte of
@@ -235,9 +230,9 @@ pub(super) fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
             let mut path = String::new();
             for (i, id) in ids.iter().rev().enumerate() {
                 if i > 0 {
-                    path.push(';');
+                    path.push(PATH_SEPARATOR);
                 }
-                push_u64(&mut path, u64::from(id.0));
+                profile_format::push_decimal(&mut path, u64::from(id.0));
             }
             return Some(path);
         }
@@ -246,31 +241,9 @@ pub(super) fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
     None
 }
 
-/// Append a decimal integer without `format!`.
-///
-/// The same discipline the rest of this crate's diagnostics keep: naming
-/// `format!` pulls the formatting machinery into the link line of every
-/// binary that touches this module.
-fn push_u64(out: &mut String, mut value: u64) {
-    if value == 0 {
-        out.push('0');
-        return;
-    }
-    let mut digits = [0u8; 20];
-    let mut len = 0;
-    while value > 0 {
-        digits[len] = b'0' + (value % 10) as u8;
-        value /= 10;
-        len += 1;
-    }
-    for i in (0..len).rev() {
-        out.push(digits[i] as char);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{push_u64, render_path};
+    use super::render_path;
     use crate::profile::tree::{FunctionId, Node, NodeId, ROOT};
 
     fn node(parent: NodeId, fn_id: u32) -> Node {
@@ -283,15 +256,6 @@ mod tests {
             live_bytes: 0,
             peak_live: 0,
         }
-    }
-
-    #[test]
-    fn test_push_u64_writes_the_decimal() {
-        let mut s = String::new();
-        push_u64(&mut s, 0);
-        push_u64(&mut s, 1);
-        push_u64(&mut s, 1234567890);
-        assert_eq!(s, "011234567890");
     }
 
     #[test]

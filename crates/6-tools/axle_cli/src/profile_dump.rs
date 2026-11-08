@@ -22,10 +22,11 @@
 //! and keeps it is the one filling the machine. Both are reported, and the
 //! ordering is by what is live.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::{env, fs};
 
-use axle_common::abi::profile_format;
+use axle_common::abi::profile_format::{self, NodeCounters};
 
 use crate::profile_map::MappedFn;
 use crate::project;
@@ -35,11 +36,8 @@ use crate::project;
 pub struct PathCost {
     /// Function ids, outermost first.
     pub path: Vec<u32>,
-    pub calls: u64,
-    pub self_ns: u64,
-    pub alloc_bytes: u64,
-    pub live_bytes: u64,
-    pub peak_live: u64,
+    /// What the runtime measured for the path.
+    pub counters: NodeCounters,
 }
 
 /// Everything a dump carried.
@@ -51,27 +49,17 @@ pub struct Profile {
 impl Profile {
     /// Total nanoseconds attributed to any frame.
     pub fn total_ns(&self) -> u64 {
-        self.paths.iter().map(|p| p.self_ns).sum()
+        self.paths.iter().map(|p| p.counters.self_ns).sum()
     }
 
     /// Total bytes still held when the program ended.
     pub fn total_live(&self) -> u64 {
-        self.paths.iter().map(|p| p.live_bytes).sum()
-    }
-
-    /// The sum of every path's own high-water mark.
-    ///
-    /// A ceiling and not the program's actual peak: two sites that peak at
-    /// different moments are added here as if they had peaked together. The
-    /// honest whole-program number is the run's peak resident set, which the
-    /// report prints beside it.
-    pub fn total_peak(&self) -> u64 {
-        self.paths.iter().map(|p| p.peak_live).sum()
+        self.paths.iter().map(|p| p.counters.live_bytes).sum()
     }
 
     /// Total bytes ever asked for.
     pub fn total_alloc(&self) -> u64 {
-        self.paths.iter().map(|p| p.alloc_bytes).sum()
+        self.paths.iter().map(|p| p.counters.alloc_bytes).sum()
     }
 }
 
@@ -85,30 +73,17 @@ pub fn read(path: &Path) -> Option<Profile> {
     }
     let mut paths = Vec::new();
     for line in lines {
-        // `node <ids> calls self_ns alloc live peak`
-        let mut parts = line.split(' ');
-        if parts.next() != Some("node") {
-            continue;
-        }
-        let Some(ids) = parts.next() else { continue };
-        let numbers: Vec<u64> = parts.filter_map(|n| n.parse().ok()).collect();
-        // Six fields exactly: a short row is a truncated write, and guessing
-        // which of the six is missing would put a byte count in a time column.
-        let [calls, self_ns, alloc_bytes, live_bytes, peak_live] = numbers[..] else {
+        let Some((ids, counters)) = profile_format::read_node(line) else {
             continue;
         };
-        let path: Vec<u32> = ids.split(';').filter_map(|i| i.parse().ok()).collect();
+        let path: Vec<u32> = ids
+            .split(profile_format::PATH_SEPARATOR)
+            .filter_map(|i| i.parse().ok())
+            .collect();
         if path.is_empty() {
             continue;
         }
-        paths.push(PathCost {
-            path,
-            calls,
-            self_ns,
-            alloc_bytes,
-            live_bytes,
-            peak_live,
-        });
+        paths.push(PathCost { path, counters });
     }
     Some(Profile { paths })
 }
@@ -120,8 +95,6 @@ pub enum Measure {
     SelfTime,
     /// Bytes allocated by the frame and not yet returned.
     LiveBytes,
-    /// Bytes the frame ever asked for.
-    AllocatedBytes,
     /// The most bytes the frame held at once.
     ///
     /// The answer to "where is the RAM": a site that allocates and frees in a
@@ -134,10 +107,54 @@ pub enum Measure {
 impl Measure {
     fn of(self, path: &PathCost) -> u64 {
         match self {
-            Measure::SelfTime => path.self_ns,
-            Measure::LiveBytes => path.live_bytes,
-            Measure::AllocatedBytes => path.alloc_bytes,
-            Measure::PeakLive => path.peak_live,
+            Measure::SelfTime => path.counters.self_ns,
+            Measure::LiveBytes => path.counters.live_bytes,
+            Measure::PeakLive => path.counters.peak_live,
+        }
+    }
+}
+
+/// The names and source sites of a build's functions, by id.
+pub struct FunctionTable<'a> {
+    entries: &'a [Option<MappedFn>],
+}
+
+impl<'a> FunctionTable<'a> {
+    pub fn new(entries: &'a [Option<MappedFn>]) -> Self {
+        Self { entries }
+    }
+
+    fn entry(&self, id: u32) -> Option<&MappedFn> {
+        self.entries.get(id as usize).and_then(|f| f.as_ref())
+    }
+
+    /// The function's name. A function the table does not carry still has a
+    /// place in the tree; naming it by its id keeps the shape readable instead
+    /// of collapsing several unknowns into one frame.
+    fn name_of(&self, id: u32) -> String {
+        match self.entry(id) {
+            Some(f) => f.name.clone(),
+            None => format!("fn#{id}"),
+        }
+    }
+
+    /// `file:line`, with the path folded the way every other report renders one.
+    fn site_of(&self, id: u32) -> String {
+        let Some(f) = self.entry(id) else {
+            return String::new();
+        };
+        // Relative to where the user is standing when it can be: an absolute
+        // path is most of a terminal line and none of the answer.
+        let path = Path::new(&f.file);
+        let file = env::current_dir()
+            .ok()
+            .and_then(|cwd| path.strip_prefix(&cwd).ok())
+            .map(|rel| rel.display().to_string())
+            .unwrap_or_else(|| project::readable(path));
+        if f.line > 0 {
+            format!("{file}:{}", f.line)
+        } else {
+            file
         }
     }
 }
@@ -147,7 +164,7 @@ impl Measure {
 /// A path whose measurement is zero is dropped: a renderer draws nothing for
 /// it, and keeping it makes a memory graph mostly frames that allocated
 /// nothing.
-pub fn fold(profile: &Profile, table: &[Option<MappedFn>], measure: Measure) -> String {
+pub fn fold(profile: &Profile, table: &FunctionTable<'_>, measure: Measure) -> String {
     let mut out = String::new();
     for path in &profile.paths {
         let value = measure.of(path);
@@ -158,7 +175,7 @@ pub fn fold(profile: &Profile, table: &[Option<MappedFn>], measure: Measure) -> 
             if i > 0 {
                 out.push(';');
             }
-            out.push_str(&name_of(table, *id));
+            out.push_str(&table.name_of(*id));
         }
         out.push(' ');
         out.push_str(&value.to_string());
@@ -172,9 +189,19 @@ pub fn fold(profile: &Profile, table: &[Option<MappedFn>], measure: Measure) -> 
 pub struct Row {
     pub name: String,
     pub site: String,
+    /// What the report is ordered by.
     pub value: u64,
     pub calls: u64,
-    pub secondary: u64,
+    /// Bytes still held at exit, whatever the ordering.
+    pub live_bytes: u64,
+}
+
+/// What one function cost, summed over every path that ends in it.
+#[derive(Default)]
+struct FunctionTotal {
+    value: u64,
+    calls: u64,
+    live_bytes: u64,
 }
 
 /// The heaviest frames by `measure`, summed per function.
@@ -184,33 +211,29 @@ pub struct Row {
 /// would bury the answer it exists to give.
 pub fn top(
     profile: &Profile,
-    table: &[Option<MappedFn>],
+    table: &FunctionTable<'_>,
     measure: Measure,
     limit: usize,
 ) -> Vec<Row> {
-    use std::collections::HashMap;
-    let mut per_fn: HashMap<u32, (u64, u64, u64)> = HashMap::new();
+    let mut per_fn: HashMap<u32, FunctionTotal> = HashMap::new();
     for path in &profile.paths {
         let Some(leaf) = path.path.last() else {
             continue;
         };
-        let entry = per_fn.entry(*leaf).or_insert((0, 0, 0));
-        entry.0 += measure.of(path);
-        entry.1 += path.calls;
-        entry.2 += match measure {
-            Measure::SelfTime => path.live_bytes,
-            _ => path.live_bytes,
-        };
+        let total = per_fn.entry(*leaf).or_default();
+        total.value += measure.of(path);
+        total.calls += path.counters.calls;
+        total.live_bytes += path.counters.live_bytes;
     }
     let mut rows: Vec<Row> = per_fn
         .into_iter()
-        .filter(|(_, (value, _, _))| *value > 0)
-        .map(|(id, (value, calls, secondary))| Row {
-            name: name_of(table, id),
-            site: site_of(table, id),
-            value,
-            calls,
-            secondary,
+        .filter(|(_, total)| total.value > 0)
+        .map(|(id, total)| Row {
+            name: table.name_of(id),
+            site: table.site_of(id),
+            value: total.value,
+            calls: total.calls,
+            live_bytes: total.live_bytes,
         })
         .collect();
     // By value, then by name: equal rows must not swap between runs, or a
@@ -220,41 +243,13 @@ pub fn top(
     rows
 }
 
-fn name_of(table: &[Option<MappedFn>], id: u32) -> String {
-    match table.get(id as usize).and_then(|f| f.as_ref()) {
-        Some(f) => f.name.clone(),
-        // A function the table does not carry still has a place in the tree;
-        // naming it by its id keeps the shape readable instead of collapsing
-        // several unknowns into one frame.
-        None => format!("fn#{id}"),
-    }
-}
-
-/// `file:line`, with the path folded the way every other report renders one.
-fn site_of(table: &[Option<MappedFn>], id: u32) -> String {
-    let Some(f) = table.get(id as usize).and_then(|f| f.as_ref()) else {
-        return String::new();
-    };
-    // Relative to where the user is standing when it can be: an absolute
-    // path is most of a terminal line and none of the answer.
-    let path = Path::new(&f.file);
-    let file = env::current_dir()
-        .ok()
-        .and_then(|cwd| path.strip_prefix(&cwd).ok())
-        .map(|rel| rel.display().to_string())
-        .unwrap_or_else(|| project::readable(path));
-    if f.line > 0 {
-        format!("{file}:{}", f.line)
-    } else {
-        file
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use super::{fold, top, Measure, PathCost, Profile};
+    use axle_common::abi::profile_format::NodeCounters;
+
+    use super::{fold, top, FunctionTable, Measure, PathCost, Profile};
     use crate::profile_map::MappedFn;
 
     fn table() -> Vec<Option<MappedFn>> {
@@ -277,19 +272,21 @@ mod tests {
             paths: vec![
                 PathCost {
                     path: vec![0],
-                    calls: 1,
-                    self_ns: 500,
-                    alloc_bytes: 0,
-                    live_bytes: 0,
-                    peak_live: 0,
+                    counters: NodeCounters {
+                        calls: 1,
+                        self_ns: 500,
+                        ..NodeCounters::default()
+                    },
                 },
                 PathCost {
                     path: vec![0, 1],
-                    calls: 30,
-                    self_ns: 9500,
-                    alloc_bytes: 4096,
-                    live_bytes: 2048,
-                    peak_live: 4096,
+                    counters: NodeCounters {
+                        calls: 30,
+                        self_ns: 9500,
+                        alloc_bytes: 4096,
+                        live_bytes: 2048,
+                        peak_live: 4096,
+                    },
                 },
             ],
         }
@@ -298,7 +295,7 @@ mod tests {
     #[test]
     fn test_fold_names_every_frame_of_the_path() {
         assert_eq!(
-            fold(&profile(), &table(), Measure::SelfTime),
+            fold(&profile(), &FunctionTable::new(&table()), Measure::SelfTime),
             "main 500\nmain;mesh 9500\n"
         );
     }
@@ -308,14 +305,23 @@ mod tests {
         // `main` allocated nothing, so it is absent from the memory fold —
         // a renderer draws nothing for a zero and the frame is noise.
         assert_eq!(
-            fold(&profile(), &table(), Measure::LiveBytes),
+            fold(
+                &profile(),
+                &FunctionTable::new(&table()),
+                Measure::LiveBytes
+            ),
             "main;mesh 2048\n"
         );
     }
 
     #[test]
     fn test_top_sums_per_function_and_orders_by_the_measure() {
-        let rows = top(&profile(), &table(), Measure::SelfTime, 10);
+        let rows = top(
+            &profile(),
+            &FunctionTable::new(&table()),
+            Measure::SelfTime,
+            10,
+        );
         assert_eq!(rows[0].name, "mesh");
         assert_eq!(rows[0].value, 9500);
         assert_eq!(rows[0].calls, 30);
@@ -329,14 +335,19 @@ mod tests {
 
     #[test]
     fn test_top_by_live_bytes_leaves_out_what_holds_nothing() {
-        let rows = top(&profile(), &table(), Measure::LiveBytes, 10);
+        let rows = top(
+            &profile(),
+            &FunctionTable::new(&table()),
+            Measure::LiveBytes,
+            10,
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "mesh");
     }
 
     #[test]
     fn test_a_function_the_table_does_not_carry_keeps_its_own_frame() {
-        let rows = top(&profile(), &[], Measure::SelfTime, 10);
+        let rows = top(&profile(), &FunctionTable::new(&[]), Measure::SelfTime, 10);
         assert!(rows.iter().any(|r| r.name == "fn#1"));
         assert!(rows.iter().any(|r| r.name == "fn#0"));
     }
