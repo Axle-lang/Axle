@@ -30,7 +30,7 @@ fn sized(n : i64) : i32 {
     let mut a : i8[] = malloc<i8>(n);
     a[0] = 7;
     let v : i32 = a[0] as i32;
-    free(a);
+    drop a;
     return v;
 }
 

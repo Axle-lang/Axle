@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// A field of a `Shared<T>` payload belongs to the block every handle reaches,
+// and the block releases it when the last strong reference leaves. A `drop`
+// through one handle is a second release.
+
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = malloc<i32>(2);
+    }
+}
+
+fn release(h : Shared<Cell>) : void {
+    drop h.buf;
+}
+
+fn main() : i32 {
+    let c : Shared<Cell> = Shared::wrap(new Cell());
+    release(c);
+    return 0;
+}

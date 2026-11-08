@@ -101,7 +101,7 @@ fn test_withholding_refuses_a_later_claim_and_drops_an_earlier_one() {
 
 #[test]
 fn test_a_withholding_reaches_every_name_of_the_backing() {
-    // `free(a); let b = a;` — `b` inherits the fact, whichever order the
+    // `drop a; let b = a;` — `b` inherits the fact, whichever order the
     // two are discovered in.
     let mut l = L::new();
     let _ = l.withhold("a", ());
@@ -558,7 +558,7 @@ fn prop_a_reassignment_never_leaves_a_backing_with_two_releases() {
 
 /// **The joined backing does not inherit the moved name's withholding.**
 ///
-/// `free(a)` marks the storage `a` reaches; `a = c` then makes `a` reach
+/// `drop a` marks the storage `a` reaches; `a = c` then makes `a` reach
 /// `c`'s. The ledger records a withholding against a *backing*, so the
 /// mark stays where it was and `c`'s storage is still filed — which is
 /// correct here and is exactly the fact a consumer has to compensate for.
@@ -619,7 +619,7 @@ fn test_withholding_a_name_after_a_repoint_supersedes_the_joined_filing() {
 /// A withholding is recorded against the backing, so after `let b = a` it
 /// answers for **both** names. A consumer that asked the ledger "was this
 /// name released by hand?" to decide whether a reassignment carries the
-/// mark would get a yes for `a` because of a `free(b)` — and withhold
+/// mark would get a yes for `a` because of a `drop b` — and withhold
 /// storage for a release that never reaches it, leaking it.
 ///
 /// The companion of `test_a_withholding_carries_its_reason_to_every_name_of_the_backing`,
@@ -641,7 +641,7 @@ fn test_a_withholding_cannot_say_which_name_it_was_written_against() {
 /// The two indexes of one withholding answer different questions, and the
 /// pair is what a reassignment needs.
 ///
-/// After `let b = a`, a `free(b)` closes the storage both names reach —
+/// After `let b = a`, a `drop b` closes the storage both names reach —
 /// `withheld_reason` says so for `a` too, which is right for "does this
 /// still owe a scope-exit release". It is wrong for "does this release move
 /// when this name does": the author wrote the free against `b`, and `b`
@@ -671,7 +671,7 @@ fn test_a_withholding_is_readable_by_storage_and_by_the_name_it_names() {
 }
 
 /// The name-indexed reading survives the move, which is the point of
-/// keeping it: `free(a)` releases whatever `a` holds when it runs, so after
+/// keeping it: `drop a` releases whatever `a` holds when it runs, so after
 /// `a = c` the caller can withhold `c`'s storage on the strength of it.
 #[test]
 fn test_a_withholding_against_a_name_still_reads_after_that_name_moves() {

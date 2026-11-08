@@ -109,8 +109,8 @@ pub enum StatementKind {
     /// defer statement;
     Defer(Box<Statement>),
 
-    /// free(ptr);
-    Free(Expression),
+    /// drop value;
+    Drop(Expression),
 
     /// throw ExceptionType { fields };
     Throw(Expression),
@@ -299,14 +299,14 @@ mod tests {
     }
 
     #[test]
-    fn test_free() {
+    fn test_drop() {
         let expr = Expression::new(
             ExpressionKind::Identifier("ptr".to_string()),
             Span::new(5, 8),
             NodeId::new(0),
         );
-        let stmt = Statement::new(StatementKind::Free(expr), Span::new(0, 9), NodeId::new(0));
-        assert!(matches!(stmt.kind, StatementKind::Free(_)));
+        let stmt = Statement::new(StatementKind::Drop(expr), Span::new(0, 9), NodeId::new(0));
+        assert!(matches!(stmt.kind, StatementKind::Drop(_)));
     }
 
     #[test]

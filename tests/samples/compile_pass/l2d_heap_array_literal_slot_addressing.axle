@@ -15,7 +15,7 @@
 //
 // The literal is bound in an inner scope so its scope-exit free runs — the
 // free recovers the allocation base from the same user pointer the stores
-// used, so a header-offset disagreement is a wrong `free()` argument, not
+// used, so a header-offset disagreement is a wrong `drop` argument, not
 // merely a wrong read.
 //
 // exit codes:

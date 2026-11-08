@@ -49,7 +49,7 @@ pub(crate) fn find(block: &HirBlock) -> Option<Plan> {
     find_overwritten_place(block).or_else(|| find_published_temp(block))
 }
 
-/// `let old = place; place = malloc(n); copy place ← old; free(old)`.
+/// `let old = place; place = malloc(n); copy place ← old; drop old`.
 ///
 /// The place is re-pointed by the allocation itself, so the old buffer survives
 /// only in `old`. Scanning the block for every other mention of that local is
@@ -81,7 +81,7 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     // Nowhere else may name the old buffer: after the rewrite it is memory the
     // allocator may have moved, and the free that bounded its life is gone. The
     // block's tail counts — scanning only `stmts` would let
-    // `{ …; free(old); old[0] }` fold into a read of a moved buffer.
+    // `{ …; drop old; old[0] }` fold into a read of a moved buffer.
     let elsewhere = stmts
         .iter()
         .enumerate()
@@ -106,7 +106,7 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     })
 }
 
-/// `let new = malloc(n); copy new ← place; free(place); place = new`.
+/// `let new = malloc(n); copy new ← place; drop place; place = new`.
 ///
 /// The place still names the old buffer until the store, so the proof is
 /// positional rather than name-based: the copy, the free and the store are

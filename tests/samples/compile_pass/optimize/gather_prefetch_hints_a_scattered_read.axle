@@ -48,8 +48,8 @@ fn gather(n : i64) : i64 {
         total = total + table[index[j]];
     }
 
-    free(index);
-    free(table);
+    drop index;
+    drop table;
     return total;
 }
 
@@ -91,7 +91,7 @@ fn reference(n : i64) : i64 {
         k = k + 1;
     }
 
-    free(index);
-    free(table);
+    drop index;
+    drop table;
     return total;
 }

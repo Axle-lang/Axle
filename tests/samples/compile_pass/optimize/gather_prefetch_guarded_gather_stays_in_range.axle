@@ -43,8 +43,8 @@ fn gather(n : i64, k : i64) : i64 {
         }
     }
 
-    free(index);
-    free(table);
+    drop index;
+    drop table;
     return total;
 }
 

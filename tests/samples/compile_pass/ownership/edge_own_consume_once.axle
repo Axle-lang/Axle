@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// An `own b: Box` parameter is consumed exactly once via `free(b)` in
+// An `own b: Box` parameter is consumed exactly once via `drop b` in
 // the callee, which suppresses the caller's implicit end-of-scope
 // drop (the callee's free is the canonical release). Reading the field
 // before the transfer is fine; the binding is live up to the call.
@@ -12,7 +12,7 @@ class Box {
 }
 
 fn consume(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn main() : i32 {

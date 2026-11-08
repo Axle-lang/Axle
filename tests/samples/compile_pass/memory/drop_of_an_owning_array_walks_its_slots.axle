@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `drop arr` on an array of owning elements releases every slot before the
+// buffer, exactly as the scope exit would.
+//
+// The hand release built a bare buffer free as soon as the declaration filed a
+// buffer plan, never asking what the elements were: each `Store` kept its
+// block and its destructor never ran, so the balance sheet showed two live
+// objects after the buffer was gone.
+
+class Store {
+    pub data : i32[];
+
+    constructor() {
+        self.data = malloc<i32>(2);
+    }
+}
+
+fn main() : i32 {
+    let mut stores : Store[] = malloc<Store>(2);
+    stores[0] = new Store();
+    stores[1] = new Store();
+    drop stores;
+    return 0;
+}

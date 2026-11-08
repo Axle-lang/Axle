@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0506
+// A field is a place with its own liveness: after `drop h.buf` the place holds
+// nothing, and a read through the container is a read of released storage.
+
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = malloc<i32>(2);
+    }
+}
+
+fn main() : i32 {
+    let mut h : Cell = new Cell();
+    drop h.buf;
+    return h.buf[0];
+}

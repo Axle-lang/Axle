@@ -73,6 +73,6 @@ fn main() : i32 {
     heap[2].v = 77;
     if (heap[2].v != 77) { return 13; }
 
-    free(heap);
+    drop heap;
     return 0;
 }

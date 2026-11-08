@@ -73,12 +73,14 @@ impl HirVisit for FrameWalker<'_> {
                     self.mark_frame(a);
                 }
             }
+            // The allocator is handed the operand's address; an arena bump
+            // pointer is not one it can take back.
+            HirStmtKind::Free(operand) => self.mark_frame(operand),
             // No frame-escape decision at this statement: the expressions they
             // hold are classified by `visit_expr` as the descent reaches them.
             HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(None)
-            | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)

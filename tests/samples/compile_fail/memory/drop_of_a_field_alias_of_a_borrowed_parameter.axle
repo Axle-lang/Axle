@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0514
+// A local that holds a field of a borrowed parameter releases the caller's
+// storage when it is dropped, so the alias is refused as the field itself is.
+
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = new i32[2];
+    }
+}
+
+fn destroy(h : Cell) : void {
+    let a = h.buf;
+    drop a;
+}
+
+fn main() : i32 {
+    let c = new Cell();
+    destroy(c);
+    return 0;
+}

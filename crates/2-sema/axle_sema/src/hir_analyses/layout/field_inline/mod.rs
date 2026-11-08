@@ -45,7 +45,7 @@
 //! - a child with a destructor — an overwrite skipping a teardown the pointer field
 //!   performed;
 //! - a read that is not *through* or *lent* (`return p.a`, `q.x = p.a`, `&p.a`, `p?.a`,
-//!   `let w = p.a`), except `free(self.f)` inside `C::__dtor` where `C` declares `f`:
+//!   `let w = p.a`), except `drop self.f` inside `C::__dtor` where `C` declares `f`:
 //!   the release is the operation inlining deletes, and nothing broader, because a
 //!   user-written `drop()` can hand the child anywhere;
 //! - a field whose edge lies on a type cycle — a class containing itself by value has

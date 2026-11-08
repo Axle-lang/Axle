@@ -263,7 +263,7 @@ impl Walker<'_> {
         // classifies `None` and is left un-freed.
         if let Some(plan) = decl.init.as_ref().and_then(classify_array_buffer_init) {
             // The plan reaches the ledger even when the claim is refused: it
-            // describes the allocation, not the releaser, and a hand-`free(a)`
+            // describes the allocation, not the releaser, and a hand-`drop a`
             // needs it most — without it the free aims at the payload, not the
             // `[capacity|length]` base.
             self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::Buffer(plan));

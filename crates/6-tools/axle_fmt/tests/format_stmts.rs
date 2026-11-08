@@ -75,10 +75,10 @@ fn test_defer_statement_keeps_inner_statement_on_same_line() {
 }
 
 #[test]
-fn test_free_statement_wraps_pointer_expression() {
+fn test_drop_statement_keeps_one_space_before_operand() {
     assert_formats(
-        "fn f(p : ptr) : void { free(p); }\n",
-        "fn f(p : ptr) : void {\n    free(p);\n}\n",
+        "fn f(p : ptr) : void { drop p; }\n",
+        "fn f(p : ptr) : void {\n    drop p;\n}\n",
     );
 }
 

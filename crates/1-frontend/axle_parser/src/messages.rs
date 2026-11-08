@@ -172,6 +172,13 @@ pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 pub const ERR_SYNCHRONIZED_REQUIRES_LOCK: &str =
     "`synchronized` requires a lock expression — write `synchronized (lock) { … }`";
 
+// === `drop` operand ===
+// `drop` is a prefix statement like `return`: its operand follows it bare. A
+// parenthesised operand is the call spelling of a function, refused so the
+// language keeps one way to end an owned value's life.
+pub const ERR_DROP_OPERAND_PARENTHESISED: &str =
+    "`drop` takes its operand without parentheses — write `drop p;`";
+
 // === Statement terminator ===
 // The language has no automatic semicolon insertion: every statement ends with
 // `;`. A missing terminator is a local error the parser recovers from, parsing the

@@ -170,7 +170,7 @@ pub enum HirType {
     // === Memory-aware pointer variants ===
     /// Reference into an arena scope — freed when the arena resets.
     ArenaRef(Box<HirType>, ArenaId),
-    /// Owning heap allocation — freed by `free()` / drop.
+    /// Owning heap allocation — freed by `drop` / drop.
     HeapOwned(Box<HirType>),
     /// Reference-counted shared heap allocation.
     HeapShared(Box<HirType>),

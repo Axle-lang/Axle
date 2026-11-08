@@ -49,7 +49,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
 
-    /// Synthetic `free(x); x;` that the flow tracker flags as E0506.
+    /// Synthetic `drop x; x;` that the flow tracker flags as E0506.
     fn program_with_free_then_use() -> HirProgram {
         let sp = Span::new(0, 1);
         let local = LocalId::new(0);

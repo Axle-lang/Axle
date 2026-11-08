@@ -52,8 +52,8 @@ fn main() : i32 {
         total = total + table[index[index[v]]];
     }
 
-    free(index);
-    free(table);
+    drop index;
+    drop table;
 
     // The three sums reach the output, which is what keeps the loops alive.
     if (total < 0) {

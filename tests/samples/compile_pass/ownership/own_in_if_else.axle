@@ -3,7 +3,7 @@
 // drops the `own b: Box` exactly once, so on every concrete path the
 // binding is consumed once. The legacy counter-based check
 // (`consume::check`, retired) was branch-blind and fired a false
-// E0280 here because it counted `free(b)` syntactically. The
+// E0280 here because it counted `drop b` syntactically. The
 // flow-sensitive tracker (`ownership::flow`) walks the CFG and
 // recognises that exactly one of the two branches runs at runtime.
 
@@ -17,9 +17,9 @@ class Box {
 
 fn drop_one_branch(own b : Box, cond : bool) : void {
     if (cond) {
-        free(b);
+        drop b;
     } else {
-        free(b);
+        drop b;
     }
 }
 

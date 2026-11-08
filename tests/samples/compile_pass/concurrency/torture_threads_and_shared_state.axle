@@ -21,7 +21,7 @@
 // # The two rules
 //
 //   * every slot is written before it is read (`malloc<T>` does not zero);
-//   * no explicit `free()` — memory management is compiler-inferred, and an
+//   * no explicit `drop` — memory management is compiler-inferred, and an
 //     explicit free is a double free.
 //
 // Determinism is a requirement, not an accident: each worker owns a disjoint

@@ -35,6 +35,10 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // later write can tell an iteration-local slot from one the
             // loop merely reuses (`outlives_iteration`).
             HirStmtKind::VariableDecl(v) => self.record_decl_scope(v.local),
+            // A hand release hands the allocator the operand's address, so the
+            // allocation must be one the allocator owns: a stack slot or an
+            // arena bump pointer is not.
+            HirStmtKind::Free(operand) => self.mark_if_heap(operand),
             // A `for`-init declares its binding in the loop's own scope, but
             // the descent reaches it only after `loop_depth` was bumped; pin it
             // at the enclosing depth first (`record_decl_scope` keeps the first).
@@ -53,7 +57,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             // repeat of the use-after-return blind spot.
             HirStmtKind::Expression(_)
             | HirStmtKind::Return(None)
-            | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)

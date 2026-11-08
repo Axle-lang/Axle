@@ -64,7 +64,7 @@ impl HirType {
     /// `true` for any of the memory-aware pointer variants.
     ///
     /// Includes `HeapWeak` (a weak reference *is* a non-null pointer for
-    /// indexing / `nonnull` purposes). The `free()` gate does **not**
+    /// indexing / `nonnull` purposes). The `drop` gate does **not**
     /// route through here — see [`is_freeable`](Self::is_freeable), which
     /// excludes `HeapWeak` because a weak view must never be freed.
     ///

@@ -42,9 +42,9 @@ fn main() : i32 {
             k = k + 1;
         }
         total = total + table[index[j]];
-        free(table);
+        drop table;
     }
-    free(index);
+    drop index;
 
     // Every index in `[0, n)` is hit as often as `(i * 7) % n` hits it, and each
     // slot holds its own index, so the sum is the sum of the permuted indices —
@@ -71,7 +71,7 @@ fn reference(n : i64) : i64 {
     for (j of 0..n) {
         total = total + table[index[j]];
     }
-    free(table);
-    free(index);
+    drop table;
+    drop index;
     return total;
 }

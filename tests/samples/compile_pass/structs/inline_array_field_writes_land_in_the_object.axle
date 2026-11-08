@@ -121,7 +121,7 @@ fn main() : i32 {
     if (boxes[0].slots[2] != 0) {
         return 14;
     }
-    free(boxes);
+    drop boxes;
 
     return 0;
 }

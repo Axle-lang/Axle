@@ -72,7 +72,7 @@ Through one reader, `read::class::inlined_child` (called directly, or through
 | `decl_types::map_field_types` | `ptr` | `%T.Child` by value — and bodies are emitted in topological order (`decl_types::body_order`), since LLVM cannot size a struct holding an opaque one |
 | `mem::field` (read) | GEP, then load | the GEP **is** the value: a class value is its address |
 | `assignment` (write) | allocate, then store the pointer | `alloc::construct_in_place` at the GEP — this is where the allocation disappears |
-| `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `free(self.f)` | nothing: a sub-object goes away with its parent |
+| `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `drop self.f` | nothing: a sub-object goes away with its parent |
 
 > **Unverified:** that a constructor's arguments are evaluated before the storage
 > is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
@@ -130,10 +130,10 @@ Three of these are less obvious than they look:
 ### The one read that is not an observation
 
 A container owning children earns a **synthesised destructor** whose body is
-`free(self.a); free(self.b);` — it reads every owned field as a value. Taken as
+`drop self.a; drop self.b;` — it reads every owned field as a value. Taken as
 an observation that refuses every field the feature exists for, since a class
 with owned children is precisely a class with a destructor. It is not one: the
-release is the operation inlining *deletes*. So `free(self.f)` inside `C::__dtor`
+release is the operation inlining *deletes*. So `drop self.f` inside `C::__dtor`
 where `C` declares `f` is exempt — and nothing broader is, because a
 user-written `drop()` can hand the child anywhere.
 

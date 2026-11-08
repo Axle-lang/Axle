@@ -12,7 +12,7 @@ class Widget {
 }
 
 fn take(own w : Widget) : void {
-    free(w);
+    drop w;
 }
 
 fn drop_both(cond : bool, own w : Widget) : void {

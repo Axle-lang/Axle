@@ -77,7 +77,7 @@ impl Parser {
             Token::Throw => self.parse_throw(),
             Token::Try => self.parse_try(),
             Token::Synchronized => self.parse_synchronized(),
-            Token::Free => self.parse_free(),
+            Token::Drop => self.parse_drop(),
             Token::Super => {
                 self.advance();
                 let args = self.parse_call_args()?;

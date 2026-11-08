@@ -17,7 +17,7 @@ class Box {
 }
 
 fn take(own b : Box) : bool {
-    free(b);
+    drop b;
     return true;
 }
 

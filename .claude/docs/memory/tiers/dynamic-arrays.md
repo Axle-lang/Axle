@@ -13,12 +13,12 @@ allocator and about its elements:
 | Buffer | Allocator known from | Release | Why |
 |---|---|---|---|
 | Local with a **constant count** whose region (`ARRAY_HEADER_SIZE` + data) fits `STACK_ALLOC_BYTES_MAX`, **never bound again**, **only indexed or measured**, plain **scalar** elements | its initialiser | none — an entry-block slot in the frame | Nothing outside the frame can reach it, so it needs no allocator call and no free. See [The frame-resident buffer](#the-frame-resident-buffer) |
-| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `free(base)` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
+| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `drop base` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
 | Local or field `T[]` of any other shape | the buffer's own header, at runtime | `__axle_runtime_huge_free(base, n)` | The slot may hold a libc or an mmap'd huge buffer; the dispatcher `munmap`s the one and `libc::free`s the other |
 | Local with a constant count at or above the huge threshold | its initialiser | `__axle_runtime_huge_free(base, total)` | The huge tier is stamped, so the exact size is known |
 | Elements that own something (`Shared<U>`, a class with `drop()`, an owned `string`) | — | per-element walk, then the buffer free above | See [Element cleanup walk](#element-cleanup-walk) |
 
-Whether a bare `free(arr)` alone is safe therefore depends on `T`. Which shape
+Whether a bare `drop arr` alone is safe therefore depends on `T`. Which shape
 each element gets is classified once by `drop_insertion`'s
 `Walker::classify_array_element`; the refcount slot path is codegen's
 `alloc::refcount::emit_dec_is_last`. The dispatcher is described in
@@ -80,7 +80,7 @@ leaves its frame, so it is not allocated at all:
   hoisted by LLVM above the store that writes it, so the constant is what keeps
   the slot sound.
 
-An explicit `free(buf)` names the local, so such a buffer is never confined: a
+An explicit `drop buf` names the local, so such a buffer is never confined: a
 hand-freed buffer stays on the heap.
 
 ## Surface syntax
@@ -90,10 +90,10 @@ let buf : i64[]    = malloc<i64>(16);     // contiguous 16 × i64 slot
 let ks  : string[] = malloc<string>(64);  // 64 × i64 string handle
 buf[0] = 42;
 buf[1] = buf[0] * 2;
-free(buf);                                // explicit, or auto at scope exit
+drop buf;                                // explicit, or auto at scope exit
 ```
 
-`free(arr)` is also inserted automatically by
+`drop arr` is also inserted automatically by
 [`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 
@@ -102,7 +102,12 @@ freeing a stack address corrupts the allocator.
 
 ## Element-type safety matrix
 
-| `T` in `malloc<T>(n)` | `arr[i] = x` | `free(arr)` | Notes |
+A hand `drop arr` takes the row's **scope-exit** release (a local operand reaches
+the very statement the scope exit would have emitted). A hand `drop arr[i]`
+releases the one element and empties its slot, so the walk below still visits
+the siblings and skips it; see [`../runtime/destructors.md`](../runtime/destructors.md#an-explicit-drop).
+
+| `T` in `malloc<T>(n)` | `arr[i] = x` | `drop arr` | Notes |
 |---|---|---|---|
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64` | safe | safe | POD bytes |
@@ -471,8 +476,8 @@ Two refusals keep the successor from becoming a second release:
 - **The reclaim before the store stands down when the release was handed on.**
   The buffer has a releaser, and the name holding it reads the buffer below the
   store, so reclaiming would be a use-after-free before it is a double free.
-- **A release the author writes by hand follows the *name*.** A `free(a)`, a
-  move into a callee, an `own ↔ Shared` transition — `free(a)` releases whatever
+- **A release the author writes by hand follows the *name*.** A `drop a`, a
+  move into a callee, an `own ↔ Shared` transition — `drop a` releases whatever
   `a` holds when it runs, which after the store is the storage it just joined.
   That one is keyed per name and not per backing, because `let b = a` puts two
   names on one storage and the ledger's own withholding can no longer say which
@@ -542,7 +547,7 @@ fn take(own xs : i64[]) : i64 {
 verdict: the parameter owes the release only when its pointer never reaches a
 position that is not a pure load-through.
 
-- Every give-away is one of those positions — `free(xs)`, `return xs`,
+- Every give-away is one of those positions — `drop xs`, `return xs`,
   `sink(own xs)`, `new Holder(xs)`, `spawn` — and so is a `let b = xs` re-bind,
   which is right rather than merely safe: that binding claims the release
   itself.
@@ -569,7 +574,7 @@ storage the hand-off had already given away:
 fn take(own xs : i64[]) : i64 {
     let c = xs;
     let v = c[0];
-    free(xs);       // exit 127: two releases of one buffer
+    drop xs;       // exit 127: two releases of one buffer
     return v;
 }
 ```
@@ -848,7 +853,7 @@ A `Shared<T[]>` (refcounted array wrapper) alternative is rejected because it
 doubles the allocation count (header for the array + header for each refcounted
 element) and makes the dec-path recursive.
 
-Plain `malloc<T>(n)` + explicit / auto `free(arr)` is the simplest contract that
+Plain `malloc<T>(n)` + explicit / auto `drop arr` is the simplest contract that
 maps cleanly to libc and lets the collection author own the memory lifecycle
 explicitly.
 

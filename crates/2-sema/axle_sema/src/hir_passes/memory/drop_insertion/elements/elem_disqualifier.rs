@@ -109,6 +109,15 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// `true` when `e` is `candidate[slot]` and the release of it empties that
+    /// slot afterwards — the same predicate `explicit_free` clears on.
+    fn names_a_clearable_slot(&self, e: &HirExpr) -> bool {
+        let HirExprKind::Index(slot) = &e.kind else {
+            return false;
+        };
+        slot.names_a_stable_slot() && self.bare_candidate(&slot.receiver).is_some()
+    }
+
     /// `Some((array, index))` when `e` reads one element of a candidate.
     fn element_read<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirExpr)> {
         let HirExprKind::Index(i) = &e.kind else {
@@ -219,6 +228,13 @@ impl HirVisit for Disqualifier<'_> {
                     None => walk_hir_stmt(self, stmt),
                 }
             }
+            // A hand `drop arr` is the teardown itself: it withholds the
+            // scope-exit release, so the walk it lowers to is the only one that
+            // visits the slots. It names the buffer, not an element.
+            HirStmtKind::Free(operand) if self.bare_candidate(operand).is_some() => {}
+            // A hand `drop arr[i]` empties its slot, so the array's own walk
+            // finds nothing there and still visits the siblings.
+            HirStmtKind::Free(operand) if self.names_a_clearable_slot(operand) => {}
             _ => walk_hir_stmt(self, stmt),
         }
     }

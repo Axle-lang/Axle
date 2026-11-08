@@ -6,7 +6,7 @@
 // is not total: `ctor_inits_all` stays false and the `memset(self, 0)` survives.
 // Constructed with `false`, `b` is never stored — the only thing that makes
 // `r.b` read `0` rather than allocator garbage is that memset. Reading a stale
-// value here would be silent for an `i32`, and a `free(garbage)` for a field of
+// value here would be silent for an `i32`, and a `drop garbage` for a field of
 // pointer type.
 //
 // The value assertion is the whole test: an exit-0-regardless sample would not

@@ -261,10 +261,10 @@ fn main() : i32 {
     c[0][0] = 2;
     a = c;
     if (b[0][0] != 1 || a[0][0] != 2) { return 1; }
-    free(b[0]);
-    free(b[1]);
-    free(a[0]);
-    free(a[1]);
+    drop b[0];
+    drop b[1];
+    drop a[0];
+    drop a[1];
     return 0;
 }
 "#,
@@ -287,7 +287,7 @@ fn main() : i32 {
     c[0] = 2;
     a = c;
     if (b[0] != 1) { return 1; }
-    free(b);
+    drop b;
     if (a[0] != 2) { return 2; }
     return 0;
 }
@@ -324,9 +324,9 @@ fn main() : i32 {
     );
 }
 
-/// `free(a)` releases whatever `a` holds when it runs — the second buffer — so
+/// `drop a` releases whatever `a` holds when it runs — the second buffer — so
 /// that buffer must not also be released at the scope exit. The first is
-/// abandoned: `free(a)` is written against the name, and the name has moved.
+/// abandoned: `drop a` is written against the name, and the name has moved.
 ///
 /// The bound rather than the equality, because the abandoned buffer has no
 /// surviving name to attribute it to. Getting this one wrong the other way is
@@ -334,7 +334,7 @@ fn main() : i32 {
 /// exactly what catches.
 ///
 /// Counted at `O0`: the case is about the release plan, and at `O2` the
-/// optimiser reuses the block `free(a)` returns for the next `malloc` of the
+/// optimiser reuses the block `drop a` returns for the next `malloc` of the
 /// same size, so the abandoned buffer would not appear in the tally at all.
 #[test]
 fn test_realias_with_a_hand_free_of_the_moved_name_never_releases_twice() {
@@ -347,7 +347,7 @@ fn main() : i32 {
     c[0] = 2;
     a = c;
     if (a[0] != 2) { return 1; }
-    free(a);
+    drop a;
     return 0;
 }
 "#,
@@ -362,7 +362,7 @@ fn main() : i32 {
 /// direction that is erred in is the leak.
 ///
 /// Counted at `O0`: the case is about the release plan, and at `O2` the
-/// optimiser reuses the block `free(a)` returns for the next `malloc` of the
+/// optimiser reuses the block `drop a` returns for the next `malloc` of the
 /// same size, so the second buffer would not appear in the tally and the floor
 /// would be measuring the optimiser.
 #[test]
@@ -372,7 +372,7 @@ fn test_realias_after_a_hand_free_never_releases_twice() {
 fn main() : i32 {
     let mut a = malloc<i64>(4);
     a[0] = 1;
-    free(a);
+    drop a;
     let mut c = malloc<i64>(4);
     c[0] = 2;
     a = c;

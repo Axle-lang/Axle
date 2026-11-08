@@ -86,10 +86,10 @@ the live spelling of the old "consumed twice" rule.
 | E0502 | A field's value is handed to a new owner while the object it was read out of still releases that field at teardown | `` `{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown `` | `error/msg/ownership.rs` (`field_transferred_while_owned`) | `compile_fail/ownership/field_handed_on_inside_a_loop_body.axle`, `compile_fail/ownership/field_handed_on_inside_a_scoped_block.axle`, `compile_fail/ownership/field_handed_on_in_an_arm_that_returns.axle`, `compile_fail/ownership/field_handed_on_then_its_sibling_refilled.axle`, `compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle` |
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them. A loop header whose test reads a binding some turn consumed reaches the read in both states, so the same code reports it | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle`, `compile_fail/ownership/loop_condition_consumes_its_binding.axle` |
-| E0506 | A use after free: a read through a binding after `free(x)` dropped it | `Use of '{name}' after free — the binding was dropped earlier on this path` | `error/msg/ownership.rs` (`use_after_free`) | `compile_fail/use_after_free.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle` |
+| E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle` |
 | E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
-| E0514 | `free(p)` where `p` is a parameter the callee only borrowed | `Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`free_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
+| E0514 | `drop p` where `p` is a parameter the callee only borrowed | `Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`drop_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
 | E0765 | A field of `self` is handed to a new owner while `self` keeps it | `` `{field}` is handed to a new owner here, and `self` still owns it `` | `hir_checks/ownership/receiver_move.rs` (`move_out_of_receiver`) | `compile_fail/ownership/receiver_field_handed_to_own.axle`, `compile_fail/ownership/receiver_field_moved_through_a_local.axle` |
 
 ### Reading the common cases
@@ -129,7 +129,7 @@ Fix: give the new owner a copy, or move the object rather than one of its fields
 only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
 parameter to `borrowed`.
 
-**E0506.** A binding read after `free` has no storage.
+**E0506.** A binding, a field or an array slot read after `drop` has no storage; a second `drop` of the same place is refused the same way.
 
 **E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
 Call `close()` before the binding leaves scope, or pass it to a function that
@@ -141,7 +141,7 @@ Only `own` values and `Shared<T>` may outlive the call. The receiver `self` is
 exempt, so returning `self` for chaining is accepted.
 
 **E0514.** A borrowed buffer is still owned by the caller, which releases it too.
-The callee's `free` would not leak it; it would double-free it, and the crash
+The callee's `drop` would not leak it; it would double-free it, and the crash
 would land in the caller on a line that did nothing wrong. Fix: declare the
 parameter `own p : T[]`, which both grants the right and suppresses the caller's
 teardown.

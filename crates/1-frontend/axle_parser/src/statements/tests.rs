@@ -362,6 +362,35 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_drop_statement_takes_bare_operand() {
+        use axle_ast::StatementKind;
+
+        use axle_lexer::tokenize;
+
+        use crate::Parser;
+
+        let tokens = tokenize("drop holder.buffer;").expect("Tokenize failed");
+        let stmt = Parser::new(tokens)
+            .parse_statement()
+            .expect("a bare `free` operand must parse");
+        assert!(matches!(stmt.kind, StatementKind::Drop(_)));
+    }
+
+    #[test]
+    fn test_parse_drop_statement_parenthesised_operand_is_refused() {
+        use axle_lexer::tokenize;
+
+        use crate::messages;
+        use crate::Parser;
+
+        let tokens = tokenize("drop(p);").expect("Tokenize failed");
+        let err = Parser::new(tokens)
+            .parse_statement()
+            .expect_err("the call spelling of `drop` must be refused");
+        assert_eq!(err.message, messages::ERR_DROP_OPERAND_PARENTHESISED);
+    }
+
+    #[test]
     fn test_parse_try_catch_name_first() {
         use axle_ast::StatementKind;
 

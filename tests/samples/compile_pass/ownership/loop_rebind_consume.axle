@@ -20,7 +20,7 @@ class Box {
 }
 
 fn drop_box(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn main() : i32 {

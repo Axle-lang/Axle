@@ -15,7 +15,7 @@
 
 fn allocN(n : i64) : i64 {
     let a : i8[] = malloc<i8>(n);
-    free(a);
+    drop a;
     return 0;
 }
 

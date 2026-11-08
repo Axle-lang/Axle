@@ -286,12 +286,12 @@ src/
 src/
   doc_scan.rs                                223
   error.rs                                    60
-  keywords.rs                                117
+  keywords.rs                                116
   lexer.rs                                   239
   lib.rs                                      45
   literals.rs                                225
-  token.rs                                   438
-  token_display.rs                           172
+  token.rs                                   436
+  token_display.rs                           171
 ```
 
 `axle_parser`:
@@ -300,7 +300,7 @@ src/
 src/
   error.rs                                    98
   lib.rs                                      59
-  messages.rs                                282
+  messages.rs                                289
   operator.rs                                 96
   patterns.rs                                271
   types.rs                                   384
@@ -342,13 +342,13 @@ src/
     mod.rs                                   176
     recovery.rs                              297
     tests.rs                                 502  [test]
-  statements/                               1041  (8 fichiers)
+  statements/                               1042  (8 fichiers)
     if_stmt.rs                                47
-    jumps.rs                                  93
+    jumps.rs                                  94
     loops.rs                                 293
     match_stmt.rs                             46
     mod.rs                                   266
-    tests.rs                                 793  [test]
+    tests.rs                                 822  [test]
     throw_try.rs                             125
     variables.rs                             171
   types/                                      94  (1 fichiers)
@@ -380,7 +380,7 @@ src/
     mod.rs                                   138
     repair.rs                                210
     subject.rs                               110
-  expr/                                     5324  (30 fichiers)
+  expr/                                     5377  (31 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
     arg_mem.rs                               155
@@ -390,9 +390,10 @@ src/
     effect.rs                                143
     evaluation.rs                             82
     malloc_array.rs                           60
-    mod.rs                                   545
+    mod.rs                                   546
     predicates.rs                            399
     project.rs                               304
+    projection_root.rs                        52
     pure_leaf.rs                              64
     realloc.rs                                73
     roundtrip.rs                              68
@@ -521,7 +522,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3543  (22 fichiers)
+  ty/                                       3556  (22 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
@@ -537,14 +538,14 @@ src/
     render.rs                                 63
     tier.rs                                  311
     tuple.rs                                 189
-    classify/                               1240  (7 fichiers)
+    classify/                               1253  (7 fichiers)
       contents.rs                             86
       mod.rs                                  22
-      ownership.rs                           350
+      ownership.rs                           363
       pointer.rs                             186
       scalar.rs                              326
       storage.rs                             270
-      tests.rs                               362  [test]
+      tests.rs                               368  [test]
   verdict/                                  1244  (13 fichiers)
     abi.rs                                   344
     arith.rs                                  33

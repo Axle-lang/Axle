@@ -5,7 +5,8 @@ use axle_hir_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
-    apply_lvalue_write, check_field_readable, check_readable, key_of,
+    apply_lvalue_write, check_field_readable, check_readable, element_key_of, element_root_of,
+    key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -49,6 +50,15 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, a, state);
             }
             apply_call_consume(t, c, expr.span, state);
+            // An object passed whole (a receiver is the first argument) may be
+            // refilled by the callee, so what was released by hand inside it is
+            // no longer known to be gone. The side that errs is a missed
+            // diagnostic, never a refused program.
+            for a in &c.args {
+                if let Some(root) = element_root_of(a) {
+                    state.forget_dropped_places(root);
+                }
+            }
         }
         HirExprKind::Assign(a) => {
             walk_expr(t, &a.value, state);
@@ -130,6 +140,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Index(i) => {
             walk_expr(t, &i.receiver, state);
             walk_expr(t, &i.idx, state);
+            // A slot released by hand is a place with nothing in it.
+            if let Some(key) = element_key_of(i) {
+                check_readable(t, key, expr.span, state);
+            }
         }
         HirExprKind::ArithBinary(a) => {
             walk_expr(t, &a.lhs, state);
@@ -420,7 +434,7 @@ mod tests {
 
     #[test]
     fn test_walk_expr_compound_read_after_free_emits_e0506() {
-        // `free(x); x += 1;` — the read half of the read-modify-write
+        // `drop x; x += 1;` — the read half of the read-modify-write
         // must observe the dropped binding before the write restores it.
         let compound = HirExpr::new(
             HirNodeId::new(0),
@@ -444,7 +458,7 @@ mod tests {
 
     #[test]
     fn test_walk_expr_incdec_read_after_free_emits_e0506() {
-        // `free(x); x++;` — the inc-dec read half must surface E0506.
+        // `drop x; x++;` — the inc-dec read half must surface E0506.
         let incdec = HirExpr::new(
             HirNodeId::new(0),
             sp(),

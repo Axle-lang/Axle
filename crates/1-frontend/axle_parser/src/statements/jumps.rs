@@ -1,12 +1,12 @@
 //! Single-line jump/side-effect statements: `return`, `defer`, `unset`,
-//! `free`, `synchronized`.
+//! `drop`, `synchronized`.
 
 use axle_ast::{Statement, StatementKind};
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::ERR_SYNCHRONIZED_REQUIRES_LOCK;
+use crate::messages::{ERR_DROP_OPERAND_PARENTHESISED, ERR_SYNCHRONIZED_REQUIRES_LOCK};
 use crate::parser::Parser;
 
 impl Parser {
@@ -80,14 +80,15 @@ impl Parser {
         ))
     }
 
-    pub(super) fn parse_free(&mut self) -> Result<Statement, ParseError> {
+    pub(super) fn parse_drop(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
-        self.expect(Token::Free)?;
-        self.expect(Token::LParen)?;
+        self.expect(Token::Drop)?;
+        if self.check(&Token::LParen) {
+            return Err(self.error(ERR_DROP_OPERAND_PARENTHESISED));
+        }
         let expr = self.parse_expression()?;
-        self.expect(Token::RParen)?;
         self.expect_semicolon_recovering();
 
-        Ok(self.make_stmt(StatementKind::Free(expr), start.merge(self.previous_span())))
+        Ok(self.make_stmt(StatementKind::Drop(expr), start.merge(self.previous_span())))
     }
 }

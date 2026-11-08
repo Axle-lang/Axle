@@ -4,6 +4,6 @@
 // at the allocator.
 fn main() : i32 {
     let n : i32 = 7;
-    free(n);
+    drop n;
     return 0;
 }

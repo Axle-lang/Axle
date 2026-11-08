@@ -13,7 +13,7 @@ class Box {
 }
 
 fn drop_box(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn double_drop(own b : Box) : void {

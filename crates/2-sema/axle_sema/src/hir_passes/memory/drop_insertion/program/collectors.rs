@@ -73,7 +73,7 @@ pub(in super::super) fn collect_transition_consumed(body: &HirBlock) -> HashSet<
     v.consumed
 }
 
-/// Collect every local released by an explicit `free(local)` statement.
+/// Collect every local released by an explicit `drop local` statement.
 /// `walk::stmt` does not consume `HirStmtKind::Free`, so a binding the
 /// user frees by hand must be skipped by the scope-exit array drop —
 /// registering it too would double-free.
@@ -155,10 +155,8 @@ impl HirVisit for TransitionConsumedCollector {
             HirExprKind::TryUnwrapShared(u) => Some(u.inner.as_ref()),
             _ => None,
         };
-        if let Some(inner) = transition {
-            if let HirExprKind::Local(id) = inner.kind {
-                self.consumed.insert(id);
-            }
+        if let Some(id) = transition.and_then(peel_to_local) {
+            self.consumed.insert(id);
         }
     }
 }
@@ -170,8 +168,10 @@ struct ExplicitFreeCollector {
 
 impl HirVisit for ExplicitFreeCollector {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // The same peeler the release itself uses ([`peel_to_local`]): a spelling it
+        // sees through (`*&x`) is the same release, so it must be withheld the same.
         if let HirStmtKind::Free(e) = &stmt.kind {
-            if let HirExprKind::Local(id) = e.kind {
+            if let Some(id) = peel_to_local(e) {
                 self.freed.insert(id);
             }
         }

@@ -266,14 +266,14 @@ fn test_statement_throw() {
 }
 
 #[test]
-fn test_statement_free() {
+fn test_statement_drop() {
     let expr = Expression::new(
         ExpressionKind::Identifier("ptr".to_string()),
         Span::new(5, 8),
         NodeId::new(0),
     );
-    let stmt = Statement::new(StatementKind::Free(expr), Span::new(0, 9), NodeId::new(0));
-    assert!(matches!(stmt.kind, StatementKind::Free(_)));
+    let stmt = Statement::new(StatementKind::Drop(expr), Span::new(0, 9), NodeId::new(0));
+    assert!(matches!(stmt.kind, StatementKind::Drop(_)));
 }
 
 #[test]

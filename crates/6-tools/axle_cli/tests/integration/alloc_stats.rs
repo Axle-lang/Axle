@@ -394,7 +394,7 @@ fn main() : i32 {
 ///
 /// Each is written with the re-bind in front of it, because a re-bind wrongly
 /// claims the release the hand-off has already given away (`let c = xs;
-/// free(xs);` exits 127). The hand-off is filed against the parameter's
+/// drop xs;` exits 127). The hand-off is filed against the parameter's
 /// backing, so the re-bind collapses onto it and gets that answer instead.
 #[test]
 fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
@@ -402,7 +402,7 @@ fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
 class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
 
 fn sink(own xs : i64[]) : i64 { let mut b = xs; return b[0]; }
-fn by_hand(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; free(xs); return v; }
+fn by_hand(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; drop xs; return v; }
 fn handed_back(own xs : i64[]) : i64[] { let mut c = xs; if (c[0] < 0) { return c; } return xs; }
 fn forwarded(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; return sink(xs) + v - v; }
 fn parked(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }

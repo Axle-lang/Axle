@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Reassignment matrix — `a = c` moves ONE name.
 //
-// The author frees through the name that was reassigned. `free(a)` releases
+// The author frees through the name that was reassigned. `drop a` releases
 // whatever `a` holds when it runs — the SECOND buffer — so that buffer must
 // not also be released at the scope exit by the name it was declared under.
 //
@@ -23,7 +23,7 @@ fn main() : i32 {
     a = c;
 
     if (a[0] != 2) { return 1; }
-    free(a);
+    drop a;
     if (b[0] != 1) { return 2; }
     return 0;
 }

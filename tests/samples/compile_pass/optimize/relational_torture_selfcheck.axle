@@ -184,7 +184,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let mut hr : i64 = 0;
     while (hr < 24) { hsum = hsum + heap[hr]; hr = hr + 1; }
     if (hsum != 552) { return 34; }                // 2 * (0+1+..+23) = 2 * 276
-    // No `free(heap)`: memory management is compiler-inferred, so the owned
+    // No `drop heap`: memory management is compiler-inferred, so the owned
     // buffer is reclaimed at end of scope. An explicit free here is a DOUBLE
     // free — it aborts the process with STATUS_HEAP_CORRUPTION (0xC0000374),
     // whose low byte is the 116 this sample used to exit with.

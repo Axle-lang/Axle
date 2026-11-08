@@ -19,6 +19,6 @@ fn main() : i32 {
     libc_free(raw);
 
     let total : i32 = a[0] + result;
-    free(a);
+    drop a;
     return total;
 }

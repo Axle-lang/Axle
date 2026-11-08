@@ -94,7 +94,7 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         StatementKind::Break => text("break;"),
         StatementKind::Continue => text("continue;"),
         StatementKind::Defer(inner) => concat(vec![text("defer "), lower_stmt(cx, inner)]),
-        StatementKind::Free(e) => concat(vec![text("free("), lower_expr(cx, e), text(");")]),
+        StatementKind::Drop(e) => concat(vec![text("drop "), lower_expr(cx, e), text(";")]),
         StatementKind::Throw(e) => concat(vec![text("throw "), lower_expr(cx, e), text(";")]),
         StatementKind::SuperCall { args } => {
             let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
@@ -238,7 +238,7 @@ fn is_compactable_stmt(stmt: &Statement) -> bool {
             | StatementKind::Throw(_)
             | StatementKind::Break
             | StatementKind::Continue
-            | StatementKind::Free(_)
+            | StatementKind::Drop(_)
     )
 }
 
@@ -294,7 +294,7 @@ fn for_init(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         | StatementKind::Break
         | StatementKind::Continue
         | StatementKind::Defer(_)
-        | StatementKind::Free(_)
+        | StatementKind::Drop(_)
         | StatementKind::Throw(_)
         | StatementKind::SuperCall { .. }
         | StatementKind::TryCatch { .. }

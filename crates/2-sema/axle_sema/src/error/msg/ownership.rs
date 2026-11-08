@@ -71,15 +71,15 @@ impl SemanticError {
     );
 
     def_error!(
-        use_after_free(name: &str) = E0506,
-        "Use of '{name}' after free — the binding was dropped earlier on this path",
-        hint = "Move the read above the `free(...)` call, or rebind the value before reading it."
+        use_after_drop(name: &str) = E0506,
+        "Use of '{name}' after drop — the binding was released earlier on this path",
+        hint = "Move the read above the `drop` statement, or rebind the value before reading it."
     );
 
     def_error!(
-        free_of_borrowed_param(name: &str) = E0514,
-        "Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
-        hint = "Declare it `own {name} : …` to take the transfer, or let the owner free it."
+        drop_of_borrowed_param(name: &str) = E0514,
+        "Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
+        hint = "Declare it `own {name} : …` to take the transfer, or let the owner drop it."
     );
 
     def_error!(

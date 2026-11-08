@@ -1197,7 +1197,7 @@ fn defer_body_is_scheduled_before_the_scope_release() {
 class Buffer {
     cells : i32[];
     constructor(n : i64) { self.cells = malloc<i32>(n); }
-    pub fn close(self) : void { free(self.cells); }
+    pub fn close(self) : void { drop self.cells; }
 }
 
 fn main() : i32 {

@@ -11,7 +11,7 @@
 //!   name the source wrote for it lives there.
 //! - `local_names` / `param_names` — id → name maps so diagnostics
 //!   carry user-visible identifier names rather than raw `u32`s.
-//! - `params` — the current function's parameter table, so a `free(p)`
+//! - `params` — the current function's parameter table, so a `drop p`
 //!   can be tested against the one fact that makes it legitimate: the
 //!   binding was transferred (`own`), not lent.
 //! - `raise_scopes` — one collector per `try` block being walked, holding the
@@ -26,6 +26,7 @@ use axle_hir::{naming, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::binders::ScrutineeOwnedBinders;
+use super::field_aliases::FieldAliases;
 use super::state::{BindingKey, State};
 use crate::error::SemanticError;
 
@@ -36,7 +37,7 @@ pub(super) struct Tracker<'a> {
     pub(super) param_names: &'a HashMap<u32, String>,
     /// The current function's parameters, for the one question the name
     /// map cannot answer: was this binding **transferred** to us? A
-    /// `free(p)` is legitimate exactly when `p` is `own`.
+    /// `drop p` is legitimate exactly when `p` is `own`.
     pub(super) params: &'a [HirParameter],
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Stack of deferred-body frames, one per enclosing scope.
@@ -63,6 +64,9 @@ pub(super) struct Tracker<'a> {
     /// copy, so any position that transfers it creates a second releaser —
     /// reported by `transfers::charge_scrutinee_owned_binder`.
     pub(super) scrutinee_owned_binders: ScrutineeOwnedBinders,
+    /// The locals that are another name for a field's storage: a release
+    /// through either spelling is a release of the other.
+    pub(super) field_aliases: FieldAliases,
 }
 
 impl<'a> Tracker<'a> {
@@ -78,6 +82,9 @@ impl<'a> Tracker<'a> {
                 .get(&id)
                 .cloned()
                 .unwrap_or_else(|| naming::fallback_param_label(id)),
+            BindingKey::Element { root, index } => {
+                format!("{}[{index}]", self.name_of(root.key()))
+            }
             BindingKey::Field { root, chain } => {
                 chain.steps().fold(self.name_of(root.key()), |place, step| {
                     let field = self

@@ -41,6 +41,7 @@ mod malloc_array;
 mod payloads;
 mod predicates;
 mod project;
+mod projection_root;
 mod pure_leaf;
 mod realloc;
 mod roundtrip;

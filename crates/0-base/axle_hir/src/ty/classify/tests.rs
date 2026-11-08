@@ -155,7 +155,7 @@ fn is_tagged_nullable_inner_only_value_primitives() {
     }
 }
 
-/// `is_freeable` gates the user `free(...)` statement, and **neither half
+/// `is_freeable` gates the user `drop ...` statement, and **neither half
 /// of a refcounted pair passes it**.
 ///
 /// The block is released by `axle_shared_free` when the strong count
@@ -250,14 +250,20 @@ fn is_handle_portable_admits_the_round_trip_set_and_refuses_the_rest() {
 }
 
 #[test]
-fn is_freeable_covers_arrays_arena_and_raw_ptr() {
+fn is_freeable_covers_dynamic_arrays_and_raw_ptr_but_not_arena_or_inline_storage() {
     let arr = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Dynamic,
     };
+    let inline = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
     let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
     assert!(arr.is_freeable());
-    assert!(arena.is_freeable());
+    // An arena block goes back with its arena; an inline array has no pointer.
+    assert!(!arena.is_freeable());
+    assert!(!inline.is_freeable());
     assert!(HirType::Borrow(Box::new(HirType::I32)).is_freeable());
     assert!(HirType::Ptr(None).is_freeable());
     // String owns its buffer through the AxleString ABI — not user-freeable.

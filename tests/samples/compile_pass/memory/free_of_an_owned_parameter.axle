@@ -9,7 +9,7 @@
 // header: the bug this sample guards against does not fail an `assert`.
 
 fn release(own xs : i64[]) {
-    free(xs);
+    drop xs;
 }
 
 fn main() : i32 {

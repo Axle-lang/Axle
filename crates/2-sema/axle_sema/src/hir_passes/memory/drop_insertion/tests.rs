@@ -1716,7 +1716,7 @@ class Res {
     }
 
     drop() {
-        free(self.a);
+        drop self.a;
     }
 }
 
@@ -1764,7 +1764,7 @@ class Res {
     }
 
     drop() {
-        free(self.a);
+        drop self.a;
     }
 }
 
@@ -1815,7 +1815,7 @@ class Res {
     }
 
     drop() {
-        free(self.a);
+        drop self.a;
     }
 }
 
@@ -1827,7 +1827,7 @@ class Buf {
     }
 
     drop() {
-        free(self.block);
+        drop self.block;
     }
 }
 

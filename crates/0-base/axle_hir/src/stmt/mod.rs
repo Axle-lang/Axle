@@ -76,6 +76,20 @@ impl HirStmt {
         Self { span, kind }
     }
 
+    /// This release with a guard against a null operand, whatever the operand's
+    /// type says: the scope-exit release of a local may trust a strict owned
+    /// type, but a local a `drop` names can hold what a slot read left null.
+    /// Only an object release has a guard to widen; every other statement is
+    /// returned as it was.
+    pub fn guarded_against_null(mut self) -> Self {
+        if let HirStmtKind::DropOwnedObject { nullable, .. }
+        | HirStmtKind::DropTraitObject { nullable, .. } = &mut self.kind
+        {
+            *nullable = true;
+        }
+        self
+    }
+
     /// Stamp `uninit_ok` on the array a `let` statement allocates — the fact's
     /// one write door, shared by the two passes that prove the zero-fill dead
     /// (`uninit_alloc` and the calloc elision of `array_idioms`). A statement
@@ -143,7 +157,7 @@ pub enum HirStmtKind {
     /// `defer stmt;` — run `stmt` at scope exit (LIFO).
     Defer(Box<HirStmt>),
 
-    /// `free(expr);`.
+    /// `drop expr;`.
     Free(HirExpr),
 
     /// Compiler-inserted release of a dynamic-array buffer with an

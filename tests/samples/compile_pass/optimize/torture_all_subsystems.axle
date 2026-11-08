@@ -18,7 +18,7 @@
 //   * EVERY slot of EVERY buffer is written before it is read. `malloc<T>(n)`
 //     does not zero, and a read of uninitialised heap is indistinguishable from
 //     a miscompile — it is not a test of anything.
-//   * NO explicit `free()`. Memory management is compiler-inferred, so an owned
+//   * NO explicit `drop`. Memory management is compiler-inferred, so an owned
 //     buffer is reclaimed at end of scope; an explicit free is a DOUBLE free and
 //     aborts with STATUS_HEAP_CORRUPTION.
 //

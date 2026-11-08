@@ -147,7 +147,7 @@ pub enum ErrorCode {
     /// Conditional consume: one branch consumed the binding, another reached past it without
     /// consuming, and a later read merges them into a `MaybeConsumed` state.
     E0505,
-    /// Use after free — a binding read after `free(x)` has dropped it.
+    /// Use after free — a binding read after `drop x` has dropped it.
     E0506,
     /// `spawn fn(&local, …)` — argument captures the address of a caller-local.
     E0509,
@@ -163,7 +163,7 @@ pub enum ErrorCode {
     /// A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the
     /// function, or stored into a field.
     E0513,
-    /// `free(p)` where `p` is a parameter the callee only borrowed.
+    /// `drop p` where `p` is a parameter the callee only borrowed.
     E0514,
     /// `for … of <expr>` iterable is none of a `Range<T>`, an array, or a class that declares an
     /// iteration protocol (`hasNext` / `next`, or `nextSlot` / `elementAt`).

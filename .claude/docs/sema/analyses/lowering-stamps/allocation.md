@@ -117,7 +117,7 @@ release the old one) into one stamped allocation. It **deletes the copy and the
 free** that it subsumes.
 
 ```text
-before:  p2 = malloc(n2); copy(p1 -> p2, live); free(p1)   # three statements
+before:  p2 = malloc(n2); copy(p1 -> p2, live); drop p1   # three statements
 after:   p2 = malloc<T>(n2) [supersedes = old p1]          # one allocation
          codegen: realloc(p1, n2) as one grow call        # copy and free are gone
 ```
@@ -148,7 +148,7 @@ re-pointed in two ways, and each brings its own proof:
 
 | | The allocation overwrites the place | The allocation is bound to a temp, then published |
 |---|---|---|
-| Shape | `let old = self.data; self.data = malloc(n); copy; free(old)` | `let bigger = malloc(n); copy; free(self.data); self.data = bigger` |
+| Shape | `let old = self.data; self.data = malloc(n); copy; drop old` | `let bigger = malloc(n); copy; drop self.data; self.data = bigger` |
 | Old block's only name after the allocation | the local `old` | `self.data`, until the store |
 | Proof required | no other mention of that local in the block (a local is unreachable from a callee) | the allocation, copy, free and store form a straight-line span with no call and no other mention of the old buffer |
 | Why the name-based proof fails here | not applicable | a place hanging off `self` is reachable from any callee |

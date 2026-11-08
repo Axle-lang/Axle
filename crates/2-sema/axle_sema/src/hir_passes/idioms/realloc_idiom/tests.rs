@@ -912,7 +912,7 @@ fn test_realloc_idiom_without_a_copy_is_refused() {
 
 #[test]
 fn test_realloc_idiom_published_temp_bulk_copy_is_stamped_and_folded() {
-    // `let bigger = malloc(n); copy bigger ← self.data; free(self.data);
+    // `let bigger = malloc(n); copy bigger ← self.data; drop self.data;
     //  self.data = bigger` — the same one `realloc`, with the place
     // re-pointed after the copy instead of before it.
     let mut block = published_idiom(bulk_copy_into_temp());

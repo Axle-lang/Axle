@@ -1,8 +1,8 @@
 // EXPECT_ERROR: E0506
-// E0506: Use of a binding after `free(...)` has dropped it.
+// E0506: Use of a binding after `drop ...` has dropped it.
 //
 // The flow-sensitive ownership tracker catches
-// `free(x); ...; use(x);` shapes and fires E0506.
+// `drop x; ...; use(x);` shapes and fires E0506.
 //
 // `free` requires a pointer-like operand (E0001 otherwise), so the test uses a
 // class
@@ -18,6 +18,6 @@ class Box {
 
 fn main() : void {
     let x : Box = new Box(42);
-    free(x);
+    drop x;
     let y : Box = x;
 }

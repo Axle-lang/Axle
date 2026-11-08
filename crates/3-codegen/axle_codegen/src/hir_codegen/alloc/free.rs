@@ -1,4 +1,4 @@
-//! `free(expr)` statement — manual heap deallocation via the libc
+//! `drop expr` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
 use axle_hir::{HirExpr, TypeId};
@@ -16,7 +16,7 @@ use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-/// A hand-written `free(expr)`; sema rejects non-pointer operands.
+/// A hand-written `drop expr`; sema rejects non-pointer operands.
 ///
 /// A value typed `T[]` (`HirType::Array { size: Dynamic, .. }`) is the data
 /// pointer of a `[ capacity | length | data… ]` buffer, so the address to

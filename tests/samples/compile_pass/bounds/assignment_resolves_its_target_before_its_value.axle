@@ -52,7 +52,7 @@ fn main() : i32 {
     // from the compound one over the 100 written above.
     if (code == 0 && a[0] != 105) { code = 3; }
 
-    free(a);
-    free(cell);
+    drop a;
+    drop cell;
     return code;
 }

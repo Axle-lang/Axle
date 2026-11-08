@@ -110,14 +110,13 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),
-    ("drop", "The destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. Releases the object's resources."),
+    ("drop", "As a member, the destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. As a statement, `drop p;` ends the life of an owned value now: its destructor and element teardown run, then its storage is released."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),
     // — Memory —
     ("defer", "Schedules an expression to run at function exit, in reverse order — the idiomatic place for cleanup that must happen on every return path."),
     ("unsafe", "Opens a block where raw-pointer (`ptr`) operations are permitted. The author takes responsibility for the memory safety the checker can't prove."),
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
-    ("malloc", "Allocates an uninitialised array on the heap: `malloc<T>(n)`. The caller owns the buffer and must `free` it."),
-    ("free", "Releases a buffer obtained from `malloc`."),
+    ("malloc", "Allocates an uninitialised array on the heap: `malloc<T>(n)`. The caller owns the buffer and must `drop` it."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),
     // — Control flow —
     ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `Nullable<T>` to `T` inside the branch."),

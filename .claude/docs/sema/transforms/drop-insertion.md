@@ -167,8 +167,10 @@ walk. Each one carries its reason (`Withheld` in `ledger/release.rs`):
 
 1. **moved out**: passed as an `own` argument, stored into a longer-lived place,
    or spawned. The new holder releases it;
-2. **released by hand**: a `free(local)` the author wrote. A second release of the
-   same handle would be a double free;
+2. **released by hand**: a `drop local` the author wrote. A second release of the
+   same handle would be a double free. The release itself is lowered by
+   `bindings/explicit_free` through the scope exit's own chooser, and empties the
+   field or slot it names (see [`destructors.md`](../../memory/runtime/destructors.md#an-explicit-drop));
 3. **consumed by a transition**: an `own ↔ Shared` transition
    (`Shared::wrap`, `Shared::try_unwrap`) reclaims the operand in its own lowering;
 4. **handle index escaped**: a stdlib handle whose registry index the body read out
@@ -551,6 +553,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| A local released by hand on some paths only (`if (c) { drop a; }`, or an early `return` before the `drop`) | The scope-exit release is withheld on every path, so the path that did not drop leaks. | A ledger that holds a release per path rather than per backing |
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |

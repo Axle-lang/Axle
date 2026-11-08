@@ -133,7 +133,7 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 /// to a plain libc free when the element type has no sized array storage
 /// (unreachable for a real `FreeArray`, whose subject is a dynamic `T[]`).
 ///
-/// Shared with [`super::free::lower_free`] so a hand-written `free(arr)` on a
+/// Shared with [`super::free::lower_free`] so a hand-written `drop arr` on a
 /// dynamic `T[]` takes the same tier dispatcher as the inserted teardown;
 /// handing an mmap'd buffer to `libc::free` is the mismatch this rules out.
 pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(

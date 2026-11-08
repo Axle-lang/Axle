@@ -32,9 +32,9 @@ fn round(turn : i64) : i64 {
     }
     // Released back-to-front, while `outer` still holds every pointer and is
     // about to run its own scope-exit teardown on the outer buffer.
-    free(outer[2]);
-    free(outer[0]);
-    free(outer[1]);
+    drop outer[2];
+    drop outer[0];
+    drop outer[1];
     return sum;
 }
 

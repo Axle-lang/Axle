@@ -52,12 +52,12 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     /// `None` when none was.
     ///
     /// [`Self::withheld_reason`] answers for the storage: after `let b = a` a
-    /// `free(b)` withholds the backing, and both names read back a reason
+    /// `drop b` withholds the backing, and both names read back a reason
     /// because both reach storage somebody else releases. That is the right
     /// answer to "does this still owe a scope-exit release" and the wrong one
     /// to "does this release move when this name does". A reassignment needs
-    /// the second: `free(a)` releases whatever `a` holds when it runs, so it
-    /// follows `a` onto its new storage — while a `free(b)` stays where `b` is,
+    /// the second: `drop a` releases whatever `a` holds when it runs, so it
+    /// follows `a` onto its new storage — while a `drop b` stays where `b` is,
     /// and carrying it along would withhold a buffer that nothing then
     /// releases.
     pub fn withheld_reason_against(&self, name: &K) -> Option<&R> {

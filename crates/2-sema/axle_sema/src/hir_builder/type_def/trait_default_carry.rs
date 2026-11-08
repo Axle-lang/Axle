@@ -184,7 +184,7 @@ impl BodyShape<'_> {
             StatementKind::ForLoop { .. } => Some(CarryRefusal::Construct("a `for` loop")),
             StatementKind::ForOf { .. } => Some(CarryRefusal::Construct("a `for … of` loop")),
             StatementKind::Defer(_) => Some(CarryRefusal::Construct("a `defer` statement")),
-            StatementKind::Free(_) => Some(CarryRefusal::Construct("a `free` statement")),
+            StatementKind::Drop(_) => Some(CarryRefusal::Construct("a `drop` statement")),
             StatementKind::SuperCall { .. } => Some(CarryRefusal::Construct("a `super(…)` call")),
             StatementKind::TryCatch { .. } | StatementKind::TryResources { .. } => {
                 Some(CarryRefusal::Construct("a `try` statement"))

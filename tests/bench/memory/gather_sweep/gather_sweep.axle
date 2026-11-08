@@ -77,7 +77,7 @@ fn measure(len : i64, seed : i64) : i64 {
     }
     let elapsed : i64 = nanoTime() - start;
 
-    free(table);
+    drop table;
     // Picoseconds per gathered element. `acc` is *not* folded in here: an
     // expression a constant-fold can prove is zero (`acc & 0`) takes the whole
     // accumulation with it, and the first draft of this file measured five

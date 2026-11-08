@@ -29,7 +29,7 @@ class Buffer {
         self.size = n;
     }
     pub fn close(self) : void {
-        free(self.cells);
+        drop self.cells;
     }
 }
 

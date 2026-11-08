@@ -36,6 +36,15 @@ pub(super) enum BindingKey {
         root: BindingRoot,
         chain: FieldChain,
     },
+    /// A **slot** of an array local or parameter, addressed by a constant
+    /// index (`a[0]`). A variable index names no single place, so it has no
+    /// key: the lattice answers for the slots it can name and leaves the rest
+    /// to the runtime, where a released slot is emptied (see
+    /// `drop_insertion::bindings::explicit_free`).
+    Element {
+        root: BindingRoot,
+        index: i128,
+    },
 }
 
 /// The binding an object is held in — where a field chain bottoms out.
@@ -76,7 +85,9 @@ impl BindingKey {
     fn is_local_or_field_of(&self, locals: &[u32]) -> bool {
         match self {
             BindingKey::Local(id) => locals.contains(id),
-            BindingKey::Field { root, .. } => root.is_local_of(locals),
+            BindingKey::Field { root, .. } | BindingKey::Element { root, .. } => {
+                root.is_local_of(locals)
+            }
             BindingKey::Param(_) => false,
         }
     }
@@ -240,6 +251,29 @@ impl State {
             .retain(|key, _| !matches!(key, BindingKey::Field { root: r, .. } if *r == root));
     }
 
+    /// Drop every slot state recorded on `root` — the array behind the binding
+    /// was replaced, or a store through a variable index may have refilled any
+    /// slot.
+    pub(super) fn forget_element_keys(&mut self, root: BindingRoot) {
+        self.binds
+            .retain(|key, _| !matches!(key, BindingKey::Element { root: r, .. } if *r == root));
+    }
+
+    /// Drop the fields and slots of `root` that were released by hand — a callee
+    /// handed the whole object may have put something back in any of them. The
+    /// places charged for a transfer stay: the object still releases those.
+    pub(super) fn forget_dropped_places(&mut self, root: BindingRoot) {
+        self.binds.retain(|key, state| {
+            let place_of_root = match key {
+                BindingKey::Field { root: r, .. } | BindingKey::Element { root: r, .. } => {
+                    *r == root
+                }
+                BindingKey::Local(_) | BindingKey::Param(_) => false,
+            };
+            !(place_of_root && matches!(state, BindingState::Dropped { .. }))
+        });
+    }
+
     /// Drop the fields charged **inside** the object at `root.outer` — a store
     /// to `outer` puts a new object there, and the old one's fields left with
     /// it.
@@ -276,7 +310,7 @@ impl State {
                 BindingKey::Field { .. },
                 BindingState::LiveOwned | BindingState::LiveBorrow | BindingState::Dropped { .. },
             )
-            | (BindingKey::Local(_) | BindingKey::Param(_), _) => None,
+            | (BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. }, _) => None,
         })
     }
 

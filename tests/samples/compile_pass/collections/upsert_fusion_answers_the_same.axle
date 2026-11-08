@@ -35,8 +35,8 @@ class Tally {
     }
 
     drop() {
-        free(self.keys);
-        free(self.vals);
+        drop self.keys;
+        drop self.vals;
     }
 
     @upsert("probe")
@@ -117,8 +117,8 @@ class Audited {
     }
 
     drop() {
-        free(self.keys);
-        free(self.vals);
+        drop self.keys;
+        drop self.vals;
     }
 
     @upsert("probe")

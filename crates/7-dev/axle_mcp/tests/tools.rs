@@ -1775,7 +1775,7 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
                                \x20   let mut big : i64[] = malloc<i64>(n);\n\
                                \x20   big[3] = 7;\n\
                                \x20   let v : i64 = big[3];\n\
-                               \x20   free(big);\n\
+                               \x20   drop big;\n\
                                \x20   let mut z : i64[70000] = i64[70000](0);\n\
                                \x20   z[5] = 1;\n\
                                \x20   if (v + z[5] != 8) { return 1; }\n\

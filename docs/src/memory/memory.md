@@ -474,6 +474,55 @@ routing in [Escape analysis and promotion](./escape-and-promotion.md).
 
 ---
 
+## Releasing by hand: `drop`
+
+Most releases need no statement: the compiler ends an owner's life at its
+scope exit. `drop x;` is for the ones you want earlier — a buffer you are done
+with, an object a loop replaces each turn.
+
+```axle
+let mut buf : i32[] = malloc<i32>(1024);
+// ... use buf ...
+drop buf;                    // released here, not at the end of the scope
+```
+
+`drop` is a prefix statement, like `return`: the operand follows it bare, and
+`drop(buf)` is refused. It ends the value's life with the release its scope
+exit would have taken: an object runs its destructor first and goes back to the
+allocator, an array of owning elements releases every element before its
+buffer, and which tier the memory returns to is the compiler's business.
+
+**What `drop` accepts.** An owned object, a dynamic `T[]` and a raw `ptr`. It
+refuses what has nothing to give back: a `Shared<T>` or `Weak<T>` (released by
+its refcount), a static `T[N]` (inline storage), an arena reference (reclaimed
+when its arena rewinds), and a field of a `Shared<T>` (the block releases its
+own fields). A field or a slot of a **borrowed** parameter is refused too
+(`E0514`): it is the caller's, and the caller releases it at its own scope
+exit.
+
+**What `drop` leaves empty.** The place you named, and every other name for the
+same storage:
+
+```axle
+let mut a = h.buf;
+drop a;
+let x = h.buf[0];            // E0506: h.buf was released through `a`
+```
+
+A field (`drop h.buf`) and a slot written with a constant index (`drop a[0]`)
+are places of their own: reading one afterwards, or dropping it twice, is
+`E0506`. Refill it (`h.buf = malloc<i32>(4)`) and it is live again. A slot
+written with a variable index (`drop a[i]`) cannot be named at compile time, so
+`drop` empties the slot at run time instead: the array's own teardown skips it
+and still releases its siblings, and a second `drop` of the same slot does
+nothing.
+
+**What `drop` does not do.** It cannot release on one path only and let the
+other path's scope exit take over: a local dropped inside an `if` is not
+released when the condition is false. Drop it on every path, or not at all.
+
+---
+
 ## `defer` for ad-hoc cleanup
 
 Deterministic cleanup extends past memory. For an external

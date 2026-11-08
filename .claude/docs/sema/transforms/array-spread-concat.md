@@ -56,11 +56,11 @@ What "copy a slot" means is decided by sema and stamped as `copy_inc`:
 
 | Element type `T` | Copy | `copy_inc` | Result teardown |
 |---|---|---|---|
-| scalar (`i8..i64`, `f32`/`f64`, `bool`, `char`) | byte copy | `None` | bare `free(buf)` |
-| `Future<T>` handle | byte copy (a plain handle value) | `None` | bare `free(buf)` |
-| `string` (plain / borrowed) | pointer copy, borrowed | `None` | bare `free(buf)`, payloads untouched |
+| scalar (`i8..i64`, `f32`/`f64`, `bool`, `char`) | byte copy | `None` | bare `drop buf` |
+| `Future<T>` handle | byte copy (a plain handle value) | `None` | bare `drop buf` |
+| `string` (plain / borrowed) | pointer copy, borrowed | `None` | bare `drop buf`, payloads untouched |
 | `Shared<U>` | pointer copy **+ `RefcountInc` per slot** | `Some(class of U)` | `FreeArray { RefcountDec(class) }` |
-| trait object (`dyn Trait`) | pointer copy; box conservatively leaked | `None` | bare `free(buf)` |
+| trait object (`dyn Trait`) | pointer copy; box conservatively leaked | `None` | bare `drop buf` |
 | owned non-shared class | — | — | **rejected: E0737** |
 
 The `Shared<U>` row is the load-bearing one: copying N handles bumps each

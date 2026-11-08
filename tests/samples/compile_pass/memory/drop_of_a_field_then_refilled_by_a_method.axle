@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A method handed the whole object may put a buffer back in a field released by
+// hand, so reading the field afterwards is not a use after the release.
+class Cell {
+    pub buf : i32[];
+    constructor() { self.buf = new i32[2]; }
+    pub fn reset(mut self) : void { self.buf = new i32[2]; }
+}
+fn go() : i32 {
+    let mut h = new Cell();
+    drop h.buf;
+    h.reset();
+    return h.buf[0];
+}
+fn main() : i32 { return go(); }

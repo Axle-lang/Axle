@@ -67,7 +67,6 @@ impl Display for Token {
             Token::Drop => "drop",
             // Memory
             Token::Malloc => "malloc",
-            Token::Free => "free",
             Token::Defer => "defer",
             Token::Ptr => kw::PTR,
             Token::Unsafe => kw::UNSAFE,
@@ -222,7 +221,6 @@ mod tests {
         (Token::Drop, "`drop`"),
         // Memory
         (Token::Malloc, "`malloc`"),
-        (Token::Free, "`free`"),
         (Token::Defer, "`defer`"),
         (Token::Ptr, "`ptr`"),
         (Token::Unsafe, "`unsafe`"),

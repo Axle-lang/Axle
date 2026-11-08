@@ -13,6 +13,7 @@
 use axle_hir::HirType;
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
@@ -78,6 +79,9 @@ impl<'a> EscapeCollector<'a> {
     /// would let `StackPromoter` rewrite the `HeapAlloc` even though
     /// its pointer escapes the frame.
     fn mark_if_heap(&mut self, expr: &HirExpr) {
+        // The same notion of "the same place" the release side uses: `*&p` and a
+        // block ending in `p` escape what `p` does.
+        let expr = alias::peel_transparent(expr);
         // A field / element read whose value escapes carries its container's
         // ownership — peel to the receiver and escape it too (see
         // `super::peel_escape_receiver`).

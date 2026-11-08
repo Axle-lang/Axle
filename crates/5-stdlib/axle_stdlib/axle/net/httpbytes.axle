@@ -100,7 +100,7 @@ fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
     // the buffer makes the handover explicit: the caller's implicit release
     // is suppressed, nothing is freed until the copy is done, and no buffer
     // outlives the call unreleased.
-    free(buf);
+    drop buf;
     return next;
 }
 

@@ -156,7 +156,7 @@ impl Parser {
                 | Token::Continue
                 | Token::Defer
                 | Token::Synchronized
-                | Token::Free
+                | Token::Drop
                 | Token::Super
                 | Token::SelfKw
                 | Token::Unsafe

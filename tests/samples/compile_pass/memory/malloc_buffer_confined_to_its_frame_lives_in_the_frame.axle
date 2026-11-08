@@ -91,7 +91,7 @@ fn freed_by_hand(seed : i64) : i64 {
         sum = sum + buf[i];
         i = i + 1;
     }
-    free(buf);
+    drop buf;
     return sum;
 }
 

@@ -44,8 +44,8 @@ and a reassignment between two owned-object locals
 A third follows from the same identity: a user's `free` of a container field
 would double-free, because the container's destructor releases that field too. The
 compile-time half of the answer is here — the ledger says which *place* the
-storage is reached through, whether the free named it (`free(bx.data)`) or
-reached it through a local (`let a = bx.data; free(a);`). The other half cannot
+storage is reached through, whether the free named it (`drop bx.data`) or
+reached it through a local (`let a = bx.data; drop a;`). The other half cannot
 be: a destructor is written once per class and the fact is per-instance, so the
 free clears the place and the teardown finds null
 (`tests/samples/compile_pass/memory/free_of_a_container_field_clears_it.axle`). Both halves are the same rule —
@@ -201,7 +201,7 @@ the release *shape* — the tier, the header offset, the field layout — and th
 answer is as true of a backing somebody else releases as of one this filing
 wins. So it is kept on the backing rather than inside the filing, and it survives
 a `withhold` and a `withdraw`: a buffer the author frees by hand is withheld
-before the walk begins, and that `free(a)` is the only release it will get, so it
+before the walk begins, and that `drop a` is the only release it will get, so it
 must still aim at the `[capacity|length]` base and use the tier's own
 deallocator. Dropping the plan with the filing is what forced the consumer to
 keep a second table beside the ledger — two tables written at one site, which is
@@ -212,7 +212,7 @@ the drift this structure exists to remove.
 compiler does not stop a producer that drops a claim answer. The ledger *answers* rather than silently
 obeying, so a producer that files a release and drops the answer would emit it
 whatever the ledger decided. Dropping a `Displaced` leaves a revoked releaser on
-the emission stack, and that frees a buffer twice when a hand-written `free` has
+the emission stack, and that frees a buffer twice when a hand-written `drop` has
 already returned it to the allocator. The attribute turns that class of fault
 into a compile error.
 

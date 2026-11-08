@@ -24,7 +24,7 @@ class Guard {
 }
 
 fn sink(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn main() : i32 {

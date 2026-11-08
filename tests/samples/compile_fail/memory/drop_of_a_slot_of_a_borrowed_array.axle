@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0514
+// The slots of a borrowed array are the caller's: it reads them after the call
+// and releases them at its own scope exit. The root decides the right to
+// release, so a slot is refused for the reason the whole parameter is.
+
+fn release(xs : i32[][]) : void {
+    drop xs[0];
+}
+
+fn main() : i32 {
+    let mut a : i32[][] = malloc<i32[]>(1);
+    a[0] = malloc<i32>(2);
+    release(a);
+    return 0;
+}

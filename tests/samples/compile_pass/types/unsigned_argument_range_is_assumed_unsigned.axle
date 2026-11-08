@@ -24,7 +24,7 @@ fn main() : i32 {
         total = total + weight(table, (i & 255) as u8);
         i = i + 1;
     }
-    free(table);
+    drop table;
     if (total != 256) {
         return 1;
     }

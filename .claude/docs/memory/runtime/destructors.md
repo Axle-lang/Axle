@@ -82,13 +82,62 @@ deleting the function.
 
 It is also what lets a release written by hand tell the destructor it already
 happened: a destructor is written once per **class** and cannot know that one
-instance's field was freed, so `free(bx.data)` **clears** `bx.data`, and the
+instance's field was freed, so `drop bx.data` **clears** `bx.data`, and the
 teardown finds nothing left to release (`drop_insertion::bindings::explicit_free`). The
-place is found by identity, not by how the free was spelled — `free(bx.data)` and
-`let a = bx.data; free(a);` reach one backing, and the release ledger is what
+place is found by identity, not by how the free was spelled — `drop bx.data` and
+`let a = bx.data; drop a;` reach one backing, and the release ledger is what
 says so.
 
 A new `FieldCleanup` variant therefore carries its null-skip, or it is not one.
+
+### An explicit `drop`
+
+`drop x;` ends the value's life with the release its scope exit would have
+taken. A **local** operand gets that very statement from
+`Walker::mk_dec_stmt` — a buffer plan's `DropArray`, an owning-element array's
+`FreeArray` with its slot walk, an object's `DropOwnedObject` — so a hand
+release and an implicit one cannot drift. The one difference is the null guard: a
+scope-owned local is never null, but a local a `drop` names may have been bound
+from a slot nothing wrote, so a hand release of an object local always runs under
+the guard (`HirStmt::guarded_against_null`). Any other operand is released by its
+type: an owned object (class or trait) runs its destructor then goes back, under
+a null guard because a projection may already be emptied; a dynamic `T[]` field
+or a raw `ptr<T>` keeps the bare `Free`.
+
+What the statement may name is decided before it reaches here. The escape
+analyses file the operand as an **escape**, so the allocation it names is a heap
+one — a stack slot or an arena bump pointer is not something the allocator can
+take back. The type gate (`HirType::is_freeable`) refuses an arena reference
+and a static `T[N]`, and a field read out of a `Shared<T>` / `Weak<T>` payload
+(`HirExpr::is_projected_out_of_refcounted`), which the block's own teardown
+releases. In the flow lattice a dropped field becomes a **place** in the
+`Dropped` state, so a later read through the container is E0506, and the right
+to release is the root's: a field of a borrowed parameter is E0514.
+
+**Slots.** `drop a[i]` releases an element through the same operand-type rule,
+then empties the slot with a store of `null` (`explicit_free::clear_freed_slot`)
+when the access names a slot that can be spelled twice
+(`HirIndexExpr::names_a_stable_slot`: a bare array, a literal or bare-local
+index). The array's teardown walk releases every non-null slot, so the emptied
+one is skipped and its siblings still get the walk — the element disqualifier
+clears exactly that shape (`names_a_clearable_slot`), and no other, so the two
+cannot disagree about whether the store exists. A second `drop` of an emptied
+slot runs under the null guard of an untracked object operand and does nothing.
+A constant-index slot is also a lattice place (`BindingKey::Element`): reading
+it, or dropping it again, is E0506 until a store refills it; a store through a
+variable index forgets every slot state of that array.
+
+**Aliases.** `let a = h.buf;` makes `a` a second name for the field's storage.
+`flow::field_aliases` lists the locals bound once to a field place (or to
+another such alias) and never re-pointed, and not for a field the body also
+stores into — `let old = h.buf; h.buf = fresh; drop old;` releases the storage
+the field used to hold. A `drop` through either spelling marks the other dead.
+In `drop_insertion`, an alias of a field-reading local joins the field's reader
+group, so the clear store is found through any number of hops.
+
+A release cannot be conditional: the release ledger holds one static release per
+backing, so a local dropped on some paths only is withheld on all of them and
+leaks where the drop did not run. See the ledger entry on conditional release.
 
 The synthesised body's `self` receiver is typed `HirType::heap_owned_class`
 (a pointer, like every method), so the `StackDtor` / refcount-drop call
@@ -305,7 +354,7 @@ returned to the allocator.
 class Buffer {
     cells : i32[];
     constructor(n : i64) { self.cells = malloc<i32>(n); }
-    fn close(self) : void { free(self.cells); }
+    fn close(self) : void { drop self.cells; }
 }
 
 fn main() : i32 {
@@ -367,7 +416,7 @@ frame-local object nothing else can name — emits no lock and pushes nothing, s
 it is absent from the chain entirely (see
 [`synchronized`](../../codegen/runtime-interface/synchronized.md)).
 
-`Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. The deferred bodies and the scope releases are not steps of this chain at all — they are HIR statements sema already placed ahead of the terminator, which is why a `defer free(p)` runs before the `synchronized` unlock that englobes it.
+`Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. The deferred bodies and the scope releases are not steps of this chain at all — they are HIR statements sema already placed ahead of the terminator, which is why a `defer drop p` runs before the `synchronized` unlock that englobes it.
 
 ### Freeing a scratch read by the returned value
 

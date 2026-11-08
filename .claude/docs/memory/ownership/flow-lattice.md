@@ -28,7 +28,7 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
               │LiveOwned│   │ LiveBorrow│   entry state, from the param's
               └────┬────┘   └─────┬─────┘   OwnershipKind (Owned → LiveOwned,
                    │              │         Mutable / Borrowed → LiveBorrow)
-          consume  │              │  free(b)
+          consume  │              │  drop b
                    ▼              ▼
               ┌─────────┐   ┌──────────┐
               │Consumed │   │ Dropped  │    a read past either surfaces
@@ -68,7 +68,7 @@ tests in `flow/state.rs` pin both properties.
 | E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501 |
 | E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
-| E0506 | Use after free — read after `free(x)` |
+| E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, or of the alias/field pair after `drop` through the other spelling |
 
 **Reserved in the same range, never minted**: E0503 and E0507. E0507 is held for an unreachable `free`, a rule that needs a reachability analysis this walk does not perform. E0503 carries no rule. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 

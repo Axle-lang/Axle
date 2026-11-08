@@ -72,7 +72,7 @@ The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side
 
 Drop insertion writes the field: `hir_passes::memory::drop_insertion` copies
 the plan's `huge_size` into `free_size` on the `DropArray` it emits, both in
-the scope-exit path and in the explicit-free path.
+the scope-exit path and in the hand-`drop` path.
 
 **Codegen** (`alloc::free::lower_drop_array`):
 - `Some(n)` → emit `__axle_runtime_huge_free(base, n)` (self-routes `munmap` vs `free`)

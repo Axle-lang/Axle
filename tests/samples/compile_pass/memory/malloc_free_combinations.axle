@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// `malloc<T>(n)` and `free(x)` in every arrangement a program actually
+// `malloc<T>(n)` and `drop x` in every arrangement a program actually
 // writes: freed by hand, left to the scope, reassigned mid-life, taken in
 // and out of a loop, and handed across a call boundary.
 //
@@ -8,7 +8,7 @@
 // exit or a crash, never as a wrong number — which is why this runs
 // rather than merely compiling.
 //
-// One arrangement is deliberately absent: `free(x); x = malloc(…); free(x);`
+// One arrangement is deliberately absent: `drop x; x = malloc(…); drop x;`
 // double-frees today. It has its own file under
 // `pending_features/sema_incomplete/`, so this one stays a statement about
 // what works.
@@ -24,7 +24,7 @@ fn main() : i32 {
         if (sum1 != 56) {
             return 1;
         }
-    free(a);
+    drop a;
 
     // 2. allocate and leave it to the scope's own teardown
     let mut b : i32[] = malloc<i32>(8);
@@ -44,7 +44,7 @@ fn main() : i32 {
         if (per[0] != i) {
             return 4;
         }
-        free(per);
+        drop per;
     }
 
     // 5. one allocation per iteration, left to the loop scope
@@ -67,12 +67,12 @@ fn main() : i32 {
             if (sum6 != 56) {
                 return 6;
             }
-        free(tmp);
+        drop tmp;
     }
 
     // 7. a zero-length allocation is still a live, freeable buffer
     let empty : i32[] = malloc<i32>(0);
-    free(empty);
+    drop empty;
 
     return 0;
 }

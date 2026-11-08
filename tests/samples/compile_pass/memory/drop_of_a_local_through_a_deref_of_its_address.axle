@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// `drop *&x` names the same local as `drop x`, so the scope exit must not release
+// it a second time: a hand release and the implicit one are one release.
+class Node {
+    pub v : i32;
+    constructor() { self.v = 1; }
+    drop() { self.v = 0; }
+}
+fn main() : i32 {
+    let mut x = new Node();
+    drop *&x;
+    return 0;
+}

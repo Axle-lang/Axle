@@ -100,7 +100,7 @@ fn main() : i32 {
     if (arr[1].b.value != 51) {
         return 9;
     }
-    free(arr);
+    drop arr;
 
     // The control: the child is bound to a name, which is an address that
     // outlives the read, so the field keeps its pointer — and still reads back

@@ -115,7 +115,7 @@ which reads the claim itself.
 - [`huge-alloc.md`](huge-alloc.md) — `__axle_runtime_huge_alloc` THP (Linux ≥ 2 MiB)
 - [`arena.md`](arena.md) — bump + freelist + 64 KiB chunks + reset
 - [`shared-refcount.md`](shared-refcount.md) — 16 B header (strong + weak `AtomicU32` + `u64` payload size)
-- [`dynamic-arrays.md`](dynamic-arrays.md) — `malloc<T>(n)` / `free(arr)` element-type safety matrix + per-element cleanup walk
+- [`dynamic-arrays.md`](dynamic-arrays.md) — `malloc<T>(n)` / `drop arr` element-type safety matrix + per-element cleanup walk
 
 ## See also
 

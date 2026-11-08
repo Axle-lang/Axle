@@ -3,7 +3,7 @@
 // the old block released a second time.
 //
 //     let c = malloc<i32>(4);
-//     free(c);                 // the block goes back
+//     drop c;                 // the block goes back
 //     c = malloc<i32>(16);     // ← the reassignment used to reclaim it again
 //
 // The reclaim before a store is what keeps a reassignment from leaking the
@@ -17,24 +17,24 @@
 //
 // The direction the fix errs in: the `free` set is flow-insensitive, so a
 // binding freed *anywhere* in the body keeps its reclaim nowhere. Written the
-// other way round — `c = other; free(c);` — the overwritten block leaks
+// other way round — `c = other; drop c;` — the overwritten block leaks
 // instead. A leak is the side to be wrong on.
 fn main() : i32 {
     // 1. free, then reassign, then free again
     let mut c : i32[] = malloc<i32>(4);
     c[0] = 11;
-    free(c);
+    drop c;
     c = malloc<i32>(16);
     c[0] = 22;
     if (c[0] != 22) {
         return 1;
     }
-    free(c);
+    drop c;
 
     // 2. free, then reassign, and leave the second to the scope
     let mut d : i32[] = malloc<i32>(4);
     d[0] = 33;
-    free(d);
+    drop d;
     d = malloc<i32>(8);
     d[0] = 44;
     if (d[0] != 44) {
@@ -55,13 +55,13 @@ fn main() : i32 {
     for (i of 0..8) {
         let mut f : i32[] = malloc<i32>(4);
         f[0] = i;
-        free(f);
+        drop f;
         f = malloc<i32>(8);
         f[0] = i * 2;
         if (f[0] != i * 2) {
             return 4;
         }
-        free(f);
+        drop f;
     }
 
     return 0;

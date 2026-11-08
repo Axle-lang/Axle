@@ -138,7 +138,7 @@ impl Walker<'_> {
             .withdraw(local, |source| accumulators.contains(source));
     }
 
-    /// `s = v;` → `let old = s; s = v; free(old);`.
+    /// `s = v;` → `let old = s; s = v; drop old;`.
     fn release_superseded(&mut self, local: LocalId, store: HirStmt, out: &mut Vec<HirStmt>) {
         let span = store.span;
         let held = self.build_expr(span, HirType::String, HirExprKind::Local(local));

@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// An element of a field of a `Shared<T>` payload is released with the block that
+// holds the field, so a `drop` through one handle is a second release.
+
+class Cell {
+    pub bufs : i32[][];
+
+    constructor() {
+        self.bufs = new i32[][2];
+        self.bufs[0] = new i32[2];
+    }
+}
+
+fn release(h : Shared<Cell>) : void {
+    drop h.bufs[0];
+}
+
+fn main() : i32 {
+    let c : Shared<Cell> = share new Cell();
+    release(c);
+    return 0;
+}

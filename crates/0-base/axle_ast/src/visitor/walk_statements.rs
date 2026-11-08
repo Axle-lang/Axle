@@ -89,7 +89,7 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Defer(deferred) => {
             walk_statement(visitor, deferred);
         }
-        StatementKind::Free(expr) => {
+        StatementKind::Drop(expr) => {
             walk_expression(visitor, expr);
         }
         StatementKind::Throw(expr) => {
@@ -585,9 +585,9 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_statement_free_and_throw_visit_their_expression() {
-        let free_stmt = Statement::new(
-            StatementKind::Free(expr_int(1)),
+    fn test_walk_statement_drop_and_throw_visit_their_expression() {
+        let drop_stmt = Statement::new(
+            StatementKind::Drop(expr_int(1)),
             Span::new(0, 1),
             NodeId::new(0),
         );
@@ -597,7 +597,7 @@ mod tests {
             NodeId::new(0),
         );
         let mut v = AstRecorder::default();
-        walk_statement(&mut v, &free_stmt);
+        walk_statement(&mut v, &drop_stmt);
         walk_statement(&mut v, &throw_stmt);
         assert_eq!(
             v.events,

@@ -14,7 +14,7 @@ class Res {
     }
 
     drop() {
-        free(self.a);
+        drop self.a;
     }
 
     pub fn value(self) : i32 {

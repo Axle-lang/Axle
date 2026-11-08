@@ -10,8 +10,8 @@
 pub mod block;
 pub mod defer;
 pub mod destructure;
+pub mod drop_statement;
 pub mod exceptions;
-pub mod free;
 pub mod if_stmt;
 pub mod loops;
 pub mod nested;
@@ -158,7 +158,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             synchronized::synchronized(ctx, lock, body, stmt.span)
         }
         StatementKind::Defer(inner) => defer::defer(ctx, inner, stmt.span),
-        StatementKind::Free(e) => free::free(ctx, e, stmt.span),
+        StatementKind::Drop(e) => drop_statement::lower(ctx, e, stmt.span),
         StatementKind::SuperCall { args } => super_call::super_call(ctx, args, stmt.span),
 
         StatementKind::Declaration(decl) => nested::lower(ctx, decl, stmt.span),

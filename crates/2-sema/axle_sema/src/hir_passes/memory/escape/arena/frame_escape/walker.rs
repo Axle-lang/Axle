@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
+use axle_hir_facts::place::alias;
 
 use super::classify::alias_source_local;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
@@ -100,6 +101,9 @@ impl<'a> FrameWalker<'a> {
     /// File `expr` as read in a frame-escape position: its allocs, and the local
     /// slot it names, escape.
     pub(super) fn mark_frame(&mut self, expr: &HirExpr) {
+        // The place `*&p` or a block ending in `p` names is `p`'s, as the release
+        // side reads it.
+        let expr = alias::peel_transparent(expr);
         Self::collect_alloc_ids(&mut self.direct, expr, self.local_origins);
         self.record_escaped_slot(expr);
     }
