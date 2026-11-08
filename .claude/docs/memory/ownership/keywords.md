@@ -2,12 +2,14 @@
 
 **What.** A function parameter may carry one of two prefix keywords, `mut` or
 `own`. With no keyword, the parameter is a read-only borrow. The keyword
-records the contract the caller and callee agree on. It does not change the
-runtime representation.
+records the contract the caller and callee agree on. For a class, an exception or
+a trait it does not change the runtime representation.
 
-**Why.** Three contracts cover read, mutate and consume, and they all compile
-to one pointer. Only the checks differ. So the contract is spelled as a
-prefix, not as a type. `Shared<T>` is different, because its layout is
+**Why.** Three contracts cover read, mutate and consume. For a class they all
+compile to one pointer and only the checks differ, so the contract is spelled as
+a prefix, not as a type. A struct, an enum or a scalar crosses as a value today
+(see the limits at the end); the rule that lends them like a class is specified
+in [`aggregates.md`](aggregates.md). `Shared<T>` is different, because its layout is
 distinct, so it is a type (see the last section).
 
 **How.**
@@ -20,16 +22,14 @@ distinct, so it is a type (see the last section).
 
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
-| `x : T` (no keyword) | Borrow, read-only. The caller keeps ownership. | A write to it is refused at compile time (see the note below the table). Zero cost, a pointer copy. |
+| `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | **Not enforced for an ordinary parameter**: a write through it compiles, to the caller's object for a class and to a private copy for a struct. The receiver is enforced (**E0283**, below). |
 | `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
-The three forms share one runtime representation, a single pointer. The
-contract is the only difference.
-
-> **Unverified:** the table's claim that a write to a plain (non-`mut`)
-> parameter is refused by the lvalue lowerer. The receiver case is verified
-> (E0283, below); the parameter case was not traced to its diagnostic.
+For a class, an exception or a trait the three forms share one runtime
+representation, a single pointer, and the contract is the only difference. A
+struct or an enum is passed as an aggregate value, so `mut` on one writes a copy
+(see the limits below).
 
 The compiler's enum for these contracts is `axle_common::OwnershipKind`, with
 three variants: `Borrowed`, `Mutable` and `Owned`.
@@ -147,3 +147,10 @@ not blessed".
 | Write to a plain (non-`mut`) parameter | Refused by the receiver check (E0283) for `self`. The refusal for an ordinary parameter is not traced. | The lvalue lowering in `hir_builder/expr/access_grp/lvalue.rs`. |
 | Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
 | `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Read-only enforcement of an ordinary parameter | Not enforced: `fn w(k : K) { k.n = 1; }` compiles, and so does `fn w(p : P) { p.x = 1; }` on a struct, where it writes a private copy. Only the `self` receiver is checked (E0283). | `hir_checks/ownership/receiver_mut.rs`, extended past the receiver |
+| `mut` on a struct, an enum or a scalar parameter | Writes a copy: the caller's value does not change, with no diagnostic | the by-address parameter in [`aggregates.md`](aggregates.md) |

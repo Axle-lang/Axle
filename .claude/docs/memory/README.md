@@ -55,6 +55,9 @@ Lifecycle of one allocation:
   shared-refcount) and an overview.
 - [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
   lattice (E0501 to E0506) and the `own` to `Shared<T>` transitions.
+  [`ownership/aggregates.md`](ownership/aggregates.md) is the specification
+  (not yet built) of how a struct, an array or an object is owned, lent and
+  shared.
 - [`runtime/`](runtime/) covers allocator routing, the block recycler,
   destructors and `defer`, and the ABI parameter attributes.
 - **Not allocating twice.** The tier a site got says which allocator it
