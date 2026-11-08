@@ -461,7 +461,7 @@ fn method_call_static_method_injects_no_receiver() {
     );
 }
 
-/// `ctx` with a local `x : own <payload>` in scope — the operand `Shared::wrap`
+/// `ctx` with a local `x : own <payload>` in scope — the operand `share`
 /// consumes.
 
 #[test]

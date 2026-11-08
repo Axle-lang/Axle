@@ -80,7 +80,7 @@ pub(in super::super) fn withheld_by_name(
 /// * **index escaped** — a handle whose `rawHandle()` this body read. The
 ///   number it answered has a holder no name in the HIR reaches, so the scope
 ///   releases nothing;
-/// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
+/// * **consumed by a transition** — `share x` / `unshare s`
 ///   reclaim the operand's storage in their own lowering;
 /// * **held by the caller** — every parameter whose convention is not `own`.
 ///   `Borrowed` and `Mutable` both read "caller retains ownership", so storage

@@ -542,6 +542,7 @@ fn malloc_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
             init: Some(ex(
                 HirType::HeapOwned(Box::new(elem.clone())),
                 HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                    init: Default::default(),
                     elem,
                     count: Box::new(count),
                     strategy: Default::default(),

@@ -1221,3 +1221,20 @@ off — bindings resolved to the wrong slot in a stdlib generic body. No
 **Snapshot:** unmoved — the bool is absorbed by the struct's existing padding
 (`HirLocal` stays 112 bytes), and a default `HirFunction` carries no locals, so
 the encoded-length pins do not move either.
+
+## 76 — an array allocation states what its slots hold
+
+**What changed:** one serialized `HirMallocArray` field, `init: ArrayInit`
+(`Unspecified` or `Zeroed`), inserted after `elem`. `new T[n]` promises zeroed
+slots; the stdlib's own `malloc<T>(n)` leaves scalar slots uninitialised.
+
+**Why the bytes move:** `HirMallocArray` is carried inside every body a generic
+stdlib method exports, and bincode is positional: the new enum is written as a
+variant index right after the element type, so every field after it reads one
+byte off. A stale v75 blob read under this layout would take the old `count`
+expression's first byte as the init tag.
+
+**What the mis-decode would have cost:** a bounds count or a buffer strategy
+decoded from the wrong bytes in a stdlib generic body (`ArrayList`, `HashMap`
+growth) — a wrong allocation size, silently. No `#[serde(default)]` helps:
+bincode reports no missing field.

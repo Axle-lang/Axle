@@ -11,11 +11,10 @@
 // `DropOwnedObject { nullable: true }` guard on null, `libc::free(NULL)` and
 // the refcount / weak decrements are no-ops on it).
 //
-// The three spellings used to behave three different ways, and which one was
-// safe depended on how the free was *written* rather than on what it released:
-// `drop() { drop self.data; }` was suppressed, while `drop bx.data` from
-// outside and `fn release(self) { drop self.data; }` both double-freed. The
-// place is now found by identity — the ledger merged `let a = bx.data` onto the
+// The three spellings must behave the same, whatever way the free is *written*:
+// `drop() { drop self.data; }`, `drop bx.data` from outside and
+// `fn release(self) { drop self.data; }` all release the same field. The
+// place is found by identity — the ledger merged `let a = bx.data` onto the
 // field's backing, so freeing through `a` clears the field too.
 //
 // 200 turns turn a double free into a crash rather than a coincidence.
@@ -49,26 +48,26 @@ class Owned {
 
 fn round(turn : i64) : i64 {
     // (1) freed from outside, by naming the place.
-    let mut outside = new Box(malloc<i64>(4));
+    let mut outside = new Box(new i64[4]);
     outside.data[0] = turn;
     let mut seen : i64 = outside.data[0];
     drop outside.data;
 
     // (2) freed through a local that reaches the same storage.
-    let mut aliased = new Box(malloc<i64>(4));
+    let mut aliased = new Box(new i64[4]);
     aliased.data[1] = turn;
     let a = aliased.data;
     seen = seen + a[1];
     drop a;
 
     // (3) freed from inside an ordinary method.
-    let mut inside = new Box(malloc<i64>(4));
+    let mut inside = new Box(new i64[4]);
     inside.data[2] = turn;
     seen = seen + inside.data[2];
     inside.release();
 
     // (4) freed from the destructor, where it always worked.
-    let mut owned = new Owned(malloc<i64>(4));
+    let mut owned = new Owned(new i64[4]);
     owned.data[3] = turn;
     return seen + owned.data[3];
 }

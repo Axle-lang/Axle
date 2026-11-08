@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0039
+// `upgrade` recovers a `Shared<T>` from a `Weak<T>`, not from a `Shared<T>`.
+class Cell { pub n : i32; constructor(n : i32) { self.n = n; } }
+fn main() : i32 {
+    let s = share new Cell(1); let u = upgrade s;
+    return 0;
+}

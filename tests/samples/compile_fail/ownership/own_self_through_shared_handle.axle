@@ -14,7 +14,7 @@ class Pair {
 }
 
 fn main() : i32 {
-    let p : Shared<Pair> = new shared Pair();
+    let p : Shared<Pair> = share new Pair();
     let other : Shared<Pair> = p;
     return p.intoParts() + other.a;
 }

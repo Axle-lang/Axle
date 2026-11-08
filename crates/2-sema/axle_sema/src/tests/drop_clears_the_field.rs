@@ -27,7 +27,7 @@ fn field_clears(program: &HirProgram, function: &str) -> usize {
 
 const HOLDS: &str = "class Holds {
         pub buf : i32[];
-        constructor() { self.buf = malloc<i32>(4); }
+        constructor() { self.buf = new i32[4]; }
     }\n";
 
 fn clears_through(release_of: &str) -> usize {

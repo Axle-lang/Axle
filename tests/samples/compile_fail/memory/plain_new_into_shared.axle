@@ -5,8 +5,8 @@
 // promotion through (the signature's return type carries a redundant
 // owning layer), and at runtime the shared inc/dec/free would read the
 // strong/weak counts off unrelated memory and corrupt the heap — a
-// segfault, not a diagnostic. Construct it with `new shared Report(42)`,
-// or share an existing value with `Shared::wrap(...)`.
+// segfault, not a diagnostic. Construct it with `share new Report(42)`,
+// or share an existing value with `share ...`.
 class Report {
     data : i64,
     constructor(d : i64) { self.data = d; }

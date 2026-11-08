@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0039
-// `Shared::wrap` moves an object's fields behind a refcount header, so a
+// `share` moves an object's fields behind a refcount header, so a
 // payload that is not a class — here a primitive, which has no fields at all —
 // has nothing for the transition to copy.
 fn main() : void {
     let x : i32 = 3;
-    let s = Shared::wrap(x);
+    let s = share x;
     println(s);
 }

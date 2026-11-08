@@ -33,7 +33,7 @@ fn highOf(addr : i64, i : i32) : u32 {
 }
 
 fn main() : i32 {
-    let mut buf : i8[] = malloc<i8>(32);
+    let mut buf : i8[] = new i8[32];
     for (i of 0..32) { buf[i] = 0 as i8; }
     let base : i64 = bufferAddr(buf);
 

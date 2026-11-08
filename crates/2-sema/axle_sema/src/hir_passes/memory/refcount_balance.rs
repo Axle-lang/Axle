@@ -280,7 +280,7 @@ impl<'a> Walker<'a> {
     /// destructor when the value is torn down (`StackDtor`). Either takes a
     /// new strong reference, so the inc balances the pair; `MovedOutCollector`
     /// moves neither out, so the source keeps its own dec — co-own, not a
-    /// move. A fresh-allocation operand (`new shared T()` / `Shared`-returning
+    /// move. A fresh-allocation operand (`share new T()` / `Shared`-returning
     /// call) gets none: its strong count already starts at 1 and *is* the
     /// aggregate's ownership, exactly like a fresh `SharedAlloc` binding.
     ///
@@ -935,7 +935,7 @@ mod tests {
         );
     }
 
-    /// A field built by `new shared T()` starts its own count at 1, which is
+    /// A field built by `share new T()` starts its own count at 1, which is
     /// the struct's — no inc.
     #[test]
     fn test_balance_struct_literal_fresh_shared_field_emits_no_inc() {

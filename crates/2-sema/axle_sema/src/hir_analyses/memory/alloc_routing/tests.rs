@@ -173,6 +173,7 @@ fn bool_zero_fill_small_routes_stack_alloca() {
 #[test]
 fn malloc_array_positive_literal_skips_runtime_check() {
     let m = HirMallocArray {
+        init: Default::default(),
         elem: HirType::I32,
         count: Box::new(lit_int(16, HirType::I32)),
         strategy: HirAllocStrategy::default(),
@@ -188,6 +189,7 @@ fn malloc_array_positive_literal_skips_runtime_check() {
 #[test]
 fn malloc_array_dynamic_count_keeps_runtime_check() {
     let m = HirMallocArray {
+        init: Default::default(),
         elem: HirType::I32,
         count: Box::new(HirExpr::new(
             HirNodeId::new(0),
@@ -209,6 +211,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
 fn malloc_array_huge_total_routes_huge_alloc() {
     // i32[800_000] → 3_200_000 bytes ≥ 2 MiB.
     let m = HirMallocArray {
+        init: Default::default(),
         elem: HirType::I32,
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
@@ -223,6 +226,7 @@ fn malloc_array_huge_total_routes_huge_alloc() {
 
 fn confined_malloc(elem: HirType, count: HirExpr) -> HirMallocArray {
     HirMallocArray {
+        init: Default::default(),
         elem,
         count: Box::new(count),
         strategy: HirAllocStrategy::default(),

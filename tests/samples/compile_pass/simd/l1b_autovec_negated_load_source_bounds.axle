@@ -14,8 +14,8 @@
 // `s`, and the program runs to completion instead — a different exit code,
 // which is what this sample locks.
 fn main() : i32 {
-    let mut d : i32[] = malloc<i32>(16);
-    let mut s : i32[] = malloc<i32>(8);
+    let mut d : i32[] = new i32[16];
+    let mut s : i32[] = new i32[8];
 
     for (i of 0..8) {
         s[i] = i + 1;

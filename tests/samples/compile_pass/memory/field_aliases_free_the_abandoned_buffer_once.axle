@@ -25,14 +25,14 @@ class Holder {
 }
 
 fn round(turn : i64) : i64 {
-    let mut h = new Holder(malloc<i64>(4));
+    let mut h = new Holder(new i64[4]);
     h.buf[0] = turn;
     // One buffer, two names, neither of them its owner.
     let a = h.buf;
     let b = h.buf;
     let sum : i64 = a[0] + b[0];
     // The field abandons that buffer; `a` and `b` still reach it.
-    h.buf = malloc<i64>(4);
+    h.buf = new i64[4];
     h.buf[0] = turn;
     return sum + h.buf[0];
 }

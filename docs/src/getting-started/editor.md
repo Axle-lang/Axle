@@ -171,7 +171,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `try` / `throw` / `catche` | `try … catch`, a `throw`, and the inline-catch expression |
 | `defer` | `defer cleanup();` |
 | `spawn` / `awaitall` | A spawn + await pair / `await all` over `Future<T>[]` |
-| `sync` / `shared` | `synchronized (lock) { … }` / `new shared T(…)` |
+| `sync` / `shared` | `synchronized (lock) { … }` / `share new T(…)` |
 | `vfor` / `ufor` | `@vectorize` / `@unroll(n)` over a loop |
 | `doc` | Doc-comment skeleton |
 | `extern` | `extern "C" fn` under its own symbol name |

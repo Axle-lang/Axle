@@ -1,4 +1,4 @@
-//! `Shared::wrap(own x)` / `Shared::try_unwrap(s)` codegen.
+//! `share x` / `unshare s` codegen.
 //!
 //! Both transitions move ownership across the `own` ↔ `Shared<T>` boundary and
 //! both **consume** their operand: sema marks it `Consumed` in the ownership
@@ -34,7 +34,7 @@ use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// `Shared::wrap(own x)`: moves the single-owner payload at `inner` into a
+/// `share x`: moves the single-owner payload at `inner` into a
 /// fresh refcounted slot and reclaims the old buffer.
 ///
 /// `result_ty` is `HeapShared<T>`; `T`'s struct layout gives the copy size and
@@ -52,9 +52,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     let st = cg.resolve_struct_type(elem_id)?;
     let size = cg.struct_alloc_size_i64(st)?;
 
-    let src = cg
-        .lower_expr(inner)?
-        .expect_pointer("Shared::wrap source")?;
+    let src = cg.lower_expr(inner)?.expect_pointer("share source")?;
     let shared = downcast::expect_ptr(
         RuntimeCall::new(cg, symbol::SHARED_ALLOC)
             .arg(size)
@@ -73,7 +71,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     Ok(shared.into())
 }
 
-/// `Shared::try_unwrap(s)`: recovers sole ownership when this handle held the
+/// `unshare s`: recovers sole ownership when this handle held the
 /// last strong reference, else releases it and returns `None`.
 ///
 /// `result_ty` is `Nullable<own T>` (an opaque pointer): `Some` is the
@@ -90,9 +88,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let st = cg.resolve_struct_type(elem_id)?;
     let size = cg.struct_alloc_size_i64(st)?;
 
-    let shared = cg
-        .lower_expr(inner)?
-        .expect_pointer("Shared::try_unwrap source")?;
+    let shared = cg.lower_expr(inner)?.expect_pointer("unshare source")?;
 
     // No HIR `RefcountDec` node carries this decrement, so the atomicity comes
     // from the class here rather than from a stamped field.
@@ -141,7 +137,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     )?)
 }
 
-/// `Shared::downgrade(s)`: bumps the weak count and returns the `Weak<T>`, which
+/// `downgrade s`: bumps the weak count and returns the `Weak<T>`, which
 /// aliases the same refcount block.
 pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -153,7 +149,7 @@ pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
         .build_basic(labels::LL_DOWNGRADE)
 }
 
-/// `Weak::upgrade(w)`: a `Shared<T>` if the payload is alive, else null
+/// `upgrade w`: a `Shared<T>` if the payload is alive, else null
 /// (`Nullable<Shared<T>>` is an opaque pointer, as `axle_weak_upgrade` returns).
 pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

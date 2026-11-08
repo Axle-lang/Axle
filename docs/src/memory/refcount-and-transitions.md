@@ -1,6 +1,6 @@
 ---
 title: "Refcount and transitions"
-description: "Inside Shared<T>: what gets allocated, how the reference-count atomics are ordered, and how the Shared::wrap / try_unwrap transitions lower."
+description: "Inside Shared<T>: what gets allocated, how the reference-count atomics are ordered, and how the share / unshare transitions lower."
 tags: ["memory", "refcount", "shared", "atomics"]
 ---
 
@@ -10,18 +10,18 @@ This is the deep-dive companion to [`Shared<T>` reference
 counting](./shared.md) — read that page first for what a
 reference count *is* and how to use `Shared<T>`. Here we open the
 box: what's actually allocated, how the atomics are ordered, and
-how the explicit `Shared::wrap` / `Shared::try_unwrap` transitions
+how the explicit `share` / `unshare` transitions
 lower to IR.
 
-Both transitions are fully implemented: `Shared::wrap` emits the
+Both transitions are fully implemented: `share x` emits the
 shared allocation and copies the owned payload in;
-`Shared::try_unwrap` emits the speculative decrement and the
+`unshare s` emits the speculative decrement and the
 unique-branch recovery.
 
 **What this page covers:** the 16-byte header's layout · the memory ordering
 of each refcount operation · when the counter is atomic and when it is a plain
-load and add · the overflow guard · the exact emission of `Shared::wrap` and
-`Shared::try_unwrap` · what is not built.
+load and add · the overflow guard · the exact emission of `share` and
+`unshare` · what is not built.
 
 ## Header layout
 
@@ -150,7 +150,7 @@ The weak upgrade path has the same guard: when its strong count would
 overflow it aborts the process too. `Arc<T>` in Rust's standard library
 makes the same trade-off on clone, so the per-clone overhead is identical.
 
-## `Shared::wrap` lowering
+## `share` lowering
 
 ```axle
 class Cache {
@@ -160,7 +160,7 @@ class Cache {
 
 fn promote() : Shared<Cache> {
     let owned = new Cache();                    // uniquely owned
-    let s : Shared<Cache> = Shared::wrap(owned); // owned consumed
+    let s : Shared<Cache> = share owned; // owned consumed
     return s;
 }
 ```
@@ -177,7 +177,7 @@ The source binding is consumed at compile time (`own` semantics), so no
 scope-exit cleanup runs on it later. The class identity is preserved
 exactly; no constructor is re-invoked.
 
-## `Shared::try_unwrap` lowering
+## `unshare` lowering
 
 ```axle
 class Cache {
@@ -186,7 +186,7 @@ class Cache {
 }
 
 fn recover(s : Shared<Cache>) : i32 {
-    let owned = Shared::try_unwrap(s);   // unique value, or null
+    let owned = unshare s;   // unique value, or null
     if (owned == null) {
         return -1;
     }
@@ -203,7 +203,7 @@ value before the decrement:
   `Acquire` fence is taken before the copy, so the copy sees every write
   a prior holder made.
 - **Count was greater than 1.** Return `null`. There is **no**
-  restore-increment: `try_unwrap` consumes `s` uniformly, so on the
+  restore-increment: `unshare` consumes `s` uniformly, so on the
   contended outcome your reference is genuinely released. The surviving
   holders keep the object alive and free it at their own scope exits.
 
@@ -211,7 +211,7 @@ The nullable result lowers to a plain pointer (`null` means no value), so
 the two branches merge in a single `phi`. The value recovered on the
 unique branch is an ordinary owned heap object: its scope-exit cleanup
 frees it exactly once, unless you move it on (return it, store it,
-re-wrap it).
+re-share it).
 
 ---
 
@@ -222,14 +222,14 @@ re-wrap it).
 | The counter is 32 bits per direction | a program with more than 2³² live references to one object is already broken; the `inc` path aborts rather than wrapping |
 | There is no cycle collector | the counts are the only reachability information the runtime keeps |
 | Thread-locality is per class, not per value | two handles to one object always share the class, hence the same atomicity |
-| Both transitions consume their source | `Shared::wrap` consumes the owned value; `Shared::try_unwrap` consumes the handle on either outcome |
+| Both transitions consume their source | `share x` consumes the owned value; `unshare s` consumes the handle on either outcome |
 | The class identity is copied exactly, not reconstructed | no constructor runs during either transition |
 
 ## Limits / Uncabled
 
 | Feature | State | Detail or workaround |
 |---|---|---|
-| `Shared::try_unwrap` of a shared array | Refused with **E0766**. | Keep the array in its shared handle; share a class that holds the array instead. |
+| `unshare` of a shared array | Refused with **E0766**. | Keep the array in its shared handle; share a class that holds the array instead. |
 | Thread-locality through a global variable | The analysis reads signatures and field graphs, not globals. A class reachable from two threads only through a global is not seen as escaping. | Do not publish a `Shared<T>` handle through a global variable that another thread reads. Pass it through `spawn` or a `Thread` argument instead. |
 
 ## See also

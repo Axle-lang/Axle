@@ -17,7 +17,7 @@ fn declare_owned_x(ctx: &mut LowerCtx, payload: HirType) {
     );
 }
 
-/// `Shared::wrap(own_t)` lowers to a `ShareOwned` node typed
+/// `share own_t` lowers to a `ShareOwned` node typed
 /// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
 #[test]
 fn shared_wrap_returns_heapshared() {
@@ -36,8 +36,7 @@ fn shared_wrap_returns_heapshared() {
     });
     declare_owned_x(&mut ctx, HirType::User(class));
     let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
-    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
-        .expect("Shared::wrap must lower to an intrinsic");
+    let call = shared_call::share(&mut ctx, &arg, sp());
     assert!(matches!(call.kind, HirExprKind::ShareOwned(_)));
     assert_eq!(call.ty, HirType::HeapShared(Box::new(HirType::User(class))));
     assert!(
@@ -48,34 +47,19 @@ fn shared_wrap_returns_heapshared() {
 }
 
 /// A payload with no class has no fields to copy behind the refcount header,
-/// so `Shared::wrap` refuses it at the call and lowers to a recovery node.
+/// so `share` refuses it at the call and lowers to a recovery node.
 #[test]
 fn shared_wrap_of_a_primitive_payload_is_refused() {
     let mut ctx = LowerCtx::new();
     declare_owned_x(&mut ctx, HirType::I32);
     let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
-    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
-        .expect("Shared::wrap lowers to a recovery node on a refused payload");
+    let call = shared_call::share(&mut ctx, &arg, sp());
     assert!(matches!(call.kind, HirExprKind::Error));
     let codes: Vec<ErrorCode> = ctx.errors.iter().map(|e| e.code).collect();
     assert_eq!(codes, vec![ErrorCode::E0039]);
 }
 
-/// `Shared::wrap()` with the wrong argument count is an arity error —
-/// the intrinsic still returns a recovery node so lowering continues.
-#[test]
-fn shared_wrap_arity_error() {
-    let mut ctx = LowerCtx::new();
-    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[], sp())
-        .expect("Shared::wrap must lower (to a recovery node) even on arity error");
-    assert!(matches!(call.kind, HirExprKind::Error));
-    assert!(
-        !ctx.errors.is_empty(),
-        "Shared::wrap() with 0 args must emit an arity diagnostic"
-    );
-}
-
-/// `Weak::upgrade(weak_t)` lowers to `UpgradeWeak` typed
+/// `upgrade weak_t` lowers to `UpgradeWeak` typed
 /// `Nullable<Shared<T>>` — the payload may have been reclaimed.
 #[test]
 fn weak_upgrade_returns_nullable_shared() {
@@ -94,8 +78,7 @@ fn weak_upgrade_returns_nullable_shared() {
         },
     );
     let arg = Expression::new(ExpressionKind::Identifier("w".into()), sp(), NodeId::new(0));
-    let call = weak_call::weak_transition_call(&mut ctx, "upgrade", &[arg], sp())
-        .expect("Weak::upgrade must lower to an intrinsic");
+    let call = weak_call::upgrade(&mut ctx, &arg, sp());
     assert!(matches!(call.kind, HirExprKind::UpgradeWeak(_)));
     assert_eq!(
         call.ty,

@@ -23,7 +23,7 @@ fn main() : i32 {
     if (!(flags.get(0) ?? false)) { return 1; }
     if (flags.get(1) ?? true) { return 2; }
 
-    let raw : bool[] = malloc<bool>(4);
+    let raw : bool[] = new bool[4];
     unsafe {
         setUnchecked(raw, 1, true);
         setUnchecked(raw, 2, false);

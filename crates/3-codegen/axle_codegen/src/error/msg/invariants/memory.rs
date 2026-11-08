@@ -145,7 +145,7 @@ pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
 /// An uninitialised `malloc<T>(n)` stamped with a calloc or shared tier.
 pub const MALLOC_ARRAY_UNEXPECTED_TIER: &str =
     "malloc_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
-     malloc<T>(n) site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
+     new T[n] site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
 /// A frame-placed buffer whose byte size is not a compile-time constant.
 pub const MALLOC_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
     "malloc_array: sema placed the buffer in the frame but its byte size is not a compile-time \
@@ -154,10 +154,10 @@ pub const MALLOC_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
 pub const MALLOC_ARRAY_FRAME_SLOT_PAST_STACK_CAP: &str =
     "malloc_array: sema placed the buffer in the frame but its region exceeds the stack \
      allocation cap";
-/// A frame-placed buffer that also needs a zeroed region or a realloc.
+/// A frame-placed buffer that also supersedes another buffer.
 pub const MALLOC_ARRAY_FRAME_SLOT_NEEDS_HEAP: &str =
-    "malloc_array: sema placed the buffer in the frame but also asked for a zeroed data region \
-     or a realloc of a superseded buffer, both of which need a heap block";
+    "malloc_array: sema placed the buffer in the frame but also asked for a realloc of a \
+     superseded buffer, which needs a heap block";
 /// The huge tier on a dynamic count, which sema stamps only for constants.
 pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
     "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \

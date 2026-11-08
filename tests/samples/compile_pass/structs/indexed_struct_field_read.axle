@@ -46,7 +46,7 @@ fn main() : i32 {
     }
     if (fixed[2].k + fixed[0].v != 13) { return 3; }
 
-    let mut heap : Entry[] = malloc<Entry>(4);
+    let mut heap : Entry[] = new Entry[4];
     for (i of 0..4) {
         heap[i] = entry(i);
     }

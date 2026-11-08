@@ -14,7 +14,8 @@
 //! allocation site**, so a declaration inside a loop re-initialises it on every
 //! iteration while sharing one slot. Nothing is freed: the frame reclaims it, and
 //! `drop_insertion` filed no release against the same stamp. The contents are
-//! uninitialised, as `malloc`'s are.
+//! uninitialised, as `malloc`'s are, unless the site asked for a zeroed region
+//! (`new T[n]`), which is one `memset` over the slot before the header is laid.
 //!
 //! Entry: a constant count and the stack-cap bound sema already applied; both are
 //! re-checked here and refused as typed errors, because a slot sized from a
@@ -29,7 +30,7 @@ use axle_codegen_kernel::ir::{Int, Value};
 use axle_codegen_kernel::types;
 
 use super::array_size::{array_total_bytes, ArraySize, CountBound};
-use super::malloc_array::write_array_header;
+use super::malloc_array::{write_array_header, DataInit};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -50,6 +51,7 @@ pub(super) fn frame_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: Int<'ctx>,
+    init: DataInit,
 ) -> Result<Value<'ctx>, CodegenError> {
     let total = array_total_bytes(
         cg,
@@ -69,6 +71,10 @@ pub(super) fn frame_array<'ctx, 'hir>(
     let word = cg.types().int(IntBits::B64);
     let region_ty = types::array_type_of(word, bytes.div_ceil(REGION_WORD_BYTES))?;
     let region = cg.entry_slot(region_ty.into(), labels::LL_FRAME_ARRAY_REGION)?;
+    if init == DataInit::Zeroed {
+        let zero = cg.types().int(IntBits::B8).const_zero();
+        cg.memset_buffer(region.ptr(), REGION_WORD_BYTES as u32, zero, total)?;
+    }
     let user = write_array_header(cg, region.ptr(), count)?;
     Ok(user.into())
 }

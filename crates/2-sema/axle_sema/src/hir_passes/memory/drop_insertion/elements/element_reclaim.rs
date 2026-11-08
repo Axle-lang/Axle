@@ -586,6 +586,7 @@ mod tests {
                 value: Box::new(expr(
                     dyn_big(),
                     HirExprKind::MallocArray(HirMallocArray {
+                        init: Default::default(),
                         elem: big(),
                         count: Box::new(int(8)),
                         strategy: HirAllocStrategy::default(),

@@ -111,11 +111,11 @@ fn process(cache : Shared<Cache>, mut counter : i32) {
 }
 ```
 
-The constructor sugar `new shared T(...)` produces a `Shared<T>` value:
+The constructor sugar `share new T(...)` produces a `Shared<T>` value:
 
 ```axle
-let p : Shared<Cell> = new shared Cell(42)
-let q = new shared Cell(7)              // type inferred as Shared<Cell>
+let p : Shared<Cell> = share new Cell(42)
+let q = share new Cell(7)              // type inferred as Shared<Cell>
 ```
 
 See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) for the

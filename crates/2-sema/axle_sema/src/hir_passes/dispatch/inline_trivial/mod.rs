@@ -909,7 +909,7 @@ mod tests {
             class Table {
     pub(file) xs : i32[];
     pub(file) label : string;
-            constructor() { self.xs = malloc<i32>(4); self.label = \"t\"; }
+            constructor() { self.xs = new i32[4]; self.label = \"t\"; }
             pub(file) fn at(self, p : i32) : Pair { return Pair { a: self.xs[p], b: self.xs[p] }; }
             pub(file) fn name(self) : string { return self.label; }
             pub(file) fn first(self) : i32 { return self.xs[0]; }

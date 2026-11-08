@@ -235,6 +235,13 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
+    /// Whether this is a `Weak<T>` handle, or one that may be null: the operand
+    /// `upgrade` takes.
+    pub fn is_weak_handle(&self) -> bool {
+        matches!(self, HirType::HeapWeak(_))
+            || matches!(self, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapWeak(_)))
+    }
     /// `true` for types a user `drop ...` may release: the owning /
     /// borrowing pointer variants, a **dynamic** `T[]` (lowered as
     /// `malloc<T>(n)`), and the raw `ptr` type (libc bindings).

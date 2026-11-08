@@ -190,7 +190,7 @@ fn add_cell_class(hir: &mut HirProgram) -> axle_hir::TypeId {
     })
 }
 
-/// `new shared Cell(...)` (a throw-free ctor) lowers to `axle_shared_alloc`
+/// `share new Cell(...)` (a throw-free ctor) lowers to `axle_shared_alloc`
 /// with **no** post-allocation `axle_has_exception` poll: the alloc aborts on
 /// OOM rather than raising a catchable exception, so it cannot throw.
 #[test]

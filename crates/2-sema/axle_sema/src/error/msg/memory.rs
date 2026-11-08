@@ -12,9 +12,15 @@ use crate::error::SemanticError;
 
 impl SemanticError {
     def_error!(
+        malloc_is_not_a_word() = E0001,
+        "`malloc` is not a word of the language — write `new T[n]`",
+        hint = "`new T[n]` allocates a buffer of `n` zeroed slots; the element type is                 always written, and the buffer is released like any other owner."
+    );
+
+    def_error!(
         shared_array_not_allocated_here() = E0766,
-        "`Shared::wrap` shares an array only as it is allocated",
-        hint = "Write the allocation inside the call — `Shared::wrap(malloc<T>(n))`: the \
+        "`share` takes an array only as it is allocated",
+        hint = "Write the allocation inside the call — `share new T[n]`: the \
                 array is then allocated in the shared tier, where its count lives. An \
                 array allocated elsewhere is released by its own tier."
     );
@@ -37,7 +43,7 @@ impl SemanticError {
 
     def_error!(
         shared_array_try_unwrap() = E0766,
-        "`Shared::try_unwrap` does not take a `Shared<T[]>`",
+        "`unshare` does not take a `Shared<T[]>`",
         hint = "The transition copies a class payload out of the shared block; an array \
                 has no class layout to copy. Read or write the array through the handle."
     );

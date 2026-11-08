@@ -14,12 +14,12 @@ class Ring {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.buf = malloc<i64>(16);
+        self.buf = new i64[16];
     }
     pub fn regrow(mut self, newCap : i64) : void {
         self.cap = newCap;
         self.mask = newCap - 1;
-        self.buf = malloc<i64>(newCap);
+        self.buf = new i64[newCap];
     }
     // Forwards a parameter the analysis cannot bound, so `cap >= 1` never
     // becomes a class invariant the barrier's kill could be re-injected across.

@@ -18,7 +18,7 @@
 // exit codes: 1 the aligned round trip · 2 the straddled low word
 // 3 the straddled high word
 fn main() : i32 {
-    let buf : i8[] = malloc<i8>(64);
+    let buf : i8[] = new i8[64];
     let mut total : u32 = 0;
     unsafe {
         let mut words : ptr<u32> = buf as ptr<u32>;

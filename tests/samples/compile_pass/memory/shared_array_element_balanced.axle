@@ -40,9 +40,9 @@ fn main() : i32 {
         *i = 0;
     }
 
-    let p : Shared<Guard> = new shared Guard(cell); // count 1
+    let p : Shared<Guard> = share new Guard(cell); // count 1
     {
-        let mut arr : Shared<Guard>[] = malloc<Shared<Guard>>(2);
+        let mut arr : Shared<Guard>[] = new Shared<Guard>[2];
         arr[0] = p; // inc → count 2
         let z : i32 = 0;
     } // arr freed: per-slot dec → count 1; p still alive

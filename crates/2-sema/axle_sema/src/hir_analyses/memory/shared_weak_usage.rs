@@ -9,7 +9,7 @@
 //! Every shared object carries a weak count that the last strong drop
 //! decrements (atomically, with an `Acquire` fence) through
 //! `axle_shared_free`, coordinating with a concurrent `Weak` drop. A `Weak`
-//! only ever comes from `Shared::downgrade` (`HirExprKind::Downgrade`), and
+//! only ever comes from `downgrade` (`HirExprKind::Downgrade`), and
 //! the stdlib is itself `Weak`-free (it never downgrades, so nothing creates
 //! a weak reference behind the FFI). So if the **user** program contains no
 //! `Downgrade` node and no `HeapWeak` type, every shared object's weak count

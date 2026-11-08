@@ -8,7 +8,7 @@ use super::analyze_code;
 
 const CELL: &str = "class Cell {
         pub buf : i32[];
-        constructor() { self.buf = malloc<i32>(2); }
+        constructor() { self.buf = new i32[2]; }
     }";
 
 #[test]

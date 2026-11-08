@@ -12,12 +12,12 @@ class Store {
     pub data : i32[];
 
     constructor() {
-        self.data = malloc<i32>(2);
+        self.data = new i32[2];
     }
 }
 
 fn main() : i32 {
-    let mut stores : Store[] = malloc<Store>(2);
+    let mut stores : Store[] = new Store[2];
     stores[0] = new Store();
     stores[1] = new Store();
     drop stores;

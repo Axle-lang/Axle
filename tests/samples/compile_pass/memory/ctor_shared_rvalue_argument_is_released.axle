@@ -40,11 +40,11 @@ class Holder {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     {
         // The `Shared` is written inline as the constructor's argument: the
         // field co-owns it, and the caller's own reference must be given back.
-        let h : Holder = new Holder(new shared Guard(ctr));
+        let h : Holder = new Holder(share new Guard(ctr));
     }
     if (ctr.hits != 1) { return 1; }
     return 0;

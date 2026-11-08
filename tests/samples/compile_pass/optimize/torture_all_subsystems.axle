@@ -15,7 +15,7 @@
 //
 // # The two rules every claim here obeys
 //
-//   * EVERY slot of EVERY buffer is written before it is read. `malloc<T>(n)`
+//   * EVERY slot of EVERY buffer is written before it is read. `new T[n]`
 //     does not zero, and a read of uninitialised heap is indistinguishable from
 //     a miscompile — it is not a test of anything.
 //   * NO explicit `drop`. Memory management is compiler-inferred, so an owned
@@ -59,7 +59,7 @@ class Ring {
         self.cap = 16;
         self.mask = 15;
         self.len = 0;
-        self.data = malloc<i64>(16);
+        self.data = new i64[16];
         // `slot()` reads the whole [0, cap) range through the mask while `push`
         // only writes [0, len) — so every slot must be defined up front.
         let mut z : i64 = 0;
@@ -86,7 +86,7 @@ class Ring {
     // A prefix sum over a length the CALLER must justify — the interprocedural
     // entry-precondition path. A method rather than a free function because an
     // array does not cross a free function's boundary in Axle: neither a
-    // `malloc<T>(n)` buffer (an `i64*`) nor a static `i64[N]` coerces to `i64[]`.
+    // `new T[n]` buffer (an `i64*`) nor a static `i64[N]` coerces to `i64[]`.
     pub fn sumPrefix(self, n : i64) : i64 {
         let mut t : i64 = 0;
         let mut i : i64 = 0;
@@ -262,7 +262,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // ======================================================================
     // 50s — heap buffers via malloc<T> (no explicit free: inferred)
     // ======================================================================
-    let mut heap : i64[] = malloc<i64>(24);
+    let mut heap : i64[] = new i64[24];
     let mut hw : i64 = 0;
     while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
     let mut hsum : i64 = 0;
@@ -271,7 +271,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (hsum != 552) { return 50; }                 // 2 * (0+1+..+23) = 2 * 276
 
     // A second, differently sized buffer live at the same time.
-    let mut heap2 : i64[] = malloc<i64>(10);
+    let mut heap2 : i64[] = new i64[10];
     let mut h2w : i64 = 0;
     while (h2w < 10) { heap2[h2w] = heap[h2w] + 1; h2w = h2w + 1; }
     let mut h2sum : i64 = 0;

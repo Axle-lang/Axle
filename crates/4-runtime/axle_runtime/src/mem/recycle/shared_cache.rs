@@ -2,7 +2,7 @@
 //!
 //! # Why it exists
 //!
-//! Every `new shared T()` allocates a fresh block and every last-strong drop
+//! Every `share new T()` allocates a fresh block and every last-strong drop
 //! frees it. A churn-heavy program (a hot loop that allocates one node per
 //! iteration and drops the previous) hands the global allocator a stream of
 //! same-size `alloc` / `dealloc` pairs — a locked, general-purpose path that

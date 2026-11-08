@@ -233,7 +233,6 @@ fn test_expr_new() {
             class_name: "MyClass".to_string(),
             args: vec![],
             generic_args: vec![],
-            shared: false,
         },
         Span::new(0, 9),
         NodeId::new(0),
@@ -620,3 +619,29 @@ fn test_expr_resolved_type_set() {
 }
 
 // ============================================================================
+
+#[test]
+fn test_new_array_carries_its_element_type_and_count() {
+    let count = Expression::new(
+        ExpressionKind::IntLiteral(8),
+        Span::new(8, 9),
+        NodeId::new(1),
+    );
+    let expr = Expression::new(
+        ExpressionKind::NewArray {
+            element_type: AxleType::I32,
+            count: Box::new(count),
+        },
+        Span::new(0, 10),
+        NodeId::new(2),
+    );
+    let ExpressionKind::NewArray {
+        element_type,
+        count,
+    } = &expr.kind
+    else {
+        panic!("expected NewArray");
+    };
+    assert!(matches!(element_type, AxleType::I32));
+    assert!(matches!(count.kind, ExpressionKind::IntLiteral(8)));
+}

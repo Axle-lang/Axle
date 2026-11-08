@@ -113,7 +113,7 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
 ///
 /// "The source holds a count throughout" is a claim about the **source**. A
 /// re-pointed source (`cur = other`) releases its old referent at the store, and
-/// a source read from a consuming position (a call argument, a `Shared::try_unwrap`
+/// a source read from a consuming position (a call argument, a `unshare`
 /// or `downgrade` transition, a `return`, a `spawn`) hands its reference on; either
 /// way the elided retain was paying for a later read.
 ///
@@ -173,7 +173,7 @@ struct Coverage<'a> {
     /// outlives the alias" means *declared earlier*, not "in an enclosing block":
     /// bindings of one block die in reverse order, so an earlier source is alive
     /// for the alias's whole life. An enclosing-block rule would exclude the shape
-    /// this exists for, `let cur = new shared Node(..); let alias = cur;`.
+    /// this exists for, `let cur = share new Node(..); let alias = cur;`.
     declared: HashSet<LocalId>,
     aliases_of_an_enclosing_binding: HashSet<LocalId>,
     /// How many times each local is read, anywhere in the body.

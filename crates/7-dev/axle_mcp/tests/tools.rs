@@ -974,7 +974,7 @@ fn test_matrix_rejects_an_unknown_transform() {
 #[test]
 fn test_why_summary_spans_several_passes() {
     const SRC: &str = "fn q(a : i64, b : i64) : i64 {\n\
-                       \x20   let xs : i64[] = malloc<i64>(8);\n\
+                       \x20   let xs : i64[] = new i64[8];\n\
                        \x20   return (a / b) + xs[0];\n\
                        }\n\
                        fn main() : i32 { return 0; }";
@@ -1672,7 +1672,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 #[test]
 fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
     const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
-                             constructor() { self.items = malloc<i64>(4); } }\n\
+                             constructor() { self.items = new i64[4]; } }\n\
                              fn main() : i32 { let mut b : Bag = new Bag(); \
                              return b.items.length as i32; }";
     const NOTHING_TO_FREE: &str = "fn main() : i32 { return 0; }";
@@ -1772,7 +1772,7 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     const TWO_ENTRIES: &str = "fn main() : i32 {\n\
                                \x20   let mut n : i64 = 0;\n\
                                \x20   for (i of 0..70000) { n = n + 1; }\n\
-                               \x20   let mut big : i64[] = malloc<i64>(n);\n\
+                               \x20   let mut big : i64[] = new i64[n];\n\
                                \x20   big[3] = 7;\n\
                                \x20   let v : i64 = big[3];\n\
                                \x20   drop big;\n\
@@ -1956,8 +1956,8 @@ class Other {\n\
     pub n : i32;\n\
 }\n\
 class Holder {\n\
-    a : Item[] = malloc<Item>(2);\n\
-    b : Item[] = malloc<Item>(2);\n\
+    a : Item[] = new Item[2];\n\
+    b : Item[] = new Item[2];\n\
     pub fn fill(mut self) : void {\n\
         self.a[0] = new Item(1);\n\
         self.b[0] = self.a[0];\n\
@@ -1978,8 +1978,8 @@ class Item {\n\
     drop() { }\n\
 }\n\
 class Holder {\n\
-    a : Item[] = malloc<Item>(2);\n\
-    b : Item[] = malloc<Item>(2);\n\
+    a : Item[] = new Item[2];\n\
+    b : Item[] = new Item[2];\n\
     pub fn fill(mut self) : void {\n\
         self.a[0] = new Item(1);\n\
         self.b[0] = new Item(2);\n\

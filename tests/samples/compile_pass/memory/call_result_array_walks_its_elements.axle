@@ -9,7 +9,7 @@ class Res {
     pub(file) a : i64[];
 
     constructor(n : i64) {
-        self.a = malloc<i64>(n);
+        self.a = new i64[n];
         self.a[0] = 1;
     }
 
@@ -23,7 +23,7 @@ class Res {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = malloc<Res>(n as i64);
+    let mut out : Res[] = new Res[n as i64];
     for (i of 0..n) {
         out[i as i64] = new Res(8);
     }

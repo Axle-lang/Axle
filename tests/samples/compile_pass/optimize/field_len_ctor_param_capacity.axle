@@ -14,9 +14,9 @@ class Rows {
     c : i32[],
 
     constructor(cap : i64) {
-        self.a = malloc<i32>(cap);
-        self.b = malloc<i32>(cap);
-        self.c = malloc<i32>(cap);
+        self.a = new i32[cap];
+        self.b = new i32[cap];
+        self.c = new i32[cap];
     }
 
     pub fn fill(mut self, i : i32) : void {

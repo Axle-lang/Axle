@@ -7,12 +7,12 @@ class Buf {
     data : i32[],
 
     constructor() {
-        self.data = malloc<i32>(4);
+        self.data = new i32[4];
     }
 
     pub fn grow(mut self, len : i64) : void {
         let old : i32[] = self.data;
-        self.data = malloc<i32>(32);
+        self.data = new i32[32];
         let n : i64 = len;
         let mut i : i64 = 0;
         while (i < n) {

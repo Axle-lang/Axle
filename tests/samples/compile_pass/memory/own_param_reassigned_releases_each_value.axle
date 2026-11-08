@@ -5,15 +5,15 @@
 // the one it still holds at the return. The slot written is a parameter's, so
 // a reclaim that read only locals would release the transferred buffer alone.
 fn churn(own xs : i64[]) : i64 {
-    xs = malloc<i64>(4);
+    xs = new i64[4];
     xs[0] = 2;
-    xs = malloc<i64>(4);
+    xs = new i64[4];
     xs[0] = 3;
     return xs[0];
 }
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = new i64[4];
     a[0] = 1;
     return churn(a) as i32;
 }

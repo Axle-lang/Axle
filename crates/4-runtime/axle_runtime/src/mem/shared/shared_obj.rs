@@ -128,7 +128,7 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 /// `Box::new` / `Rc::new`), rather than raising a catchable Axle exception.
 /// That keeps this a self-contained native-IR leaf (no `marshal::raise`
 /// dependency): the hot path is `alloc` plus three stores, so `axle_codegen`
-/// folds it in and **inlines** every `new shared T()`, and the call site emits
+/// folds it in and **inlines** every `share new T()`, and the call site emits
 /// no post-alloc `axle_has_exception` poll (the alloc cannot throw). The abort
 /// matches the arena's big-alloc failure and the libc-malloc heap tier, and is
 /// the price of the inlined fast path.

@@ -302,7 +302,7 @@ stack-promoted and torn down through exactly this path — its synthesised `__dt
 ### Single owned-object drop
 
 `HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` — frees a single
-owned heap object: the `Shared::try_unwrap` recovery and any
+owned heap object: the `unshare` recovery and any
 `HeapOwned<class>` binding/field:
 
 1. optional null-guard (when `nullable`)

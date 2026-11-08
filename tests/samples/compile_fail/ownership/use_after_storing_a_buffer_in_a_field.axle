@@ -14,12 +14,12 @@ class Holder {
     pub(file) w : i8[];
 
     constructor(n : i64) {
-        self.w = malloc<i8>(n);
+        self.w = new i8[n];
     }
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = new i8[32];
     mine[0] = 7;
     let mut h : Holder = new Holder(4);
     h.w = mine;

@@ -400,7 +400,7 @@ mod tests {
         );
     }
 
-    /// A `Shared` binding consumed by a `Shared::try_unwrap` transition has
+    /// A `Shared` binding consumed by a `unshare` transition has
     /// its storage reclaimed by the transition lowering itself — the full
     /// pass must emit NO scope-exit `RefcountDec` for it, or the count is
     /// dropped twice (double-free).

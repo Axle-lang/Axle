@@ -17,8 +17,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirType, MallocRuntimeCheck, TypeId,
+    ArenaId, ArrayInit, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
+    HirExprKind, HirType, MallocRuntimeCheck, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -32,11 +32,11 @@ use crate::hir_builder::types::resolve_type;
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].
 #[derive(Clone, Copy)]
-enum AllocShape {
+pub(crate) enum AllocShape {
     /// `new ClassName(args)` → `HeapOwned<User(ty)>` + `HeapAlloc`.
     /// Also validates the ctor arity against the registered signature.
     Heap,
-    /// `new shared ClassName(args)` → `HeapShared<User(ty)>` +
+    /// `share new ClassName(args)` → `HeapShared<User(ty)>` +
     /// `SharedAlloc`. Routes through the atomic-refcount runtime.
     Shared,
     /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
@@ -215,14 +215,9 @@ pub(crate) fn new_expr(
     class_name: &str,
     args: &[AstExpression],
     generic_args: &[AxleType],
-    shared: bool,
+    shape: AllocShape,
     span: Span,
 ) -> HirExpr {
-    let shape = if shared {
-        AllocShape::Shared
-    } else {
-        AllocShape::Heap
-    };
     lower_named_alloc(ctx, class_name, args, generic_args, span, shape)
 }
 
@@ -238,13 +233,22 @@ pub(crate) fn arena_allocate(
     lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Arena)
 }
 
-/// `malloc<T>(count)` — typed-count array allocation on the heap.
-pub(crate) fn malloc(
-    ctx: &mut LowerCtx,
-    target: &AxleType,
-    count: &AstExpression,
-    span: Span,
-) -> HirExpr {
+/// The source form of a typed-count heap buffer: the element type as written,
+/// the count, and what the slots hold on return.
+pub(crate) struct ArrayAllocation<'a> {
+    pub(crate) target: &'a AxleType,
+    pub(crate) count: &'a AstExpression,
+    pub(crate) init: ArrayInit,
+}
+
+/// `new T[count]` / `malloc<T>(count)` — typed-count array allocation on the
+/// heap.
+pub(crate) fn malloc(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span) -> HirExpr {
+    let ArrayAllocation {
+        target,
+        count,
+        init,
+    } = array;
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
@@ -279,6 +283,7 @@ pub(crate) fn malloc(
         },
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem,
+            init,
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
             runtime_check: MallocRuntimeCheck::default(),

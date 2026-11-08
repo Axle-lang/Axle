@@ -6,7 +6,7 @@
 // length — the range interpreter, the dominated-guard pass, the length-source
 // stamp, and codegen's typed `[N x T]` GEP — kept believing the first buffer's
 // size. A local re-bound to a smaller one therefore indexed past its end with
-// every guard already gone: `a = malloc<i32>(4)` after `malloc<i32>(64)` wrote
+// every guard already gone: `a = new i32[4]` after `new i32[64]` wrote
 // twenty elements into sixteen bytes, `inbounds`, with no trap emitted at all.
 //
 // Both directions are covered here, because they fail differently. Shrinking is
@@ -21,8 +21,8 @@
 // EXPECTED_EXIT: 33
 
 fn shrink_then_fill() : i32 {
-    let mut a : i32[] = malloc<i32>(64);
-    a = malloc<i32>(4);
+    let mut a : i32[] = new i32[64];
+    a = new i32[4];
     let mut i : i64 = 0;
     // In range for the 4-element buffer `a` actually holds. A guard built on
     // the stale 64 would let `i` run to 63 here without complaint.
@@ -34,8 +34,8 @@ fn shrink_then_fill() : i32 {
 }
 
 fn grow_then_fill() : i32 {
-    let mut b : i32[] = malloc<i32>(2);
-    b = malloc<i32>(16);
+    let mut b : i32[] = new i32[2];
+    b = new i32[16];
     let mut j : i64 = 0;
     // Past the *declared* 2, inside the 16 `b` now holds. A guard still built
     // on the stale 2 would abort a correct program at j == 2.
@@ -51,7 +51,7 @@ fn never_rebound() : i32 {
     // length and the guard may still fold to a constant compare. If this
     // regressed alongside the two above, the repair would be a blunt "trust no
     // count" rather than "trust it while the binding is single-assignment".
-    let mut c : i32[] = malloc<i32>(8);
+    let mut c : i32[] = new i32[8];
     let mut k : i64 = 0;
     while (k < 8) {
         c[k] = 2;

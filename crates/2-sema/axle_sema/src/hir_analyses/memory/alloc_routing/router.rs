@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind,
-    HirProgram, HirType, HirTypeDef, TypeId,
+    ArrayElementCleanup, ArrayInit, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind,
+    HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
 };
 
 use super::strategy;
@@ -134,7 +134,7 @@ impl HirVisitMut for AllocRouter {
                 let (strat, check) = strategy::decide_malloc_array(m, holder);
                 m.set_strategy(strat);
                 m.runtime_check = check;
-                m.zero_data = self.zero_data_for(&m.elem);
+                m.zero_data = m.init == ArrayInit::Zeroed || self.zero_data_for(&m.elem);
             }
             HirExprKind::ArrayRepeat {
                 value,

@@ -55,11 +55,11 @@ fn main() : i32 {
     }
 
     // 4. a store into an array element
-    let mut tinies : i8[] = malloc<i8>(4);
+    let mut tinies : i8[] = new i8[4];
     tinies[0] = -85;
-    let mut wides : i64[] = malloc<i64>(4);
+    let mut wides : i64[] = new i64[4];
     wides[0] = 600851475143;
-    let mut ratios : f32[] = malloc<f32>(4);
+    let mut ratios : f32[] = new f32[4];
     ratios[0] = 1.5;
     if (tinies[0] as i32 != -85 || wides[0] != 600851475143 || ratios[0] as f64 != 1.5) {
         return 5;

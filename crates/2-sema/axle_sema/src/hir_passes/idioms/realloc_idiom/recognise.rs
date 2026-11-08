@@ -13,8 +13,8 @@
 
 use axle_common::IntKind;
 use axle_hir::{
-    CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    ArrayInit, CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray,
+    HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use crate::hir_passes::idioms::realloc_idiom::places::{
@@ -280,6 +280,15 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
 /// The tier and fill contract `realloc` can honour, and an allocation not
 /// already stamped — re-stamping one would name a buffer a previous rewrite
 /// already consumed.
+///
+/// A zeroed buffer of plain scalars qualifies: its slots past the preserved copy
+/// owe a clear, which the grown allocation performs itself. A buffer zeroed
+/// because its elements own something does not, since the old block's per-element
+/// teardown is not the grown block's.
 fn reallocatable(m: &HirMallocArray) -> bool {
-    matches!(m.strategy, HirAllocStrategy::LibcMalloc) && !m.zero_data && m.supersedes.is_none()
+    let zeroed_only_by_promise =
+        m.zero_data && m.init == ArrayInit::Zeroed && m.elem.is_value_primitive();
+    matches!(m.strategy, HirAllocStrategy::LibcMalloc)
+        && (!m.zero_data || zeroed_only_by_promise)
+        && m.supersedes.is_none()
 }

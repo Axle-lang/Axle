@@ -16,7 +16,7 @@ class Store {
     vox : i32[];
 
     constructor() {
-        self.vox = malloc<i32>(8);
+        self.vox = new i32[8];
         self.vox[1] = 5;
     }
 
@@ -26,7 +26,7 @@ class Store {
 }
 
 fn make() : Shared<Store> {
-    return new shared Store();
+    return share new Store();
 }
 
 fn main() : i32 {

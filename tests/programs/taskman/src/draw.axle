@@ -116,7 +116,7 @@ class Font {
     pub(file) top    : i32;
 
     constructor(face : i32) {
-        self.map = malloc<i32>(128);
+        self.map = new i32[128];
         let mut c : i32 = 0;
         while (c < 128) {
             self.map[c] = -1;

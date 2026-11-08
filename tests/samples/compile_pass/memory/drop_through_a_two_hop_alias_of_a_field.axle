@@ -4,9 +4,9 @@
 //
 // `let a = h.buf; let b = a;` leaves three names for one buffer. The container's
 // teardown releases `h.buf` too, so the `drop` has to empty that slot whichever
-// of the names it was written against; it used to know only the name that read
-// the field directly, and `drop b` left the destructor to release the buffer a
-// second time. The clear store itself is counted on the HIR in
+// of the names it was written against: knowing only the name that read the
+// field directly would leave `drop b` to the destructor, which releases the
+// buffer a second time. The clear store itself is counted on the HIR in
 // `axle_sema::tests::drop_clears_the_field`; this sample keeps the shape
 // compiling and balanced end to end.
 
@@ -14,7 +14,7 @@ class Holds {
     pub buf : i32[];
 
     constructor() {
-        self.buf = malloc<i32>(4);
+        self.buf = new i32[4];
     }
 }
 

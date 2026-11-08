@@ -31,7 +31,7 @@ fn bodyLength() : i64 {
 
 /** Drain the request head so the client's write always completes. */
 fn drainHead(inp : SocketInputStream) : void ! IOException {
-    let buf : i8[] = malloc<i8>(2048);
+    let buf : i8[] = new i8[2048];
     let mut used : i64 = 0;
     let mut seen : bool = false;
     while (!seen && used < 2000) {
@@ -66,7 +66,7 @@ fn serveOnce(srv : ServerSocket) : i32 ! IOException {
     // Written as octets, not as text: the body is not a string and a
     // `writeString` of it would be the very decode this sample exists to
     // show the client no longer forces.
-    let mut raw : i8[] = malloc<i8>(bodyLength());
+    let mut raw : i8[] = new i8[bodyLength()];
     let mut i : i64 = 0;
     while (i < bodyLength()) {
         raw[i] = octet(i) as i8;

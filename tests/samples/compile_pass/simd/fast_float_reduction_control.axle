@@ -23,7 +23,7 @@
 // exercises a real sequential float-add chain rather than a vacuous body.
 fn main() : i32 {
     let base : i32 = argc() - 1;
-    let mut arr : f64[] = malloc<f64>(17);
+    let mut arr : f64[] = new f64[17];
     arr[0] = base as f64;
     for (i of 1..17) {
         arr[i] = (i as f64) + (base as f64) * arr[i - 1];

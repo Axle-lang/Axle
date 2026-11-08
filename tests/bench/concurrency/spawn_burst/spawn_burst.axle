@@ -54,9 +54,9 @@ class Round {
     pub sink : i64[],
 
     constructor() {
-        self.start = malloc<i64>(MAX_JOBS + 1);
-        self.tid = malloc<i32>(MAX_JOBS + 1);
-        self.sink = malloc<i64>(MAX_JOBS + 1);
+        self.start = new i64[MAX_JOBS + 1];
+        self.tid = new i32[MAX_JOBS + 1];
+        self.sink = new i64[MAX_JOBS + 1];
     }
 }
 

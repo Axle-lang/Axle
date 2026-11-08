@@ -101,7 +101,7 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
         return call;
     }
     // Class static method via `::` — `ClassName::staticMethod(args)`,
-    // `Console::println(…)`, `Shared::wrap(x)`, … When the namespace is a
+    // `Console::println(…)`, `share x`, … When the namespace is a
     // bare identifier naming a class / intrinsic / builtin / vector type,
     // route to the same static dispatch as the `ClassName.method()` dot form.
     // Sits after the enum-variant check so `Enum::Variant` is

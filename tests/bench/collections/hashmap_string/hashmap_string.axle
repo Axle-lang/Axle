@@ -72,7 +72,7 @@ fn main() : i32 {
     let keyspace : i64 = 200000;
 
     // Pre-allocate the key pool — one string per (0..keyspace).
-    let mut keys : string[] = malloc<string>(keyspace);
+    let mut keys : string[] = new string[keyspace];
     let mut p : i64 = 0;
     while (p < keyspace) {
         keys[p] = p.toString();

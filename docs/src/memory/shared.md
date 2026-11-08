@@ -14,7 +14,7 @@ escape-analysis tiers (stack / arena / heap-owned) don't fit.
 
 It's the only memory model in Axle that costs you an explicit
 keyword. The compiler never turns an ordinary object into a counted one:
-you write `Shared<T>` or `new shared T(...)` where you want a refcounted
+you write `Shared<T>` or `share new T(...)` where you want a refcounted
 value. Once a value is `Shared<T>`, the compiler inserts the increments and
 decrements that its bindings and scopes require, as described below.
 
@@ -37,7 +37,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let p = new shared Cell(42);    // refcount = 1
+    let p = share new Cell(42);    // refcount = 1
     println(p.n);
     return 0;
 }                                    // scope exit → refcount = 0
@@ -46,7 +46,7 @@ fn main() : i32 {
 
 Three things to remember:
 
-1. **Allocate** with `new shared T(...)`.
+1. **Allocate** with `share new T(...)`.
 2. **Annotate** with `Shared<T>` when the type isn't inferred
    (fields, return types, generic args).
 3. **Drop** is automatic — the compiler inserts the decrement
@@ -75,7 +75,7 @@ and the object is freed — immediately, deterministically, no
 scan, no pause.
 
 ```text
-   new shared Cell(42)        let q = p          scope end of q        scope end of p
+   share new Cell(42)        let q = p          scope end of q        scope end of p
         count = 1        ──►   count = 2    ──►    count = 1     ──►    count = 0
    ┌───────┬───────┐     inc  ┌───────┬───────┐   dec ┌────┬────┐  dec  ┌──────────┐
    │ rc=1  │  42   │          │ rc=2  │  42   │       │rc=1│ 42 │       │  FREED   │
@@ -144,16 +144,16 @@ shape and the lifecycle.
 
 ## Allocating a `Shared<T>`
 
-The constructor sugar `new shared T(args)` produces a fresh
+The constructor sugar `share new T(args)` produces a fresh
 shared allocation with `refcount = 1`:
 
 ```axle
-let cache = new shared Cache();              // type inferred: Shared<Cache>
-let p : Shared<Cell> = new shared Cell(42);  // type written explicitly
+let cache = share new Cache();              // type inferred: Shared<Cache>
+let p : Shared<Cell> = share new Cell(42);  // type written explicitly
 ```
 
 You can drop the annotation when the right-hand side is itself a
-`new shared` — the type is inferred from the allocation. You
+`share new` — the type is inferred from the allocation. You
 must write the annotation when:
 
 - the binding gets its value from somewhere other than a `new`
@@ -161,16 +161,16 @@ must write the annotation when:
 - the binding is a field, parameter, or return type, where Axle
   has no inference at the declaration site.
 
-> **Always construct a shared value with `new shared` (or
-> [`Shared::wrap`](#owned--shared-transitions)) — never a plain `new`.**
+> **Always construct a shared value with `share new` (or
+> [`share x`](#the-ownership-verbs) on an owned value) — never a plain `new`.**
 > A `Shared<T>` object carries a 16-byte refcount header (see below); the
-> `new shared` allocator is what reserves it. A plain `new T(...)` allocates
+> `share new` allocator is what reserves it. A plain `new T(...)` allocates
 > **without** that header, so a handle built from it would run its refcount
 > ops over memory that was never set aside for them. The compiler **rejects**
 > the mismatch: binding *or returning* a plain `new T(...)` where a `Shared<T>`
 > is expected is a compile error (**E0034**), whose hint tells you to allocate
-> it `new shared T(...)` — or to wrap an already-built object with
-> `Shared::wrap`. The word `shared` appears at every construction site.
+> it `share new T(...)` — or to share an already-built object with
+> `share x`. The word `share` appears at every construction site.
 
 ---
 
@@ -195,7 +195,7 @@ class Cache {
 }
 
 fn main() : i32 {
-    let c = new shared Cache();
+    let c = share new Cache();
     c.record();                   // a `mut self` method, through the handle
     return c.count() - 1;         // → 0
 }
@@ -214,7 +214,7 @@ two tasks write through handles to one object.
 An array is shared by allocating it in the shared tier:
 
 ```axle
-let s : Shared<i32[]> = Shared::wrap(malloc<i32>(4096));
+let s : Shared<i32[]> = share new i32[4096];
 s[0] = 7;                       // read and write through the handle
 let n : i64 = s.length;
 ```
@@ -224,8 +224,8 @@ and the handle is passed, stored and released like any other `Shared<T>`: the
 last owner frees the buffer. Two rules follow from the buffer being shared
 from its allocation on (**E0766** otherwise):
 
-- **the allocation is written inside the call** — `Shared::wrap(malloc<T>(n))`,
-  not `Shared::wrap(a)` for an array allocated earlier, which belongs to a tier
+- **the allocation is written inside the call** — `share new T[n]`,
+  not `share a` for an array allocated earlier, which belongs to a tier
   with its own release;
 - **the elements own nothing** — numbers, `bool`, `char`, or a struct of those.
   The last owner frees the buffer and nothing inside it; to share strings or
@@ -261,7 +261,7 @@ class Service {
 }
 
 fn main() : i32 {
-    let c = new shared Cache();
+    let c = share new Cache();
     let s1 = new Service(c);
     let s2 = new Service(c);
     return s1.hit() + s2.hit();
@@ -348,7 +348,7 @@ fn worker(cache : Shared<Cache>, key : i32) : i32 {
 }
 
 fn main() : i32 {
-    let cache = new shared Cache();
+    let cache = share new Cache();
     let h : Future<i32> = spawn worker(cache, 0);   // one live ref crosses to the task
     let mine = lookup(cache, 0);                   // main holds another live ref
     let got = await h;
@@ -380,7 +380,7 @@ class Cache {
 }
 
 fn build_cache() : Shared<Cache> {
-    let mut c = new shared Cache(); // refcount = 1
+    let mut c = share new Cache(); // refcount = 1
     c.hits = 1;                     // populate its fields directly
     return c;                       // count NOT dec'd here —
                                     // ownership transferred
@@ -420,12 +420,12 @@ class Holder {
     pub data : i32[],                   // owned heap buffer
 
     constructor(n : i32) {
-        self.data = malloc<i32>(n);
+        self.data = new i32[n];
     }
 }
 
 fn main() : i32 {
-    let mut h = new shared Holder(64);
+    let mut h = share new Holder(64);
     h.data[0] = 7;
     return h.data[0] - 7;
 }                                        // last drop → the synthesised
@@ -439,6 +439,43 @@ cleanup it can prove — owned fields, refcounted handles. A class with
 no `drop()` relies entirely on that synthesised cleanup. For external
 resources (files, sockets), put the release in `drop()` or pair the
 object with a `defer … close()`.
+
+---
+
+## The ownership verbs
+
+Four words move a value between owned, shared and weak. Each is a prefix, like
+`drop` and `return`: no parentheses, and nothing hidden behind a method name.
+
+| Write | Meaning | Consumes its operand? | Result |
+|---|---|---|---|
+| `share x` | an owned value becomes shared | yes, `x` | `Shared<T>` |
+| `share new C(…)` | allocate the shared block directly: one allocation, no copy | — | `Shared<C>` |
+| `unshare s` | take sole ownership back | yes, `s`, even when it fails | `T \| null` |
+| `downgrade s` | observe the object without keeping it alive | no | `Weak<T>` |
+| `upgrade w` | get a strong handle if the object still lives | no | `Shared<T> \| null` |
+
+```axle
+let owned = new Cache();
+let s = share owned;             // owned is consumed; s counts 1
+let w = downgrade s;             // a weak view; s is still live
+let again = upgrade w;           // Shared<Cache> while s lives, null after
+
+let unique = unshare s;          // Cache if no one else holds it, else null
+```
+
+A word is a verb only where an operand follows it. `upgrade(x)` is still a call,
+`let share = 3;` still declares a variable, and `node.upgrade()` is still a
+method.
+
+**Strong or weak?** It is a property of the *reference*, not of the object. A
+strong reference (`Shared<T>`) says "I own this: keep it alive". A weak one
+(`Weak<T>`) says "I can look at it if it still exists". Ask of each reference:
+*if everyone else forgot this object, would I want it to survive?* Yes means
+strong; no means weak. In practice the references that go **up** (a child to its
+parent, an observer to its subject, a cache to its source) are weak, and the ones
+that go **down** (a parent to its children) are strong. The strong references
+must never form a loop.
 
 ---
 
@@ -458,12 +495,12 @@ class Cache {
 
 fn promote() : Shared<Cache> {
     let owned = new Cache();             // uniquely owned (heap)
-    return Shared::wrap(owned);           // → Shared<Cache>, refcount = 1
+    return share owned;           // → Shared<Cache>, refcount = 1
 }
 
 fn main() : i32 {
     let s = promote();
-    let unique = Shared::try_unwrap(s);   // sole owner → value, else null
+    let unique = unshare s;   // sole owner → value, else null
     if (unique != null) {
         return unique.hits;              // unique ownership recovered
     }
@@ -471,10 +508,10 @@ fn main() : i32 {
 }
 ```
 
-- **`Shared::wrap(x)`** takes a uniquely-owned value and always
+- **`share x`** takes a uniquely-owned value and always
   succeeds. The source binding is consumed — reading it after the
-  wrap is a compile-time error (E0501).
-- **`Shared::try_unwrap(s)`** returns the unique value if you held
+  share is a compile-time error (E0501).
+- **`unshare s`** returns the unique value if you held
   the sole strong reference, `null` otherwise — and **consumes
   `s` either way**: the call releases your reference, and reading
   `s` afterwards is a compile-time error (E0501). On the `null`
@@ -511,11 +548,11 @@ class Cell {
 
 fn main() : i32 {
     {
-        let c = new shared Cell(42);
+        let c = share new Cell(42);
         println(c.n);
     }                              // dec → free
     {
-        let c : Shared<Cell> = new shared Cell(7);
+        let c : Shared<Cell> = share new Cell(7);
         println(c.n);
     }                              // dec → free
     return 0;
@@ -536,7 +573,7 @@ class Cell {
 }
 
 fn make() : Shared<Cell> {
-    return new shared Cell(42);    // refcount stays at 1
+    return share new Cell(42);    // refcount stays at 1
 }
 
 fn main() : i32 {
@@ -556,7 +593,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let p = new shared Cell(42);
+    let p = share new Cell(42);
     let q = p;                     // alias — refcount rises to 2
     let total : i32 = p.n + q.n;   // both reads see 42
 
@@ -603,9 +640,9 @@ the strong owners can reach 0 and free it. You mint a weak
 reference from a strong one and recover a usable handle when the
 payload is still alive:
 
-- **`Shared::downgrade(s)`** → a `Weak<T>`. Non-owning; it bumps
+- **`downgrade s`** → a `Weak<T>`. Non-owning; it bumps
   only the *weak* count, never the strong count.
-- **`Weak::upgrade(w)`** → `Shared<T> | null`. Returns a fresh
+- **`upgrade w`** → `Shared<T> | null`. Returns a fresh
   strong reference if the payload is still alive, or `null` once
   the last strong owner has dropped it.
 
@@ -618,9 +655,9 @@ class Cell {
 }
 
 fn main() : i32 {
-    let a = new shared Cell(42);
-    let w = Shared::downgrade(a);      // Weak<Cell> — does not keep a alive
-    let p = Weak::upgrade(w);          // Shared<Cell> | null
+    let a = share new Cell(42);
+    let w = downgrade a;      // Weak<Cell> — does not keep a alive
+    let p = upgrade w;          // Shared<Cell> | null
     if (p != null) {                   // a still alive → non-null
         return p.n - 42;               // → 0
     }
@@ -654,24 +691,24 @@ class Cell {
 class Observer {
     pub watch : Weak<Cell>;
     constructor(c : Shared<Cell>) {
-        self.watch = Shared::downgrade(c);   // store a weak edge in a field
+        self.watch = downgrade c;   // store a weak edge in a field
     }
     pub fn read(self) : i64 {
-        let c = Weak::upgrade(self.watch);   // recover a strong handle if alive
+        let c = upgrade self.watch;   // recover a strong handle if alive
         if (c != null) { return c.n; }
         return -1;                            // Cell already freed
     }
 }
 
 fn main() : i32 {
-    let cell = new shared Cell(42);
+    let cell = share new Cell(42);
     let obs = new Observer(cell);
     return obs.read();                        // → 42, cell still alive
 }
 ```
 
 The forward strong link is a nullable `Shared<T>` field, which accepts a
-`new shared` value or `null`:
+`share new` value or `null`:
 
 ```axle
 class Node {
@@ -684,7 +721,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let a = new shared Node(7);
+    let a = share new Node(7);
     let mut head = new Node(1);
     head.next = a;                 // nullable strong link accepts a Shared<Node>
     let n = head.next;
@@ -737,7 +774,7 @@ analysis is faster and just as correct.
 | A class that no `spawn` or FFI boundary can reach pays no atomic | thread-locality is elected per class at compile time, so the counter is a plain load and add, not a `lock`-prefixed one |
 | A cycle of strong references leaks | reference counting cannot detect a cycle; break an edge with `Weak<T>` |
 | `Shared<T>` costs an explicit keyword | the compiler never inserts a refcount operation you did not write |
-| `Shared::try_unwrap` consumes the handle either way | on the contended outcome your reference is genuinely released; there is no restore-increment |
+| `unshare s` consumes the handle either way | on the contended outcome your reference is genuinely released; there is no restore-increment |
 
 The ordering of the atomics and the exact lowering of the two transitions are
 on [Refcount and transitions](./refcount-and-transitions.md).
@@ -747,6 +784,7 @@ on [Refcount and transitions](./refcount-and-transitions.md).
 | Feature | State | Detail or workaround |
 |---|---|---|
 | Sharing a handle through a global variable | The thread-locality analysis reads function signatures and class field graphs, not global variables. A class reachable from two threads only through a global keeps non-atomic counts. | Do not publish a `Shared<T>` handle through a global that another thread reads. Hand it over through `spawn` or a `Thread` argument instead. |
+| Automatic cycle detection | **Not implemented.** A cycle made only of `Shared<T>` edges leaks its storage and nothing reports it: breaking the cycle with a `Weak<T>` edge is the author's job. | Make the reference that points back toward the owner a `Weak<T>`. |
 | Shared arrays holding objects or strings | Refused with **E0766**: the elements must own nothing. | Share a class that holds the array; the class is then the shared value. |
 
 ## See also
@@ -762,6 +800,6 @@ on [Refcount and transitions](./refcount-and-transitions.md).
   primary user of `Shared<T>` across task boundaries.
 - [Refcount and transitions](./refcount-and-transitions.md)
   — the 16-byte header, atomic ordering, and the
-  `Shared::wrap` / `try_unwrap` lowering.
+  `share` / `unshare` lowering.
 - [Concept index](../language/concept-index.md) — every shared-memory
   concept cross-linked.

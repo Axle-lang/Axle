@@ -318,7 +318,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         }
 
         fn holder() : void ! RuntimeException {
-            let mut buf : i32[] = malloc<i32>(10000);
+            let mut buf : i32[] = new i32[10000];
             buf[0] = 7;
             let mut b : Bomb = new Bomb(buf[0]);
             b.n = 0;
@@ -476,10 +476,10 @@ fn nullable_shared_alias_emits_balancing_inc() {
             constructor(v: i32) { self.n = v; }
         }
         fn main() : i32 {
-            let mut s : Shared<Cell> = new shared Cell(42);
+            let mut s : Shared<Cell> = share new Cell(42);
             let s2 = s;
-            let w = Shared::downgrade(s);
-            let r = Weak::upgrade(w);
+            let w = downgrade s;
+            let r = upgrade w;
             let r2 = r;
             if (r2 != null) {
                 if (s2.n != 42) { return 1; }
@@ -574,7 +574,7 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
             m.put(key, 1);
             let mut n : i32 = key.length;
             let l : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
-            let g : Shared<Guard> = new shared Guard(1);
+            let g : Shared<Guard> = share new Guard(1);
             l.add(g);
             let owned : ArrayList<Plain> = new ArrayList<Plain>();
             owned.add(new Plain(2));
@@ -836,8 +836,8 @@ fn array_concat_copy_inc_iff_shared_element() {
             constructor(v : i32) { self.n = v; }
         }
         fn main() : i32 {
-            let mut a : Shared<Node> = new shared Node(1);
-            let mut src : Shared<Node>[] = malloc<Shared<Node>>(1);
+            let mut a : Shared<Node> = share new Node(1);
+            let mut src : Shared<Node>[] = new Shared<Node>[1];
             src[0] = a;
             let all : Shared<Node>[] = [ ...src, a ];
             return all[0].n;
@@ -1196,7 +1196,7 @@ fn defer_body_is_scheduled_before_the_scope_release() {
         r#"
 class Buffer {
     cells : i32[];
-    constructor(n : i64) { self.cells = malloc<i32>(n); }
+    constructor(n : i64) { self.cells = new i32[n]; }
     pub fn close(self) : void { drop self.cells; }
 }
 
@@ -1641,7 +1641,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn escapes() : i32 ! IllegalStateException {
-            let mut buf : i8[] = malloc<i8>(40000);
+            let mut buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
             try {
                 boom();
@@ -1652,7 +1652,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         }
 
         fn handled() : i32 ! IllegalStateException {
-            let mut buf : i8[] = malloc<i8>(40000);
+            let mut buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
             try {
                 boom();

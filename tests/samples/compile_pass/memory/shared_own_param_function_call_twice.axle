@@ -27,7 +27,7 @@ fn peek(own d : Shared<Data>) : i32 {
 }
 
 fn main() : i32 {
-    let d : Shared<Data> = new shared Data();
+    let d : Shared<Data> = share new Data();
     let a : Slot = new Slot();
     let b : Slot = new Slot();
     a.adopt(d);

@@ -79,16 +79,16 @@ fn consumeOnFallThroughElseIf(own xs : i8[], c : bool, d : bool) : i64 {
 }
 
 fn main() : i32 {
-    if (pick(malloc<i8>(4), true) != 4) { return 1; }
-    if (pick(malloc<i8>(6), false) != 6) { return 2; }
-    if (pickElse(malloc<i8>(8), true) != 8) { return 3; }
-    if (pickElse(malloc<i8>(2), false) != 2) { return 4; }
-    if (pickFallThrough(malloc<i8>(4), true) != 4) { return 5; }
-    if (pickFallThrough(malloc<i8>(4), false) != 5) { return 6; }
-    if (consumeOnFallThrough(malloc<i8>(4), true) != 4) { return 7; }
-    if (consumeOnFallThrough(malloc<i8>(6), false) != 7) { return 8; }
-    if (consumeOnFallThroughElseIf(malloc<i8>(8), true, true) != 8) { return 9; }
-    if (consumeOnFallThroughElseIf(malloc<i8>(2), false, true) != 3) { return 10; }
-    if (consumeOnFallThroughElseIf(malloc<i8>(2), false, false) != 4) { return 11; }
+    if (pick(new i8[4], true) != 4) { return 1; }
+    if (pick(new i8[6], false) != 6) { return 2; }
+    if (pickElse(new i8[8], true) != 8) { return 3; }
+    if (pickElse(new i8[2], false) != 2) { return 4; }
+    if (pickFallThrough(new i8[4], true) != 4) { return 5; }
+    if (pickFallThrough(new i8[4], false) != 5) { return 6; }
+    if (consumeOnFallThrough(new i8[4], true) != 4) { return 7; }
+    if (consumeOnFallThrough(new i8[6], false) != 7) { return 8; }
+    if (consumeOnFallThroughElseIf(new i8[8], true, true) != 8) { return 9; }
+    if (consumeOnFallThroughElseIf(new i8[2], false, true) != 3) { return 10; }
+    if (consumeOnFallThroughElseIf(new i8[2], false, false) != 4) { return 11; }
     return 0;
 }

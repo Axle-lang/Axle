@@ -472,7 +472,7 @@ mod tests {
     }
 }
 fn main() : void {
-    let mut buf : i64[] = malloc<i64>(2);
+    let mut buf : i64[] = new i64[2];
     let h = new Holder(buf);
 }
 ";
@@ -591,12 +591,12 @@ class Counter {
         self.data = xs;
     }
     constructor(seed : i64) {
-        self.data = malloc<i64>(1);
+        self.data = new i64[1];
         self.data[0] = seed;
     }
 }
 fn main() : void {
-    let mut buf : i64[] = malloc<i64>(2);
+    let mut buf : i64[] = new i64[2];
     let a = new Holder(buf);
     let b = new Holder(7);
 }

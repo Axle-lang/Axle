@@ -22,8 +22,8 @@ fn boom() : void ! IOException {
 }
 
 fn holder() : void ! IOException {
-    let s : Shared<Cell> = new shared Cell(1);
-    let mut buf : i32[] = malloc<i32>(4);
+    let s : Shared<Cell> = share new Cell(1);
+    let mut buf : i32[] = new i32[4];
     buf[0] = s.n;
     boom();
 }

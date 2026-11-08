@@ -270,7 +270,7 @@ pub enum HirStmtKind {
     /// only, no free) and [`Self::FreeArray`] (array layout, header
     /// offset). `ptr` is the single allocation — no `[capacity|length]`
     /// header. When `nullable` is `true` the operand is
-    /// `Nullable<HeapOwned<T>>` (e.g. the value `Shared::try_unwrap`
+    /// `Nullable<HeapOwned<T>>` (e.g. the value `unshare`
     /// recovers) and codegen guards the teardown behind a null check.
     /// Inserted only for bindings whose init is a real heap allocation
     /// (never a stack/arena-promoted one — freeing those corrupts the

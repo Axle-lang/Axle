@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0763
 // A word access spans bytes: its buffer must be an array of bytes.
 fn main() : i32 {
-    let words : i32[] = malloc<i32>(4);
+    let words : i32[] = new i32[4];
     return getU32BE(words, 0) as i32;
 }

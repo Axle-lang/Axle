@@ -19,11 +19,11 @@ class Rows {
     data : i32[],
 
     constructor() {
-        self.data = malloc<i32>(8);
+        self.data = new i32[8];
     }
 
     pub fn shrink(mut self) : void {
-        self.data = malloc<i32>(2);
+        self.data = new i32[2];
     }
 
     pub fn put(mut self, i : i32, v : i32) : void {

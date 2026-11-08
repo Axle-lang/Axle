@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `Weak<T>` observes a block without keeping its object alive. `downgrade s`
+// makes one and leaves `s` live; `upgrade w` answers a strong handle while the
+// object lives and `null` once the last strong handle is gone.
+//
+// `orphan` builds a block, hands back only a weak view of it and lets the strong
+// handle leave: the object is destroyed, the block outlives it for the weak
+// count, and `upgrade` must see that and answer `null`.
+
+class Cell {
+    pub n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn orphan() : Weak<Cell> {
+    let s : Shared<Cell> = share new Cell(5);
+    return downgrade s;
+}
+
+fn main() : i32 {
+    let gone = upgrade orphan();
+    if (gone != null) {
+        return 1;
+    }
+    let s : Shared<Cell> = share new Cell(8);
+    let w : Weak<Cell> = downgrade s;
+    let alive = upgrade w;
+    if (alive == null) {
+        return 2;
+    }
+    if (alive.n != 8) {
+        return 3;
+    }
+    return 0;
+}

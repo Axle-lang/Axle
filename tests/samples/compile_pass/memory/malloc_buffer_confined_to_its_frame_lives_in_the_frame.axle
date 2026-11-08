@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// A constant-count `malloc<T>(k)` buffer of plain scalars that its function only
+// A constant-count `new T[k]` buffer of plain scalars that its function only
 // indexes and measures never leaves the frame: nothing is passed, returned,
 // stored, captured, freed by hand or re-bound, so the buffer is a slot in the
 // frame and owes no release. `indexed_sum` and `indexed_per_round` are that
@@ -16,7 +16,7 @@
 
 @inline(never)
 fn indexed_sum(seed : i64) : i64 {
-    let mut buf : i64[] = malloc<i64>(16);
+    let mut buf : i64[] = new i64[16];
     if ((buf.length as i32) != 16) { return -1; }
     let mut i : i64 = 0;
     while (i < 16) {
@@ -37,7 +37,7 @@ fn indexed_per_round(rounds : i64) : i64 {
     let mut total : i64 = 0;
     let mut r : i64 = 0;
     while (r < rounds) {
-        let mut cell : i64[] = malloc<i64>(4);
+        let mut cell : i64[] = new i64[4];
         cell[0] = r;
         cell[1] = r * 2;
         cell[2] = r * 3;
@@ -61,7 +61,7 @@ fn sum_of(xs : i64[]) : i64 {
 
 @inline(never)
 fn handed_on(seed : i64) : i64 {
-    let mut buf : i64[] = malloc<i64>(16);
+    let mut buf : i64[] = new i64[16];
     let mut i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
@@ -72,7 +72,7 @@ fn handed_on(seed : i64) : i64 {
 
 @inline(never)
 fn handed_back(seed : i64) : i64[] {
-    let mut buf : i64[] = malloc<i64>(16);
+    let mut buf : i64[] = new i64[16];
     let mut i : i64 = 0;
     while (i < 16) {
         buf[i] = seed + i;
@@ -83,7 +83,7 @@ fn handed_back(seed : i64) : i64[] {
 
 @inline(never)
 fn freed_by_hand(seed : i64) : i64 {
-    let mut buf : i64[] = malloc<i64>(16);
+    let mut buf : i64[] = new i64[16];
     let mut sum : i64 = 0;
     let mut i : i64 = 0;
     while (i < 16) {
@@ -97,13 +97,13 @@ fn freed_by_hand(seed : i64) : i64 {
 
 @inline(never)
 fn rebound(seed : i64) : i64 {
-    let mut buf : i64[] = malloc<i64>(16);
+    let mut buf : i64[] = new i64[16];
     let mut i : i64 = 0;
     while (i < 16) {
         buf[i] = i;
         i = i + 1;
     }
-    buf = malloc<i64>(16);
+    buf = new i64[16];
     let mut sum : i64 = 0;
     i = 0;
     while (i < 16) {

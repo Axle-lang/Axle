@@ -3,24 +3,24 @@
 // Releasing one slot by hand empties it and leaves the rest of the array's
 // teardown intact.
 //
-// A `drop stores[0]` used to count as an exposure of the slots, which took the
-// per-slot walk away from the whole array: the sibling kept its block, its
-// owned buffer, and nothing released either. Now the slot is emptied after the
-// release, so the scope exit's walk skips it and still visits the others — and
+// A `drop stores[0]` is not an exposure of the slots: counted as one, it would
+// take the per-slot walk away from the whole array, and the sibling would keep
+// its block and its owned buffer with nothing to release either. The slot is
+// emptied after the release, so the scope exit's walk skips it and still visits the others — and
 // a second `drop` of a slot named by a variable index lands on an empty slot
-// and does nothing, where it used to be a double free. (A constant folded into
+// and does nothing instead of freeing twice. (A constant folded into
 // the index would name the slot, and the second `drop` would be E0506.)
 
 class Store {
     pub data : i32[];
 
     constructor() {
-        self.data = malloc<i32>(2);
+        self.data = new i32[2];
     }
 }
 
 fn main() : i32 {
-    let mut stores : Store[] = malloc<Store>(4);
+    let mut stores : Store[] = new Store[4];
     stores[0] = new Store();
     stores[1] = new Store();
     stores[2] = new Store();

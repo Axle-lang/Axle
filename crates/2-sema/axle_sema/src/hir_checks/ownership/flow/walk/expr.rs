@@ -91,7 +91,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, inner, state);
         }
         HirExprKind::ShareOwned(inner) => {
-            // `Shared::wrap(own x)` consumes `x`: walk the inner read, then
+            // `share x` consumes `x`: walk the inner read, then
             // transition the binding to `Consumed` so a later read surfaces the
             // use-after-move diagnostic.
             walk_expr(t, inner, state);
@@ -103,7 +103,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::TryUnwrapShared(u) => {
             let inner = &u.inner;
-            // `Shared::try_unwrap(s)` consumes `s`: the speculative
+            // `unshare s` consumes `s`: the speculative
             // `axle_refcount_decrement` IS the drop of this handle's
             // reference. On the unique branch ownership is recovered as
             // `own T`; on the contended branch the reference is released
@@ -117,7 +117,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 }
             }
         }
-        // `Shared::downgrade(s)` / `Weak::upgrade(w)` READ their operand
+        // `downgrade s` / `upgrade w` READ their operand
         // without consuming it (the source `Shared` / `Weak` stays live);
         // `WeakDec` is the compiler-inserted scope-exit weak drop. Recurse
         // only — none transitions the binding state.

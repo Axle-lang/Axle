@@ -308,6 +308,7 @@ mod tests {
         expr(
             bytes_array(),
             HirExprKind::MallocArray(HirMallocArray {
+                init: Default::default(),
                 elem: HirType::I8,
                 count: Box::new(literal(64)),
                 strategy,

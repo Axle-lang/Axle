@@ -398,6 +398,7 @@ mod tests {
     fn huge() -> HirExpr {
         expr(
             HirExprKind::MallocArray(HirMallocArray {
+                init: Default::default(),
                 elem: HirType::I8,
                 count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
                 strategy: HirAllocStrategy::LibcMalloc,

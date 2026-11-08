@@ -49,6 +49,7 @@ fn malloc_expr(count: Box<HirExpr>) -> HirExpr {
     expr(
         dyn_arr(),
         HirExprKind::MallocArray(HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count,
             strategy: HirAllocStrategy::default(),

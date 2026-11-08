@@ -25,7 +25,7 @@ class Cell {
 
 // Upgrades from the worker; writes the payload, or 0 on a lost upgrade.
 fn touch(w : Weak<Cell>, out : AtomicI32) : void {
-    let r = Weak::upgrade(w);
+    let r = upgrade w;
     if (r != null) {
         out.set(r.n);
     } else {
@@ -34,8 +34,8 @@ fn touch(w : Weak<Cell>, out : AtomicI32) : void {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let s : Shared<Cell> = new shared Cell(21);
-    let w = Shared::downgrade(s); // Weak<Cell>
+    let s : Shared<Cell> = share new Cell(21);
+    let w = downgrade s; // Weak<Cell>
 
     let oa : AtomicI32 = new AtomicI32(0);
     let ob : AtomicI32 = new AtomicI32(0);

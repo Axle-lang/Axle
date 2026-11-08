@@ -476,13 +476,9 @@ fn test_is_variable_decl_start_false_for_bare_call_expression() {
 
 #[test]
 fn test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling() {
-    // `shared` / `ptr` / `new` / `self` double as identifiers
+    // `ptr` / `new` / `self` double as identifiers
     // in the few grammar spots that allow it; the returned text must be
     // the exact lexer spelling, not a hand-typed copy that could drift.
-    assert_eq!(
-        one_token_parser(Token::Shared).expect_identifier().unwrap(),
-        kw::SHARED
-    );
     assert_eq!(
         one_token_parser(Token::Ptr).expect_identifier().unwrap(),
         kw::PTR

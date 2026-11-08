@@ -20,7 +20,7 @@
 // Suspends far past any deadline its caller gives it, so the caller's
 // `timeout` expires and cancels it with `buf` still live in the frame.
 async fn holds(v : i64, naps : i64) : i64 {
-    let mut buf : i64[] = malloc<i64>(8);
+    let mut buf : i64[] = new i64[8];
     buf[0] = v;
     buf[1] = v * 2;
     await Async::sleep(naps);

@@ -16,12 +16,12 @@ class Table {
     pub(file) entries : Pair[];
 
     constructor() {
-        self.entries = malloc<Pair>(16);
+        self.entries = new Pair[16];
     }
 }
 
 fn main() : i32 {
-    let mut bytes : i8[] = malloc<i8>(32);
+    let mut bytes : i8[] = new i8[32];
     let mut i : i32 = 0;
     while (i < 32) {
         bytes[i] = (i + 1) as i8;

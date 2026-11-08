@@ -319,9 +319,10 @@ missing or wrong, and each one is refused.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0031 | `new shared T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `new shared {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
+| E0031 | `share new T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `share new {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
 | E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/types/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
-| E0039 | `Shared::wrap(x)` / `Shared::try_unwrap(s)` where the payload has no class beneath its pointer wrappers | `` `Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`shared_transition_call`) | `concurrency/shared_wrap_non_class.axle` |
+| E0039 | `share x` / `unshare s` where the payload has no class beneath its pointer wrappers | `` `{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share`, `unshare`) | `concurrency/shared_wrap_non_class.axle` |
+| E0039 | an ownership verb whose operand is in the wrong tier: `share` of a `Shared<T>` or `Weak<T>`, `unshare` / `downgrade` of anything but a `Shared<T>`, `upgrade` of anything but a `Weak<T>` | `` `{verb}` takes {takes}, but the operand is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`refuse_operand_tier`) | `memory/share_of_a_shared_handle.axle`, `unshare_of_an_owned_object.axle`, `downgrade_of_an_owned_object.axle`, `upgrade_of_a_shared_handle.axle` |
 
 ```axle
 class Report {
@@ -342,12 +343,12 @@ unrelated memory and corrupt the heap, a segfault rather than a diagnostic.
 
 E0039 rests on the same fact. Both transitions move an object's **fields** behind
 a refcount header, copying the size of the source type, so a primitive has neither
-fields to copy nor a size the allocator was told about. `Shared::wrap(malloc<T>(n))`
+fields to copy nor a size the allocator was told about. `share new T[n]`
 is not this case: an array operand is the allocation itself, typed as the handle
 (`share_array_allocation` in the same module).
 
-**Fix:** construct the value shared (`new shared T(…)`), share an existing value
-(`Shared::wrap(new Foo(…))`, which `Shared::try_unwrap` recovers), or copy a
+**Fix:** construct the value shared (`share new T(…)`), share an existing value
+(`share new Foo(…)`, which `unshare` recovers), or copy a
 primitive by assignment, which needs no refcount.
 
 ## Member access & class construction (E0027, E0740, E0741, E0743–E0747, E0760, E0761)

@@ -53,7 +53,7 @@ class Slice {
 
     constructor(n : i64) {
         self.len = n;
-        self.data = malloc<i64>(n);
+        self.data = new i64[n];
         let mut z : i64 = 0;
         while (z < n) { self.data[z] = z; z = z + 1; }   // every slot written
     }

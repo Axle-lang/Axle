@@ -11,7 +11,7 @@ class C {
     }
 
     pub fn rebind(mut self) : void {
-        self.m = malloc<u8>(128);
+        self.m = new u8[128];
     }
 }
 

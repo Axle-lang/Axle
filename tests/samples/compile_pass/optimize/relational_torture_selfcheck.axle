@@ -48,7 +48,7 @@ class Ring {
         self.cap = 16;
         self.mask = 15;
         self.len = 0;
-        self.data = malloc<i64>(16);
+        self.data = new i64[16];
         // Define every slot: `slot()` reads the whole [0, cap) range through the
         // mask while `push` only writes [0, len).
         let mut z : i64 = 0;
@@ -75,7 +75,7 @@ class Ring {
     // A prefix sum over a length the CALLER must justify — the interprocedural
     // entry-precondition path (`n <= self.len <= data.length`). Written as a
     // method because an array does not cross a free function's boundary in
-    // Axle: neither `malloc<T>(n)` (an `i64*`) nor a static `i64[N]` coerces to
+    // Axle: neither `new T[n]` (an `i64*`) nor a static `i64[N]` coerces to
     // an `i64[]` parameter.
     pub fn sumPrefix(self, n : i64) : i64 {
         let mut t : i64 = 0;
@@ -160,7 +160,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     // ---- 30s: raw buffer + free function + unsafe libc ---------------------
     // A static array, so it can cross a function boundary as `i64[]` (a
-    // `malloc<T>(n)` buffer is an `i64*` and does not coerce).
+    // `new T[n]` buffer is an `i64*` and does not coerce).
     let mut raw : i64[32] = i64[32];
     let mut w : i64 = 0;
     while (w < 32) { raw[w] = w; w = w + 1; }      // every slot written
@@ -175,9 +175,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
     while (mj < 64) { mo = mo + raw[mj % 32]; mj = mj + 1; }
     if (mo != 992) { return 33; }                  // two full passes = 2 * 496
 
-    // A heap buffer via `malloc<T>(n)`, filled then read back — the tier the
+    // A heap buffer via `new T[n]`, filled then read back — the tier the
     // C allocator owns, distinct from the static array above.
-    let mut heap : i64[] = malloc<i64>(24);
+    let mut heap : i64[] = new i64[24];
     let mut hw : i64 = 0;
     while (hw < 24) { heap[hw] = hw * 2; hw = hw + 1; }
     let mut hsum : i64 = 0;

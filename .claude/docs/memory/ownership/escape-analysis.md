@@ -22,7 +22,7 @@ allocations that escape the block but not the frame onto the function's arena.
 | Pointer never leaves the frame | `StackAlloc` (frame pop) |
 | Pointer escapes the block but not the frame, and the class is not a stdlib handle | `ArenaAlloc` (rewind at the function or loop boundary; a class with a non-trivial teardown is registered with a finalizer) |
 | Pointer returned, thrown, stored into a field, or handed to `spawn` | `HeapAlloc` (owned) |
-| Operand of `Shared::wrap`, or a stdlib handle class | `HeapAlloc` (the lowering frees it, or the value is a registry handle) |
+| Operand of `share`, or a stdlib handle class | `HeapAlloc` (the lowering frees it, or the value is a registry handle) |
 
 ## Where it runs
 
@@ -97,7 +97,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
 - Placed in a collection (`ArrayInit`, `TupleInit`, `ArrayRepeat` value)
-- Consumed by a `Shared::wrap(own x)` transition (`ShareOwned` frees the
+- Consumed by a `share x` transition (`ShareOwned` frees the
   operand's buffer, so the operand must stay heap-resident)
 - Bound to a `try-resources` declaration, or a `SuperCall` argument
 - Materialised as a value-position branch of any conditional form — a

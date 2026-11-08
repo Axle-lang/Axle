@@ -154,15 +154,15 @@ destroyed, and so would the new owner. Fix: hand over a copy.
 
 **Reserved — not minted.** No factory in `axle_sema::error::msg` allocates E0520, E0521, or E0522, and the `ErrorCode` enum has no such variants.
 
-`Shared::wrap(x)` and `Shared::try_unwrap(s)` are compiler-intrinsic dispatches (`hir_builder/expr/dispatch/calls/method.rs`):
-- An arity error on either reports through **E0006**.
+`share x` and `unshare s` are prefix verbs lowered by `hir_builder/expr/mem/ownership_verbs.rs`:
+- A verb takes exactly one operand by construction, so there is no arity diagnostic.
 - The borrow or consume state of the argument flows through the existing ownership-flow lattice (E0501, E0504, E0505) rather than a dedicated transition code.
 
 | Reserved slot | Intended trigger (not implemented) |
 |---|---|
-| E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site |
-| E0521 | `Shared::wrap(x)` where `x` is borrowed: promoting a borrow into a refcounted owner |
-| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path: a double consume |
+| E0520 | `unshare s` on a `Shared<T>` whose uniqueness cannot be proven at the call site |
+| E0521 | `share x` where `x` is borrowed: promoting a borrow into a refcounted owner |
+| E0522 | `share x` where `x` was consumed earlier on this path: a double consume |
 
 The transition shapes that are refused today, E0031, E0034 and E0039, are on the
 [types and members page](types-and-members.md#shared-allocation--construction-e0031-e0034-e0039).
@@ -226,7 +226,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 | E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
 | E0512 | variant in `error/code.rs`, no factory | a `malloc<T>(n)` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
-| E0520, E0521, E0522 | reserved, no variant | intended for dedicated `Shared::try_unwrap` and `Shared::wrap` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |
+| E0520, E0521, E0522 | reserved, no variant | intended for dedicated `unshare` and `share` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |
 | E0526 | reserved, no variant | an unresolvable alias origin is absorbed by the cleanup pass; a dedicated diagnostic would plug in at `drop_insertion::elements::elem_ownership` |
 
 ## See also

@@ -158,7 +158,7 @@ impl HirVisit for FrameWalker<'_> {
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
             HirExprKind::Spawn(spawn) => self.mark_launch_operands(spawn),
             // Refcount ops imply shared ownership across frames, so the operand
-            // stays heap-resident. `Shared::wrap(own x)` frees the operand's
+            // stays heap-resident. `share x` frees the operand's
             // buffer with libc `free`, which an arena pointer cannot undergo.
             HirExprKind::RefcountInc { inner, .. }
             | HirExprKind::RefcountDec { inner, .. }

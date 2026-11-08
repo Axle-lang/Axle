@@ -42,7 +42,7 @@ fn main() : i32 {
     }
 
     {
-        let p : Shared<Point> = new shared Point(cell); // strong count 1
+        let p : Shared<Point> = share new Point(cell); // strong count 1
         let b : Box = new Box(p);                       // co-own → 2
     } // b drops → item dec → 1 ; p drops → dec → 0 → Point::drop once
 

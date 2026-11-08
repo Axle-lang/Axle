@@ -3,7 +3,7 @@
 // The IPv6 classifier takes an eight-slot buffer before it knows whether the
 // text is an address, and most of its exits are refusals.
 //
-// `isIpv6Literal` and `isLoopback` both `malloc<i32>(IPV6_GROUPS)` and then
+// `isIpv6Literal` and `isLoopback` both `new i32[IPV6_GROUPS]` and then
 // leave through an early `return false` — two elisions, a dotted-quad that is
 // not last, a name that is not a literal. Those returns are where a release is
 // easiest to forget, and a leak on one of them is invisible to an exit code:

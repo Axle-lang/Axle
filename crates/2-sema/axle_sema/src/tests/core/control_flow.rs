@@ -118,7 +118,7 @@ fn test_array_for_loop_desugars_to_a_counted_loop() {
 fn test_class_handle_without_an_iteration_protocol_for_loop_is_rejected() {
     let result = analyze_code(
         "class Bag { n : i32; constructor() { self.n = 0; } } \
-         fn main() : void { let mut b = new shared Bag(); for x of b { } }",
+         fn main() : void { let mut b = share new Bag(); for x of b { } }",
     );
     assert!(
         result.is_err(),

@@ -8,7 +8,7 @@ class Sink {
     pub(file) length : i32;
 
     constructor() {
-        self.bytes = malloc<u8>(4);
+        self.bytes = new u8[4];
         self.length = 0;
     }
 
@@ -17,7 +17,7 @@ class Sink {
         if (capacity < needed) {
             capacity = needed;
         }
-        let mut grown : u8[] = malloc<u8>(capacity);
+        let mut grown : u8[] = new u8[capacity];
         for (i of 0..self.length) {
             grown[i] = self.bytes[i];
         }

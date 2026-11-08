@@ -16,12 +16,12 @@ class Holder {
     buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(4);
+        self.buf = new i8[4];
         self.buf[0] = 1;
     }
 
     pub fn park(mut self) : i8[] {
-        let mut fresh : i8[] = malloc<i8>(64);
+        let mut fresh : i8[] = new i8[64];
         fresh[0] = 7;
         self.buf = fresh;
         return self.buf;

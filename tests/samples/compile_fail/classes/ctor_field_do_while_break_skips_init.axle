@@ -15,7 +15,7 @@ class Holder {
     constructor(a : bool) {
         do {
             if (a) { break; }
-            self.child = new shared Node(1);
+            self.child = share new Node(1);
         } while (false);
     }
 }

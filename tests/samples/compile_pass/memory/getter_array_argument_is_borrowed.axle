@@ -9,7 +9,7 @@
 // wrong free of the object's buffer may go unnoticed, two hundred land on a
 // reused block, and the read after the loop is a read of a freed buffer.
 class Frame {
-    px : i32[] = malloc<i32>(8);
+    px : i32[] = new i32[8];
 
     pub fn pixels(self) : i32[] {
         return self.px;

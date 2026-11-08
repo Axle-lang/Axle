@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Overwriting a `Shared<T>` local releases the reference it held.
 //
-// `p = new shared Guard(..)` and `p = q` each displace a reference. Nothing in
+// `p = share new Guard(..)` and `p = q` each displace a reference. Nothing in
 // the exit code or `--alloc-stats` shows a leaked shared block, so the
 // destructor counter does: `Guard.drop` bumps a shared word, and an overwrite
 // that abandons the old object leaves the count short.
@@ -38,8 +38,8 @@ fn main() : i32 {
         *i = 0;
     }
     {
-        let mut p : Shared<Guard> = new shared Guard(cell);
-        let q : Shared<Guard> = new shared Guard(cell);
+        let mut p : Shared<Guard> = share new Guard(cell);
+        let q : Shared<Guard> = share new Guard(cell);
         p = q;
         let z : i32 = 0;
     }

@@ -18,13 +18,13 @@ class Ring {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.buf = malloc<i64>(16);
+        self.buf = new i64[16];
     }
     fn grow(mut self) : void { self.resize(self.cap * 2); }
     pub fn resize(mut self, nc : i64) : void {
         self.cap = nc;
         self.mask = nc - 1;
-        self.buf = malloc<i64>(nc);
+        self.buf = new i64[nc];
     }
     // Never called. A call site does not have to run to be a call site: the
     // discharge asks what *every* listable caller passes, and this one passes 0.

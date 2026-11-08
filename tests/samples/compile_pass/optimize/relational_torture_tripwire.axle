@@ -13,7 +13,7 @@ class Box {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn push(mut self, v : i64) : void {
         if (self.len >= self.cap) { return; }

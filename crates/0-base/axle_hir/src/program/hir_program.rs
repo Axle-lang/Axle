@@ -434,7 +434,7 @@ pub struct HirProgram {
     /// `RefcountDec` node and `ArrayElementCleanup::RefcountDec` cleanup from this
     /// set (CONV-001). The set stays here for the codegen sites with **no** HIR
     /// refcount node — a bare-pointer inc/dec in a closure capture, an env-drop,
-    /// `Shared::try_unwrap` — via `ProgramCodegen::refcount_atomicity`. Empty
+    /// `unshare` — via `ProgramCodegen::refcount_atomicity`. Empty
     /// keeps every class atomic: correct, merely unoptimised. Populated by
     /// `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,

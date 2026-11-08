@@ -101,7 +101,7 @@ fn main() : i32 {
 
     // An array of objects, each holding an inline array: the element is
     // addressed by index, and its field by another. Two place resolutions.
-    let mut boxes : Box[] = malloc<Box>(2);
+    let mut boxes : Box[] = new Box[2];
     let mut k : i64 = 0;
     while (k < 2) {
         boxes[k] = new Box();

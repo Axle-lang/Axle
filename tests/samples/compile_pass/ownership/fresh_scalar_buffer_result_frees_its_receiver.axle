@@ -17,7 +17,7 @@ class Holder {
     buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(64);
+        self.buf = new i8[64];
         for (i of 0..64) {
             self.buf[i] = 3;
         }
@@ -27,7 +27,7 @@ class Holder {
         for (i of 0..64) {
             sum = sum + (self.buf[i] as i64);
         }
-        return malloc<i8>(32 + (sum & 1));
+        return new i8[32 + (sum & 1)];
     }
 }
 

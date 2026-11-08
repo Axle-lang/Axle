@@ -33,7 +33,7 @@ fn read(h : Holder) : i32 {
 }
 
 fn scope(cell : i64) : i32 {
-    let p : Shared<Point> = new shared Point(cell, 5); // strong count 1
+    let p : Shared<Point> = share new Point(cell, 5); // strong count 1
     let h : Holder = Holder { s: p };                  // co-own → 2
     return read(h) + p.v;
 } // h's teardown → 1 ; p → 0 → Point::drop once

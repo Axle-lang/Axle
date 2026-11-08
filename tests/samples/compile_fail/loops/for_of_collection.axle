@@ -15,7 +15,7 @@ class Bag {
     items : i32[];
 
     constructor() {
-        self.items = malloc<i32>(4);
+        self.items = new i32[4];
     }
 }
 

@@ -19,8 +19,8 @@ class Table {
 
     constructor(n : i64) {
         self.cap = n;
-        self.keys = malloc<i64>(n);
-        self.vals = malloc<i64>(n);
+        self.keys = new i64[n];
+        self.vals = new i64[n];
         self.acc = 0;
     }
 

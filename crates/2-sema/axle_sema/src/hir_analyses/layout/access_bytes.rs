@@ -563,6 +563,7 @@ mod tests {
             Span::dummy(),
             buf_ty.clone(),
             HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                init: Default::default(),
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
                 strategy: axle_hir::HirAllocStrategy::LibcMalloc,

@@ -241,6 +241,7 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::I64)),
             HirExprKind::MallocArray(HirMallocArray {
+                init: Default::default(),
                 elem: HirType::I64,
                 count: Box::new(HirExpr::new(
                     HirNodeId::new(2),

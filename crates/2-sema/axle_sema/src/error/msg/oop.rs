@@ -1,6 +1,6 @@
 //! Object-orientation diagnostics — the static-access form (`E0027`),
 //! the trait-conformance family (`E0026`, `E0029`, `E0030`), the
-//! handle-class `new shared` rejection (`E0031`), and the inheritance
+//! handle-class `share new` rejection (`E0031`), and the inheritance
 //! graph guards (`E0032` cycle, `E0742` unavailable base layout, plus the
 //! `E0001` `trait_extends_non_trait` supertype-shape check). A trait contract is
 //! a compile-time obligation: Axle resolves method calls statically, so
@@ -229,16 +229,16 @@ impl SemanticError {
 
     def_error!(
         shared_handle_class_rejected(name: &str) = E0031,
-        "`new shared {name}(...)` is not supported — `{name}` is a stdlib handle \
+        "`share new {name}(...)` is not supported — `{name}` is a stdlib handle \
          class (an `i64` registry handle), which cannot live inside a refcounted \
          `Shared<...>` header",
-        hint = "Drop `shared` (`new {name}(...)`), or wrap a user-defined class \
-                in `Shared<...>` instead."
+        hint = "Drop `share` (`new {name}(...)`), or share a user-defined class \
+                instead."
     );
 
     def_error!(
         shared_wrap_handle_class(name: &str) = E0031,
-        "`Shared::wrap` cannot take a `{name}` — `{name}` is a stdlib handle class \
+        "`share` cannot take a `{name}` — `{name}` is a stdlib handle class \
          (an `i64` registry handle), which cannot live inside a refcounted \
          `Shared<...>` header",
         hint = "Pass the handle itself where it is needed, or wrap a user-defined \
@@ -247,12 +247,21 @@ impl SemanticError {
 
     def_error!(
         shared_transition_non_class(op: &str, found: &str) = E0039,
-        "`Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, \
+        "`{op}` moves an object across the `own` ↔ `Shared` boundary, \
          but the payload is `{found}` — a refcounted block holds an object's \
          fields behind its header, and `{found}` has no fields to copy",
-        hint = "Share a class instance instead: `Shared::wrap(new Foo(...))` \
-                wraps a fresh one, `Shared::try_unwrap` recovers one. A \
+        hint = "Share a class instance instead: `share new Foo(...)` \
+                shares a fresh one, `unshare s` recovers one. A \
                 primitive is copied by assignment and needs no refcount."
+    );
+
+    def_error!(
+        ownership_verb_wrong_tier(verb: &str, found: &str, takes: &str) = E0039,
+        "`{verb}` takes {takes}, but the operand is `{found}`",
+        hint = "A value changes ownership tier one step at a time: `share` turns an \
+                owned object into a `Shared<T>`, `unshare` turns it back, `downgrade` \
+                makes a `Weak<T>` from a `Shared<T>`, and `upgrade` a `Shared<T>` \
+                from a `Weak<T>`."
     );
 
     def_error!(
@@ -261,8 +270,8 @@ impl SemanticError {
          `Shared<{name}>` slot — a non-shared allocation carries no reference-count \
          header, so the runtime would read the strong/weak counts off unrelated \
          memory and corrupt the heap",
-        hint = "Allocate it shared with `new shared {name}(...)`, or share an \
-                existing value with `Shared::wrap(...)`."
+        hint = "Allocate it shared with `share new {name}(...)`, or share an \
+                existing value with `share x`."
     );
 
     def_error!(

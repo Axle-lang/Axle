@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     // Probe buffers, distinct from every payload the maps will own.
-    let mut probe : string[] = malloc<string>(500);
+    let mut probe : string[] = new string[500];
     let mut p : i64 = 0;
     while (p < 500) {
         probe[p] = p.toString();

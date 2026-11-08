@@ -20,7 +20,7 @@ use crate::hir_builder::expr::dispatch::calls::method::{
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
 use crate::hir_builder::expr::dispatch::calls::{
-    async_call, shared_call, thread_call, vector_builtins, weak_call, CalledMethod,
+    async_call, thread_call, vector_builtins, CalledMethod,
 };
 use crate::hir_builder::expr::dispatch::concurrency::is_stdlib_thread;
 
@@ -37,7 +37,7 @@ pub(crate) fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
 
 /// Static-style call on a bare identifier that names a class /
 /// intrinsic / builtin / vector type — `Console::println(…)`,
-/// `Shared::wrap(x)`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Reached only
+/// `share x`, `f32x8::splat(0.0)`, `Math::sqrt(x)`. Reached only
 /// from the `::` scoped-path form (`method_call` rejects a `.` on a static
 /// receiver with a migration hint). Returns `None` when `name` is not a
 /// static receiver so the caller can fall through to value-receiver
@@ -53,23 +53,6 @@ pub(crate) fn static_identifier_call(
         args,
         span,
     } = call;
-    // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler intrinsics
-    // that move ownership across the `own ↔ Shared<T>` boundary. They
-    // lower to dedicated HIR variants — codegen turns them into
-    // `axle_shared_alloc` + memcpy + `libc::free` (wrap) and speculative
-    // `axle_refcount_decrement` + diamond (try_unwrap).
-    if name == SHARED_TYPE_NAME {
-        if let Some(call) = shared_call::shared_transition_call(ctx, method, args, span) {
-            return Some(call);
-        }
-    }
-    // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
-    // alive (`axle_weak_upgrade`), mirroring the `Shared::*` intrinsics.
-    if name == WEAK_TYPE_NAME {
-        if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
-            return Some(call);
-        }
-    }
     // `Async::all(futures)` — the storable join mint. `Async::sleep(ms)` is
     // a genuine native (falls through to the ordinary static-method path
     // below via the user class table); only `all` is intercepted here.

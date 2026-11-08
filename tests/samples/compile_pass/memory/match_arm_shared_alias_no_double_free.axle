@@ -15,7 +15,7 @@ class Cell {
 fn pick(k : i32) : i32 {
     return match k {
         0 => {
-            let p = new shared Cell(7);
+            let p = share new Cell(7);
             let q = p;
             q.n;
         },

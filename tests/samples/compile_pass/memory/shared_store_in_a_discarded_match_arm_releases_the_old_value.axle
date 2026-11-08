@@ -19,14 +19,14 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut held : Shared<Wrap> = new shared Wrap(0);
+    let mut held : Shared<Wrap> = share new Wrap(0);
     for (i of 0..6) {
         match i % 2 {
             0 => {
-                held = new shared Wrap(i);
+                held = share new Wrap(i);
             },
             _ => {
-                held = new shared Wrap(i + 100);
+                held = share new Wrap(i + 100);
             },
         }
     }

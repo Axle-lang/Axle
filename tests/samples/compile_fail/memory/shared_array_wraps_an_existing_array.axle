@@ -2,7 +2,7 @@
 // Only an allocation written inside the call is shared: the array's block
 // must come from the shared tier, and `a` was allocated by another.
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(4);
-    let s : Shared<i32[]> = Shared::wrap(a);
+    let a : i32[] = new i32[4];
+    let s : Shared<i32[]> = share a;
     return 0;
 }

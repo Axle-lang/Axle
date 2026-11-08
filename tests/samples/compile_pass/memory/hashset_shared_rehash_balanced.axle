@@ -37,7 +37,7 @@ fn main() : i32 {
         let s : HashSet<Shared<Guard>> = new HashSet<Shared<Guard>>();
         let mut i : i32 = 0;
         while (i < 30) {
-            let g : Shared<Guard> = new shared Guard(cell);
+            let g : Shared<Guard> = share new Guard(cell);
             s.add(g);
             i = i + 1;
         }

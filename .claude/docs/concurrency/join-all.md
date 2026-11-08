@@ -336,7 +336,7 @@ followed by an expression.
 `Async::all` carries **no declared signature** in `concurrent.axle` (unlike
 `Async::sleep`, a genuine `extern "C" fn`). It is recognised directly in
 `hir_builder::expr::dispatch::calls::static_call::static_identifier_call`
-(the same "`name == "Shared"` / `"Weak"`" special-case style `Shared::wrap`
+(the same "`name == "Shared"` / `"Weak"`" special-case style `share`
 uses), which calls
 `hir_builder::expr::dispatch::calls::async_call::build_join_create` — the
 single helper both `Async::all(x)` and `await all x` fund through. Because

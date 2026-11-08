@@ -173,8 +173,8 @@ fn test_lambda_expression_and_block_body() {
 #[test]
 fn test_malloc_typed_and_untyped() {
     assert_formats(
-        "fn f() : void { let mut p = malloc<i32>(10); }\n",
-        "fn f() : void {\n    let mut p = malloc<i32>(10);\n}\n",
+        "fn f() : void { let mut p = new i32[10]; }\n",
+        "fn f() : void {\n    let mut p = new i32[10];\n}\n",
     );
 }
 
@@ -594,4 +594,46 @@ fn test_a_one_argument_list_joins_even_when_written_broken() {
 fn test_a_stacked_array_inside_an_interpolation_is_idempotent() {
     let once = fmt("fn f() : string { return \"${[\na,\nb][0]}\"; }\n");
     assert_eq!(fmt(&once), once);
+}
+
+#[test]
+fn test_new_array_allocation_keeps_its_element_type_and_count() {
+    assert_formats(
+        "fn f(n : i32) : void { let a = new   i32[ n*2 ]; }\n",
+        "fn f(n : i32) : void {\n    let a = new i32[n * 2];\n}\n",
+    );
+}
+
+#[test]
+fn test_ownership_verbs_keep_one_space_before_their_operand() {
+    assert_formats(
+        "fn f(c : Cell) : void { let s = share   c; let u = unshare  s; let w = downgrade   s; let b = upgrade  w; }\n",
+        "fn f(c : Cell) : void {\n    let s = share c;\n    let u = unshare s;\n    let w = downgrade s;\n    let b = upgrade w;\n}\n",
+    );
+}
+
+#[test]
+fn test_share_new_object_and_buffer_format_without_a_call_shape() {
+    assert_formats(
+        "fn f(n : i32) : void { let a = share new Cell( 1 ); let b = share new i32[ n ]; }\n",
+        "fn f(n : i32) : void {\n    let a = share new Cell(1);\n    let b = share new i32[n];\n}\n",
+    );
+}
+
+#[test]
+fn test_ownership_verbs_nest_and_take_postfix_in_their_operand() {
+    assert_formats(
+        "fn f(n : Node) : void { let a = upgrade downgrade n.parent; let b = unshare share n; }\n",
+        "fn f(n : Node) : void {\n    let a = upgrade downgrade n.parent;\n    let b = unshare share n;\n}\n",
+    );
+}
+
+/// A name spelled like a verb keeps its call: the formatter must not turn
+/// `upgrade(x)` into `upgrade (x)` or fold it into a verb.
+#[test]
+fn test_a_call_named_like_a_verb_is_left_a_call() {
+    assert_formats(
+        "fn f(x : i32) : i32 { return upgrade(x) + share; }\n",
+        "fn f(x : i32) : i32 {\n    return upgrade(x) + share;\n}\n",
+    );
 }

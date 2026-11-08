@@ -267,6 +267,7 @@ impl BodyShape<'_> {
                 Some(CarryRefusal::Construct("a call to a free function"))
             }
             ExpressionKind::Malloc { .. }
+            | ExpressionKind::NewArray { .. }
             | ExpressionKind::SizeOf(_)
             | ExpressionKind::OffsetOf { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))
@@ -287,6 +288,12 @@ impl BodyShape<'_> {
             }
             ExpressionKind::AddressOf(_) | ExpressionKind::Dereference(_) => {
                 Some(CarryRefusal::Construct("a raw pointer operation"))
+            }
+            ExpressionKind::Share(_)
+            | ExpressionKind::Unshare(_)
+            | ExpressionKind::Downgrade(_)
+            | ExpressionKind::Upgrade(_) => {
+                Some(CarryRefusal::Construct("an ownership transition"))
             }
             ExpressionKind::Cast { .. } | ExpressionKind::TypeCheck { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))

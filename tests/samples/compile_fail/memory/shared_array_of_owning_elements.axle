@@ -3,6 +3,6 @@
 // element that owns something — here a `string` — would leak or be released
 // by no one.
 fn main() : i32 {
-    let s : Shared<string[]> = Shared::wrap(malloc<string>(4));
+    let s : Shared<string[]> = share new string[4];
     return 0;
 }

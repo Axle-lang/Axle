@@ -31,6 +31,10 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         ExpressionKind::Unary { .. }
         | ExpressionKind::AddressOf(_)
         | ExpressionKind::Dereference(_)
+        | ExpressionKind::Share(_)
+        | ExpressionKind::Unshare(_)
+        | ExpressionKind::Downgrade(_)
+        | ExpressionKind::Upgrade(_)
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
@@ -58,6 +62,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. }
         | ExpressionKind::Malloc { .. }
+        | ExpressionKind::NewArray { .. }
         | ExpressionKind::New { .. }
         | ExpressionKind::ArenaAllocate { .. }
         | ExpressionKind::RefcountIncrement { .. }

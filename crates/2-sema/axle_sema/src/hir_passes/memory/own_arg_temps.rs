@@ -11,7 +11,7 @@
 //! A `new T(…)` argument is that same position for a strong `Shared`, and only
 //! for one: a constructor stores what it is handed, so the field co-owns the
 //! count it raises while the caller's own end has no name —
-//! `new Holder(new shared G())` leaks that end. An owning allocation passed to a
+//! `new Holder(share new G())` leaks that end. An owning allocation passed to a
 //! constructor is the object's from that point, and naming it would release it
 //! twice.
 //!
@@ -345,7 +345,7 @@ impl ArgsOwner {
     ///
     /// And the expression must not already have an owner: [`has_an_owner`] for
     /// the names and views, and a value **assigned somewhere** is owned by that
-    /// destination — `depth(self.a = new shared Node(1))` stores a count into a
+    /// destination — `depth(self.a = share new Node(1))` stores a count into a
     /// field, and naming the store's value again would file a second release for
     /// it.
     ///
@@ -442,7 +442,7 @@ mod tests {
         // A constructor takes possession of an owning allocation, so naming the
         // temporary would file a second release for it. A strong `Shared` is the
         // exception: the count the constructor raised is the caller's to give
-        // back, which is what makes a `new T(new shared U())` balanced.
+        // back, which is what makes a `new T(share new U())` balanced.
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
         assert!(ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), shared_ty)));
         assert!(!ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), owned_ty())));

@@ -7,7 +7,7 @@
 class VoxStore {
     vox : i32[],
     constructor(n : i32) {
-        self.vox = malloc<i32>(n);
+        self.vox = new i32[n];
     }
 
     pub fn getVox(self, i : i32) : i32 {
@@ -31,7 +31,7 @@ class Light {
 }
 
 fn main() : i32 {
-    let s : Shared<VoxStore> = new shared VoxStore(8);
+    let s : Shared<VoxStore> = share new VoxStore(8);
     s.setVox(2, 5);
     let a : Light = new Light(s);
     let b : Light = new Light(s);

@@ -246,6 +246,23 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         self.select(a_first, a, b, name)
     }
 
+    /// The larger of `a` and `b` read with `signedness`, as [`Self::int_min`] is the
+    /// smaller.
+    pub fn int_max(
+        &self,
+        signedness: Signedness,
+        a: Int<'ctx>,
+        b: Int<'ctx>,
+        name: &str,
+    ) -> IrResult<Int<'ctx>> {
+        let order = IntCmp::Ordered {
+            rel: OrderRel::Gt,
+            of: signedness,
+        };
+        let a_first = self.int_compare(order, a, b, name)?;
+        self.select(a_first, a, b, name)
+    }
+
     /// `a || b`, as a predicate.
     ///
     /// The combination of two truths is a truth, so it answers a [`Cond`]

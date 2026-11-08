@@ -64,7 +64,7 @@ fn worker(tag : i64, ctr : Shared<Counter>) : i64 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let a : Future<i64> = spawn worker(100, ctr);
     let b : Future<i64> = spawn worker(200, ctr);
     let x : i64 = await a;

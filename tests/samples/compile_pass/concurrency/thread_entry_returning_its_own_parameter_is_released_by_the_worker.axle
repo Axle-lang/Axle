@@ -44,7 +44,7 @@ fn wrap(ctr : Shared<Counter>) : Payload {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
 
     let moved : Thread = Thread::run(forward, new Payload(1, ctr));
     moved.join();

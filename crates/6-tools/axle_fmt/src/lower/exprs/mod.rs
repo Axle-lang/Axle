@@ -124,6 +124,14 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::OffsetOf { target_type, field } => {
             text(format!("offsetof({}, {})", type_str(target_type), field))
         }
+        ExpressionKind::NewArray {
+            element_type,
+            count,
+        } => concat(vec![
+            text(format!("new {}[", type_str(element_type))),
+            lower_expr(cx, count),
+            text("]"),
+        ]),
         ExpressionKind::Malloc { target_type, count } => {
             let ty = type_str(target_type);
             let prefix = if ty.is_empty() {
@@ -138,10 +146,8 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             class_name,
             args,
             generic_args,
-            shared,
         } => {
-            let kw = if *shared { "new shared " } else { "new " };
-            let head = text(format!("{}{}{}", kw, class_name, generics(generic_args)));
+            let head = text(format!("new {}{}", class_name, generics(generic_args)));
             concat(vec![head, lower_args(cx, args)])
         }
         ExpressionKind::ArenaAllocate {
@@ -153,6 +159,12 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::RefcountIncrement { object }
         | ExpressionKind::RefcountDecrement { object } => lower_expr(cx, object),
         ExpressionKind::Spawn(inner) => concat(vec![text("spawn "), sub(cx, inner, 27, false)]),
+        ExpressionKind::Share(inner) => concat(vec![text("share "), sub(cx, inner, 27, false)]),
+        ExpressionKind::Unshare(inner) => concat(vec![text("unshare "), sub(cx, inner, 27, false)]),
+        ExpressionKind::Downgrade(inner) => {
+            concat(vec![text("downgrade "), sub(cx, inner, 27, false)])
+        }
+        ExpressionKind::Upgrade(inner) => concat(vec![text("upgrade "), sub(cx, inner, 27, false)]),
         ExpressionKind::Await(inner) => concat(vec![text("await "), sub(cx, inner, 27, false)]),
         ExpressionKind::AwaitAll(futures) => {
             concat(vec![text("await all "), sub(cx, futures, 27, false)])

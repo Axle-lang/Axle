@@ -45,7 +45,7 @@ fn run(n : i64, ctr : Shared<Counter>) : i64 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let first : i64 = run(3, ctr);
     let second : i64 = run(3, ctr);
     if (first != 33) { return 1; }

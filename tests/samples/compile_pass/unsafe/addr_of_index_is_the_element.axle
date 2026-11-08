@@ -12,7 +12,7 @@
 // `arr` is a heap `i8[]` (the receiver is the buffer), `buf` is a raw
 // `ptr<i8>` (the receiver is a stack slot holding the buffer address).
 fn main() : i32 {
-    let mut arr : i8[] = malloc<i8>(8);
+    let mut arr : i8[] = new i8[8];
     arr[2] = 0 as i8;
     arr[5] = 0 as i8;
     unsafe {

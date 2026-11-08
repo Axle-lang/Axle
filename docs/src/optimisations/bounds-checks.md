@@ -205,7 +205,7 @@ class Buffer {
     len : i32;
 
     constructor(capacity : i32) {
-        self.data = malloc<i32>(capacity);
+        self.data = new i32[capacity];
         self.len = capacity;
     }
 

@@ -22,8 +22,8 @@
 //  2 — both agree but on the wrong total
 
 fn syncKernel() : i32 {
-    let mut a : i32[] = malloc<i32>(24);
-    let mut b : i32[] = malloc<i32>(24);
+    let mut a : i32[] = new i32[24];
+    let mut b : i32[] = new i32[24];
     for (i of 0..24) {
         a[i] = i + 1;
     }
@@ -40,8 +40,8 @@ fn syncKernel() : i32 {
 // Identical body, except every local is a coroutine frame field.
 async fn asyncKernel() : i32 {
     await Async::sleep(1);
-    let mut a : i32[] = malloc<i32>(24);
-    let mut b : i32[] = malloc<i32>(24);
+    let mut a : i32[] = new i32[24];
+    let mut b : i32[] = new i32[24];
     for (i of 0..24) {
         a[i] = i + 1;
     }

@@ -17,7 +17,7 @@ class Sparse : Iterable<i32> {
     cells : i32[];
 
     constructor() {
-        self.cells = malloc<i32>(6);
+        self.cells = new i32[6];
         let mut i : i64 = 0;
         while (i < 6) {
             self.cells[i] = 0;

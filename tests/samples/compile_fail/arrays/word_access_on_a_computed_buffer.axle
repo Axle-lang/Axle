@@ -2,7 +2,7 @@
 // The access reads the buffer's length and its address: a buffer that is
 // computed rather than named would be evaluated twice.
 fn fresh() : u8[] {
-    return malloc<u8>(8);
+    return new u8[8];
 }
 
 fn main() : i32 {

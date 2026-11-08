@@ -350,6 +350,7 @@ mod tests {
 
     fn malloc_array(count: HirExpr) -> HirExpr {
         expr(HirExprKind::MallocArray(HirMallocArray {
+            init: Default::default(),
             elem: HirType::I8,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,

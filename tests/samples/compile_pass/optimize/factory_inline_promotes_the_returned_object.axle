@@ -83,7 +83,7 @@ fn main() : i32 {
     if (scoped(100) != 4950) { return 1; }
 
     // Four objects the loop hands to a buffer that outlives each iteration.
-    let mut slots : Node[] = malloc<Node>(4);
+    let mut slots : Node[] = new Node[4];
     let mut i : i64 = 0;
     while (i < 4) {
         // Bound by a `let` — so the splice DOES fire here — and then stored

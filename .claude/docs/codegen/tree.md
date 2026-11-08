@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37851  (290 fichiers)
+  hir_codegen/                             37922  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1588  (16 fichiers)
       enum_ctor.rs                            96
@@ -487,19 +487,19 @@ src/
         lower.rs                             166
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2676  (19 fichiers)
+    mem/                                    2747  (19 fichiers)
       array_alloc_guards.rs                  173
       array_size.rs                          238
       field.rs                               197
-      frame_buffer.rs                         74
-      malloc_array.rs                        369
+      frame_buffer.rs                         80
+      malloc_array.rs                        434
       mod.rs                                  47
       object_header.rs                       182
       prefetch.rs                            185
       realloc_guard.rs                        92
       reclaim_slot.rs                        102
       struct_init.rs                          67
-      tests.rs                              1750  [test]
+      tests.rs                              1782  [test]
       index/                                 950  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               387
@@ -626,9 +626,9 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1576  (20 fichiers)
+  labels/                                   1580  (20 fichiers)
     access.rs                                 43
-    aggregates.rs                            154
+    aggregates.rs                            158
     allocation.rs                            176
     builtins.rs                               80
     concurrency.rs                           140

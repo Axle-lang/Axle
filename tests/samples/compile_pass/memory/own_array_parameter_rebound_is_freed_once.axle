@@ -91,7 +91,7 @@ fn kept(own xs : i64[]) : i64 {
 }
 
 fn fresh(v : i64) : i64[] {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = v;
     return a;
 }

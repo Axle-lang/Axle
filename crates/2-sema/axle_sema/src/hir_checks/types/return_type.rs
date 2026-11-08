@@ -64,7 +64,7 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // tier promotion — the owned allocation carries no refcount header.
             // The pointer-peeling assignability rules would accept it (the return
             // type keeps a redundant `Shared<T*>` layer), so reject it here with
-            // the `new shared` hint before the generic check waves it through.
+            // the `share new` hint before the generic check waves it through.
             if let Some(class_id) = plain_new_into_shared(e, self.expected) {
                 let name = pretty_type_id(&self.program.types, class_id);
                 self.errors
@@ -180,7 +180,7 @@ mod tests {
     /// `return new Report(...)` (a plain `HeapAlloc`) into a
     /// `Shared<Report>` return slot is the unsound tier promotion — a
     /// non-shared allocation has no refcount header. It is rejected with
-    /// the dedicated E0034 (carrying the `new shared` hint), even though
+    /// the dedicated E0034 (carrying the `share new` hint), even though
     /// the signature's `HeapShared<HeapOwned<..>>` shape would let the
     /// pointer-peeling assignability rule wave it through.
     #[test]
@@ -207,13 +207,10 @@ mod tests {
         let errs = run(&expected, &body, &[]);
         assert_eq!(errs.len(), 1, "exactly one diagnostic");
         assert_eq!(errs[0].code, ErrorCode::E0034);
-        assert!(
-            errs[0].hint.is_some(),
-            "E0034 carries the `new shared` hint"
-        );
+        assert!(errs[0].hint.is_some(), "E0034 carries the `share new` hint");
     }
 
-    /// The valid contrast: `return new shared Report(...)` lowers to a
+    /// The valid contrast: `return share new Report(...)` lowers to a
     /// `SharedAlloc` typed `HeapShared<..>`, which flows into the
     /// `Shared<Report>` return slot cleanly (identity) — no E0034.
     #[test]

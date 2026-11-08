@@ -361,6 +361,44 @@ mod tests {
         assert_eq!(err.message, messages::ERR_SYNCHRONIZED_REQUIRES_LOCK);
     }
 
+    /// An ownership verb followed by a name is an expression statement; it is not
+    /// the retired `Type name` declaration that two adjacent words would otherwise open.
+    #[test]
+    fn test_parse_ownership_verb_statements_are_expressions() {
+        use axle_ast::{ExpressionKind, StatementKind};
+
+        use axle_lexer::tokenize;
+
+        use crate::Parser;
+
+        for (source, is_verb) in [
+            ("unshare s;", true),
+            ("downgrade s;", true),
+            ("upgrade w;", true),
+            ("share x;", true),
+            ("share ptr;", true),
+        ] {
+            let tokens = tokenize(source).expect("Tokenize failed");
+            let stmt = Parser::new(tokens)
+                .parse_statement()
+                .unwrap_or_else(|e| panic!("`{source}` must parse: {e:?}"));
+            let StatementKind::Expression(expr) = &stmt.kind else {
+                panic!("`{source}` is an expression statement, got {:?}", stmt.kind);
+            };
+            assert_eq!(
+                matches!(
+                    expr.kind,
+                    ExpressionKind::Share(_)
+                        | ExpressionKind::Unshare(_)
+                        | ExpressionKind::Downgrade(_)
+                        | ExpressionKind::Upgrade(_)
+                ),
+                is_verb,
+                "`{source}`"
+            );
+        }
+    }
+
     #[test]
     fn test_parse_drop_statement_takes_bare_operand() {
         use axle_ast::StatementKind;
@@ -372,7 +410,7 @@ mod tests {
         let tokens = tokenize("drop holder.buffer;").expect("Tokenize failed");
         let stmt = Parser::new(tokens)
             .parse_statement()
-            .expect("a bare `free` operand must parse");
+            .expect("a bare `drop` operand must parse");
         assert!(matches!(stmt.kind, StatementKind::Drop(_)));
     }
 

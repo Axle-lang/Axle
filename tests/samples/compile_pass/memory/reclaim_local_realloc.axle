@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 9
 // ALLOC_BALANCED
-// Reclaim on owned-LOCAL reassignment: a local `i8[]` (a `malloc<T>(n)`
+// Reclaim on owned-LOCAL reassignment: a local `i8[]` (a `new T[n]`
 // buffer) reassigned inside a loop must free the OLD buffer before the
 // overwrite, without a double-free. The reclaim reuses drop-insertion's
 // origin-aware cleanup (`DropArray`, header + tier correct), so it frees at
@@ -13,8 +13,8 @@
 fn main() : i32 {
     let mut i : i32 = 0;
     while (i < 100000) {
-        let mut s : i8[] = malloc<i8>(8);
-        s = malloc<i8>(16);
+        let mut s : i8[] = new i8[8];
+        s = new i8[16];
         i = i + 1;
     }
     return 9;

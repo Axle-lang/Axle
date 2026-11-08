@@ -3,9 +3,9 @@
 // The valid contrast to compile_fail/memory/plain_new_into_shared.axle:
 // every legitimate way to land a value in a `Shared<Report>` slot stays
 // green while the plain-`new`-into-`Shared` shape is rejected (E0034).
-//   - `return new shared Report(1)`  — allocate shared directly,
-//   - `let s : Shared<Report> = new shared Report(2)` — same at a binding,
-//   - `Shared::wrap(new Report(3))`   — promote an owned value explicitly,
+//   - `return share new Report(1)`  — allocate shared directly,
+//   - `let s : Shared<Report> = share new Report(2)` — same at a binding,
+//   - `share new Report(3)`   — promote an owned value explicitly,
 //   - `return s`                      — hand back an already-shared local.
 class Report {
     data : i64,
@@ -13,17 +13,17 @@ class Report {
 }
 
 fn make_direct() : Shared<Report> {
-    return new shared Report(1);
+    return share new Report(1);
 }
 
 fn make_via_local() : Shared<Report> {
-    let s : Shared<Report> = new shared Report(2);
+    let s : Shared<Report> = share new Report(2);
     return s;
 }
 
 fn main() : i32 {
     let a : Shared<Report> = make_direct();
     let b : Shared<Report> = make_via_local();
-    let c : Shared<Report> = Shared::wrap(new Report(3));
+    let c : Shared<Report> = share new Report(3);
     return 0;
 }

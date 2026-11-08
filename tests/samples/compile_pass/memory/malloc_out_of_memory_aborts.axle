@@ -14,7 +14,7 @@
 // Compiled AND run: the failure mode is a segfault, not a bad value.
 
 fn allocN(n : i64) : i64 {
-    let a : i8[] = malloc<i8>(n);
+    let a : i8[] = new i8[n];
     drop a;
     return 0;
 }

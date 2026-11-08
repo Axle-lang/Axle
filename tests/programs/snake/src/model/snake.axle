@@ -22,8 +22,8 @@ class Snake {
     /** A length-1 snake at `(startX, startY)` heading right. */
     constructor(startX : i32, startY : i32) {
         let cap : i32 = maxCells();
-        self.xs = malloc<i32>(cap);
-        self.ys = malloc<i32>(cap);
+        self.xs = new i32[cap];
+        self.ys = new i32[cap];
         self.xs[0] = startX;
         self.ys[0] = startY;
         self.len = 1;

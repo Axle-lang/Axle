@@ -61,13 +61,14 @@ pub use closure::{
 };
 pub use effect::NodeEffect;
 pub use payloads::{
-    ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
-    HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
-    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate,
-    HirLayoutQuery, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
-    HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
+    ArgHandover, ArrayInit, CompoundOp, CountSource, HandedRelease, HirAllocation,
+    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
+    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
+    HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
+    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirSpawn,
+    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult,
+    SpawnRuntime,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
@@ -398,14 +399,14 @@ pub enum HirExprKind {
         #[serde(default)]
         last_drop: crate::LastDrop,
     },
-    /// `Shared::wrap(own x)` — consume an `own T` allocation and
+    /// `share x` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot
     /// (`axle_shared_alloc(sizeof T)` + memcpy + `libc::free` on
     /// the original heap buffer). The inner expression's type
     /// becomes `Consumed` in the ownership flow lattice ; the
     /// result type is `Shared<T>`.
     ShareOwned(Box<HirExpr>),
-    /// `Shared::try_unwrap(s)` — speculative `axle_refcount_decrement`
+    /// `unshare s` — speculative `axle_refcount_decrement`
     /// returning `Nullable<own T>` : on the `count == 1` branch
     /// the runtime gives ownership back to the caller (memcpy the
     /// payload into a fresh `libc::malloc` buffer and release the
@@ -413,12 +414,12 @@ pub enum HirExprKind {
     /// object, the decrement stands (there is no restore-increment) and the
     /// result is `Nullable::None`.
     TryUnwrapShared(Box<HirTryUnwrap>),
-    /// `Shared::downgrade(s)` — create a `Weak<T>` aliasing the same
+    /// `downgrade s` — create a `Weak<T>` aliasing the same
     /// refcount block (`axle_shared_downgrade`, bumps the weak count).
     /// The operand stays a live `Shared<T>` (not consumed); the result
     /// type is `Weak<T>` = `HeapWeak(T)`.
     Downgrade(Box<HirExpr>),
-    /// `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is
+    /// `upgrade w` — recover a `Shared<T>` if the payload is
     /// still alive (`axle_weak_upgrade`: CAS-bump strong iff non-zero,
     /// else null). Consumes nothing; the result type is
     /// `Nullable<Shared<T>>`.

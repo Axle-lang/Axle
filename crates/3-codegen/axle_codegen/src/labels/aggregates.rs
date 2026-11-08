@@ -54,6 +54,11 @@ pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
 // `realloc` unoffset, or the header walk-back turns it into a wild pointer.
 pub const LL_REALLOC_OLD_IS_NULL: &str = "realloc.old.is_null";
 pub const LL_REALLOC_OLD_BASE: &str = "realloc.old.base";
+/// The first byte past the elements a grown zeroed buffer inherited.
+pub const LL_REALLOC_TAIL_ADDR: &str = "realloc.tail.addr";
+/// How many bytes of that grown buffer still owe a clear.
+pub const LL_REALLOC_TAIL_LEN: &str = "realloc.tail.len";
+pub const LL_REALLOC_PRESERVED_FLOOR: &str = "realloc.preserved.floor";
 /// A zero read as the length of a null buffer a `realloc` replaces.
 pub const LL_REALLOC_ZERO_LEN: &str = "realloc.zero.len";
 /// The address that length is read from: the header's slot, or the zero.

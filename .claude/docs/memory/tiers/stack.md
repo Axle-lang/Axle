@@ -25,7 +25,7 @@ Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_a
 - Placed in a collection (`ArrayInit` / `TupleInit` / `ArrayRepeat`)
 - Bound to a `try-resources`
 - Materialised as a value-position branch of a conditional (`Ternary` / `If` / `Match` arm / `??`)
-- Passed to `spawn` (crosses the task boundary), or consumed by `Shared::wrap(own x)`
+- Passed to `spawn` (crosses the task boundary), or consumed by `share x`
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 

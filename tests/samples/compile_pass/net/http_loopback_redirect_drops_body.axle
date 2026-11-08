@@ -27,7 +27,7 @@ use std::text::bytesToString;
  */
 fn drainRequest(peer : Socket, inp : SocketInputStream) : void ! IOException {
     peer.setTimeoutMillis(200);
-    let buf : i8[] = malloc<i8>(4096);
+    let buf : i8[] = new i8[4096];
     let mut more : bool = true;
     while (more) {
         try {
@@ -43,7 +43,7 @@ fn drainRequest(peer : Socket, inp : SocketInputStream) : void ! IOException {
 /** The request line the client sent, up to its CRLF. */
 fn readRequestLine(peer : Socket, inp : SocketInputStream) : string ! IOException {
     peer.setTimeoutMillis(1000);
-    let buf : i8[] = malloc<i8>(1024);
+    let buf : i8[] = new i8[1024];
     let mut used : i64 = 0;
     let mut end : i64 = -1;
     while (end < 0 && used < 1000) {

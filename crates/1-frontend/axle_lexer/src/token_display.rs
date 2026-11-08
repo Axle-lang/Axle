@@ -74,7 +74,6 @@ impl Display for Token {
             Token::Spawn => "spawn",
             Token::Async => "async",
             Token::Await => "await",
-            Token::Shared => kw::SHARED,
             Token::Readonly => kw::READONLY,
             Token::Synchronized => "synchronized",
             // Exceptions
@@ -228,7 +227,6 @@ mod tests {
         (Token::Spawn, "`spawn`"),
         (Token::Async, "`async`"),
         (Token::Await, "`await`"),
-        (Token::Shared, "`shared`"),
         (Token::Readonly, "`readonly`"),
         (Token::Synchronized, "`synchronized`"),
         // Exceptions

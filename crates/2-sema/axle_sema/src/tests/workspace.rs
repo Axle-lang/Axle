@@ -437,7 +437,7 @@ fn dependency_source(kind: TemplateKind) -> &'static str {
 }
 
 pub fn made(items : Model<i32>[]) : Shared<Model<i32>> {
-    return new shared Model<i32>(1);
+    return share new Model<i32>(1);
 }
 "
         }

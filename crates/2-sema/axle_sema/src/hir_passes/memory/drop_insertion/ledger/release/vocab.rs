@@ -61,8 +61,8 @@ pub(in super::super::super) enum Withheld {
     /// cannot name, so the scope hands nothing back — see
     /// `program::collectors::collect_handle_index_escapes`.
     HandleIndexEscaped,
-    /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
-    /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
+    /// Consumed by an `own ↔ Shared<T>` transition (`share x` /
+    /// `unshare s`), whose lowering reclaims the operand.
     TransitionConsumed,
     /// A parameter the caller kept — `xs : T[]` or `mut xs : T[]`, whose
     /// convention is documented as "caller retains ownership". The direction

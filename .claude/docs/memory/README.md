@@ -150,8 +150,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
 
 ### Ownership transitions and enums
 
-- **`own` to `Shared<T>` and back.** `Shared::wrap(own x)` and
-  `Shared::try_unwrap(s)` are the dedicated HIR variants `ShareOwned` and
+- **`own` to `Shared<T>` and back.** `share x` and
+  `unshare s` are the dedicated HIR variants `ShareOwned` and
   `TryUnwrapShared`. The flow lattice treats both as consuming their operand,
   so a later read surfaces E0501. `drop_insertion` leaves a transition-consumed
   local out of scope-exit cleanup, because the lowering reclaims its storage.
@@ -268,7 +268,7 @@ listed with where they would plug in in
 - **`axle_shared_alloc`** computes its size with checked arithmetic, so a
   request whose header offset would wrap aborts. An allocation failure aborts
   the process as well, following the `Box::new` and `Rc::new` policy. It never
-  returns null for the caller to test. A `new shared` out-of-memory is
+  returns null for the caller to test. A `share new` out-of-memory is
   unrecoverable by construction, and that abort is what lets the allocation
   fold in as an inlinable native-IR leaf with no post-allocation exception
   poll.
@@ -316,6 +316,6 @@ says where the missing piece would plug in.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Automatic cycle detection | Not implemented. Strong refcounting alone does not break cycles, and a cycle made only of `Shared<T>` edges leaks its backing storage. | A cycle collector would be a new sema analysis stamping weak edges. Today the user breaks a cycle with `Weak<T>`. |
-| Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
+| Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `share new T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
 | Reference-count imbalance as a compile-time diagnostic | None. The ownership walk runs before the passes that insert the counted nodes, and no later check compares them. | A verify pass after `drop_insertion` that proves the pairing per binding, which needs a per-binding balance rule that returns and `Consumes` parameters respect. The `ALLOC_BALANCED` samples are the guard today. |

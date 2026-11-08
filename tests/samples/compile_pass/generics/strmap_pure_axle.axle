@@ -14,9 +14,9 @@ class StrMap {
     constructor() {
         self.cap = 16;
         self.len = 0;
-        self.keys = malloc<string>(16);
-        self.values = malloc<i32>(16);
-        self.states = malloc<i32>(16);
+        self.keys = new string[16];
+        self.values = new i32[16];
+        self.states = new i32[16];
         let mut i : i32 = 0;
         while (i < 16) {
             self.states[i] = 0;
@@ -36,9 +36,9 @@ class StrMap {
         let old_states : i32[] = self.states;
         self.cap = new_cap;
         self.len = 0;
-        self.keys = malloc<string>(new_cap);
-        self.values = malloc<i32>(new_cap);
-        self.states = malloc<i32>(new_cap);
+        self.keys = new string[new_cap];
+        self.values = new i32[new_cap];
+        self.states = new i32[new_cap];
         let mut j : i32 = 0;
         while (j < new_cap) {
             self.states[j] = 0;

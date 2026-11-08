@@ -32,7 +32,7 @@ class Map {
         if (n < 1) { n = 1; }
         self.cap = n;
         self.len = 0;
-        self.keys = malloc<i64>(n);
+        self.keys = new i64[n];
     }
 
     // Grow into a fresh buffer, carrying the live entries across. `oldCap` and
@@ -43,7 +43,7 @@ class Map {
         let oldKeys : i64[] = self.keys;
 
         self.cap = newCap;
-        self.keys = malloc<i64>(newCap);
+        self.keys = new i64[newCap];
 
         let mut s : i64 = 0;
         while (s < oldCap) {
@@ -67,7 +67,7 @@ class Map {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = malloc<i64>(1);
+    let mut seed : i64[] = new i64[1];
     seed[0] = 4;
     let m : Map = new Map(seed[0]);
 

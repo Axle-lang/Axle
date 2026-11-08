@@ -16,7 +16,7 @@ fn gather(a : i32[], off : u8) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(256);
+    let mut a : i32[] = new i32[256];
     for (k of 0..256) {
         a[k] = 0;
     }

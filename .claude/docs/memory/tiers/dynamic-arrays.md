@@ -1,4 +1,12 @@
-# Dynamic arrays — `malloc<T>(n)` / `Free(arr)`
+# Dynamic arrays — `new T[n]` / `malloc<T>(n)` / `Free(arr)`
+
+`new T[n]` is the user spelling of a dynamic buffer: it lowers to the same
+`MallocArray` node as `malloc<T>(n)`, with `HirMallocArray::init = Zeroed`
+(written once by `hir_builder::expr::mem::allocation::malloc`). `alloc_routing`
+turns that into `zero_data = true`, so every slot is zero before the first write
+and the per-element teardown below can rely on it. `malloc<T>(n)` keeps its
+older contract — scalar slots uninitialised, owning slots zeroed — and is the
+stdlib's own allocator; it is not a user word.
 
 `malloc<T>(count : i64) : T[]` allocates a libc-backed contiguous buffer of
 `count` `T` slots. It is the building block under every pure-Axle collection
@@ -73,7 +81,8 @@ leaves its frame, so it is not allocated at all:
   region and lays the `[capacity | length]` header down at the **allocation
   site**, then returns the pointer past it. The slot is shared by every iteration
   of an enclosing loop and its header is written again on each; the contents are
-  uninitialised, as a `malloc`'s are. The header is laid out for any reader of
+  uninitialised, as a `malloc`'s are, unless the site is a `new T[n]`, whose
+  slot is cleared by one `memset` before the header is laid. The header is laid out for any reader of
   the user pointer, but none reads it: `hir_analyses::len_source` states every
   length of a frame-resident buffer — an index guard and `.length` alike — as the
   constant count. A header load of a slot shared across loop iterations could be

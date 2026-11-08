@@ -140,6 +140,7 @@ mod tests {
         expr(
             buffer_ty(),
             HirExprKind::MallocArray(HirMallocArray {
+                init: Default::default(),
                 elem,
                 count: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))),
                 strategy: HirAllocStrategy::default(),

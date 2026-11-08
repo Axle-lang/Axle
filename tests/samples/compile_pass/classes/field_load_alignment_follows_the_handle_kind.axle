@@ -25,7 +25,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let n : Shared<Node> = new shared Node(7);
+    let n : Shared<Node> = share new Node(7);
     let h : Holder = new Holder(n, "hello");
     let a : i32 = h.shared.v;
     let b : i32 = h.name.length;

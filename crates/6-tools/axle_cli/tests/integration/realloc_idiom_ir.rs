@@ -82,3 +82,18 @@ fn realloc_idiom_folds_a_carried_generic_container_body() {
          at stdlib-build time or never recognised:\n{ir}"
     );
 }
+
+/// A zeroed grow clears the tail from the copy count on, and a count of zero or
+/// less copied nothing: the count is floored at zero first, or the tail would
+/// start before the elements and clear the header.
+#[test]
+fn realloc_idiom_floors_the_preserved_count_before_clearing_the_tail() {
+    let ir = super::support::raw_ir(GROWTH);
+    assert!(
+        ir.contains(&format!(
+            "%{}",
+            axle_codegen::labels::LL_REALLOC_PRESERVED_FLOOR
+        )),
+        "the tail clear must start from a count floored at zero:\n{ir}"
+    );
+}

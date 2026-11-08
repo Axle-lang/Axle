@@ -71,7 +71,7 @@ fn viaSpawnedAsync(ctr : Shared<Counter>) : i32 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     if (viaAwait(ctr) != 1 || ctr.hits != 1) { return 1; }
     if (viaTimeout(ctr) != 2 || ctr.hits != 2) { return 2; }
     if (viaAsync(ctr) != 3 || ctr.hits != 3) { return 3; }

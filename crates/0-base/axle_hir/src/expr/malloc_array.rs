@@ -79,6 +79,7 @@ mod tests {
 
     fn buffer(elem: HirType, count: HirExprKind) -> HirMallocArray {
         HirMallocArray {
+            init: Default::default(),
             elem,
             count: Box::new(HirExpr::new(
                 HirNodeId::new(0),

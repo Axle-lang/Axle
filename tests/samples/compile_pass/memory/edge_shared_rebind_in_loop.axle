@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Rebinding a shared inside a loop body: each iteration allocates a
-// fresh `new shared Cell(...)`, reads it, and lets it fall out of
+// fresh `share new Cell(...)`, reads it, and lets it fall out of
 // scope at the end of the turn. The per-iteration drop must balance
 // the per-iteration allocation — a leaked retain would not abort but a
 // doubled drop would. 200 turns keeps it cheap while still exercising
@@ -17,7 +17,7 @@ fn main() : i32 {
     let mut last : i32 = -1;
     let mut i : i32 = 0;
     while (i < 200) {
-        let c = new shared Cell(i);
+        let c = share new Cell(i);
         last = c.n;
         i = i + 1;
     }

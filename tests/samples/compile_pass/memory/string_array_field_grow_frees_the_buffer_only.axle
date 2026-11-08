@@ -19,12 +19,12 @@ class Bag<T> {
 
     constructor(room : i32) {
         self.room = room;
-        self.items = malloc<T>(room as i64);
+        self.items = new T[room as i64];
     }
 
     pub fn add(mut self, own v : T) : void {
         if (self.used == self.room) {
-            let mut bigger : T[] = malloc<T>((self.room * 2) as i64);
+            let mut bigger : T[] = new T[(self.room * 2) as i64];
             for (i of 0..self.used) {
                 bigger[i as i64] = self.items[i as i64];
             }

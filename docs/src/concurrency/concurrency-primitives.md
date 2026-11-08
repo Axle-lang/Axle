@@ -213,7 +213,7 @@ fn bump(c : Shared<Counter>, times : i32) : void {
 }
 
 fn main() : i32 {
-    let c : Shared<Counter> = new shared Counter();
+    let c : Shared<Counter> = share new Counter();
 
     let a : Future<void> = spawn bump(c, 250);
     let b : Future<void> = spawn bump(c, 250);

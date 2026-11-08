@@ -6,7 +6,7 @@
 // The `match` is the `if` block's tail, whose value nobody reads. Its arms are
 // walked in statement position, so the store is lifted into the arm and the
 // displaced block comes back; walked as values the stores stay in the tails and
-// every turn leaks the block the previous turn stored. Every `new shared` is a
+// every turn leaks the block the previous turn stored. Every `share new` is a
 // heap block the allocation counter reaches.
 //
 // exit codes: 1 — the last store did not survive the loop
@@ -19,15 +19,15 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut held : Shared<Wrap> = new shared Wrap(0);
+    let mut held : Shared<Wrap> = share new Wrap(0);
     for (i of 0..6) {
         if (i >= 0) {
             match i % 2 {
                 0 => {
-                    held = new shared Wrap(i);
+                    held = share new Wrap(i);
                 },
                 _ => {
-                    held = new shared Wrap(i + 100);
+                    held = share new Wrap(i + 100);
                 },
             }
         }

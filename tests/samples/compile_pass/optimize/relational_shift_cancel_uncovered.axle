@@ -24,7 +24,7 @@ class Table {
     constructor(c : i64, s : i64) {
         self.cap = c;
         self.stride = s;
-        self.meta = malloc<i8>(c + 16);
+        self.meta = new i8[c + 16];
     }
 
     // Write a control byte, mirroring it into the tail when it lands in the
@@ -44,7 +44,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = malloc<i64>(2);
+    let mut seed : i64[] = new i64[2];
     seed[0] = 32;
     seed[1] = 32;
     let t : Table = new Table(seed[0], seed[1]);

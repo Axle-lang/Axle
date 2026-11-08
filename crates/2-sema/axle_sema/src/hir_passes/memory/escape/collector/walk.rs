@@ -210,7 +210,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::Assign(a) => self.record_local_reassign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.record_local_reassign(&c.target, &c.value),
             HirExprKind::ShareOwned(inner) => {
-                // `Shared::wrap(own x)` memcpy's the operand into a fresh
+                // `share x` memcpy's the operand into a fresh
                 // refcounted slot and then `free`s its original buffer (see
                 // `axle_codegen::…::alloc::transitions`). A stack-promoted source
                 // would make that `free` corrupt the frame, so the operand stays

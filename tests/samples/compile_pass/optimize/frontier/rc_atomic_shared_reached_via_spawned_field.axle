@@ -38,7 +38,7 @@ fn churn(b : Box, out : AtomicI32) : void {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let cell : Shared<Cell> = new shared Cell(1);
+    let cell : Shared<Cell> = share new Cell(1);
     let alias : Shared<Cell> = cell;
     // Two distinct Boxes over the SAME shared block: `Cell` is reachable from
     // the worker's `b1` only through a field, and never named at the

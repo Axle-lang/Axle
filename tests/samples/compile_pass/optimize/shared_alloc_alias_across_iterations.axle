@@ -12,11 +12,11 @@ class Node {
 }
 
 fn run(n : i64) : i64 {
-    let mut prev = new shared Node(0);
+    let mut prev = share new Node(0);
     let mut acc : i64 = 0;
     let mut i : i64 = 1;
     while (i <= n) {
-        let cur = new shared Node(i);
+        let cur = share new Node(i);
         let alias = cur;
         acc = acc + prev.value + alias.value;
         prev = cur;

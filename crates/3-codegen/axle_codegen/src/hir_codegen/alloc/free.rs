@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
 /// `libc::free` of the object itself (no array header).
 ///
 /// When `nullable` the operand is a `Nullable<HeapOwned<T>>` (e.g. what
-/// `Shared::try_unwrap` recovers) and the teardown runs under a `ptr != null`
+/// `unshare` recovers) and the teardown runs under a `ptr != null`
 /// guard.
 pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

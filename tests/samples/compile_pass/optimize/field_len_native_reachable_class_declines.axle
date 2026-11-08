@@ -30,8 +30,8 @@ class Rows {
     b : i32[],
 
     constructor() {
-        self.a = malloc<i32>(CAP as i64);
-        self.b = malloc<i32>(CAP as i64);
+        self.a = new i32[CAP as i64];
+        self.b = new i32[CAP as i64];
     }
 
     pub fn fill(mut self, i : i32) : void {

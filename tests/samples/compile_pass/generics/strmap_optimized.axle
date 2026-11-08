@@ -25,10 +25,10 @@ class StrMap {
         self.cap = p;
         self.mask = p - 1;
         self.len = 0;
-        self.keys = malloc<string>(p);
-        self.values = malloc<i32>(p);
-        self.hashes = malloc<i64>(p);
-        self.states = malloc<i32>(p);
+        self.keys = new string[p];
+        self.values = new i32[p];
+        self.hashes = new i64[p];
+        self.states = new i32[p];
         let mut i : i32 = 0;
         while (i < p) {
             self.states[i] = 0;
@@ -50,10 +50,10 @@ class StrMap {
         self.cap = new_cap;
         self.mask = new_cap - 1;
         self.len = 0;
-        self.keys = malloc<string>(new_cap);
-        self.values = malloc<i32>(new_cap);
-        self.hashes = malloc<i64>(new_cap);
-        self.states = malloc<i32>(new_cap);
+        self.keys = new string[new_cap];
+        self.values = new i32[new_cap];
+        self.hashes = new i64[new_cap];
+        self.states = new i32[new_cap];
         let mut j : i32 = 0;
         while (j < new_cap) {
             self.states[j] = 0;

@@ -238,8 +238,8 @@ mod tests {
         let src = format!(
             "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
              fn main() : i32 {{\n\
-                 let mut a : Shared<Cell> = new shared Cell(3);\n\
-                 return read(a) + read(new shared Cell(4));\n\
+                 let mut a : Shared<Cell> = share new Cell(3);\n\
+                 return read(a) + read(share new Cell(4));\n\
              }}\n"
         );
         let program = analyze_code(&src).expect("the fixture compiles");
@@ -253,8 +253,8 @@ mod tests {
         let src = format!(
             "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
              fn main() : i32 {{\n\
-                 let cells : Shared<Cell>[] = [new shared Cell(1)];\n\
-                 let mut a : Shared<Cell> = new shared Cell(3);\n\
+                 let cells : Shared<Cell>[] = [share new Cell(1)];\n\
+                 let mut a : Shared<Cell> = share new Cell(3);\n\
                  return read(a) + read(cells[0]);\n\
              }}\n"
         );

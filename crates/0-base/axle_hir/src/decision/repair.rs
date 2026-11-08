@@ -166,7 +166,7 @@ impl Blocker {
             }
             Blocker::IndexElementNotInteger => "hold the indices in an integer array",
             Blocker::BufferLengthNotEstablished => {
-                "declare the buffer with `malloc<T>(n)`, or give the receiver an array type"
+                "declare the buffer with `new T[n]`, or give the receiver an array type"
             }
             Blocker::ReceiverDeclaredInsideTheLoop => {
                 "hoist the buffer's declaration out of the loop"

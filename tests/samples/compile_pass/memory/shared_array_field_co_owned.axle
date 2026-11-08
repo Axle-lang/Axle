@@ -25,7 +25,7 @@ class Guard {
 
 class Box {
     slot : Shared<Guard>[];
-    constructor() { self.slot = malloc<Shared<Guard>>(2); }
+    constructor() { self.slot = new Shared<Guard>[2]; }
     pub fn put(mut self, g : Shared<Guard>) {
         self.slot[0] = g;
     }
@@ -40,7 +40,7 @@ fn main() : i32 {
     }
 
     {
-        let p : Shared<Guard> = new shared Guard(cell);
+        let p : Shared<Guard> = share new Guard(cell);
         let b : Box = new Box();
         b.put(p);
         let z : i32 = 0;

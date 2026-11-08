@@ -115,6 +115,7 @@ fn malloc_decl(
         span,
         buf_ty.clone(),
         HirExprKind::MallocArray(HirMallocArray {
+            init: Default::default(),
             elem: elem_ty.clone(),
             count: Box::new(count_expr),
             strategy: HirAllocStrategy::default(),

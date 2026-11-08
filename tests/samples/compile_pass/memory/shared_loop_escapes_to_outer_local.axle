@@ -9,7 +9,7 @@
 //
 // Why the interaction is trapping: this is the shape where tier selection and
 // cross-iteration liveness meet. A refcounted `Shared` is heap-allocated, so
-// every `new shared` returns a distinct block and the outer alias stays valid —
+// every `share new` returns a distinct block and the outer alias stays valid —
 // AND the per-turn rebind must dec the block the previous turn held without
 // freeing the one `last` still points at. Get the rebind order wrong (dec before
 // inc) and the chain frees itself mid-loop.
@@ -34,7 +34,7 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut prev : Shared<Wrap> = new shared Wrap(0);
+    let mut prev : Shared<Wrap> = share new Wrap(0);
     let mut crossIter : i32 = 0;
     let mut inIter : i32 = 0;
 
@@ -42,7 +42,7 @@ fn main() : i32 {
         // Read the PREVIOUS iteration's object through the outer alias.
         crossIter = crossIter + prev.value;
 
-        let cur : Shared<Wrap> = new shared Wrap(i + 1);
+        let cur : Shared<Wrap> = share new Wrap(i + 1);
         inIter = inIter + cur.value;
         prev = cur; // escapes the iteration; rebind decs the previous block
     }

@@ -839,6 +839,7 @@ fn test_rewrite_retargets_malloc_array_elem_ty() {
         Span::dummy(),
         HirType::Unit,
         HirExprKind::MallocArray(crate::HirMallocArray {
+            init: Default::default(),
             elem: HirType::User(tid(3)),
             count: Box::new(dummy_expr(HirType::I32)),
             strategy: HirAllocStrategy::default(),

@@ -6,7 +6,7 @@
 // observable — this is a real drop counter, not a vacuous exit-0 guard. Two
 // independent regression traps:
 //
-//   (A) DEC side — a fresh `new shared Guard(cell)` moved straight into the
+//   (A) DEC side — a fresh `share new Guard(cell)` moved straight into the
 //       enum, no source local. The binding's `DropEnumPayload` is the ONLY
 //       releaser: drop it and the block leaks, the Guard never drops, and the
 //       cell stays 0 (→ return 1).
@@ -58,7 +58,7 @@ fn main() : i32 {
 
     // (A) dec side: a fresh Shared moved straight into the enum.
     {
-        let h : Held = Held::Full(new shared Guard(cell));
+        let h : Held = Held::Full(share new Guard(cell));
         let tag : i32 = peek(h);
         if (tag != 1) { return 3; }
     }
@@ -72,7 +72,7 @@ fn main() : i32 {
 
     // (B) inc side: an aliased Shared with its own live local.
     {
-        let g : Shared<Guard> = new shared Guard(cell);
+        let g : Shared<Guard> = share new Guard(cell);
         let h : Held = Held::Full(g);
         let tag : i32 = peek(h);
         if (tag != 1) { return 4; }

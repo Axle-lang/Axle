@@ -11,7 +11,7 @@ class Stack {
     n : i32;
 
     constructor() {
-        self.items = malloc<i32>(64);
+        self.items = new i32[64];
         self.n = 0;
     }
 

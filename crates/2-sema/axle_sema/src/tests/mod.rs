@@ -193,6 +193,7 @@ mod loop_hoist_purity;
 mod method_return_summary;
 mod nullable_owner_release;
 mod object_sharing;
+mod ownership_verbs;
 mod param_alias_release;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;

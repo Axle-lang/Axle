@@ -21,7 +21,7 @@ class Box {
     data: i32[],
     n: i32,
     constructor(v: i32) {
-        self.data = malloc<i32>(4);
+        self.data = new i32[4];
         self.data[0] = v;
         self.n = v;
     }

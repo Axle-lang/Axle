@@ -17,6 +17,17 @@ pub fn expected_declaration(found: &Token) -> String {
     )
 }
 
+/// `new shared C(..)`: the allocation modifier that `share new C(..)` replaced.
+/// The fault is the word `shared`, which reads as a class name here, so the
+/// generic "expected `(`" would point at the class that follows it.
+pub const ERR_NEW_SHARED_RETIRED: &str =
+    "`new shared` is not an allocation form: `shared` would be the class name here";
+
+/// The replacement for [`ERR_NEW_SHARED_RETIRED`], naming the class the author wrote.
+pub fn new_shared_retired_hint(class_name: &str) -> String {
+    format!("`share` is a prefix verb: write `share new {class_name}(..)`")
+}
+
 /// "<expected-pattern>, found <token>" — the match/destructuring fallback.
 pub fn expected_pattern(found: &Token) -> String {
     format!("{ERR_EXPECTED_PATTERN}, found {found}")
@@ -173,9 +184,8 @@ pub const ERR_SYNCHRONIZED_REQUIRES_LOCK: &str =
     "`synchronized` requires a lock expression — write `synchronized (lock) { … }`";
 
 // === Field ownership qualifier ===
-// `x : own T` and `x : shared T` parsed once and were read by nothing, while
-// the formatter kept one and erased the other. The type already says who owns
-// the field, so the qualifier is refused rather than accepted and ignored.
+// The type already says who owns a field, so a qualifier in front of it would
+// say nothing the type does not: it is refused rather than accepted and ignored.
 pub const ERR_FIELD_OWNERSHIP_QUALIFIER: &str = "`own` / `shared` is not a field qualifier — a field owns what its type says: `T`, `Shared<T>` or `Weak<T>`";
 
 // === `drop` operand ===

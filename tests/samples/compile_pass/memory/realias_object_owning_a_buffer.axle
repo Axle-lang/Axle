@@ -13,7 +13,7 @@
 class Buf {
     pub(file) data : i32[];
     constructor(n : i32, fill : i32) {
-        self.data = malloc<i32>(n);
+        self.data = new i32[n];
         self.data[0] = fill;
     }
 }

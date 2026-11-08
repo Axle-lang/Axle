@@ -46,7 +46,7 @@ fn main() : i32 {
         let m : HashMap<i32, Shared<Guard>> = new HashMap<i32, Shared<Guard>>();
         let mut i : i32 = 0;
         while (i < 10) {
-            let g : Shared<Guard> = new shared Guard(cell);
+            let g : Shared<Guard> = share new Guard(cell);
             m.put(i, g);
             i = i + 1;
         }

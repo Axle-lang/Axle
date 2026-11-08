@@ -4,7 +4,7 @@
 //! A `Shared<T>` operand is non-null by construction (never `Nullable`),
 //! so its `RefcountInc` / `RefcountDec` lowering skips the guarded
 //! `is_null` branch entirely; a `Nullable<Shared<T>>` operand (reachable
-//! through `Weak::upgrade`) keeps it. Both shapes are exercised at `-O1`
+//! through `upgrade`) keeps it. Both shapes are exercised at `-O1`
 //! (the elision is a codegen-shape decision, not an optimisation pass —
 //! it must hold even unoptimised), so this guard asserts on the
 //! **emitted IR**: a regression here (the elision firing on a nullable
@@ -22,7 +22,7 @@ const NON_NULL_SAMPLE: &str =
     "tests/samples/compile_pass/memory/shared_nonnull_refcount_elided_check.axle";
 
 /// `r2 = r` aliases a `Nullable<Shared<Cell>>` recovered from
-/// `Weak::upgrade` — the inc/dec here must stay null-checked.
+/// `upgrade` — the inc/dec here must stay null-checked.
 const NULLABLE_SAMPLE: &str =
     "tests/samples/compile_pass/memory/s08_nullable_shared_alias_no_double_free.axle";
 
@@ -54,7 +54,7 @@ fn nonnull_shared_incdec_has_no_null_guard_at_o0() {
     );
 }
 
-/// A `Nullable<Shared<T>>` inc/dec (the `Weak::upgrade` recovery path)
+/// A `Nullable<Shared<T>>` inc/dec (the `upgrade` recovery path)
 /// keeps the guarded `is_null` branch at `-O1` — the elision must not
 /// fire on an operand that can genuinely be null.
 #[test]

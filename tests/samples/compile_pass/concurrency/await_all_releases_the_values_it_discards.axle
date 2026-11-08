@@ -46,7 +46,7 @@ async fn fail(ms : i32) : Payload ! IllegalStateException {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
 
     try {
         let jobs : Future<Payload>[] = [ make(1, 1, ctr), fail(5), make(2, 1, ctr) ];

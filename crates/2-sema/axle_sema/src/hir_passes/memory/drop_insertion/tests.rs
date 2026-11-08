@@ -1576,7 +1576,7 @@ class Big : Cell {
     pad : i64[];
 
     constructor() {
-        self.pad = malloc<i64>(4);
+        self.pad = new i64[4];
     }
 
     pub fn size(self) : i32 {
@@ -1682,7 +1682,7 @@ fn function_named<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
 #[test]
 fn test_a_conditional_first_store_starts_null_and_is_released() {
     let source = r#"
-fn makeOk(n : i64) : i64[] { return malloc<i64>(n); }
+fn makeOk(n : i64) : i64[] { return new i64[n]; }
 
 fn branchy(b : bool) : i32 {
     let mut a : i64[];
@@ -1712,7 +1712,7 @@ class Res {
     a : i64[];
 
     constructor(n : i64) {
-        self.a = malloc<i64>(n);
+        self.a = new i64[n];
     }
 
     drop() {
@@ -1721,7 +1721,7 @@ class Res {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = malloc<Res>(n as i64);
+    let mut out : Res[] = new Res[n as i64];
     for (i of 0..n) { out[i as i64] = new Res(8); }
     return out;
 }
@@ -1760,7 +1760,7 @@ class Res {
     a : i64[];
 
     constructor(n : i64) {
-        self.a = malloc<i64>(n);
+        self.a = new i64[n];
     }
 
     drop() {
@@ -1777,7 +1777,7 @@ class Keeper {
 }
 
 fn make(n : i32) : Res[] {
-    let mut out : Res[] = malloc<Res>(n as i64);
+    let mut out : Res[] = new Res[n as i64];
     for (i of 0..n) { out[i as i64] = new Res(8); }
     return out;
 }
@@ -1811,7 +1811,7 @@ class Res {
     a : i64[];
 
     constructor(n : i64) {
-        self.a = malloc<i64>(n);
+        self.a = new i64[n];
     }
 
     drop() {
@@ -1823,7 +1823,7 @@ class Buf {
     block : i64[];
 
     constructor(n : i64) {
-        self.block = malloc<i64>(n);
+        self.block = new i64[n];
     }
 
     drop() {
@@ -1832,7 +1832,7 @@ class Buf {
 }
 
 fn parse(b : Buf, n : i64) : Res[] {
-    let mut out : Res[] = malloc<Res>(n);
+    let mut out : Res[] = new Res[n];
     for (i of 0..n) { out[i] = new Res(8); }
     return out;
 }

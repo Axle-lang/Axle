@@ -268,7 +268,7 @@ answer. In particular:
   handle is owned by the native half of the standard library.
 - **A value passed to a function that might retain it** is assumed to
   escape unless the parameter's contract promises otherwise.
-- **A `malloc<T>(k)` buffer is placed in the frame only when the function
+- **A `new T[k]` buffer is placed in the frame only when the function
   alone reaches it.** A literal count of plain scalars that the function
   just indexes or measures needs no allocator; the moment the buffer is passed
   to a function, returned, stored, captured, freed by hand or re-assigned, it

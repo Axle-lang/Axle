@@ -21,7 +21,7 @@ use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, TypeId};
 /// off unrelated memory and corrupt the heap. The rule set peels pointer
 /// wrappers and would accept it when the slot keeps a redundant owning layer
 /// (`Shared<T*>`), so the construction sites reject it with E0034 and point to
-/// `new shared T(...)` / `Shared::wrap(...)`. Those, and aliasing an existing
+/// `share new T(...)` / `share x`. Those, and aliasing an existing
 /// `Shared`, are not a `HeapAlloc` and pass.
 pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId> {
     if !matches!(target, HirType::HeapShared(_)) {
@@ -857,7 +857,7 @@ mod tests {
         assert_eq!(plain_new_into_shared(&value, &double), Some(class));
     }
 
-    /// A `SharedAlloc` (`new shared T`) is the valid shared form — even
+    /// A `SharedAlloc` (`share new T`) is the valid shared form — even
     /// into a `HeapShared` slot it is not flagged. Nor is a plain `new`
     /// flowing into a non-shared (`HeapOwned`) slot.
     #[test]

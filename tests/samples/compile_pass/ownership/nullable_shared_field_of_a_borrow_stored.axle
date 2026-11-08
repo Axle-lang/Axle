@@ -13,7 +13,7 @@ class Data {
 class Source {
     pub d : Shared<Data> | null,
     constructor() {
-        self.d = new shared Data();
+        self.d = share new Data();
     }
 }
 

@@ -16,7 +16,7 @@ class Cell {
 }
 
 fn getN() : i32 {
-    let c = new shared Cell(42);
+    let c = share new Cell(42);
     return c.n;
 }
 

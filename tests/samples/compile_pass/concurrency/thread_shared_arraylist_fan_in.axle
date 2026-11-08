@@ -28,7 +28,7 @@ fn buildAndSum(base : i32, n : i32, out : AtomicI32) : void {
     let list : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
     let mut acc : i32 = 0;
     for (i of 0..n) {
-        let node : Shared<Node> = new shared Node(base + i);
+        let node : Shared<Node> = share new Node(base + i);
         acc = acc + node.v;
         list.add(node);
     }

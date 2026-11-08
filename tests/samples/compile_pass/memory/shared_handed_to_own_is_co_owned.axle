@@ -27,7 +27,7 @@ class Owner {
     shared : Shared<Data>,
     user : Holder,
     constructor() {
-        self.shared = new shared Data();
+        self.shared = share new Data();
         self.user = new Holder(self.shared);
     }
 
@@ -37,7 +37,7 @@ class Owner {
 }
 
 fn locals() : i32 {
-    let d : Shared<Data> = new shared Data();
+    let d : Shared<Data> = share new Data();
     let a : Holder = new Holder(d);
     let b : Holder = new Holder(d);
     return a.get() + b.get() + d.v;

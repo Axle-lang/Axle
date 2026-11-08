@@ -88,7 +88,7 @@ fn test_drop_insertion_awaited_fresh_value_is_released_by_its_awaiter() {
     let mut n : Node = await f;
     return n.v;
 }
-fn main() : i32 { return consume(new shared Counter()) - 7; }
+fn main() : i32 { return consume(share new Counter()) - 7; }
 ",
         "consume",
         "n",
@@ -108,7 +108,7 @@ fn test_drop_insertion_awaited_alias_is_left_to_its_owner() {
     let mut n : Node = await f;
     return n.v + h.n.v;
 }
-fn main() : i32 { return consume(new shared Counter()) - 6; }
+fn main() : i32 { return consume(share new Counter()) - 6; }
 ",
         "consume",
         "n",
@@ -125,7 +125,7 @@ fn test_drop_insertion_awaited_handle_from_a_parameter_is_not_released() {
     return n.v;
 }
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     return consume(spawn fresh(7, ctr)) - 7;
 }
 ",

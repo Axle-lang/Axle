@@ -174,6 +174,20 @@ impl Parser {
         }
     }
 
+    /// `own` or `shared` in front of a field's type, which a field has no use for.
+    /// `shared` is an ordinary name, so it counts only when a type follows.
+    fn at_field_ownership_qualifier(&self) -> bool {
+        match self.peek() {
+            Token::Own => true,
+            Token::Identifier(word) => {
+                word == "shared"
+                    && (matches!(self.peek_ahead(1), Token::Identifier(_))
+                        || Self::is_type_token(&self.peek_ahead(1)))
+            }
+            _ => false,
+        }
+    }
+
     /// Parse a struct/class field: [visibility] [const] name : type
     /// Shared by struct and class fields; both carry their annotations.
     pub(crate) fn parse_struct_field(
@@ -191,7 +205,7 @@ impl Parser {
 
         // A field owns what its type says (`T`, `Shared<T>`, `Weak<T>`); a
         // qualifier in front of the type would say nothing the type does not.
-        if self.check(&Token::Own) || self.check(&Token::Shared) {
+        if self.at_field_ownership_qualifier() {
             return Err(self.error(ERR_FIELD_OWNERSHIP_QUALIFIER));
         }
 
@@ -253,7 +267,7 @@ impl Parser {
     /// parameters and declares no error set: the compiler still
     /// synthesises per-field cleanup, this body runs first. The
     /// reserved `drop` member is the symmetric counterpart of
-    /// `constructor`; only the body travels on the AST
+    /// `constructor`; its body and span travel on the AST
     /// (`ClassMember::Destructor`), keyed by sema on the class name.
     pub(crate) fn parse_destructor(&mut self, start: Span) -> Result<DestructorDecl, ParseError> {
         self.expect(Token::Drop)?;
@@ -310,8 +324,8 @@ mod destructor_tests {
 
     #[test]
     fn test_parse_drop_is_reserved_outside_class() {
-        // `drop` is a reserved keyword, so it can no longer name a free
-        // function — `fn drop()` must fail to parse.
+        // `drop` is a reserved keyword, so it cannot name a free function:
+        // `fn drop()` must fail to parse.
         let tokens = tokenize("fn drop() : i32 { return 0; }").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(parser.parse_declaration().is_err());

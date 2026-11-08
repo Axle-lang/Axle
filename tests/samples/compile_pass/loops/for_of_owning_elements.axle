@@ -53,14 +53,14 @@ fn main() : i32 {
 
     // Refcounted elements: 4 cells per round, destructed at the end of the
     // round's scope, so the counter must land on exactly 4 * 8.
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let mut sum = 0;
     for (round of 0..8) {
         let cells : Shared<Cell>[] = [
-            new shared Cell(1, ctr),
-            new shared Cell(2, ctr),
-            new shared Cell(3, ctr),
-            new shared Cell(4, ctr),
+            share new Cell(1, ctr),
+            share new Cell(2, ctr),
+            share new Cell(3, ctr),
+            share new Cell(4, ctr),
         ];
         for (c of cells) {
             sum = sum + c.n;

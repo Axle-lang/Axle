@@ -11,7 +11,7 @@ class Buf {
 
     constructor() {
         self.len = 4;
-        self.data = malloc<i64>(1048576);
+        self.data = new i64[1048576];
     }
 
     pub fn seed(mut self) : void {
@@ -20,7 +20,7 @@ class Buf {
 
     pub fn grow(mut self, n : i64) : void {
         let old : i64[] = self.data;
-        self.data = malloc<i64>(n);
+        self.data = new i64[n];
         let mut i : i64 = 0;
         while (i < self.len) {
             self.data[i] = old[i];

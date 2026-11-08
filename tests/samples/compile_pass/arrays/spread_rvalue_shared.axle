@@ -21,9 +21,9 @@ class Node {
 }
 
 fn makeSharedArray(base : i32) : Shared<Node>[] {
-    let a : Shared<Node> = new shared Node(base);
-    let b : Shared<Node> = new shared Node(base + 1);
-    let mut src : Shared<Node>[] = malloc<Shared<Node>>(2);
+    let a : Shared<Node> = share new Node(base);
+    let b : Shared<Node> = share new Node(base + 1);
+    let mut src : Shared<Node>[] = new Shared<Node>[2];
     src[0] = a;
     src[1] = b;
     // Fresh dynamic `Shared<Node>[]` — the spread co-owns each handle (one

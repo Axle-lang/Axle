@@ -2,6 +2,6 @@
 // An unchecked word access skips its span guard on the caller's word, which
 // only an `unsafe { … }` block can give.
 fn main() : i32 {
-    let buf : u8[] = malloc<u8>(8);
+    let buf : u8[] = new u8[8];
     return getU32BEUnchecked(buf, 0) as i32;
 }

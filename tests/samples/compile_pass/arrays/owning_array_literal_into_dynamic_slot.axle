@@ -2,7 +2,7 @@
 // An owning-element array LITERAL (`Shared<U>`, an owned class, or an owned
 // `string`) stored into a DYNAMIC `T[]` slot must carry the
 // `[capacity|length]` header its teardown reads. Sema desugars such a literal
-// to `malloc<T>(N)` + per-slot stores (a headered buffer) instead of the
+// to `new T[N]` + per-slot stores (a headered buffer) instead of the
 // headerless inline `ArrayInit`, so the slot's `FreeArray` per-element walk
 // (`RefcountDec` for `Shared<U>`, the destructor for an owned class, the
 // owned-string free) runs over a real header and frees each referent exactly
@@ -20,13 +20,13 @@ class Cell {
     }
 }
 
-// `Shared<U>[]` field: each `new shared` is a MOVE into its slot; the field's
+// `Shared<U>[]` field: each `share new` is a MOVE into its slot; the field's
 // scope-exit `FreeArray [RefcountDec]` releases each referent once.
 class SharedBag {
     pub(file) items : Shared<Cell>[];
 
     constructor() {
-        self.items = [new shared Cell(1), new shared Cell(2)];
+        self.items = [share new Cell(1), share new Cell(2)];
     }
 }
 
@@ -67,8 +67,8 @@ fn main() : i32 {
 
     // `[...fresh]` spread into a dynamic slot: the concat allocates a headered
     // buffer and co-owns each `Shared<U>` slot — freed once per referent.
-    let seed : Shared<Cell>[] = [new shared Cell(4), new shared Cell(5)];
-    let all : Shared<Cell>[] = [...seed, new shared Cell(6)];
+    let seed : Shared<Cell>[] = [share new Cell(4), share new Cell(5)];
+    let all : Shared<Cell>[] = [...seed, share new Cell(6)];
     if (all[0].n + all[1].n + all[2].n != 15) {
         return 4;
     }

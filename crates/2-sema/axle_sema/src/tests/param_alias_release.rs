@@ -188,9 +188,9 @@ fn test_drop_insertion_own_parameter_parked_in_a_container_is_freed_by_it() {
 fn test_drop_insertion_own_parameter_written_by_the_body_releases_each_value() {
     let program = analyze_code(
         "fn churn(own xs : i64[]) : i64 {\n\
-             xs = malloc<i64>(4);\n\
+             xs = new i64[4];\n\
              xs[0] = 2;\n\
-             xs = malloc<i64>(4);\n\
+             xs = new i64[4];\n\
              return xs[0];\n\
          }\n",
     )

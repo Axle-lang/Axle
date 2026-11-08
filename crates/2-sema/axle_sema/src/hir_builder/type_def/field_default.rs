@@ -138,6 +138,7 @@ fn is_constant(expr: &Expression) -> bool {
         | ExpressionKind::MethodCall { .. }
         | ExpressionKind::SafeMethodCall { .. }
         | ExpressionKind::Malloc { .. }
+        | ExpressionKind::NewArray { .. }
         | ExpressionKind::New { .. }
         | ExpressionKind::ArenaAllocate { .. }
         | ExpressionKind::RefcountIncrement { .. }
@@ -147,6 +148,10 @@ fn is_constant(expr: &Expression) -> bool {
         | ExpressionKind::Block(_)
         | ExpressionKind::AddressOf(_)
         | ExpressionKind::Dereference(_)
+        | ExpressionKind::Share(_)
+        | ExpressionKind::Unshare(_)
+        | ExpressionKind::Downgrade(_)
+        | ExpressionKind::Upgrade(_)
         | ExpressionKind::TypeCheck { .. }
         | ExpressionKind::CatchExpr { .. }
         | ExpressionKind::Lambda { .. }

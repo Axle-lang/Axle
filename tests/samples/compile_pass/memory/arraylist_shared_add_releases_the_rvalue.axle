@@ -46,9 +46,9 @@ fn main() : i32 {
 
     {
         let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
-        xs.add(new shared Guard(cell));
-        xs.add(new shared Guard(cell));
-        xs.add(new shared Guard(cell));
+        xs.add(share new Guard(cell));
+        xs.add(share new Guard(cell));
+        xs.add(share new Guard(cell));
     }
 
     let mut seen : i32 = 0;

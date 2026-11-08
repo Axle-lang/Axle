@@ -13,7 +13,7 @@ fn gather(samples : i32[], lane : i32, rows : i32, cols : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut samples : i32[] = malloc<i32>(32);
+    let mut samples : i32[] = new i32[32];
     for (k of 0..32) {
         samples[k] = k;
     }

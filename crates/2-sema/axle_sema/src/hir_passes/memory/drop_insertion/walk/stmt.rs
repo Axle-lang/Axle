@@ -328,7 +328,7 @@ mod tests {
                     free_size,
                     ..
                 } => {
-                    assert!(has_header, "a malloc<T>(n) buffer frees at its header base");
+                    assert!(has_header, "a new T[n] buffer frees at its header base");
                     assert_eq!(
                         free_size,
                         Some(4096),

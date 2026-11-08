@@ -38,7 +38,7 @@ fn f(ctr : Shared<Counter>) : Guard {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     {
         let a : Guard = f(ctr);
         let b : Guard = f(ctr);

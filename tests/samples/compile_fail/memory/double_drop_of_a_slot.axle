@@ -4,9 +4,9 @@
 // lattice can name.
 
 fn main() : i32 {
-    let mut a : i32[][] = malloc<i32[]>(2);
-    a[0] = malloc<i32>(2);
-    a[1] = malloc<i32>(2);
+    let mut a : i32[][] = new i32[][2];
+    a[0] = new i32[2];
+    a[1] = new i32[2];
     drop a[0];
     drop a[0];
     drop a[1];

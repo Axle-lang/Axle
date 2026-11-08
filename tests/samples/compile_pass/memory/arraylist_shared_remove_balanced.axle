@@ -39,9 +39,9 @@ fn main() : i32 {
     }
     {
         let list : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
-        let a : Shared<Guard> = new shared Guard(cell);
-        let b : Shared<Guard> = new shared Guard(cell);
-        let c : Shared<Guard> = new shared Guard(cell);
+        let a : Shared<Guard> = share new Guard(cell);
+        let b : Shared<Guard> = share new Guard(cell);
+        let c : Shared<Guard> = share new Guard(cell);
         list.add(a);
         list.add(b);
         list.add(c);

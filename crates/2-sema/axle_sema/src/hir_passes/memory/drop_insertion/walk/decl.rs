@@ -362,8 +362,8 @@ impl Walker<'_> {
     /// goes back to the allocator only once the count reaches zero, which is
     /// what already makes an alias of one safe — `refcount_balance` paired it.
     /// Withholding the decrement would not protect the result, it would keep
-    /// an object alive the program let die: `let w = Shared::downgrade(s);
-    /// return w;` must still drop `s`, or `Weak::upgrade` recovers a payload
+    /// an object alive the program let die: `let w = downgrade s;
+    /// return w;` must still drop `s`, or `upgrade` recovers a payload
     /// that is supposed to be gone.
     fn release_is_a_count(&self, local: LocalId) -> bool {
         self.local_tys

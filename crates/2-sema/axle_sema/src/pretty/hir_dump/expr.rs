@@ -206,25 +206,21 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push(')');
         }
         HirExprKind::ShareOwned(inner) => {
-            out.push_str("Shared::wrap(");
+            out.push_str("share ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::TryUnwrapShared(u) => {
             let inner = &u.inner;
-            out.push_str("Shared::try_unwrap(");
+            out.push_str("unshare ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::Downgrade(inner) => {
-            out.push_str("Shared::downgrade(");
+            out.push_str("downgrade ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::UpgradeWeak(inner) => {
-            out.push_str("Weak::upgrade(");
+            out.push_str("upgrade ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::WeakDec(inner) => {
             out.push_str("weak_dec(");

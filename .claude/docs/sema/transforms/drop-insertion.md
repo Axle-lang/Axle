@@ -172,7 +172,7 @@ walk. Each one carries its reason (`Withheld` in `ledger/release.rs`):
    `bindings/explicit_free` through the scope exit's own chooser, and empties the
    field or slot it names (see [`destructors.md`](../../memory/runtime/destructors.md#an-explicit-drop));
 3. **consumed by a transition**: an `own ↔ Shared` transition
-   (`Shared::wrap`, `Shared::try_unwrap`) reclaims the operand in its own lowering;
+   (`share`, `unshare`) reclaims the operand in its own lowering;
 4. **handle index escaped**: a stdlib handle whose registry index the body read out
    as a bare `i64` (`inp.rawHandle()`). That index has a holder that no name in the
    HIR reaches, so the scope releases nothing;

@@ -37,10 +37,11 @@ use axle_hir::{
 };
 
 use axle_codegen_kernel::annotate::ProvenAlignment;
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::ir::{ElemGep, Int, Pointer, Value};
 
 use super::frame_buffer::frame_array;
 use crate::error::{internal_err, msg, CodegenError};
@@ -87,7 +88,8 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
                 cg.lower_expr(&source.old)?,
                 msg::MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER,
             )?;
-            Ok::<_, CodegenError>((source, old))
+            let preserved = cg.lower_int(&source.preserved)?;
+            Ok::<_, CodegenError>((source, old, preserved))
         })
         .transpose()?;
     let count_raw = cg.lower_int(count)?;
@@ -102,9 +104,16 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
         None => CountBound::Unproven,
     };
     let count = widen_count_to_i64(cg, count_raw)?;
+    let supersedes = match superseded {
+        Some((_, old, preserved)) => Some(Superseded {
+            old,
+            preserved: widen_count_to_i64(cg, preserved)?,
+        }),
+        None => None,
+    };
     // The replaced copy's guard, before the `realloc` while the old buffer can
     // be measured.
-    if let Some((source, old_user)) = superseded {
+    if let Some((source, old_user, _)) = superseded {
         if source.copy_bounds == CopyBounds::Checked {
             realloc_guard::emit_realloc_copy_guard(cg, old_user, &source.preserved, count)?;
         }
@@ -116,7 +125,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
             count,
             strategy,
             init,
-            supersedes: superseded.map(|(_, old)| old),
+            supersedes,
             bound,
         },
     )
@@ -143,6 +152,17 @@ impl DataInit {
     }
 }
 
+/// The buffer a `realloc` carries forward into the new allocation.
+#[derive(Clone, Copy)]
+struct Superseded<'ctx> {
+    /// Its user pointer.
+    old: Pointer<'ctx>,
+    /// How many elements the replaced copy preserved: the prefix of the new
+    /// buffer that holds old contents, so the part of a zeroed buffer that still
+    /// owes a clear starts right after it.
+    preserved: Int<'ctx>,
+}
+
 /// One heap-array allocation's inputs.
 struct ArrayAlloc<'ctx, 'a> {
     /// The element type whose storage size the byte request is built from.
@@ -153,9 +173,9 @@ struct ArrayAlloc<'ctx, 'a> {
     /// deallocator.
     strategy: HirAllocStrategy,
     init: DataInit,
-    /// The user pointer of the buffer this allocation supersedes, when the
-    /// realloc recogniser stamped one.
-    supersedes: Option<Pointer<'ctx>>,
+    /// The buffer this allocation supersedes, when the realloc recogniser
+    /// stamped one.
+    supersedes: Option<Superseded<'ctx>>,
     /// What is known about how large the count can get; decides whether the
     /// byte-size arithmetic keeps its overflow trap.
     bound: CountBound,
@@ -210,13 +230,13 @@ fn malloc_array_core_with<'ctx, 'hir>(
         supersedes,
         bound,
     } = alloc;
-    // A frame buffer has no tier, allocator call or release; sema never zeroes
-    // or supersedes one, so both refusals are drift.
+    // A frame buffer has no tier, allocator call or release; it is zeroed in
+    // place when asked, and sema never supersedes one, so that refusal is drift.
     if matches!(strategy, HirAllocStrategy::StackAlloca) {
-        if init == DataInit::Zeroed || supersedes.is_some() {
+        if supersedes.is_some() {
             return Err(internal_err(msg::MALLOC_ARRAY_FRAME_SLOT_NEEDS_HEAP));
         }
-        return frame_array(cg, elem, count);
+        return frame_array(cg, elem, count, init);
     }
     let ops = resolve_tier(strategy)?;
     let total = array_total_bytes(
@@ -232,17 +252,22 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // guarantee, not the element's own alignment.
     let align = ProvenAlignment::claim(ALLOCATION_ALIGN)?;
     let base = match supersedes {
-        Some(old_user) => emit_buffer_realloc(cg, total, align, old_user)?,
+        Some(old) => emit_buffer_realloc(cg, total, align, old.old)?,
         None => emit_buffer_alloc(cg, strategy, &ops, total, align)?,
     };
     // The header records `length` over uninitialised data, so an owning-element
     // array's scope-exit walk would visit garbage pointers; zeroing makes it a
-    // no-op. `base` is non-null since `emit_checked_alloc` aborts first.
-    if init == DataInit::Zeroed {
+    // no-op. `base` is non-null since `emit_checked_alloc` aborts first. A
+    // grown buffer already holds its old contents, so only what lies past them
+    // is cleared (below), once the header is laid.
+    if init == DataInit::Zeroed && supersedes.is_none() {
         let zero = cg.types().int(IntBits::B8).const_zero();
         cg.memset_buffer(base, align.bytes(), zero, total)?;
     }
     let elements = write_array_header(cg, base, count)?;
+    if let (DataInit::Zeroed, Some(old)) = (init, supersedes) {
+        zero_grown_tail(cg, elem, elements, old.preserved, total)?;
+    }
     let handle = match strategy {
         HirAllocStrategy::SharedAlloc => base,
         HirAllocStrategy::LibcMalloc
@@ -256,6 +281,46 @@ fn malloc_array_core_with<'ctx, 'hir>(
         }
     };
     Ok(handle.into())
+}
+
+/// Clears the part of a grown buffer that lies past the `preserved` elements the
+/// replaced copy carried over, so a `realloc` of a zeroed buffer ends in the
+/// same state as an allocation plus a copy would have: old contents first,
+/// zeros after.
+///
+/// `realloc` keeps only what the old block held and leaves the rest to the
+/// allocator, and the old block may have held more than the copy preserved, so
+/// the clear starts at `preserved`, not at the old length.
+fn zero_grown_tail<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: &HirType,
+    elements: Pointer<'ctx>,
+    preserved: Int<'ctx>,
+    total: Int<'ctx>,
+) -> Result<(), CodegenError> {
+    let kept = array_total_bytes(
+        cg,
+        ArraySize {
+            count: preserved,
+            elem,
+            header: ARRAY_HEADER_SIZE,
+            bound: CountBound::Unproven,
+        },
+    )?;
+    let tail_len = cg.ir().int_sub(total, kept, labels::LL_REALLOC_TAIL_LEN)?;
+    let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+    let tail = cg.ir().element_addr(
+        ElemGep::Flat(storage),
+        elements,
+        preserved,
+        IndexProof::Bounded(InBounds::assume_static(
+            preserved,
+            "the preserved count never exceeds the grown buffer: the copy the realloc replaces wrote that many slots into it",
+        )),
+        labels::LL_REALLOC_TAIL_ADDR,
+    )?;
+    let zero = cg.types().int(IntBits::B8).const_zero();
+    cg.memset_buffer(tail.ptr(), 1, zero, tail_len)
 }
 
 /// Grows the block behind `old_user` to `total` bytes and returns the new

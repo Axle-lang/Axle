@@ -37,7 +37,7 @@ section covers it.
 | `static` **field** (one slot for the class, read `Class::FIELD`) · `field : T = v` on a class (initialiser) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `constructor` / `drop()` (destructor) | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
-| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
+| `::` (static / module access — `Color::Red`, `Config::load`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
@@ -66,7 +66,7 @@ section covers it.
 | `sizeof<T>()` / `offsetof(T, field)` | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `unsafe { ... }` block | [FFI → unsafe blocks](../interop/ffi.md#unsafe----blocks) |
 | `new T(...)` | [Memory model](../memory/memory.md) |
-| `new shared T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
+| `share new T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
 
 ## Parameter prefixes
 
@@ -112,7 +112,7 @@ section covers it.
 | **Stack** | Provably non-escaping `new T(...)` | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Arena** | Escapes its scope but not the function | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Heap (owned)** | Escapes the function with a single owner | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
-| **Shared** (opt-in) | You wrote `new shared T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](../memory/shared.md) |
+| **Shared** (opt-in) | You wrote `share new T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](../memory/shared.md) |
 | **No allocation** | An owned child provably living and dying with its parent is folded into it | [Memory placement → The cheapest tier is no allocation at all](../optimisations/memory-placement.md#the-cheapest-tier-is-no-allocation-at-all) |
 
 ## SIMD operations

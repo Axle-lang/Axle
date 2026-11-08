@@ -17,7 +17,7 @@ class Leaf {
 }
 
 class Holder {
-    pub(file) r : Shared<Leaf> = Shared::wrap(new Leaf());
+    pub(file) r : Shared<Leaf> = share new Leaf();
 }
 
 fn main() : i32 {

@@ -57,14 +57,14 @@ pub enum ErrorCode {
     E0028, // Cross-crate item exists but is not `pub`
     E0029, // Class method signature does not match the trait contract
     E0030, // Method called through a trait is not in its contract
-    E0031, // `new shared` on a stdlib handle class (i64 handle can't be refcounted)
+    E0031, // `share new` on a stdlib handle class (i64 handle can't be refcounted)
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
     E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
     E0036, // Cross-crate item does not exist in the named dependency
     E0037, // Signed and unsigned integers mixed in one operation
     E0038, // Unary `-` applied to an unsigned integer
-    E0039, // `Shared::wrap` / `Shared::try_unwrap` on a payload that is not a class
+    E0039, // `share` / `unshare` on a payload that is not a class
     E0040, // `super(...)` in a class that declares no base class
     E0041, // `super(...)` where no class up the base chain declares a constructor
     E0281, // mut<T> parameter declared but never mutated

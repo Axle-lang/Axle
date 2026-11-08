@@ -70,7 +70,6 @@ pub const KEYWORDS: &[&str] = &[
     "spawn",
     "async",
     "await",
-    "shared",
     "readonly",
     "synchronized",
     // Exceptions

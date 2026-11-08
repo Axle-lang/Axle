@@ -220,6 +220,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -251,14 +252,14 @@ fn malloc_array_lowers_to_heap_not_stack() {
     let ir = module.ir_text();
     assert!(
         ir.contains("@malloc"),
-        "malloc<T>(count) must call @malloc — IR was:\n{}",
+        "new T[count] must call @malloc — IR was:\n{}",
         ir,
     );
     assert!(
         // The instruction, not the substring: a baked-in panic message
         // ("array allocation: out of memory") contains "alloca".
         !ir.lines().any(|l| l.contains(" = alloca ")),
-        "malloc<T>(count) must not stack-alloca — IR was:\n{}",
+        "new T[count] must not stack-alloca — IR was:\n{}",
         ir,
     );
 }
@@ -271,6 +272,7 @@ fn frame_buffer_program(strategy: HirAllocStrategy, zero_data: bool) -> HirProgr
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy,
@@ -317,13 +319,35 @@ fn malloc_array_stack_tier_lowers_to_an_entry_slot_and_no_allocator_call() {
     );
 }
 
-/// The frame slot honours no zeroing: sema stamps it only for plain scalars, so
-/// a request for one is drift and is refused rather than silently ignored.
+/// A frame slot asked to be zeroed (`new T[n]`) is cleared in place: one
+/// `memset` over the entry-block slot, still no allocator call.
 #[test]
-fn malloc_array_stack_tier_refuses_a_zeroed_region() {
+fn malloc_array_stack_tier_zeroes_its_slot_in_place() {
     let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, true);
     let ctx = Context::new();
-    assert!(compile_hir_to_module(&hir, &ctx, "t").is_err());
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("llvm.memset"),
+        "a zeroed frame buffer is cleared by a memset — IR was:
+{ir}",
+    );
+    assert!(
+        !ir.contains("@malloc"),
+        "a frame buffer must not reach the allocator — IR was:
+{ir}",
+    );
+}
+
+/// The slot of an unzeroed frame buffer is left as the frame had it: no clearing
+/// is emitted for it.
+#[test]
+fn malloc_array_stack_tier_leaves_an_unzeroed_slot_alone() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, false);
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    assert!(!module.ir_text().contains("llvm.memset"));
 }
 
 /// `malloc<T>(count)` prepends a `[ capacity | length ]` header: for a constant
@@ -337,6 +361,7 @@ fn malloc_array_writes_capacity_length_header() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -379,7 +404,7 @@ fn malloc_array_writes_capacity_length_header() {
     );
     assert!(
         ir.contains("ret ptr %arr.hdr.user.gep"),
-        "malloc<T>(count) must return the post-header user pointer — IR was:\n{}",
+        "new T[count] must return the post-header user pointer — IR was:\n{}",
         ir,
     );
 }
@@ -402,6 +427,7 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -439,7 +465,7 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
     let ir = module.ir_text();
     assert!(
         ir.contains("llvm.umul.with.overflow.i64") && ir.contains("llvm.uadd.with.overflow.i64"),
-        "dynamic malloc<T>(n) must size via the checked-overflow intrinsics — IR was:\n{}",
+        "dynamic new T[n] must size via the checked-overflow intrinsics — IR was:\n{}",
         ir,
     );
     assert!(
@@ -462,6 +488,7 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I64)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I64,
             count: Box::new(int(300_000)),
             strategy: HirAllocStrategy::HugeAlloc,
@@ -492,12 +519,12 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
     let ir = module.ir_text();
     assert!(
         ir.contains(symbol::HUGE_ALLOC),
-        "HugeAlloc malloc<T>(N) must call __axle_runtime_huge_alloc — IR was:\n{}",
+        "HugeAlloc new T[N] must call __axle_runtime_huge_alloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains("@malloc("),
-        "HugeAlloc malloc<T>(N) must NOT route through libc @malloc — IR was:\n{}",
+        "HugeAlloc new T[N] must NOT route through libc @malloc — IR was:\n{}",
         ir,
     );
 }
@@ -511,6 +538,7 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -541,12 +569,12 @@ fn malloc_array_libc_strategy_uses_libc_malloc() {
     let ir = module.ir_text();
     assert!(
         ir.contains("@malloc"),
-        "LibcMalloc malloc<T>(N) must call libc @malloc — IR was:\n{}",
+        "LibcMalloc new T[N] must call libc @malloc — IR was:\n{}",
         ir,
     );
     assert!(
         !ir.contains(symbol::HUGE_ALLOC),
-        "LibcMalloc malloc<T>(N) must NOT route through the huge allocator — IR was:\n{}",
+        "LibcMalloc new T[N] must NOT route through the huge allocator — IR was:\n{}",
         ir,
     );
 }
@@ -714,6 +742,7 @@ fn heap_ptr_load_is_cached_within_block() {
         Span::dummy(),
         arr_ty.clone(),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -927,6 +956,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
         Span::dummy(),
         arr_ty.clone(),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -1072,6 +1102,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
         Span::dummy(),
         arr_ty.clone(),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            init: Default::default(),
             elem: HirType::String,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -1686,6 +1717,7 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
         Span::dummy(),
         buffer,
         HirExprKind::MallocArray(HirMallocArray {
+            init: Default::default(),
             elem: HirType::I32,
             count: Box::new(int(4)),
             strategy: HirAllocStrategy::LibcMalloc,

@@ -44,8 +44,8 @@ fn main() : i32 {
     let mut reads : i32 = 0;
     {
         let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
-        xs.add(new shared Guard(cell));
-        xs.add(new shared Guard(cell));
+        xs.add(share new Guard(cell));
+        xs.add(share new Guard(cell));
 
         // Bind a read inside a block and let the binding die. A reader that
         // hands back a co-owner it never took makes this binding's scope-exit

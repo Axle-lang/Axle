@@ -13,12 +13,12 @@ class Grow {
     pub(file) buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(4);
+        self.buf = new i8[4];
         self.buf[0] = 10 as i8;
     }
     pub fn grow(mut self) : void {
         let old : i8[] = self.buf;
-        self.buf = malloc<i8>(16);
+        self.buf = new i8[16];
         self.buf[0] = (old[0] as i32 + 32) as i8;
     }
 }

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// `malloc<T>(n)` is a `T[]`, and the annotation on the binding is taken at
+// `new T[n]` is a `T[]`, and the annotation on the binding is taken at
 // its word.
 //
 // A buffer whose size is decided at run time was unusable past its own
@@ -43,7 +43,7 @@ fn fill(xs : i64[]) {
 }
 
 fn main() : i32 {
-    let m : i64[] = malloc<i64>(4);
+    let m : i64[] = new i64[4];
     fill(m);
     if (m.length != 4) { return 1; }
     if (total(m) != 10) { return 2; }
@@ -58,7 +58,7 @@ fn main() : i32 {
     // A count the compiler cannot fold takes the same path: the type says
     // `i64[]` whether or not the size is known before the program runs.
     let n : i64 = m.length + 2;
-    let big : i64[] = malloc<i64>(n);
+    let big : i64[] = new i64[n];
     fill(big);
     if (big.length != 6) { return 5; }
     if (total(big) != 21) { return 5; }

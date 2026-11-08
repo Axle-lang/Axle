@@ -24,7 +24,7 @@ use std::sys::process::argc;
 fn main() : i32 {
     let n : i64 = 64 + (argc() as i64) - 1;
 
-    let mut index : i64[] = malloc<i64>(n);
+    let mut index : i64[] = new i64[n];
     let mut i : i64 = 0;
     while (i < n) {
         // Scattered, and in range: the outer read qualifies by shape, so only
@@ -35,7 +35,7 @@ fn main() : i32 {
 
     let mut total : i64 = 0;
     for (j of 0..n) {
-        let mut table : i64[] = malloc<i64>(n);
+        let mut table : i64[] = new i64[n];
         let mut k : i64 = 0;
         while (k < n) {
             table[k] = k;
@@ -59,8 +59,8 @@ fn main() : i32 {
 // The same walk with the table hoisted out, which the pass *does* hint. Two
 // different sums would mean the hint changed an answer.
 fn reference(n : i64) : i64 {
-    let mut index : i64[] = malloc<i64>(n);
-    let mut table : i64[] = malloc<i64>(n);
+    let mut index : i64[] = new i64[n];
+    let mut table : i64[] = new i64[n];
     let mut i : i64 = 0;
     while (i < n) {
         index[i] = (i * 7) % n;

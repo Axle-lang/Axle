@@ -48,7 +48,7 @@ fn main() : i32 {
     let w = Material { r: 1000.0, shine: 8.0 };
     if (w.r != 1000.0 || w.g != 2.0) { return 2; }
 
-    let log : Shared<Log> = new shared Log();
+    let log : Shared<Log> = share new Log();
 
     // Spread beats default, and written beats spread. `r` is written, `g` /
     // `b` / `shine` come from the base — none from the declaration.

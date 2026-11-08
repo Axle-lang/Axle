@@ -26,7 +26,7 @@ class ArgPosition {
     a : Shared<Node>;
 
     constructor() {
-        depth(self.a = new shared Node(1));
+        depth(self.a = share new Node(1));
     }
     pub fn value(self) : i32 {
         return self.a.v;
@@ -38,7 +38,7 @@ class InitPosition {
     b : Shared<Node>;
 
     constructor() {
-        let seen : i32 = depth(self.b = new shared Node(2)) + 1;
+        let seen : i32 = depth(self.b = share new Node(2)) + 1;
         if (seen != 3) {
             return;
         }
@@ -54,7 +54,7 @@ class BeforeReturn {
     c : Shared<Node>;
 
     constructor() {
-        depth(self.c = new shared Node(3));
+        depth(self.c = share new Node(3));
         return;
     }
     pub fn value(self) : i32 {

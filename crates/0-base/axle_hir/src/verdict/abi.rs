@@ -125,7 +125,7 @@ impl PointerNullability {
     ///
     /// Two questions, and the second is the one a type cannot answer:
     ///
-    /// * **is the type nullable** — `Nullable<Shared<T>>`, the `Weak::upgrade`
+    /// * **is the type nullable** — `Nullable<Shared<T>>`, the `upgrade`
     ///   result, is null whenever the upgrade failed;
     /// * **does the value come out of a container** — a field or an element.
     ///   `zero_init` zeroes an instance whose constructor does not write every

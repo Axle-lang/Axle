@@ -48,7 +48,7 @@ const BARE_INT_TO_PTR: &str = r#"
 use std::text::bufferAddr;
 
 fn main() : i32 {
-    let buf : i8[] = malloc<i8>(8);
+    let buf : i8[] = new i8[8];
     let addr : i64 = bufferAddr(buf);
     let mut sum : i32 = 0;
     unsafe {

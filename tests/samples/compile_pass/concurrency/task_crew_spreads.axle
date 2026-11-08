@@ -43,7 +43,7 @@ class Crew {
     pub home : i64[],
 
     constructor() {
-        self.home = malloc<i64>(WORKERS);
+        self.home = new i64[WORKERS];
     }
 }
 

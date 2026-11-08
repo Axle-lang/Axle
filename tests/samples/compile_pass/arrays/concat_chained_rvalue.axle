@@ -25,14 +25,14 @@ class Cell {
 }
 
 fn makeShared() : Shared<Cell>[] {
-    return [new shared Cell(10), new shared Cell(20)];
+    return [share new Cell(10), share new Cell(20)];
 }
 
 fn main() : i32 {
     let mut acc : i32 = 0;
     for (i of 0..64) {
-        let a : Shared<Cell>[] = [new shared Cell(1)];
-        let c : Shared<Cell>[] = [new shared Cell(2)];
+        let a : Shared<Cell>[] = [share new Cell(1)];
+        let c : Shared<Cell>[] = [share new Cell(2)];
         // `(a + makeShared()) + c` — the inner concat is a wrapped fresh rvalue.
         let all : Shared<Cell>[] = a + makeShared() + c;
         acc = all[0].n + all[1].n + all[2].n + all[3].n;

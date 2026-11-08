@@ -15,10 +15,10 @@ class Vec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() { self.cap = 4; self.len = 0; self.data = malloc<i64>(4); }
+    constructor() { self.cap = 4; self.len = 0; self.data = new i64[4]; }
     fn growTo(mut self, newCap : i64) : void {
         let old : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }

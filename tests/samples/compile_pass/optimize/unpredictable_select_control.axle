@@ -63,8 +63,8 @@ fn fill_descending(a : i64[], n : i64) : void {
 }
 
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(8);
-    let out : i64[] = malloc<i64>(8);
+    let a : i64[] = new i64[8];
+    let out : i64[] = new i64[8];
     fill_descending(a, 8);
     fill_descending(out, 8);
     if (running_minimum(a, 8) != 7) {

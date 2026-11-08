@@ -8,6 +8,6 @@
 use std::concurrent::AtomicI32;
 
 fn main() : void {
-    let a = new shared AtomicI32(0);
+    let a = share new AtomicI32(0);
     a.incrementAndGet();
 }

@@ -95,7 +95,7 @@ use build::{Build, Candidate, Template};
 /// Centralising the unpack here keeps the allocation site from
 /// re-implementing the same `HirType → TypeId` reduction — the only
 /// place that must change if the wrap shape changes (for example a
-/// `new shared Box<T>()` returning `HeapShared`).
+/// `share new Box<T>()` returning `HeapShared`).
 pub(in crate::hir_builder) fn instantiated_type_id(t: &HirType) -> Option<TypeId> {
     match t {
         HirType::User(id) => Some(*id),

@@ -7,7 +7,7 @@ class Holder {
     pub(file) buf : i8[];
 
     constructor(n : i64) {
-        self.buf = malloc<i8>(n);
+        self.buf = new i8[n];
     }
 }
 
@@ -23,7 +23,7 @@ fn main() : i32 {
     let mut h : Holder = new Holder(8);
     h.buf[0] = 7;
     let w : Wrapper = new Wrapper(h.buf);
-    h.buf = malloc<i8>(8);
+    h.buf = new i8[8];
     h.buf[0] = 5;
     if (w.w[0] != 7) {
         return 1;

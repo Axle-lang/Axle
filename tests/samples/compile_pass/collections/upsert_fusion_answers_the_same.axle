@@ -29,8 +29,8 @@ class Tally {
     used : i64;
 
     constructor() {
-        self.keys = malloc<i64>(8);
-        self.vals = malloc<i64>(8);
+        self.keys = new i64[8];
+        self.vals = new i64[8];
         self.used = 0;
     }
 
@@ -110,8 +110,8 @@ class Audited {
     writes : i64;
 
     constructor() {
-        self.keys = malloc<i64>(8);
-        self.vals = malloc<i64>(8);
+        self.keys = new i64[8];
+        self.vals = new i64[8];
         self.used = 0;
         self.writes = 0;
     }

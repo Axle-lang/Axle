@@ -314,7 +314,7 @@ pub fn take(own xs : i64[]) : i64 { return xs[0]; }
 fn main() : i32 {
     let mut k : i64 = 0;
     while (k < 20) {
-        let mut a = malloc<i64>(4);
+        let mut a = new i64[4];
         a[0] = k;
         if (take(a) != k) { return 1; }
         k = k + 1;
@@ -348,7 +348,7 @@ pub fn take(own xs : i64[]) : i64 { let mut b = xs; let mut c = b; return c[0]; 
 fn main() : i32 {
     let mut k : i64 = 0;
     while (k < 20) {
-        let mut a = malloc<i64>(4);
+        let mut a = new i64[4];
         a[0] = k;
         if (take(a) != k) { return 1; }
         k = k + 1;
@@ -407,7 +407,7 @@ fn handed_back(own xs : i64[]) : i64[] { let mut c = xs; if (c[0] < 0) { return 
 fn forwarded(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; return sink(xs) + v - v; }
 fn parked(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }
 
-fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = new i64[4]; a[0] = v; return a; }
 
 fn main() : i32 {
     let mut k : i64 = 0;
@@ -504,21 +504,21 @@ fn main() : i32 {
 fn test_alloc_stats_superseded_constructor_store_is_released() {
     const SUPERSEDED: &str = r#"
 class Defaulted {
-    pub(file) buf : i64[] = malloc<i64>(4);
-    constructor() { self.buf = malloc<i64>(8); }
+    pub(file) buf : i64[] = new i64[4];
+    constructor() { self.buf = new i64[8]; }
 }
 
 class ByHand {
     pub(file) buf : i64[];
     constructor() {
-        self.buf = malloc<i64>(4);
-        self.buf = malloc<i64>(8);
+        self.buf = new i64[4];
+        self.buf = new i64[8];
     }
 }
 
 class Once {
     pub(file) buf : i64[];
-    constructor() { self.buf = malloc<i64>(8); }
+    constructor() { self.buf = new i64[8]; }
 }
 
 fn main() : i32 {
@@ -575,7 +575,7 @@ fn mk(v : i64) : Box { return new Box(v); }
 fn borrowed(b : Box) : i64 { return b.v; }
 fn given_away(own b : Box) : i64 { return b.v; }
 
-fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = new i64[4]; a[0] = v; return a; }
 fn first(xs : i64[]) : i64 { return xs[0]; }
 
 fn main() : i32 {
@@ -620,7 +620,7 @@ fn main() : i32 {
 fn test_alloc_stats_getter_result_is_not_released_by_the_caller() {
     const GETTERS: &str = r#"
 class Frame {
-    px : i32[] = malloc<i32>(8);
+    px : i32[] = new i32[8];
     pub fn pixels(self) : i32[] { return self.px; }
     pub fn viaLocal(self) : i32[] { let mut p : i32[] = self.px; return p; }
 }
@@ -670,7 +670,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_a_returned_call_result_is_proven_through_the_chain() {
     const CHAIN: &str = r#"
-fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = new i64[4]; a[0] = v; return a; }
 fn wrap(v : i64) : i64[] { return fresh(v); }
 fn twice(v : i64) : i64[] { let w = wrap(v); return w; }
 
@@ -717,7 +717,7 @@ fn main() : i32 {
     let mut seen : i64 = 0;
     while (k < 20) {
         try {
-            let mut b = malloc<i64>(5000);
+            let mut b = new i64[5000];
             b[0] = k;
             let r = boom(k);
             b[1] = r;

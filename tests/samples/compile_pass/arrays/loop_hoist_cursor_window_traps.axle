@@ -14,7 +14,7 @@ fn luma(px : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut px : i32[] = malloc<i32>(9);
+    let mut px : i32[] = new i32[9];
     for (k of 0..9) {
         px[k] = k;
     }

@@ -26,8 +26,8 @@
 use std::sys::process::argc;
 
 fn gather(n : i64, k : i64) : i64 {
-    let mut table : i64[] = malloc<i64>(n);
-    let mut index : i64[] = malloc<i64>(n);
+    let mut table : i64[] = new i64[n];
+    let mut index : i64[] = new i64[n];
 
     let mut i : i64 = 0;
     while (i < n) {

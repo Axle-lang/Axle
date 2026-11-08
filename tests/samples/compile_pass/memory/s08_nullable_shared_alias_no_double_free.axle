@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 42
-// `Weak::upgrade` recovers a `Nullable<Shared<Cell>>` whose strong count
+// `upgrade` recovers a `Nullable<Shared<Cell>>` whose strong count
 // is live. Aliasing it — `let r2 = r;` — makes a second strong binding to
 // the same Cell. `refcount_balance` must raise the strong count on the
 // alias (the same matching `RefcountInc` it emits for a strict `Shared`),
@@ -17,9 +17,9 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(42);
-    let w = Shared::downgrade(s); // Weak<Cell>
-    let r = Weak::upgrade(w);     // Nullable<Shared<Cell>> — payload alive
+    let s : Shared<Cell> = share new Cell(42);
+    let w = downgrade s; // Weak<Cell>
+    let r = upgrade w;     // Nullable<Shared<Cell>> — payload alive
     let r2 = r;                   // alias: strong count must rise to match its dec
     if (r2 != null) {
         let v : i32 = r2.n; // both r and r2 still see the live Cell

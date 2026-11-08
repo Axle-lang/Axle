@@ -35,7 +35,7 @@ fn main() : i32 {
     }
     {
         let list : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
-        let g : Shared<Guard> = new shared Guard(cell);
+        let g : Shared<Guard> = share new Guard(cell);
         list.add(g);
         // `g` is still a live co-owner after the add — reading it again is
         // valid (a consumed `Shared` would fire E0501 here).

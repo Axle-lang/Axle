@@ -124,9 +124,9 @@ impl Display for Visibility {
 #[derive(Debug, Clone)]
 pub struct Declaration {
     pub kind: DeclarationKind,
-    /// The declaration's **start marker**: a zero-width span at its first
-    /// token (annotations and `pub` included). Diagnostics point here, so a
-    /// label underlines the item rather than a whole body.
+    /// The declaration's **start marker**: the span of its first token
+    /// (annotations and `pub` included). Diagnostics point here, so a label
+    /// underlines the item rather than a whole body.
     pub span: Span,
     /// The declaration's **extent**: from the same first token through its
     /// last one (`;`, or the closing `}` of a body).

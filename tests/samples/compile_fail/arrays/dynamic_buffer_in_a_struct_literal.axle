@@ -7,7 +7,7 @@ struct P {
 }
 
 fn main() : i32 {
-    let buf : u8[] = malloc<u8>(300);
+    let buf : u8[] = new u8[300];
     let p = P { hi: buf };
     return 0;
 }

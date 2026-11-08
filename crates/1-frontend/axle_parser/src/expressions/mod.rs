@@ -9,7 +9,7 @@
 //!   unary, array, struct-init, async primitives)
 //! - [`postfix`] — postfix (call, `.`, `?.`, `[]`, `++`/`--`) + call
 //!   argument lists
-//! - [`alloc`] — `new`, `malloc`
+//! - [`alloc`] — `new`
 //! - [`lambda`] — paren/tuple/lambda disambiguation + lambda shapes
 //! - [`strings`] — string literals and `"${…}"` interpolation
 //! - [`match_expr`] — `match` as an expression
@@ -18,13 +18,18 @@ mod alloc;
 mod infix;
 mod lambda;
 mod match_expr;
+mod ownership_verb;
 mod postfix;
 mod prefix;
 mod strings;
 mod struct_literal;
 
 #[cfg(test)]
+mod ownership_verbs_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unzeroed_array_tests;
 
 use std::mem;
 
@@ -35,7 +40,12 @@ use axle_lexer::Token;
 use crate::error::ParseError;
 use crate::messages;
 use crate::operator::{infix_binding_power, postfix_binding_power};
-use crate::parser::{Parser, Speculation};
+use crate::parser::{Nesting, Parser, Speculation};
+
+/// Operators other languages spell as words, with the symbol each is written as
+/// here. A word right after a finished operand can only be one of them: two
+/// names side by side are never an expression.
+pub(crate) const WORD_OPERATORS: [(&str, &str); 2] = [("and", "&&"), ("or", "||")];
 
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;
@@ -107,12 +117,17 @@ impl Parser {
     /// public entry bounds recursion depth ([`with_depth`]) so deeply-nested
     /// input returns a `ParseError` rather than overflowing the stack.
     pub fn parse_expression_bp(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
-        self.with_depth(|p| p.parse_expression_bp_inner(min_bp))
+        self.with_depth(Nesting::Expression, |p| p.parse_expression_bp_inner(min_bp))
     }
 
+    /// The loop below folds `left` one link at a time (an operator, a selector, a
+    /// call, a `catch`), so a long chain deepens the tree without the parser ever
+    /// recursing. Each fold is counted against the chain bound: that, not the
+    /// recursion depth, is what bounds the tree this loop can build.
     fn parse_expression_bp_inner(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
         let start = self.current_span();
         let mut left = self.parse_prefix()?;
+        let mut links = 0;
 
         loop {
             let token = self.peek().clone();
@@ -121,6 +136,7 @@ impl Parser {
                 if bp < min_bp {
                     break;
                 }
+                self.count_chain_link(&mut links)?;
                 left = self.parse_postfix(left)?;
                 continue;
             }
@@ -153,6 +169,7 @@ impl Parser {
                 if CATCH_BINDING_POWER < min_bp {
                     break;
                 }
+                self.count_chain_link(&mut links)?;
                 self.advance(); // consume 'catch'
                 let name = self.expect_identifier()?;
                 let binding = if name == "_" { None } else { Some(name) };
@@ -182,6 +199,7 @@ impl Parser {
                 let callee = left.clone();
                 match self.with_speculation(|p| p.try_parse_turbofish_call(callee)) {
                     Speculation::Fit(call) => {
+                        self.count_chain_link(&mut links)?;
                         left = call;
                         continue;
                     }
@@ -194,6 +212,7 @@ impl Parser {
                 if l_bp < min_bp {
                     break;
                 }
+                self.count_chain_link(&mut links)?;
                 left = self.parse_infix(left, token, r_bp, start)?;
                 continue;
             }
@@ -204,10 +223,31 @@ impl Parser {
             // `Token::Not` reaching here is always a trailing `!` — reject it at the
             // `!` with a signposted diagnostic rather than "expected `;`".
             if matches!(token, Token::Not) {
+                // `println!(…)` is a macro call in another language; here there are
+                // no macros, and the `!` after a bare name is that call's.
+                if matches!(self.peek_ahead(1), Token::LParen | Token::LBracket) {
+                    if let ExpressionKind::Identifier(name) = &left.kind {
+                        return Err(self.error_hint(
+                            &messages::macro_call(name),
+                            &messages::macro_call_hint(name),
+                        ));
+                    }
+                }
                 return Err(self.error_hint(
                     messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,
                     messages::HINT_POSTFIX_BANG_CAPTURE,
                 ));
+            }
+
+            if let Token::Identifier(word) = &token {
+                if let Some((_, symbol)) =
+                    WORD_OPERATORS.iter().find(|(spelled, _)| spelled == word)
+                {
+                    return Err(self.error_hint(
+                        &messages::word_operator(word, symbol),
+                        messages::HINT_WORD_OPERATOR,
+                    ));
+                }
             }
 
             break;

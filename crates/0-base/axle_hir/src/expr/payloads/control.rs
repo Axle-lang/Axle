@@ -91,7 +91,7 @@ pub struct HirMatchArm {
     pub span: Span,
 }
 
-/// `Shared::try_unwrap(s)` — the speculative payload recovery.
+/// `unshare s` — the speculative payload recovery.
 ///
 /// The decrement it performs is a real refcount decrement, so it owes the same
 /// question every `RefcountDec` owes: does this pointer need its null guard.

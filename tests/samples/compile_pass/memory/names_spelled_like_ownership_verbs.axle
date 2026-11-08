@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// `share`, `unshare`, `downgrade` and `upgrade` are words only where an operand
+// follows them. Everywhere else they are ordinary names, so a program that already
+// calls a function `upgrade` or keeps a local named `share` still means what it
+// meant.
+
+fn upgrade(x : i32) : i32 {
+    return x + 1;
+}
+
+fn downgrade(x : i32) : i32 {
+    return x - 1;
+}
+
+fn main() : i32 {
+    let share : i32 = 2;
+    let unshare : i32 = upgrade(share);
+    let result : i32 = downgrade(unshare);
+    if (result != 2) {
+        return 1;
+    }
+    return 0;
+}

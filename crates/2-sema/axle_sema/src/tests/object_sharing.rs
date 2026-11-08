@@ -52,8 +52,8 @@ fn test_object_sharing_element_copied_between_field_arrays_counts_the_class() {
     let source = format!(
         "{ITEM}
 class Holder {{
-    a : Item[] = malloc<Item>(2);
-    b : Item[] = malloc<Item>(2);
+    a : Item[] = new Item[2];
+    b : Item[] = new Item[2];
     pub fn fill(mut self) : void {{
         self.a[0] = new Item(1);
         self.b[0] = self.a[0];
@@ -76,7 +76,7 @@ fn test_object_sharing_fresh_stores_leave_the_class_sole() {
     let source = format!(
         "{ITEM}
 class Holder {{
-    a : Item[] = malloc<Item>(2);
+    a : Item[] = new Item[2];
     pub fn fill(mut self) : void {{
         self.a[0] = new Item(1);
         self.a[1] = new Item(2);
@@ -135,8 +135,8 @@ class Derived : Base {
     pub m : i32;
 }
 class Holder {
-    a : Base[] = malloc<Base>(2);
-    b : Base[] = malloc<Base>(2);
+    a : Base[] = new Base[2];
+    b : Base[] = new Base[2];
     pub fn fill(mut self) : void {
         self.a[0] = new Derived();
         self.b[0] = self.a[0];
@@ -157,8 +157,8 @@ class Other {{
     pub n : i32;
 }}
 class Holder {{
-    a : Item[] = malloc<Item>(2);
-    b : Item[] = malloc<Item>(2);
+    a : Item[] = new Item[2];
+    b : Item[] = new Item[2];
     pub fn fill(mut self) : void {{
         self.a[0] = new Item(1);
         self.b[0] = self.a[0];
@@ -176,8 +176,8 @@ fn test_object_sharing_witnesses_are_deterministic() {
     let source = format!(
         "{ITEM}
 class Holder {{
-    a : Item[] = malloc<Item>(2);
-    b : Item[] = malloc<Item>(2);
+    a : Item[] = new Item[2];
+    b : Item[] = new Item[2];
     pub fn fill(mut self) : void {{
         self.a[0] = new Item(1);
         self.b[0] = self.a[0];

@@ -82,7 +82,7 @@ impl SemanticError {
         hint = "The field belongs to a block every handle reaches, and the block \
                 releases it when the last strong reference leaves — a release \
                 through one handle is a second release. Reassign the field \
-                instead, or recover the value with `Shared::try_unwrap` first."
+                instead, or recover the value with `unshare` first."
     );
 
     def_error!(

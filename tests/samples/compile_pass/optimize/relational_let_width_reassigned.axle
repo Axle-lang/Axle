@@ -23,7 +23,7 @@ class Table {
         // propagated, and without the literal there is no
         // `meta.length == cap + 16` to bound anything against.
         if (c < 0) { mirror = 8; }
-        self.meta = malloc<i8>(c + mirror);
+        self.meta = new i8[c + mirror];
     }
 
     pub fn set(mut self, slot : i64, ctrl : i8) : void {
@@ -43,7 +43,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = malloc<i64>(1);
+    let mut seed : i64[] = new i64[1];
     seed[0] = 32;
     let t : Table = new Table(seed[0]);
 

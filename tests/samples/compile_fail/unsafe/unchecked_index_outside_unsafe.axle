@@ -2,7 +2,7 @@
 // `getUnchecked` skips the array bounds guard, so — like a raw `ptr<T>`
 // deref — it is only legal inside an `unsafe { … }` block.
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(4);
+    let a : i64[] = new i64[4];
     let v : i64 = getUnchecked(a, 0);
     return v as i32;
 }

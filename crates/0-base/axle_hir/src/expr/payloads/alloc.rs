@@ -209,11 +209,28 @@ pub struct HirStructInit {
     pub name_span: axle_diagnostics::Span,
 }
 
-/// `malloc<T>(count)` — typed array allocation payload.
+/// What the slots of a freshly allocated `T[]` hold.
+///
+/// A fact of the **source form**, written once by the front end: `new T[n]`
+/// promises zeroed slots (`0`, `false`, `null`), while the stdlib's own
+/// `malloc<T>(n)` leaves scalar slots uninitialised and only zeroes the ones
+/// whose per-element teardown would read them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ArrayInit {
+    /// Scalar slots are uninitialised; `zero_data` still zeroes owning slots.
+    #[default]
+    Unspecified,
+    /// Every slot is zero before the first write.
+    Zeroed,
+}
+
+/// `new T[count]` / `malloc<T>(count)` — typed array allocation payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
+    /// What the slots hold on return — see [`ArrayInit`].
+    pub init: ArrayInit,
     /// Routing strategy finalised by
     /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_malloc_array`.
     pub strategy: HirAllocStrategy,

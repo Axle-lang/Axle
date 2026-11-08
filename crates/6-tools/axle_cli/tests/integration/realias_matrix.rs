@@ -85,10 +85,10 @@ fn test_realias_hands_the_release_to_the_surviving_name() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     let mut b = a;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (b[0] != 1) { return 1; }
@@ -108,11 +108,11 @@ fn test_realias_alias_chain_releases_each_buffer_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     let mut b = a;
     let d = b;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (b[0] != 1 || d[0] != 1 || a[0] != 2) { return 1; }
@@ -133,10 +133,10 @@ fn test_realias_inside_a_branch_releases_each_buffer_once() {
     exactly_once(
         r#"
 fn run(n : i32) : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     let mut b = a;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     if (n > 0) { a = c; }
     if (b[0] != 1) { return 1; }
@@ -162,12 +162,12 @@ fn test_realias_in_a_loop_releases_every_iteration_buffer() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 7;
     let mut b = a;
     let mut k : i32 = 0;
     while (k < 50) {
-        let mut c = malloc<i64>(4);
+        let mut c = new i64[4];
         c[0] = k;
         a = c;
         k = k + 1;
@@ -188,9 +188,9 @@ fn test_realias_swap_releases_both_buffers_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
-    let mut b = malloc<i64>(4);
+    let mut b = new i64[4];
     b[0] = 2;
     let mut t = a;
     a = b;
@@ -211,11 +211,11 @@ fn test_realias_round_robin_releases_all_three_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
-    let mut b = malloc<i64>(4);
+    let mut b = new i64[4];
     b[0] = 2;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 3;
     let mut t = a;
     a = b;
@@ -250,14 +250,14 @@ fn test_realias_array_of_arrays_releases_every_buffer_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a : i32[][] = malloc<i32[]>(2);
-    a[0] = malloc<i32>(4);
-    a[1] = malloc<i32>(4);
+    let mut a : i32[][] = new i32[][2];
+    a[0] = new i32[4];
+    a[1] = new i32[4];
     a[0][0] = 1;
     let mut b = a;
-    let mut c : i32[][] = malloc<i32[]>(2);
-    c[0] = malloc<i32>(4);
-    c[1] = malloc<i32>(4);
+    let mut c : i32[][] = new i32[][2];
+    c[0] = new i32[4];
+    c[1] = new i32[4];
     c[0][0] = 2;
     a = c;
     if (b[0][0] != 1 || a[0][0] != 2) { return 1; }
@@ -280,10 +280,10 @@ fn test_realias_with_a_hand_free_of_the_alias_releases_both_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     let mut b = a;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (b[0] != 1) { return 1; }
@@ -304,12 +304,12 @@ fn test_realias_with_a_break_releases_every_buffer_once() {
     exactly_once(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     let mut b = a;
     let mut k : i32 = 0;
     while (k < 10) {
-        let mut c = malloc<i64>(4);
+        let mut c = new i64[4];
         c[0] = k;
         a = c;
         if (k == 3) { break; }
@@ -341,9 +341,9 @@ fn test_realias_with_a_hand_free_of_the_moved_name_never_releases_twice() {
     never_twice_at(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (a[0] != 2) { return 1; }
@@ -370,10 +370,10 @@ fn test_realias_after_a_hand_free_never_releases_twice() {
     never_twice_at(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
     drop a;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (a[0] != 2) { return 1; }
@@ -394,9 +394,9 @@ fn test_realias_of_an_unaliased_name_never_releases_twice() {
     never_twice(
         r#"
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 1;
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 2;
     a = c;
     if (a[0] != 2) { return 1; }
@@ -461,7 +461,7 @@ fn test_array_concat_result_is_released_once_per_turn() {
 fn main() : i32 {
     let mut k : i32 = 0;
     while (k < 200) {
-        let mut a : i32[] = malloc<i32>(4);
+        let mut a : i32[] = new i32[4];
         let mut b : i32[] = [1, 2, 3];
         let mut c : i32[] = [ ...a, ...b ];
         if (c.length as i32 != 7) { return 1; }

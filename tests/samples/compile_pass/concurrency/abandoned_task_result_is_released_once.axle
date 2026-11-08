@@ -57,7 +57,7 @@ fn abandon(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>
 }
 
 fn main() : i32 ! InterruptedException {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let ch : UnboundedChannel = new UnboundedChannel();
     let done : UnboundedChannel = new UnboundedChannel();
     if (abandon(ch, done, ctr) != 0) { return 1; }

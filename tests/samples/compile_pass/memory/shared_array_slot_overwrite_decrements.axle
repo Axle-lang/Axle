@@ -17,14 +17,14 @@ class Big {
 
 fn main() : i32 {
     {
-        let mut xs : Shared<Big>[] = malloc<Shared<Big>>(2);
-        xs[0] = new shared Big(1);
-        xs[1] = new shared Big(2);
-        xs[0] = new shared Big(3);
+        let mut xs : Shared<Big>[] = new Shared<Big>[2];
+        xs[0] = share new Big(1);
+        xs[1] = share new Big(2);
+        xs[0] = share new Big(3);
         if (xs[0].n != 3) { return 1; }
     }
     {
-        let ys : Shared<Big>[] = [new shared Big(4), new shared Big(5)];
+        let ys : Shared<Big>[] = [share new Big(4), share new Big(5)];
         if (ys[1].n != 5) { return 2; }
     }
     return 0;

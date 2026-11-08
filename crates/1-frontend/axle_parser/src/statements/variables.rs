@@ -23,7 +23,7 @@ use crate::parser::Parser;
 /// That extra spelling is the one a constant is written with — at file scope a
 /// `let` and a `const` are the same immutable global, neither carrying runtime
 /// storage — and it is refused inside a body, where `const` would read as a
-/// promise the language no longer keeps by that word.
+/// promise the language does not keep by that word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarDeclSite {
     /// A binding in a function body, or in a `for` header.

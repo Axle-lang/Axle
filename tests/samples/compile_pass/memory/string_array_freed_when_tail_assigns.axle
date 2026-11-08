@@ -31,7 +31,7 @@ fn main() : i32 {
 
     while (r < rounds) {
         {
-            let mut pool : string[] = malloc<string>(64);
+            let mut pool : string[] = new string[64];
             // The tail expression is this assignment; its value is the
             // block's value.
             pool[0] = "stable";

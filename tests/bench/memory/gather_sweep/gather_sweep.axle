@@ -52,7 +52,7 @@ const ITERS : i64 = 20000000;
 // count is dynamic is a pointer, and handing it across a call would say
 // nothing this loop does not already say.
 fn measure(len : i64, seed : i64) : i64 {
-    let mut table : i64[] = malloc<i64>(len);
+    let mut table : i64[] = new i64[len];
 
     let mut i : i64 = 0;
     while (i < len) {

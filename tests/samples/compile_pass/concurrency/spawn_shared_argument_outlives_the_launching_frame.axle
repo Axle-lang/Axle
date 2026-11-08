@@ -45,12 +45,12 @@ fn reader(n : Shared<Node>, gate : AtomicI32) : i32 {
 }
 
 fn open(ctr : Shared<Counter>, gate : AtomicI32) : Future<i32> {
-    let n : Shared<Node> = new shared Node(77, ctr);
+    let n : Shared<Node> = share new Node(77, ctr);
     return spawn reader(n, gate);
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let gate : AtomicI32 = new AtomicI32(0);
     let f : Future<i32> = open(ctr, gate);
     if (ctr.hits != 0) { return 1; }

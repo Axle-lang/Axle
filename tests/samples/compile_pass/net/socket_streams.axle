@@ -47,7 +47,7 @@ fn main() : i32 {
 
         // ── Bytes: 0x80 is not valid UTF-8 on its own. The string form
         // would replace it with U+FFFD; the byte form must not.
-        let mut payload : i8[] = malloc<i8>(3);
+        let mut payload : i8[] = new i8[3];
         payload[0] = 0x00 as i8;
         payload[1] = 0x80 as i8;
         payload[2] = 0xFF as i8;
@@ -55,7 +55,7 @@ fn main() : i32 {
         out.flush();
         out.close();
 
-        let got : i8[] = malloc<i8>(8);
+        let got : i8[] = new i8[8];
         let n : i64 = inp.readBytes(got, 0, 8);
         inp.close();
 

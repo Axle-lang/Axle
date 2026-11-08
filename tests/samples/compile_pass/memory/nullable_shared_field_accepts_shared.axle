@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 7
 // A `Shared<T> | null` field must accept a non-null `Shared<T>` value.
-// `new shared Node(7)` is a bare `HeapShared<Node>`; storing it into the
+// `share new Node(7)` is a bare `HeapShared<Node>`; storing it into the
 // nullable field succeeds because the field annotation resolves to
 // `Nullable<HeapShared<Node>>` (bare element), matching the value. Were
 // the annotation to keep the class's owning wrap, the slot would read
@@ -19,7 +19,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let a = new shared Node(7); // inferred: bare Shared<Node>
+    let a = share new Node(7); // inferred: bare Shared<Node>
     let mut b = new Node(1);
     b.next = a;
     let n = b.next;

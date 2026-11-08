@@ -121,7 +121,6 @@ impl Parser {
                 class_name: class_name.to_string(),
                 args,
                 generic_args: vec![],
-                shared: false,
             },
             span,
         )

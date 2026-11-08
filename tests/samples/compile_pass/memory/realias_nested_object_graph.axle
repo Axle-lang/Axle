@@ -11,7 +11,7 @@
 
 class Leaf {
     pub(file) data : i32[];
-    constructor(fill : i32) { self.data = malloc<i32>(4); self.data[0] = fill; }
+    constructor(fill : i32) { self.data = new i32[4]; self.data[0] = fill; }
 }
 class Node {
     pub(file) leaf : Leaf;

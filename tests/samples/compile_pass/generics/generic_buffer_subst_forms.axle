@@ -2,7 +2,7 @@
 // A generic class whose method bodies embed the type parameter `T` in
 // *several* distinct HIR forms, each of which the body-substitution
 // rewriter must rewrite when monomorphising `T → i32` and `T → i64`:
-//   * `malloc<T>(n)`         — MallocArray element type
+//   * `new T[n]`         — MallocArray element type
 //   * `self.data[i] = v`     — store into a `T[]` backing array
 //   * `let x : T = ...`      — a local of type T (StackAlloc slot)
 //   * `a == b` on two T's    — CmpBinary.unified_ty must be the mono'd T
@@ -18,7 +18,7 @@ class Buffer<T> {
 
     constructor(c : i32) {
         self.cap = c;
-        self.data = malloc<T>(c);
+        self.data = new T[c];
     }
     pub fn set(mut self, i : i32, v : T) : void {
         self.data[i] = v;

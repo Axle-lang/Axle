@@ -17,7 +17,7 @@ class Holder {
     buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(4);
+        self.buf = new i8[4];
         self.buf[0] = 1;
     }
 
@@ -35,7 +35,7 @@ class Holder {
 
 fn keep() : i32 {
     let h : Holder = new Holder();
-    let mut fresh : i8[] = malloc<i8>(64);
+    let mut fresh : i8[] = new i8[64];
     fresh[0] = 7;
     let parked : i8[] = h.park(fresh);
     return parked[0] as i32;
@@ -43,7 +43,7 @@ fn keep() : i32 {
 
 fn keep_renamed() : i32 {
     let h : Holder = new Holder();
-    let mut fresh : i8[] = malloc<i8>(64);
+    let mut fresh : i8[] = new i8[64];
     fresh[0] = 9;
     let parked : i8[] = h.park_renamed(fresh);
     return parked[0] as i32;

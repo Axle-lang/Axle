@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 1
 // EXPECTED_STDERR: count must not be negative
-// A negative element count reaching `malloc<T>(n)` aborts at the offending
+// A negative element count reaching `new T[n]` aborts at the offending
 // call site instead of allocating.
 //
 // The count is read **unsigned** by the byte-size arithmetic, so a negative
@@ -27,7 +27,7 @@
 // sample stopped testing its own guard the day the null check was added.
 
 fn sized(n : i64) : i32 {
-    let mut a : i8[] = malloc<i8>(n);
+    let mut a : i8[] = new i8[n];
     a[0] = 7;
     let v : i32 = a[0] as i32;
     drop a;

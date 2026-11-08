@@ -30,7 +30,7 @@ class Queue {
     count : i32;
 
     constructor() {
-        self.items = malloc<Entry>(8);
+        self.items = new Entry[8];
         self.head = 0;
         self.count = 0;
     }

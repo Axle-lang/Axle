@@ -392,7 +392,7 @@ mod ctor_arg_tests {
     }
 }
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = new i64[4];
     a[0] = 7;
     let mut h = new Holder(a, 3);
     return h.data[0] as i32 - 7;
@@ -482,7 +482,7 @@ fn main() : i32 {
             .expect("the guard program declares `main`");
         let mut binding = FirstMallocBinding::default();
         binding.visit_block(&main.body);
-        let buf = binding.local.expect("`a` is bound to a `malloc<i64>(4)`");
+        let buf = binding.local.expect("`a` is bound to a `new i64[4]`");
         assert!(
             moved_out_of(&hir, main, &facts).contains(&buf),
             "the constructor parks `a` in `self.data`, so `a` is moved out"
@@ -514,8 +514,8 @@ fn main() : i32 {
     }
 }
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(2);
-    let mut b : i64[] = malloc<i64>(2);
+    let mut a : i64[] = new i64[2];
+    let mut b : i64[] = new i64[2];
     let mut h = new Holder(a, 1);
     h = new Holder(b, 1);
     return h.data[0] as i32;

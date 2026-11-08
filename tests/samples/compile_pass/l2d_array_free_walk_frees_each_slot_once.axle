@@ -46,15 +46,15 @@ class Node {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     // Inner scope so the array's `FreeArray` runs — and every element is
     // destructed — before `ctr.hits` is read.
     {
-        let mut xs : Shared<Node>[] = malloc<Shared<Node>>(4);
-        xs[0] = new shared Node(1, ctr);
-        xs[1] = new shared Node(2, ctr);
-        xs[2] = new shared Node(3, ctr);
-        xs[3] = new shared Node(4, ctr);
+        let mut xs : Shared<Node>[] = new Shared<Node>[4];
+        xs[0] = share new Node(1, ctr);
+        xs[1] = share new Node(2, ctr);
+        xs[2] = share new Node(3, ctr);
+        xs[3] = share new Node(4, ctr);
         if (xs.length as i32 != 4) { return 1; }
         if (xs[0].n + xs[1].n + xs[2].n + xs[3].n != 10) {
             return 2;

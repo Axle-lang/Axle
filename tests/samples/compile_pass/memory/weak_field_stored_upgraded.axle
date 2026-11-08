@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 42
 // A class `Weak<T>` field annotation resolves to the canonical bare
-// `HeapWeak<T>` — the same shape `Shared::downgrade` stamps — so storing
+// `HeapWeak<T>` — the same shape `downgrade` stamps — so storing
 // a downgrade into the field, then upgrading it back through a method,
 // reads the payload. The strong `s` stays live in `main`, so the weak
 // slot upgrades to a live `Shared<Cell>`. At scope exit the field's weak
@@ -19,10 +19,10 @@ class Holder {
     w : Weak<Cell>;
 
     constructor(c : Shared<Cell>) {
-        self.w = Shared::downgrade(c);
+        self.w = downgrade c;
     }
     pub fn peek(self) : i32 {
-        let up = Weak::upgrade(self.w);
+        let up = upgrade self.w;
         if (up != null) {
             return up.n;
         }
@@ -31,7 +31,7 @@ class Holder {
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(42);
+    let s : Shared<Cell> = share new Cell(42);
     let h : Holder = new Holder(s);
     return h.peek();
 }

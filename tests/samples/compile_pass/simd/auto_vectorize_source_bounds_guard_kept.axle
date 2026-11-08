@@ -7,8 +7,8 @@
 // instead stay scalar (keeping its axle_panic_oob trap) — locked by the
 // `test_source_buffer_smaller_than_bound_is_unsafe` unit test.
 fn main() : i32 {
-    let mut d : i32[] = malloc<i32>(16);
-    let mut s : i32[] = malloc<i32>(8);
+    let mut d : i32[] = new i32[16];
+    let mut s : i32[] = new i32[8];
 
     for (i of 0..8) {
         s[i] = i + 1; // s = [1, 2, …, 8]   (scalar; i used as value)

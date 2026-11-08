@@ -32,7 +32,7 @@ class Table {
         self.cap = c;
         // MIRROR = 16, the SIMD group width: the buffer carries that many extra
         // bytes so a wrap-around group load never overruns.
-        self.meta = malloc<i8>(c + 16);
+        self.meta = new i8[c + 16];
     }
 
     // Write a control byte, mirroring it into the tail when it lands in the
@@ -52,7 +52,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = malloc<i64>(1);
+    let mut seed : i64[] = new i64[1];
     seed[0] = 32;
     let t : Table = new Table(seed[0]);
 

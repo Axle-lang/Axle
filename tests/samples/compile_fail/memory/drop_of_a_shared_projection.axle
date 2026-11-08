@@ -7,7 +7,7 @@ class Cell {
     pub buf : i32[];
 
     constructor() {
-        self.buf = malloc<i32>(2);
+        self.buf = new i32[2];
     }
 }
 
@@ -16,7 +16,7 @@ fn release(h : Shared<Cell>) : void {
 }
 
 fn main() : i32 {
-    let c : Shared<Cell> = Shared::wrap(new Cell());
+    let c : Shared<Cell> = share new Cell();
     release(c);
     return 0;
 }

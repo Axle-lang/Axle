@@ -30,7 +30,7 @@ use std::path::Path;
 
 use super::support::{emit_hir, workspace_root};
 
-/// Five million turns of `new shared Node` with an alias of each.
+/// Five million turns of `share new Node` with an alias of each.
 const NET_ZERO: &str = "tests/bench/memory/shared_rc_micro/shared_rc_micro.axle";
 
 /// The body of `name`, cut out of the HIR dump so another function's operations

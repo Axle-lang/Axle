@@ -25,7 +25,7 @@ class Buf {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn push(mut self, v : i64) : void {
         if (self.len < self.cap) {
@@ -53,7 +53,7 @@ class Buf {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn bump(mut self) : void {
         self.len = self.len + 100;
@@ -97,11 +97,11 @@ class Buf {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     fn __grow(mut self) : void {
         let newCap : i64 = self.cap * 2;
-        let mut nd : i64[] = malloc<i64>(newCap);
+        let mut nd : i64[] = new i64[newCap];
         let mut i : i64 = 0;
         while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
         self.data = nd;
@@ -134,10 +134,10 @@ class Buf {
     constructor() {
         self.cap = 16;
         self.len = 0;
-        self.data = malloc<i8>(16);
+        self.data = new i8[16];
     }
     fn __growTo(mut self, newCap : i64) : void {
-        let mut nd : i8[] = malloc<i8>(newCap);
+        let mut nd : i8[] = new i8[newCap];
         let mut i : i64 = 0;
         while (i < self.len) { nd[i] = self.data[i]; i = i + 1; }
         self.data = nd;
@@ -175,7 +175,7 @@ class Buf {
     constructor() {
         self.cap = 16;
         self.len = 0;
-        self.data = malloc<i8>(16);
+        self.data = new i8[16];
     }
     fn __noop(mut self) : void {
         let mut n : i64 = self.cap;

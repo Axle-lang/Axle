@@ -7,6 +7,6 @@ struct Lane {
 }
 
 fn main() : i32 {
-    let s : Shared<Lane[]> = Shared::wrap(malloc<Lane>(4));
+    let s : Shared<Lane[]> = share new Lane[4];
     return s.length as i32;
 }

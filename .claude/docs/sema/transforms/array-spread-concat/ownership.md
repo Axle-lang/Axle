@@ -47,7 +47,7 @@ emitter, so there is no separate path.
 ## Fresh operands are given a name
 
 A copy of a `Shared` slot co-owns it. An operand that is a fresh rvalue, such as
-`new shared Node(…)` or a call result, has no binding that would release that
+`share new Node(…)` or a call result, has no binding that would release that
 co-ownership, and its count would never return to zero. Sema therefore lifts
 each such operand into a synthesised `let` temp before the node is built:
 

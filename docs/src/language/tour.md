@@ -225,7 +225,7 @@ Composite shapes:
 
 ```text
 T[N]            fixed-size array, count known at compile time
-T[]             dynamic array (`malloc<T>(n)`), header carries length
+T[]             dynamic array (`new T[n]`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
 Future<T>       handle for spawned or async work — consumed once with `await`
 Thread          handle for a platform thread — consumed once with `.join()`
@@ -541,7 +541,7 @@ tests a runtime type.
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
 a stdlib utility method, an `enum` variant, and a module-qualified
 name are all reached through `::` — `Account::open("alice")`,
-`Color::Red`, `Shared::wrap(p)`, `math::pi()`. The `.`
+`Color::Red`, `share p`, `math::pi()`. The `.`
 operator is for **instance** members only (`account.deposit(5)`);
 spelling a static member with `.` is rejected (**E0027**).
 
@@ -751,7 +751,7 @@ is the index loop that says what you meant.
 
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor
-body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
+body — one place, one scope. `px : i32[] = new i32[8]` is legal on a
 class and **E0760** on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
@@ -1402,11 +1402,11 @@ fn mix(state : i32, v : i32) : i32 { return state ^ v; }
 fn main() : i32 {
     let n : i32 = 64;
     let count : i32 = 64;
-    let a : i32[] = malloc<i32>(n);
-    let b : i32[] = malloc<i32>(n);
-    let mut out : i32[] = malloc<i32>(n);
-    let xs : i32[] = malloc<i32>(count);
-    let table : i32[] = malloc<i32>(n);
+    let a : i32[] = new i32[n];
+    let b : i32[] = new i32[n];
+    let mut out : i32[] = new i32[n];
+    let xs : i32[] = new i32[count];
+    let table : i32[] = new i32[n];
     let mut state : i32 = 0;
     let mut accum : i32 = 0;
 

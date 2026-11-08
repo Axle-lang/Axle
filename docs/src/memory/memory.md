@@ -115,7 +115,7 @@ don't choose — the compiler proves the right one.
 | **Stack**        | The object provably never escapes its declaring scope.                                                                                                      | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                                 |
 | **Arena**        | The object escapes its scope but not the function: no `return`, `throw`, `spawn`, or store into an escaping owner.                                          | one bump of a cursor     | The function's exit (or the end of a loop iteration) rewinds the arena in bulk.        |
 | **Heap (owned)** | The object outlives its scope but only one owner ever holds it, or it is a stdlib handle, or the arena cannot take it.                                     | one `malloc`             | Single owner is dropped → destructor (if any) → `free`.                                |
-| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it.                    | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.                        |
+| **Shared**       | You wrote `share new T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it.                    | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.                        |
 
 The tiers form a ladder from cheapest to most flexible. The
 compiler always tries the cheapest tier that is provably safe and
@@ -226,7 +226,7 @@ fn make() : Point {
 
 // (3) SHARED: you asked for a refcounted handle another owner can hold.
 fn shared_use() : i64 {
-    let p = new shared Point(3, 4);    // HIR: shared Point(3, 4)
+    let p = share new Point(3, 4);    // HIR: shared Point(3, 4)
     return p.x + p.y;                  // atomic dec at scope exit → free
 }
 ```
@@ -474,6 +474,29 @@ routing in [Escape analysis and promotion](./escape-and-promotion.md).
 
 ---
 
+## Allocating a buffer: `new T[n]`
+
+An object is `new C(…)`; a buffer is `new T[n]`. The element type is written,
+never inferred, so the size of what you allocate is on the line that allocates
+it:
+
+```axle
+let a : i32[] = new i32[4096];     // 4096 slots, every one 0
+let cells : Cell[] = new Cell[8];  // 8 slots, every one null
+let flags = new bool[n + 1];       // the count may be any integer expression
+```
+
+The slots start **zeroed**: `0`, `false`, `null`. Reading a slot you never wrote
+is therefore defined, never leftover bytes from an earlier allocation. The
+buffer is released at the end of its scope like any owner, or earlier with
+`drop`; a buffer of owning elements (objects with a destructor, `string`,
+`Shared<T>`) releases each slot first.
+
+`new T[n]` is the heap buffer. A fixed-size array whose length is part of its
+type (`i32[4]`) is a different thing: it lives inline, with no allocation.
+
+---
+
 ## Releasing by hand: `drop`
 
 Most releases need no statement: the compiler ends an owner's life at its
@@ -481,7 +504,7 @@ scope exit. `drop x;` is for the ones you want earlier — a buffer you are done
 with, an object a loop replaces each turn.
 
 ```axle
-let mut buf : i32[] = malloc<i32>(1024);
+let mut buf : i32[] = new i32[1024];
 // ... use buf ...
 drop buf;                    // released here, not at the end of the scope
 ```
@@ -511,7 +534,7 @@ let x = h.buf[0];            // E0506: h.buf was released through `a`
 
 A field (`drop h.buf`) and a slot written with a constant index (`drop a[0]`)
 are places of their own: reading one afterwards, or dropping it twice, is
-`E0506`. Refill it (`h.buf = malloc<i32>(4)`) and it is live again. A slot
+`E0506`. Refill it (`h.buf = new i32[4]`) and it is live again. A slot
 written with a variable index (`drop a[i]`) cannot be named at compile time, so
 `drop` empties the slot at run time instead: the array's own teardown skips it
 and still releases its siblings, and a second `drop` of the same slot does
