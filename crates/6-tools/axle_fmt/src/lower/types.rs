@@ -42,8 +42,8 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Pointer(None) => "ptr".to_string(),
         AxleType::Pointer(Some(inner)) => format!("ptr<{}>", type_str(inner)),
         AxleType::Array { element_type, size } => match size {
-            Some(n) => format!("{}[{}]", type_str(element_type), n),
-            None => format!("{}[]", type_str(element_type)),
+            Some(n) => format!("{}[{}]", element_str(element_type), n),
+            None => format!("{}[]", element_str(element_type)),
         },
         // `T | null` is the explicit nullable spelling the parser accepts
         // in every type position; the `T?` shorthand is not universally
@@ -63,6 +63,17 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Simd { lane, lanes } => format!("{}x{}", type_str(lane), lanes),
         // A slot the parser left to inference carries no surface text.
         AxleType::Inferred | AxleType::Error => String::new(),
+    }
+}
+
+/// The element type of an array, as it is written before the `[`.
+///
+/// `T | null[]` would read as a nullable array: the parentheses are what make
+/// the elements nullable, in a type and after `new` alike.
+pub(crate) fn element_str(element: &AxleType) -> String {
+    match element {
+        AxleType::Nullable(_) => format!("({})", type_str(element)),
+        _ => type_str(element),
     }
 }
 

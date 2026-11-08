@@ -692,3 +692,19 @@ fn test_field_alignment_stops_at_a_blank_above_the_doc() {
     let src = "struct S {\n    a : i32 = 0;\n\n    /** Doc. */\n    veryLongName : i32 = 0;\n}\n";
     assert_formats(src, src);
 }
+
+/// The parentheses of `(T | null)[]` are what make the elements nullable:
+/// without them the type reads as a nullable array, a different type. After
+/// `new` they are needed for the same reason.
+#[test]
+fn test_array_of_nullable_elements_keeps_its_parentheses() {
+    let src = "fn f(slots : (i32 | null)[]) : void {\n    let mut s : (i32 | null)[] = new (i32 | null)[4];\n}\n";
+    assert_formats(src, src);
+}
+
+/// A one-element tuple keeps its comma: `(i32)` is just `i32`.
+#[test]
+fn test_one_element_tuple_type_keeps_its_comma() {
+    let src = "fn f(pair : (i32,)) : void {}\n";
+    assert_formats(src, src);
+}

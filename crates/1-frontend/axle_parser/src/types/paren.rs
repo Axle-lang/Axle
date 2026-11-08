@@ -1,9 +1,11 @@
-//! The parenthesised type forms — `(A, B)` and `(A, B) => R`.
+//! The parenthesised type forms — `(A, B)`, `(A, B) => R` and the grouping `(A)`.
 //!
-//! One opening `(` in type position starts either of them, and only what
-//! follows the closing `)` says which: a `=>` makes the list a function
-//! type's parameters, anything else makes it a tuple. So the two are parsed
-//! together, once, rather than guessed at and backtracked over.
+//! One opening `(` in type position starts any of them, and only what follows
+//! the closing `)` says which: a `=>` makes the list a function type's
+//! parameters, a lone unnamed element with no trailing comma is that element
+//! (`(T | null)[]` is an array of nullable elements), anything else makes it a
+//! tuple. So they are parsed together, once, rather than guessed at and
+//! backtracked over. A one-element tuple keeps its comma: `(A,)`.
 //!
 //! A tuple element may carry a name — `(w: i32, h: i32)`. It is a **reading
 //! aid over a position**, not part of the type: `(w: i32, h: i32)` and
@@ -24,9 +26,11 @@ impl Parser {
         self.advance();
         let mut types = Vec::new();
         let mut labels = Vec::new();
+        let mut separated = false;
         if !self.check(&Token::RParen) {
             self.parse_tuple_element(&mut types, &mut labels)?;
             while self.match_token(&Token::Comma) {
+                separated = true;
                 // `(i32, f64,)` — a trailing comma, as everywhere else a
                 // list is written.
                 if self.check(&Token::RParen) {
@@ -58,6 +62,12 @@ impl Parser {
                 is_variadic: false,
                 abi: None,
             });
+        }
+        let grouping = types.len() == 1 && !separated && labels.iter().all(Option::is_none);
+        if grouping {
+            if let Some(inner) = types.pop() {
+                return Ok(inner);
+            }
         }
         Ok(AxleType::Tuple(types, labels))
     }

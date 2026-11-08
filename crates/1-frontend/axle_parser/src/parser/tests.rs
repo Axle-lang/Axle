@@ -247,6 +247,39 @@ fn test_atomic_type_parsing_string() {
     }
 }
 
+fn type_of(source: &str) -> axle_ast::AxleType {
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
+    Parser::new(tokens).parse_type().expect("the type parses")
+}
+
+/// A lone parenthesised type groups: `(T | null)[]` is an array whose elements
+/// may be empty, not an array of one-element tuples.
+#[test]
+fn test_parenthesised_nullable_groups_into_an_array_of_nullable_elements() {
+    let axle_ast::AxleType::Array { element_type, .. } = type_of("(i32 | null)[]") else {
+        panic!("an array type");
+    };
+    assert!(matches!(*element_type, axle_ast::AxleType::Nullable(_)));
+}
+
+/// A one-element tuple keeps its comma, so grouping takes nothing from it.
+#[test]
+fn test_one_element_tuple_keeps_its_trailing_comma() {
+    assert!(matches!(
+        type_of("(i32,)"),
+        axle_ast::AxleType::Tuple(types, _) if types.len() == 1
+    ));
+}
+
+/// A named element is a tuple even when alone: the name is the tuple's.
+#[test]
+fn test_named_single_element_stays_a_tuple() {
+    assert!(matches!(
+        type_of("(w: i32)"),
+        axle_ast::AxleType::Tuple(types, _) if types.len() == 1
+    ));
+}
+
 #[test]
 fn test_const_keyword_lexes() {
     let source = "const";

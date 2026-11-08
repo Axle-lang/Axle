@@ -20,7 +20,7 @@ use axle_ast::{
 };
 
 use crate::doc::{concat, flat, group, indent, join, text, Doc};
-use crate::lower::types::{generics, type_str};
+use crate::lower::types::{element_str, generics, type_str};
 use crate::lower::verbatim::verbatim_expr;
 use crate::lower::{
     authored_layout, bracketed_list, filled_list, lower_block, punctuated, Layout, LowerCtx,
@@ -137,7 +137,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
                     DataInit::Zeroed => "",
                     DataInit::Unzeroed => "unzeroed ",
                 },
-                type_str(element_type)
+                element_str(element_type)
             )),
             lower_expr(cx, count),
             text("]"),
