@@ -188,7 +188,7 @@ src/
   id_alloc.rs                                 61
   int_kind.rs                                228
   journal.rs                                 139
-  lang.rs                                    147
+  lang.rs                                    152
   layout.rs                                  204
   lib.rs                                      62
   limits.rs                                  718
@@ -426,7 +426,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6251  (43 fichiers)
+  program/                                  6416  (44 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
@@ -434,7 +434,7 @@ src/
     fingerprint.rs                           418
     hir_program.rs                           447
     invariants.rs                            172
-    mod.rs                                    60
+    mod.rs                                    62
     facts/                                   265  (5 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -445,28 +445,29 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  2894  (17 fichiers)
+    model/                                  2959  (18 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      172
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             445
-      binding_doors.rs                        67
+      binding.rs                             450
+      binding_doors.rs                        74
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            367
       function_hints.rs                       85
       function_kind.rs                        90
-      function_methods.rs                    295
+      function_methods.rs                    324
       lambda.rs                               20
-      mod.rs                                  23
+      mod.rs                                  24
+      param_passing.rs                        23
       type_def.rs                            296
       type_def_accessors.rs                  196
       value_type.rs                          277
-    query/                                  1137  (10 fichiers)
+    query/                                  1235  (10 fichiers)
       accessor.rs                             77
       binding_queries.rs                     120
-      call_resolve.rs                        109
+      call_resolve.rs                        207
       class_queries.rs                       129
       function_scan.rs                        41
       hierarchy.rs                            99
@@ -530,7 +531,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3580  (22 fichiers)
+  ty/                                       3581  (22 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
@@ -546,12 +547,12 @@ src/
     render.rs                                 63
     tier.rs                                  311
     tuple.rs                                 189
-    classify/                               1277  (7 fichiers)
+    classify/                               1278  (7 fichiers)
       contents.rs                             86
       mod.rs                                  22
       ownership.rs                           370
       pointer.rs                             186
-      scalar.rs                              343
+      scalar.rs                              344
       storage.rs                             270
       tests.rs                               378  [test]
   verdict/                                  1244  (13 fichiers)
