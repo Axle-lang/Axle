@@ -388,6 +388,11 @@ pub enum ErrorCode {
     /// `new unzeroed T[n]` outside an `unsafe { … }` block: the slots are left
     /// unwritten, so the caller takes the promise to write each before reading it.
     E0787,
+    /// A method taking `own self` moves a field of `self` out of the object — a `return` of it,
+    /// directly or through a local — and the class's teardown runs a user-written `drop()`. The
+    /// move withholds the owner's teardown, so the `drop()` would never run.
+    /// Raised by `hir_checks::ownership::receiver_move`.
+    E0788,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -429,7 +434,7 @@ error_code_wire!(
     E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745, E0747,
     E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760,
     E0761, E0762, E0763, E0764, E0765, E0766, E0767, E0769, E0770, E0772, E0773, E0774, E0775,
-    E0776, E0777, E0778, E0779, E0780, E0781, E0782, E0783, E0784, E0785, E0786, E0787,
+    E0776, E0777, E0778, E0779, E0780, E0781, E0782, E0783, E0784, E0785, E0786, E0787, E0788,
 );
 
 impl fmt::Display for ErrorCode {

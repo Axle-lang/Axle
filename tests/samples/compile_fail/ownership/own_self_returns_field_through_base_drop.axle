@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0788
+// The `drop()` is the base class's: the subclass's teardown chains to it, so a
+// field returned out of a consumed subclass receiver skips it all the same.
+class A {
+    pub(file) buf : i32[];
+    constructor() { self.buf = new i32[2]; }
+    drop() { println("A drop"); }
+}
+class B : A {
+    constructor() { super(); }
+    pub fn take(own self) : i32[] { return self.buf; }
+}
+fn main() : i32 {
+    let b = new B();
+    let x = b.take();
+    return x[0];
+}

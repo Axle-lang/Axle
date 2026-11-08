@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0788
+// A method taking `own self` that returns a field hands the object's storage on
+// without tearing it down, so the class's user-written `drop()` would be skipped.
+class Handle {
+    pub(file) buf : i32[];
+    constructor() {
+        self.buf = new i32[2];
+        self.buf[0] = 5;
+    }
+    drop() {
+        println("closing");
+    }
+    pub fn take(own self) : i32[] {
+        return self.buf;
+    }
+}
+
+fn main() : i32 {
+    let h = new Handle();
+    let b = h.take();
+    return b[0];
+}

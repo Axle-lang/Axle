@@ -15,7 +15,7 @@ The codes group by the mistake a user makes:
 - **Declaring ownership that does not match use** — E0281, E0283.
 - **Indexing past or below an array** — E0293, E0294.
 - **Consuming, freeing or borrowing a value twice or outside its owner** — E0501
-  to E0514, E0765.
+  to E0514, E0765, E0788.
 - **Sharing a task's handle or a receiver's field unsafely** — E0509, E0510.
 - **Iterating what cannot be iterated** — E0517, E0518.
 
@@ -91,6 +91,7 @@ the live spelling of the old "consumed twice" rule.
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
 | E0514 | `drop p` where `p` is a parameter the callee only borrowed | `Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`drop_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
 | E0765 | A field of `self` is handed to a new owner while `self` keeps it | `` `{field}` is handed to a new owner here, and `self` still owns it `` | `hir_checks/ownership/receiver_move.rs` (`move_out_of_receiver`) | `compile_fail/ownership/receiver_field_handed_to_own.axle`, `compile_fail/ownership/receiver_field_moved_through_a_local.axle` |
+| E0788 | A method taking `own self` returns a field of the receiver while the class runs a user-written `drop()` | `` `{field}` is moved out of `self`, and its class's `drop()` would never run `` | `hir_checks/ownership/receiver_move.rs` (`owner_drop_skipped_by_field_move`) | `compile_fail/ownership/own_self_returns_field_of_class_with_drop.axle`, `compile_fail/ownership/own_self_returns_field_through_local_of_class_with_drop.axle`, `compile_fail/ownership/own_self_returns_field_through_base_drop.axle` |
 
 ### Reading the common cases
 
@@ -149,6 +150,14 @@ teardown.
 **E0765.** The flow walker has no slot for `self`, so a field of `self` handed to a
 new owner is refused by a separate check. `self` releases the field when it is
 destroyed, and so would the new owner. Fix: hand over a copy.
+
+**E0788.** An `own self` method that returns a field takes the storage out of the
+object, so the object's teardown is withheld to avoid freeing it twice. With a
+user-written `drop()` in the class or a base, that withholding skips the `drop()`
+silently, and running it after the move would read a field that is gone. The check
+is `receiver_move.rs`, reading the receiver's `Finalization`. A class whose
+teardown is synthesised only is unaffected. Fix: return a value created for the
+caller, give the owner a value of its own, or hold the field as a `Shared<T>`.
 
 ## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
 

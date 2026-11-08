@@ -348,11 +348,11 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4291  (25 fichiers)
-    code.rs                                  440
+  error/                                    4305  (25 fichiers)
+    code.rs                                  445
     diag.rs                                  168
     mod.rs                                    24
-    msg/                                    3659  (22 fichiers)
+    msg/                                    3668  (22 fichiers)
       access.rs                              233
       annotation.rs                          229
       arith.rs                               132
@@ -368,7 +368,7 @@ src/
       mod.rs                                  27
       name.rs                                217
       oop.rs                                 399
-      ownership.rs                           114
+      ownership.rs                           123
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
@@ -1029,7 +1029,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10020  (74 fichiers)
+  hir_checks/                              10084  (74 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1080,13 +1080,13 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              3658  (19 fichiers)
+    ownership/                              3722  (19 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
       mod.rs                                  40
       mutate.rs                               55
       projection.rs                           40
-      receiver_move.rs                       167
+      receiver_move.rs                       231
       receiver_mut.rs                        150
       flow/                                 2675  (12 fichiers)
         binders.rs                           215

@@ -97,6 +97,15 @@ impl SemanticError {
     );
 
     def_error!(
+        owner_drop_skipped_by_field_move(field: &str) = E0788,
+        "`{field}` is moved out of `self`, and its class's `drop()` would never run",
+        hint = "Returning a field from a method taking `own self` hands that storage \
+                on without tearing the object down, so the user-written `drop()` is \
+                skipped. Return a value created for the caller instead of the field, \
+                give this owner a value of its own, or hold the field as a `Shared<T>`."
+    );
+
+    def_error!(
         owned_field_of_borrow_escapes(field: &str, via: &str) = E0513,
         "'{field}' is owned by a borrowed object, and it is {via} here",
         hint = "The object '{field}' belongs to releases it, and so would its new owner. \

@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
 They decide who may read, move or lend a value. An `own` value has exactly one
@@ -12,7 +12,7 @@ hir_checks/ownership/
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
 ├── flow/              E0501-E0506   move/use lattice over the control flow
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
-└── receiver_move.rs   E0765         a field of self handed to a new owner
+└── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
 ```
 
 ## Sub-modules
@@ -23,7 +23,7 @@ hir_checks/ownership/
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
-| `receiver_move.rs` | E0765 | A field of `self` handed to a new owner while `self` keeps it |
+| `receiver_move.rs` | E0765, E0788 | A field of `self` handed to a new owner while `self` keeps it; a field returned from a consumed `self` whose class runs a `drop()` |
 
 `check` (`ownership/mod.rs`) runs every rule of the table above on each user
 function. A function whose body was carried from a stdlib template
@@ -294,6 +294,21 @@ through the local: handing `s` on is refused as handing `self.store` on, until
 `s` is rebound. A field moved out and refilled before any read is refused too:
 the field's own liveness is not modelled for a `self` field — the flow lattice
 tracks fields of a local or a parameter, not of `self`, which has no binding.
+
+**E0788.** The same file refuses the one transfer that leaves through no call
+and no store: a `return` of a sole-owned field of a **consumed** receiver (`own
+self`) — directly, through a local bound to it, or from a branch of a
+value-position conditional — when the receiver's class has a `drop()` written by
+the user, itself or through a base (`Finalization::UserEffecting`, stamped by
+`synth_dtor` before the checks run). Returning the field takes the storage out
+of the object, so `drop_insertion` withholds the owner's teardown to keep the
+buffer from being freed twice; that teardown is where the user's `drop()` runs,
+so it would be skipped, and running it after the move would read a field that is
+gone. The verdict on what is sole-owned is the one E0765 uses
+(`store_consumes`). A class whose teardown is synthesised only returns a field
+freely, and an `own self` that moves nothing out keeps running its `drop()`. The
+static class of the receiver decides: a base-class method consumed on a subclass
+object whose own `drop()` the base does not know is not seen.
 
 ## See also
 

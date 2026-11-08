@@ -194,6 +194,7 @@ and keeps no variant.
 | `E0785` | One target and method supplied by two different traits. A bare `value.method()` has no trait in scope to choose the body; rename one method, or call through a trait-typed binding | live | `error/msg/oop.rs` |
 | `E0786` | One method answered twice in one impl block | live | `error/msg/oop.rs` |
 | `E0787` | `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten, so the block is where the program signs for writing each one before it reads it | live | `error/msg/memory.rs` |
+| `E0788` | A method taking `own self` returns a field of the consumed receiver (directly, through a local, or from a conditional branch) while the class's teardown runs a user-written `drop()`, itself or through a base. The move withholds the owner's teardown, so the `drop()` would be skipped | live | `error/msg/ownership.rs` |
 
 ## Numbers that are not slots
 

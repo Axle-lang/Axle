@@ -95,7 +95,7 @@ The catalogue is organised by concern, not by phase:
 | `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) assigned or returned into a `Shared<T>` slot |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
-| `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
+| `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is retired — its variant was removed, and no diagnostic emits it.) |
 | `E0283`         | A read-only `self` receiver is mutated — a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` |
@@ -160,6 +160,7 @@ The catalogue is organised by concern, not by phase:
 | `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
 | `E0786`         | One method answered twice in one impl block |
 | `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
+| `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -636,6 +637,79 @@ extern "C" from "winmm" {
 ```
 
 **Fix:** move it onto the kind of declaration it names, or remove it.
+
+### E0787 — `new unzeroed` outside an `unsafe` block
+
+`new unzeroed T[n]` leaves its slots exactly as the allocator returned them, so reading one you never
+wrote is reading leftover bytes. The form is a promise that every slot is written before it is read,
+and the compiler wants it signed for:
+
+```axle
+fn main() : i32 {
+    let a : i32[] = new unzeroed i32[4];   // ✗ E0787
+    a[0] = 1;
+    return a[0] - 1;
+}
+```
+
+```
+✗ E0787 — `new unzeroed` leaves its slots unwritten and is only allowed inside an `unsafe { … }` block
+  Help: write `new T[n]` for slots that start zeroed, or wrap the allocation in `unsafe { … }` once every slot is written before it is read.
+```
+
+**Fix:** drop the modifier (plain `new T[n]` starts zeroed), or put the allocation in an `unsafe` block.
+A buffer of owning elements (`string`, objects with a destructor) is zeroed anyway, because releasing it
+visits every slot. See [Memory model — skipping the clearing](../memory/memory.md).
+
+### E0788 — a field moved out of an `own self` receiver whose class has a `drop()`
+
+A method taking `own self` consumes the object. Returning one of its fields takes that storage out of the
+object, so the object is not torn down at the end of the method (the buffer would be freed twice
+otherwise). When the class declares a `drop()` — or inherits one — that teardown is the place the
+`drop()` runs, so the move would silently skip it: a `drop()` that closes a file or a socket would leak it.
+
+```axle
+class Handle {
+    pub(file) buf : i32[];
+    constructor() { self.buf = new i32[2]; }
+    drop() { println("closing"); }
+    pub fn take(own self) : i32[] {
+        return self.buf;   // ✗ E0788
+    }
+}
+```
+
+```
+✗ E0788 — `self.buf` is moved out of `self`, and its class's `drop()` would never run
+  Help: Returning a field from a method taking `own self` hands that storage on without tearing the object down, so the user-written `drop()` is skipped. Return a value created for the caller instead of the field, give this owner a value of its own, or hold the field as a `Shared<T>`.
+```
+
+**Fix:** return a value built for the caller, or hold the field as a `Shared<T>`. A class without a
+`drop()` may return a field of a consumed receiver, and an `own self` method that moves nothing out still
+runs the `drop()`.
+
+### A construct from another language
+
+A word that belongs to another language is refused **where it begins**, once, with the form Axle uses.
+Each of these is a single error on exactly the wrong word, and the rest of the function is still read
+normally:
+
+| You wrote | The error points at | Write |
+|---|---|---|
+| `loop { … }` | `loop` | `while (true) { … }` |
+| `switch (x) { … }` | `switch` | `match x { … }` |
+| `foreach (x in xs) { … }` | `foreach` | `for (x of xs) { … }` |
+| `elif (c) { … }`, `elsif`, `elseif` | `elif` | `else if (c) { … }` |
+| `unless (c) { … }` | `unless` | `if (!c) { … }` |
+| `function f() …`, `def`, `fun`, `func` | the keyword | `fn f() : T { … }` |
+| `for x in xs`, `for (x : xs)` | `in` or `:` | `for (x of xs)` |
+| `fn f() -> T`, `fn f() T` | the arrow or the type | `fn f() : T` |
+| `a and b`, `a or b`, `not a` | the word | `a && b`, `a \|\| b`, `!a` |
+| `println!(…)` | the `!` | `println(…)` |
+| `new shared C(…)` | `shared` | `share new C(…)` |
+
+The refusal only fires in the shape that cannot be anything else: a function named `switch`, or a variable
+called `loop` or `and`, keeps working.
 
 ## When the message isn't enough
 
