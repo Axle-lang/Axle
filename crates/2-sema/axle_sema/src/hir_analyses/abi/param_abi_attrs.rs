@@ -391,7 +391,7 @@ mod tests {
         }
     }
 
-    /// A zeroed `malloc<Shared<T>>(n)` slot hands out a null `Shared<T>`, so
+    /// A zeroed `new Shared<T>[n]` slot hands out a null `Shared<T>`, so
     /// only the call-site proof earns it `nonnull`.
     #[test]
     fn test_derive_shared_pointer_is_nonnull_only_when_proven() {

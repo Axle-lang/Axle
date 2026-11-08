@@ -20,7 +20,7 @@
 //
 // # The two rules
 //
-//   * every slot is written before it is read (`malloc<T>` does not zero);
+//   * every slot is written before it is read (the test must not lean on the zero-fill of `new T[n]`);
 //   * no explicit `drop` — memory management is compiler-inferred, and an
 //     explicit free is a double free.
 //

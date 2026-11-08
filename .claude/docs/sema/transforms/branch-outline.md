@@ -17,7 +17,7 @@ pub fn reserve(mut self, count : i32) : void {
     if (needed <= self.bytes.length) {
         return;
     }
-    let mut grown : u8[] = malloc<u8>(needed * 2);
+    let mut grown : u8[] = new u8[needed * 2];
     for (i of 0..self.length) { grown[i] = self.bytes[i]; }
     self.bytes = grown;
 }
@@ -74,7 +74,7 @@ order:
 Either form ends with its block's parked `result`. The region moves that result as
 the statement it was written as, because nothing reads its value.
 
-A region leaves only when it **allocates**: `MallocArray`, `HeapAlloc`,
+A region leaves only when it **allocates**: `NewArray`, `HeapAlloc`,
 `SharedAlloc`, `StackAlloc`, array literals and repeats, or a concatenation. The
 pass makes no guess about which branch is cold. An allocation is the path taken
 when the fast one did not fit, and next to a `malloc` a call costs nothing either

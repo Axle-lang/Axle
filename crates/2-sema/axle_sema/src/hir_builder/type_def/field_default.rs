@@ -34,7 +34,7 @@
 //!
 //! A class is built by its constructor; its field default is lowered **there** —
 //! one place, one scope, the class's own — so there is no site to disagree with and
-//! no name to shadow. `px : i32[] = malloc<i32>(8)` stays legal on a class and is
+//! no name to shadow. `px : i32[] = new i32[8]` stays legal on a class and is
 //! refused on a struct, and that asymmetry is the mechanism, not an inconsistency.
 
 use axle_ast::declaration::StructField;
@@ -137,7 +137,6 @@ fn is_constant(expr: &Expression) -> bool {
         | ExpressionKind::FunctionCall { .. }
         | ExpressionKind::MethodCall { .. }
         | ExpressionKind::SafeMethodCall { .. }
-        | ExpressionKind::Malloc { .. }
         | ExpressionKind::NewArray { .. }
         | ExpressionKind::New { .. }
         | ExpressionKind::ArenaAllocate { .. }

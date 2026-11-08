@@ -10,7 +10,7 @@ carrying the standard `[ capacity | length ]` header, never a fixed `T[N]`.
 
 ```axle
 let head : i32[] = [0];
-let tail : i32[] = malloc<i32>(2);  tail[0] = 5; tail[1] = 6;
+let tail : i32[] = new i32[2];  tail[0] = 5; tail[1] = 6;
 let all  : i32[] = [ ...head, 99, ...tail ];   // {0, 99, 5, 6}, length 4
 let cat  : i32[] = head + tail;                // {0, 5, 6}
 let cat2 : i32[] = head.concat(tail);          // identical lowering
@@ -111,18 +111,18 @@ recovered through `ty.array_element()` exactly as for `HeapArrayInit`.
 | Field | Writer | Reader |
 |---|---|---|
 | `copy_inc` | `hir_builder` (at construction) | `aggregates::array_concat` |
-| `strategy` | `alloc_routing::strategy::decide_array_concat` | `mem::malloc_array_core` call site |
+| `strategy` | `alloc_routing::strategy::decide_array_concat` | `mem::new_array_core` call site |
 | `atomicity` | `hir_analyses::thread_locality` (same fact as `RefcountInc`'s) | the per-slot inc |
 
 The tier `decide_array_concat` stamps is the header-bearing heap path; the
-libc-vs-huge choice is a runtime decision inside `malloc_array_core`, on the
-same runtime-count path `malloc<T>(n)` takes — a total size that depends on a
+libc-vs-huge choice is a runtime decision inside `new_array_core`, on the
+same runtime-count path `new T[n]` takes — a total size that depends on a
 spread is not a compile-time constant.
 
 ## Teardown
 
 `drop_insertion` treats `ArrayConcat` as an owned-dynamic-array producer, the
-class `HeapArrayInit` and `MallocArray` already belong to: the local's release
+class `HeapArrayInit` and `NewArray` already belong to: the local's release
 is filed against the backing and runs once at scope exit as
 `FreeArray { element_cleanup }` / `DropArray`, with
 `ArrayElementCleanup::classify` run on the element type. The alias and
@@ -138,7 +138,7 @@ a stamped field:
 1. Pre-evaluate operands once, left to right — each `One` to an SSA value,
    each `Spread` to its user pointer plus its length (a header load, or the
    const `N` for a static source).
-2. `total = Σ1 + Σlen`, then one `mem::malloc_array_core` call.
+2. `total = Σ1 + Σlen`, then one `mem::new_array_core` call.
 3. Walk the segments in order, copying each slot and emitting
    `RefcountInc(class)` when `copy_inc` is `Some`.
 4. Return the user pointer past the header.
@@ -146,7 +146,7 @@ a stamped field:
 The copy loop and header GEP mirror `heap_init.rs`; the per-slot inc reuses
 the existing `refcount::refcount_inc` emitter, keyed on `copy_inc` and never
 on the element type. No new `__axle_*` symbol: allocation, `ARRAY_HEADER_SIZE`
-and the tier-agnostic free are the ones `malloc<T>(n)` already uses.
+and the tier-agnostic free are the ones `new T[n]` already uses.
 
 ## Interactions
 

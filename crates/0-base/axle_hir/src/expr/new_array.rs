@@ -1,4 +1,4 @@
-//! What a `malloc<T>(k)` node says about placing its buffer in the frame.
+//! What a `new T[k]` node says about placing its buffer in the frame.
 //!
 //! Two questions, kept apart because two passes own them: whether the buffer's
 //! *shape* fits a frame slot (a constant count of plain scalars under the stack
@@ -9,10 +9,11 @@
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 
-use super::HirMallocArray;
+use super::HirNewArray;
+use crate::program::DataInit;
 use crate::verdict::FrameConfinement;
 
-impl HirMallocArray {
+impl HirNewArray {
     /// The byte size of the `[capacity|length]` header plus data region this
     /// buffer would occupy in a frame, or `None` when its shape does not fit one.
     ///
@@ -56,6 +57,7 @@ impl HirMallocArray {
     pub fn set_confinement(&mut self, confinement: FrameConfinement) {
         self.confinement = confinement;
     }
+
 }
 
 #[cfg(test)]
@@ -65,7 +67,7 @@ mod tests {
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
+    use crate::program::{ArrayCountCheck, HirAllocStrategy};
     use crate::ty::HirType;
 
     /// The element count the fixtures allocate.
@@ -77,9 +79,8 @@ mod tests {
         HirExprKind::IntLiteral(i128::from(SLOTS))
     }
 
-    fn buffer(elem: HirType, count: HirExprKind) -> HirMallocArray {
-        HirMallocArray {
-            init: Default::default(),
+    fn buffer(elem: HirType, count: HirExprKind) -> HirNewArray {
+        HirNewArray {
             elem,
             count: Box::new(HirExpr::new(
                 HirNodeId::new(0),
@@ -88,8 +89,8 @@ mod tests {
                 count,
             )),
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
-            zero_data: false,
+            runtime_check: ArrayCountCheck::default(),
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),
         }

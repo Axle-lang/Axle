@@ -44,8 +44,8 @@ class HashSet<T> {
         self.mask = INITIAL_MASK;
         self.len = 0;
         self.tombstones = 0;
-        self.meta = malloc<i8>(INITIAL_CAP + MIRROR_WIDTH);
-        self.keys = malloc<T>(INITIAL_CAP);
+        self.meta = new i8[INITIAL_CAP + MIRROR_WIDTH];
+        self.keys = new T[INITIAL_CAP];
 
         let mut i : i64 = 0;
         let metaLen : i64 = INITIAL_CAP + MIRROR_WIDTH;
@@ -308,8 +308,8 @@ class HashSet<T> {
         self.mask = newCap - 1;
         self.len = 0;
         self.tombstones = 0;
-        self.meta = malloc<i8>(newCap + MIRROR_WIDTH);
-        self.keys = malloc<T>(newCap);
+        self.meta = new i8[newCap + MIRROR_WIDTH];
+        self.keys = new T[newCap];
 
         let mut i : i64 = 0;
         let metaLen : i64 = newCap + MIRROR_WIDTH;

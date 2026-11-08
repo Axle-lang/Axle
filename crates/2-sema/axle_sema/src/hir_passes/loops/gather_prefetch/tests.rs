@@ -7,7 +7,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    visitor, ArraySize, CastKind, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
+    visitor, ArraySize, CastKind, DataInit, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
     HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
 };
 
@@ -531,8 +531,8 @@ fn test_gather_prefetch_refuses_an_index_array_with_no_readable_length() {
 
 // ── the length recovered from the declaring allocation ──────────────────────
 
-/// `let name = malloc<i64>(count);` — the declaration a big table has.
-fn malloc_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
+/// `let name = new i64[count];` — the declaration a big table has.
+fn new_array_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
     let elem = HirType::I64;
     HirStmt::new(
         HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
@@ -541,13 +541,12 @@ fn malloc_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
             ty: HirType::HeapOwned(Box::new(elem.clone())),
             init: Some(ex(
                 HirType::HeapOwned(Box::new(elem.clone())),
-                HirExprKind::MallocArray(axle_hir::HirMallocArray {
-                    init: Default::default(),
+                HirExprKind::NewArray(axle_hir::HirNewArray {
                     elem,
                     count: Box::new(count),
                     strategy: Default::default(),
                     runtime_check: Default::default(),
-                    zero_data: false,
+                    data_init: DataInit::default(),
                     supersedes: None,
                     confinement: Default::default(),
                 }),
@@ -593,7 +592,7 @@ fn headered_gather() -> HirExpr {
     )
 }
 
-/// `i64[]` — what `malloc<i64>(n)` is typed.
+/// `i64[]` — what `new i64[n]` is typed.
 fn dyn_array() -> HirType {
     HirType::Array {
         size: ArraySize::Dynamic,
@@ -612,8 +611,8 @@ fn dyn_array() -> HirType {
 fn test_gather_prefetch_hints_a_header_stamped_dynamic_table() {
     let n = local(9, HirType::I64);
     let out = rewritten(vec![
-        malloc_decl(TABLE, "table", n.clone()),
-        malloc_decl(INDEX, "index", n),
+        new_array_decl(TABLE, "table", n.clone()),
+        new_array_decl(INDEX, "index", n),
         loop_over(headered_gather()),
     ]);
     assert_eq!(out.len(), 2, "the hint is prepended: {out:?}");
@@ -635,8 +634,8 @@ fn test_gather_prefetch_refuses_a_receiver_whose_length_is_unstamped() {
     refused(unstamped_gather());
     let n = local(9, HirType::I64);
     let out = rewritten(vec![
-        malloc_decl(TABLE, "table", n.clone()),
-        malloc_decl(INDEX, "index", n),
+        new_array_decl(TABLE, "table", n.clone()),
+        new_array_decl(INDEX, "index", n),
         loop_over(unstamped_gather()),
     ]);
     assert_eq!(
@@ -792,7 +791,7 @@ fn test_journal_names_the_premise_each_refusal_is_missing() {
         if let HirStmtKind::ForOf(fo) = &mut l.kind {
             fo.body.stmts.insert(
                 0,
-                malloc_decl(
+                new_array_decl(
                     TABLE,
                     "table",
                     ex(HirType::I64, HirExprKind::IntLiteral(1024)),

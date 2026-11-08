@@ -12,7 +12,7 @@
 //! count matches whether the guard sits at the allocation or at the teardown,
 //! so a change that moved it from the first to the second keeps every tally
 //! intact while removing the only guard that was load-bearing. The sibling
-//! module [`super::malloc_count_guard_ir`] works around that by *constructing*
+//! module [`super::new_array_count_guard_ir`] works around that by *constructing*
 //! samples in which only one kind of site can emit anything ("the allocation
 //! folds to a literal, so every checked multiply left in the module is a
 //! free's") — a property of the sample, which the next edit to that sample
@@ -44,7 +44,7 @@ const FOLDED: &str =
     "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
 /// A count the interval pass bounded, so the allocation's own trap is
 /// discharged by a proven ceiling rather than by folding.
-const CEILING: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
+const CEILING: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_covered.axle";
 
 /// How the byte-size operand of an allocation / release call was produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

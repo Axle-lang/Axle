@@ -442,7 +442,7 @@ fn far() : i32 {
 Accepted defaults are literals, operators over them, a `::` path, a literal of
 another struct built from those, and an array literal in either shape
 (`[e, …]` or `T[N](v)`). A **class** field is exempt: its default is lowered in
-the constructor, one place and one scope, so `px : i32[] = malloc<i32>(8)` stays
+the constructor, one place and one scope, so `px : i32[] = new i32[8]` stays
 legal there.
 
 **E0761.** Equality lowers to a comparison of two words: a numeric compare on a

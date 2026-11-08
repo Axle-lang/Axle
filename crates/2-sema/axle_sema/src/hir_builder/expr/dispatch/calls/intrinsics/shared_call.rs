@@ -147,7 +147,7 @@ fn share_array_allocation(ctx: &mut LowerCtx, mut inner: HirExpr, span: Span) ->
         ));
         return ctx.make_error(span, HirType::Unit);
     }
-    if !matches!(inner.kind, HirExprKind::MallocArray(_)) {
+    if !matches!(inner.kind, HirExprKind::NewArray(_)) {
         ctx.err(SemanticError::shared_array_not_allocated_here(span));
         return ctx.make_error(span, HirType::Unit);
     }

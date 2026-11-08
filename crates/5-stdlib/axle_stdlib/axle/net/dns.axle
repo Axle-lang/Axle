@@ -316,7 +316,7 @@ fn isIpv4Literal(s : string) : bool {
  * @return `true` if `s` parses as a valid IPv6 address (e.g. `"::1"`, `"2001:db8::1"`)
  */
 fn isIpv6Literal(s : string) : bool {
-    let groups : i32[] = malloc<i32>(IPV6_GROUPS);
+    let groups : i32[] = new i32[IPV6_GROUPS];
     return __parseIpv6(s, groups);
 }
 
@@ -333,7 +333,7 @@ fn isLoopback(host : string) : bool {
         // interface, not just its first address.
         return packed / 16777216 == 127;
     }
-    let groups : i32[] = malloc<i32>(IPV6_GROUPS);
+    let groups : i32[] = new i32[IPV6_GROUPS];
     if (!__parseIpv6(host, groups)) { return false; }
     let mut i : i64 = 0;
     while (i < IPV6_GROUPS - 1) {

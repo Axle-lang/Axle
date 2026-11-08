@@ -86,8 +86,8 @@ against an implementor in another unit, not a local dispatch table.
 
 ### Trait-typed fields — E0709 gates the class-implementer case
 
-A trait-typed **field** (`source : Trait`, including the `own` / `shared`
-spellings) splits into two cases the field storage cannot distinguish (both
+A trait-typed **field** (`source : Trait`; a field owns what its type says, and an
+`own` / `shared` qualifier in front of it is refused at parse) splits into two cases the field storage cannot distinguish (both
 lower to a guarded opaque pointer — `decl_types` / `types/table.rs` route a
 trait reference through `trait_type_ids`, which is seeded from the declarations,
 so an applied `TraitObject` reaches the same lowering):
@@ -100,18 +100,17 @@ so an applied `TraitObject` reaches the same lowering):
   (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
   `i32` into a `Holder.item : D` field). Not gated.
 
-- A **class implementer** — where the contract breaks. `type_def::lower_field`
-  **drops** the field's ownership qualifier (the parser collapses `own` /
-  `shared` onto a `StructField.is_shared` bool sema never consults), so an
-  `own` field would leak its object and a `shared` one is never
-  refcount-balanced — the resource silently leaks with no diagnostic.
+- A **class implementer** — where the contract breaks. A field's ownership is
+  its type, and a trait-typed field has no class to release, so the object stored
+  into it is conservatively leaked and never refcount-balanced — the resource
+  silently leaks with no diagnostic.
 
 | | Boxed value | Class implementer |
 |---|---|---|
 | Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::traits::trait_box`) | an object of a class that implements the trait |
 | Field storage | header-carrying box (guarded opaque pointer, same shape as the other case) | guarded opaque pointer to the object itself |
-| Ownership qualifier | irrelevant — boxed on coercion | `own` / `shared` **dropped** by `type_def::lower_field` (parser collapses onto `StructField.is_shared`, sema never reads it) |
-| Reached through the field | conservatively **leaked** — memory-safe, documented limitation | `own` leaks its object; `shared` is never refcount-balanced — silent resource leak |
+| Ownership of the field | irrelevant — boxed on coercion | its type: a trait-typed field has no class to release |
+| Reached through the field | conservatively **leaked** — memory-safe, documented limitation | the stored object leaks and is never refcount-balanced — silent resource leak |
 | Diagnostic | none — compiles (`primitive_to_trait_value_escaping.axle`) | **E0709** (`trait_field_gate`) |
 | Told apart by | `HirProgram::trait_box_rows` (`box_class`) marks it a recorded box | a `(trait, class)` row in `trait_dispatch_rows` whose class is **not** a recorded box |
 

@@ -50,7 +50,7 @@ like it is deciding any of them, that is the bug.
 | Fact | Stamped by | Read by | Un-run default |
 |---|---|---|---|
 | `alloc_routing` | `hir_analyses::alloc_routing` | codegen `mem::allocation_strategy` | omit the tier decision (an error) |
-| `realloc_idiom` | `hir_passes::idioms::realloc_idiom` | codegen `mem::malloc_array` | no fold, an optimisation lost |
+| `realloc_idiom` | `hir_passes::idioms::realloc_idiom` | codegen `mem::new_array` | no fold, an optimisation lost |
 | `zero_init` | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` — conservative, a memset is kept |
 | `thread_locality` | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic — safe, slower |
 | `shared_weak_usage` | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` — weak-aware free |
@@ -71,7 +71,7 @@ concluding.
 | `Frame(device.pixels())` — an `i32[]` field set over a **borrowed** array | SIGSEGV on exit: the field is torn down as if it owned the buffer |
 | `ArrayList<string>` and a `HashMap<string>` holding the same string | exit 127 — two containers both believe they own the element |
 | `OwnershipKind::Borrowed` | its doc says read-only and it is **not** enforced: `self` and class params are written through it. Never stamp LLVM `readonly` / `nocapture` from it |
-| An unchecked `count * sizeof` on a dynamic `malloc<T>(n)` | the i64 multiply overflows and the allocation is undersized |
+| An unchecked `count * sizeof` on a dynamic `new T[n]` | the i64 multiply overflows and the allocation is undersized |
 | `getUnchecked` / `setUnchecked` | these intrinsics bypass element refcounting: safe for a compare or a `__swap`, a double-free for add/get/move on a `Shared<T>` |
 | A capacity that folds to a **constant** | a negative or absurd allocation count — a computed count that describes no buffer must be refused, not emitted |
 | `StringBuilder.toString()` | leaks its owned string on every call; a hot loop balloons RAM |

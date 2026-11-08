@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
             let atomicity = *atomicity;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
                 // An unwritten capacity slot is zero-initialised (sema's
-                // `zero_data` contract), so even a non-nullable `Shared<U>`
+                // `DataInit::Zeroed` contract), so even a non-nullable `Shared<U>`
                 // element can be null here.
                 refcount::emit_refcount_dec_with_drop(
                     cg,

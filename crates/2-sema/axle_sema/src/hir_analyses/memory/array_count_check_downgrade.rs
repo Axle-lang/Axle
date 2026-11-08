@@ -3,12 +3,12 @@
 //!
 //! # Why this is a pass and not a line in `alloc_routing`
 //!
-//! `MallocRuntimeCheck` is documented as downgraded "when `count` is **provably**
-//! positive", and `strategy::decide_malloc_array` can only check whether the
+//! `ArrayCountCheck` is documented as downgraded "when `count` is **provably**
+//! positive", and `strategy::decide_new_array` can only check whether the
 //! count is a non-negative *literal* — because of where it sits. In the analyses
 //! schedule `alloc_routing` runs long before `range`, so when it decides, no
 //! interval analysis has run at all and a literal is the only evidence in
-//! existence. Every `malloc<T>(n)` whose count was an expression therefore kept a
+//! existence. Every `new T[n]` whose count was an expression therefore kept a
 //! compare, a branch and a panic block, however tightly bounded `n` was.
 //!
 //! This pass asks the same question after the facts exist, and only ever answers
@@ -16,7 +16,7 @@
 //!
 //! # Which way it errs
 //!
-//! It only ever writes [`MallocRuntimeCheck::None`], so an un-run pass leaves
+//! It only ever writes [`ArrayCountCheck::None`], so an un-run pass leaves
 //! every guard standing, and an unproven count keeps its own. The proof is
 //! `range`'s recorded interval for the count node — never the expression's shape.
 //!
@@ -31,7 +31,7 @@
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, MallocRuntimeCheck};
+use axle_hir::{ArrayCountCheck, HirExpr, HirExprKind, HirNodeId, HirProgram};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -81,9 +81,9 @@ impl Downgrade<'_> {
 impl HirVisitMut for Downgrade<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        if let HirExprKind::MallocArray(m) = &mut expr.kind {
+        if let HirExprKind::NewArray(m) = &mut expr.kind {
             if self.proves_nonneg(m.count.id) {
-                m.runtime_check = MallocRuntimeCheck::None;
+                m.runtime_check = ArrayCountCheck::None;
             }
         }
     }

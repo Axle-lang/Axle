@@ -7,11 +7,11 @@ use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, HirAllocStrategy,
-    HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr,
-    HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    IndexSignedness, LoadAbiAttrs, MallocRuntimeCheck, ParamAbiAttrs, ParamId, ScalarSignedness,
-    SlotClass, Visibility,
+    AccessBytes, ArithOp, ArrayCountCheck, ArrayElementCleanup, ArraySize, BoundsCheckPolicy,
+    DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit,
+    HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs, ParamId,
+    ScalarSignedness, SlotClass, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -211,22 +211,21 @@ fn heap_alloc_invokes_registered_constructor() {
     );
 }
 
-/// `malloc<T>(count)` lowers to `@malloc`, not `alloca`: a stack slot returned
+/// `new T[count]` lowers to `@malloc`, not `alloca`: a stack slot returned
 /// across a function boundary would be a use-after-free.
 #[test]
-fn malloc_array_lowers_to_heap_not_stack() {
+fn new_array_lowers_to_heap_not_stack() {
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
             // The stamp `alloc_routing` would give a positive literal count.
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -264,20 +263,19 @@ fn malloc_array_lowers_to_heap_not_stack() {
     );
 }
 
-/// A fixture program whose one function binds `malloc<i32>(16)` stamped `strategy`
+/// A fixture program whose one function binds `new i32[16]` stamped `strategy`
 /// to a local it never returns.
-fn frame_buffer_program(strategy: HirAllocStrategy, zero_data: bool) -> HirProgram {
+fn frame_buffer_program(strategy: HirAllocStrategy, data_init: DataInit) -> HirProgram {
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data,
+            runtime_check: ArrayCountCheck::None,
+            data_init,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -300,11 +298,11 @@ fn frame_buffer_program(strategy: HirAllocStrategy, zero_data: bool) -> HirProgr
     hir
 }
 
-/// A `malloc<T>(count)` sema placed in the frame is an entry-block slot and
+/// A `new T[count]` sema placed in the frame is an entry-block slot and
 /// never a call to the allocator: the frame reclaims it, so nothing frees it.
 #[test]
-fn malloc_array_stack_tier_lowers_to_an_entry_slot_and_no_allocator_call() {
-    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, false);
+fn new_array_stack_tier_lowers_to_an_entry_slot_and_no_allocator_call() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, DataInit::Uninitialised);
     let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
@@ -322,8 +320,8 @@ fn malloc_array_stack_tier_lowers_to_an_entry_slot_and_no_allocator_call() {
 /// A frame slot asked to be zeroed (`new T[n]`) is cleared in place: one
 /// `memset` over the entry-block slot, still no allocator call.
 #[test]
-fn malloc_array_stack_tier_zeroes_its_slot_in_place() {
-    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, true);
+fn new_array_stack_tier_zeroes_its_slot_in_place() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, DataInit::Zeroed);
     let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
@@ -343,30 +341,29 @@ fn malloc_array_stack_tier_zeroes_its_slot_in_place() {
 /// The slot of an unzeroed frame buffer is left as the frame had it: no clearing
 /// is emitted for it.
 #[test]
-fn malloc_array_stack_tier_leaves_an_unzeroed_slot_alone() {
-    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, false);
+fn new_array_stack_tier_leaves_an_unzeroed_slot_alone() {
+    let hir = frame_buffer_program(HirAllocStrategy::StackAlloca, DataInit::Uninitialised);
     let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     assert!(!module.ir_text().contains("llvm.memset"));
 }
 
-/// `malloc<T>(count)` prepends a `[ capacity | length ]` header: for a constant
-/// `malloc<i32>(16)` the size folds to `16 * 4 + 16 = 80` and the returned
+/// `new T[count]` prepends a `[ capacity | length ]` header: for a constant
+/// `new i32[16]` the size folds to `16 * 4 + 16 = 80` and the returned
 /// pointer is the user offset past it (`arr.hdr.user.gep`). Locks the layout the
 /// free path and the bounds guard depend on.
 #[test]
-fn malloc_array_writes_capacity_length_header() {
+fn new_array_writes_capacity_length_header() {
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -409,12 +406,12 @@ fn malloc_array_writes_capacity_length_header() {
     );
 }
 
-/// A dynamic-count `malloc<T>(n)` sizes the buffer with the checked intrinsics
+/// A dynamic-count `new T[n]` sizes the buffer with the checked intrinsics
 /// (`@llvm.umul.with.overflow.i64` / `@llvm.uadd.with.overflow.i64`) and traps on
 /// overflow: a bare `mul`/`add` would wrap a large `n` into an undersized
 /// allocation while the header records the full count.
 #[test]
-fn malloc_array_dynamic_count_emits_overflow_guard() {
+fn new_array_dynamic_count_emits_overflow_guard() {
     use axle_hir::{HirParameter, ParamId};
     let count = HirExpr::new(
         HirNodeId::new(0),
@@ -426,14 +423,13 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
             // A runtime count: sema stamps `RequireNonNegative`.
-            runtime_check: MallocRuntimeCheck::RequireNonNegative,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::RequireNonNegative,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -475,25 +471,24 @@ fn malloc_array_dynamic_count_emits_overflow_guard() {
     );
 }
 
-/// A `malloc<T>(N)` stamped `HugeAlloc` allocates through
+/// A `new T[N]` stamped `HugeAlloc` allocates through
 /// `__axle_runtime_huge_alloc`, not libc `@malloc`: its scope-exit free is
 /// `__axle_runtime_huge_free` (`munmap` on Linux), which would unmap a malloc'd
 /// pointer.
 #[test]
-fn malloc_array_huge_strategy_uses_huge_allocator() {
-    // Above `HUGE_PAGE_MIN_BYTES`, so `decide_malloc_array` would stamp
+fn new_array_huge_strategy_uses_huge_allocator() {
+    // Above `HUGE_PAGE_MIN_BYTES`, so `decide_new_array` would stamp
     // `HugeAlloc`; set explicitly to isolate codegen.
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I64)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
             strategy: HirAllocStrategy::HugeAlloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -529,21 +524,20 @@ fn malloc_array_huge_strategy_uses_huge_allocator() {
     );
 }
 
-/// A small `malloc<T>(N)` stamped `LibcMalloc` keeps the libc path, so the huge
+/// A small `new T[N]` stamped `LibcMalloc` keeps the libc path, so the huge
 /// route cannot unmap a libc allocation.
 #[test]
-fn malloc_array_libc_strategy_uses_libc_malloc() {
+fn new_array_libc_strategy_uses_libc_malloc() {
     let malloc_arr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -732,8 +726,8 @@ fn elided_static_index_has_no_bounds_guard() {
 fn heap_ptr_load_is_cached_within_block() {
     use axle_hir::{HirIndexExpr, LocalId};
 
-    // fn sum2() : i32 { let arr : owned<i32> = malloc<i32>(2); return arr[0] + arr[1]; }
-    // `malloc<T>` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
+    // fn sum2() : i32 { let arr : owned<i32> = new i32[2]; return arr[0] + arr[1]; }
+    // `new T[n]` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
     // goes through `cached_heap_pointer_payload`.
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
@@ -741,13 +735,12 @@ fn heap_ptr_load_is_cached_within_block() {
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -944,7 +937,7 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
     );
 }
 
-/// Compiles `let arr = malloc<i32>(8); return arr[3];` with the access's length
+/// Compiles `let arr = new i32[8]; return arr[3];` with the access's length
 /// source under test and `static_buf_count: Some(8)` throughout, so the two cases
 /// differ in the stamped field alone.
 fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
@@ -955,13 +948,12 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -1000,7 +992,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     let f = HirFunction {
         name: "g".into(),
         return_type: HirType::I32,
-        // As `var_decl::check` stamps a constant-count `malloc<i32>(8)`.
+        // As `var_decl::check` stamps a constant-count `new i32[8]`.
         locals: vec![HirLocal {
             id: arr_local,
             name: "arr".into(),
@@ -1089,7 +1081,7 @@ fn known_nonneg_index_widens_with_zext() {
     );
 }
 
-/// Compiles `fn f()` declaring `arr : owned<string> = malloc<string>(2)`, then a
+/// Compiles `fn f()` declaring `arr : owned<string> = new string[2]`, then a
 /// `ReclaimSlot { place: arr[0], cleanup }`, then returning. Drives the
 /// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
@@ -1101,13 +1093,12 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem: HirType::String,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: true,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Zeroed,
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -1700,7 +1691,7 @@ mod struct_init_field_slot {
 /// garbage.
 #[test]
 fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
-    use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirMallocArray, HirVariableDecl, LocalId};
+    use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirNewArray, HirVariableDecl, LocalId};
 
     use crate::error::{msg, CodegenError};
 
@@ -1716,13 +1707,12 @@ fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
         HirNodeId::new(0),
         Span::dummy(),
         buffer,
-        HirExprKind::MallocArray(HirMallocArray {
-            init: Default::default(),
+        HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(4)),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::Uninitialised,
             supersedes: None,
             confinement: Default::default(),
         }),

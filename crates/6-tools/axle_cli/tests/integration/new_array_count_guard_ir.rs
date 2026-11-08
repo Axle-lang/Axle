@@ -1,18 +1,18 @@
-//! IR-text guard for the late `MallocRuntimeCheck` downgrade
-//! (`axle_sema::hir_analyses::malloc_check_downgrade`).
+//! IR-text guard for the late `ArrayCountCheck` downgrade
+//! (`axle_sema::hir_analyses::array_count_check_downgrade`).
 //!
-//! `MallocRuntimeCheck` is documented as downgraded when the element count is
+//! `ArrayCountCheck` is documented as downgraded when the element count is
 //! *provably* non-negative, but the routing that decides it runs long before any
 //! interval analysis, so a non-negative **literal** was the only evidence in
-//! existence at that point. Every `malloc<T>(n)` whose count was an expression
+//! existence at that point. Every `new T[n]` whose count was an expression
 //! therefore kept a compare, a branch and a panic block, however tightly bounded
 //! `n` was.
 //!
 //! The pair:
 //!
-//!   * `malloc_count_bounded_covered.axle` — the count is masked into
+//!   * `new_array_count_bounded_covered.axle` — the count is masked into
 //!     `[0, 1023]`, which the interval pass records, so the guard goes.
-//!   * `malloc_count_bounded_unproven.axle` — the count comes off a call, and no
+//!   * `new_array_count_bounded_unproven.axle` — the count comes off a call, and no
 //!     analysis carries a bound out of a function, so the guard stays.
 //!
 //! Read at O1 on the absolute count, because the guard is either emitted or not
@@ -27,8 +27,8 @@ use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 
-const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
-const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";
+const COVERED: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_covered.axle";
+const UNPROVEN: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_unproven.axle";
 /// A buffer bound twice from literal counts, so the allocations' own size
 /// arithmetic folds to constants and the release goes through the dispatcher that
 /// recomputes the total: every checked multiply left in the module is a *free*'s.
@@ -58,7 +58,7 @@ fn size_overflow_guards(sample: &str) -> usize {
 }
 
 #[test]
-fn test_malloc_count_proven_nonnegative_drops_its_guard() {
+fn test_new_array_count_proven_nonnegative_drops_its_guard() {
     let covered = count_guards(COVERED);
     assert_eq!(
         covered, 0,
@@ -68,7 +68,7 @@ fn test_malloc_count_proven_nonnegative_drops_its_guard() {
 }
 
 #[test]
-fn test_malloc_count_unproven_keeps_its_guard() {
+fn test_new_array_count_unproven_keeps_its_guard() {
     let unproven = count_guards(UNPROVEN);
     assert!(
         unproven > 0,
@@ -89,7 +89,7 @@ fn test_malloc_count_unproven_keeps_its_guard() {
 /// sample loses **both** (its count is masked into `[0, 1023]`, a floor and a
 /// ceiling), the control keeps both.
 #[test]
-fn test_malloc_size_overflow_guard_goes_with_a_proven_ceiling() {
+fn test_new_array_size_overflow_guard_goes_with_a_proven_ceiling() {
     assert_eq!(
         size_overflow_guards(COVERED),
         0,

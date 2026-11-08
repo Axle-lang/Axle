@@ -24,7 +24,7 @@ use axle_hir::{
 use crate::ownership::retention::OwnershipFacts;
 
 /// `true` when `expr` is an array allocation `alloc_routing` will route to
-/// the **huge (mmap) tier** — a `malloc<T>(N)` / `T[N](v)` whose
+/// the **huge (mmap) tier** — a `new T[N]` / `T[N](v)` whose
 /// *statically-constant* total byte size is `>= HUGE_PAGE_MIN_BYTES`. Such a
 /// buffer is released by `__axle_runtime_huge_free` (munmap), not `libc
 /// free`. The **local** reclaim (`drop_insertion`) frees through the
@@ -35,7 +35,7 @@ use crate::ownership::retention::OwnershipFacts;
 /// field reclaim's `FreeArray` cleanup reads the buffer header and dispatches
 /// per value at runtime, so it does not need this gate.)
 ///
-/// Mirrors `alloc_routing::strategy::decide_malloc_array`'s huge condition
+/// Mirrors `alloc_routing::strategy::decide_new_array`'s huge condition
 /// (`const_count × elem_size >= HUGE_PAGE_MIN_BYTES`, the SSOT threshold): a
 /// *variable* count routes to `LibcMalloc` (freed by libc, matching the
 /// reclaim), so it is correctly NOT flagged. The safety-critical direction
@@ -44,7 +44,7 @@ use crate::ownership::retention::OwnershipFacts;
 /// buffer.
 pub fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
     let total = match &expr.kind {
-        HirExprKind::MallocArray(m) => const_total_bytes(&m.count, m.elem.storage_size_bytes()),
+        HirExprKind::NewArray(m) => const_total_bytes(&m.count, m.elem.storage_size_bytes()),
         HirExprKind::ArrayRepeat { value, count, .. } => {
             const_total_bytes(count, value.ty.storage_size_bytes())
         }
@@ -71,7 +71,7 @@ fn const_total_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
 ///
 /// `ArrayConcat` belongs here for the same reason the others do, and its
 /// absence is what a missing entry costs: a concat allocates a new
-/// header-bearing buffer through the same path `malloc<T>(n)` uses, and the
+/// header-bearing buffer through the same path `new T[n]` uses, and the
 /// binding it initialises owns it. Left out, that binding stated no origin,
 /// its claim came back `Claim::Unproven`, and neither the array nor the
 /// per-element refcount decrements at its teardown were ever emitted — a leak
@@ -338,8 +338,8 @@ impl HirVisit for CleanCollect<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, CallEffect, FunctionId, HirAllocStrategy, HirCallExpr, HirMallocArray,
-        HirNodeId, HirType, MallocRuntimeCheck, TypeId,
+        ArrayCountCheck, ArraySize, CallEffect, DataInit, FunctionId, HirAllocStrategy,
+        HirCallExpr, HirNewArray, HirNodeId, HirType, TypeId,
     };
 
     use super::*;
@@ -348,14 +348,13 @@ mod tests {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I8, kind)
     }
 
-    fn malloc_array(count: HirExpr) -> HirExpr {
-        expr(HirExprKind::MallocArray(HirMallocArray {
-            init: Default::default(),
+    fn new_array(count: HirExpr) -> HirExpr {
+        expr(HirExprKind::NewArray(HirNewArray {
             elem: HirType::I8,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::None,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::None,
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
         }))
@@ -365,17 +364,17 @@ mod tests {
     fn test_is_huge_tier_alloc_flags_only_constant_huge_arrays() {
         // 3 MB of i8 (constant) → huge (mmap) tier → flagged (must never be
         // reclaimed by the libc-tier free).
-        assert!(is_huge_tier_alloc(&malloc_array(expr(
+        assert!(is_huge_tier_alloc(&new_array(expr(
             HirExprKind::IntLiteral(3_000_000)
         ))));
         // 16 bytes → libc tier → not flagged.
-        assert!(!is_huge_tier_alloc(&malloc_array(expr(
+        assert!(!is_huge_tier_alloc(&new_array(expr(
             HirExprKind::IntLiteral(16)
         ))));
         // A dynamic count routes to LibcMalloc (freed by libc), never huge.
-        assert!(!is_huge_tier_alloc(&malloc_array(expr(
-            HirExprKind::Local(LocalId::new(0))
-        ))));
+        assert!(!is_huge_tier_alloc(&new_array(expr(HirExprKind::Local(
+            LocalId::new(0)
+        )))));
         // A non-array allocation is never the huge array tier.
         assert!(!is_huge_tier_alloc(&expr(HirExprKind::ArrayInit(vec![]))));
     }
@@ -592,9 +591,9 @@ mod tests {
     }
 
     #[test]
-    fn test_a_malloc_array_field_keeps_a_literal_fresh() {
+    fn test_a_new_array_field_keeps_a_literal_fresh() {
         let field = typed(
-            malloc_array(expr(HirExprKind::IntLiteral(4))).kind,
+            new_array(expr(HirExprKind::IntLiteral(4))).kind,
             dyn_array_ty(),
         );
         assert!(is_fresh_owned_alloc(&struct_lit(vec![field])));

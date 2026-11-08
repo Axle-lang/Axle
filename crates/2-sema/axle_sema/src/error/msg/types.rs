@@ -93,10 +93,10 @@ impl SemanticError {
         match_arm_mismatch(first: &str, this: &str) = E0001,
         "Match arms must share a type: first is {first}, this arm is {this}"
     );
-    def_error!(malloc_count_not_integer(found: &str) = E0001, "malloc count must be an integer, got {found}");
+    def_error!(array_count_not_integer(found: &str) = E0001, "array count must be an integer, got {found}");
     def_error!(
-        malloc_unsized_element() = E0001,
-        "malloc element type has no storage representation",
+        array_element_unsized() = E0001,
+        "array element type has no storage representation",
         hint = "allocate an array of a sized type: a primitive \
                 (i32/i64/f64/bool) or a class type."
     );

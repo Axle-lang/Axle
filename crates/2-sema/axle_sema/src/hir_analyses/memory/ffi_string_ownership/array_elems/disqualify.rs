@@ -20,7 +20,7 @@
 //! The statement-position qualifier is load-bearing: an assignment is an expression
 //! whose value is the pointer just parked in the slot, so `arr[i] = <producer>` as
 //! a block's tail hands that payload to whatever consumes the block while the slot
-//! keeps it too. `fn f() : string { let pool = malloc<string>(4);
+//! keeps it too. `fn f() : string { let pool = new string[4];
 //! pool[0] = I64::toString(n) }` is the shape: the scope-exit walk frees the payload
 //! the caller was just handed. Only a store whose value goes nowhere clears it.
 //!
@@ -355,7 +355,7 @@ impl HirVisit for Disqualifier<'_> {
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }

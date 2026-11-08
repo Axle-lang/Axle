@@ -241,24 +241,6 @@ fn test_expr_new() {
 }
 
 #[test]
-fn test_expr_malloc() {
-    let count = Expression::new(
-        ExpressionKind::IntLiteral(10),
-        Span::new(8, 10),
-        NodeId::new(0),
-    );
-    let expr = Expression::new(
-        ExpressionKind::Malloc {
-            target_type: AxleType::I32,
-            count: Box::new(count),
-        },
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-    assert!(matches!(expr.kind, ExpressionKind::Malloc { .. }));
-}
-
-#[test]
 fn test_expr_spawn() {
     let inner = Expression::new(
         ExpressionKind::Identifier("foo".to_string()),

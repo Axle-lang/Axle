@@ -187,7 +187,7 @@ The densest group, and the one where a second opinion is most expensive.
   control-flow form yields as its value.
 - `index_only::IndexOnlyLocals` answers, per local of one body, whether it is
   never re-bound and only ever indexed or measured. The escape stamp that puts a
-  frame-confined `malloc<T>(k)` buffer in its frame and the release plan that
+  frame-confined `new T[k]` buffer in its frame and the release plan that
   withholds its free read this one answer, so a buffer placed in the frame is
   never freed. It errs towards no: any appearance it does not recognise names
   the local.

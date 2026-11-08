@@ -285,7 +285,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             }
             Interval::top()
         }
-        HirExprKind::MallocArray(m) => {
+        HirExprKind::NewArray(m) => {
             let count = eval(ctx, env, &mut m.count, mode);
             // The element count is a *role* a consumer asks about, like a division
             // operand or a call argument, and it reaches `nonneg_values` only if

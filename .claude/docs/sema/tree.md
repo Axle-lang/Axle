@@ -153,7 +153,7 @@ trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
 rtti_layout · field_inline · field_layout · shared_weak_usage
 loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
 thread_result_release · address_taken · nonneg_params · short_trip
-malloc_check_downgrade · assume_utility · access_bytes · monitor_exclusion
+array_count_check_downgrade · assume_utility · access_bytes · monitor_exclusion
 hash_key_usage
 ```
 
@@ -657,7 +657,7 @@ src/
       ctor_init.rs                           201
       join_release.rs                         55
       launch_result.rs                        44
-      malloc_check_downgrade.rs               90
+      array_count_check_downgrade.rs               90
       mod.rs                                  24
       monitor_exclusion.rs                   128
       returns_owned_string.rs                262

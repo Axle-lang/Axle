@@ -196,7 +196,7 @@ enum AllocationFate {
 }
 
 impl Rewrite<'_, '_> {
-    /// `self.<half> = malloc<…>(n)`. The key half is re-pointed and its element
+    /// `self.<half> = new …[n]`. The key half is re-pointed and its element
     /// type becomes the entry, which makes the stride the pair's.
     fn fuse_allocation(&self, stmt: &mut HirStmt) -> AllocationFate {
         let HirStmtKind::Expression(e) = &mut stmt.kind else {
@@ -221,7 +221,7 @@ impl Rewrite<'_, '_> {
             return AllocationFate::Unrelated;
         }
         *index = self.plan.entry_idx;
-        if let HirExprKind::MallocArray(m) = &mut a.value.kind {
+        if let HirExprKind::NewArray(m) = &mut a.value.kind {
             m.elem = HirType::User(self.plan.entry_ty);
             // The node's type moves with its payload: both carry the element,
             // and a node typed `K` whose payload allocates `Entry` answers the

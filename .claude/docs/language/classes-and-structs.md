@@ -186,7 +186,7 @@ p.shift(10);                            // `mut self` — the write is visible o
   A **class** field is not restricted, and that asymmetry is the mechanism
   rather than an inconsistency: a class is built by its constructor, so its
   default is lowered *there* — one place, one scope, the class's own. `px :
-  i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
+  i32[] = new i32[8]` is legal on a class and E0760 on a struct.
 
   ### A struct field may own heap storage
 

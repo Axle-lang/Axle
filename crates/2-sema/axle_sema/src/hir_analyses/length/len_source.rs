@@ -4,7 +4,7 @@
 //! ## What it folds in, and why it beats the header
 //!
 //! Lowering stamps what the receiver *type* says ([`HirLenSource`]); this pass
-//! folds in the count the **declaring local** carries (`malloc<T>(16)`,
+//! folds in the count the **declaring local** carries (`new T[16]`,
 //! `T[16](v)`), which beats the header load because a compile-time length lets
 //! LLVM's SCEV drop the guard outright where a loaded one cannot. Codegen reads
 //! the completed stamp at `mem/index/gep.rs` and `array_len`; the one writing is
@@ -45,8 +45,8 @@
 //!
 //! ## Frame-resident buffers
 //!
-//! A `malloc<T>(k)` the frame holds
-//! ([`axle_hir::HirMallocArray::lives_in_frame`]) is never re-bound — the
+//! A `new T[k]` the frame holds
+//! ([`axle_hir::HirNewArray::lives_in_frame`]) is never re-bound — the
 //! premise `IndexOnlyLocals` carries — so its length is always `k`: its count
 //! joins the table whether or not lowering stamped one, and `.length` on it is
 //! completed the same way ([`FrameLengths`]). Together they leave no header
@@ -119,7 +119,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
-/// The locals a body declares with a `malloc<T>(k)` that the frame holds, with
+/// The locals a body declares with a `new T[k]` that the frame holds, with
 /// their `k`.
 #[derive(Default)]
 struct FrameBufferCounts {
@@ -137,7 +137,7 @@ impl FrameBufferCounts {
 impl HirVisit for FrameBufferCounts {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(HirExprKind::MallocArray(buffer)) = decl.init.as_ref().map(|i| &i.kind) {
+            if let Some(HirExprKind::NewArray(buffer)) = decl.init.as_ref().map(|i| &i.kind) {
                 if let Some(count) = buffer.frame_slots() {
                     self.counts.insert(decl.local, count);
                 }

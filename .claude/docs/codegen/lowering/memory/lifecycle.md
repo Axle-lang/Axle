@@ -224,12 +224,12 @@ reads freed memory.
   reclaim with a store of the empty value, which reads nothing either.
 - **An unwritten capacity cell must read null.** The null-skip keeps a walk
   over sparse capacity from tearing down whatever the allocator left there, so
-  the backing buffer must have been zeroed — decided elsewhere,
-  `hir_analyses::alloc_routing::zero_data_for` stamping `zero_data` on the
-  `malloc<T>(n)` from `ArrayElementCleanup::classify` at the widest ownership.
-  Every element type reaching a non-`None` disposition here is therefore one the
-  buffer was zeroed for. The two tables are separate and both exhaustive on
-  `HirType`, so a new element type is answered in each or compiles in neither.
+  the backing buffer must have been zeroed — decided elsewhere: a `new T[n]`
+  is `DataInit::Zeroed` by default, and the one pass that relaxes the stamp,
+  `uninit_alloc`, refuses any element that is not a plain scalar. Every element
+  type reaching a non-`None` disposition here is therefore one the buffer was
+  zeroed for. The two tables are separate and both exhaustive on `HirType`, so a
+  new element type is answered in each or compiles in neither.
 
 ## Transitions — ownership shifts
 
@@ -427,11 +427,11 @@ discipline to rule out the case before it reaches codegen.
 - [`allocation.md`](allocation.md) — allocation dispatch
 - [`addressing.md`](addressing.md) — GEP emission
 - [`../../../memory/tiers/shared-refcount.md`](../../../memory/tiers/shared-refcount.md) — refcount mechanics
-- [`../../../memory/ownership/transitions.md`](../../../memory/ownership/transitions.md) — Shared wrap/unwrap design
+- [`../../../memory/ownership/transitions.md`](../../../memory/ownership/transitions.md) — the `share` / `unshare` transitions
 - [`../exceptions.md`](../exceptions.md) — cleanup on exception
 
 ## Limits / Uncabled
 
 | item | state | where it would plug in |
 |---|---|---|
-| The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | held by sema's contract, silent if broken: the IR stays well-formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and `zero_data_for`, that refuses a store whose source reads the slot |
+| The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | held by sema's contract, silent if broken: the IR stays well-formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and the `uninit_alloc` element gate, that refuses a store whose source reads the slot |

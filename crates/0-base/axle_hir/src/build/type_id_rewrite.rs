@@ -119,7 +119,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             // whatever types it carries, and the descent walk reaches it.
             HirExprKind::Prefetch(_) => {}
             HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
-            HirExprKind::MallocArray(m) => m.elem = self.ty(&m.elem),
+            HirExprKind::NewArray(m) => m.elem = self.ty(&m.elem),
             // `unified_ty` can carry a `User` / `TypeParam` type; a stale
             // template id surviving monomorphisation into an instance body
             // is a silent miscompile, so both binary payloads retarget it.

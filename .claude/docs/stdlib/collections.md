@@ -29,7 +29,7 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 
 | Class | File | Backing store |
 |---|---|---|
-| `ArrayList<T>` | `axle/collections/arraylist.axle` | `data : T[]` from `malloc<T>(n)`, doubled on growth |
+| `ArrayList<T>` | `axle/collections/arraylist.axle` | `data : T[]` from `new T[n]`, doubled on growth |
 | `HashSet<T>` | `axle/collections/hashset.axle` | open-addressing SwissTable, no value array |
 | `HashMap<K, V>` | `axle/collections/hashmap.axle` | open-addressing SwissTable, parallel `keys` and `values` |
 

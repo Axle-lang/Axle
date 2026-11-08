@@ -40,7 +40,7 @@ const ARRAY_LEN_EXCLUSIVE_MAX: u64 = i64::MAX as u64;
 /// out of an indexing loop and CSE it across accesses — but **only** where
 /// [`read::program::array_header_is_write_once`] still holds. The metadata says
 /// the word never changes at that address, and the `realloc` grow path
-/// (`mem::malloc_array::emit_buffer_realloc`) rewrites exactly that word, in a
+/// (`mem::new_array::emit_buffer_realloc`) rewrites exactly that word, in a
 /// block the allocator may have extended in place. Asserting it anyway would
 /// let LLVM answer a post-grow guard from a pre-grow load, at an address
 /// `realloc` is entitled to have moved.

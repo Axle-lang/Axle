@@ -235,7 +235,7 @@ fn carrier(kind: &HirExprKind) -> Carrier<'_> {
         | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
         | HirExprKind::Unary(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }
@@ -312,7 +312,7 @@ fn carrier_mut(kind: &mut HirExprKind) -> CarrierMut<'_> {
         | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
         | HirExprKind::Unary(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }

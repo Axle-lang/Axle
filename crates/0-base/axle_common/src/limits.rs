@@ -236,7 +236,7 @@ pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
 pub const STRING_CONCAT_VARIADIC_MIN_PARTS: usize = 3;
 
 /// Size in bytes of the metadata header prepended to a dynamic-array
-/// (`T[]` / `malloc<T>(n)`) heap buffer. The buffer layout is
+/// (`T[]` / `new T[n]`) heap buffer. The buffer layout is
 /// `[ i64 capacity | i64 length ] [ T x capacity ]`; the value handed
 /// to user code points **past** the header, so every scalar / SIMD GEP
 /// addresses element 0 directly and the header is invisible to indexing.

@@ -194,7 +194,7 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
 - **Compact guard `if`** (`stmts::compact_if`) — a single-statement `if`
   with no `else` is kept on one line (`if (cond) { stmt; }`) when the rule
   is enabled (`single_line_if_max_width > 0`), the body holds exactly one
-  *simple* statement (`return` / `break` / `continue` / `throw` / `free` /
+  *simple* statement (`return` / `break` / `continue` / `throw` / `drop` /
   a bare expression — anything owning its own block stays expanded), the
   flat form fits the width budget, **and the author already wrote it on one
   line**. The rule is one-directional: it never collapses an `if` the

@@ -1767,7 +1767,7 @@ fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     // the exact opposite of what happened.
     //
     // The program below allocates twice through two different entries: a
-    // `malloc<T>(n)` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
+    // `new T[n]` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
     // metric blind to one of them reports 1.
     const TWO_ENTRIES: &str = "fn main() : i32 {\n\
                                \x20   let mut n : i64 = 0;\n\

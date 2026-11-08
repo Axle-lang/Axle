@@ -94,7 +94,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray(m) => {
+        HirExprKind::NewArray(m) => {
             v.visit_expr(&mut m.count);
             if let Some(r) = m.supersedes.as_mut() {
                 v.visit_expr(&mut r.old);

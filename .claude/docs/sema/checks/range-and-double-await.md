@@ -97,7 +97,7 @@ Iterable   nextSlot(start : i64) : i64, elementAt(slot : i64) : T
 The array desugar is gated on the type *saying* array
 ([`HirType::peel_array`]), which is narrower than "indexable" and
 deliberately so: a local declared `T[]` and initialised from
-`malloc<T>(n)` types as `T*`, the same type a single heap `T` has, so
+`new T[n]` types as `T*`, the same type a single heap `T` has, so
 accepting it would also accept `for (x of obj)` over one object. While
 the type cannot tell the two apart, the `malloc` form keeps its E0517.
 

@@ -12,12 +12,6 @@ use crate::error::SemanticError;
 
 impl SemanticError {
     def_error!(
-        malloc_is_not_a_word() = E0001,
-        "`malloc` is not a word of the language — write `new T[n]`",
-        hint = "`new T[n]` allocates a buffer of `n` zeroed slots; the element type is                 always written, and the buffer is released like any other owner."
-    );
-
-    def_error!(
         shared_array_not_allocated_here() = E0766,
         "`share` takes an array only as it is allocated",
         hint = "Write the allocation inside the call — `share new T[n]`: the \

@@ -195,7 +195,7 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::Assign(_)
         | HirExprKind::Compound(_)
         | HirExprKind::IncDec(_)

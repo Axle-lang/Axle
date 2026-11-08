@@ -84,7 +84,7 @@ Two gateways, not one:
 
 ### `class StringBuilder`
 
-A growable UTF-8 byte buffer, written in pure Axle with no native shim. Its buffer is `data : i8[]`, allocated with `malloc<i8>` and starting at 16 bytes, with `len` and `cap` beside it. Mutators return `self`, so calls chain.
+A growable UTF-8 byte buffer, written in pure Axle with no native shim. Its buffer is `data : i8[]`, allocated with `new i8[16]` and starting at 16 bytes, with `len` and `cap` beside it. Mutators return `self`, so calls chain.
 
 | Method | Signature |
 |---|---|

@@ -197,7 +197,7 @@ mod tests {
     fn test_def_error_hint_form_sets_some_hint() {
         // A `def_error!`-generated factory with a `hint =` clause sets
         // `Some(hint)` and the right code.
-        let e = SemanticError::malloc_unsized_element(Span::dummy());
+        let e = SemanticError::array_element_unsized(Span::dummy());
         assert_eq!(e.code, ErrorCode::E0001);
         assert!(e.hint.is_some());
     }

@@ -103,7 +103,7 @@ are closed:
 - **Reference-cycle leaks.** `Shared<T>` is a strong refcount. A cycle whose
   every edge is strong never reaches zero, and it leaks, because the compiler
   does not detect cycles. The tool to break one is `Weak<T>`
-  (`shared.downgrade()` and `weak.upgrade()`). A weak reference does not keep
+  (`downgrade shared` and `upgrade weak`). A weak reference does not keep
   the payload alive. Making one edge of the cycle `Weak<T>` lets the block be
   reclaimed once the strong owners drop, as in the `Arc` and `Weak` model. The
   user chooses the weak edge. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).

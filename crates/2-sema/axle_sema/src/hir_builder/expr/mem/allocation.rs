@@ -4,7 +4,7 @@
 //! These variants decide **where** a value is stored. The AST has
 //! already tagged which flavour by the syntactic form; HIR keeps
 //! the distinction in its variant (`HeapAlloc`, `ArenaAlloc`,
-//! `MallocArray`, `StructInit`) so later passes can reason about
+//! `NewArray`, `StructInit`) so later passes can reason about
 //! ownership directly from the HIR shape.
 //!
 //! The allocated type is resolved to its concrete `TypeId` here (via
@@ -17,8 +17,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, ArrayInit, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
-    HirExprKind, HirType, MallocRuntimeCheck, TypeId,
+    ArenaId, ArrayCountCheck, ArraySize, DataInit, HirAllocStrategy, HirAllocation,
+    HirArenaAllocation, HirExpr, HirExprKind, HirType, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -233,22 +233,17 @@ pub(crate) fn arena_allocate(
     lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Arena)
 }
 
-/// The source form of a typed-count heap buffer: the element type as written,
-/// the count, and what the slots hold on return.
+/// The source form of a typed-count heap buffer: the element type as written
+/// and the count.
 pub(crate) struct ArrayAllocation<'a> {
     pub(crate) target: &'a AxleType,
     pub(crate) count: &'a AstExpression,
-    pub(crate) init: ArrayInit,
 }
 
-/// `new T[count]` / `malloc<T>(count)` — typed-count array allocation on the
-/// heap.
-pub(crate) fn malloc(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span) -> HirExpr {
-    let ArrayAllocation {
-        target,
-        count,
-        init,
-    } = array;
+/// `new T[count]` — typed-count array allocation on the heap; every slot is
+/// zero before the first write.
+pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span) -> HirExpr {
+    let ArrayAllocation { target, count } = array;
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
@@ -257,20 +252,20 @@ pub(crate) fn malloc(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span)
     // already emitted upstream), so skip the redundant cascade.
     if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit | HirType::Error) {
         let found = ctx.pretty_type(&count_hir.ty);
-        ctx.err(SemanticError::malloc_count_not_integer(
+        ctx.err(SemanticError::array_count_not_integer(
             &found,
             count_hir.span,
         ));
     }
-    // `malloc<T>` needs an element with a storage representation: a `Unit`
+    // `new T[n]` needs an element with a storage representation: a `Unit`
     // element (a malformed alias) has no slot to size, so codegen would reject
     // it with an internal error — surface the front-end diagnostic here
     // instead. `Error` is a post-error sentinel: skip it to avoid a duplicate.
     if matches!(elem, HirType::Unit) {
-        ctx.err(SemanticError::malloc_unsized_element(span));
+        ctx.err(SemanticError::array_element_unsized(span));
         return ctx.make_error(span, HirType::Unit);
     }
-    // An owning element type needs no guard here: `strategy::decide_malloc_array`
+    // An owning element type needs no guard here: `strategy::decide_new_array`
     // picks the tier and `drop_insertion` walks the slots. The result type is
     // the dynamic array the declaration claims, never `HeapOwned<T>` — every
     // site here allocates `payload + ARRAY_HEADER_SIZE`, so the header its
@@ -281,15 +276,14 @@ pub(crate) fn malloc(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span)
             elem: Box::new(elem.clone()),
             size: ArraySize::Dynamic,
         },
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem,
-            init,
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
+            runtime_check: ArrayCountCheck::default(),
             // Stamped by `alloc_routing` once the concrete element type is
             // known and the dtor set is built.
-            zero_data: false,
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
         }),

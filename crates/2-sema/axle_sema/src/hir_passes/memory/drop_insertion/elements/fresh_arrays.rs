@@ -10,7 +10,7 @@
 //!
 //! # Why the proof is the shape of the return
 //!
-//! Freshness by a local (`let b = malloc<i8>(n); … return b;`) is not enough: the
+//! Freshness by a local (`let b = new i8[n]; … return b;`) is not enough: the
 //! body may park `b` in a field of an operand before returning it, and the
 //! operand's destructor then frees the buffer the caller was handed. Only a
 //! return that **is** the allocation expression leaves no name to park. Each

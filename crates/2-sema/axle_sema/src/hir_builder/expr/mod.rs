@@ -33,7 +33,7 @@ pub use mem::{allocation, collections};
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{ArrayInit, HirExpr, HirExprKind, HirType, IncDecOp};
+use axle_hir::{HirExpr, HirExprKind, HirType, IncDecOp};
 
 use super::ctx::LowerCtx;
 use crate::error::SemanticError;
@@ -222,21 +222,6 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             args,
             generic_args,
         } => allocation::arena_allocate(ctx, class_name, args, generic_args, expr.span),
-        ExpressionKind::Malloc { target_type, count } if !ctx.opts.is_stdlib_module => {
-            ctx.walk_args_for_errors(std::slice::from_ref(count));
-            let _ = target_type;
-            ctx.err(SemanticError::malloc_is_not_a_word(expr.span));
-            ctx.make_error(expr.span, HirType::Unit)
-        }
-        ExpressionKind::Malloc { target_type, count } => allocation::malloc(
-            ctx,
-            allocation::ArrayAllocation {
-                target: target_type,
-                count,
-                init: ArrayInit::Unspecified,
-            },
-            expr.span,
-        ),
         ExpressionKind::Share(operand) => mem::ownership_verbs::share(ctx, operand, expr.span),
         ExpressionKind::Unshare(operand) => mem::ownership_verbs::transition(
             ctx,
@@ -259,12 +244,11 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::NewArray {
             element_type,
             count,
-        } => allocation::malloc(
+        } => allocation::new_array(
             ctx,
             allocation::ArrayAllocation {
                 target: element_type,
                 count,
-                init: ArrayInit::Zeroed,
             },
             expr.span,
         ),

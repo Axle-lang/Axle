@@ -492,7 +492,7 @@ src/
       array_size.rs                          238
       field.rs                               197
       frame_buffer.rs                         80
-      malloc_array.rs                        434
+      new_array.rs                        434
       mod.rs                                  47
       object_header.rs                       182
       prefetch.rs                            185

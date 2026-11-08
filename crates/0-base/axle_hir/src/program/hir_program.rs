@@ -348,7 +348,7 @@ pub struct HirProgram {
     /// since the registry is consulted only when a catch site needs a class id.
     pub uses_exceptions: bool,
     /// `true` once `realloc_idiom` stamped at least one
-    /// `HirMallocArray::supersedes` — an allocation that grows a buffer and
+    /// `HirNewArray::supersedes` — an allocation that grows a buffer and
     /// rewrites its `[ capacity | length ]` header in place.
     ///
     /// Codegen reads it to decide whether a dynamic array's length load may carry

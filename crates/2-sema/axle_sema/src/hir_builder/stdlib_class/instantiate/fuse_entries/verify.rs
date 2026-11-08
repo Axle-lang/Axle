@@ -77,7 +77,7 @@ impl UseCheck {
     }
 
     fn visit_stmt_ref(&mut self, stmt: &HirStmt) {
-        // `self.<fused> = malloc<T>(n)` and `let x : T[] = self.<fused>` are the
+        // `self.<fused> = new T[n]` and `let x : T[] = self.<fused>` are the
         // two statement shapes; their fused-field operand is consumed here so the
         // expression rule below never sees it bare.
         if let HirStmtKind::Expression(e) = &stmt.kind {
@@ -89,7 +89,7 @@ impl UseCheck {
                     if matches!(receiver.kind, HirExprKind::SelfExpr)
                         && (*index == self.key_idx || *index == self.val_idx)
                     {
-                        if matches!(a.value.kind, HirExprKind::MallocArray(_)) {
+                        if matches!(a.value.kind, HirExprKind::NewArray(_)) {
                             return;
                         }
                         self.ok = false;

@@ -197,10 +197,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("finalizer", format!("{:?}", a.finalizer)));
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
         }
-        HirExprKind::MallocArray(m) => {
+        HirExprKind::NewArray(m) => {
             f(Field::bare("alloc", format!("{:?}", m.strategy)));
             f(Field::bare("count_check", format!("{:?}", m.runtime_check)));
-            f(Field::bare("zero_data", format!("{}", m.zero_data)));
+            f(Field::bare("data_init", format!("{:?}", m.data_init)));
             f(Field::bare("supersedes", format!("{:?}", m.supersedes)));
             f(Field::bare("confinement", format!("{:?}", m.confinement)));
         }

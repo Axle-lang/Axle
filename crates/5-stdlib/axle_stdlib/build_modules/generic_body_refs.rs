@@ -172,7 +172,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             K::HeapAlloc(a) | K::StackAlloc(a) | K::SharedAlloc(a) => self.note_tid(a.ty),
             K::ArenaAlloc(a) => self.note_tid(a.ty),
             K::StructInit(s) => self.note_tid(s.ty),
-            K::MallocArray(m) => self.note_type(&m.elem),
+            K::NewArray(m) => self.note_type(&m.elem),
             // Both binaries carry the type their operands were unified at,
             // and the rewriter retargets it: a body adding two `T`s names
             // `T` here or the instantiation is handed the template's id.

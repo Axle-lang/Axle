@@ -7,7 +7,7 @@
 //! * `try_calloc_buffer`: `calloc(count, size)` (or
 //!   `__axle_runtime_huge_calloc` for the huge tier) for a constant `count` and
 //!   `sizeof(elem)`.
-//! * `malloc_array_buffer`: the generic `malloc` / huge-alloc fallback, with a
+//! * `new_array_buffer`: the generic `malloc` / huge-alloc fallback, with a
 //!   folded size when possible.
 //!
 //! The tier is the sema-stamped [`HirAllocStrategy`], resolved to its allocator
@@ -124,7 +124,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 /// `strategy` is the sema-stamped tier (`HugeAlloc` is
 /// `__axle_runtime_huge_alloc`, `LibcMalloc` is `malloc`), so the buffer is freed
 /// by the allocator sema paired at scope exit.
-pub(super) fn malloc_array_buffer<'ctx, 'hir>(
+pub(super) fn new_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count_v: Int<'ctx>,
@@ -141,11 +141,11 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     // Sema stamps `HugeAlloc` only for a positive-constant count, handled above;
     // at a dynamic site it would malloc through libc and free through `munmap`.
     if ops.is_huge() {
-        return Err(internal_err(msg::MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC));
+        return Err(internal_err(msg::NEW_ARRAY_BUFFER_HUGE_DYNAMIC));
     }
 
     let i64_ty = cg.types().int(IntBits::B64);
-    // Sign-extended, as in `malloc_array`, so the checked-size helper traps on an
+    // Sign-extended, as in `new_array`, so the checked-size helper traps on an
     // overflowing product instead of under-allocating.
     let count_i64 = if count_v.bits() == IntBits::B64.bits() {
         count_v
@@ -223,7 +223,7 @@ fn elem_size_operand<'ctx, 'hir>(
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
-                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))
+                .ok_or_else(|| internal_err(msg::NEW_ARRAY_UNSIZED_ELEMENT))
         }
     }
 }

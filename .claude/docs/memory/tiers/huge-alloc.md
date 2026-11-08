@@ -54,7 +54,7 @@ Criterion: constant total byte size **≥ 2 MiB** (`axle_common::limits::HUGE_PA
   `N × sizeof(T)` is ≥ 2 MiB ; `aggregates/array/repeat.rs` reads the
   stamped strategy and emits the matching call.
 - **`malloc<T>(N)` arrays** — the same `alloc_routing` stamp decides the tier;
-  `mem/malloc_array.rs` and `aggregates/array/alloc.rs` resolve the allocator
+  `mem/new_array.rs` and `aggregates/array/alloc.rs` resolve the allocator
   symbol from it through the single `alloc::tier_resolver::resolve_tier` table
   and never recompute the `count × sizeof` product to re-derive huge-vs-libc
   (CONV-001).
@@ -120,7 +120,7 @@ run time is not a stamp — a `T[]` slot may hold a libc buffer or a mapping
 depending on the size of the value last stored.
 
 So the grow is one runtime call, `__axle_runtime_buffer_realloc(base, new_size)`
-(`mem::malloc_array::emit_buffer_realloc`): `libc::realloc` when the base is
+(`mem::new_array::emit_buffer_realloc`): `libc::realloc` when the base is
 libc's, and a registry lookup when it is a mapping. A null base is a first
 growth and allocates.
 

@@ -402,7 +402,7 @@ fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
 }
 
 /// Collects the locals declared from a proven value and never written again —
-/// `let a = malloc<i64>(4);`, `let b = make();`, `let c = a;`.
+/// `let a = new i64[4];`, `let b = make();`, `let c = a;`.
 struct FreshLocals<'a, 'b> {
     ctx: &'a mut PathCtx<'b>,
 }

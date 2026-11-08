@@ -6,7 +6,7 @@
 // count is masked into `[0, 1023]`, which the interval pass proves — and the guard
 // is dropped by the late pass that asks the same question once the fact exists.
 //
-// Its control is `malloc_count_bounded_unproven.axle`, where nothing bounds the
+// Its control is `new_array_count_bounded_unproven.axle`, where nothing bounds the
 // count. Both allocate a buffer, write its first two slots and check them back,
 // so the pair differs only in what can be *proven*.
 fn seed(x : i64) : i64 { return x * 7; }

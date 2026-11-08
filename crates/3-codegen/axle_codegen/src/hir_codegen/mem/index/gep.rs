@@ -215,7 +215,7 @@ fn widen_index<'ctx, 'hir>(
 ///
 /// The `Const(n)` arm guards against the **allocated** element count, and that
 /// is the right bound only because Axle gives a buffer no logical length apart
-/// from it: `mem::malloc_array::write_array_header` writes `capacity` and
+/// from it: `mem::new_array::write_array_header` writes `capacity` and
 /// `length` both from the same `count`, and a container's own notion of "how
 /// many are live" is a field of the container, never the buffer's. A tier that
 /// ever allocated spare capacity would break that equality in the dangerous

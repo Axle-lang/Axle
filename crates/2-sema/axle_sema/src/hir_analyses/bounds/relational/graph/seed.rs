@@ -75,11 +75,11 @@ pub(crate) fn seed_assign(
             }
         }
     }
-    // malloc-length: `target = malloc<T>(count)` ⟹ `length(target) == count` —
-    // the equality the constructor's `self.keys = malloc<K>(cap)` needs so the
+    // malloc-length: `target = new T[count]` ⟹ `length(target) == count` —
+    // the equality the constructor's `self.keys = new K[cap]` needs so the
     // class invariant can be inferred. Positivity-free (the element count is
     // exactly `count`).
-    if let HirExprKind::MallocArray(m) = &rhs.kind {
+    if let HirExprKind::NewArray(m) = &rhs.kind {
         if let (Some((ct, coff)), Some(lt)) =
             (operand_affine(&m.count, recv), len_of_target(target))
         {

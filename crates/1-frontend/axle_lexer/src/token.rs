@@ -109,8 +109,6 @@ pub enum Token {
     Drop,
 
     // === KEYWORDS: MEMORY ===
-    #[token("malloc")]
-    Malloc,
     #[token("defer")]
     Defer,
     /// `sizeof<T>()` — the byte size of a type, as a compile-time

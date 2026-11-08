@@ -244,7 +244,7 @@ impl HirType {
     }
     /// `true` for types a user `drop ...` may release: the owning /
     /// borrowing pointer variants, a **dynamic** `T[]` (lowered as
-    /// `malloc<T>(n)`), and the raw `ptr` type (libc bindings).
+    /// `new T[n]`), and the raw `ptr` type (libc bindings).
     ///
     /// A static `T[N]` is an inline aggregate, not an allocation: it has no
     /// pointer to hand to a release. `ArenaRef` is excluded because arena

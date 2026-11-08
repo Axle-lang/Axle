@@ -365,9 +365,9 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirArraySegment, HirAssignExpr,
-        HirBlock, HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram,
-        HirSpawn, HirType, HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
+        ArrayCountCheck, ArraySize, DataInit, FunctionId, HirAllocStrategy, HirAllocation,
+        HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirFunction, HirLocal,
+        HirNewArray, HirNodeId, HirProgram, HirSpawn, HirType, HirVariableDecl, ParamId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -394,16 +394,15 @@ mod tests {
     fn fresh() -> HirExpr {
         expr(HirExprKind::ArrayInit(vec![]), arr_ty())
     }
-    /// A statically-huge (≥ 2 MiB) `malloc<i8>(n)` — the mmap tier.
+    /// A statically-huge (≥ 2 MiB) `new i8[n]` — the mmap tier.
     fn huge() -> HirExpr {
         expr(
-            HirExprKind::MallocArray(HirMallocArray {
-                init: Default::default(),
+            HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
                 strategy: HirAllocStrategy::LibcMalloc,
-                runtime_check: MallocRuntimeCheck::None,
-                zero_data: false,
+                runtime_check: ArrayCountCheck::None,
+                data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),
             }),

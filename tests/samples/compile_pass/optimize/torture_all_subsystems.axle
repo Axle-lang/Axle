@@ -32,7 +32,7 @@
 //  20..29 — i32x4: construction / arithmetic / shuffle / min / max
 //  30..39 — SIMD agrees with the scalar computation of the same thing
 //  40..49 — static arrays, nested and modulo indexing
-//  50..59 — heap buffers via malloc<T>
+//  50..59 — heap buffers via new T[n]
 //  60..69 — ArrayList: build, get/set, sift read, sort
 //  70..79 — HashMap: put / probe-back / overwrite / absent key
 //  80..89 — a user container's field invariants (length, capacity, mask)
@@ -260,7 +260,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (revsum != 496) { return 44; }
 
     // ======================================================================
-    // 50s — heap buffers via malloc<T> (no explicit free: inferred)
+    // 50s — heap buffers via new T[n] (no explicit free: inferred)
     // ======================================================================
     let mut heap : i64[] = new i64[24];
     let mut hw : i64 = 0;

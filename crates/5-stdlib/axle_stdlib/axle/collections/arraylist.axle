@@ -60,7 +60,7 @@ class ArrayList<T> {
         let INITIAL_CAPACITY : i64 = 8;
         self.cap = INITIAL_CAPACITY;
         self.len = 0;
-        self.data = malloc<T>(INITIAL_CAPACITY);
+        self.data = new T[INITIAL_CAPACITY];
     }
 
     /** The number of elements stored. */
@@ -152,7 +152,7 @@ class ArrayList<T> {
      */
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : T[] = self.data;
-        self.data = malloc<T>(newCap);
+        self.data = new T[newCap];
         self.cap = newCap;
 
         for (i of 0..self.len) {
@@ -311,7 +311,7 @@ class ArrayList<T> {
         // one live reference per element; `removed` carries the sole reference
         // to the element leaving the list.
         let oldData : T[] = self.data;
-        self.data = malloc<T>(self.cap);
+        self.data = new T[self.cap];
         let mut w : i64 = 0;
         for (rd of 0..self.len) {
             if (rd != index) {
@@ -619,7 +619,7 @@ class ArrayList<T> {
         // ~2 cheap instructions, so recomputing it each access is far
         // cheaper than a second cache-hostile stream of key moves — the
         // scatter then shifts one array, not two.
-        let scratch : T[] = malloc<T>(n);
+        let scratch : T[] = new T[n];
 
         // `fromData` tracks the live source: the list's own buffer first,
         // then whichever buffer the previous pass scattered into. Each pass

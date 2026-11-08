@@ -24,7 +24,7 @@ owned both would have to model scopes, which is the consumer's language.
 
 Cleanup insertion is many producers deciding independently that some storage
 owes a release: a scope exit, a class's field teardown, a reassignment reclaim,
-a user's explicit `free`, a move into a callee. A double free is two of them
+a user's `drop x;`, a move into a callee. A double free is two of them
 deciding it about the **same** storage.
 
 The defence that does not scale is a skip set per producer pair — "an explicitly
@@ -279,7 +279,7 @@ filed costs the program a leak, which is memory-safe, so rejecting the program
 would refuse sources that are correct as written.
 
 `rebind` puts the shape a store to a place creates into that set: after
-`self.f = malloc(...)` the old allocation is abandoned under no name, and unless
+`self.f = new T[n]` the old allocation is abandoned under no name, and unless
 a surviving alias claims it, it is unaccounted. That is the reading a
 constructor's second store into one field needs.
 

@@ -149,7 +149,7 @@ impl ElementFacts<'_, '_> {
 
     /// `true` when `value` is a block whose tail is a binding that block
     /// declares and fills with a buffer this scope acquired. An array literal
-    /// lowers to exactly that (`{ let t = malloc<…>; t[0] = new P(); t }`), and
+    /// lowers to exactly that (`{ let t = new P[n]; t[0] = new P(); t }`), and
     /// the temp owes no release of its own — the declaration it flows into
     /// takes the buffer over, which is why only that declaration's slot walk
     /// can free the objects.
@@ -356,7 +356,7 @@ pub(super) fn allocates_fresh_buffer(init: &HirExpr, awaited: &AwaitedValues<'_>
         // this transform: reading its stamp here would be a write-after-read.
         // The shared classifier makes the two agree — an element that earns a
         // per-slot walk is the one the router zeroes.
-        HirExprKind::MallocArray(_) => true,
+        HirExprKind::NewArray(_) => true,
         HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => awaited.join_slots_owned(init),
         // A literal fills its slots at construction, so each element
         // expression is a store and answers the same question a later

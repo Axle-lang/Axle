@@ -205,7 +205,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
             apply_alloc_consume(t, expr, expr.span, state);
         }
-        HirExprKind::MallocArray(m) => walk_expr(t, &m.count, state),
+        HirExprKind::NewArray(m) => walk_expr(t, &m.count, state),
         HirExprKind::StructInit(s) => {
             for f in &s.fields {
                 walk_expr(t, &f.value, state);

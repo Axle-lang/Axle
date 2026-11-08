@@ -78,7 +78,7 @@ class LineRead {
  */
 fn readLine(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
     let cap : i64 = maxStartLine() + readChunk();
-    let mut buf : i8[] = malloc<i8>(have + readChunk());
+    let mut buf : i8[] = new i8[have + readChunk()];
     let mut used : i64 = 0;
     while (used < have) {
         buf[used] = spill[used];

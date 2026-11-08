@@ -224,7 +224,7 @@ impl HirVisit for HirCounts {
             HirExprKind::HeapAlloc(_)
                 | HirExprKind::SharedAlloc(_)
                 | HirExprKind::ArenaAlloc(_)
-                | HirExprKind::MallocArray(_)
+                | HirExprKind::NewArray(_)
                 | HirExprKind::ArrayRepeat { .. }
                 | HirExprKind::HeapArrayInit { .. }
                 | HirExprKind::ArrayConcat { .. }

@@ -88,7 +88,7 @@ impl Walker<'_> {
                 );
             }
         }
-        // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
+        // A heap array buffer local (`T[N](v)` / `new T[n]`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
         if let Some(plan) = self.buffer_plan(local) {

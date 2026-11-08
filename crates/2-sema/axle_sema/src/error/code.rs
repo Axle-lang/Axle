@@ -157,7 +157,7 @@ pub enum ErrorCode {
     /// A local of a `Closeable`-implementing class went out of scope without a visible `close()`
     /// call.
     E0511,
-    /// Reserved: `malloc<T>(n)` over a refcounted or destructor-bearing element compiles safely
+    /// Reserved: `new T[n]` over a refcounted or destructor-bearing element compiles safely
     /// through a per-element `FreeArray` walk, so no diagnostic is needed.
     E0512,
     /// A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the

@@ -50,7 +50,7 @@ pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
 pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
 pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
 pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
-// `mem::malloc_array::emit_buffer_realloc` — a null old buffer must reach
+// `mem::new_array::emit_buffer_realloc` — a null old buffer must reach
 // `realloc` unoffset, or the header walk-back turns it into a wild pointer.
 pub const LL_REALLOC_OLD_IS_NULL: &str = "realloc.old.is_null";
 pub const LL_REALLOC_OLD_BASE: &str = "realloc.old.base";
@@ -123,7 +123,7 @@ pub const LL_RECLAIM_CONT_BB: &str = "reclaim.cont";
 pub const LL_ARR_FILL_COUNT_I64: &str = "arr.fill.count.i64";
 pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 
-// Dynamic-array length header (`mem/malloc_array.rs`): the
+// Dynamic-array length header (`mem/new_array.rs`): the
 // `[ i64 capacity | i64 length ]` prefix written ahead of the user
 // buffer, and the base-pointer recovery the free paths use to
 // release the real libc allocation (`user_ptr + ARRAY_CAP_OFFSET`).

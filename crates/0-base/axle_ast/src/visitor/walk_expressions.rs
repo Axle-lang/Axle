@@ -49,10 +49,6 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::Unshare(inner)
         | ExpressionKind::Downgrade(inner)
         | ExpressionKind::Upgrade(inner) => walk_expression(visitor, inner),
-        ExpressionKind::Malloc { target_type, count } => {
-            walk_type(visitor, target_type);
-            walk_expression(visitor, count);
-        }
         // Both measurements name a type and hold no sub-expression. The
         // field of an `offsetof` is a name resolved against that type, not
         // a binding, so there is nothing under it for a walk to reach.
@@ -571,24 +567,6 @@ mod tests {
         assert_eq!(
             v.events,
             vec!["e:?".to_string(), "e:obj".to_string(), "e:1".to_string()]
-        );
-    }
-
-    #[test]
-    fn test_walk_expression_malloc_visits_target_type_then_count() {
-        let expr = Expression::new(
-            ExpressionKind::Malloc {
-                target_type: AxleType::I32,
-                count: Box::new(int(4)),
-            },
-            Span::new(0, 1),
-            NodeId::new(0),
-        );
-        let mut v = TaggingVisitor::default();
-        walk_expression(&mut v, &expr);
-        assert_eq!(
-            v.events,
-            vec!["e:?".to_string(), "t:i32".to_string(), "e:4".to_string()]
         );
     }
 

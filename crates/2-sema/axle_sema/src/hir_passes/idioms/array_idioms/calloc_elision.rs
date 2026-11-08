@@ -89,8 +89,8 @@ fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
         HirExprKind::ArrayRepeat {
             value, uninit_ok, ..
         } => !*uninit_ok && is_zero_byte_literal_any(value),
-        // `malloc<T>(N)` is NOT zero-initialised; explicit `T[N](0)`
-        // gets the calloc path via `ArrayRepeat`. The `MallocArray`
+        // `new T[N]` is NOT zero-initialised; explicit `T[N](0)`
+        // gets the calloc path via `ArrayRepeat`. The `NewArray`
         // codegen does NOT zero by default, so don't peephole it.
         _ => false,
     }

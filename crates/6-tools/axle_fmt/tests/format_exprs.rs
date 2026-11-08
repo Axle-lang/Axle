@@ -171,14 +171,6 @@ fn test_lambda_expression_and_block_body() {
 }
 
 #[test]
-fn test_malloc_typed_and_untyped() {
-    assert_formats(
-        "fn f() : void { let mut p = new i32[10]; }\n",
-        "fn f() : void {\n    let mut p = new i32[10];\n}\n",
-    );
-}
-
-#[test]
 fn test_array_repeat_zero_init_and_explicit_fill() {
     assert_formats(
         "fn f() : void { let mut a = bool[8]; }\n",

@@ -39,7 +39,7 @@ use axle_hir::{
 use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{ElemGep, Int, Pointer, Value};
 
@@ -237,10 +237,9 @@ fn new_array_core_with<'ctx, 'hir>(
     // The header records `length` over uninitialised data, so an owning-element
     // array's scope-exit walk would visit garbage pointers; zeroing makes it a
     // no-op. `base` is non-null since `emit_checked_alloc` aborts first. A
-    // calloc tier hands the zeros over already, and a grown buffer already holds
-    // its old contents, so only what lies past them is cleared (below), once the
-    // header is laid.
-    if init == DataInit::Zeroed && supersedes.is_none() && !strategy.zeroes_on_allocation() {
+    // grown buffer already holds its old contents, so only what lies past them
+    // is cleared (below), once the header is laid.
+    if init == DataInit::Zeroed && supersedes.is_none() {
         let zero = cg.types().int(IntBits::B8).const_zero();
         cg.memset_buffer(base, align.bytes(), zero, total)?;
     }
@@ -278,16 +277,6 @@ fn zero_grown_tail<'ctx, 'hir>(
     preserved: Int<'ctx>,
     total: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    // A copy count of zero or less copied nothing and the guard lets it through
-    // ([`super::realloc_guard`]), so it keeps nothing here: left negative, the
-    // tail would start before the elements and clear the header.
-    let zero_count = cg.types().int(IntBits::B64).const_zero();
-    let preserved = cg.ir().int_max(
-        Signedness::Signed,
-        preserved,
-        zero_count,
-        labels::LL_REALLOC_PRESERVED_FLOOR,
-    )?;
     let kept = array_total_bytes(
         cg,
         ArraySize {
@@ -379,23 +368,8 @@ fn emit_buffer_alloc<'ctx, 'hir>(
                 total.zero_extended(),
             )
         }
-        // The calloc flavour of either tier, zeros included: `nmemb * size == total`,
-        // so one member of `total` bytes states the request without a second
-        // multiply, and the byte total stays the last operand, where it sits on a
-        // plain `malloc` call.
-        HirAllocStrategy::HugeCalloc | HirAllocStrategy::LibcCalloc => {
-            let calloc = cg.declare_runtime(ops.allocator)?;
-            let i64_ty = cg.types().int(IntBits::B64);
-            let one_member = cg.ir().const_exact(i64_ty, 1)?;
-            cg.emit_checked_alloc(
-                calloc,
-                &CallArgs::new().and(one_member).and(total),
-                align,
-                total.zero_extended(),
-            )
-        }
         HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
-        // `share new T[n]`: aborts on OOM, and returns the payload
+        // `Shared::wrap(new T[n])`: aborts on OOM, and returns the payload
         // past the refcount header, where the array header is laid.
         HirAllocStrategy::SharedAlloc => {
             let shared = RuntimeCall::new(cg, ops.allocator)
@@ -406,8 +380,11 @@ fn emit_buffer_alloc<'ctx, 'hir>(
                 "axle_shared_alloc returns a pointer",
             )?)
         }
-        // The storage-only tiers were refused by `resolve_tier`.
-        HirAllocStrategy::StackAlloca
+        // `new T[n]` is never routed to libc `calloc`; the storage-only tiers
+        // were refused by `resolve_tier`.
+        HirAllocStrategy::LibcCalloc
+        | HirAllocStrategy::HugeCalloc
+        | HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::StdlibFfiHandle => Err(internal_err(msg::NEW_ARRAY_UNEXPECTED_TIER)),
     }

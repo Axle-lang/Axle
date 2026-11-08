@@ -56,7 +56,7 @@ allocation that never had a header.
 
 ### Stage 2 — the `len_source` analysis
 
-A heap buffer allocated with a constant count (`malloc<T>(16)`, `T[16](v)`)
+A heap buffer allocated with a constant count (`new T[16]`, `T[16](v)`)
 carries that count on its **declaring local** (`HirLocal::static_buf_count`),
 not on its type. The pass folds the count into the access when the receiver is
 a bare `Local`. A field, index or call receiver has no declaring local to
@@ -78,7 +78,7 @@ than the real length: the one direction that un-guards an overrun.
 
 ### Frame-resident buffers
 
-A `malloc<T>(k)` whose allocation the frame holds (`HirMallocArray::lives_in_frame`)
+A `new T[k]` whose allocation the frame holds (`HirNewArray::lives_in_frame`)
 is never re-bound, so `.length` on it is stamped `Const(k)`:
 
 - **Why not a header load.** A load of a slot shared by every iteration of an
@@ -99,7 +99,7 @@ The downgrade stops at `Header` and not at `Unknown` on purpose:
 - dropping the count without a header in its place would leave the access with
   **no length at all**, and an access that emits no guard is worse than one
   guarded against a stale bound;
-- a `malloc<T>(n)` buffer always carries its `[capacity | length]` header, and
+- a `new T[n]` buffer always carries its `[capacity | length]` header, and
   its receiver types as `T[]`, so `Header` is the stamp that buffer truly has.
 
 The true runtime length is always obtainable, paid for with a load.
@@ -108,7 +108,7 @@ The true runtime length is always obtainable, paid for with a load.
 count, not an allocation tier. The claim holds because of two rules in other
 passes:
 
-- `static_buf_count` is stamped for `malloc<T>(N)` (always header-carrying) and
+- `static_buf_count` is stamped for `new T[N]` (always header-carrying) and
   `T[N](v)`;
 - an `ArrayRepeat` initialising a **dynamic `T[]` slot** is marked `headered`,
   which `alloc_routing::strategy::decide_array_repeat` routes to the libc heap
@@ -231,7 +231,7 @@ than a dataflow.
 ### The count a constructor parameter supplies
 
 A count that arrives as a **constructor parameter** adds one more premise:
-`self.rows = malloc<T>(n)` from `constructor(n)` has no count at the write. The
+`self.rows = new T[n]` from `constructor(n)` has no count at the write. The
 value lives at the *construction sites*. So the count is a property of the class
 only when **every** site passes the same compile-time constant.
 
@@ -268,7 +268,7 @@ Three premises, each with a fail-closed disqualifier.
 | Premise | How it is held | What breaks it |
 |---|---|---|
 | every write is seen | a walk of `program.functions` **and** `program.lambdas` (an expression names a lambda body only by its id), over the program the scan is given: the whole program for a user build, one module for a stdlib build. Under a stdlib build only a `Private` field is keyed, since a `pub` one can be written from a module the scan never sees | a stdlib class with a `pub` array field, excluded by `candidates` and not scanned |
-| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `malloc<T>(N)`, `T[N](v)` or a heap array literal. A count may fold a `const` global, a value-preserving cast, and a computed node whose value the interval domain resolves to a point. For a write in the class's own constructor, a **constructor parameter** whose every construction site passes one agreed constant also counts, and only when the class declares one constructor | an `op=`, `++`, a struct literal or any future `HirLValue` variant, which all reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time; a construction site that passes a non-constant or disagrees |
+| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `new T[N]`, `T[N](v)` or a heap array literal. A count may fold a `const` global, a value-preserving cast, and a computed node whose value the interval domain resolves to a point. For a write in the class's own constructor, a **constructor parameter** whose every construction site passes one agreed constant also counts, and only when the class declares one constructor | an `op=`, `++`, a struct literal or any future `HirLValue` variant, which all reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time; a construction site that passes a non-constant or disagrees |
 | the field key names one field | `HirFieldExpr::origin` is the receiver's *static* type, so a class with a base, a class that is anyone's base, a generic template or instantiation, a stdlib-synthesised class, and a class **owning a native function** are excluded outright | not applicable: excluded classes are never keyed |
 
 The native exclusion is keyed on the property (a function whose `kind.class()` is
@@ -277,8 +277,8 @@ A constructor, a destructor and a method all answer the same `kind.class()`.
 
 ### A count is a value, not only a name
 
-Real capacities are products (`malloc<i32>(BLOCK_VALUES * BATCH_LANES)`,
-`malloc<i32>(2 * TABLE_SPAN)`). Reading only a literal and a named constant would
+Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
+`new i32[2 * TABLE_SPAN]`). Reading only a literal and a named constant would
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
@@ -364,12 +364,12 @@ The consumers and what a stale count does to each:
 
 All four fail the same way, in the same direction. `static_buf_count` is stamped by
 `hir_builder::stmt::var_decl` from the **declaring initialiser** (`T[N]`, `T[N](v)`
-or `malloc<T>(N)` with a constant `N`). Nothing else writes it, and nothing
+or `new T[N]` with a constant `N`). Nothing else writes it, and nothing
 invalidates it:
 
 ```text
-let a : i32[] = malloc<i32>(64);   // static_buf_count = Some(64)
-a = malloc<i32>(4);                // still Some(64): the count is now too large
+let a : i32[] = new i32[64];   // static_buf_count = Some(64)
+a = new i32[4];                // still Some(64): the count is now too large
 ```
 
 A count that is too large un-guards every one of the four consumers past the end.

@@ -50,7 +50,7 @@ impl HirExpr {
     /// `Some((tier, ctor_type))` when `self` is a `new`-allocation whose
     /// constructor may run — the fresh allocation's storage tier and its
     /// allocated type. `None` for every other expression (including
-    /// `MallocArray`, which allocates but runs no constructor).
+    /// `NewArray`, which allocates but runs no constructor).
     ///
     /// The single classifier both [`Self::alloc_tier`] and
     /// [`Self::allocation_ctor_type`] delegate to, so the tier and the
@@ -90,7 +90,7 @@ impl HirExpr {
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
@@ -205,7 +205,7 @@ impl HirExpr {
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }

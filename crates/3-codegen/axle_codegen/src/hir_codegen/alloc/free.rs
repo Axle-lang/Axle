@@ -124,8 +124,8 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
 }
 
 /// `DropArray { ptr, has_header, free_size }`: the scope-exit release of a heap
-/// array buffer local (`T[N](v)` or `malloc<T>(n)`). The allocation base is
-/// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`malloc<T>(n)`), else `ptr`.
+/// array buffer local (`T[N](v)` or `new T[n]`). The allocation base is
+/// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`new T[n]`), else `ptr`.
 /// `free_size = Some(n)` is the mmap'd huge tier
 /// (`__axle_runtime_huge_free(base, n)`); `None` is the libc tier.
 pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(

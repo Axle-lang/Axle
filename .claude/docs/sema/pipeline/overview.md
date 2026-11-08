@@ -217,7 +217,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
 │    short_trip · unpredictable_branch                       │
-│    malloc_check_downgrade · assume_utility                 │
+│    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │
 │    access_bytes                                            │
 │    monitor_exclusion                                       │

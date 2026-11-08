@@ -94,7 +94,7 @@ left as an ordinary recursive call, which is correct, just not loop-optimised.
 ## Owned body locals
 
 Eligibility constrains only the **parameters**. The body may still declare
-owned heap locals (`let b = new Thing()`, a `malloc<T>` array). Their lifetimes
+owned heap locals (`let b = new Thing()`, a `new T[n]` array). Their lifetimes
 stay correct because `drop_insertion`, a blocking-check transform that runs
 before this pass, has already placed the explicit scope-exit drop
 (`DropOwnedObject`, `StackDtor` or `DropArray`) ahead of the tail `return`. The

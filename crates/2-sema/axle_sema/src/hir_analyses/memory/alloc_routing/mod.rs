@@ -1,7 +1,7 @@
 //! Walk the HIR and stamp [`HirAllocStrategy`] on every allocation
 //! site. The decision lives entirely in sema so codegen becomes a
 //! transcripteur — for each `HeapAlloc` / `SharedAlloc` /
-//! `ArenaAlloc` / `MallocArray` / `ArrayRepeat` site it reads the
+//! `ArenaAlloc` / `NewArray` / `ArrayRepeat` site it reads the
 //! strategy and dispatches to the matching emission path.
 //!
 //! Pre-condition : `transforms::uninit_alloc` has already flipped
@@ -9,7 +9,7 @@
 //! the final shape.
 //!
 //! Post-condition : every reachable allocation site has a non-default
-//! `strategy` (and, for `MallocArray`, a finalised `runtime_check`).
+//! `strategy` (and, for `NewArray`, a finalised `runtime_check`).
 
 mod router;
 mod strategy;

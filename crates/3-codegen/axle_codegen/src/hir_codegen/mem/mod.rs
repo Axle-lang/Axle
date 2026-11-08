@@ -5,7 +5,7 @@
 //! * [`index`] — `arr[i]`, plus the GEP computation `lvalue::lvalue_ptr` reuses
 //!   for writes and the per-block heap-pointer cache.
 //! * [`struct_init`] — `StructName { f: v, … }`.
-//! * [`malloc_array`] — `malloc<T>(count)`; [`frame_buffer`] is the same buffer
+//! * [`new_array`] — `new T[count]`; [`frame_buffer`] is the same buffer
 //!   when sema placed it in the frame.
 //! * [`array_size`] — the `header + count * sizeof(T)` arithmetic and its
 //!   overflow policy; [`array_alloc_guards`] the `count >= 0` refusal ahead of
@@ -20,7 +20,7 @@ mod array_size;
 mod field;
 mod frame_buffer;
 mod index;
-mod malloc_array;
+mod new_array;
 mod object_header;
 pub(in crate::hir_codegen) mod prefetch;
 mod realloc_guard;
@@ -38,8 +38,8 @@ pub(super) use index::{
 };
 pub(in crate::hir_codegen) use index::{emit_bounds_trap, IndexGuard};
 pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
-pub(super) use malloc_array::malloc_array;
-pub(in crate::hir_codegen) use malloc_array::{malloc_array_core, DataInit};
+pub(super) use new_array::new_array;
+pub(in crate::hir_codegen) use new_array::new_array_core;
 pub(in crate::hir_codegen) use object_header::{dynamic_array_alloc_base, ObjectHeaders};
 pub(super) use struct_init::struct_init;
 

@@ -16,8 +16,8 @@
 // header store.
 //
 // The count crosses a function boundary and no analysis carries a bound out of
-// one, so `alloc_routing`'s conservative `MallocRuntimeCheck::RequireNonNegative`
-// survives `malloc_check_downgrade`.
+// one, so `alloc_routing`'s conservative `ArrayCountCheck::RequireNonNegative`
+// survives `array_count_check_downgrade`.
 //
 // The exit code alone does NOT identify this guard, and that is why the sample
 // names its message. Three runtime aborts exit 1 — negative count, size

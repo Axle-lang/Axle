@@ -629,8 +629,8 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
         .iter()
         .find(|f| f.name == "holder")
         .expect("holder function present");
-    // The only `Call` in holder is `boom()` — `malloc<T>(n)` lowers to
-    // `MallocArray`, the index stores to plain assignments.
+    // The only `Call` in holder is `boom()` — `new T[n]` lowers to
+    // `NewArray`, the index stores to plain assignments.
     let call = find_in_hir_block(&holder.body, &|e| matches!(e.kind, HirExprKind::Call(_)))
         .expect("holder must contain the boom() call");
     let HirExprKind::Call(c) = &call.kind else {

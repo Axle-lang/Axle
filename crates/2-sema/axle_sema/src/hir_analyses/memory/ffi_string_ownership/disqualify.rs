@@ -323,7 +323,7 @@ pub(super) fn disqualified_locals(
                 | HirExprKind::RangeBinary(_)
                 | HirExprKind::StringConcat { .. }
                 | HirExprKind::Unary(_)
-                | HirExprKind::MallocArray(_)
+                | HirExprKind::NewArray(_)
                 | HirExprKind::ArrayConcat { .. }
                 | HirExprKind::TupleAccess { .. }
                 | HirExprKind::Block(_)

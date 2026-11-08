@@ -143,7 +143,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, allocation::AllocSite::new(a)),
         HirExprKind::ArenaAlloc(a) => payload_lowerers::arena_alloc(cg, a),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, allocation::AllocSite::new(a)),
-        HirExprKind::MallocArray(m) => payload_lowerers::malloc_array(cg, m),
+        HirExprKind::NewArray(m) => payload_lowerers::new_array(cg, m),
 
         HirExprKind::RefcountInc {
             atomicity,

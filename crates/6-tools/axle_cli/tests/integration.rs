@@ -297,8 +297,8 @@ mod relational_rebind_ir;
 #[path = "integration/relational_forupdate_ir.rs"]
 mod relational_forupdate_ir;
 
-#[path = "integration/malloc_count_guard_ir.rs"]
-mod malloc_count_guard_ir;
+#[path = "integration/new_array_count_guard_ir.rs"]
+mod new_array_count_guard_ir;
 
 #[path = "integration/array_size_guard_site_ir.rs"]
 mod array_size_guard_site_ir;

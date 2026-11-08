@@ -1,9 +1,9 @@
-//! Unit tests for new/arena/malloc/struct_init lowering.
+//! Unit tests for new/arena/new-array/struct_init lowering.
 
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
-use axle_hir::{ArrayInit, HirExprKind, HirType, TypeId};
+use axle_hir::{HirExprKind, HirType, TypeId};
 
 use crate::error::ErrorCode;
 use crate::hir_builder::ctx::LowerCtx;
@@ -13,12 +13,8 @@ fn sp() -> Span {
     Span::new(0, 1)
 }
 
-fn buffer<'a>(target: &'a AxleType, count: &'a Expression, init: ArrayInit) -> ArrayAllocation<'a> {
-    ArrayAllocation {
-        target,
-        count,
-        init,
-    }
+fn buffer<'a>(target: &'a AxleType, count: &'a Expression) -> ArrayAllocation<'a> {
+    ArrayAllocation { target, count }
 }
 
 fn int(v: i128) -> Expression {
@@ -82,19 +78,15 @@ fn test_new_generic_unknown_type_emits_undefined_type() {
     );
 }
 
-/// `malloc<T>(n)` is typed as the dynamic array it allocates, not as a
+/// `new T[n]` is typed as the dynamic array it allocates, not as a
 /// pointer to one element: the buffer carries the `[capacity|length]` header
 /// a `T[]` reads, and the spelling is what lets it be indexed, measured,
 /// iterated and passed to a `T[]` parameter.
 #[test]
-fn test_malloc_types_its_result_as_a_dynamic_array() {
+fn test_new_array_types_its_result_as_a_dynamic_array() {
     let mut ctx = LowerCtx::new();
     let ten = int(10);
-    let e = malloc(
-        &mut ctx,
-        buffer(&AxleType::I32, &ten, ArrayInit::Unspecified),
-        sp(),
-    );
+    let e = new_array(&mut ctx, buffer(&AxleType::I32, &ten), sp());
     assert_eq!(
         e.ty,
         HirType::Array {
@@ -102,49 +94,34 @@ fn test_malloc_types_its_result_as_a_dynamic_array() {
             size: ArraySize::Dynamic,
         }
     );
-    let HirExprKind::MallocArray(m) = e.kind else {
+    let HirExprKind::NewArray(m) = e.kind else {
         panic!();
     };
     assert_eq!(m.elem, HirType::I32);
-    assert_eq!(
-        m.init,
-        ArrayInit::Unspecified,
-        "the stdlib's `malloc` leaves scalar slots uninitialised"
-    );
 }
 
-/// `new T[n]` allocates the same buffer as `malloc<T>(n)` and promises its
-/// slots are zero: the one difference between the two spellings is `init`, and
-/// `alloc_routing` turns it into the zero-fill codegen emits.
+/// `new T[n]` promises its slots are zero; `alloc_routing` turns the promise
+/// into the zero-fill codegen emits.
 #[test]
 fn test_new_array_promises_zeroed_slots() {
     let mut ctx = LowerCtx::new();
     let four = int(4);
-    let e = malloc(
-        &mut ctx,
-        buffer(&AxleType::I32, &four, ArrayInit::Zeroed),
-        sp(),
-    );
-    let HirExprKind::MallocArray(m) = e.kind else {
-        panic!("expected a MallocArray");
+    let e = new_array(&mut ctx, buffer(&AxleType::I32, &four), sp());
+    let HirExprKind::NewArray(m) = e.kind else {
+        panic!("expected a NewArray");
     };
-    assert_eq!(m.init, ArrayInit::Zeroed);
     assert_eq!(m.elem, HirType::I32);
     assert_eq!(m.data_init, axle_hir::DataInit::Zeroed);
 }
 
 // A non-storable (`Unit`) element must be rejected with a front-end
 // diagnostic, not deferred to a codegen internal error.
-// `malloc<void>(n)` resolves the element to `Unit`.
+// `new void[n]` resolves the element to `Unit`.
 #[test]
-fn test_malloc_unit_element_emits_error() {
+fn test_new_array_unit_element_emits_error() {
     let mut ctx = LowerCtx::new();
     let four = int(4);
-    let e = malloc(
-        &mut ctx,
-        buffer(&AxleType::Void, &four, ArrayInit::Unspecified),
-        sp(),
-    );
+    let e = new_array(&mut ctx, buffer(&AxleType::Void, &four), sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert!(
         !ctx.errors.is_empty(),

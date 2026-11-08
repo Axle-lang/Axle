@@ -318,7 +318,7 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
@@ -418,7 +418,7 @@ fn main() : i32 {
         }
     }
 
-    /// The local bound to the first `malloc<T>(..)` initialiser in `body`.
+    /// The local bound to the first `new T[..]` initialiser in `body`.
     #[derive(Default)]
     struct FirstMallocBinding {
         local: Option<LocalId>,
@@ -430,7 +430,7 @@ fn main() : i32 {
                 if self.local.is_none()
                     && matches!(
                         d.init.as_ref().map(|i| &i.kind),
-                        Some(HirExprKind::MallocArray(_))
+                        Some(HirExprKind::NewArray(_))
                     )
                 {
                     self.local = Some(d.local);

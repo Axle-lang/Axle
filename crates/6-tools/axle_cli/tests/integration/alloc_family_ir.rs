@@ -125,7 +125,7 @@ fn test_dynamic_array_buffer_is_released_through_the_tier_dispatcher() {
     );
 }
 
-/// A constant-count `malloc<T>(k)` local is released by the libc `free` its
+/// A constant-count `new T[k]` local is released by the libc `free` its
 /// `malloc` pairs with, never the dispatcher.
 ///
 /// The count is a literal below the huge threshold, so the buffer can only have

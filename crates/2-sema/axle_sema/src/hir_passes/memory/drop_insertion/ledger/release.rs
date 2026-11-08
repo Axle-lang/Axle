@@ -108,7 +108,7 @@ pub(in super::super) enum ReleasePlan {
     /// and the filing is what makes a second name reaching the same storage
     /// get [`Claim::Held`] instead of registering its own free.
     Container,
-    /// A headerless heap array buffer (`T[N](v)` / `malloc<T>(n)`) —
+    /// A headerless heap array buffer (`T[N](v)` / `new T[n]`) —
     /// `DropArray`, freed at the tier and offset the allocation determined.
     Buffer(ArrayBufferDrop),
     /// A heap closure environment — `DropClosureEnv`, releasing each co-owned

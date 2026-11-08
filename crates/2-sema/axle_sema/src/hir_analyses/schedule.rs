@@ -332,8 +332,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
-            "malloc_check_downgrade",
-            malloc_check_downgrade::run,
+            "array_count_check_downgrade",
+            array_count_check_downgrade::run,
             requires = &["nonneg_params", "alloc_routing"]
         )),
         // Withholds an `llvm.assume` the callee cannot use; unrun keeps them all.
@@ -459,7 +459,7 @@ mod tests {
         "nonneg_params",
         "short_trip",
         "unpredictable_branch",
-        "malloc_check_downgrade",
+        "array_count_check_downgrade",
         "assume_utility",
         "mersenne_modulo",
         "access_bytes",

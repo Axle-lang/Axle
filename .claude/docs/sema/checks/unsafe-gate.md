@@ -189,7 +189,7 @@ rejection than the unsafe gate, so they fire even inside `unsafe`:
 - **The one legal array→raw form** is the dynamic `array → ptr` decay
   (the FFI seam), which *is* a `Reinterpret` and *is* E0707-gated to
   `unsafe`. (`compile_fail/unsafe/array_decay_to_ptr_outside_unsafe.axle`)
-- **No inverse bridge is needed**: a `malloc<T>(n)` buffer *is* a `T[]`,
+- **No inverse bridge is needed**: a `new T[n]` buffer *is* a `T[]`,
   so it reaches a byte-array slot — or any `T[]` slot — by identity, with
   no raw cast and no exception rule. A single `new Cls()` still cannot
   reach a `Cls[]` argument and be indexed past the one instance

@@ -14,12 +14,12 @@ below are the only place those facts are written.
 function:
 
 ```text
-escape_analyse ───▶ HirMallocArray.confinement                       ─▶ (read by alloc_routing and drop_insertion, not codegen)
+escape_analyse ───▶ HirNewArray.confinement                       ─▶ (read by alloc_routing and drop_insertion, not codegen)
 
-alloc_routing ─┬─▶ HirAllocation.strategy / HirMallocArray.strategy ─▶ mem::malloc_array, mem::frame_buffer, alloc::tier_resolver
+alloc_routing ─┬─▶ HirAllocation.strategy / HirNewArray.strategy ─▶ mem::new_array, mem::frame_buffer, alloc::tier_resolver
                └─▶ ArrayRepeat.strategy + fill_byte + headered       ─▶ aggregates/array/{repeat,fill}.rs
 
-realloc_idiom ─┬─▶ HirMallocArray.supersedes                          ─▶ mem::malloc_array (grow via the runtime)
+realloc_idiom ─┬─▶ HirNewArray.supersedes                          ─▶ mem::new_array (grow via the runtime)
                └─▶ HirProgram.has_buffer_realloc                      ─▶ read::program::array_header_is_write_once
 
 zero_init     ───▶ HirProgram.requires_zero_init                     ─▶ read/class/policy.rs::needs_zero_init
@@ -30,20 +30,20 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | Field | Type | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `HirAllocation.strategy`, `HirArenaAllocation.strategy` | `HirAllocStrategy` | `alloc_routing` | `alloc::tier_resolver` | the tier of a single-object allocation |
-| `HirMallocArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirMallocArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirMallocArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
-| `HirMallocArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::malloc_array`, `mem::frame_buffer` | the tier of `malloc<T>(n)` |
-| `HirMallocArray.runtime_check` | `MallocRuntimeCheck` | `alloc_routing`, downgraded by `malloc_check_downgrade` | `mem::malloc_array` | emit the `count >= 0` guard or not |
-| `HirMallocArray.zero_data` | `bool` | `alloc_routing` | `mem::malloc_array`, as `mem::DataInit` | zero the payload on allocation |
-| `HirMallocArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::malloc_array` | this allocation replaces an older buffer; the copy and the free are gone |
+| `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirNewArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
+| `HirNewArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::new_array`, `mem::frame_buffer` | the tier of `new T[n]` |
+| `HirNewArray.runtime_check` | `ArrayCountCheck` | `alloc_routing`, downgraded by `array_count_check_downgrade` | `mem::new_array` | emit the `count >= 0` guard or not |
+| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `uninit_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Uninitialised` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
+| `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `HirProgram.has_buffer_realloc` | `bool` | `realloc_idiom` | `read::program::array_header_is_write_once` | some header is rewritten in place, so no length load may be `!invariant.load` |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
-`hir_analyses::memory::malloc_check_downgrade`, `hir_passes::idioms::realloc_idiom`
+`hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
 and `hir_analyses::memory::zero_init`. `alloc_routing` also reads one input the
-escape row writes, `HirMallocArray.confinement`, from
+escape row writes, `HirNewArray.confinement`, from
 `hir_passes::memory::escape::frame_confinement`.
 
 ## `alloc_routing`
@@ -66,12 +66,12 @@ the pass sets only a default strategy:
 (`STACK_ALLOC_BYTES_MAX`, `HUGE_PAGE_MIN_BYTES`) live in `axle_common::limits`;
 the classifier and the runtime huge-page allocator read the same constants.
 
-- `MallocArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
+- `NewArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
   handle owns the header); `StackAlloca` when `lives_in_frame` holds — stamped
   `Confined` and a constant count of plain scalars whose header-plus-data region
   fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; otherwise `HugeAlloc` above
   the huge threshold, and `LibcMalloc` below it or on a non-constant size.
-  `decide_malloc_array` is the single classifier: the allocation site and the
+  `decide_new_array` is the single classifier: the allocation site and the
   scope-exit release (`allocates_in_frame`, read by `drop_insertion`) both call
   it, so a buffer the frame holds is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
@@ -97,7 +97,8 @@ without one is freed sixteen bytes past its start. See
 for the header routing.
 
 **Ordering.** `alloc_routing` runs after the `uninit_alloc` transform, so it sees
-the final `ArrayRepeat.uninit_ok`. The schedule
+the final `ArrayRepeat.uninit_ok` and `HirNewArray.data_init`: the huge flavour
+is picked from the second. The schedule
 ([`../../../../../crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/schedule.rs))
 states the dependency.
 
@@ -117,8 +118,8 @@ release the old one) into one stamped allocation. It **deletes the copy and the
 free** that it subsumes.
 
 ```text
-before:  p2 = malloc(n2); copy(p1 -> p2, live); drop p1   # three statements
-after:   p2 = malloc<T>(n2) [supersedes = old p1]          # one allocation
+before:  p2 = new T[n2]; copy(p1 -> p2, live); drop p1   # three statements
+after:   p2 = new T[n2] [supersedes = old p1]          # one allocation
          codegen: realloc(p1, n2) as one grow call        # copy and free are gone
 ```
 
@@ -126,7 +127,7 @@ The stamp:
 
 | Stamps onto | Field | Meaning |
 |---|---|---|
-| `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`), the element count the deleted copy preserved (`preserved`), and whether that copy was proven in bounds or guarded (`copy_bounds: CopyBounds`) |
+| `HirNewArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`), the element count the deleted copy preserved (`preserved`), and whether that copy was proven in bounds or guarded (`copy_bounds: CopyBounds`) |
 | `HirProgram` | `has_buffer_realloc: bool` | the program holds at least one such stamp |
 
 **What is recognised.** The fact is *a buffer copied into another and then
@@ -148,7 +149,7 @@ re-pointed in two ways, and each brings its own proof:
 
 | | The allocation overwrites the place | The allocation is bound to a temp, then published |
 |---|---|---|
-| Shape | `let old = self.data; self.data = malloc(n); copy; drop old` | `let bigger = malloc(n); copy; drop self.data; self.data = bigger` |
+| Shape | `let old = self.data; self.data = new T[n]; copy; drop old` | `let bigger = new T[n]; copy; drop self.data; self.data = bigger` |
 | Old block's only name after the allocation | the local `old` | `self.data`, until the store |
 | Proof required | no other mention of that local in the block (a local is unreachable from a callee) | the allocation, copy, free and store form a straight-line span with no call and no other mention of the old buffer |
 | Why the name-based proof fails here | not applicable | a place hanging off `self` is reachable from any callee |
@@ -240,4 +241,4 @@ is declared to the scheduler.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/malloc_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |
+| `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/new_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |

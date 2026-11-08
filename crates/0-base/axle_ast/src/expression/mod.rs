@@ -209,12 +209,6 @@ pub enum ExpressionKind {
     },
 
     // === Allocation ===
-    /// malloc<T>(count)
-    Malloc {
-        target_type: AxleType,
-        count: Box<Expression>,
-    },
-
     /// `share x` / `share new C(…)` — an owned value, or a fresh allocation, in a counted block.
     Share(Box<Expression>),
     /// `unshare s` — sole ownership back (`T | null`); consumes `s` either way.

@@ -8,7 +8,7 @@ follows one literal through those stages.
 ```text
 source            parser                  sema                           codegen
 [a, ...b, c]  ─▶  ArrayInit              ─▶  ArrayConcat {             ─▶  aggregates::array::concat
-                  [ a, Spread(b), c ]        segments: [One(a),             malloc_array_core(total)
+                  [ a, Spread(b), c ]        segments: [One(a),             new_array_core(total)
                                               Spread(b), One(c)],           copy each segment, in order
                                               copy_inc, atomicity }
 ```
@@ -27,7 +27,7 @@ source            parser                  sema                           codegen
 | Analyse | `axle_sema::hir_analyses::memory::alloc_routing` | `decide_array_concat` stamps `strategy` |
 | Drop | `axle_sema::hir_passes::memory::drop_insertion` | an `ArrayConcat` initialiser is an owned dynamic-array producer, filed against its binding |
 | Codegen | `axle_codegen` | `hir_codegen/aggregates/array/concat.rs`, reached from the expression dispatcher |
-| Runtime / ABI | none | reuses `mem::malloc_array_core` and `ARRAY_HEADER_SIZE` |
+| Runtime / ABI | none | reuses `mem::new_array_core` and `ARRAY_HEADER_SIZE` |
 | Stdlib | none | a core-language feature |
 | Samples | `tests/samples` | `compile_pass/arrays/` and `compile_fail/arrays/` (listed below) |
 
@@ -138,14 +138,14 @@ The lowerer, `hir_builder/expr/mem/array_buf_binding.rs`, emits a block of this
 shape, with the buffer named `__array_buf` from the moment it exists:
 
 ```text
-{ let __array_buf : T[] = malloc<T>(N);
+{ let __array_buf : T[] = new T[N];
   __array_buf[0] = e0;  …  __array_buf[N-1] = e_{N-1};
   __array_buf }
 ```
 
 The per-slot stores carry `HirLenSource::Const`, so their bounds checks are
 elided. `drop_insertion` files the binding as an `ArrayBufferDrop`, so an exit
-from any element runs the same release a `malloc<T>(n)` written by the author
+from any element runs the same release a `new T[n]` written by the author
 would.
 
 Both conditions are read off the elements and not off the literal's size, so an
@@ -187,8 +187,8 @@ and returns an error placeholder.
 `decide_array_concat` in `hir_analyses/memory/alloc_routing/strategy.rs` returns
 `HirAllocStrategy::LibcMalloc` unconditionally. A spread total is a runtime
 value, so the huge tier, which needs a constant total, can never apply. The
-libc-or-huge choice is made at run time inside `mem::malloc_array_core`, on the
-same runtime-count path `malloc<T>(n)` takes, and the matching free reads the
+libc-or-huge choice is made at run time inside `mem::new_array_core`, on the
+same runtime-count path `new T[n]` takes, and the matching free reads the
 capacity header, so it is tier-agnostic.
 
 ---
@@ -199,7 +199,7 @@ An `ArrayConcat` initialiser produces an owned dynamic array. The drop plan
 for an array buffer is computed by `classify_array_buffer_init` in
 `alloc_routing/strategy.rs`, which the scope-exit pass reads. A concat result
 is a header-bearing libc buffer, so its plan frees at `ptr - ARRAY_HEADER_SIZE`,
-like `malloc<T>(n)`.
+like `new T[n]`.
 
 The element cleanup is the existing `FreeArray { element_cleanup }` (or
 `DropArray`), classified from the element type:
@@ -233,7 +233,7 @@ The emission order is:
    an SSA value. A spread source yields its user pointer and its runtime length,
    read once each.
 2. **Total**: `total = Σ(1 per plain element) + Σ(length per spread)`.
-3. **Allocate** one header-bearing heap buffer with `mem::malloc_array_core`,
+3. **Allocate** one header-bearing heap buffer with `mem::new_array_core`,
    with `runtime_check = false`.
 4. **Copy** each segment in order with a write cursor. Each copied slot is
    `RefcountInc`-ed when `copy_inc` is `Some`. The source slots are read with
@@ -248,7 +248,7 @@ The per-slot increment reuses the existing refcount emitter, keyed on
 
 ## Runtime / ABI
 
-None. `ArrayConcat` reuses `mem::malloc_array_core` (allocation and the
+None. `ArrayConcat` reuses `mem::new_array_core` (allocation and the
 `[ capacity | length ]` header), `axle_common::limits::ARRAY_HEADER_SIZE`, and
 the tier-agnostic `FreeArray` path.
 
@@ -331,7 +331,7 @@ Two risks shaped the design, and each is closed by a guard.
 
 - **A runtime-sized total has no static size.** The tier is therefore fixed to
   the header-bearing libc path, and the libc-or-huge choice is made at run time
-  by the `malloc<T>(n)` path. `decide_array_concat` states this.
+  by the `new T[n]` path. `decide_array_concat` states this.
 - **The `Shared<U>` increment and decrement must balance.** A missed increment
   shows as a leak (memory growth), and a missed decrement as a double free. The
   `spread_shared.axle` run and the `copy_inc` invariant are the guards.

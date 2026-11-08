@@ -9,7 +9,7 @@
 //!
 //! - **nothing owed** — the scalar access emitted no guard either: sema proved
 //!   the index in range (`Elided`), the author waived it (`Waived`), `hi` is a
-//!   literal within the constant `malloc<T>(N)` count of a local the body never
+//!   literal within the constant `new T[N]` count of a local the body never
 //!   re-binds (see `counts`), or the receiver names no length (`Unknown`, a
 //!   bare `ptr<T>`);
 //! - **a precheck** — the vector main loop carries a `HirBoundsPrecheck`
@@ -171,7 +171,7 @@ fn owes_a_guard(
     }
 }
 
-/// `true` when `receiver` is a local with a constant `malloc<T>(N)` count and
+/// `true` when `receiver` is a local with a constant `new T[N]` count and
 /// the span is literal and inside `[0, N)` — the access lowering would have
 /// left unguarded had it asked.
 fn constant_count_covers(

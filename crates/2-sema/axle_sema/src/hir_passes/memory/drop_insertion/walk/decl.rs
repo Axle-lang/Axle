@@ -214,7 +214,7 @@ impl Walker<'_> {
     }
 
     /// The buffer plan of a `T[]` local initialised by a constant-count libc
-    /// `malloc<T>(k)`, never re-bound and only ever indexed or measured, whose
+    /// `new T[k]`, never re-bound and only ever indexed or measured, whose
     /// elements need no per-slot walk.
     ///
     /// Such a local's tier is its initialiser's, so its release is the libc

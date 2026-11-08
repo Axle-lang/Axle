@@ -103,12 +103,12 @@ Fix: move the read above the consuming call, or clone before passing it.
 `w.w = h.buf`) gives the buffer to two owners: the new one, and `h`, which still
 releases the field when it is torn down. The verdict is raised once per field, at
 the transfer, and only while the field is still charged to its object. A field
-refilled after the hand-off (`h.buf = malloc<i8>(8)`) is clear again.
+refilled after the hand-off (`h.buf = new i8[8]`) is clear again.
 
 ```axle
 class Holder {
     pub(file) buf : i8[];
-    constructor(n : i64) { self.buf = malloc<i8>(n); }
+    constructor(n : i64) { self.buf = new i8[n]; }
 }
 
 class Wrapper {
@@ -225,7 +225,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 | E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
 | E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
-| E0512 | variant in `error/code.rs`, no factory | a `malloc<T>(n)` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
+| E0512 | variant in `error/code.rs`, no factory | a `new T[n]` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
 | E0520, E0521, E0522 | reserved, no variant | intended for dedicated `unshare` and `share` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |
 | E0526 | reserved, no variant | an unresolvable alias origin is absorbed by the cleanup pass; a dedicated diagnostic would plug in at `drop_insertion::elements::elem_ownership` |
 

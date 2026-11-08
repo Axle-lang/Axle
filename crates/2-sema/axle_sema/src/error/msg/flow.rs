@@ -65,7 +65,7 @@ impl SemanticError {
         drop_not_pointer(found: &str) = E0001,
         "`drop` expects a pointer-like operand, got {found}",
         hint = "drop releases a heap allocation you own — the value of a \
-                `new T()` / `malloc(…)` expression. A `Shared<T>` / `Weak<T>` is \
+                `new T()` / `new T[n]` expression. A `Shared<T>` / `Weak<T>` is \
                 released by its refcount when the last reference leaves scope; \
                 there is nothing to write."
     );

@@ -96,7 +96,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         },
     );
     // Peek the constant element count of an array-init expression (`T[N]` /
-    // `T[N](v)` / `malloc<T>(N)` with literal N). Stamped on
+    // `T[N](v)` / `new T[N]` with literal N). Stamped on
     // `HirLocal::static_buf_count` so codegen emits typed `[N x T]` GEPs that
     // preserve SCEV info, reading it via `cg.current_local(id)`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
@@ -137,8 +137,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 
 /// Peek the constant element-count of a heap-array init expression,
 /// or `None` for any other shape. Recognises `T[N]` / `T[N](v)`
-/// (`ArrayRepeat` with a literal count) and `malloc<T>(N)`
-/// (`MallocArray` with a literal count). Falls through cleanly on
+/// (`ArrayRepeat` with a literal count) and `new T[N]`
+/// (`NewArray` with a literal count). Falls through cleanly on
 /// runtime-sized counts and non-array initialisers.
 ///
 /// Decided here, at the binding, so it is stamped once and codegen reads
@@ -148,7 +148,7 @@ fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
 
     let count_expr = match &init.kind {
         HirExprKind::ArrayRepeat { count, .. } => count,
-        HirExprKind::MallocArray(m) => &m.count,
+        HirExprKind::NewArray(m) => &m.count,
         _ => return None,
     };
     if let HirExprKind::IntLiteral(n) = count_expr.kind {
@@ -179,7 +179,7 @@ fn check_assignability(
     }
     // A plain `let s : Shared<T> = new T(...)` promotes a non-shared allocation
     // (no refcount header) into a refcounted slot — the unsound tier jump the
-    // return path rejects. Give it the dedicated `new shared` hint, not the
+    // return path rejects. Give it the dedicated `share new` hint, not the
     // generic type-mismatch, and skip the generic path so one diagnostic fires.
     if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
         let name = ctx.pretty_type(&HirType::User(class_id));
@@ -231,8 +231,8 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 /// * `let arr : T[]  = [a, b, c]` — the user left the count to the
 ///   initializer, and the initializer materialised an inline `T[N]`; bind the
 ///   local to the shape that exists.
-/// * `let arr : T[N] = malloc<T>(N)` — the annotation spells the count out,
-///   but a `malloc<T>(n)` buffer is a `[capacity|length]`-headered heap
+/// * `let arr : T[N] = new T[N]` — the annotation spells the count out,
+///   but a `new T[n]` buffer is a `[capacity|length]`-headered heap
 ///   allocation, not an inline `[N x T]`. It keeps the dynamic type it has;
 ///   the count the annotation carried is not lost, it is stamped on the
 ///   binding as `HirLocal::static_buf_count`.
@@ -414,7 +414,7 @@ mod tests {
             HirType::HeapOwned(Box::new(elem))
         }
 
-        /// `let m : i32[] = malloc<i32>(4);` — the annotation is what the
+        /// `let m : i32[] = new i32[4];` — the annotation is what the
         /// buffer is, so it stands. Taking the initialiser's word instead is
         /// what made `m` unpassable to any function asking for an `i32[]`.
         #[test]
@@ -426,7 +426,7 @@ mod tests {
             );
         }
 
-        /// `let m : i32[4] = malloc<i32>(4);` — the annotation spells the
+        /// `let m : i32[4] = new i32[4];` — the annotation spells the
         /// count, but the value is a headered heap buffer and must not be read
         /// as an inline `[4 x i32]`.
         #[test]
@@ -519,7 +519,7 @@ mod tests {
 
         /// `T*` and `T[]` are one pointer slot under two spellings, so
         /// adopting the initialiser's is free — until the binding is re-bound,
-        /// when the spellings stop agreeing: `malloc<T>(n)` is a `T[]`, which
+        /// when the spellings stop agreeing: `new T[n]` is a `T[]`, which
         /// assignability refuses into a `T*` slot. A re-bound binding keeps
         /// the type its declaration wrote.
         #[test]

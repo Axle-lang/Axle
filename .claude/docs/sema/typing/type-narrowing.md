@@ -147,7 +147,7 @@ test and the reinterpret work with no special case.
     an owned `string`) needs a per-element teardown the heap-literal free does
     not emit, and an element whose subtree can unwind would abandon the buffer
     before the binding that owns it exists. The literal lowers to
-    `malloc<T>(N)` bound to a local, which is what puts the buffer in the
+    `new T[N]` bound to a local, which is what puts the buffer in the
     cleanup ledger's hands — so it crosses a call and is torn down slot by slot
     exactly like one the author wrote.
 

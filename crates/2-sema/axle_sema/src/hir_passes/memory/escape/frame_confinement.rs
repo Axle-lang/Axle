@@ -1,14 +1,14 @@
-//! Which `malloc<T>(k)` buffers the frame alone can reach.
+//! Which `new T[k]` buffers the frame alone can reach.
 //!
 //! A buffer bound by its `let` to a local that the body never re-binds and only
 //! indexes or measures is reachable from nowhere else: it is not passed, stored,
 //! returned, captured, spawned, freed by hand or addressed. Such a buffer dies
 //! with its frame, so sema may place it in the frame — see
-//! [`axle_hir::HirMallocArray::lives_in_frame`] — and owes no release for it.
+//! [`axle_hir::HirNewArray::lives_in_frame`] — and owes no release for it.
 //!
 //! Entry: the body after `factory_inline` and `ctor_inline`, so a buffer an
 //! inlined factory or constructor made is judged in the frame it now lives in.
-//! Exit: every `malloc<T>(k)` bound to such a local whose shape fits a frame slot
+//! Exit: every `new T[k]` bound to such a local whose shape fits a frame slot
 //! carries [`FrameConfinement::Confined`]; every other carries the default,
 //! `Escapes`.
 //!
@@ -42,7 +42,7 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 
-/// Stamp [`FrameConfinement`] on every `malloc<T>(k)` in the program that a frame
+/// Stamp [`FrameConfinement`] on every `new T[k]` in the program that a frame
 /// alone can reach.
 pub(super) fn stamp_frame_confinement(program: &mut HirProgram) {
     for function in program
@@ -79,7 +79,7 @@ impl FrameConfiner {
         {
             return;
         }
-        let Some(HirExprKind::MallocArray(buffer)) = decl.init.as_mut().map(|init| &mut init.kind)
+        let Some(HirExprKind::NewArray(buffer)) = decl.init.as_mut().map(|init| &mut init.kind)
         else {
             return;
         };
@@ -114,8 +114,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, FunctionId, HirAllocStrategy, HirBlock, HirFunctionKind, HirIndexExpr,
-        HirLenSource, HirMallocArray, HirNodeId, HirType, LocalId, MallocRuntimeCheck,
+        ArrayCountCheck, ArraySize, DataInit, FunctionId, HirAllocStrategy, HirBlock,
+        HirFunctionKind, HirIndexExpr, HirLenSource, HirNewArray, HirNodeId, HirType, LocalId,
     };
 
     use super::*;
@@ -139,13 +139,12 @@ mod tests {
     fn malloc(elem: HirType, count: i128) -> HirExpr {
         expr(
             buffer_ty(),
-            HirExprKind::MallocArray(HirMallocArray {
-                init: Default::default(),
+            HirExprKind::NewArray(HirNewArray {
                 elem,
                 count: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: MallocRuntimeCheck::default(),
-                zero_data: false,
+                runtime_check: ArrayCountCheck::default(),
+                data_init: DataInit::default(),
                 supersedes: None,
                 confinement: FrameConfinement::default(),
             }),
@@ -198,7 +197,7 @@ mod tests {
         let HirStmtKind::VariableDecl(decl) = &block.stmts[0].kind else {
             panic!("the fixture declares the buffer first");
         };
-        let Some(HirExprKind::MallocArray(m)) = decl.init.as_ref().map(|i| &i.kind) else {
+        let Some(HirExprKind::NewArray(m)) = decl.init.as_ref().map(|i| &i.kind) else {
             panic!("the fixture initialises with a malloc");
         };
         m.confinement

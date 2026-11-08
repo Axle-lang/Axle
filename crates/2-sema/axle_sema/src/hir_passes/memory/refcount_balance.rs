@@ -236,7 +236,7 @@ impl<'a> Walker<'a> {
     ///   N stores of one `Shared` raise the count by N and the N field / slot
     ///   decs plus the source dec bring it to zero exactly once. The OLD
     ///   referent is not dec'd: a constructor's field starts null and an
-    ///   owning-element buffer is zero-initialised (`zero_data`), so a fresh
+    ///   owning-element buffer is zero-initialised (`DataInit::Zeroed`), so a fresh
     ///   slot is null; overwriting an already-initialised field / slot
     ///   conservatively leaks the prior referent (memory-safe).
     ///

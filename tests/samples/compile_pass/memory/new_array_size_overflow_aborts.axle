@@ -12,7 +12,7 @@
 // `@llvm.umul.with.overflow.i64` catches it and the guard aborts. Nothing
 // bounds `n` here (it comes through a call), so `CountBound::Unproven` keeps
 // the checked pair; a ceiling proof would legitimately drop it, which is what
-// `malloc_count_bounded_covered.axle` pins from the other side.
+// `new_array_count_bounded_covered.axle` pins from the other side.
 
 fn sized(n : i64) : i32 {
     let mut a : i32[] = new i32[n];

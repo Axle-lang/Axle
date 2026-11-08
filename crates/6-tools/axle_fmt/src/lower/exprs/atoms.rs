@@ -61,7 +61,6 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::NamedArg { .. }
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. }
-        | ExpressionKind::Malloc { .. }
         | ExpressionKind::NewArray { .. }
         | ExpressionKind::New { .. }
         | ExpressionKind::ArenaAllocate { .. }

@@ -50,7 +50,7 @@ const MAX_TRANSFER_BYTES : i64 = 65536;
  */
 fn stringBytes(data : string) : i8[] {
     let n : i64 = data.byteLength;
-    let mut buf : i8[] = malloc<i8>(n + 1);
+    let mut buf : i8[] = new i8[n + 1];
     for (i of 0..n) {
         buf[i] = data.byteAt(i) as i8;
     }
@@ -193,7 +193,7 @@ class SocketInputStream : Closeable {
      * @throws IOException if the underlying read fails.
      */
     pub fn read(self) : i32 ! IOException {
-        let one : i8[] = malloc<i8>(1);
+        let one : i8[] = new i8[1];
         let got : i32 = self.readInto(addrAsPtr(bufferAddr(one)), 1);
         if (got <= 0) { return -1; }
         return (one[0] as i32) & 255;
@@ -231,7 +231,7 @@ class SocketInputStream : Closeable {
         if (n <= 0) { return 0; }
         let mut chunk : i64 = n;
         if (chunk > 4096) { chunk = 4096; }
-        let sink : i8[] = malloc<i8>(chunk);
+        let sink : i8[] = new i8[chunk];
         let mut done : i64 = 0;
         while (done < n) {
             let mut want : i64 = n - done;
@@ -265,7 +265,7 @@ class SocketInputStream : Closeable {
         if (max <= 0) { return ""; }
         let mut want : i64 = max as i64;
         if (want > MAX_TRANSFER_BYTES) { want = MAX_TRANSFER_BYTES; }
-        let buf : i8[] = malloc<i8>(want);
+        let buf : i8[] = new i8[want];
         let got : i32 = self.readInto(addrAsPtr(bufferAddr(buf)), want as i32);
         if (got <= 0) { return ""; }
         return bytesToString(buf, got as i64);
@@ -314,7 +314,7 @@ class SocketOutputStream : Closeable {
      * @param b  source value; only its low 8 bits are emitted
      */
     pub fn write(self, b : i32) : void ! IOException {
-        let mut one : i8[] = malloc<i8>(1);
+        let mut one : i8[] = new i8[1];
         one[0] = (b & 255) as i8;
         self.writeFrom(addrAsPtr(bufferAddr(one)), 1);
     }

@@ -111,8 +111,6 @@ impl Parser {
                 let e = self.parse_expression()?;
                 Ok(self.make_expr(ExpressionKind::Spawn(Box::new(e)), start))
             }
-            // Malloc
-            Token::Malloc => self.parse_malloc(),
             // Layout measurements
             Token::SizeOf => self.parse_sizeof(),
             Token::OffsetOf => self.parse_offsetof(),

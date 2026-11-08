@@ -301,7 +301,7 @@ mod tests {
         local_operand, owned_buffer, with_walker,
     };
 
-    /// A hand-written `drop a` on a `malloc<T>(n)` binding becomes the same
+    /// A hand-written `drop a` on a `new T[n]` binding becomes the same
     /// `DropArray` the scope-exit drop would have emitted — header offset and
     /// tier size included. The operand's own type cannot say either
     /// (`HeapOwned<i8>` is what a single object carries too), so a free that
@@ -341,7 +341,7 @@ mod tests {
     }
 
     /// A raw `ptr<T>` keeps `Free`. No header precedes it, and aiming a free 16
-    /// bytes earlier would be the mirror of the bug above.
+    /// bytes earlier would hand the allocator an address it never returned.
     #[test]
     fn test_free_stmt_on_a_plain_pointer_stays_a_free() {
         with_walker(|w| {

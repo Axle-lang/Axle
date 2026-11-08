@@ -8,8 +8,8 @@
 //! count of the first buffer a local ever held:
 //!
 //! ```text
-//! let a : i32[] = malloc<i32>(64);   // static_buf_count = Some(64)
-//! a = malloc<i32>(4);                // still Some(64)
+//! let a : i32[] = new i32[64];   // static_buf_count = Some(64)
+//! a = new i32[4];                // still Some(64)
 //! ```
 //!
 //! The stale value is wrong in the one direction that matters: it is *larger*
@@ -37,7 +37,7 @@ use axle_hir::{collect_binding_writes, HirBlock, HirLocal, LocalId};
 
 /// The `LocalId → element count` map a pre-analysis pass may prove ranges with.
 ///
-/// Only locals with a constant count (a `T[N]` / `malloc<T>(N)` binding) whose
+/// Only locals with a constant count (a `T[N]` / `new T[N]` binding) whose
 /// binding the body never re-binds appear; every other buffer is absent, and
 /// absent is what a consumer must read as "no length proven here".
 pub fn trusted_buf_counts(body: &HirBlock, locals: &[HirLocal]) -> HashMap<LocalId, u64> {

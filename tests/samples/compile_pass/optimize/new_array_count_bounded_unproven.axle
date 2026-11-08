@@ -1,4 +1,4 @@
-// The control for `malloc_count_bounded_covered.axle`: nothing bounds the count.
+// The control for `new_array_count_bounded_covered.axle`: nothing bounds the count.
 //
 // The count comes out of a native string primitive, so no interval reaches it and
 // the `count < 0` compare plus the checked size arithmetic both have to stay. Read

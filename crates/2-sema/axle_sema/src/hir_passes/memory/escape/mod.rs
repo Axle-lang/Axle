@@ -116,7 +116,7 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 /// The same row writes each launch's argument handover ([`handover`]): what a
 /// task keeps alive past the launching statement is the other half of what
 /// outlives its scope, and `drop_insertion` reads both. It also writes the
-/// frame confinement of each `malloc<T>(k)` buffer ([`frame_confinement`]),
+/// frame confinement of each `new T[k]` buffer ([`frame_confinement`]),
 /// which `drop_insertion` and `alloc_routing` read through one classifier.
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);

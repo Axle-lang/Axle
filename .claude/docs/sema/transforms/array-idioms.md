@@ -136,7 +136,7 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
   builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
   only emits `ArrayCopy` when both receivers are bare locals proven to
-  root at **distinct fresh allocations** (`ArrayRepeat` / `MallocArray`
+  root at **distinct fresh allocations** (`ArrayRepeat` / `NewArray`
   / `ArrayInit`, neither reassigned). The reassignment set is seeded by a
   `visit_expr` walk that flags every `lvalue_write_target`, not just a
   top-level `Expression(Assign)` statement — so a sub-expression assignment

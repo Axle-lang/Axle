@@ -1,112 +1,21 @@
 //! The routing walk: visits every function body and stamps each allocation site
-//! with the strategy `strategy` decides, plus the zeroing a per-slot teardown needs.
+//! with the strategy `strategy` decides, plus the zeroing every `new T[n]` promises.
 
-use std::collections::HashSet;
-
-use axle_hir::ty::ElementClassFacts;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    ArrayElementCleanup, ArrayInit, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind,
-    HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
-};
+use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
 
 use super::strategy;
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Classes with a destructor (explicit or synthesised — `synth_dtor`
-    // runs in `hir_builder`, before this analysis). Read to decide which
-    // `MallocArray` data regions need zeroing so their per-element teardown
-    // is null-safe over unwritten slots (see `AllocRouter::zero_data_for`).
-    let has_dtor: HashSet<TypeId> = program
-        .functions
-        .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Destructor { class, .. } => Some(class),
-            _ => None,
-        })
-        .collect();
-    // A `dyn Trait` element's per-slot teardown dispatches on the runtime tag,
-    // so its buffer must be zeroed like any other teardown-bearing element.
-    let trait_ids: HashSet<TypeId> = program
-        .types
-        .iter()
-        .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
-        .map(|(id, _)| *id)
-        .collect();
-    // A user class is heap-laid-out even when it declares no destructor, so a
-    // `malloc<P>(n)` of one must be zeroed before its per-slot free walk. The
-    // registry-index handle classes are excluded: their slots hold no address.
-    let heap_classes: HashSet<TypeId> = program
-        .types
-        .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| {
-            axle_hir::ty::is_heap_class(
-                program.types.as_slice(),
-                &program.stdlib_handle_classes,
-                *id,
-            )
-        })
-        .collect();
-    let mut router = AllocRouter {
-        has_dtor,
-        trait_ids,
-        heap_classes,
-    };
+    let mut router = AllocRouter;
     for f in program.functions.iter_mut() {
         router.visit_block(&mut f.body);
     }
 }
 
-pub(super) struct AllocRouter {
-    pub(super) has_dtor: HashSet<TypeId>,
-    pub(super) trait_ids: HashSet<TypeId>,
-    pub(super) heap_classes: HashSet<TypeId>,
-}
-
-impl AllocRouter {
-    /// `true` when a `malloc<T>(n)` buffer must be zeroed because some
-    /// teardown of its elements is a per-slot walk that reads each slot pointer.
-    ///
-    /// `malloc` leaves the data uninitialised while the header writes
-    /// `length = count`, so a slot never written holds allocator garbage; zeroing
-    /// makes it null, and every walk shape skips null. A POD element needs
-    /// neither walk nor zeroing.
-    ///
-    /// The verdict is asked of [`ArrayElementCleanup`] rather than a second table
-    /// of element shapes, and the match is exhaustive so a new cleanup variant
-    /// must state its answer.
-    ///
-    /// The element is classified under the **widest** ownership any later caller
-    /// could prove: zeroing a borrowed-element buffer costs a memset, while
-    /// answering `Borrowed` would leave slots uninitialised for the caller that
-    /// does own them.
-    ///
-    /// A `string` element is zeroed although `classify` answers `None`: the
-    /// string proof lives in `hir_builder`'s instantiation stamp, and this site
-    /// cannot tell which `malloc<string>` feeds a collection's freeing walk.
-    fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
-        let widest = ElementOwnership::owns_objects();
-        match ArrayElementCleanup::classify_with_facts(
-            elem,
-            ElementClassFacts {
-                has_dtor: |c| self.has_dtor.contains(&c),
-                is_trait: |id| self.trait_ids.contains(&id),
-                is_heap_class: |id| self.heap_classes.contains(&id),
-            },
-            widest,
-        ) {
-            ArrayElementCleanup::RefcountDec(..)
-            | ArrayElementCleanup::WeakDec
-            | ArrayElementCleanup::DtorThenFree(_)
-            | ArrayElementCleanup::FreeString
-            | ArrayElementCleanup::TraitObject(_) => true,
-            ArrayElementCleanup::None => matches!(elem, HirType::String),
-        }
-    }
-}
+pub(super) struct AllocRouter;
 
 impl HirVisitMut for AllocRouter {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
@@ -130,11 +39,10 @@ impl HirVisitMut for AllocRouter {
             HirExprKind::ArenaAlloc(a) => {
                 a.set_strategy(HirAllocStrategy::ArenaBump);
             }
-            HirExprKind::MallocArray(m) => {
-                let (strat, check) = strategy::decide_malloc_array(m, holder);
+            HirExprKind::NewArray(m) => {
+                let (strat, check) = strategy::decide_new_array(m, holder);
                 m.set_strategy(strat);
                 m.runtime_check = check;
-                m.zero_data = m.init == ArrayInit::Zeroed || self.zero_data_for(&m.elem);
             }
             HirExprKind::ArrayRepeat {
                 value,

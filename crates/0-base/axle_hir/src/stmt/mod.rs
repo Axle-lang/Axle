@@ -328,10 +328,10 @@ pub enum HirStmtKind {
     DropEnumPayload { local: LocalId, enum_ty: TypeId },
 
     /// Compiler-inserted teardown of a heap **array buffer** local at
-    /// scope exit (`T[N](v)` / `malloc<T>(n)`, which would otherwise
+    /// scope exit (`T[N](v)` / `new T[n]`, which would otherwise
     /// leak). Frees the backing allocation tier-correctly:
     /// - `has_header` → the libc base is `ptr - ARRAY_HEADER_SIZE` (the
-    ///   `[capacity|length]` prefix of `malloc<T>(n)`); otherwise the
+    ///   `[capacity|length]` prefix of `new T[n]`); otherwise the
     ///   base is `ptr` (`T[N](v)` carries no header).
     /// - `free_size = Some(n)` → `__axle_runtime_huge_free(base, n)`
     ///   (munmap the mmap'd huge buffer with its exact original size);

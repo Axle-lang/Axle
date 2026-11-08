@@ -86,7 +86,7 @@ fn invariants_of(source: &str, class_name: &str) -> Vec<HirClassInvariant> {
 
 /// A container that grows **through a temporary** — the shape every real grow
 /// helper has, because the new buffer has to be filled before it replaces the
-/// old one. `let nd : i64[] = malloc<i64>(n)` lowers `nd` to a pointer, not to
+/// old one. `let nd : i64[] = new i64[n]` lowers `nd` to a pointer, not to
 /// an array type, so a rule that gates on the array *spelling* fires on the
 /// constructor's direct `self.data = malloc(…)` and misses this one.
 const GROWS_THROUGH_A_TEMPORARY: &str = r#"

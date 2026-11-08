@@ -1,7 +1,7 @@
 //! Synthesise a destructor for every class that owns heap-backed fields but
 //! declares no explicit `drop()`.
 //!
-//! Without it a class like the pure-Axle `HashMap` (three `malloc<T>` field
+//! Without it a class like the pure-Axle `HashMap` (three `new T[n]` field
 //! buffers) leaks them on destruction: `hir_passes::memory::drop_insertion` releases only
 //! *local* bindings, never a class's own fields, and the destructor registry
 //! ([`axle_hir::TypeIndices`]) is otherwise populated solely from explicit

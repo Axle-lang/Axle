@@ -83,10 +83,9 @@ fn test_axle_primitive_types() {
 
 #[test]
 fn test_memory_keywords() {
-    let tokens = tokenize("malloc defer ptr").unwrap();
-    assert_eq!(tokens[0].token, Token::Malloc);
-    assert_eq!(tokens[1].token, Token::Defer);
-    assert_eq!(tokens[2].token, Token::Ptr);
+    let tokens = tokenize("defer ptr").unwrap();
+    assert_eq!(tokens[0].token, Token::Defer);
+    assert_eq!(tokens[1].token, Token::Ptr);
 }
 
 #[test]

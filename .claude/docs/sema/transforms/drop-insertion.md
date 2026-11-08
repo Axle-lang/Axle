@@ -81,14 +81,14 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 
 | `ReleasePlan` | Storage | Release |
 |---|---|---|
-| `Buffer` | a headerless heap array (`malloc<T>(n)`) | `DropArray`, at the tier and offset the allocation chose |
+| `Buffer` | a headerless heap array (`new T[n]`) | `DropArray`, at the tier and offset the allocation chose |
 | `ClosureEnv` | a heap closure environment | `DropClosureEnv` |
 | `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
 | `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject`, `DropTraitObject` |
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
 | `BeforeFieldStore` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
-A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
+A dynamic `T[]` local whose `new T[k]` initialiser the frame holds (the tier
 `alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
 **no** plan at all: the frame reclaims the slot, and the dispatcher free that
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
@@ -334,7 +334,7 @@ and it is asked wherever the binding receives its value:
 
 - an initialiser that allocates here, comes from a callee proven to hand back a
   fresh array whose slots nobody else owns, or is the block an array literal
-  lowers to (`{ let t = malloc<…>; t[0] = new P(); t }`, where the temp owes no
+  lowers to (`{ let t = new P[…]; t[0] = new P(); t }`, where the temp owes no
   release of its own);
 - a binding that **declares no value** and is filled by a store —
   `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
@@ -354,7 +354,7 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 - a scalar field of a slot's object (`arr[i].v`);
 - a write of one of its fields through the slot (`arr[i].v = …`);
 - a statement-position `arr[i] = <fresh unique owner>`;
-- for a field, a whole-field store of a fresh, slot-owning buffer (`malloc<T>(n)`,
+- for a field, a whole-field store of a fresh, slot-owning buffer (`new T[n]`,
   or a literal every element of which is fresh).
 
 One read is admitted: `let k = arr[i]` bound to a local that cannot escape the

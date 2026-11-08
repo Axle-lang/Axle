@@ -99,20 +99,19 @@ pub use build::{
     NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    AccessBytes, AllocationShape, ArgHandover, ArrayInit, BoundsCheckPolicy, CallEffect, Capture,
-    CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds,
-    CountSource, EnvTier, ExprWrite, FoldedRoundTrip, HandedRelease, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
-    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
-    HirLayoutQuery, HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
-    HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
-    HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
-    OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness, RefcountAtomicity, ScalarSignedness,
-    SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem,
-    VectorOp, VectorShape,
+    AccessBytes, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect, Capture, CaptureMode,
+    CaptureSource, ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, CountSource, EnvTier,
+    ExprWrite, FoldedRoundTrip, HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary,
+    HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary,
+    HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirCoroCreate, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr,
+    HirIndexExpr, HirJoinCreate, HirLValue, HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch,
+    HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
+    HirRangeBinary, HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck,
+    HirUnaryExpr, IncDecOp, IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit,
+    NodeEffect, OperatorRef, OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness,
+    RefcountAtomicity, ScalarSignedness, SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups,
+    UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
@@ -121,15 +120,15 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop,
-    AsyncFrameDrop, AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering, ClassFacts,
-    ContainerMove, DeclaredKind, ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
-    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
-    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs,
-    ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait,
-    WhenMethod,
+    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayRelease, AsyncDropKind,
+    AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering, AtomicOperation,
+    AtomicOrdering, ClassFacts, ContainerMove, DataInit, DeclaredKind, ErrorMask, ErrorRanks,
+    FpMode, GuardOperands, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
+    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
+    HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound, HirTraitMethod,
+    HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering, MapUpsertOps,
+    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
+    TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};

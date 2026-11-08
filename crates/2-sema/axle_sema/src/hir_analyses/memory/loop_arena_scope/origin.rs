@@ -106,7 +106,7 @@ pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> 
         | HirExprKind::StackAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }

@@ -134,7 +134,7 @@ carries a `HirLenSource`, and codegen reads that stamp rather than a shape
 (CONV-001).
 
 The stamp is copied from the real access that the hint shadows. The two share a
-receiver, a buffer and a truth, and nothing else is consulted. A `malloc<T>(n)`
+receiver, a buffer and a truth, and nothing else is consulted. A `new T[n]`
 binding is typed `T[]`, so its index receiver arrives stamped `Header`, or
 `Const(n)` when the count is literal. The constant is the more precise
 description. It folds the whole size test at compile time, and it is the same

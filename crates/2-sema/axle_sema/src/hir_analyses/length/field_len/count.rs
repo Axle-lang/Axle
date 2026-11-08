@@ -1,6 +1,6 @@
 //! Premise 2 — every write's count is the same constant.
 //!
-//! `malloc<T>(N)`, `T[N](v)` and a heap array literal all write
+//! `new T[N]`, `T[N](v)` and a heap array literal all write
 //! `length = N` into the buffer's `[capacity | length]` header at allocation,
 //! which is the very word the `Header` guard would have loaded. A count that is
 //! not compile-time at the writing site reads as `None` and disqualifies the
@@ -33,7 +33,7 @@ pub(super) fn allocation_count(
     value: &HirExpr,
 ) -> Option<u64> {
     let count_expr = match &value.kind {
-        HirExprKind::MallocArray(m) => &m.count,
+        HirExprKind::NewArray(m) => &m.count,
         HirExprKind::ArrayRepeat { count, .. } => count,
         HirExprKind::HeapArrayInit { elements, .. } => {
             return u64::try_from(elements.len()).ok().filter(|n| *n > 0)

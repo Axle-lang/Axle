@@ -122,7 +122,7 @@ impl Transform {
             // "the pass did not run" and "the pass found nothing" are the same
             // state and neither is a question left open: `slot_class` downgrades
             // the `Alloca` default to `Direct` and never upgrades,
-            // `uninit_alloc` flips `uninit_ok` on and never off, and
+            // `uninit_alloc` flips `uninit_ok` / `data_init` toward uninitialised and never back, and
             // `gather_prefetch` mints a `Prefetch` leaf that reads nothing.
             Transform::SlotClass | Transform::UninitAlloc | Transform::GatherPrefetch => {
                 PassTier::Optimise

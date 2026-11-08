@@ -208,7 +208,7 @@ feature it backs:
 | Inline decisions + tail-call detection | [Inlining and tail calls](../internals/inlining-and-tail-calls.md) · [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md) |
 | Whole-program merge (stdlib + hot runtime leaves into your module) | [Runtime and stdlib inlining](../internals/runtime-inlining.md) |
 | LLVM attributes / metadata the compiler stamps (`noalias`, `!tbaa`, `!range`, fast-math) | [What the compiler tells LLVM](../optimisations/llvm-attributes.md) |
-| `Shared<T>` header, atomic ordering, `wrap` / `try_unwrap` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
+| `Shared<T>` header, atomic ordering, `share` / `unshare` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 | `throw` / `catch` dispatch model | [Exception dispatch](../errors/exception-dispatch.md) |
 | CPU-level multi-versioning for FMA / reductions | [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) |
 

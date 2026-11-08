@@ -143,7 +143,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // the runtime registry resolves the class id at runtime
         // (cross-module class identity).
         "axle_native_throw",
-        // Runtime guard helper referenced by `malloc<T>(count)` when
+        // Runtime guard helper referenced by `new T[count]` when
         // `count` isn't statically known positive — e.g. the pure-Axle
         // HashMap's `rehashInto(new_cap + 16)` path. Defined in
         // `axle_runtime`.
@@ -544,7 +544,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 76;
+    const PINNED_SCHEMA_VERSION: u32 = 77;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

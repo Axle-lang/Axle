@@ -376,7 +376,7 @@ mod tests {
 
     // ── HeapOwned never reaches an array slot across a call ───────────
 
-    /// A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it
+    /// A `new T[n]` buffer reaches a `T[]` parameter by identity — it
     /// *is* a `T[]` — so no pointer-to-array bridge is needed for the byte
     /// case.
     #[test]

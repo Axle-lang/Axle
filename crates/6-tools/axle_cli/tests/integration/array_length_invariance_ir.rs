@@ -20,7 +20,7 @@ use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 /// No allocation in this program supersedes another, so every length header is
 /// written once at allocation and never again.
-const NO_GROW: &str = "tests/samples/compile_pass/arrays/malloc_buffer_is_a_dynamic_array.axle";
+const NO_GROW: &str = "tests/samples/compile_pass/arrays/new_array_buffer_is_a_dynamic_array.axle";
 
 /// A hand-written `realloc`: allocate bigger, copy the live prefix, free the
 /// old block. `realloc_idiom` folds it into one stamped allocation.

@@ -77,7 +77,7 @@ fn readHead(inp : Wire, spill : i8[], have : i64) : HttpHead ! IOException {
     // shrink a buffer that started over the ceiling.
     let mut size : i64 = have + readChunk();
     if (size > cap) { size = cap; }
-    let mut buf : i8[] = malloc<i8>(size);
+    let mut buf : i8[] = new i8[size];
     let mut used : i64 = 0;
     while (used < have) {
         buf[used] = spill[used];

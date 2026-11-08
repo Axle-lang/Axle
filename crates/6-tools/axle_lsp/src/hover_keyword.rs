@@ -103,7 +103,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),
     ("exception", "Declares an exception class usable in `throw` / `catch` and a function's `! E` error set."),
     // — OOP —
-    ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `share new Point(...)` for a refcounted one)."),
+    ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `share new Point(...)` for a refcounted one). `new T[n]` allocates a heap buffer of `n` zeroed slots; the caller owns it and releases it with `drop`."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
     ("mut", "After a `let`, the binding is writable: `let mut x = 0;` allows `x = 1;`. In a parameter list it is the ownership prefix declaring a mutable borrow, allowing in-place mutation through the reference. One word on two channels."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
@@ -115,7 +115,6 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("defer", "Schedules an expression to run at function exit, in reverse order — the idiomatic place for cleanup that must happen on every return path."),
     ("unsafe", "Opens a block where raw-pointer (`ptr`) operations are permitted. The author takes responsibility for the memory safety the checker can't prove."),
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
-    ("malloc", "Allocates an uninitialised array on the heap: `new T[n]`. The caller owns the buffer and must `drop` it."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),
     // — Control flow —
     ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `Nullable<T>` to `T` inside the branch."),

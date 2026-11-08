@@ -132,16 +132,6 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             lower_expr(cx, count),
             text("]"),
         ]),
-        ExpressionKind::Malloc { target_type, count } => {
-            let ty = type_str(target_type);
-            let prefix = if ty.is_empty() {
-                "malloc(".to_string()
-            } else {
-                format!("malloc<{}>(", ty)
-            };
-            let count = lower_expr(cx, count);
-            concat(vec![text(prefix), count, text(")")])
-        }
         ExpressionKind::New {
             class_name,
             args,

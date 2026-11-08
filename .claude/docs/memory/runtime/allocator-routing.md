@@ -38,7 +38,7 @@ allocator tier).
 ## Array allocation strategy — `HirAllocStrategy`
 
 For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
-`SharedAlloc` / `ArenaAlloc` / `MallocArray` / `ArrayRepeat`), the
+`SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat`), the
 `hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
 `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/`) stamps a
 `HirAllocStrategy` so codegen reads the routing instead of recomputing
@@ -52,13 +52,13 @@ element size × count and the shared thresholds
 `axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}` :
 a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
 `LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
-(huge above 2 MiB). A `MallocArray` the escape stamp confined to its frame
-(`HirMallocArray::confinement`) with a constant count of plain scalars within the
+(huge above 2 MiB). A `NewArray` the escape stamp confined to its frame
+(`HirNewArray::confinement`) with a constant count of plain scalars within the
 same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
 slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
 of calling an allocator, and `drop_insertion` asks the same classifier
-(`decide_malloc_array`) and files no release. For `MallocArray` it also stamps a
-`MallocRuntimeCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::malloc_check_downgrade` reads later;
+(`decide_new_array`) and files no release. For `NewArray` it also stamps a
+`ArrayCountCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::array_count_check_downgrade` reads later;
 `RequireNonNegative` otherwise — the runtime guard rejects only a
 negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pass **also** stamps
 the byte-replicable fill byte alongside the tier —
@@ -92,7 +92,8 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    `TypeId`, stamped by the `hir_analyses::zero_init` pass, which itself
    consumes each ctor's `HirFunction.ctor_inits_all`); an absent key reads as
    `true` (memset required). The array-allocation paths
-   use a separate `uninit_ok` flag flipped by
+   use a separate `uninit_ok` flag (`ArrayRepeat`) or `data_init` stamp
+   (`NewArray`) flipped by
    [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.
 3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It

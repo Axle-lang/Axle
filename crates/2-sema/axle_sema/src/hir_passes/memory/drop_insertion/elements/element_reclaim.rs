@@ -340,10 +340,10 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, FrameConfinement, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirLValue, HirLocal, HirMallocArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
+        AccessBytes, ArrayCountCheck, ArraySize, DataInit, FrameConfinement, HirAllocStrategy,
+        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
+        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirNodeId, HirProgram,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, TypeId, Visibility,
     };
 
     use super::*;
@@ -585,13 +585,12 @@ mod tests {
                 },
                 value: Box::new(expr(
                     dyn_big(),
-                    HirExprKind::MallocArray(HirMallocArray {
-                        init: Default::default(),
+                    HirExprKind::NewArray(HirNewArray {
                         elem: big(),
                         count: Box::new(int(8)),
                         strategy: HirAllocStrategy::default(),
-                        runtime_check: MallocRuntimeCheck::default(),
-                        zero_data: true,
+                        runtime_check: ArrayCountCheck::default(),
+                        data_init: DataInit::Zeroed,
                         supersedes: None,
                         confinement: FrameConfinement::default(),
                     }),

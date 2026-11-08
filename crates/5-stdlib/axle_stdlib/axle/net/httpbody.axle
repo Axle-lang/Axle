@@ -76,7 +76,7 @@ fn readSizedBody(inp : Wire, spill : i8[], have : i64, length : i64) : HttpBody 
     if (length > maxBodyBytes()) {
         throw IOException("HTTP body exceeds the maximum accepted size");
     }
-    let mut out : i8[] = malloc<i8>(length + 1);
+    let mut out : i8[] = new i8[length + 1];
     let mut used : i64 = have;
     if (used > length) { used = length; }
     let mut i : i64 = 0;
@@ -117,7 +117,7 @@ fn readEofBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
     // One past the bound: a body of exactly `maxBodyBytes()` is accepted, as
     // the two framed readers accept it, and the byte after it is the refusal.
     let cap : i64 = maxBodyBytes() + 1;
-    let mut out : i8[] = malloc<i8>(have + readChunk());
+    let mut out : i8[] = new i8[have + readChunk()];
     let mut used : i64 = 0;
     while (used < have) {
         out[used] = spill[used];
@@ -223,7 +223,7 @@ fn drainTrailer(inp : Wire, spill : i8[], have : i64) : LineRead ! IOException {
  *         before the CRLF that closes a chunk).
  */
 fn readChunkedBody(inp : Wire, spill : i8[], have : i64) : HttpBody ! IOException {
-    let mut out : i8[] = malloc<i8>(readChunk());
+    let mut out : i8[] = new i8[readChunk()];
     let mut used : i64 = 0;
     // Carried as a copy, never as a `LineRead`'s own array — see
     // `drainTrailer` for why the alias would be a use after free. Re-binding

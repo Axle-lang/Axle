@@ -13,8 +13,8 @@
 
 use axle_common::IntKind;
 use axle_hir::{
-    ArrayInit, CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray,
-    HirStmt, HirStmtKind, HirType, LocalId,
+    CopyBounds, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNewArray, HirStmt,
+    HirStmtKind, HirType, LocalId,
 };
 
 use crate::hir_passes::idioms::realloc_idiom::places::{
@@ -243,7 +243,7 @@ fn publication(st: &HirStmt) -> Option<(PlaceKey, LocalId)> {
     Some((lvalue_key(&a.target)?, *new))
 }
 
-/// `place = malloc<T>(count)` in the one tier `realloc` can take over.
+/// `place = new T[count]` in the one tier `realloc` can take over.
 fn allocates_into(st: &HirStmt, place: &PlaceKey) -> bool {
     let HirStmtKind::Expression(e) = &st.kind else {
         return false;
@@ -254,13 +254,13 @@ fn allocates_into(st: &HirStmt, place: &PlaceKey) -> bool {
     if lvalue_key(&a.target) != Some(*place) {
         return false;
     }
-    let HirExprKind::MallocArray(m) = &a.value.kind else {
+    let HirExprKind::NewArray(m) = &a.value.kind else {
         return false;
     };
     reallocatable(m)
 }
 
-/// `let new = malloc<T>(count)` in that same tier.
+/// `let new = new T[count]` in that same tier.
 fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
     let HirStmtKind::VariableDecl(d) = &st.kind else {
         return false;
@@ -271,7 +271,7 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
     let Some(init) = d.init.as_ref() else {
         return false;
     };
-    let HirExprKind::MallocArray(m) = &init.kind else {
+    let HirExprKind::NewArray(m) = &init.kind else {
         return false;
     };
     reallocatable(m)
@@ -285,10 +285,9 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
 /// owe a clear, which the grown allocation performs itself. A buffer zeroed
 /// because its elements own something does not, since the old block's per-element
 /// teardown is not the grown block's.
-fn reallocatable(m: &HirMallocArray) -> bool {
-    let zeroed_only_by_promise =
-        m.zero_data && m.init == ArrayInit::Zeroed && m.elem.is_value_primitive();
+fn reallocatable(m: &HirNewArray) -> bool {
+    let zeroed = m.data_init == DataInit::Zeroed;
     matches!(m.strategy, HirAllocStrategy::LibcMalloc)
-        && (!m.zero_data || zeroed_only_by_promise)
+        && (!zeroed || m.elem.is_value_primitive())
         && m.supersedes.is_none()
 }

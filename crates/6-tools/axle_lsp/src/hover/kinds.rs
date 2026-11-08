@@ -59,7 +59,7 @@ pub(super) fn describe_kind(kind: &HirExprKind, hir: &HirProgram) -> String {
         ArenaAlloc(_) => "arena allocation".into(),
         HeapAlloc(_) => "heap allocation (own)".into(),
         SharedAlloc(_) => "shared allocation (refcounted)".into(),
-        MallocArray(_) => "malloc'd array".into(),
+        NewArray(_) => "malloc'd array".into(),
         StructInit(s) => format!("struct literal — {}", render::render_type_id(hir, s.ty)),
         ArrayInit(_) => "array literal".into(),
         HeapArrayInit { .. } => "dynamic array literal".into(),

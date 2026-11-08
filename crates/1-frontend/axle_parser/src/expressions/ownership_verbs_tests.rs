@@ -257,6 +257,15 @@ fn test_new_shared_error_points_at_the_modifier_and_names_the_replacement() {
     assert!(hint.contains("share new Cell(..)"), "hint was: {hint}");
 }
 
+/// A class that happens to be called `shared` still allocates.
+#[test]
+fn test_new_of_a_class_named_shared_still_parses() {
+    assert!(matches!(
+        parse("new shared(1)").kind,
+        ExpressionKind::New { ref class_name, .. } if class_name == "shared"
+    ));
+}
+
 #[test]
 fn test_shared_is_an_ordinary_name() {
     assert!(is_identifier(&parse("shared"), "shared"));

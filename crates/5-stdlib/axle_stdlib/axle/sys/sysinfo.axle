@@ -140,7 +140,7 @@ extern "C" fn __gethostname(buf : ptr, cap : i64) : i32;
 @target(os=[linux, macos])
 fn hostname() : string {
     let cap : i64 = HOSTNAME_CAP - 1;
-    let buf : i8[] = malloc<i8>(HOSTNAME_CAP);
+    let buf : i8[] = new i8[HOSTNAME_CAP];
     if (__gethostname(addrAsPtr(bufferAddr(buf)), cap) != 0) {
         return "";
     }

@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 1
-// `malloc_check_downgrade` drops the `count >= 0` guard on the strength of an
+// `array_count_check_downgrade` drops the `count >= 0` guard on the strength of an
 // interval `range` proved — and a remainder is where an interval arithmetic
 // most easily proves the wrong thing.
 //

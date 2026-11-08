@@ -114,15 +114,15 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 /// The saturating float-to-int intrinsic answered no value.
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
-/// A `malloc<T>(n)` element with no static size for the header byte count.
-pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
-    "malloc_array: element storage type has no static size for the header byte count";
+/// A `new T[n]` element with no static size for the header byte count.
+pub const NEW_ARRAY_UNSIZED_ELEMENT: &str =
+    "new_array: element storage type has no static size for the header byte count";
 /// A constant-count allocation whose `header + count * sizeof(elem)` leaves
 /// `u64`. The three operands are the whole of the diagnosis: the size is
 /// computed, not observed.
-pub fn malloc_array_size_overflow(count: u64, elem_size: u64, header: u64) -> String {
+pub fn new_array_size_overflow(count: u64, elem_size: u64, header: u64) -> String {
     format!(
-        "malloc_array: constant byte size overflows u64 — header {header} + \
+        "new_array: constant byte size overflows u64 — header {header} + \
          {count} elements * {elem_size} bytes"
     )
 }
@@ -142,30 +142,30 @@ pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
 pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
     "resolve_tier: a stack / arena / stdlib-FFI strategy has no runtime allocator+deallocator \
      symbol pair and cannot reach a dynamic heap-buffer site — sema stamped the wrong tier";
-/// An uninitialised `malloc<T>(n)` stamped with a calloc or shared tier.
-pub const MALLOC_ARRAY_UNEXPECTED_TIER: &str =
-    "malloc_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
+/// An uninitialised `new T[n]` stamped with a calloc or shared tier.
+pub const NEW_ARRAY_UNEXPECTED_TIER: &str =
+    "new_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
      new T[n] site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
 /// A frame-placed buffer whose byte size is not a compile-time constant.
-pub const MALLOC_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
-    "malloc_array: sema placed the buffer in the frame but its byte size is not a compile-time \
+pub const NEW_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
+    "new_array: sema placed the buffer in the frame but its byte size is not a compile-time \
      constant — a frame slot is sized at compile time";
 /// A frame-placed buffer larger than the stack allocation cap.
-pub const MALLOC_ARRAY_FRAME_SLOT_PAST_STACK_CAP: &str =
-    "malloc_array: sema placed the buffer in the frame but its region exceeds the stack \
+pub const NEW_ARRAY_FRAME_SLOT_PAST_STACK_CAP: &str =
+    "new_array: sema placed the buffer in the frame but its region exceeds the stack \
      allocation cap";
 /// A frame-placed buffer that also supersedes another buffer.
-pub const MALLOC_ARRAY_FRAME_SLOT_NEEDS_HEAP: &str =
-    "malloc_array: sema placed the buffer in the frame but also asked for a realloc of a \
+pub const NEW_ARRAY_FRAME_SLOT_NEEDS_HEAP: &str =
+    "new_array: sema placed the buffer in the frame but also asked for a realloc of a \
      superseded buffer, which needs a heap block";
 /// The huge tier on a dynamic count, which sema stamps only for constants.
-pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
-    "malloc_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
+pub const NEW_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
+    "new_array_buffer: the huge tier reached the dynamic-count fallback, but sema stamps \
      HugeAlloc only for constant counts — freeing a libc-malloc'd buffer with munmap would corrupt \
      the heap, so the mismatch is refused instead of collapsed to libc";
 /// A realloc's superseded buffer that did not lower to a pointer.
-pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
-    "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
+pub const NEW_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
+    "new_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
      so lowering it must yield a pointer";
 
 /// An address taken of, or a write through, a `Direct` local.

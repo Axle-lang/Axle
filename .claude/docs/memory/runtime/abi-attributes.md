@@ -49,7 +49,7 @@ flags.
 
 | Attribute | True when |
 |---|---|
-| `nonnull` | `PointerNullability::admits_nonnull_attr` holds. That is the case for a `HeapOwned`, `HeapWeak`, `Borrow` or `ArenaRef` type, which excludes `Nullable<...>`, because Axle's type system rules out null for them. It is also the case for a `HeapShared` parameter whose `nullability` is proven `NonNull`, since a zeroed `malloc<Shared<T>>(n)` slot can hand one out as null. |
+| `nonnull` | `PointerNullability::admits_nonnull_attr` holds. That is the case for a `HeapOwned`, `HeapWeak`, `Borrow` or `ArenaRef` type, which excludes `Nullable<...>`, because Axle's type system rules out null for them. It is also the case for a `HeapShared` parameter whose `nullability` is proven `NonNull`, since a zeroed `new Shared<T>[n]` slot can hand one out as null. |
 | `noundef` | Always. Axle parameters are fully initialised at every call site. |
 
 `bool`, `i32` and similar scalars get `noundef` but not `nonnull`, since they

@@ -27,7 +27,7 @@ use axle_hir_facts::place::addr_taken;
 /// Each local is classified once over the whole body:
 ///
 /// - `Origin::Fresh(id)` — initialised from a fresh, self-contained
-///   array allocation (`ArrayRepeat` / `MallocArray` / `ArrayInit`)
+///   array allocation (`ArrayRepeat` / `NewArray` / `ArrayInit`)
 ///   and never reassigned. Two locals with **different** `Fresh` ids
 ///   are provably distinct buffers.
 /// - `Origin::AliasOf(other)` — initialised as a bare rebind

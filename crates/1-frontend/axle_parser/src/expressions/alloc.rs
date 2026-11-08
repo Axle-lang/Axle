@@ -1,18 +1,11 @@
 //! Allocation expressions: `new ClassName(args)` and `new T[count]`.
 
-use axle_ast::{AxleType, DataInit, Expression, ExpressionKind, Span};
+use axle_ast::{AxleType, Expression, ExpressionKind, Span};
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages;
 use crate::parser::{Parser, Speculation};
-
-/// The spelling of the retired `new shared C(..)` modifier.
-const RETIRED_NEW_MODIFIER_SHARED: &str = "shared";
-
-/// The modifier of `new unzeroed T[n]`.
-const UNZEROED_ARRAY_MODIFIER: &str = "unzeroed";
 
 impl Parser {
     /// The element type of `new T[count]` and the `[` that opens the count:
@@ -23,9 +16,7 @@ impl Parser {
     /// "this is `new C(..)`": the caller rewinds and takes the constructor path.
     fn parse_array_allocation_head(&mut self) -> Result<AxleType, ParseError> {
         let mut element_type = self.parse_base_type()?;
-        let mut links = 0;
         while self.check(&Token::LBracket) && matches!(self.peek_ahead(1), Token::RBracket) {
-            self.count_chain_link(&mut links)?;
             self.advance();
             self.advance();
             element_type = AxleType::Array {
@@ -41,7 +32,6 @@ impl Parser {
     fn finish_new_array(
         &mut self,
         element_type: AxleType,
-        data_init: DataInit,
         start: Span,
     ) -> Result<Expression, ParseError> {
         let count = self.parse_expression()?;
@@ -50,28 +40,9 @@ impl Parser {
             ExpressionKind::NewArray {
                 element_type,
                 count: Box::new(count),
-                data_init,
             },
             start,
         ))
-    }
-
-    /// Consume the `unzeroed` of `new unzeroed T[n]` when it is the modifier.
-    ///
-    /// The word is a modifier only when a type follows it: `new unzeroed(…)` builds
-    /// a class of that name and `new unzeroed[n]` an array of it, so neither is
-    /// taken.
-    fn take_data_init_modifier(&mut self) -> DataInit {
-        let Token::Identifier(word) = self.peek() else {
-            return DataInit::Zeroed;
-        };
-        let type_follows = matches!(self.peek_ahead(1), Token::Identifier(_))
-            || Self::is_type_token(&self.peek_ahead(1));
-        if word != UNZEROED_ARRAY_MODIFIER || !type_follows {
-            return DataInit::Zeroed;
-        }
-        self.advance();
-        DataInit::Unzeroed
     }
 
     /// Parse `sizeof<T>()`.
@@ -107,50 +78,15 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::OffsetOf { target_type, field }, start))
     }
 
-    /// Refuse `new shared C(..)`, pointing at `shared`.
-    ///
-    /// `shared` is an ordinary name, so `new shared(1)` builds a class of that
-    /// name; only a second identifier after it is the retired modifier.
-    fn refuse_retired_new_shared(&self) -> Result<(), ParseError> {
-        let Token::Identifier(modifier) = self.peek() else {
-            return Ok(());
-        };
-        if modifier != RETIRED_NEW_MODIFIER_SHARED {
-            return Ok(());
-        }
-        let Token::Identifier(class_name) = self.peek_ahead(1) else {
-            return Ok(());
-        };
-        Err(ParseError::with_hint(
-            messages::ERR_NEW_SHARED_RETIRED,
-            self.current_span(),
-            messages::new_shared_retired_hint(&class_name),
-        ))
-    }
-
     /// Parse `new ClassName(args)` or `new T[count]`.
     pub(super) fn parse_new(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::New)?;
-        // The word after `new`, which is the modifier when one is taken: where the
-        // refusal below points, since it names that word.
-        let modifier = self.current_span();
-        let data_init = self.take_data_init_modifier();
         match self.with_speculation(Self::parse_array_allocation_head) {
-            Speculation::Fit(element_type) => {
-                return self.finish_new_array(element_type, data_init, start)
-            }
+            Speculation::Fit(element_type) => return self.finish_new_array(element_type, start),
             Speculation::Refused(error) => return Err(error),
             Speculation::NoFit => {}
         }
-        if data_init == DataInit::Unzeroed {
-            return Err(ParseError::with_hint(
-                messages::ERR_UNZEROED_NEEDS_AN_ARRAY,
-                modifier,
-                messages::HINT_UNZEROED_NEEDS_AN_ARRAY,
-            ));
-        }
-        self.refuse_retired_new_shared()?;
         let class_name = self.expect_identifier()?;
         let generic_args = self.maybe_parse_type_args()?;
         let args = self.parse_call_args()?;

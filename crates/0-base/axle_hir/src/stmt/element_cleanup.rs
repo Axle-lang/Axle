@@ -208,7 +208,7 @@ impl ArrayElementCleanup {
     /// The one classifier shared by `hir_passes::drop_insertion` (a
     /// local `T[]`'s scope-exit cleanup), `hir_builder::synth_dtor`
     /// (an owned `T[]` field's destructor cleanup) and
-    /// `hir_analyses::alloc_routing` (whether a `malloc<T>(n)` buffer must be
+    /// `hir_analyses::alloc_routing` (whether a `new T[n]` buffer must be
     /// zeroed for that walk).
     ///
     /// `owns` is the evidence, and it gates the two arms that **release
@@ -309,7 +309,8 @@ impl ArrayElementCleanup {
             return Self::FreeString;
         }
         // Exhaustive (CONV-003): a new owning type answered `None` here would
-        // skip `zero_data_for`'s zero-init and tear down uninitialised bytes.
+        // go unreleased, and one wrongly answered a release would tear down
+        // bytes nothing zeroed.
         // Its twin `slot_ownership::classify` breaks on a new `HirType` too.
         match elem {
             // Returned above whatever the evidence says.
@@ -622,7 +623,7 @@ mod tests {
     /// Every type the terminal arm answers for, under the *widest* evidence and
     /// a registry granting every class a destructor — so a `None` is that arm's
     /// verdict and not a withheld precondition. An arm flipped to a release
-    /// would tear down bytes `zero_data_for` never had zeroed, and none of the
+    /// would tear down bytes nothing had zeroed, and none of the
     /// tests above would say so — each names the one type it already cared
     /// about.
     #[test]

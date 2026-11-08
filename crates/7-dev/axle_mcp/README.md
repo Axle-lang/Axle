@@ -56,7 +56,7 @@ and where it dies*. The two are kept apart on purpose — one fact, one place.
 
 `released_by` names the statement the compiler inserted —
 `DropOwnedObject`, `FreeArray`, `DropArray`, `StringFree`, `DropEnumPayload`,
-`CloseStdlibHandle`, `StackDtor` — or `Free (written by hand)` for a `free`
+`CloseStdlibHandle`, `StackDtor` — or `Free (written by hand)` for a `drop`
 the author wrote. A compiler-decided release and an author's read the same,
 which is the point: the question "who frees this" has one answer whoever
 decided it.

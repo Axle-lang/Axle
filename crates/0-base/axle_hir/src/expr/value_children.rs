@@ -56,7 +56,7 @@ impl HirExpr {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::ArrayConcat { .. }
@@ -133,7 +133,7 @@ impl HirExpr {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::ArrayConcat { .. }

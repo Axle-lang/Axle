@@ -98,7 +98,7 @@ impl PointerNullability {
     /// across a function boundary — a parameter or a return.
     ///
     /// A pointer type is non-null by construction except `Shared<T>`, which a
-    /// zeroed `malloc<Shared<T>>(n)` slot hands out as a null: that one needs
+    /// zeroed `new Shared<T>[n]` slot hands out as a null: that one needs
     /// the proof. A wrong `nonnull` lets LLVM fold the refcount null guards the
     /// value's own operations keep, so the default runs towards withholding it.
     pub fn admits_nonnull_attr(self, ty: &crate::HirType) -> bool {
@@ -129,7 +129,7 @@ impl PointerNullability {
     ///   result, is null whenever the upgrade failed;
     /// * **does the value come out of a container** — a field or an element.
     ///   `zero_init` zeroes an instance whose constructor does not write every
-    ///   field, and `zero_data` zeroes a buffer's capacity, so such a slot holds
+    ///   field, and `DataInit::Zeroed` clears a buffer's capacity, so such a slot holds
     ///   a null the non-nullable element type denies. The array teardown walk
     ///   already guards on exactly this reading; this is the same rule, asked
     ///   once, for every refcount site.
@@ -206,7 +206,7 @@ impl PointerNullability {
             | crate::HirExprKind::ArenaAlloc(_)
             | crate::HirExprKind::HeapAlloc(_)
             | crate::HirExprKind::SharedAlloc(_)
-            | crate::HirExprKind::MallocArray(_)
+            | crate::HirExprKind::NewArray(_)
             | crate::HirExprKind::StructInit(_)
             | crate::HirExprKind::ArrayInit(_)
             | crate::HirExprKind::HeapArrayInit { .. }
@@ -259,7 +259,7 @@ impl PointerNullability {
 /// keeps a null guard on a refcount operand, so a new projection variant must
 /// break the build rather than fall to the `false` arm and silently take the
 /// guard away. A slot is written by a memset before it is written by the
-/// program (`zero_init`, `zero_data`), which is exactly how a non-nullable type
+/// program (`zero_init`, `DataInit::Zeroed`), which is exactly how a non-nullable type
 /// comes to hold a null; a value a frame holds directly never passes through
 /// one.
 fn reads_out_of_a_container(e: &crate::HirExpr) -> bool {
@@ -300,7 +300,7 @@ fn reads_out_of_a_container(e: &crate::HirExpr) -> bool {
         | K::ArenaAlloc(_)
         | K::HeapAlloc(_)
         | K::SharedAlloc(_)
-        | K::MallocArray(_)
+        | K::NewArray(_)
         | K::StructInit(_)
         | K::ArrayInit(_)
         | K::HeapArrayInit { .. }

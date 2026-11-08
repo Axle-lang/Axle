@@ -28,8 +28,8 @@
 //!
 //! `ReclaimSlot` null-skips the slot it reads, which is sound only because the
 //! buffer's slots are either live or null. That is the allocation's own stamp:
-//! `hir_analyses::alloc_routing` zeroes a `malloc<T>(n)` whose element carries a
-//! per-slot teardown (`HirMallocArray::zero_data`), and the proof admits only
+//! `hir_analyses::alloc_routing` zeroes a `new T[n]` whose element carries a
+//! per-slot teardown (`HirNewArray::data_init`), and the proof admits only
 //! element shapes classification names a cleanup for — the same population. A
 //! literal buffer writes every slot. Neither half re-derives the other.
 

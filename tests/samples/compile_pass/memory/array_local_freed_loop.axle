@@ -1,7 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// Audit L-4 (real scope): a heap array local (`malloc<i8>` → libc tier)
-// is now freed at scope exit. Looping 100× turns a double-free (if the
+// A heap array local (`new i8[n]` → libc tier) is freed at scope exit. Looping 100× turns a double-free (if the
 // buffer were also freed elsewhere) or a free-of-stack into a
 // SIGSEGV/abort; exit 0 proves the per-iteration buffer is released
 // exactly once and the program stays correct.

@@ -209,7 +209,7 @@ The unified fixpoint must not accidentally re-propose a refused shape
 | Refusal | Why it must not recur | Guard in this design |
 |---|---|---|
 | **F4** branch-partial arena = use-after-return | The `as_control_flow`/`for_each_branch` rule marks **all** branches all-or-nothing (test `conditional_branches_both_stay_heap_all_or_nothing`). | The merge keeps S3/A3 unchanged (always `mark_frame` every branch); it adds edges **only** for the unconditional-aggregate arms (A5/A6/A7), never for conditional branches. T4 below catches a regression. |
-| **F5** `MallocArray` arena tier (codegen hard-errors on `ArenaBump`) | `MallocArray` is a dynamic array; codegen has no array-arena tier. | `MallocArray` is **not** an alloc origin in `collect_alloc_ids` / `OriginMap::resolve` — it stays in the enumerated no-decision arm. The merge must **not** add it as a promotable node. |
+| **F5** `NewArray` arena tier (codegen hard-errors on `ArenaBump`) | `NewArray` is a dynamic array; codegen has no array-arena tier. | `NewArray` is **not** an alloc origin in `collect_alloc_ids` / `OriginMap::resolve` — it stays in the enumerated no-decision arm. The merge must **not** add it as a promotable node. |
 | **F9** `SharedAlloc` → owned = UAF | An out-of-view alias breaks the refcount. | `StackPromoter` rewrites **only `HeapAlloc`**; `SharedAlloc` is force-escaped by A8/S8 and never rewritten. The merge keeps "promote `HeapAlloc` only" — a `SharedAlloc` never becomes `StackAlloc`. |
 
 None of F4/F5/F9 is re-opened by the *bounded* alternative (§7) either, because

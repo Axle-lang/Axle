@@ -415,8 +415,8 @@ the stamp, so who owes a release is the same answer at every level. Reading the
 surviving `HeapAlloc` shape instead is what left an owned local in an `async`
 body with no destructor.
 
-**A third verdict, for `malloc<T>(k)`.** The same row also stamps
-[`FrameConfinement`] on each `MallocArray` (`hir_passes::escape::frame_confinement`).
+**A third verdict, for `new T[k]`.** The same row also stamps
+[`FrameConfinement`] on each `NewArray` (`hir_passes::escape::frame_confinement`).
 It is not about a `HeapAlloc`'s release but about a buffer's *placement*: a
 constant-count buffer of plain scalars, bound by its `let` to a local that is
 never re-bound and only indexed or measured, can only be reached from its own
@@ -468,7 +468,7 @@ storage:
 - **A scalar buffer the callee builds where it returns it.** A callee with a
   body whose declared result is a buffer of scalars (`i8[]`, `i64[]`) and every
   return path of which — and its tail — **is** the allocation expression
-  (`return malloc<i8>(n);`, an array literal) reaches no operand: the buffer
+  (`return new i8[n];`, an array literal) reaches no operand: the buffer
   holds no pointer, and no local named it that the body could have parked in an
   operand's field first. `hir_passes::drop_insertion::elements::fresh_arrays` collects the
   set; a builder that fills a local and returns it is outside it, because
@@ -495,7 +495,7 @@ an answer released storage the caller had just been handed:
 
 ### A fresh local that is also parked is not fresh
 
-`let b = malloc<i8>(n); self.buf = b; return b;` returns an allocation made on
+`let b = new i8[n]; self.buf = b; return b;` returns an allocation made on
 the path, and a second owner holds it: the receiver's field. The verdict stays
 `Unproven` for any name the body uses anywhere but as one of these
 (`parked_locals`):
@@ -613,10 +613,10 @@ Readers of the fact:
 - Promotion is decided per function. What crosses a call is read off the
   callee's retention facts (above), and a value passed to a callee the compiler
   cannot name is considered retained.
-- Doesn't rewrite dynamic arrays (`MallocArray`). Only `HeapAlloc` is rewritten,
-  and `malloc<T>(n)` is its own node kind; a frame-confined constant-count
+- Doesn't rewrite dynamic arrays (`NewArray`). Only `HeapAlloc` is rewritten,
+  and `new T[n]` is its own node kind; a frame-confined constant-count
   buffer is placed by `alloc_routing` from the `FrameConfinement` stamp instead,
-  and every other `MallocArray` stays heap.
+  and every other `NewArray` stays heap.
 - Classes with a `drop()` destructor stay stack-promotable; this pass does not
   itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with
   a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct
@@ -639,7 +639,7 @@ Readers of the fact:
 | Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_hir_facts::ownership`, reaching fresh results but not projections. |
 | Releasing the object that held a returned field | Not performed. The object leaks, and the field stays owned by it. | A handover that moves the field out of the object before its teardown. |
 | Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_hir_facts::call`. |
-| Dynamic arrays (`MallocArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; there is no arena tier for it. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
+| Dynamic arrays (`NewArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; there is no arena tier for it. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
 | A buffer passed to a borrowing callee | Not frame-confined: any appearance beyond an index or `.length` names the local. | A per-callee retention proof in `frame_confinement`, reading `OwnershipFacts` as `collect_escaped_block` does. |
 
 [`AllocEscape`]: ../../sema/transforms/escape-promote.md

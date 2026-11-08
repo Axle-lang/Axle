@@ -6,7 +6,7 @@ A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagno
 
 ## Disallowed
 
-- **Allocation** (`malloc<T>`, `new`, `arena_alloc`)
+- **Allocation** (`new T[n]`, `new`, `arena_alloc`)
 - **String operations** (kernels operate on numeric / POD)
 - **Virtual method calls**
 - **Exceptions** (a `! E` throwing signature, `try` / `catch`, `throw`)

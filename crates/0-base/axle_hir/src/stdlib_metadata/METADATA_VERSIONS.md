@@ -1147,13 +1147,13 @@ see, so the version is the whole gate here.
 
 ## 73 — a `malloc<T>(k)` buffer states whether it lives in its frame
 
-**What changed:** `HirMallocArray` gains `confinement: FrameConfinement`, written after
+**What changed:** `HirNewArray` gains `confinement: FrameConfinement`, written after
 `zero_data` (`supersedes` is `#[serde(skip)]` and writes nothing). `FrameConfinement` is the
 two-variant enum `{ Escapes, Confined }`; a buffer is `Confined` when its one binding is never
 re-bound and only indexed or measured, and sema may then place a constant-count, plain-scalar
 buffer in an entry-block slot instead of on the heap.
 
-**Why the bytes move:** a one-byte variant index is inserted in the middle of every `MallocArray`
+**Why the bytes move:** a one-byte variant index is inserted in the middle of every `NewArray`
 expression a carried body holds, so a stale reader takes it for the first byte of the next field
 (the node's trailing fields or the following sibling expression) and decodes the rest of the body
 out of phase.
@@ -1171,7 +1171,7 @@ index already written where it was, so only the tag space grows, and the naming 
 gates is carried in the same body, so the two must travel together or not at all.
 
 **Snapshot:** unmoved — a one-byte enum is absorbed by the padding of the widest `HirExprKind`
-variant, and the default `HirFunction` carries no `MallocArray`, so the encoded length is the same.
+variant, and the default `HirFunction` carries no `NewArray`, so the encoded length is the same.
 
 ## 74 — a `dyn Trait` value owes a teardown selected at run time
 
@@ -1224,11 +1224,11 @@ the encoded-length pins do not move either.
 
 ## 76 — an array allocation states what its slots hold
 
-**What changed:** one serialized `HirMallocArray` field, `init: ArrayInit`
+**What changed:** one serialized `HirNewArray` field, `init: ArrayInit`
 (`Unspecified` or `Zeroed`), inserted after `elem`. `new T[n]` promises zeroed
 slots; the stdlib's own `malloc<T>(n)` leaves scalar slots uninitialised.
 
-**Why the bytes move:** `HirMallocArray` is carried inside every body a generic
+**Why the bytes move:** `HirNewArray` is carried inside every body a generic
 stdlib method exports, and bincode is positional: the new enum is written as a
 variant index right after the element type, so every field after it reads one
 byte off. A stale v75 blob read under this layout would take the old `count`
@@ -1238,3 +1238,27 @@ expression's first byte as the init tag.
 decoded from the wrong bytes in a stdlib generic body (`ArrayList`, `HashMap`
 growth) — a wrong allocation size, silently. No `#[serde(default)]` helps:
 bincode reports no missing field.
+
+## 77 — an array allocation states what its slots hold once, as an enum
+
+**What changed:** two serialized `HirNewArray` fields move. `init: ArrayInit` is
+gone: every array allocation is `new T[n]` now, so there is no second spelling
+for the field to distinguish. And `zero_data: bool` becomes
+`data_init: DataInit` (`Zeroed` or `Uninitialised`), at the same position after
+`runtime_check`: the clearing decision is a proof `uninit_alloc` can now make
+for a `new T[n]`, and a stdlib generic body carries the stamp it was given.
+
+**Why the bytes move:** `HirNewArray` is carried inside every body a generic
+stdlib method exports, and bincode is positional: dropping the tag after `elem`
+shifts every later field one byte earlier, and an enum tag is not the width of
+the `bool` it replaces. A stale v76 blob read under this layout would take the
+first byte of the strategy as the start of `count`'s discriminant.
+
+**What the mis-decode would have cost:** a bounds count or a buffer strategy
+decoded from the wrong bytes in a stdlib generic body (`ArrayList`, `HashMap`
+growth) — a wrong allocation size, silently, or a buffer whose zeroing was read
+as its absence. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** to be re-read from the pinned-shape test; the removed tag and the
+widened stamp are bytes of a variant inside `HirExprKind`, which may or may not
+move a `size_of` pin.

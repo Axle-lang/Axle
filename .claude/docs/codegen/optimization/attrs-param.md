@@ -91,7 +91,7 @@ the return plan reads against `HirFunction::return_nullability`. It builds on
 pointer wrappers:
 
 - `HeapOwned<T>` (always non-null)
-- `HeapShared<T>` — **only with a proof**. A zeroed `malloc<Shared<T>>(n)`
+- `HeapShared<T>` — **only with a proof**. A zeroed `new Shared<T>[n]`
   slot hands one out as null (`keep(cells[1])`, `return cells[i]`), so a
   parameter needs `HirParameter::nullability` (every call site proves its
   argument, `hir_passes::nullability::param_nullability`) and a return needs
@@ -218,7 +218,7 @@ return-nullness / freshness is the FFI author's contract.
 
 - An out-of-memory `new` raises a catchable exception rather than answering null.
 - An "absent" value is typed `Nullable<T>`, for which `is_nonnull_pointer` is false.
-- A `shared<T>` can return null — a zeroed `malloc<Shared<T>>(n)` slot holds
+- A `shared<T>` can return null — a zeroed `new Shared<T>[n]` slot holds
   one — so it earns `nonnull` only from the `return_nullability` proof.
 - `noundef` holds because Axle exposes no uninitialised or `poison` value.
 

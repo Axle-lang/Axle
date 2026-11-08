@@ -4,7 +4,7 @@
 //! another name, so nothing can outlive the frame that owns it: its release is
 //! the one fact its initialiser states, and it may live in that frame. Two
 //! consumers ask the same question of the same body and must read one answer —
-//! the stamp that confines a `malloc<T>(k)` buffer to its frame
+//! the stamp that confines a `new T[k]` buffer to its frame
 //! (`hir_passes::escape`) and the scope-exit release that withholds a free for
 //! it (`drop_insertion`) — which is why it lives here and not in either.
 //!

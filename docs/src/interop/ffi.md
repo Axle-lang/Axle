@@ -59,8 +59,8 @@ surfaces as a crash or silent corruption at run time.
 
 The stdlib already binds the libc memory routines and the libm
 transcendentals — import them instead of re-declaring them. The libc
-bindings carry a `libc_` prefix, because `malloc` is an Axle
-keyword and the prefix keeps the family together: `use std::ffi::libc::libc_malloc;`, `libc_free`, `libc_memset`,
+bindings carry a `libc_` prefix, which keeps the family together and leaves the
+bare C names to the runtime: `use std::ffi::libc::libc_malloc;`, `libc_free`, `libc_memset`,
 `libc_memcpy`. The libm ones keep their C names:
 `use std::ffi::libm::sqrt;`, `sin`, `log`, …
 

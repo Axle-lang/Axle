@@ -198,14 +198,14 @@ impl OwnershipScan<'_> {
     }
 
     /// `true` when `value` is a buffer whose slots are the field's own: a
-    /// `malloc<T>(n)` (zeroed, so its slots are null until written), a literal
+    /// `new T[n]` (zeroed, so its slots are null until written), a literal
     /// every element of which is a fresh unique object, or a clean single-owner
     /// temp holding one. `ArrayRepeat` and `ArrayConcat` are refused: the first
     /// writes one object into every slot, the second copies element pointers out
     /// of two arrays, so both make the slots aliases.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
         match &peel_transparent(value).kind {
-            HirExprKind::MallocArray(_) => true,
+            HirExprKind::NewArray(_) => true,
             HirExprKind::ArrayInit(elements) => {
                 elements.iter().all(|e| self.moves_in_unique_object(e))
             }

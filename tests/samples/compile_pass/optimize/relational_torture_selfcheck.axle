@@ -16,8 +16,8 @@
 // can verify by hand, and returns the number of the first claim that fails.
 // A miscompile therefore names the invariant it broke. Two standing rules:
 //
-//   * EVERY slot of EVERY buffer is written before it is read — `malloc` does
-//     not zero, and a read of uninitialised heap is not a test of anything.
+//   * EVERY slot of EVERY buffer is written before it is read — `new T[n]` zeroes,
+//     but a read of a slot nobody wrote tests the allocator, not the compiler.
 //   * every expected value is derivable from a closed form stated in a comment,
 //     never from "whatever the compiler printed last time".
 //

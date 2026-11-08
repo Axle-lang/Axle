@@ -324,7 +324,7 @@ fn rematerialisable(e: &HirExpr) -> bool {
 /// The length a receiver's stamp establishes, `None` when it establishes none.
 ///
 /// One reading, from the stamp `hir_analyses::len_source` left on the access.
-/// A `malloc<T>(n)` binding is typed `T[]`, so its index receiver is stamped
+/// A `new T[n]` binding is typed `T[]`, so its index receiver is stamped
 /// `Header` — or `Const(n)` when the count is literal, which is the more
 /// precise description of the same buffer and folds the size test at compile
 /// time. Nothing recovers a length the stamp does not carry: a second answer to

@@ -293,7 +293,7 @@ impl HirVisit for UseScan<'_> {
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }

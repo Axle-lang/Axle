@@ -266,8 +266,7 @@ impl BodyShape<'_> {
             ExpressionKind::FunctionCall { .. } => {
                 Some(CarryRefusal::Construct("a call to a free function"))
             }
-            ExpressionKind::Malloc { .. }
-            | ExpressionKind::NewArray { .. }
+            ExpressionKind::NewArray { .. }
             | ExpressionKind::SizeOf(_)
             | ExpressionKind::OffsetOf { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))

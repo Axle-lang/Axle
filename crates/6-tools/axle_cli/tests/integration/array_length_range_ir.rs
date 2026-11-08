@@ -9,7 +9,7 @@ use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 
-/// Indexes a `malloc<i32>(4)` array through a parameter, so the guard reads
+/// Indexes a `new i32[4]` array through a parameter, so the guard reads
 /// the length out of the header rather than a folded constant.
 const SAMPLE: &str =
     "tests/samples/compile_pass/arrays/index_i64_min_on_a_dynamic_array_traps.axle";

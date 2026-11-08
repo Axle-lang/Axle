@@ -19,9 +19,9 @@ class Ring {
         self.mask = 15;
         self.len = 0;
         self.data = new i64[16];
-        // `malloc` does not zero. `slot()` reads `h & mask` over the WHOLE
+        // This test must not lean on the zero-fill of `new T[n]`. `slot()` reads `h & mask` over the WHOLE
         // [0, cap) range while `push` only ever writes [0, len) — so without
-        // this fill the masked reads land on uninitialised heap and the
+        // this fill the masked reads land on slots nothing wrote and the
         // program's result varies run to run, which made this sample's
         // EXPECTED_EXIT a coin flip rather than a gate.
         let mut z : i64 = 0;

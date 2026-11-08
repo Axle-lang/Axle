@@ -14,14 +14,14 @@ dedicated HIR variants. No static `Shared::` spelling exists.
 
 ## Surface verbs
 
-The transitions are written as prefix verbs. Each lowers to the HIR node the
-transition has always had, so no pass after sema learns a new shape.
+The transitions are written as prefix verbs. Each lowers to the HIR node that
+names the transition, so no pass after sema learns a new shape.
 
 | Surface | Lowering | Owner |
 |---|---|---|
 | `share x` | `ShareOwned(x)` | `hir_builder::expr::mem::ownership_verbs::share` |
 | `share new C(..)` | `SharedAlloc` — one block, no copy | the same function, through `allocation::new_expr` with `AllocShape::Shared` |
-| `share new T[n]` | `MallocArray` typed `Shared<T[]>` | `shared_call::share_array_allocation` |
+| `share new T[n]` | `NewArray` typed `Shared<T[]>` | `shared_call::share_array_allocation` |
 | `unshare s` | `TryUnwrapShared` | `ownership_verbs::transition` |
 | `downgrade s` | `Downgrade` | `ownership_verbs::transition` |
 | `upgrade w` | `UpgradeWeak` | `ownership_verbs::transition` |
@@ -76,7 +76,7 @@ The verbs reach the dedicated forms through `axle_sema::hir_builder::expr::mem::
 ### Arrays are not a transition
 
 `share new T[n]` produces no `ShareOwned`. `shared_call::share_array_allocation`
-retypes the `MallocArray` itself as the handle. `alloc_routing` then places it
+retypes the `NewArray` itself as the handle. `alloc_routing` then places it
 in the shared tier (`HirAllocStrategy::SharedAlloc`). The array is born shared,
 and nothing is copied or freed at the call. The layout is in
 [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).

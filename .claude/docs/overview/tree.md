@@ -390,7 +390,7 @@ src/
     closure.rs                               178
     effect.rs                                143
     evaluation.rs                             82
-    malloc_array.rs                           60
+    new_array.rs                           60
     mod.rs                                   547
     predicates.rs                            399
     project.rs                               304

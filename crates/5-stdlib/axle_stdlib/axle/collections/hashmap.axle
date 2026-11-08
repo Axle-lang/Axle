@@ -73,9 +73,9 @@ class HashMap<K, V> {
         self.len = 0;
         self.tombstones = 0;
 
-        self.meta = malloc<i8>(initialCap + metaMirror);
-        self.keys = malloc<K>(initialCap);
-        self.values = malloc<V>(initialCap);
+        self.meta = new i8[initialCap + metaMirror];
+        self.keys = new K[initialCap];
+        self.values = new V[initialCap];
 
         let metaLen : i64 = initialCap + metaMirror;
         let mut i : i64 = 0;
@@ -363,9 +363,9 @@ class HashMap<K, V> {
         self.len = 0;
         self.tombstones = 0;
 
-        self.meta = malloc<i8>(newCap + metaMirror);
-        self.keys = malloc<K>(newCap);
-        self.values = malloc<V>(newCap);
+        self.meta = new i8[newCap + metaMirror];
+        self.keys = new K[newCap];
+        self.values = new V[newCap];
 
         let metaLen : i64 = newCap + metaMirror;
         let mut i : i64 = 0;

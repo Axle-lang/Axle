@@ -12,7 +12,7 @@ fn allocates(f: &HirFunction) -> bool {
     struct Seen(bool);
     impl HirVisit for Seen {
         fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::MallocArray(_)) {
+            if matches!(e.kind, HirExprKind::NewArray(_)) {
                 self.0 = true;
             }
             walk_hir_expr(self, e);

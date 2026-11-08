@@ -214,7 +214,7 @@ is a separate question from how long the buffer is.
 **The `Header` load's `!invariant.load` is conditional.** The metadata claims the
 word at `ptr - 8` never changes, and `realloc_idiom` withdrew that: a stamped
 `HirReallocSource` makes codegen grow the block through
-`__axle_runtime_buffer_realloc` (`mem/malloc_array.rs`), which extends it **in
+`__axle_runtime_buffer_realloc` (`mem/new_array.rs`), which extends it **in
 place** whenever the allocator can and then rewrites the same header word — and
 moves it when it cannot, or when the buffer is one of the huge tier's mappings.
 With the metadata attached, LLVM could answer a post-grow bounds guard from a
@@ -240,7 +240,7 @@ Codegen reads the stamp and the count sema proved stable; it decides neither.
 ### Dynamic-array bounds
 
 For dynamic arrays (`T[]`), a header carries size + len. The static element count
-for `T[N]`, a `T[N]` filled with a value `v`, and `malloc<T>(N)` locals is read from
+for `T[N]`, a `T[N]` filled with a value `v`, and `new T[N]` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
@@ -287,7 +287,7 @@ and codegen transcribes the kind:
 | `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`crates/2-sema/axle_sema/src/hir_builder/expr/mem/shared_array.rs`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
 
 Codegen answers both kinds in `expr/casts.rs` (`shared_array_payload` for the
-array form). The array handle is laid out by `mem/malloc_array.rs`: in the
+array form). The array handle is laid out by `mem/new_array.rs`: in the
 shared tier the allocation hands back the header's own address, not the
 elements'.
 
