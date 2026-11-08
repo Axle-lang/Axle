@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// A local that holds a class with a destructor and is assigned a new object runs
+// the destructor of every object it held: each superseded one at the overwrite, the
+// last at scope exit. A frame slot is torn down once, over whatever it holds last,
+// so such an object does not live in the frame; the program answered correctly and
+// two of the three destructors never ran.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn count(cell : i64) : i32 {
+    let mut seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    return seen;
+}
+
+fn twice(cell : i64) : void {
+    let mut g : Guard = new Guard(cell);
+    g = new Guard(cell);
+}
+
+fn on_one_path(cell : i64, again : bool) : void {
+    let mut g : Guard = new Guard(cell);
+    if (again) { g = new Guard(cell); }
+}
+
+fn every_turn(cell : i64) : void {
+    let mut g : Guard = new Guard(cell);
+    let mut i : i32 = 0;
+    while (i < 3) {
+        g = new Guard(cell);
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    twice(cell);
+    if (count(cell) != 2) { return 1; }
+    on_one_path(cell, true);
+    if (count(cell) != 4) { return 2; }
+    on_one_path(cell, false);
+    if (count(cell) != 5) { return 3; }
+    every_turn(cell);
+    if (count(cell) != 9) { return 4; }
+
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    return 0;
+}

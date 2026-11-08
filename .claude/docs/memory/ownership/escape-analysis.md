@@ -156,6 +156,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   lets the later stages treat them alike; the arena sub-pass then promotes the
   declaration value with its finalizer like the stores. The cost is a stack
   promotion the declaration could have had.
+- **A class with a destructor stored into a reassigned local.** The same two
+  tiers meet outside any loop: a frame slot is torn down once, over whatever it
+  holds last, so `let mut g = new Guard(); g = new Guard();` would run one
+  destructor of two. A value whose class runs a destructor
+  (`HirProgram::destructor_classes`, synthesised field releases included) stored
+  into a local keeps both the stored object and the declaration off the stack
+  (`is_torn_down`, `escape/collector/mod.rs`), so each superseded object is
+  released at its overwrite and the last at scope exit.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
 flowing into a borrow stays a stack candidate. What the rule turns on is

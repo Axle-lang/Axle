@@ -120,16 +120,17 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 /// which `drop_insertion` and `alloc_routing` read through one classifier.
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
+    let torn_down = program.destructor_classes();
     {
         let HirProgram {
             functions, lambdas, ..
         } = &mut *program;
         for function in functions.iter_mut() {
-            let escaped = collect_escaped_block(&function.body, &facts);
+            let escaped = collect_escaped_block(&function.body, &facts, &torn_down);
             EscapeStamper::new(escaped).visit_block(&mut function.body);
         }
         for lambda in lambdas.iter_mut() {
-            let escaped = collect_escaped_block(&lambda.body, &facts);
+            let escaped = collect_escaped_block(&lambda.body, &facts, &torn_down);
             EscapeStamper::new(escaped).visit_block(&mut lambda.body);
         }
     }
