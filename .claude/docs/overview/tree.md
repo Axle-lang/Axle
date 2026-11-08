@@ -202,7 +202,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3627  (29 fichiers)
+  abi/                                      3632  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -221,7 +221,7 @@ src/
     program_symbol.rs                         45
     reactor_symbol.rs                         54
     rtti.rs                                   91
-    runtime_env.rs                            32
+    runtime_env.rs                            37
     runtime_ffi_symbol.rs                    121
     runtime_symbol.rs                         32
     stdlib_math.rs                           228

@@ -17,11 +17,15 @@
 //!
 //! # How a run is ended, and why in that order
 //!
-//! `SIGINT` first, then `SIGKILL` after a grace period. The order is the whole
-//! point: a sampling profiler holds its buffer in memory and writes it out
+//! A request to stop first, then a kill after a grace period. The order is the
+//! whole point: a sampling profiler holds its buffer in memory and writes it out
 //! when interrupted, so killing it outright throws the samples away. The same
-//! is true of the program's own at-exit reporting. `SIGKILL` is only the
-//! answer for a child that ignored the first signal.
+//! is true of the program's own at-exit reporting. The kill is only the answer
+//! for a child that ignored the request.
+//!
+//! The request is `SIGINT` on unix and, on Windows, a named event the child
+//! opens (`AXLE_PROFILE_STOP`): there is no signal to send a process outside the
+//! console group, and `TerminateProcess` skips every exit hook.
 //!
 //! Ctrl-C is the same path. The terminal sends `SIGINT` to the whole
 //! foreground group, so the child already has it; what this adds is that
@@ -64,15 +68,26 @@ pub struct Supervised {
 /// larger.
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
-/// How long a child gets to act on `SIGINT` before it is killed.
+/// How long a child gets to act on the stop request before it is killed.
 ///
 /// Long enough for a profiler to flush a buffer and for an at-exit report to
 /// print; short enough that a hung child does not hold the terminal.
-///
-/// Unix only: Windows has no signal to ask with, so the deadline there goes
-/// straight to `TerminateProcess` and there is nothing to wait out.
-#[cfg(unix)]
 const GRACE: Duration = Duration::from_millis(1500);
+
+/// The `SIGINT` disposition in force before the supervisor replaced it, put back
+/// when this is dropped: a failed spawn leaves the same way a finished run does.
+#[cfg(unix)]
+struct SigintDisposition {
+    previous: libc::sighandler_t,
+}
+
+#[cfg(unix)]
+impl Drop for SigintDisposition {
+    fn drop(&mut self) {
+        // SAFETY: restoring the disposition captured before the run.
+        unsafe { libc::signal(libc::SIGINT, self.previous) };
+    }
+}
 
 #[cfg(unix)]
 pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Supervised> {
@@ -94,8 +109,10 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
     let handler = on_sigint as *const ();
     // SAFETY: `on_sigint` is an `extern "C"` fn that touches one atomic and
     // returns — the only shape a handler may have. The previous disposition
-    // is restored before returning.
-    let previous = unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
+    // is restored when `_disposition` drops.
+    let _disposition = SigintDisposition {
+        previous: unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) },
+    };
 
     // The child keeps the terminal: it is a program the user is watching,
     // and a game with its output swallowed is a game that looks hung.
@@ -153,8 +170,6 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
     };
 
     let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-    // SAFETY: restoring the disposition captured before the run.
-    unsafe { libc::signal(libc::SIGINT, previous) };
 
     let Some((status, rusage)) = outcome else {
         // `wait4` failed: the child is gone and nothing can be read off it.
@@ -201,35 +216,156 @@ fn timeval_ms(tv: libc::timeval) -> f64 {
     tv.tv_sec as f64 * 1000.0 + tv.tv_usec as f64 / 1000.0
 }
 
+/// Set by the console control handler, read by the supervision loop.
+#[cfg(windows)]
+static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The console control handler: Ctrl-C and Ctrl-Break end the run and not the
+/// profiler, which still has a report to write.
+#[cfg(windows)]
+unsafe extern "system" fn on_console_control(kind: u32) -> i32 {
+    use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT};
+
+    if kind == CTRL_C_EVENT || kind == CTRL_BREAK_EVENT {
+        INTERRUPTED.store(true, std::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    0
+}
+
+/// A named, manual-reset event the child can open to learn it must stop.
+///
+/// The name is unique to this supervisor: the process id, and a counter for a
+/// process that supervises several runs.
+#[cfg(windows)]
+struct StopEvent {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    name: String,
+}
+
+#[cfg(windows)]
+impl StopEvent {
+    fn create() -> io::Result<Self> {
+        use std::ffi::CString;
+        use std::process;
+        use std::ptr;
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        use windows_sys::Win32::System::Threading::CreateEventA;
+
+        static RUNS: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "Local\\axle-profile-stop-{}-{}",
+            process::id(),
+            RUNS.fetch_add(1, Ordering::Relaxed)
+        );
+        let c_name = CString::new(name.as_str()).map_err(io::Error::other)?;
+        // SAFETY: `c_name` is NUL-terminated and outlives the call; no security
+        // attributes, manual reset, initially unsignalled.
+        let handle = unsafe { CreateEventA(ptr::null(), 1, 0, c_name.as_ptr().cast()) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { handle, name })
+    }
+
+    /// Ask the child to write its dump and stop.
+    fn signal(&self) {
+        use windows_sys::Win32::System::Threading::SetEvent;
+
+        // SAFETY: `handle` is the open event this value owns.
+        unsafe { SetEvent(self.handle) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StopEvent {
+    fn drop(&mut self) {
+        // SAFETY: `handle` is open, and not used after this.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle) };
+    }
+}
+
+/// The console control handler that turns Ctrl-C into a stop request, removed
+/// when this is dropped so a failure between installing it and the end of the run
+/// cannot leave the profiler deaf to Ctrl-C.
+#[cfg(windows)]
+struct ConsoleHandler;
+
+#[cfg(windows)]
+impl ConsoleHandler {
+    fn install() -> io::Result<Self> {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        // SAFETY: `on_console_control` touches one atomic and returns. It is
+        // removed when the guard drops.
+        if unsafe { SetConsoleCtrlHandler(Some(on_console_control), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(ConsoleHandler)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ConsoleHandler {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        // SAFETY: removes the handler `install` added.
+        unsafe { SetConsoleCtrlHandler(Some(on_console_control), 0) };
+    }
+}
+
 #[cfg(windows)]
 pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Supervised> {
     use std::os::windows::io::AsRawHandle;
+    use std::sync::atomic::Ordering;
 
+    use axle_common::abi::runtime_env;
     use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
     use windows_sys::Win32::System::Threading::GetProcessTimes;
 
-    cmd.stdout(Stdio::inherit())
+    let stop = StopEvent::create()?;
+    cmd.env(runtime_env::PROFILE_STOP_ENV, &stop.name)
+        .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .stdin(Stdio::inherit());
+
+    INTERRUPTED.store(false, Ordering::SeqCst);
+    let _handler = ConsoleHandler::install()?;
 
     let start = Instant::now();
     let mut child = cmd.spawn()?;
     let handle = child.as_raw_handle() as HANDLE;
 
+    let mut asked: Option<Instant> = None;
     let mut ended = Ended::Exited;
     let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(e) => {
+                // A child this supervisor can no longer watch is one nobody will stop.
+                stop.signal();
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
         }
-        if start.elapsed() >= deadline {
-            ended = Ended::TimedOut;
-            // Windows has no `SIGINT` for a process outside this console
-            // group; `TerminateProcess` is what `kill` means here. A sampler
-            // that buffers in the child therefore loses what it had — which
-            // is why the built-in one writes as it goes.
+        let interrupted = INTERRUPTED.load(Ordering::SeqCst);
+        if asked.is_none() && (interrupted || start.elapsed() >= deadline) {
+            ended = if interrupted {
+                Ended::Interrupted
+            } else {
+                Ended::TimedOut
+            };
+            stop.signal();
+            asked = Some(Instant::now());
+        }
+        if asked.is_some_and(|at| at.elapsed() >= GRACE) {
             let _ = child.kill();
             break child.wait().ok();
         }
@@ -274,4 +410,37 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
 fn filetime_ms(ft: windows_sys::Win32::Foundation::FILETIME) -> f64 {
     let ticks = ((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64;
     ticks as f64 / 10_000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run that fails before the child exists must leave nothing installed.
+    #[cfg(windows)]
+    #[test]
+    fn test_a_failed_spawn_leaves_no_console_handler_behind() {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        let mut command = Command::new("axle-no-such-program-for-the-supervisor");
+        assert!(run_supervised(&mut command, Duration::from_secs(1)).is_err());
+        // SAFETY: asks to remove the handler; the answer says whether it was there.
+        let still_installed = unsafe { SetConsoleCtrlHandler(Some(on_console_control), 0) };
+        assert_eq!(still_installed, 0, "the handler outlived the failed run");
+    }
+
+    /// The same, for the `SIGINT` disposition.
+    #[cfg(unix)]
+    #[test]
+    fn test_a_failed_spawn_restores_the_sigint_disposition() {
+        // SAFETY: reads the current disposition and puts it straight back.
+        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+        unsafe { libc::signal(libc::SIGINT, before) };
+        let mut command = Command::new("axle-no-such-program-for-the-supervisor");
+        assert!(run_supervised(&mut command, Duration::from_secs(1)).is_err());
+        // SAFETY: as above.
+        let after = unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+        unsafe { libc::signal(libc::SIGINT, after) };
+        assert_eq!(before, after, "the disposition outlived the failed run");
+    }
 }

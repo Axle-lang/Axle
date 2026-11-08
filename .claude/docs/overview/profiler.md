@@ -98,7 +98,8 @@ Everything lives in `crates/4-runtime/axle_runtime/src/profile/`.
 | `tree.rs` | `ThreadTree` (nodes, a `(parent, fn_id)` index, the live shadow stack), `Node`, `ContextFrames` |
 | `registry.rs` | the process-wide table that owns every tree, the thread-local pointer to one's own, and the snapshot |
 | `dump.rs` | the text format and its writer |
-| `interrupt.rs` | how a run ends: `atexit`, and on unix a `SIGINT` writer thread |
+| `interrupt.rs` | how a run ends: `atexit`, and the writer thread that answers the platform's stop request |
+| `stop_signal.rs` / `stop_event.rs` | the request itself: a `SIGINT` handler on unix, a named event on Windows |
 
 A **node is a call path**, not a function: `render` called from `world` and
 `render` called from `ui` are two nodes. Each carries `calls`, `self_ns` (time in
@@ -156,12 +157,12 @@ leaving and a diagnostic would replace the exit status.
 | Ending | Unix | Windows |
 |---|---|---|
 | `main` returns, or `__axle_exit` | `atexit` writes the dump | `atexit` writes the dump |
-| `--timeout` | supervisor sends `SIGINT` to the group, then `SIGKILL` after a grace period; the writer thread sees the flag, writes, `_exit(130)` | supervisor calls `TerminateProcess`; **no dump is written** |
-| Ctrl-C | same as the timeout | not handled (see Limits) |
+| `--timeout` | supervisor sends `SIGINT` to the group, then `SIGKILL` after a grace period; the writer thread sees the flag, writes, `_exit(130)` | supervisor sets a named event (`AXLE_PROFILE_STOP`), then `TerminateProcess` after the same grace period; the writer thread blocked on the event writes, `_exit(130)` |
+| Ctrl-C | same as the timeout | the supervisor's console handler catches it and sets the event; the child ignores Ctrl-C once it holds the event |
 
 The `SIGINT` handler sets one atomic and nothing else: writing the dump allocates,
 and a signal landing inside `malloc` would deadlock on the allocator's own lock.
-A dedicated thread polls the flag. On Windows the link line must not pass
+A dedicated thread polls the flag on unix and blocks on the event on Windows, which costs nothing until it is signalled. The event is the one stop request there: the process is outside the supervisor's console group, so there is no signal to send, and `TerminateProcess` skips every exit hook. On Windows the link line must not pass
 `/ENTRY:main`, or the CRT's startup is skipped and `atexit` never runs
 ([`../codegen/binary/linker.md`](../codegen/binary/linker.md)).
 
@@ -238,7 +239,6 @@ An agent that wants to know where a program's time went today shells out to
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A program stopped by `--timeout` (and probably Ctrl-C) on Windows | Writes no call tree: `TerminateProcess` skips `atexit`, and the runtime arms no console handler. The report then says the program "did not reach an instrumented function", which is false. | A console control handler or a periodic flush in `profile/interrupt.rs`; a graceful stop request in `supervise.rs`. |
 | An exception caught above the throwing frame | The callee's exit hook never ran; its frame stays on the shadow stack until an enclosing function exits cleanly, so calls made in between are parented under it. Read from the code, not reproduced. | A depth restore at the catch site in `hir_codegen/exceptions/`. |
 | Frames of the standard library and of natives | Whether prebuilt stdlib bitcode carries the hooks is not established. Time inside a native Rust function is the caller's self time either way. | Confirm with `--emit=llvm` on a program calling `ArrayList.add`; hook the folded bitcode or document the boundary. |
 | Allocations made inside the staticlib | Not charged: arena chunks, `Shared<T>` blocks, spawn argument blocks, coroutine frames, task stacks. "Where the memory went" is a floor. | The counter the measured build arms, shared with `--alloc-stats` ([`introspection.md`](introspection.md)). |

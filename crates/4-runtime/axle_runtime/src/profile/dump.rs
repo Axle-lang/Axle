@@ -23,6 +23,7 @@ use axle_common::abi::runtime_env;
 
 use super::tree::{Node, NodeId, ROOT};
 use crate::os_env::{self, MAX_VALUE_BYTES};
+use crate::sync::Mutex;
 
 /// Where the dump goes when the environment names nothing.
 const DEFAULT_PATH: &str = "axle-profile.txt";
@@ -58,10 +59,31 @@ pub(super) fn prime() {
     OUT_PATH.fill(runtime_env::PROFILE_OUT_ENV, |raw| {
         NulPath::new(raw.unwrap_or(DEFAULT_PATH))
     });
+    #[cfg(windows)]
+    STOP_EVENT_NAME.fill(runtime_env::PROFILE_STOP_ENV, |raw| {
+        raw.and_then(NulPath::new)
+    });
 }
+
+/// The name of the event a Windows supervisor sets to ask this run to stop,
+/// read in the same single-threaded step as the destination, for the same reason.
+#[cfg(windows)]
+static STOP_EVENT_NAME: os_env::CachedText<Option<NulPath>> = os_env::CachedText::new();
+
+/// Hand `then` the stop event's name, or `None` when the supervisor named none.
+#[cfg(windows)]
+pub(super) fn with_stop_event_name<R>(then: impl FnOnce(Option<&NulPath>) -> R) -> R {
+    STOP_EVENT_NAME.with_cached(|held| then(held.and_then(Option::as_ref)))
+}
+
+/// Held while a dump is written. The `atexit` hook and the stop-request thread can
+/// both write the one file at once, and the second `O_TRUNC` would cut the first
+/// short; the later writer waits and then writes the same tree again.
+static ONE_WRITER: Mutex<()> = Mutex::new(());
 
 /// Write every thread's tree, merged into one set of paths.
 pub(super) fn write_dump() {
+    let _one_writer = ONE_WRITER.lock();
     let mut out = String::with_capacity(INITIAL_DUMP_BYTES);
     out.push_str(profile_format::HEADER);
     out.push('\n');
@@ -108,14 +130,14 @@ pub(super) fn write_dump() {
 ///
 /// Sized off [`MAX_VALUE_BYTES`], the bound `os_env` already enforces on the
 /// value this is built from, plus the terminator.
-struct NulPath {
+pub(super) struct NulPath {
     bytes: [u8; MAX_VALUE_BYTES + 1],
 }
 
 impl NulPath {
     /// `None` when `path` does not fit, or contains an interior NUL — which
     /// would make libc see a shorter path than the caller named.
-    fn new(path: &str) -> Option<Self> {
+    pub(super) fn new(path: &str) -> Option<Self> {
         let src = path.as_bytes();
         if src.contains(&0) {
             return None;
@@ -132,7 +154,7 @@ impl NulPath {
         Some(Self { bytes })
     }
 
-    fn as_ptr(&self) -> *const libc::c_char {
+    pub(super) fn as_ptr(&self) -> *const libc::c_char {
         self.bytes.as_ptr().cast()
     }
 }

@@ -1,11 +1,10 @@
 //! The profile dump's wire format: one place that writes a line and one that
 //! reads it.
 //!
-//! The runtime writes the dump at exit and `axle_cli` reads it; each side used
-//! to spell the `node` keyword and the order of the counters on its own, and a
-//! column moved on one side is a byte count read as a time, with nothing going
-//! red. Both ends now go through [`write_node`] and [`read_node`], and the
-//! round-trip test below holds the pair.
+//! The runtime writes the dump at exit and `axle_cli` reads it. Both ends go
+//! through [`write_node`] and [`read_node`], because a column moved on one side
+//! alone is a byte count read as a time with nothing going red; the round-trip
+//! test below holds the pair.
 //!
 //! ```text
 //! # axle-profile 1
@@ -79,10 +78,16 @@ pub fn read_node(line: &str) -> Option<(&str, NodeCounters)> {
         return None;
     }
     let path = parts.next()?;
-    let numbers: Vec<u64> = parts.filter_map(|n| n.parse().ok()).collect();
-    let [calls, self_ns, alloc_bytes, live_bytes, peak_live] = numbers[..] else {
+    // Exactly the five columns, each a number: a column that does not parse
+    // cannot be skipped, since every later one would then be read one place early.
+    let mut numbers = [0u64; NodeCounters::COLUMNS];
+    for slot in &mut numbers {
+        *slot = parts.next()?.parse().ok()?;
+    }
+    if parts.next().is_some() {
         return None;
-    };
+    }
+    let [calls, self_ns, alloc_bytes, live_bytes, peak_live] = numbers;
     Some((
         path,
         NodeCounters {
@@ -144,6 +149,12 @@ mod tests {
     #[test]
     fn test_read_node_refuses_a_short_row_and_a_foreign_line() {
         assert_eq!(read_node("node 9 1 2 3 4"), None);
+        assert_eq!(
+            read_node("node 9 1 x 2 3 4 5"),
+            None,
+            "an unreadable column"
+        );
+        assert_eq!(read_node("node 9 1 2 3 4 5 6"), None, "a sixth column");
         assert_eq!(read_node("# axle-profile 1"), None);
         assert_eq!(read_node("path 9 1 2 3 4 5"), None);
     }

@@ -103,6 +103,20 @@ fn test_profile_of_a_program_that_never_exits_returns_on_its_deadline() {
         stdout.contains("stopped at the --timeout cap"),
         "the deadline should be named as how the run ended\n{stdout}"
     );
+    // The call tree is what a program stopped on its deadline must still
+    // leave: the supervisor ends the run by asking it to write the dump, never by
+    // terminating it, so a run that spun to its cap is not one that "did not
+    // reach an instrumented function".
+    assert!(
+        stdout.contains("where the time went"),
+        "a run stopped by its deadline must still report its call tree
+{stdout}"
+    );
+    assert!(
+        !stdout.contains("did not reach an instrumented function"),
+        "a program that ran for the whole cap reached instrumented functions
+{stdout}"
+    );
     for field in ["wall", "cpu", "peak rss"] {
         assert!(
             stdout.contains(field),

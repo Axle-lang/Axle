@@ -1,9 +1,10 @@
 //! The functions the compiler emits calls to, and the allocation accounting the
 //! `--alloc-stats` shims feed into the same tree.
 //!
-//! Entry: [`__axle_prof_enter`] / [`__axle_prof_exit`] from generated code,
-//! [`note_alloc`] / [`Charged::release`] from the allocation shims. Exit: the
-//! calling thread's tree is updated under its own lock and nothing else.
+//! Entry: [`__axle_prof_enter`], [`__axle_prof_exit`] and [`__axle_prof_catch`]
+//! from generated code, [`note_alloc`] / [`Charged::release`] from the allocation
+//! shims. Exit: the calling thread's tree is updated under its own lock and
+//! nothing else.
 
 use core::ptr;
 
