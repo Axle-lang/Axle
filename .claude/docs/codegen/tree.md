@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2162  (16 fichiers)
+  error/                                    2165  (16 fichiers)
     mod.rs                                   152
-    msg/                                    2010  (15 fichiers)
+    msg/                                    2013  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,17 +290,17 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1057  (7 fichiers)
+      invariants/                           1060  (7 fichiers)
         concurrency.rs                       137
         control_flow.rs                      191
         hir_contract.rs                      176
-        lowering_sites.rs                    207
+        lowering_sites.rs                    210
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37922  (290 fichiers)
+  hir_codegen/                             37942  (290 fichiers)
     mod.rs                                   194
-    aggregates/                             1588  (16 fichiers)
+    aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
       enum_layout.rs                          64
       enum_tag.rs                             23
@@ -309,15 +309,15 @@ src/
       self_expr.rs                            32
       tests.rs                               804  [test]
       tuple.rs                                53
-      array/                                1240  (8 fichiers)
+      array/                                1244  (8 fichiers)
         alloc.rs                             262
-        concat.rs                            344
+        concat.rs                            345
         fill.rs                              145
-        heap_init.rs                         120
+        heap_init.rs                         119
         init.rs                               76
         layout.rs                             65
         mod.rs                                27
-        repeat.rs                            201
+        repeat.rs                            205
     alloc/                                  3221  (19 fichiers)
       arena_alloc.rs                         273
       arena_finalizer.rs                      90
@@ -347,10 +347,10 @@ src/
       mod.rs                                 222
       store_shape.rs                          52
       tests.rs                              1506  [test]
-    builtins/                               2227  (13 fichiers)
+    builtins/                               2253  (13 fichiers)
       bits.rs                                242
-      cmp3.rs                                237
-      hash.rs                                311
+      cmp3.rs                                246
+      hash.rs                                328
       mod.rs                                 207
       sortkey.rs                             231
       string_clone.rs                        271
@@ -487,19 +487,19 @@ src/
         lower.rs                             166
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2747  (19 fichiers)
+    mem/                                    2737  (19 fichiers)
       array_alloc_guards.rs                  173
-      array_size.rs                          238
+      array_size.rs                          236
       field.rs                               197
       frame_buffer.rs                         80
-      new_array.rs                        434
       mod.rs                                  47
+      new_array.rs                           426
       object_header.rs                       182
       prefetch.rs                            185
       realloc_guard.rs                        92
       reclaim_slot.rs                        102
       struct_init.rs                          67
-      tests.rs                              1782  [test]
+      tests.rs                              1772  [test]
       index/                                 950  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               387

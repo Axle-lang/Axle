@@ -12,6 +12,7 @@
 //! | `string`                         | `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)` |
 //! | `i64` / `u64`                     | inline double-keyed SplitMix64                    |
 //! | `i8..i32` / `u8..u32` / `bool` / `char` | zext to i64 → inline double-keyed SplitMix64 |
+//! | `User(_)` (enum)                 | tag → zext to i64 → inline double-keyed SplitMix64 |
 //! | `User(_)` / trait object         | ptrtoint to i64 → inline double-keyed SplitMix64  |
 //!
 //! Integer keys inline `splitmix64(x ^ k0) ^ k1` so the SwissTable probe loop
@@ -59,6 +60,7 @@ use super::widen::Widening;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::invariant_md;
+use crate::hir_codegen::{aggregates, read};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
@@ -95,6 +97,21 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
                 label: labels::LL_HASH_KEY_WIDE,
             }
             .apply_to_int(cg, narrow)?;
+            inline_mix_i64(cg, widened)
+        }
+        // An enum is its tag: it hashes by the tag, as `==` compares it, so two
+        // equal values hash alike whatever payload they carry.
+        HirType::User(_) if read::layout::is_user_enum(cg, arg_ty) => {
+            let tag = downcast::expect_int(
+                aggregates::unwrap_enum_tag(cg, lowered)?,
+                msg::HASH_KEY_ENUM_TAG_IS_AN_INTEGER,
+            )?;
+            let widened = Widening {
+                target: IntBits::B64,
+                signedness: Signedness::Unsigned,
+                label: labels::LL_HASH_KEY_WIDE,
+            }
+            .apply_to_int(cg, tag)?;
             inline_mix_i64(cg, widened)
         }
         // A user-class instance is an LLVM pointer: pointer identity IS the hash

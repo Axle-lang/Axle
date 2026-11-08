@@ -37,7 +37,7 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 
 **Where growth lives.** `HashMap.__rehashInto` is declared `@heat(cold)`: `branch_outline` splits a region only when it allocates *directly*, and `put` reaches the allocation through a call, so it would not fire; declared cold, the helper answers `Never` to the inline decision and every inlined `put` keeps the capacity test and a call. `ArrayList.__growTo` is deliberately *not* cold. A helper that takes `self` by address pins a stack-promoted list in memory, since an `alloca` whose address reaches a call cannot be split into registers, so every `add` would reload `cap` and store `len`. Folded in, the list stays in registers and the growth is one `realloc` on the rare path. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
 
-**Key types.** A `HashMap` key or `HashSet` element must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user class, which hashes by **pointer identity**. `f64` is rejected, because NaN inequality and float precision make equality unreliable. Collect floats in an `ArrayList<f64>` instead.
+**Key types.** A `HashMap` key or `HashSet` element must be a type `hash_key` can hash: `i32`, `i64`, `string`, an `enum` (hashed by its tag, as `==` compares it), or a user class, which hashes by **pointer identity**. `f64` is rejected, because NaN inequality and float precision make equality unreliable. Collect floats in an `ArrayList<f64>` instead.
 
 **Keying.** `hash_key` mixes a 128-bit key. The key is a process-random value written into `@axle_hash_seed_lo` / `_hi` by `main`'s prologue, so a container's bucket layout differs from run to run (HashDoS-safe). The prologue draws it only when a `hash_key` call survives in the final HIR: `hir_analyses::hash_key_usage` stamps `HirProgram::uses_hash_key` by a whole-program scan, see [`../sema/analyses/shape.md`](../sema/analyses/shape.md). The containers' own `hash_key` calls arrive through template instantiation, after the AST lowerer, so no lowering site could see them.
 
@@ -113,7 +113,7 @@ A membership set: an unordered collection of distinct elements, built on the sam
 
 ## `class HashMap<K, V>`
 
-A key `K` must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user class (by pointer identity). **`f64` keys are rejected** for the NaN and precision reasons above. The value `V` is any monomorphisable type. There is no fixed K/V matrix: each `new HashMap<K, V>()` site instantiates the class on demand from the carried body.
+A key `K` must be a type `hash_key` can hash: `i32`, `i64`, `string`, an `enum` (by its tag), or a user class (by pointer identity). **`f64` keys are rejected** for the NaN and precision reasons above. The value `V` is any monomorphisable type. There is no fixed K/V matrix: each `new HashMap<K, V>()` site instantiates the class on demand from the carried body.
 
 | Method | Signature | Throws |
 |---|---|---|

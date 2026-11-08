@@ -33,6 +33,9 @@ pub const ABS_OPERAND_IS_AN_INTEGER: &str = "abs: operand is an integer";
 pub const COMPARE_USER_CLASS_OPERAND_LOWERS_TO_A_POINTER: &str =
     "compare user-class operand lowers to a pointer";
 
+/// The site "hash_key enum tag is an integer" in a downcast refusal.
+pub const HASH_KEY_ENUM_TAG_IS_AN_INTEGER: &str = "hash_key enum tag is an integer";
+
 /// The site "compare integer operand lowers to an int" in a downcast refusal.
 pub const COMPARE_INTEGER_OPERAND_LOWERS_TO_AN_INT: &str =
     "compare integer operand lowers to an int";

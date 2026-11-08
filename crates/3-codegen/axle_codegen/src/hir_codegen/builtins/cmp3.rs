@@ -17,6 +17,7 @@
 //! | `bool` / `char`                   | two unsigned `icmp` → `zext(gt) - zext(lt)`  |
 //! | `f32` / `f64`                     | ordered `fcmp` with a NaN-last total order   |
 //! | `string`                          | `__stringCompare(a, b) : i32` (pure-Axle)    |
+//! | `User(_)` (enum)                  | the tag, two signed `icmp` → `zext(gt) - zext(lt)` |
 //! | `User(_)` (class handle)          | `ptrtoint` → unsigned `icmp` (pointer identity) |
 //!
 //! Integers use two comparisons (`a>b`, `a<b`), zero-extended and subtracted,
@@ -48,6 +49,7 @@ use axle_codegen_kernel::ir::{Cond, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::{aggregates, read};
 use crate::labels;
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.
@@ -81,6 +83,17 @@ pub(super) fn lower_compare<'ctx, 'hir>(
         HirType::Bool | HirType::Char => three_way_int(cg, a, b, ScalarSignedness::Unsigned),
         HirType::F32 | HirType::F64 => three_way_float(cg, a, b),
         HirType::String => call_string_compare(cg, a, b),
+        // An enum is its tag, not an address: it orders by discriminant, at the
+        // signedness of the backing type the tag is stored in (`HirType::User`
+        // answers the inert default, which reads a `u8` tag of 200 as -56).
+        HirType::User(id) if read::layout::is_user_enum(cg, arg_ty) => {
+            let (_, backing) = read::layout::enum_shape(cg, *id)
+                .ok_or_else(|| internal_err(msg::compare_unsupported_ty(arg_ty)))?;
+            let signedness = backing.scalar_signedness();
+            let a = aggregates::unwrap_enum_tag(cg, a)?;
+            let b = aggregates::unwrap_enum_tag(cg, b)?;
+            three_way_int(cg, a, b, signedness)
+        }
         // A user-class handle compares by pointer identity — see
         // `three_way_ptr`. Keeps `compare` total for every collection
         // element type. A trait-typed value is the same pointer, whatever
