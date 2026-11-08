@@ -49,6 +49,7 @@ use axle_codegen_kernel::ir::{Cond, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::types::nullable;
 use crate::hir_codegen::{aggregates, read};
 use crate::labels;
 
@@ -94,6 +95,8 @@ pub(super) fn lower_compare<'ctx, 'hir>(
             let b = aggregates::unwrap_enum_tag(cg, b)?;
             three_way_int(cg, a, b, signedness)
         }
+        // `C | null` is the object's address, `null` being the zero address.
+        HirType::Nullable(_) if nullable::is_nullable_object(cg, arg_ty) => three_way_ptr(cg, a, b),
         // A user-class handle compares by pointer identity — see
         // `three_way_ptr`. Keeps `compare` total for every collection
         // element type. A trait-typed value is the same pointer, whatever

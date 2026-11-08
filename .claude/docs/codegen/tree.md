@@ -298,7 +298,7 @@ src/
         memory.rs                            223
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             37942  (290 fichiers)
+  hir_codegen/                             37968  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -347,10 +347,10 @@ src/
       mod.rs                                 222
       store_shape.rs                          52
       tests.rs                              1506  [test]
-    builtins/                               2253  (13 fichiers)
+    builtins/                               2264  (13 fichiers)
       bits.rs                                242
-      cmp3.rs                                246
-      hash.rs                                328
+      cmp3.rs                                249
+      hash.rs                                336
       mod.rs                                 207
       sortkey.rs                             231
       string_clone.rs                        271
@@ -603,12 +603,12 @@ src/
       return_stmt.rs                          30
       tests.rs                               269
       var_decl.rs                            160
-    types/                                  1305  (8 fichiers)
+    types/                                  1320  (8 fichiers)
       array_storage.rs                        91
       callable.rs                            119
       decl_types.rs                          325
       mod.rs                                  18
-      nullable.rs                            162
+      nullable.rs                            177
       rtti_tag.rs                            183
       table.rs                               339
       union_storage.rs                        68

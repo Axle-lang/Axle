@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// `C | null` is the object's address with `null` as the zero address, so the
+// generic bodies that compare or hash an element treat it as two addresses.
+use std::collections::{ArrayList, HashSet};
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn main() : i32 {
+    let first = new Node(1);
+    let second = new Node(2);
+    let slots = new ArrayList<Node | null>();
+    let marker = new Node(3);
+    slots.add(first);
+    slots.add(null);
+    slots.add(second);
+    if (slots.size() != 3) { return 1; }
+    if (slots.indexOf(null) != 1) { return 2; }
+    if (slots.contains(marker)) { return 3; }
+    slots.sort();
+    if (slots.get(0) != null) { return 4; }
+
+    let seen = new HashSet<Node | null>();
+    seen.add(new Node(1));
+    seen.add(null);
+    seen.add(null);
+    if (seen.size() != 2) { return 5; }
+    if (!seen.contains(null)) { return 6; }
+    if (seen.contains(new Node(1))) { return 7; }
+    return 0;
+}

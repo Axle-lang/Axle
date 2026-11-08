@@ -60,6 +60,7 @@ use super::widen::Widening;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::invariant_md;
+use crate::hir_codegen::types::nullable;
 use crate::hir_codegen::{aggregates, read};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
@@ -114,20 +115,11 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
             .apply_to_int(cg, tag)?;
             inline_mix_i64(cg, widened)
         }
-        // A user-class instance is an LLVM pointer: pointer identity IS the hash
-        // basis, so distinct sites hash apart even with equal fields. `ptrtoint`
-        // widens to i64; the mix smears low bits to keep monotonic addresses sane.
-        // A trait-typed value is the same pointer, whatever contract it is viewed
-        // through.
-        HirType::User(_) | HirType::TraitObject { .. } => {
-            let ptr_v =
-                downcast::expect_ptr(lowered, msg::HASH_KEY_USER_CLASS_HANDLE_LOWERS_TO_A_POINTER)?;
-            let i64_ty = cg.types().int(IntBits::B64);
-            let int_v = cg
-                .ir()
-                .ptr_to_int(ptr_v, i64_ty, labels::LL_HASH_KEY_ADDR)?;
-            inline_mix_i64(cg, int_v)
+        // `C | null` is the object's address with `null` as the zero address.
+        HirType::Nullable(_) if nullable::is_nullable_object(cg, arg_ty) => {
+            hash_address(cg, lowered)
         }
+        HirType::User(_) | HirType::TraitObject { .. } => hash_address(cg, lowered),
         // Floats are refused by design (NaN equality, precision as identity);
         // every other variant is named so a new `HirType` forces a decision here.
         HirType::F32
@@ -149,6 +141,22 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         | HirType::TypeParam(_)
         | HirType::Error => Err(internal_err(msg::hash_key_unsupported_ty(arg_ty))),
     }
+}
+
+/// Hash an object's address: pointer identity IS the hash basis, so distinct
+/// sites hash apart even with equal fields. `ptrtoint` widens to i64 and the
+/// mix smears the low bits so monotonic addresses spread. A trait-typed value is
+/// the same pointer, whatever contract it is viewed through.
+fn hash_address<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    lowered: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let ptr_v = downcast::expect_ptr(lowered, msg::HASH_KEY_USER_CLASS_HANDLE_LOWERS_TO_A_POINTER)?;
+    let i64_ty = cg.types().int(IntBits::B64);
+    let int_v = cg
+        .ir()
+        .ptr_to_int(ptr_v, i64_ty, labels::LL_HASH_KEY_ADDR)?;
+    inline_mix_i64(cg, int_v)
 }
 
 /// Get-or-create one `@axle_hash_seed_* : i64` global, zero-initialised
