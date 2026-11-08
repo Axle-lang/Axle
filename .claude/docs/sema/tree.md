@@ -717,7 +717,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             44582  (273 fichiers)
+  hir_builder/                             44673  (273 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -750,7 +750,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16721  (109 fichiers)
+    expr/                                  16732  (109 fichiers)
       layout_query.rs                        154
       mod.rs                                 382
       tests.rs                               324  [test]
@@ -866,7 +866,7 @@ src/
         mod.rs                                 8
         scoped_path.rs                       297
         self_expr.rs                          57
-      mem/                                  2518  (11 fichiers)
+      mem/                                  2529  (11 fichiers)
         allocation.rs                        305
         allocation_tests.rs                  150
         array_buf_binding.rs                 188
@@ -877,7 +877,7 @@ src/
         mod.rs                                18
         ownership_verbs.rs                    67
         shared_array.rs                      107
-        struct_literal.rs                    401
+        struct_literal.rs                    412
     function/                               1423  (10 fichiers)
       builder.rs                             356
       declared.rs                             64
@@ -996,22 +996,22 @@ src/
     synthesis/                               529  (2 fichiers)
       mod.rs                                 273
       referenced_types.rs                    256
-    tables/                                  805  (4 fichiers)
+    tables/                                  832  (4 fichiers)
       exports.rs                             167
       mod.rs                                  29
-      names.rs                               344
-      signatures.rs                          265
-    type_def/                               3476  (19 fichiers)
+      names.rs                               366
+      signatures.rs                          270
+    type_def/                               3529  (19 fichiers)
       alias.rs                                20
       class.rs                               271
       class_inherit.rs                       218
       class_methods.rs                       285
       enum_.rs                               258
-      field_default.rs                       183
+      field_default.rs                       234
       layout.rs                               74
       layout_decl.rs                          69
       mod.rs                                 140
-      struct_.rs                             132
+      struct_.rs                             134
       supertypes.rs                           77
       trait_def.rs                           135
       trait_default.rs                       226
@@ -1405,7 +1405,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   13089  (54 fichiers)  [test]
+  tests/                                   13159  (54 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1449,7 +1449,7 @@ src/
     super_call_self_attrs.rs                  87
     tail_release_order.rs                     73
     unsafe_block_scope.rs                     47
-    workspace.rs                             704
+    workspace.rs                             774
     workspace_traits.rs                      351
     core/                                   2503  (9 fichiers)
       control_flow.rs                        225

@@ -252,7 +252,7 @@ Three declaration forms:
 | Form | Meaning | Note |
 |---|---|---|
 | `let x : T = v;` | Immutable local binding | **The default** |
-| `let mut x : T = v;` | Writable local binding | The only spelling that allows writes |
+| `let mut x : T = v;` | Writable local binding | Allows reassigning it and writing its fields directly |
 | `const NAME : T = v;` | File-scope constant | Not a local-binding keyword |
 
 Reassignment of an immutable binding is rejected at compile time with
@@ -260,6 +260,16 @@ Reassignment of an immutable binding is rejected at compile time with
 direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
 deref (`*x = …`). The diagnostic is the one a write through a `readonly`
 class field raises too.
+
+`let mut` is not the only way an object changes. A method declared `mut self`
+states in its signature that it mutates its receiver, so it is called on a plain
+`let`: the signature, not the binding, carries that permission.
+
+```axle
+let b = new Box(1);
+b.bump();        // ✓ `bump` is declared `mut self`
+b.x = 99;        // ✗ E0004 — an ad-hoc write needs `let mut`
+```
 
 ```axle
 const MAX_LINES : i32 = 1000;        // a constant, module scope
@@ -735,7 +745,8 @@ A struct's default must be a **constant**: a literal, operators over
 literals, a `::` path such as `Mode::On`, or a literal of another struct
 built from those. Anything else is **E0760**, reported at the declaration.
 The reason is where the default is lowered — at *each literal's site*, in
-that scope, because it stands in for what you would otherwise have typed
+that scope (the type names it spells, such as `Mode` in `Mode::On`, still mean what
+the declaration meant, even in a crate that never imported them), because it stands in for what you would otherwise have typed
 there. A default reading a name would therefore read whatever that name
 means at the site, and one that calls would run once per construction,
 resolving the callee in the site's scope.

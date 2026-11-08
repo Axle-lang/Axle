@@ -177,6 +177,15 @@ p.shift(10);                            // `mut self` — the write is visible o
   `[e, …]` or `T[N](v)` — is accepted: it is settled by its spelling, each
   construction allocates its own buffer, and the struct's teardown releases it.
 
+  The **type names** a default spells (`Mode` in `Mode::On`, the struct of a
+  nested literal) are the exception to "whatever the site means": they are read
+  as the declaring scope resolved them, because a literal in another crate may
+  never have imported them, or may declare a different type under the same name.
+  The struct records each name with its type at the declaration
+  (`SignatureTable::default_scopes`), and the site lowers the default through
+  that scope (`IdTable::swap_declaring_scope`). Value names stay the site's, which
+  is why they are refused.
+
   Whatever a default is, it is built in the shape the field's slot asks for,
   through the same function a *written* field's value goes through. That is
   what "stands in for source the author would have repeated" means: a

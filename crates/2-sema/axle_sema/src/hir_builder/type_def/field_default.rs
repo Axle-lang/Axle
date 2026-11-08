@@ -19,6 +19,10 @@
 //! ```
 //!
 //! The declaration says one thing and the program does another, with nothing red.
+//! A *type* name is the exception: a `::` path or a nested literal spells one that
+//! the declaring scope resolved, and [`declaring_scope_of`] carries that reading to
+//! the site, where a crate that never imported the type — or declares another under
+//! the same name — would otherwise misread it.
 //! The same holds for a call: `= mk()` runs once per construction, in the caller's
 //! scope, and resolves to whichever `mk` that scope can see.
 //!
@@ -39,6 +43,7 @@
 
 use axle_ast::declaration::StructField;
 use axle_ast::expression::{Expression, ExpressionKind};
+use axle_hir::TypeId;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -68,13 +73,46 @@ pub(in crate::hir_builder) fn diagnose_non_constant_default(
     ));
 }
 
+/// The type names a constant default spells, each paired with the type the
+/// declaring scope resolves it to.
+///
+/// A default is lowered at the literal's site, and the site may sit in a crate
+/// that never imported what the default names: `Mode::On` written in a library
+/// is read by an application that knows `Mode` by no name at all. The pair
+/// travels with the struct so the site resolves the name the way the
+/// declaration meant it. A name the declaring scope cannot resolve is left out
+/// and reported where the site lowers it, as for any unknown type.
+pub(in crate::hir_builder) fn declaring_scope_of(
+    ctx: &LowerCtx,
+    fields: &[StructField],
+) -> Vec<(String, TypeId)> {
+    let mut spelled = Vec::new();
+    for default in fields.iter().filter_map(|f| f.default.as_deref()) {
+        settle(default, &mut spelled);
+    }
+    let mut scope: Vec<(String, TypeId)> = Vec::new();
+    for name in spelled {
+        let known = scope.iter().any(|(bound, _)| *bound == name);
+        if let (false, Some(id)) = (known, ctx.naming.ids.lookup_type(&name)) {
+            scope.push((name, id));
+        }
+    }
+    scope
+}
+
 /// Whether `expr`'s value is settled by the expression alone.
+fn is_constant(expr: &Expression) -> bool {
+    settle(expr, &mut Vec::new())
+}
+
+/// [`is_constant`], with the type names the expression spells appended to
+/// `spelled` on the way.
 ///
 /// Exhaustive by construction: a new `ExpressionKind` breaks this match rather
 /// than joining the permissive side of it. The direction matters — a shape
 /// wrongly refused is a message the author reads, and a shape wrongly admitted
 /// is a default that means something different at each site.
-fn is_constant(expr: &Expression) -> bool {
+fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
     match &expr.kind {
         // Values that are what they are written as.
         ExpressionKind::IntLiteral(_)
@@ -88,27 +126,35 @@ fn is_constant(expr: &Expression) -> bool {
 
         // Operators over constants, which is still a constant. The operands
         // are asked, so `1 + f()` is refused on the call and not on the `+`.
-        ExpressionKind::Unary { operand, .. } => is_constant(operand),
-        ExpressionKind::Binary { left, right, .. } => is_constant(left) && is_constant(right),
-        ExpressionKind::Cast { expr, .. } => is_constant(expr),
+        ExpressionKind::Unary { operand, .. } => settle(operand, spelled),
+        ExpressionKind::Binary { left, right, .. } => {
+            settle(left, spelled) && settle(right, spelled)
+        }
+        ExpressionKind::Cast { expr, .. } => settle(expr, spelled),
         ExpressionKind::Ternary {
             condition,
             then_expr,
             else_expr,
-        } => is_constant(condition) && is_constant(then_expr) && is_constant(else_expr),
+        } => settle(condition, spelled) && settle(then_expr, spelled) && settle(else_expr, spelled),
 
         // `Enum::Variant`, `Class::CONSTANT` — a `::` path names something in
         // a namespace, and no local binding can shadow one. That is the whole
         // reason this is allowed where a bare identifier is not.
-        ExpressionKind::ScopedPath { namespace, .. } => is_constant_path(namespace),
+        ExpressionKind::ScopedPath { namespace, .. } => is_constant_path(namespace, spelled),
 
         // A literal of another struct, built from constants. The nested
         // defaults are that struct's own business — they were checked where
         // it was declared.
-        ExpressionKind::StructInit { fields, spread, .. } => {
-            spread.is_none() && fields.iter().all(|f| is_constant(&f.value))
+        ExpressionKind::StructInit {
+            name,
+            fields,
+            spread,
+            ..
+        } => {
+            spelled.push(name.clone());
+            spread.is_none() && fields.iter().all(|f| settle(&f.value, spelled))
         }
-        ExpressionKind::TupleInit(parts) => parts.iter().all(is_constant),
+        ExpressionKind::TupleInit(parts) => parts.iter().all(|part| settle(part, spelled)),
 
         // Reads a name the *literal's* scope resolves. This is the shape the
         // whole check exists for.
@@ -118,8 +164,10 @@ fn is_constant(expr: &Expression) -> bool {
         // literal. Each construction allocates its own buffer — a default is evaluated
         // once per literal — and the synthesised destructor releases it when the value
         // dies. `ArrayRepeat` is `T[N]` / `T[N](v)`, whose count sema requires to be a literal.
-        ExpressionKind::ArrayInit(elems) => elems.iter().all(is_constant),
-        ExpressionKind::ArrayRepeat { value, count } => is_constant(value) && is_constant(count),
+        ExpressionKind::ArrayInit(elems) => elems.iter().all(|elem| settle(elem, spelled)),
+        ExpressionKind::ArrayRepeat { value, count } => {
+            settle(value, spelled) && settle(count, spelled)
+        }
 
         // A spread reads a value the site supplies, and an interpolation
         // evaluates what it interpolates — both are the site's, not the
@@ -173,10 +221,13 @@ fn is_constant(expr: &Expression) -> bool {
 /// `Enum::Variant` parses with an `Identifier` namespace, and `a::b::C` with a
 /// nested `ScopedPath`. Anything else there — `f().X`, `self::X` — is a value
 /// the site computes, so the path as a whole is not settled by its spelling.
-fn is_constant_path(namespace: &Expression) -> bool {
+fn is_constant_path(namespace: &Expression, spelled: &mut Vec<String>) -> bool {
     match &namespace.kind {
-        ExpressionKind::Identifier(_) => true,
-        ExpressionKind::ScopedPath { namespace, .. } => is_constant_path(namespace),
+        ExpressionKind::Identifier(name) => {
+            spelled.push(name.clone());
+            true
+        }
+        ExpressionKind::ScopedPath { namespace, .. } => is_constant_path(namespace, spelled),
         _ => false,
     }
 }
