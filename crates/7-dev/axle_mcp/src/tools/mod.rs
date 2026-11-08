@@ -122,6 +122,15 @@ pub fn list_json() -> Value {
             input_props(&[("mode", mode_ast), ("budget", budget)]),
         ),
         tool(
+            "axle_fmt",
+            "Format Axle source into the one canonical layout (`axle fmt`, format-on-save and this tool agree). `mode`: check (verdict only, the cheapest loop) | diff (what would change, as a +/- line script) | full (the formatted text). Config comes from the file's owning project's [fmt] table; source that does not lex/parse is returned untouched with its diagnostics, never rewritten. Single-source only (inline | file).",
+            json!({
+                "inline": { "type": "string", "description": "Axle source code, inline" },
+                "file": { "type": "string", "description": "path to a single .axle file — its owning project sets the config" },
+                "mode": { "type": "string", "description": "check (default) | diff | full" },
+            }),
+        ),
+        tool(
             "axle_trace",
             "The path the compiler took: every pass that ran, in order, with its time and a tally of what it concluded (applied) against what it refused (declined). `pass`: a substring filter. A pass that decided nothing still appears — 'ran and concluded nothing' distinguishes a pass that declined everywhere from one that never saw the shape. Use axle_why for the per-site records.",
             input_props(&[
@@ -228,6 +237,7 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "axle_hir" => handlers::hir(args),
         "axle_llvm" => handlers::llvm(args),
         "axle_ast" => handlers::ast(args),
+        "axle_fmt" => handlers::format(args),
         "axle_facts" => handlers::facts(args),
         "axle_own" => handlers::own(args),
         "axle_why" => handlers::why(args),

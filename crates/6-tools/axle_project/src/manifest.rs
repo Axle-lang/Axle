@@ -75,6 +75,11 @@ pub struct Manifest {
     /// Empty is the norm — most crates are not ported anywhere.
     #[serde(default)]
     pub port: BTreeMap<String, PortSection>,
+    /// The `[profile]` table: what each build mode tunes. Every section is
+    /// optional; an absent section means the mode keeps its documented
+    /// default.
+    #[serde(default)]
+    pub profile: ProfileTable,
 }
 
 /// A value written once or as a list — `os = "linux"` and
@@ -219,6 +224,52 @@ pub struct Package {
     /// `src/main.axle` for a `bin` and `src/lib.axle` for a `lib`.
     #[serde(default)]
     pub entry: Option<String>,
+    /// The compiler versions this package builds against, checked before
+    /// any compile. Spellings: `0.19` / `0.19.0` (that major.minor),
+    /// `>=0.19` (that or newer), `=0.19.0` (exactly that) —
+    /// `crate::version_req` is the reader.
+    #[serde(default)]
+    pub axle: Option<String>,
+}
+
+/// The `[profile]` table — what a build tunes per mode. `[profile.dev]`
+/// governs a plain `axle build`, `[profile.release]` a `--release` one;
+/// an explicit `-O` on the command line wins over either.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileTable {
+    /// The plain-build profile.
+    #[serde(default)]
+    pub dev: Option<ProfileSection>,
+    /// The `--release` profile.
+    #[serde(default)]
+    pub release: Option<ProfileSection>,
+}
+
+/// What one build profile tunes.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileSection {
+    /// Optimisation level a build in this mode compiles at when the command
+    /// line named none. `0` to `3`; a higher value saturates to `3`, the way
+    /// `-O` does. A project that ships writes the release level once here
+    /// instead of remembering `-O 3` on every invocation — the plain-build
+    /// default is `1`, the HIR transforms without LLVM's own pipeline, and a
+    /// project unaware of it ships at that level.
+    #[serde(default, rename = "opt-level")]
+    pub opt_level: Option<u8>,
+    /// The CPU a build in this mode tunes for, as `--target-cpu` spells it
+    /// (`skylake`, `znver3`, `native`). The command-line flag wins over it. A
+    /// profile that names none keeps the target triple's portable baseline,
+    /// which leaves instruction sets such as AVX2 and FMA unused; `native` tunes
+    /// for the machine compiling, so it suits a `[profile.dev]` and not a binary
+    /// that ships to other machines.
+    #[serde(default, rename = "target-cpu")]
+    pub target_cpu: Option<String>,
+    /// The feature string a build in this mode hands LLVM (`+avx2,+fma`), as
+    /// `--target-features` spells it, and with the same precedence.
+    #[serde(default, rename = "target-features")]
+    pub target_features: Option<String>,
 }
 
 /// The `[workspace]` table — the list of member crate directories,
@@ -293,6 +344,7 @@ impl Manifest {
                 targets: Vec::new(),
                 kind: None,
                 entry: None,
+                axle: None,
             },
             workspace: None,
             dependencies: BTreeMap::new(),
@@ -300,6 +352,7 @@ impl Manifest {
             fmt: FmtSection::default(),
             features: BTreeMap::new(),
             port: BTreeMap::new(),
+            profile: ProfileTable::default(),
         }
     }
 }
@@ -502,6 +555,108 @@ version = \"0.1.0\"
             "the error must name the offending key, got: {err}"
         );
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_fmt_use_sort_reads_both_spellings() {
+        for (spelling, expected) in [("layers", Some("layers")), ("none", Some("none"))] {
+            let dir = scratch("fmt_use_sort_ok");
+            fs::write(
+                dir.join(MANIFEST_FILE),
+                format!(
+                    "[package]\n\
+                     name = \"demo\"\n\
+                     \n\
+                     [fmt]\n\
+                     use_sort = \"{spelling}\"\n"
+                ),
+            )
+            .expect("write manifest");
+            let manifest = Manifest::load(&dir).expect("the manifest loads");
+            assert_eq!(manifest.fmt.use_sort.as_deref(), expected);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn test_manifest_profile_reads_the_cpu_a_mode_tunes_for() {
+        let dir = scratch("profile_cpu");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]
+             name = \"demo\"
+             
+             [profile.release]
+             target-cpu = \"skylake\"
+             target-features = \"+avx2,+fma\"
+",
+        )
+        .expect("write manifest");
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        let release = manifest.profile.release.expect("a release section");
+        assert_eq!(release.target_cpu.as_deref(), Some("skylake"));
+        assert_eq!(release.target_features.as_deref(), Some("+avx2,+fma"));
+        assert!(manifest.profile.dev.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_profile_reads_each_mode_and_refuses_unknown_keys() {
+        let dir = scratch("profile_ok");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [profile.dev]\n\
+             opt-level = 0\n\
+             \n\
+             [profile.release]\n\
+             opt-level = 3\n",
+        )
+        .expect("write manifest");
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        assert_eq!(
+            manifest.profile.dev.as_ref().and_then(|s| s.opt_level),
+            Some(0)
+        );
+        assert_eq!(
+            manifest.profile.release.as_ref().and_then(|s| s.opt_level),
+            Some(3)
+        );
+        let _ = fs::remove_dir_all(&dir);
+
+        let dir = scratch("profile_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [profile.dev]\n\
+             opt_level = 3\n",
+        )
+        .expect("write manifest");
+        let err = Manifest::load(&dir).expect_err("an unknown [profile] key must be refused");
+        assert!(
+            err.contains("`opt_level`"),
+            "the error must name the offending key, got: {err}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_package_axle_requirement_reads() {
+        let dir = scratch("pin_ok");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             axle = \">=0.18\"\n",
+        )
+        .expect("write manifest");
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        assert_eq!(manifest.package.axle.as_deref(), Some(">=0.18"));
         let _ = fs::remove_dir_all(&dir);
     }
 

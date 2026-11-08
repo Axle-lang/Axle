@@ -38,10 +38,20 @@ pub struct DiffLine {
     pub text: String,
 }
 
+/// A line as the script reports it: without its terminating newline, which the
+/// comparison already saw.
+fn shown(line: &str) -> String {
+    line.strip_suffix('\n').unwrap_or(line).to_string()
+}
+
 /// The per-line edit script from `before` to `after`, in output order.
+///
+/// Lines are compared with their terminators, so a file that only changes its
+/// line endings or gains its final newline is a change, not an all-`Keep`
+/// script.
 pub fn line_diff(before: &str, after: &str) -> Vec<DiffLine> {
-    let a: Vec<&str> = before.lines().collect();
-    let b: Vec<&str> = after.lines().collect();
+    let a: Vec<&str> = before.split_inclusive('\n').collect();
+    let b: Vec<&str> = after.split_inclusive('\n').collect();
 
     // Trim what both texts agree on: the LCS table then covers only the
     // middle that actually moved.
@@ -59,13 +69,13 @@ pub fn line_diff(before: &str, after: &str) -> Vec<DiffLine> {
         .iter()
         .map(|l| DiffLine {
             kind: DiffLineKind::Keep,
-            text: (*l).to_string(),
+            text: shown(l),
         })
         .collect();
     out.extend(middle_diff(&a[start..end_a], &b[start..end_b]));
     out.extend(a[end_a..].iter().map(|l| DiffLine {
         kind: DiffLineKind::Keep,
-        text: (*l).to_string(),
+        text: shown(l),
     }));
     out
 }
@@ -78,12 +88,12 @@ fn middle_diff(a: &[&str], b: &[&str]) -> Vec<DiffLine> {
             .iter()
             .map(|l| DiffLine {
                 kind: DiffLineKind::Removed,
-                text: (*l).to_string(),
+                text: shown(l),
             })
             .collect();
         out.extend(b.iter().map(|l| DiffLine {
             kind: DiffLineKind::Added,
-            text: (*l).to_string(),
+            text: shown(l),
         }));
         return out;
     }
@@ -105,31 +115,31 @@ fn middle_diff(a: &[&str], b: &[&str]) -> Vec<DiffLine> {
         if a[i] == b[j] {
             out.push(DiffLine {
                 kind: DiffLineKind::Keep,
-                text: a[i].to_string(),
+                text: shown(a[i]),
             });
             i += 1;
             j += 1;
         } else if dp[i + 1][j] >= dp[i][j + 1] {
             out.push(DiffLine {
                 kind: DiffLineKind::Removed,
-                text: a[i].to_string(),
+                text: shown(a[i]),
             });
             i += 1;
         } else {
             out.push(DiffLine {
                 kind: DiffLineKind::Added,
-                text: b[j].to_string(),
+                text: shown(b[j]),
             });
             j += 1;
         }
     }
     out.extend(a[i..].iter().map(|l| DiffLine {
         kind: DiffLineKind::Removed,
-        text: (*l).to_string(),
+        text: shown(l),
     }));
     out.extend(b[j..].iter().map(|l| DiffLine {
         kind: DiffLineKind::Added,
-        text: (*l).to_string(),
+        text: shown(l),
     }));
     out
 }
@@ -159,6 +169,14 @@ mod tests {
 
     fn kinds(out: &[DiffLine]) -> Vec<DiffLineKind> {
         out.iter().map(|l| l.kind).collect()
+    }
+
+    #[test]
+    fn test_line_diff_a_line_ending_change_is_not_all_keeps() {
+        let out = line_diff("a\r\n", "a\n");
+        assert!(kinds(&out).iter().any(|k| *k != DiffLineKind::Keep));
+        let out = line_diff("a", "a\n");
+        assert!(kinds(&out).iter().any(|k| *k != DiffLineKind::Keep));
     }
 
     #[test]

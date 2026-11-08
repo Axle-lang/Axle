@@ -1614,7 +1614,7 @@ fn test_why_reports_the_value_range_engine_separately_from_the_relational_one() 
 /// gets a compile of the empty string and a diagnostic about the wrong thing.
 #[test]
 fn test_trace_accepts_a_file_input_like_every_other_tool() {
-    let dir = env::temp_dir().join("axle_mcp_trace_input");
+    let dir = env::temp_dir().join(format!("axle_mcp_trace_input_{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("traced.axle");
     fs::write(&path, elidable()).expect("fixture written");

@@ -20,14 +20,8 @@ use cli_args::{Cli, Commands};
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
     new_workspace_command, ports_command, profile_command, run_command, run_project_command,
-    BuildCache, RunOptions,
+    BuildCache, BuildIntent, FmtFlags, FmtMode, RunOptions, DEFAULT_OPT_LEVEL,
 };
-
-/// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
-/// pipeline — where a default build has always sat. Named rather than spelled
-/// `1` at three sites, because it is also what decides whether the level tag is
-/// printed, and the two must agree.
-const DEFAULT_OPT_LEVEL: u8 = 1;
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
     let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");
@@ -137,6 +131,7 @@ fn main() {
             link_lib,
             lib_path,
             optimize,
+            release,
             opt_level,
             emit,
             timings,
@@ -153,16 +148,31 @@ fn main() {
         }) => {
             let emit: EmitKind = emit.into();
             // An explicit `-O` always wins; `--optimize` only fills
-            // in a level the user did not name.
-            let effective_level = opt_level.unwrap_or(if optimize { 2 } else { DEFAULT_OPT_LEVEL });
-            let opt = OptLevel::from_u8(effective_level);
-            // Tagged only when the level is not the default, so an ordinary
-            // build carries no tag and a departure from the default —
-            // in either direction, including the `-O0` floor — is called out.
-            let level_tag = if effective_level == DEFAULT_OPT_LEVEL {
+            // in a level the user did not name. A build that names none
+            // follows the project's `[profile]` table, resolved where the
+            // manifest is in hand; a single file has no profile and
+            // compiles at the mode's default.
+            let explicit_level = opt_level.or(if optimize { Some(2) } else { None });
+            let intent = BuildIntent {
+                cli_opt: explicit_level,
+                release,
+                extra_libs: link_lib.clone(),
+                extra_paths: lib_path.clone(),
+            };
+            let opt = OptLevel::from_u8(intent.cli_level());
+            // Tagged only when the tag cannot contradict what the build
+            // resolves: the project path is governed by its `[profile]`
+            // table unless the user named a level, so only that is shown;
+            // a single file has no profile, so the level it compiles at is
+            // the one to print.
+            let project_tag = match explicit_level {
+                Some(l) if l != DEFAULT_OPT_LEVEL => format!(" -O{}", l).bright_green(),
+                _ => "".normal(),
+            };
+            let file_tag = if intent.cli_level() == DEFAULT_OPT_LEVEL {
                 "".normal()
             } else {
-                format!(" -O{}", effective_level).bright_green()
+                format!(" -O{}", intent.cli_level()).bright_green()
             };
 
             let target_spec = target_spec_or_exit(target.as_deref());
@@ -174,7 +184,7 @@ fn main() {
                 let dir = input.unwrap_or_else(|| PathBuf::from("."));
                 println!(
                     "{}",
-                    format!("Building project {}{}", dir.display(), level_tag).cyan()
+                    format!("Building project {}{}", dir.display(), project_tag).cyan()
                 );
                 let opts = PipelineOptions {
                     opt_level: opt,
@@ -192,9 +202,7 @@ fn main() {
                     codegen_units,
                 };
                 let cache = BuildCache::of_flag(incremental);
-                if let Err(e) =
-                    build_project_command(&dir, output, emit, opts, link_lib, lib_path, cache)
-                {
+                if let Err(e) = build_project_command(&dir, output, emit, opts, cache, &intent) {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
@@ -204,13 +212,7 @@ fn main() {
                 let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
                 println!(
                     "{}",
-                    format!(
-                        "Building {} → {}{}",
-                        input.display(),
-                        output_name,
-                        level_tag
-                    )
-                    .cyan()
+                    format!("Building {} → {}{}", input.display(), output_name, file_tag).cyan()
                 );
                 let opts = PipelineOptions {
                     opt_level: opt,
@@ -239,6 +241,7 @@ fn main() {
         Some(Commands::Run {
             input,
             opt_level,
+            release,
             link_lib,
             lib_path,
             pie,
@@ -246,11 +249,14 @@ fn main() {
             args,
         }) => {
             let options = RunOptions {
-                opt_level: OptLevel::from_u8(opt_level),
+                intent: BuildIntent {
+                    cli_opt: opt_level,
+                    release,
+                    extra_libs: link_lib,
+                    extra_paths: lib_path,
+                },
                 pie,
                 features,
-                link_libs: link_lib,
-                lib_paths: lib_path,
             };
             let outcome = match input {
                 Some(file) if !file.is_dir() => {
@@ -310,8 +316,13 @@ fn main() {
                 process::exit(1);
             }
         }
-        Some(Commands::Fmt { files, check }) => {
-            if let Err(e) = fmt_command(files, check) {
+        Some(Commands::Fmt {
+            files,
+            check,
+            diff,
+            json,
+        }) => {
+            if let Err(e) = fmt_command(files, FmtMode::of_flags(FmtFlags { check, diff, json })) {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }

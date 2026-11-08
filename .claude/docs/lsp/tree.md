@@ -180,7 +180,7 @@ src/
 src/
   graph.rs                                   332
   lib.rs                                      71
-  manifest.rs                                437
+  manifest.rs                                449
   model.rs                                   324
   pathutil.rs                                 39
   qualifiers.rs                              150

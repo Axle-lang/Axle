@@ -13,7 +13,7 @@ use std::path::Path;
 
 use axle_cli::pipeline::{self, PipelineOptions};
 use axle_cli::{port_audit, project};
-use axle_project::{ActivePorts, Manifest};
+use axle_project::{version_req, ActivePorts, Manifest};
 
 pub(crate) fn check_command(input: &Path, opts: PipelineOptions) -> Result<(), String> {
     if input.is_dir() {
@@ -46,6 +46,14 @@ fn check_file(input: &Path, opts: PipelineOptions) -> Result<(), String> {
 /// build compiles would be answering about code nobody ships.
 fn check_project(project_dir: &Path, opts: PipelineOptions) -> Result<(), String> {
     let manifest = Manifest::load(project_dir)?;
+    // A check is a compile stopped at sema, so the version pin a build
+    // refuses before parsing refuses here too — answering "does this
+    // project check" with the wrong compiler would be an answer about a
+    // build nobody can make.
+    version_req::enforce(
+        env!("AXLE_VERSION_STRING"),
+        manifest.package.axle.as_deref(),
+    )?;
     let ws = project::load_workspace_with_features(project_dir, &opts.features)
         .map_err(|_| String::new())?;
     let facts = opts.target_facts();

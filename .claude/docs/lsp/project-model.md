@@ -72,7 +72,7 @@ The package-layout spellings live once in `axle_project::layout`, so the CLI and
 | `[dependencies]` | Path dependencies. |
 | `[features]`, `[port.<name>]` | The backends the project has. See [`../overview/ports.md`](../overview/ports.md). |
 | `[workspace]`, `[fmt]` | Workspace members, and formatter overrides (`use_sort` included). |
-| `[profile.dev]`, `[profile.release]` | `opt-level` per build mode: `[profile.dev]` governs a plain build, `[profile.release]` a `--release` one. An explicit `-O` wins over either. |
+| `[profile.dev]`, `[profile.release]` | `opt-level`, `target-cpu` and `target-features` per build mode: `[profile.dev]` governs a plain build, `[profile.release]` a `--release` one. An explicit `-O`, `--target-cpu` or `--target-features` wins over either. |
 
 The `[fmt]` table is parsed here as plain data and folded into an
 `axle_fmt::FmtConfig` by `axle_fmt::config_for_project` — the one conversion

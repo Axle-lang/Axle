@@ -242,11 +242,21 @@ opt-level = 0
 
 [profile.release]
 opt-level = 3
+target-cpu = "x86-64-v3"
 ```
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `opt-level` | integer `0`–`3` | `1` for `dev`, `3` for `release` | the optimisation level a build in this mode compiles at when the command line named none; a higher value saturates to `3`, as `-O` does |
+| `target-cpu` | string | the target's portable baseline | the CPU the build tunes for, as `--target-cpu` spells it; the flag wins over it |
+| `target-features` | string | none | the feature string handed to LLVM (`"+avx2,+fma"`), as `--target-features` spells it; the flag wins over it |
+
+The portable baseline leaves instruction sets such as AVX2 and FMA unused, so a
+numeric project gains by naming a CPU. `native` tunes for the machine that
+compiles: write it in `[profile.dev]`, not in the profile of a binary that ships
+to other machines. A CPU with FMA also lets the compiler fuse a multiply and an
+add into one rounding, so two builds for different CPUs may differ in the last
+bits of a float result.
 
 The plain-build default is `1`: every HIR transform, with only LLVM's
 canonicalisation pipeline behind them. `-O 0` is the level to compile at when

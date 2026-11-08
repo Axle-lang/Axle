@@ -21,8 +21,13 @@
 //!   fails with that code: the half `axle_doccheck` does not run.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
+//! - [`profiles`] — `[profile]` governing the build level (observed through
+//!   the emitted LLVM, not a banner) and the `[package] axle` version pin,
+//!   driven through the real executable.
 //! - [`profile_deadline`] — `axle profile` returns on its deadline for a
 //!   program that never exits, on the project path.
+//! - [`fmt_json`] — `axle fmt --json` prints a report for an empty run and for a
+//!   manifest it cannot read.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -449,6 +454,8 @@ mod uninit_alloc_while_fill_ir;
 #[path = "integration/shared_alloc_fold_keeps_noalias_ir.rs"]
 mod shared_alloc_fold_keeps_noalias_ir;
 
+#[path = "integration/fmt_json.rs"]
+mod fmt_json;
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
 
@@ -460,6 +467,8 @@ mod codegen_unit_equivalence;
 
 #[path = "integration/incremental_workspace.rs"]
 mod incremental_workspace;
+#[path = "integration/profiles.rs"]
+mod profiles;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;

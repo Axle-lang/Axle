@@ -106,15 +106,21 @@ pub(crate) enum Commands {
         #[arg(long)]
         optimize: bool,
 
+        /// Build in release mode: `[profile.release]` governs instead of
+        /// `[profile.dev]`, defaulting to the optimised level — the mode a
+        /// project ships at.
+        #[arg(long)]
+        release: bool,
+
         /// Optimisation level. `0` runs no optimisation at all — neither the
         /// HIR transforms nor the LLVM pipeline — and is the level to compile at
         /// when the question is whether an optimisation is responsible for
         /// something. `1` (the default) runs every HIR transform with only the
         /// canonicalisation pipeline behind them; `2` and `3` add LLVM's own.
         ///
-        /// `Option` rather than a default value: `--optimize` fills it in only
-        /// when the user named no level, so an explicit `-O 1` beside
-        /// `--optimize` still means 1.
+        /// `Option` rather than a default value: an explicit `-O` always wins,
+        /// and a build that names none follows the project's `[profile]`
+        /// table, or the mode's default.
         #[arg(short = 'O', value_name = "LEVEL")]
         opt_level: Option<u8>,
 
@@ -223,10 +229,16 @@ pub(crate) enum Commands {
         /// Optimisation level. `0` runs no optimisation at all — neither the
         /// HIR transforms nor the LLVM pipeline — and is the level to compile at
         /// when the question is whether an optimisation is responsible for
-        /// something. `1` (the default) runs every HIR transform with only the
-        /// canonicalisation pipeline behind them; `2` and `3` add LLVM's own.
-        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 1)]
-        opt_level: u8,
+        /// something. A run that names none follows the project's
+        /// `[profile]` table (`--release` selects it), or the mode's
+        /// default.
+        #[arg(short = 'O', value_name = "LEVEL")]
+        opt_level: Option<u8>,
+
+        /// Run in release mode: `[profile.release]` governs instead of
+        /// `[profile.dev]`, defaulting to the optimised level.
+        #[arg(long)]
+        release: bool,
 
         /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
         #[arg(long = "link-lib", value_name = "NAME")]
@@ -303,6 +315,16 @@ pub(crate) enum Commands {
         /// reformatted and exit non-zero if any differ.
         #[arg(long)]
         check: bool,
+
+        /// Don't write changes; print what would change as a coloured
+        /// line diff and exit non-zero if any file differs.
+        #[arg(long)]
+        diff: bool,
+
+        /// Don't write changes; print a JSON report (one entry per file,
+        /// with its diff under `--diff`) for editors and CI.
+        #[arg(long)]
+        json: bool,
     },
 
     /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)

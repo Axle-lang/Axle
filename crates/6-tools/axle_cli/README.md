@@ -8,11 +8,11 @@ can read.
 
 ```bash
 axle new     <NAME> [--lib] [--workspace]   # scaffold a package / workspace
-axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--lib-path DIR] [--incremental] [--timings] [-v]
-axle run     [SOURCE] [-O LEVEL] [--link-lib LIB] [--lib-path DIR] [--pie] [--features NAMES] [-- ARGS]
+axle build   [SOURCE] [-O LEVEL] [--release] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--lib-path DIR] [--incremental] [--timings] [-v]
+axle run     [SOURCE] [-O LEVEL] [--release] [--link-lib LIB] [--lib-path DIR] [--pie] [--features NAMES] [-- ARGS]
 axle check   [SOURCE] [--target TRIPLE] [--features NAMES]   # sema only, no codegen
 axle ports   [SOURCE] [--target TRIPLE] [--features NAMES]   # which ports a project declares, and what each owes
-axle fmt     [FILES...] [--check]            # format in place; --check lists and exits non-zero
+axle fmt     [FILES...] [--check] [--diff] [--json]          # format in place; the three reporting modes write nothing
 axle bench   <SOURCE> [-O LEVEL] [--runs N] [--min-seconds SECS] [--warmup N] [--compare cpp,rust,...] [--format text|json] [--output PATH]
 axle profile [SOURCE] [-O LEVEL] [--frequency N] [-o FILE] [--timeout SECS] [--top N] [--features NAMES] [--sample] [-- ARGS]
 ```
@@ -33,6 +33,7 @@ build compiles is the port a check analyses and the listing marks:
 | `--timings` | `build` | per-phase timings on stderr; `-v` is the same plus the rest of the verbose output |
 | `--incremental` | `build` | skip codegen + link on a cache hit (below); `run` never uses it, so a binary about to be executed is always built fresh |
 | `--optimize` | `build` | legacy bool shortcut for `-O 2` |
+| `--release` | `build` `run` | build in release mode: a project's `[profile.release]` governs instead of `[profile.dev]`, and both default to the release level (`3`). An explicit `-O` still wins; a single file, having no profile, compiles at the release level directly |
 
 `new` scaffolds with `--lib` (a `src/lib.axle` library crate) or `--workspace`
 (a root binary crate whose manifest carries the `[workspace]` table, plus a
@@ -42,8 +43,10 @@ build compiles is the port a check analyses and the listing marks:
 transforms nor the LLVM pipeline — and is the level to compile at when the
 question is whether an optimisation is responsible for something; `1` runs every
 HIR transform with only the canonicalisation pipeline behind them; `2` and `3`
-add LLVM's own. The
-default is `1` for `build` and `run`; `3` for `profile`. `bench` is the one
+add LLVM's own. A project build that names none follows its `[profile]` table
+(`[profile.dev]` or, under `--release`, `[profile.release]`) and falls back to
+`1` for a plain build and `3` for a release one; a single file has no profile
+and uses the same two defaults. `profile` defaults to `3`. `bench` is the one
 command whose absent level means something other than a default value — it
 sweeps the whole `0..3` range in a single invocation. `build` keeps
 `--optimize` as a bool shortcut for `-O 2`, filling the level in only when the

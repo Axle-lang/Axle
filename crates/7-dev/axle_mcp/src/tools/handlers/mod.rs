@@ -3,9 +3,14 @@
 //! The compile / introspect / run tool bodies. Each resolves the request
 //! into an analysed [`crate::compile::Unit`] and then answers: `check`
 //! stops at sema; `build` emits an artefact; `run` executes it bounded;
-//! `hir` / `llvm` / `facts` return a filtered view.
+//! `hir` / `llvm` / `facts` return a filtered view; `fmt` answers the
+//! formatter's verdict without a compile.
 //!
 //! Entry: called by the dispatcher in [`super`].
+
+mod fmt;
+
+pub(super) use fmt::format;
 
 use std::collections::BTreeSet;
 use std::env::consts;

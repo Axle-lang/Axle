@@ -7,7 +7,47 @@ use std::path::Path;
 use axle_cli::manifest::Manifest;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_cli::{build_cache, pipeline, port_audit, project};
-use axle_project::ActivePorts;
+use axle_codegen::OptLevel;
+use axle_project::{version_req, ActivePorts};
+
+use super::{DEFAULT_OPT_LEVEL, DEFAULT_RELEASE_OPT_LEVEL};
+
+/// What the command line asked a project build to be, before the
+/// manifest's `[profile]` table and `[package] axle` requirement get
+/// their say.
+#[derive(Debug, Default)]
+pub(crate) struct BuildIntent {
+    /// The optimisation level the user named explicitly (`-O`, or the
+    /// legacy `--optimize`). Always wins over any profile.
+    pub cli_opt: Option<u8>,
+    /// `--release`: `[profile.release]` governs instead of
+    /// `[profile.dev]`, and defaults to the release level.
+    pub release: bool,
+    /// Link libraries the command line supplied, on top of every crate's
+    /// own `[link]` section.
+    pub extra_libs: Vec<String>,
+    /// Library search directories the command line supplied.
+    pub extra_paths: Vec<String>,
+}
+
+impl BuildIntent {
+    /// The level the command line settled on: an explicit `-O`, else the
+    /// mode's default. A build that reads no manifest — a single file —
+    /// compiles at exactly this level.
+    pub(crate) fn cli_level(&self) -> u8 {
+        self.cli_opt.unwrap_or_else(|| self.mode_default_level())
+    }
+
+    /// The level the mode compiles at when nobody named one: the release
+    /// level under `--release`, the plain-build default otherwise.
+    pub(crate) fn mode_default_level(&self) -> u8 {
+        if self.release {
+            DEFAULT_RELEASE_OPT_LEVEL
+        } else {
+            DEFAULT_OPT_LEVEL
+        }
+    }
+}
 
 /// Whether a build may skip itself when the stamp beside its output names the
 /// same inputs.
@@ -153,11 +193,40 @@ pub(crate) fn build_project_command(
     output: Option<String>,
     emit: EmitKind,
     mut opts: PipelineOptions,
-    extra_libs: Vec<String>,
-    extra_paths: Vec<String>,
     cache: BuildCache,
+    intent: &BuildIntent,
 ) -> Result<String, String> {
     let manifest = Manifest::load(project_dir)?;
+
+    // Before anything parses: a project pinned to another compiler version
+    // would otherwise fail somewhere unhelpful inside sema. The same
+    // refusal every compiling driver hands back, in the same words.
+    version_req::enforce(
+        env!("AXLE_VERSION_STRING"),
+        manifest.package.axle.as_deref(),
+    )?;
+
+    // An explicit `-O` always wins; otherwise the mode's `[profile]`
+    // section; otherwise the mode's default — the plain-build level for a
+    // plain build, the release level for `--release`.
+    let section = if intent.release {
+        manifest.profile.release.as_ref()
+    } else {
+        manifest.profile.dev.as_ref()
+    };
+    opts.opt_level = OptLevel::from_u8(intent.cli_opt.unwrap_or_else(|| {
+        section
+            .and_then(|s| s.opt_level)
+            .unwrap_or_else(|| intent.mode_default_level())
+    }));
+    // The CPU and its features follow the same order: a flag, else the
+    // profile, else the target's portable baseline that the pipeline applies.
+    if opts.target_cpu.is_none() {
+        opts.target_cpu = section.and_then(|s| s.target_cpu.clone());
+    }
+    if opts.target_features.is_none() {
+        opts.target_features = section.and_then(|s| s.target_features.clone());
+    }
 
     // The crate graph: the root package plus every transitive path
     // dependency (and `[workspace]` member), dependency-first.
@@ -170,13 +239,13 @@ pub(crate) fn build_project_command(
         .crates
         .iter()
         .flat_map(|c| c.libs.iter().cloned())
-        .chain(extra_libs)
+        .chain(intent.extra_libs.iter().cloned())
         .collect();
     opts.lib_paths = ws
         .crates
         .iter()
         .flat_map(|c| c.lib_paths.iter().cloned())
-        .chain(extra_paths)
+        .chain(intent.extra_paths.iter().cloned())
         .collect();
 
     let out = output.unwrap_or_else(|| {

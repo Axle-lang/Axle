@@ -180,6 +180,12 @@ function's floating-point mode. The three modes are:
 | `Strict` | `@float(strict)` | none | Bare IEEE-754. Even the contraction is refused. |
 | `Fast` | `@float(fast)` | `nnan ninf nsz arcp contract afn reassoc` | Every relaxation: reordering, reciprocal division, and assumptions that no operand is NaN or infinite. |
 
+`Contract` is the default, so which operations fuse depends on the CPU the
+build targets: one binary always gives the same bits, but a build for a CPU with
+FMA and one for the portable baseline may differ in the last bit of the same
+computation. A program that needs the same bits on every target writes
+`@float(strict)`.
+
 The full bundle is never applied by default, because it can change the
 last bit of a result, and a floating-point division is never turned into a
 reciprocal multiply unless the function asks for `fast`. Under `fast`, LLVM
