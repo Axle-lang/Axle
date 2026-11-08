@@ -7,6 +7,7 @@
 //! lives: these decide what the emitted code must do about a value that
 //! already has a tier.
 
+mod alias_pair_journal;
 pub(crate) mod exception_message;
 pub mod materialize_temps;
 pub(crate) mod object_sharing;

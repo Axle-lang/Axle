@@ -175,4 +175,12 @@ pub enum Reason {
     ///
     /// Appended for the reason `AccessorReadOpened` is.
     FrameConfinedBuffer,
+
+    /// An alias of a `Shared<T>` binding declared earlier is read once, as a
+    /// projection receiver, and its source is never re-pointed nor read from a
+    /// position that hands its reference on: the source's count covers the
+    /// alias's whole life, so the alias's own inc/dec pair cancels.
+    ///
+    /// Appended for the reason `AccessorReadOpened` is.
+    AliasHeldBySource,
 }

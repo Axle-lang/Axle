@@ -38,13 +38,14 @@
 //! reads it to resolve a `spawn`-through-a-trait-typed-receiver dispatch to every
 //! concrete override). Exit: the two stamps above.
 
+mod cause;
 mod field_types;
 mod run;
 mod seed;
 mod stamp;
 
 pub(in crate::hir_analyses) use field_types::{
-    collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
+    collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types, type_fields,
 };
 pub(crate) use run::run;
 
@@ -570,5 +571,162 @@ mod tests {
 
         run(&mut p);
         assert!(!p.thread_local_shared_classes.contains(&unrelated));
+    }
+
+    /// `main` spawns `worker(c: Container)` while holding a refcount site on
+    /// `Node`, which `Container` reaches through a `Shared` field. Returns the
+    /// program with the classes `(node, container)`.
+    fn program_spawning_a_container_holding_a_shared_node() -> (HirProgram, TypeId, TypeId) {
+        let mut p = HirProgram::new();
+        let node = p.push_type(class_def("Node", vec![]));
+        let container = p.push_type(class_def(
+            "Container",
+            vec![heap_shared_field("child", node)],
+        ));
+        let worker = p.push_function(leaf_fn(
+            0,
+            "worker",
+            vec![param(
+                "c",
+                HirType::HeapOwned(Box::new(HirType::User(container))),
+            )],
+        ));
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(worker),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
+        );
+        let inc = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::HeapShared(Box::new(HirType::User(node))),
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id: Some(node),
+                atomicity: Default::default(),
+                inner: Box::new(HirExpr::new(
+                    HirNodeId::new(3),
+                    sp(),
+                    HirType::HeapShared(Box::new(HirType::User(node))),
+                    HirExprKind::NullLiteral,
+                )),
+            },
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(spawn), sp()),
+                    HirStmt::new(HirStmtKind::Expression(inc), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        (p, node, container)
+    }
+
+    /// The refusal on `Node` names the field edge that closed it over, not just
+    /// "an instance can reach another thread".
+    #[test]
+    fn test_thread_locality_refusal_names_the_field_edge_that_escaped_the_class() {
+        let (mut p, _, _) = program_spawning_a_container_holding_a_shared_node();
+        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        run(&mut p);
+        let log = recording.take();
+        let refusal = log
+            .iter()
+            .find(|d| {
+                d.subject == axle_hir::decision::Subject::RefcountAtomicity
+                    && d.outcome
+                        == axle_hir::decision::Outcome::Declined(
+                            axle_hir::decision::Blocker::EscapesFrame,
+                        )
+            })
+            .expect("the escaping class files a refusal at its refcount site");
+        assert!(
+            refusal.detail.contains("`Container.child` holds `Node`"),
+            "the detail must name the field edge, got: {}",
+            refusal.detail
+        );
+        assert!(
+            refusal.detail.contains("`Container` is reachable"),
+            "the detail must say why the owner crosses a thread, got: {}",
+            refusal.detail
+        );
+    }
+
+    /// A class that is itself a spawned parameter is blamed on the launch, naming the
+    /// function the launch sits in and the callee it runs.
+    #[test]
+    fn test_thread_locality_refusal_names_the_launch_that_seeded_the_class() {
+        let (mut p, node, container) = program_spawning_a_container_holding_a_shared_node();
+        let inc_on_container = HirExpr::new(
+            HirNodeId::new(9),
+            sp(),
+            HirType::HeapShared(Box::new(HirType::User(container))),
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id: Some(container),
+                atomicity: Default::default(),
+                inner: Box::new(HirExpr::new(
+                    HirNodeId::new(10),
+                    sp(),
+                    HirType::HeapShared(Box::new(HirType::User(container))),
+                    HirExprKind::NullLiteral,
+                )),
+            },
+        );
+        p.functions[1].body.stmts.push(HirStmt::new(
+            HirStmtKind::Expression(inc_on_container),
+            sp(),
+        ));
+        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        run(&mut p);
+        let log = recording.take();
+        let refusal = log
+            .iter()
+            .find(|d| d.node == Some(HirNodeId::new(9)))
+            .expect("the seeded class files a refusal at its refcount site");
+        assert!(
+            refusal
+                .detail
+                .contains("`Container` is in the signature of `worker`, which a `spawn` launch in `main` runs"),
+            "the detail must name the launch and the callee, got: {}",
+            refusal.detail
+        );
+        assert!(!p.thread_local_shared_classes.contains(&node));
+    }
+
+    /// Wording a cause must not move a verdict: the same program yields the same
+    /// thread-local set whether or not a journal is being kept.
+    #[test]
+    fn test_thread_locality_stamp_is_unchanged_by_recording() {
+        let (mut quiet, _, _) = program_spawning_a_container_holding_a_shared_node();
+        run(&mut quiet);
+
+        let (mut noisy, _, _) = program_spawning_a_container_holding_a_shared_node();
+        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        run(&mut noisy);
+        drop(recording);
+
+        assert_eq!(
+            quiet.thread_local_shared_classes,
+            noisy.thread_local_shared_classes
+        );
     }
 }

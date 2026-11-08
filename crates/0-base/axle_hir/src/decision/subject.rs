@@ -52,6 +52,12 @@ pub enum Subject {
     /// Whether the instances of a class may be held by several owning places,
     /// and so must be counted.
     ObjectSharing,
+    /// Whether a `Shared<T>` parameter is lent for the call, so the caller's
+    /// inc/dec pair around the argument can be dropped.
+    ParameterRefcountConvention,
+    /// Whether a `Shared<T>` alias binding keeps its own inc/dec pair, or rides
+    /// on the count of the binding it was read from.
+    AliasRefcountPair,
     /// Did this pass change anything a later stage reads.
     ///
     /// Filed for every scheduled pass by the schedule-level observer, whether
@@ -81,12 +87,14 @@ impl Subject {
             Subject::SlotFusion => "slot fusion",
             Subject::Prefetch => "prefetch",
             Subject::ObjectSharing => "object sharing",
+            Subject::ParameterRefcountConvention => "parameter refcount convention",
+            Subject::AliasRefcountPair => "alias refcount pair",
             Subject::PassEffect => "pass effect",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 18] = [
+    pub const ALL: [Subject; 20] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -104,6 +112,8 @@ impl Subject {
         Subject::SlotFusion,
         Subject::Prefetch,
         Subject::ObjectSharing,
+        Subject::ParameterRefcountConvention,
+        Subject::AliasRefcountPair,
         Subject::PassEffect,
     ];
 }
@@ -127,7 +137,7 @@ mod tests {
     /// from it is a question nobody can discover.
     #[test]
     fn test_all_holds_every_variant() {
-        assert_eq!(Subject::ALL.len(), 18);
+        assert_eq!(Subject::ALL.len(), 20);
         assert!(Subject::ALL.contains(&Subject::PassEffect));
     }
 }

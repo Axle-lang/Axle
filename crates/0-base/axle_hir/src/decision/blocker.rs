@@ -302,4 +302,38 @@ pub enum Blocker {
     /// The class is held through a `dyn Trait` slot, whose release is the
     /// owned tag dispatch and has no counted form.
     TraitObjectHasNoCountedRelease,
+
+    // ── the refcount-convention family ───────────────────────────────
+    /// The callee lets the parameter's reference escape its frame — through a
+    /// `return`, a store, a forwarded call, a `spawn`, a closure capture or an
+    /// address-of — so the callee must hold a share of its own, and the caller's
+    /// reference cannot cover the call. The `detail` names the channel.
+    ParameterRetainsReference,
+    /// An argument at some call site is not a stable place the caller keeps
+    /// across the call: a fresh allocation or a call result may be the caller's
+    /// only reference, handed in expecting the callee to release it. The
+    /// `detail` names the place kind and the call.
+    ArgumentNotStable,
+    /// No call the pass can read passes the parameter's slot: the callee has no
+    /// direct caller, or is a method, constructor or trait slot — whose callers
+    /// the pass does not pair with parameters — so an unseen caller may hand in
+    /// its only reference.
+    NoObservedCallSite,
+
+    // ── the alias-pair family ────────────────────────────────────────
+    /// The alias is read more than once, so some read other than the single
+    /// projection the elision is proven for may hand its reference on.
+    AliasReadMoreThanOnce,
+    /// The alias is never read, or its one read is not the receiver of a
+    /// projection (`a.f`, `a[i]`, `*a`), the only read that hands nothing on.
+    AliasNotReadAsProjectionReceiver,
+    /// The alias is assigned after its declaration, and a store releases the
+    /// reference the elided increment never raised.
+    AliasRepointed,
+    /// The binding the alias was read from is assigned, so its count no longer
+    /// covers the alias for the alias's whole life.
+    AliasSourceRepointed,
+    /// The binding the alias was read from is read from a position that hands
+    /// its reference on — a call argument, a transition, a `return`, a `spawn`.
+    AliasSourceReadByConsumer,
 }

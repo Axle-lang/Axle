@@ -1,13 +1,15 @@
 //! The pass body: seeds the classes that cross threads, closes them over the
 //! field graph, and stamps every other class's refcount nodes as plain.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_hir::decision::recording;
 use axle_hir::{HirProgram, TypeId};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::{seed, stamp};
+use super::seed::{self, EscapeSeeds};
+use super::stamp;
 
 /// Compute the per-class thread-local set, stamp it onto every refcount
 /// node ([`stamp::stamp_atomicity`]), and store the raw set on
@@ -16,23 +18,25 @@ use super::{seed, stamp};
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
 
-    let mut escaping: HashSet<TypeId> = HashSet::new();
-    let mut reachable: HashSet<TypeId> = HashSet::new();
-    let mut worklist: Vec<TypeId> = Vec::new();
-
-    seed::seed_spawn_sites(
-        program,
-        &ownership,
-        &mut escaping,
-        &mut reachable,
-        &mut worklist,
-    );
-    seed::seed_native_functions(program, &mut escaping, &mut reachable, &mut worklist);
-    seed::close_over_field_graph(program, &mut escaping, &mut reachable, &mut worklist);
+    let mut seeds = EscapeSeeds::default();
+    seed::seed_spawn_sites(program, &ownership, &mut seeds);
+    seed::seed_native_functions(program, &mut seeds);
+    seed::close_over_field_graph(program, &mut seeds);
 
     let universe = stamp::collect_universe(program);
-    let thread_local: HashSet<TypeId> = universe.difference(&escaping).copied().collect();
+    let thread_local: HashSet<TypeId> = universe.difference(&seeds.escaping).copied().collect();
 
-    stamp::stamp_atomicity(program, &thread_local);
+    // The sentences are only worded for a journal that is being kept.
+    let escape_causes: HashMap<TypeId, String> = if recording() {
+        seeds
+            .causes
+            .iter()
+            .map(|(class, cause)| (*class, cause.describe(program, *class)))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+
+    stamp::stamp_atomicity(program, &thread_local, &escape_causes);
     program.thread_local_shared_classes = thread_local;
 }

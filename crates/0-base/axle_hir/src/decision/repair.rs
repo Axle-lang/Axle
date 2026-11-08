@@ -202,6 +202,28 @@ impl Blocker {
             Blocker::ClassLayoutIsFrozen => {
                 "hold the object through a `Shared<T>` the program writes, or stop storing                  one instance in two places"
             }
+            Blocker::ParameterRetainsReference => {
+                "stop the callee keeping the parameter (no return, store, forward, spawn or capture of it)"
+            }
+            Blocker::ArgumentNotStable => {
+                "bind the argument to a local before the call, so the caller keeps its reference"
+            }
+            Blocker::NoObservedCallSite => {
+                "call the function directly by name from a body the pass reads; a method, constructor or trait slot keeps the default"
+            }
+            Blocker::AliasReadMoreThanOnce => {
+                "read the alias once, as a projection receiver, or read the source instead"
+            }
+            Blocker::AliasNotReadAsProjectionReceiver => {
+                "use the alias only as the receiver of a field or element read"
+            }
+            Blocker::AliasRepointed => "do not assign the alias after declaring it",
+            Blocker::AliasSourceRepointed => {
+                "do not assign the source binding while the alias is alive"
+            }
+            Blocker::AliasSourceReadByConsumer => {
+                "do not pass, return, spawn or transition the source while the alias is alive"
+            }
             Blocker::TraitObjectHasNoCountedRelease => {
                 "store a fresh or moved object in the `dyn` slot, or hold the object by its                  concrete class"
             }

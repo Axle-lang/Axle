@@ -5,14 +5,14 @@
 //! receiver, which leak it, which relax under a [`CapturePolicy`] — reads as
 //! one exhaustive list rather than as an appendix to the API.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
 
-use super::{place_root, CapturePolicy};
+use super::{place_root, CaptureChannel, CapturePolicy};
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
@@ -24,9 +24,30 @@ pub(super) struct ParamCaptureWalk<'a> {
     pub(super) self_id: Option<u32>,
     /// What this consumer has proved about the two relaxable positions.
     pub(super) policy: CapturePolicy<'a>,
+    /// The route by which each captured parameter first escaped. Bookkeeping
+    /// beside `captured`: it is written at the same sites and read by nothing
+    /// that decides.
+    pub(super) channels: HashMap<u32, CaptureChannel>,
+    /// The enclosing position a bare parameter reaching the backstop arm is
+    /// read in, so the arm can say how it leaked.
+    pub(super) position: CaptureChannel,
 }
 
 impl ParamCaptureWalk<'_> {
+    /// Mark `param` captured, remembering the first channel it left through.
+    fn capture(&mut self, param: u32, channel: CaptureChannel) {
+        self.captured.insert(param);
+        self.channels.entry(param).or_insert(channel);
+    }
+
+    /// Visit `expr`'s children with `channel` as the position a bare parameter
+    /// leaks in.
+    fn descend_as(&mut self, channel: CaptureChannel, expr: &HirExpr) {
+        let outer = std::mem::replace(&mut self.position, channel);
+        walk_hir_expr(self, expr);
+        self.position = outer;
+    }
+
     /// `e` is the bare parameter itself (through the identity-preserving
     /// casts) — the shape `let b = p` a relaxed policy reads as an alias.
     fn is_bare_param(&self, e: &HirExpr) -> bool {
@@ -63,12 +84,10 @@ impl HirVisit for ParamCaptureWalk<'_> {
             // A bare reference reaching the generic path leaks the pointer
             // through a non-read position → captured (the backstop that
             // keeps the over-approximation sound).
-            K::Param(id) => {
-                self.captured.insert(id.0);
-            }
+            K::Param(id) => self.capture(id.0, self.position),
             K::SelfExpr => {
                 if let Some(s) = self.self_id {
-                    self.captured.insert(s);
+                    self.capture(s, self.position);
                 }
             }
             // Load-through positions: the receiver's pointee is read, not
@@ -111,11 +130,11 @@ impl HirVisit for ParamCaptureWalk<'_> {
                 for cap in &c.captures {
                     match cap.source {
                         CaptureSource::Param(pid) => {
-                            self.captured.insert(pid.0);
+                            self.capture(pid.0, CaptureChannel::ClosureCapture);
                         }
                         CaptureSource::SelfRecv => {
                             if let Some(s) = self.self_id {
-                                self.captured.insert(s);
+                                self.capture(s, CaptureChannel::ClosureCapture);
                             }
                         }
                         CaptureSource::Local(_) => {}
@@ -152,7 +171,10 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     if (self.policy.arg_is_read_through)(&c.target, i) {
                         self.read_use(arg);
                     } else {
+                        let outer =
+                            std::mem::replace(&mut self.position, CaptureChannel::PassedToCall);
                         self.visit_expr(arg);
+                        self.position = outer;
                     }
                 }
             }
@@ -165,12 +187,14 @@ impl HirVisit for ParamCaptureWalk<'_> {
             // and leave the parameter provably clean, which it is not.
             K::AddrOf(inner) => {
                 if let Some(p) = place_root(inner, self.self_id) {
-                    self.captured.insert(p);
+                    self.capture(p, CaptureChannel::AddressTaken);
                 }
                 // Descend regardless: `&p[q]` also leaks `q` if `q` is itself a
                 // parameter reference in a leaking position.
                 walk_hir_expr(self, expr);
             }
+            // The parameter ends up inside the value being built or in the place
+            // assigned to.
             K::EnumCtor { .. }
             | K::StackAlloc(_)
             | K::ArenaAlloc(_)
@@ -183,14 +207,15 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::ArrayRepeat { .. }
             | K::ArrayConcat { .. }
             | K::TupleInit(_)
-            | K::StringConcat { .. }
+            | K::Assign(_) => self.descend_as(CaptureChannel::StoredAway, expr),
+            K::Spawn(_) => self.descend_as(CaptureChannel::Spawned, expr),
+            K::StringConcat { .. }
             | K::Block(_)
             | K::AsyncBlock(_)
             | K::Ternary(_)
             | K::Match(_)
             | K::MatchType(_)
             | K::NullCoalesce(_)
-            | K::Assign(_)
             | K::Compound(_)
             | K::IncDec(_)
             | K::Cast(_)
@@ -201,7 +226,6 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::Downgrade(_)
             | K::UpgradeWeak(_)
             | K::WeakDec(_)
-            | K::Spawn(_)
             | K::Await(_)
             | K::HandleIsDone(_)
             | K::HandleIsAlive(_)
@@ -239,10 +263,53 @@ impl HirVisit for ParamCaptureWalk<'_> {
         // such a position whether or not the argument list spells it out.
         if let HirStmtKind::SuperCall(_) = &stmt.kind {
             if let Some(s) = self.self_id {
-                self.captured.insert(s);
+                self.capture(s, CaptureChannel::PassedToCall);
             }
         }
+        // Every statement names its own position, so a statement nested in a
+        // value block does not inherit the enclosing expression's.
+        let channel = match &stmt.kind {
+            HirStmtKind::Return(Some(_)) => CaptureChannel::Returned,
+            HirStmtKind::Throw(_) => CaptureChannel::Thrown,
+            HirStmtKind::VariableDecl(_) => CaptureChannel::BoundToLocal,
+            // Named rather than swallowed by a `_`: a statement kind added later has
+            // to say which position a value in it is in.
+            HirStmtKind::Return(None)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => CaptureChannel::Other,
+        };
+        let outer = std::mem::replace(&mut self.position, channel);
         walk_hir_stmt(self, stmt);
+        self.position = outer;
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {

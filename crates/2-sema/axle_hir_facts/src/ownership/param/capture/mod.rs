@@ -60,7 +60,7 @@
 
 mod walk;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
@@ -143,6 +143,55 @@ pub fn place_root(e: &HirExpr, self_id: Option<u32>) -> Option<u32> {
     }
 }
 
+/// The route by which a parameter's reference left a body — the *how* of a
+/// capture, recorded beside the verdict and never consulted to reach it.
+///
+/// Read by the decision journal, so a refusal can name the position that kept a
+/// parameter from being lent. `Other` is the honest answer for a leak the walk
+/// reaches through its backstop arm in a position it does not classify.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureChannel {
+    /// Handed back as the function's result, by `return` or by the body's tail.
+    Returned,
+    /// Carried out by a `throw`.
+    Thrown,
+    /// Stored into a place, or into a value being built (a field, an element, an
+    /// aggregate, a constructed object).
+    StoredAway,
+    /// Passed as an argument the callee may keep, or as the receiver of a
+    /// `super(…)` call.
+    PassedToCall,
+    /// Moved into a `spawn`ed task.
+    Spawned,
+    /// Captured by a closure.
+    ClosureCapture,
+    /// Its address, or the address of a part of it, was taken.
+    AddressTaken,
+    /// Copied into a new local (`let b = p`).
+    BoundToLocal,
+    /// Any other position that is not a load-through.
+    Other,
+}
+
+impl CaptureChannel {
+    /// The phrase a report uses for the channel.
+    pub fn describe(self) -> &'static str {
+        match self {
+            CaptureChannel::Returned => "returned",
+            CaptureChannel::Thrown => "thrown",
+            CaptureChannel::StoredAway => "stored into a field, element or new object",
+            CaptureChannel::PassedToCall => {
+                "passed on to a call the pass cannot prove non-retaining"
+            }
+            CaptureChannel::Spawned => "moved into a spawned task",
+            CaptureChannel::ClosureCapture => "captured by a closure",
+            CaptureChannel::AddressTaken => "its address is taken",
+            CaptureChannel::BoundToLocal => "copied into a local",
+            CaptureChannel::Other => "used in a position that is not a plain read",
+        }
+    }
+}
+
 /// Collect the ids (`ParamId.0`) of every parameter whose pointer *escapes*
 /// `body` — reaches any position that is not a pure load-through / comparison.
 ///
@@ -181,13 +230,38 @@ pub fn captured_params_policy(
     self_id: Option<u32>,
     policy: CapturePolicy<'_>,
 ) -> HashSet<u32> {
+    walk_body(body, self_id, policy).captured
+}
+
+/// For every parameter [`captured_params`] reports, the channel it first left
+/// through. The same walk as [`captured_params`], so the keys are exactly that
+/// set.
+pub fn capture_channels(body: &HirBlock, self_id: Option<u32>) -> HashMap<u32, CaptureChannel> {
+    walk_body(body, self_id, CapturePolicy::default()).channels
+}
+
+/// Run the capture walk over `body`. The tail is visited as the return position
+/// it is, which only the recorded channel reads.
+fn walk_body<'a>(
+    body: &HirBlock,
+    self_id: Option<u32>,
+    policy: CapturePolicy<'a>,
+) -> ParamCaptureWalk<'a> {
     let mut walk = ParamCaptureWalk {
         captured: HashSet::new(),
         self_id,
         policy,
+        channels: HashMap::new(),
+        position: CaptureChannel::Other,
     };
-    walk.visit_block(body);
-    walk.captured
+    for stmt in &body.stmts {
+        walk.visit_stmt(stmt);
+    }
+    if let Some(tail) = &body.result {
+        walk.position = CaptureChannel::Returned;
+        walk.visit_expr(tail);
+    }
+    walk
 }
 
 #[cfg(test)]
@@ -507,5 +581,83 @@ mod tests {
             sp(),
         );
         assert!(captured(vec![stmt], Some(7)).contains(&3));
+    }
+
+    fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<u32, CaptureChannel> {
+        let mut block = HirBlock::new(stmts, sp());
+        block.result = result.map(Box::new);
+        capture_channels(&block, None)
+    }
+
+    #[test]
+    fn test_capture_channels_return_names_the_return() {
+        assert_eq!(
+            channels(vec![ret(param(0))], None).get(&0),
+            Some(&CaptureChannel::Returned)
+        );
+    }
+
+    #[test]
+    fn test_capture_channels_tail_result_names_the_return() {
+        assert_eq!(
+            channels(Vec::new(), Some(param(0))).get(&0),
+            Some(&CaptureChannel::Returned)
+        );
+    }
+
+    #[test]
+    fn test_capture_channels_field_store_names_the_store() {
+        let store = ex(HirExprKind::Assign(HirAssignExpr {
+            target: field_lv(param(1)),
+            value: Box::new(param(0)),
+        }));
+        assert_eq!(
+            channels(vec![expr_stmt(store)], None).get(&0),
+            Some(&CaptureChannel::StoredAway)
+        );
+    }
+
+    #[test]
+    fn test_capture_channels_call_argument_names_the_call() {
+        let call = ex(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![param(0)],
+            callee_span: sp(),
+            effect: Default::default(),
+        }));
+        assert_eq!(
+            channels(vec![expr_stmt(call)], None).get(&0),
+            Some(&CaptureChannel::PassedToCall)
+        );
+    }
+
+    #[test]
+    fn test_capture_channels_interior_address_names_the_address() {
+        assert_eq!(
+            channels(vec![expr_stmt(addr_of(index(param(0), param(1))))], None).get(&0),
+            Some(&CaptureChannel::AddressTaken)
+        );
+    }
+
+    #[test]
+    fn test_capture_channels_decl_rebind_names_the_local() {
+        assert_eq!(
+            channels(vec![decl(0, param(0))], None).get(&0),
+            Some(&CaptureChannel::BoundToLocal)
+        );
+    }
+
+    /// The channels are bookkeeping beside the verdict: the parameters they name
+    /// are exactly the ones `captured_params` reports.
+    #[test]
+    fn test_capture_channels_keys_are_the_captured_set() {
+        let body = vec![
+            ret(param(0)),
+            expr_stmt(field(param(1))),
+            expr_stmt(call_with(vec![param(2)])),
+        ];
+        let from_channels: HashSet<u32> = channels(body.clone(), None).keys().copied().collect();
+        assert_eq!(from_channels, captured(body, None));
+        assert_eq!(from_channels, HashSet::from([0, 2]));
     }
 }
