@@ -38,7 +38,7 @@ pub struct TransformsToggle {
     pub licm: bool,
     pub self_tail_call: bool,
     pub slot_class: bool,
-    pub uninit_alloc: bool,
+    pub unzeroed_alloc: bool,
     pub auto_vectorize: bool,
     pub monotonic_break: bool,
     pub safe_field_narrow: bool,
@@ -96,7 +96,7 @@ impl TransformsToggle {
             Transform::Licm => &mut self.licm,
             Transform::SelfTailCall => &mut self.self_tail_call,
             Transform::SlotClass => &mut self.slot_class,
-            Transform::UninitAlloc => &mut self.uninit_alloc,
+            Transform::UnzeroedAlloc => &mut self.unzeroed_alloc,
             Transform::AutoVectorize => &mut self.auto_vectorize,
             Transform::MonotonicBreak => &mut self.monotonic_break,
             Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
@@ -367,22 +367,25 @@ mod tests {
         assert!(program.functions.is_empty());
     }
 
-    /// `array_idioms` runs in the pre-check half and `uninit_alloc` in the
+    /// `array_idioms` runs in the pre-check half and `unzeroed_alloc` in the
     /// post-check half — the ordering the array-idioms dead-zero-fill
     /// peephole depends on (it inspects a buffer whose `uninit_ok` is
-    /// still `false` because `uninit_alloc` has not run yet). Both are
+    /// still `false` because `unzeroed_alloc` has not run yet). Both are
     /// optional, so the pairing only has to hold in the one preset that runs
     /// either: this pins that [`TransformsToggle::all`] enables both. Their
     /// phase split is enforced structurally by `run_pre_check` /
     /// `run_post_check`. A move of either into the other half must be a
     /// deliberate edit, not silent.
     #[test]
-    fn test_array_idioms_and_uninit_alloc_are_enabled_by_the_same_preset() {
+    fn test_array_idioms_and_unzeroed_alloc_are_enabled_by_the_same_preset() {
         let t = TransformsToggle::all();
         // `array_idioms` shares the `peephole` toggle (it is a sibling
         // canonicalisation pass in `run_pre_check`).
         assert!(t.peephole, "array_idioms (pre-check) must be enabled");
-        assert!(t.uninit_alloc, "uninit_alloc (post-check) must be enabled");
+        assert!(
+            t.unzeroed_alloc,
+            "unzeroed_alloc (post-check) must be enabled"
+        );
     }
 
     /// The typed boundary: a label round-trips, and a typo does not resolve.

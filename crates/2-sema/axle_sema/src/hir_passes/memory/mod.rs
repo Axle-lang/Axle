@@ -20,4 +20,4 @@ pub mod string_acquire;
 pub mod drop_insertion;
 pub mod escape;
 pub mod slot_class;
-pub mod uninit_alloc;
+pub mod unzeroed_alloc;

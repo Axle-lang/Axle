@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Outer loop holds memset over a re-allocated buffer each iteration.
 // Verifies that across loop iterations the cache rotation handles
-// fresh malloc.arr SSA pointers correctly (each iteration creates
+// fresh new.array SSA pointers correctly (each iteration creates
 // a new buffer, idiom must fire on each one independently).
 fn main() : i32 {
     let mut total : i32 = 0;

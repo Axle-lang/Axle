@@ -159,6 +159,7 @@ The catalogue is organised by concern, not by phase:
 | `E0784`         | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
 | `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
 | `E0786`         | One method answered twice in one impl block |
+| `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |

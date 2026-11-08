@@ -147,7 +147,7 @@ fn test_inlined_child_write_invalidates_the_parent_cache() {
     let write = lines
         .iter()
         .rposition(|line| {
-            line.contains("store ptr %malloc.arr") && line.contains("ptr %heap.ptr.load")
+            line.contains("store ptr %new.array") && line.contains("ptr %heap.ptr.load")
         })
         .unwrap_or_else(|| panic!("the in-place child write is not in main:\n{body}"));
     assert!(

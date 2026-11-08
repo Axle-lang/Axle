@@ -213,7 +213,7 @@ impl<'ctx> Resume<'_, 'ctx> {
             elem_result,
             count,
             HirAllocStrategy::LibcMalloc,
-            DataInit::Uninitialised,
+            DataInit::Unzeroed,
         )?;
         let dst = result_val.expect_pointer(msg::JOIN_RESULT_ARRAY)?;
 

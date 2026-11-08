@@ -1,60 +1,88 @@
-//! Drop the zero-fill from `let arr = T[N];` when sema proves a following fill
-//! loop overwrites every element: setting `uninit_ok` on the `ArrayRepeat` lets
-//! codegen short-circuit `calloc` to plain `malloc`, so the whole buffer's write
-//! bandwidth is not paid twice.
+//! Drop the zero-fill from `let arr = T[N];` and `let arr = new T[n];` when sema
+//! proves a following fill loop overwrites every element: setting `uninit_ok` on
+//! the `ArrayRepeat` lets codegen short-circuit `calloc` to plain `malloc`, and
+//! stamping `DataInit::Unzeroed` on the `NewArray` drops its clearing pass
+//! (or, on the huge tier, picks the allocation that promises no zeros), so the
+//! whole buffer's write bandwidth is not paid twice.
 //!
-//! The match is narrow — a scalar fill loop over a literal range covering every
-//! index, an unaliased buffer, a store at the loop body's top level, no nested
+//! The match is narrow — a scalar fill loop whose range is the buffer's own
+//! count (a literal, or a local or parameter nothing writes in between), an
+//! unaliased buffer, a store at the loop body's top level, no nested
 //! conditional — and anything outside it falls through. Each clause is a way the
 //! proof could fail: a range that skips an index leaves an element uninitialised,
-//! an aliased buffer may be read through the alias before the fill completes, and
-//! a store under a condition may not run on every iteration.
+//! an aliased buffer may be read through the alias before the fill completes, a
+//! store under a condition may not run on every iteration, and a count that
+//! changed after the allocation makes the loop cover a different number of slots
+//! than the buffer holds. A `new T[n]` of owning elements is never matched: the
+//! store into a slot nobody wrote would release a garbage previous occupant.
 //!
 //! A correctness pass first and a perf pass second: one false positive exposes
 //! uninitialised memory to the program. Submodules: [`detect`] (the matcher),
 //! [`local_uses`] (the unaliased-buffer check).
 //!
-//! `uninit_ok` is a stamp on the `ArrayRepeat` the allocator reads, written
-//! through `HirStmt::set_declared_array_uninit_ok` by this pass and by the calloc
-//! elision of `array_idioms`, so codegen never re-derives the zero-fill decision. Switching `calloc` to `malloc` also drops the zeroing the runtime
-//! otherwise gets for free, so the proof must be exact: every element written
-//! before any read, on every path the loop can take.
+//! `uninit_ok` and `data_init` are stamps the allocator reads, written through
+//! `HirStmt::set_declared_array_uninit_ok` by this pass (and, for `uninit_ok`, by
+//! the calloc elision of `array_idioms`), so codegen never re-derives the
+//! zero-fill decision. Dropping the fill also drops the zeroing the allocator
+//! otherwise provides, so the proof must be exact: every element written before
+//! any read, on every path the loop can take.
 
 mod detect;
 mod local_uses;
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::{
+    walk_hir_block_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
+};
+use axle_hir::{HirBlock, HirFunction, HirLambda, HirProgram, HirStmt, HirStmtKind, LocalId};
 
 use axle_hir_facts::loops::counted::writes_to;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
-use detect::{decl_array_zero_count, for_loop_writes_all, while_loop_writes_all, ZeroFilledArray};
-use local_uses::{stmt_can_divert, stmt_references_local};
+use detect::{
+    decl_new_array_target, decl_repeat_target, for_loop_writes_all, while_loop_writes_all,
+    FillTarget,
+};
+use local_uses::{stmt_can_divert, stmt_references_local, stmts_mutate_binding};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
-    let mut p = UninitAllocPass;
+    let mut p = UnzeroedAllocPass::default();
     p.visit_program(program);
 }
 
-struct UninitAllocPass;
+/// The pass state: the bindings whose address the body being walked takes. It is
+/// the whole body's, not the block's, because a pointer taken before the
+/// allocation, in an enclosing block, writes through to a count read after it.
+#[derive(Default)]
+struct UnzeroedAllocPass {
+    addr_taken: AddressTaken,
+}
 
-impl HirVisitMut for UninitAllocPass {
+impl HirVisitMut for UnzeroedAllocPass {
+    fn visit_function(&mut self, function: &mut HirFunction) {
+        self.addr_taken = addr_taken::collect(&function.body);
+        walk_hir_function_mut(self, function);
+    }
+
+    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
+        self.addr_taken = addr_taken::collect(&lambda.body);
+        walk_hir_lambda_mut(self, lambda);
+    }
+
     fn visit_block(&mut self, block: &mut HirBlock) {
         // The pattern is local: only a consecutive `decl ; for` pair at this
         // same nesting level, never one split across a nested block.
         walk_hir_block_mut(self, block);
-        scan_block(block);
+        scan_block(block, &self.addr_taken);
     }
 }
 
 /// Walk `block.stmts` looking for a `decl … for` fill and rewrite the
 /// matching `ArrayRepeat` in place when the fill loop is exhaustive.
-fn scan_block(block: &mut HirBlock) {
+fn scan_block(block: &mut HirBlock, addr_taken: &AddressTaken) {
     let n = block.stmts.len();
     if n < 2 {
         return;
@@ -62,14 +90,12 @@ fn scan_block(block: &mut HirBlock) {
     // Collect indices to mutate, then mutate in a second pass — we
     // can't borrow the slice mutably while still scanning ahead.
     let mut to_mark: Vec<usize> = Vec::new();
-    // Every induction a `while` fill names is declared in this block, so one
-    // collection over it answers for all candidates, and only if one exists.
-    let mut addr_taken: Option<AddressTaken> = None;
     for i in 0..n - 1 {
-        let Some(array) = decl_array_zero_count(&block.stmts[i]) else {
+        let Some(array) =
+            decl_repeat_target(&block.stmts[i]).or_else(|| decl_new_array_target(&block.stmts[i]))
+        else {
             continue;
         };
-        let addr_taken = addr_taken.get_or_insert_with(|| addr_taken::collect(block));
         if fill_loop_follows(&block.stmts[i + 1..], array, addr_taken) {
             to_mark.push(i);
         }
@@ -95,8 +121,17 @@ fn scan_block(block: &mut HirBlock) {
 ///
 /// A `while` needs where its counter starts, so the scan keeps the locals seen
 /// declared as `0` and not written since ([`zero_inductions`]).
-fn fill_loop_follows(rest: &[HirStmt], array: ZeroFilledArray, addr_taken: &AddressTaken) -> bool {
+fn fill_loop_follows(rest: &[HirStmt], array: FillTarget, addr_taken: &AddressTaken) -> bool {
     let local = array.local;
+    // A count whose address is taken anywhere can change behind the scan's back,
+    // through a pointer it does not follow, so it is not the buffer's length.
+    if array
+        .count
+        .binding()
+        .is_some_and(|bound| bound.is_address_taken(addr_taken))
+    {
+        return false;
+    }
     let mut zeroed: HashSet<LocalId> = HashSet::new();
     for stmt in rest {
         if for_loop_writes_all(stmt, array)
@@ -105,6 +140,15 @@ fn fill_loop_follows(rest: &[HirStmt], array: ZeroFilledArray, addr_taken: &Addr
             return true;
         }
         if stmt_references_local(stmt, local) || stmt_can_divert(stmt) {
+            return false;
+        }
+        // A count read from a binding is the buffer's length only while it keeps
+        // the value the allocation read.
+        if array
+            .count
+            .binding()
+            .is_some_and(|bound| stmts_mutate_binding(std::slice::from_ref(stmt), bound))
+        {
             return false;
         }
         zero_inductions(&mut zeroed, stmt);
@@ -130,21 +174,29 @@ fn zero_inductions(zeroed: &mut HashSet<LocalId>, stmt: &HirStmt) {
 
 #[cfg(test)]
 mod tests {
+    /// [`scan_block`] with the address-taken set of the block it scans, as a
+    /// function body would have computed it.
+    fn scan(block: &mut HirBlock) {
+        let taken = addr_taken::collect(block);
+        scan_block(block, &taken);
+    }
+
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CmpOp, FunctionId, HirAllocStrategy,
-        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
-        HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue,
-        HirLenSource, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        HirWhileStmt, IncDecOp, IndexSignedness, LocalId, RangeSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, CallEffect, CmpOp, DataInit,
+        FunctionId, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget,
+        HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr,
+        HirIndexExpr, HirLValue, HirLenSource, HirNewArray, HirNodeId, HirRangeBinary, HirStmt,
+        HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
+        ParamId, RangeSignedness, ScalarSignedness,
     };
 
     use super::*;
 
     /// Element count whose `i32` payload (`HEAP_N * 4` bytes) sits above
     /// `STACK_ALLOC_BYTES_MAX` (32 KiB), so the buffer routes to a heap
-    /// tier and `uninit_alloc` is allowed to drop its fill. A stack-tier
+    /// tier and `unzeroed_alloc` is allowed to drop its fill. A stack-tier
     /// buffer registers no scope-exit free, so the guard rejects the flip
     /// (see `stack_tier_buffer_keeps_calloc`).
     const HEAP_N: i128 = 20_000;
@@ -348,7 +400,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
@@ -364,7 +416,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -399,7 +451,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -439,7 +491,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
@@ -457,7 +509,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
@@ -490,7 +542,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -508,7 +560,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -523,7 +575,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
@@ -540,7 +592,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -562,7 +614,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -579,7 +631,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -595,7 +647,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
@@ -611,7 +663,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -631,7 +683,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -660,7 +712,7 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
@@ -691,7 +743,7 @@ mod tests {
 
     /// A counted `while` that writes every element flips the flag.
     #[test]
-    fn test_uninit_alloc_while_fill_from_zero_flips_flag() {
+    fn test_unzeroed_alloc_while_fill_from_zero_flips_flag() {
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
@@ -700,13 +752,13 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
     }
 
     /// A counter starting at 1 leaves element 0 unwritten.
     #[test]
-    fn test_uninit_alloc_while_fill_from_one_keeps_calloc() {
+    fn test_unzeroed_alloc_while_fill_from_one_keeps_calloc() {
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
@@ -715,13 +767,13 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
     /// A write to the counter between its `0` and the loop moves its start.
     #[test]
-    fn test_uninit_alloc_while_fill_after_counter_rewrite_keeps_calloc() {
+    fn test_unzeroed_alloc_while_fill_after_counter_rewrite_keeps_calloc() {
         let rewrite = HirStmt::new(
             HirStmtKind::Expression(HirExpr::new(
                 HirNodeId::new(0),
@@ -743,13 +795,13 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
     /// A bound other than the buffer's count.
     #[test]
-    fn test_uninit_alloc_while_fill_with_other_bound_keeps_calloc() {
+    fn test_unzeroed_alloc_while_fill_with_other_bound_keeps_calloc() {
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
@@ -758,13 +810,13 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
     }
 
     /// A `continue` ahead of the store skips it.
     #[test]
-    fn test_uninit_alloc_while_fill_with_conditional_continue_keeps_calloc() {
+    fn test_unzeroed_alloc_while_fill_with_conditional_continue_keeps_calloc() {
         let mut block = HirBlock::new(
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
@@ -777,7 +829,208 @@ mod tests {
             ],
             sp(),
         );
-        scan_block(&mut block);
+        scan(&mut block);
         assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    // ---- `new T[n]` ------------------------------------------------------
+
+    /// The count binding every `new T[n]` fixture reads.
+    const COUNT_LOCAL: u32 = 2;
+
+    fn new_array_of(elem: HirType, count: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(elem.clone())),
+            HirExprKind::NewArray(HirNewArray {
+                elem,
+                count: Box::new(count),
+                strategy: HirAllocStrategy::default(),
+                runtime_check: ArrayCountCheck::default(),
+                data_init: DataInit::default(),
+                supersedes: None,
+                confinement: Default::default(),
+            }),
+        )
+    }
+
+    fn param_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(id)),
+        )
+    }
+
+    /// `for (idx of 0..hi) body`, the upper bound being any expression.
+    fn for_of_zero_to(idx_local: u32, hi: HirExpr, inclusive: bool, body: HirBlock) -> HirStmt {
+        let range = HirRangeBinary {
+            inclusive,
+            lo: Box::new(lit_int(0)),
+            hi: Box::new(hi),
+            signedness: RangeSignedness::default(),
+        };
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::RangeBinary(range),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(idx_local)),
+                iterable,
+                body,
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    fn extract_data_init(stmt: &HirStmt) -> Option<DataInit> {
+        let HirStmtKind::VariableDecl(d) = &stmt.kind else {
+            return None;
+        };
+        let HirExprKind::NewArray(m) = &d.init.as_ref()?.kind else {
+            return None;
+        };
+        Some(m.data_init)
+    }
+
+    fn fill_body() -> HirBlock {
+        HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp())
+    }
+
+    /// `let a = new i32[N]; for (i of 0..N) a[i] = 7;` — the literal-count
+    /// fill leaves nothing for the zeros to protect.
+    #[test]
+    fn test_new_array_literal_count_full_fill_is_uninitialised() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, new_array_of(HirType::I32, lit_int(HEAP_N))),
+                for_of_zero_to_n(1, HEAP_N, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[0]), Some(DataInit::Unzeroed));
+    }
+
+    /// `let a = new i32[n]; for (i of 0..n) a[i] = 7;` — the dynamic case the
+    /// literal matcher could not reach.
+    #[test]
+    fn test_new_array_local_count_full_fill_is_uninitialised() {
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL))),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Unzeroed));
+    }
+
+    /// The same shape over a parameter, the commonest source of a count.
+    #[test]
+    fn test_new_array_param_count_full_fill_is_uninitialised() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, new_array_of(HirType::I32, param_expr(0))),
+                for_of_zero_to(1, param_expr(0), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[0]), Some(DataInit::Unzeroed));
+    }
+
+    /// The count changes after the allocation: `0..n` no longer visits the
+    /// slots the buffer holds, so the zeros stay.
+    #[test]
+    fn test_new_array_count_written_before_the_loop_keeps_zeroed() {
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL))),
+                incr_idx(COUNT_LOCAL),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Zeroed));
+    }
+
+    /// A body that rewrites the bound breaks the same proof from inside.
+    #[test]
+    fn test_new_array_count_written_in_the_body_keeps_zeroed() {
+        let body = HirBlock::new(
+            vec![store_arr_idx(0, 1, lit_int(7)), incr_idx(COUNT_LOCAL)],
+            sp(),
+        );
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL))),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), false, body),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Zeroed));
+    }
+
+    /// A loop bounded by another binding covers an unrelated number of slots.
+    #[test]
+    fn test_new_array_other_bound_keeps_zeroed() {
+        const OTHER_LOCAL: u32 = 3;
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl_scalar(OTHER_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL))),
+                for_of_zero_to(1, local_expr(OTHER_LOCAL), false, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[2]), Some(DataInit::Zeroed));
+    }
+
+    /// `0..=n` visits one slot too many over a binding, and `n - 1` is not a
+    /// bare read to compare with, so the matcher declines.
+    #[test]
+    fn test_new_array_inclusive_binding_bound_keeps_zeroed() {
+        let mut block = HirBlock::new(
+            vec![
+                decl_scalar(COUNT_LOCAL, lit_int(HEAP_N)),
+                decl(0, new_array_of(HirType::I32, local_expr(COUNT_LOCAL))),
+                for_of_zero_to(1, local_expr(COUNT_LOCAL), true, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[1]), Some(DataInit::Zeroed));
+    }
+
+    /// An owning element keeps its zeros: the store would release whatever
+    /// garbage the slot held.
+    #[test]
+    fn test_new_array_owning_element_keeps_zeroed() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, new_array_of(HirType::String, lit_int(HEAP_N))),
+                for_of_zero_to_n(1, HEAP_N, fill_body()),
+            ],
+            sp(),
+        );
+        scan(&mut block);
+        assert_eq!(extract_data_init(&block.stmts[0]), Some(DataInit::Zeroed));
     }
 }

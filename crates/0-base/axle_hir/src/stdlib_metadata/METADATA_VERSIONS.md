@@ -1244,8 +1244,8 @@ bincode reports no missing field.
 **What changed:** two serialized `HirNewArray` fields move. `init: ArrayInit` is
 gone: every array allocation is `new T[n]` now, so there is no second spelling
 for the field to distinguish. And `zero_data: bool` becomes
-`data_init: DataInit` (`Zeroed` or `Uninitialised`), at the same position after
-`runtime_check`: the clearing decision is a proof `uninit_alloc` can now make
+`data_init: DataInit` (`Zeroed` or `Unzeroed`), at the same position after
+`runtime_check`: the clearing decision is a proof `unzeroed_alloc` can now make
 for a `new T[n]`, and a stdlib generic body carries the stamp it was given.
 
 **Why the bytes move:** `HirNewArray` is carried inside every body a generic

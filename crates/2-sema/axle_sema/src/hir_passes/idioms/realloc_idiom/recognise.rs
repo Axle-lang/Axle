@@ -287,7 +287,9 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
 /// teardown is not the grown block's.
 fn reallocatable(m: &HirNewArray) -> bool {
     let zeroed = m.data_init == DataInit::Zeroed;
-    matches!(m.strategy, HirAllocStrategy::LibcMalloc)
-        && (!zeroed || m.elem.is_value_primitive())
+    matches!(
+        m.strategy,
+        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+    ) && (!zeroed || m.elem.is_value_primitive())
         && m.supersedes.is_none()
 }

@@ -1,9 +1,42 @@
-//! `LocalId` reference scanner shared by the uninit-alloc detection
+//! `LocalId` reference scanner shared by the unzeroed-alloc detection
 //! gates. Rides `HirVisit` so every HIR variant is covered without
 //! re-implementing walker logic here.
 
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId};
+
+/// A scalar a fill loop's bound or induction is read from: a local, or a
+/// parameter of the enclosing function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Binding {
+    /// A local binding of the function body.
+    Local(LocalId),
+    /// A parameter of the function.
+    Param(ParamId),
+}
+
+impl Binding {
+    /// Whether the function takes this binding's address, so a store through a
+    /// pointer can change it where no statement names it.
+    pub(super) fn is_address_taken(
+        self,
+        taken: &axle_hir_facts::place::addr_taken::AddressTaken,
+    ) -> bool {
+        match self {
+            Binding::Local(id) => taken.locals.contains(&id),
+            Binding::Param(id) => taken.params.contains(&id),
+        }
+    }
+
+    /// The binding `expr` reads bare, or `None` for any other expression.
+    pub(super) fn read_by(expr: &HirExpr) -> Option<Self> {
+        match &expr.kind {
+            HirExprKind::Local(id) => Some(Self::Local(*id)),
+            HirExprKind::Param(id) => Some(Self::Param(*id)),
+            _ => None,
+        }
+    }
+}
 
 /// Visitor that flips `found = true` the first time it sees a
 /// reference to `target`.
@@ -112,28 +145,29 @@ pub(super) fn stmt_can_divert(stmt: &HirStmt) -> bool {
 /// *write*: an assignment / compound-assignment / inc-dec target, or
 /// the operand of an `&target` address-of. A plain read (the canonical
 /// `arr[idx]` read of the induction variable) does not trip it.
-struct LocalMutationFinder {
-    target: LocalId,
+struct BindingMutationFinder {
+    target: Binding,
     found: bool,
 }
 
-impl LocalMutationFinder {
+impl BindingMutationFinder {
     /// `true` when `lvalue` writes through `target` at its root —
     /// `target = …`, `target[..] = …`, `target.f = …` all root on
-    /// the same local, so any of them mutating the induction variable
-    /// invalidates the exhaustive-cover proof.
+    /// the same binding, so any of them mutating the induction variable or the
+    /// count invalidates the exhaustive-cover proof.
     fn lvalue_roots_on_target(&self, lvalue: &HirLValue) -> bool {
         match lvalue {
-            HirLValue::Local(id) => *id == self.target,
+            HirLValue::Local(id) => self.target == Binding::Local(*id),
+            HirLValue::Param(id) => self.target == Binding::Param(*id),
             HirLValue::Index { receiver, .. } | HirLValue::Field { receiver, .. } => {
-                matches!(&receiver.kind, HirExprKind::Local(id) if *id == self.target)
+                Binding::read_by(receiver) == Some(self.target)
             }
-            HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => false,
+            HirLValue::Deref(_) | HirLValue::Error => false,
         }
     }
 }
 
-impl HirVisit for LocalMutationFinder {
+impl HirVisit for BindingMutationFinder {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found {
             return;
@@ -152,7 +186,7 @@ impl HirVisit for LocalMutationFinder {
                 return;
             }
             HirExprKind::AddrOf(inner) => {
-                if matches!(&inner.kind, HirExprKind::Local(id) if *id == self.target) {
+                if Binding::read_by(inner) == Some(self.target) {
                     self.found = true;
                     return;
                 }
@@ -168,9 +202,9 @@ impl HirVisit for LocalMutationFinder {
 /// to reject a fill loop whose induction variable is rewritten inside
 /// the body: with the index mutated, the `0..N` range cannot prove each
 /// index is visited exactly once, so the zero-fill must be retained.
-pub(super) fn stmts_mutate_local(stmts: &[HirStmt], local: LocalId) -> bool {
-    let mut f = LocalMutationFinder {
-        target: local,
+pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool {
+    let mut f = BindingMutationFinder {
+        target: binding,
         found: false,
     };
     for s in stmts {
@@ -183,14 +217,14 @@ pub(super) fn stmts_mutate_local(stmts: &[HirStmt], local: LocalId) -> bool {
 }
 
 /// `true` when `expr` mutates `local` — the expression-level sibling of
-/// [`stmts_mutate_local`], for a block's tail `result` value (which lives
+/// [`stmts_mutate_binding`], for a block's tail `result` value (which lives
 /// outside `body.stmts`). A for-of body whose tail expression rewrites the
 /// induction index (`idx = …` / `idx++` / `&idx`) breaks the same
-/// exhaustive-cover proof `stmts_mutate_local` guards, so it must reject
+/// exhaustive-cover proof `stmts_mutate_binding` guards, so it must reject
 /// the elision just as a statement-position mutation does.
-pub(super) fn expr_mutates_local(expr: &HirExpr, local: LocalId) -> bool {
-    let mut f = LocalMutationFinder {
-        target: local,
+pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: Binding) -> bool {
+    let mut f = BindingMutationFinder {
+        target: binding,
         found: false,
     };
     f.visit_expr(expr);

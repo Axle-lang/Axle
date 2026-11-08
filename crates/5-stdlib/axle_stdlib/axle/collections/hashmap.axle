@@ -73,9 +73,13 @@ class HashMap<K, V> {
         self.len = 0;
         self.tombstones = 0;
 
-        self.meta = new i8[initialCap + metaMirror];
-        self.keys = new K[initialCap];
-        self.values = new V[initialCap];
+        // `meta` is cleared below and a key or value slot is read only where
+        // `meta` marks it occupied, so no buffer needs a zero start.
+        unsafe {
+            self.meta = new unzeroed i8[initialCap + metaMirror];
+            self.keys = new unzeroed K[initialCap];
+            self.values = new unzeroed V[initialCap];
+        }
 
         let metaLen : i64 = initialCap + metaMirror;
         let mut i : i64 = 0;
@@ -363,9 +367,11 @@ class HashMap<K, V> {
         self.len = 0;
         self.tombstones = 0;
 
-        self.meta = new i8[newCap + metaMirror];
-        self.keys = new K[newCap];
-        self.values = new V[newCap];
+        unsafe {
+            self.meta = new unzeroed i8[newCap + metaMirror];
+            self.keys = new unzeroed K[newCap];
+            self.values = new unzeroed V[newCap];
+        }
 
         let metaLen : i64 = newCap + metaMirror;
         let mut i : i64 = 0;

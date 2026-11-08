@@ -76,7 +76,7 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
 /// The `uninit_ok` guard makes the dead-fill peephole independent of
 /// pass order. Codegen's *only* path that leaves an `ArrayRepeat`
 /// buffer uninitialised is `if uninit_ok { malloc without fill }`
-/// (`aggregates::array::repeat`). `uninit_alloc` runs in
+/// (`aggregates::array::repeat`). `unzeroed_alloc` runs in
 /// `run_post_check`, after this pre-check pass, so `uninit_ok` is still
 /// `false` here and the behaviour is unchanged. Reading the flag
 /// anyway keeps the elimination correct should that ordering ever move:
@@ -89,9 +89,9 @@ fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
         HirExprKind::ArrayRepeat {
             value, uninit_ok, ..
         } => !*uninit_ok && is_zero_byte_literal_any(value),
-        // `new T[N]` is NOT zero-initialised; explicit `T[N](0)`
-        // gets the calloc path via `ArrayRepeat`. The `NewArray`
-        // codegen does NOT zero by default, so don't peephole it.
+        // `new T[N]` is zeroed by the allocation itself (a `calloc` or a clear),
+        // and its fill is not an `ArrayFill` this peephole could drop; only the
+        // explicit `T[N](0)` repeat carries one, so a `NewArray` is left alone.
         _ => false,
     }
 }
@@ -167,7 +167,7 @@ fn fill_covers_whole_buffer(prev: &HirStmt, cur: &HirStmt) -> bool {
 
 /// `true` when `range` visits every index of a `count`-element buffer:
 /// `0..count`, or the inclusive `0..=count-1`. Both bounds must be
-/// literals — a symbolic count is left to `uninit_alloc`, which proves
+/// literals — a symbolic count is left to `unzeroed_alloc`, which proves
 /// the equality on the un-rewritten `for-of`.
 fn range_covers(range: &HirRangeBinary, count: &HirExpr) -> bool {
     let (Some(lo), Some(hi), Some(n)) = (

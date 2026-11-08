@@ -1,12 +1,12 @@
 # Dynamic arrays — `new T[n]` / `drop arr`
 
-`new T[n]` is the user spelling of a dynamic buffer: it lowers to the same
-`NewArray` node as `malloc<T>(n)`, with `HirNewArray::init = Zeroed`
-(written once by `hir_builder::expr::mem::allocation::malloc`). `alloc_routing`
-turns that into `zero_data = true`, so every slot is zero before the first write
-and the per-element teardown below can rely on it. `malloc<T>(n)` keeps its
-older contract — scalar slots uninitialised, owning slots zeroed — and is the
-stdlib's own allocator; it is not a user word.
+`new T[n]` is the one spelling of a dynamic buffer. It lowers to a
+`NewArray` node whose slots are zero before the first write: its `data_init`
+stamp is `DataInit::Zeroed` unless `unzeroed_alloc` proved the buffer overwritten
+first (a plain-scalar buffer only — see [Skipping the clearing
+pass](#skipping-the-clearing-pass)), and the per-element teardown below can rely
+on it for every owning element. The expression `new T[n]` does not exist — not in user code, not in the stdlib —
+and `malloc` is the name of the libc allocator behind the heap tier, nothing more.
 
 `new T[count]` (`count : i64`, any integer expression) allocates a libc-backed contiguous buffer of
 `count` `T` slots. It is the building block under every pure-Axle collection
@@ -208,18 +208,48 @@ clears condition 2.
   current `self.keys` / `self.values` / `self.data` buffer frees its slots at
   collection drop.
 
+## Skipping the clearing pass
+
 A `new T[n]` is `DataInit::Zeroed` by default: the header records
 `length = count`, so every later reader — the bounds guard, the element walk,
 the program itself — may assume a slot nobody wrote reads `0` or null. How the
 zeros are paid for depends on the tier `alloc_routing` stamped:
+
+| Tier | Zeroed (default) | Uninitialised (proved) |
+|---|---|---|
+| libc heap | `malloc` + `memset` | `malloc` |
+| frame slot | `alloca` + `memset` | `alloca` |
+| huge (constant total over the huge threshold) | `HugeCalloc`: the kernel's fresh pages are the zeros, no `memset` touches them | `HugeAlloc` |
+| shared | `axle_shared_alloc` + `memset` | `axle_shared_alloc` |
 
 `DataInit` is orthogonal to the tier, and the two meet in exactly one place: the
 huge tier picks its allocator from the stamp (`decide_new_array`), and codegen
 clears the buffer itself only when the stamped tier does not
 (`HirAllocStrategy::zeroes_on_allocation`).
 
-`uninit_alloc` relaxes the stamp, and only on a proof. The shape it accepts is a
+`unzeroed_alloc` relaxes the stamp, and only on a proof. The shape it accepts is a
 declaration followed by the loop that fills it:
+
+```axle
+let squares = new i64[n];
+for (i of 0..n) { squares[i] = i * i; }   // every slot written, none read first
+```
+
+- the loop's range is the buffer's own count: a literal, or a local or parameter
+  that nothing between the allocation and the loop writes (`0..n`, not `0..=n-1`),
+  and whose address the function never takes: a store through a pointer to `n`
+  changes the count where no statement names it;
+- the store is at the top level of the body, once per index, over a right-hand
+  side that cannot throw and does not read the buffer;
+- nothing between the declaration and the loop mentions the buffer or can leave
+  the block;
+- the element is a plain scalar. An owning element keeps its zeros whatever the
+  loop does: storing a string into a slot nobody wrote would release a garbage
+  previous occupant.
+
+What the proof does not reach stays zeroed: a collection that allocates more
+capacity than it fills (`ArrayList`, `HashMap`, `StringBuilder`), because the
+loop bound is the length and the buffer holds the capacity.
 
 ## Bounds safety
 
@@ -350,9 +380,15 @@ A `FreeString` or `DtorThenFree` walk is null-safe over unwritten capacity
 because such a buffer is zero-filled (`HirNewArray.data_init` is
 `DataInit::Zeroed`), so every slot past the logical length is null and skipped.
 
-The stamp and the walk cannot drift apart because the only writer that relaxes
-it, `uninit_alloc`, refuses any element that is not a plain scalar
-(`HirNewArray::may_start_uninitialised`): a buffer whose walk could visit a slot
+A program can also ask for the unwritten buffer itself: `unsafe { new unzeroed
+T[n] }` stamps `DataInit::Unzeroed` at the source. It is a request, not a
+stamp: `alloc_routing` settles it per element
+(`HirNewArray::settle_unzeroed_request`), so an owning element is zeroed all the
+same, and a generic body keeps it until its instances are routed.
+
+The stamp and the walk cannot drift apart because the writers that relax
+it, `unzeroed_alloc` and that request, refuse any element that is not a plain scalar
+(`HirNewArray::may_start_unzeroed`): a buffer whose walk could visit a slot
 nobody wrote is never left uninitialised.
 
 Both that classifier and its twin `slot_ownership::classify` — the one that

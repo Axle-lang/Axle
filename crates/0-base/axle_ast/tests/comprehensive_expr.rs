@@ -613,6 +613,7 @@ fn test_new_array_carries_its_element_type_and_count() {
         ExpressionKind::NewArray {
             element_type: AxleType::I32,
             count: Box::new(count),
+            data_init: DataInit::Zeroed,
         },
         Span::new(0, 10),
         NodeId::new(2),
@@ -620,10 +621,12 @@ fn test_new_array_carries_its_element_type_and_count() {
     let ExpressionKind::NewArray {
         element_type,
         count,
+        data_init,
     } = &expr.kind
     else {
         panic!("expected NewArray");
     };
     assert!(matches!(element_type, AxleType::I32));
     assert!(matches!(count.kind, ExpressionKind::IntLiteral(8)));
+    assert_eq!(*data_init, DataInit::Zeroed);
 }

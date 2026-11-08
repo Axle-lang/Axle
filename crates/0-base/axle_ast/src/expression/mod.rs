@@ -17,7 +17,7 @@ pub use lambda::{LambdaBody, LambdaParam};
 pub use operators::{BinaryOp, UnaryOp};
 pub use parts::{FieldInit, StringPart};
 
-use axle_common::NodeId;
+use axle_common::{DataInit, NodeId};
 use axle_diagnostics::Span;
 
 use crate::declaration::TypePattern;
@@ -218,12 +218,14 @@ pub enum ExpressionKind {
     /// `upgrade w` — a `Shared<T>` while the object lives, else `null`.
     Upgrade(Box<Expression>),
 
-    /// `new T[count]` — a heap buffer of `count` zeroed slots. `element_type`
-    /// is spelled, never inferred, so the size of what is allocated is on the
-    /// line that allocates it.
+    /// `new T[count]` — a heap buffer of `count` slots, zeroed unless the form
+    /// is `new unzeroed T[count]` (see [`DataInit`]). `element_type` is spelled,
+    /// never inferred, so the size of what is allocated is on the line that
+    /// allocates it.
     NewArray {
         element_type: AxleType,
         count: Box<Expression>,
+        data_init: DataInit,
     },
 
     /// `sizeof<T>()` — the byte size of a type, as a compile-time constant.

@@ -104,7 +104,7 @@ exhausts the stack, so it runs at `-O0` too.
 | 15 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
 | 16 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
 | 17 | `branch_outline` | `branch_outline/` | Moves the heavy branch of a small function (a growth path's allocation and copy loop) into `<name>$tail`. `inline_decision` keeps that tail out of line, so each caller folds the test and not the loop. See [`branch-outline.md`](branch-outline.md). **Skipped by LSP** |
-| 18 | `uninit_alloc` | `memory/uninit_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
+| 18 | `unzeroed_alloc` | `memory/unzeroed_alloc/` | Skips the zero-fill of `let arr = T[N]` and `let arr = new T[n]` when a following loop overwrites every element; codegen then uses `malloc` (or the uninitialised huge allocator). See [`structural.md`](structural.md). |
 | 19 | `monotonic_break` | `loops/monotonic_break/` | Rewrites `for { if !flag { ... flag = true on cond ... } }` as `for { if flag break; ... }`, for a `for-of` and for a C-style `for` whose header owns its induction. See [`monotonic-break.md`](monotonic-break.md). |
 | 20 | `auto_vectorize` | `loops/auto_vectorize/` | Affine element-wise loops become a SIMD main loop plus a scalar tail. See [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
 | 21 | `gather_prefetch` | `loops/gather_prefetch/` | Prepends a clamped-lookahead `Prefetch` to a loop body that holds `table[index[i]]`. See [`gather-prefetch.md`](gather-prefetch.md). **Skipped by LSP** |
@@ -120,7 +120,7 @@ Per-row constraints beyond the table:
 - Post-check: `const_fold_cleanup` and `safe_field_narrow` require `inline_trivial`;
   `peephole_cleanup` requires `const_fold_cleanup`; `licm` requires
   `peephole_cleanup`; `cse` requires `licm`; `dce` requires `licm` and `cse`;
-  `branch_outline` and `uninit_alloc` require `dce`; `monotonic_break` requires
+  `branch_outline` and `unzeroed_alloc` require `dce`; `monotonic_break` requires
   `inline_trivial` and `dce`; `auto_vectorize` requires `dce` and
   `monotonic_break`; `gather_prefetch` and `strength_reduce` require
   `auto_vectorize`; `slot_class` requires `self_tail_call` and `auto_vectorize`.
@@ -158,7 +158,7 @@ rewrites nothing.
    abs_idiom, array_idioms,       own_arg_temps, param_rc_convention,    a callee body, may expose
    factory_inline, ctor_inline,   refcount_balance, drop_insertion,      consume/borrow the Call hid),
    escape_analyse, escape_promote exception_check, ...                   self_tail_call, licm, cse, dce,
-                                                                         branch_outline, uninit_alloc,
+                                                                         branch_outline, unzeroed_alloc,
                                                                          monotonic_break, auto_vectorize,
                                                                          gather_prefetch, strength_reduce,
                                                                          ptr_offset, slot_class

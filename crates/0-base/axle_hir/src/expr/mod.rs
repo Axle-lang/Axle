@@ -235,7 +235,7 @@ pub enum HirExprKind {
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
     ///
-    /// `uninit_ok` is set by the `uninit_alloc` sema transform when
+    /// `uninit_ok` is set by the `unzeroed_alloc` sema transform when
     /// the allocation is provably overwritten in full by an
     /// immediately-following `for (i of 0..count) arr[i] = …` loop
     /// before any read of `arr` — codegen can then skip the

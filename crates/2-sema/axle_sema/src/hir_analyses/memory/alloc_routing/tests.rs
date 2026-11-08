@@ -107,7 +107,7 @@ fn uninit_ok_skips_calloc_tier() {
     );
 }
 
-// --- The safety invariant `uninit_alloc` relies on: it may only flip `uninit_ok`
+// --- The safety invariant `unzeroed_alloc` relies on: it may only flip `uninit_ok`
 // when the post-flip buffer is still on a freed heap tier. A buffer staying on
 // `StackAlloca` registered no scope-exit free, so flipping it would make codegen
 // `malloc` a buffer nobody frees — a leak. Pinned by `array_repeat_freed_when_uninit`.
@@ -213,12 +213,29 @@ fn new_array_huge_total_routes_huge_alloc() {
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
-        data_init: DataInit::Uninitialised,
+        data_init: DataInit::Unzeroed,
         supersedes: None,
         confinement: Default::default(),
     };
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);
+}
+
+/// A zeroed buffer on the huge tier takes the calloc flavour: the kernel's fresh
+/// pages are the zeros, so no clearing pass follows the allocation.
+#[test]
+fn test_decide_new_array_huge_zeroed_total_routes_huge_calloc() {
+    let m = HirNewArray {
+        elem: HirType::I32,
+        count: Box::new(lit_int(800_000, HirType::I32)),
+        strategy: HirAllocStrategy::default(),
+        runtime_check: ArrayCountCheck::default(),
+        data_init: DataInit::Zeroed,
+        supersedes: None,
+        confinement: Default::default(),
+    };
+    let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::HugeCalloc);
 }
 
 fn confined_new_array(elem: HirType, count: HirExpr) -> HirNewArray {
@@ -242,17 +259,17 @@ fn new_array_confined_small_constant_routes_stack_alloca() {
 }
 
 #[test]
-fn new_array_confined_past_the_stack_cap_routes_libc_malloc() {
+fn new_array_confined_past_the_stack_cap_routes_libc_calloc() {
     // One element over the cap once the header is counted: the stamp is a
     // verdict about the buffer, the threshold is still the tier's to apply.
     let count = lit_int(i128::from(STACK_ALLOC_BYTES_MAX / 8), HirType::I64);
     let m = confined_new_array(HirType::I64, count);
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 }
 
 #[test]
-fn new_array_confined_dynamic_count_routes_libc_malloc() {
+fn new_array_confined_dynamic_count_routes_libc_calloc() {
     let count = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -261,15 +278,15 @@ fn new_array_confined_dynamic_count_routes_libc_malloc() {
     );
     let m = confined_new_array(HirType::I64, count);
     let (strat, check) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     assert_eq!(check, ArrayCountCheck::RequireNonNegative);
 }
 
 #[test]
-fn new_array_confined_owning_element_routes_libc_malloc() {
+fn new_array_confined_owning_element_routes_libc_calloc() {
     let m = confined_new_array(HirType::String, lit_int(16, HirType::I64));
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 }
 
 // --- Router-level tests: the `HirVisitMut` that *stamps* the strategy
@@ -382,7 +399,7 @@ mod router {
         assert_eq!(
             m.data_init,
             DataInit::Zeroed,
-            "routing never relaxes the clearing of a buffer: only `uninit_alloc` does"
+            "routing never relaxes the clearing of a buffer: only `unzeroed_alloc` does"
         );
     }
 

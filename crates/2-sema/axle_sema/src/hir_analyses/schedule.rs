@@ -9,7 +9,7 @@
 //! the real intra-phase data dependencies;
 //! [`Pipeline::try_new`](axle_sema_kernel::pass::Pipeline::try_new) rejects a
 //! violated order in every build profile. A dependency on a pass outside this
-//! phase (`alloc_routing` reading the `uninit_alloc` transform) is honoured by
+//! phase (`alloc_routing` reading the `unzeroed_alloc` transform) is honoured by
 //! phase ordering in `orchestrate`, not expressible here.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
@@ -90,7 +90,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-loop outer-continue shape — read by codegen's update-block choice.
         analysis!("loop_shape", loop_shape::run, flips = loop_shape),
-        // Per-allocation tier (`HirAllocStrategy`); `uninit_alloc` ran in an
+        // Per-allocation tier (`HirAllocStrategy`); `unzeroed_alloc` ran in an
         // earlier phase.
         analysis!("alloc_routing", alloc_routing::run, flips = alloc_routing),
         // Per-loop arena-scope classification.

@@ -1,10 +1,11 @@
-# `unsafe` gate — E0707/E0708 confinement
+# `unsafe` gate — E0707/E0708/E0787 confinement
 
 Confines every **raw-pointer** operation, and the bounds-guard-skipping
 array intrinsics, to an `unsafe { … }` block, so the unchecked memory
 surface stays grep-exhaustive: all dangerous code is marked, and
 `unsafe` outside a block is a compile error (raw pointers: **E0707**;
-`getUnchecked` / `setUnchecked`: **E0708**). This is the only line of
+`getUnchecked` / `setUnchecked`: **E0708**; an allocation that leaves its
+slots unwritten, `new unzeroed T[n]`: **E0787**). This is the only line of
 defence a language without a borrow checker has left — the
 *traceability* of the dangerous code — so it must hold.
 
@@ -106,6 +107,23 @@ fn poke(addr : i64, v : i8) : void {
 }
 ```
 
+## The allocation gate: `new unzeroed T[n]` (E0787)
+
+`new T[n]` hands back zeroed slots, so a program that fills the whole buffer
+itself pays for a clearing pass it never reads. `new unzeroed T[n]` leaves the
+slots as the allocator returned them and is the program's promise that each one
+is written before it is read — the same shape of promise as an unchecked index,
+so the same gate: `hir_builder::expr::mem::allocation::new_array` pushes
+`SemanticError::unzeroed_allocation_outside_unsafe` (E0787) when
+`DataInit::Unzeroed` is lowered with `ctx.in_unsafe()` false.
+
+The form reaches the HIR as `DataInit::Unzeroed` on the `HirNewArray`, and the
+HIR dump prints `new unzeroed T[n]`. The request is honoured only where it is
+sound: `alloc_routing` settles it through `HirNewArray::settle_unzeroed_request`,
+which zeroes a buffer whose element owns something (its scope-exit walk visits
+every slot, and a stale pointer there would be released). A generic body keeps
+the request until an instance knows its element.
+
 ## The `unsafe` scope
 
 `unsafe { … }` is preserved through the front-end as a distinct marker so
@@ -118,8 +136,12 @@ sema can gate on it:
   `FunctionCtx::unsafe_depth` on entry and restores it on exit
   (`hir_builder::stmt`). `in_unsafe()` is `unsafe_depth > 0`.
 - The marker then **lowers to an ordinary `HirStmtKind::Block`** — its
-  only effect is the sema-side depth bump.
-
+  only effect is the sema-side depth bump. A block that declares nothing and
+  yields no tail value is not even kept: `hir_builder::stmt::lower_unsafe_block`
+  splices its statements into the enclosing list, because a nested block is
+  read conservatively by every analysis that follows a definite path (a buffer
+  reassigned inside it looks conditional, and the bounds proofs that hang on
+  that buffer's length are lost).
 ```
   fn caller() {                    unsafe_depth: 0
       unsafe {                     unsafe_depth: 1   (with_unsafe enter)

@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
     let i64_ty = cg.types().int(IntBits::B64);
     let slots = elements.len() as u64;
     let count = cg.ir().const_exact(i64_ty, i128::from(slots))?;
-    let buffer = mem::new_array_core(cg, &elem_hir, count, strategy, DataInit::Uninitialised)?;
+    let buffer = mem::new_array_core(cg, &elem_hir, count, strategy, DataInit::Unzeroed)?;
     let buffer_ptr = buffer.expect_pointer("heap_array_init")?;
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&elem_hir)?;
 

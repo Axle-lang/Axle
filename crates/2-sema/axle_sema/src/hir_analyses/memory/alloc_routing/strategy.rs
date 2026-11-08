@@ -8,8 +8,9 @@
 //!    STACK_ALLOC_BYTES_MAX`, byte-replicable fill → `StackAlloca`.
 //! 2. `T[N](0)`, both constants, total `≥ HUGE_PAGE_MIN_BYTES` → `HugeCalloc`.
 //! 3. `T[N](0)`, both constants, below that → `LibcCalloc`.
-//! 4. `T[N](v)` (non-zero fill, both constants) or `malloc<T>(N)` with constant
-//!    total `≥ HUGE_PAGE_MIN_BYTES` → `HugeAlloc`.
+//! 4. `T[N](v)` (non-zero fill, both constants) → `HugeAlloc`; `new T[N]` with
+//!    constant total `≥ HUGE_PAGE_MIN_BYTES` → `HugeCalloc` while its slots must
+//!    start zeroed, `HugeAlloc` once `unzeroed_alloc` proved them overwritten.
 //! 5. Everything else → `LibcMalloc`.
 //!
 //! `new T[N]` has a rung ahead of these: a constant-count buffer of plain
@@ -24,6 +25,8 @@ use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
     ArrayCountCheck, DataInit, HirAllocStrategy, HirExpr, HirExprKind, HirNewArray, HirType, Reason,
 };
+
+use super::fill_tier;
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
 /// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
@@ -229,7 +232,7 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
 /// buffer on a tier `drop_insertion` frees at scope exit
 /// ([`classify_array_buffer_init`] returns `Some` for the post-flip shape).
 ///
-/// `uninit_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
+/// `unzeroed_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
 /// sound only for a heap buffer that is freed. A buffer staying on
 /// `StackAlloca` (or any tier `buffer_drop` answers `None` for) keeps its
 /// fill, since `drop_insertion` registered no free for it. The same tier
@@ -275,7 +278,7 @@ pub(super) fn decide_array_repeat(
         return HirAllocStrategy::LibcMalloc;
     };
 
-    // `uninit_ok` (set by `uninit_alloc`) skips the fill entirely.
+    // `uninit_ok` (set by `unzeroed_alloc`) skips the fill entirely.
     // Routing becomes a plain malloc / huge_alloc decision.
     if uninit_ok {
         if use_huge_allocator(total) {
@@ -315,7 +318,7 @@ pub(super) fn decide_array_repeat(
 pub(crate) enum ArrayHolder {
     /// A plain array binding or field: its tier is the one its size routes to.
     Owned,
-    /// A `Shared<T[]>` handle (`Shared::wrap(new T[n])`): the block comes
+    /// A `Shared<T[]>` handle (`share new T[n]`): the block comes
     /// from the shared tier, whatever size would route an owned buffer, so the
     /// count sits in front of it.
     Shared,
@@ -382,7 +385,12 @@ pub(super) fn decide_new_array(
     }
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
-            Some(total) if use_huge_allocator(total) => HirAllocStrategy::HugeAlloc,
+            // A zeroed buffer takes the calloc flavour: fresh kernel pages are
+            // already zero, so the tier clears nothing a `memset` would fault in.
+            Some(total) if use_huge_allocator(total) => match m.data_init {
+                DataInit::Zeroed => HirAllocStrategy::HugeCalloc,
+                DataInit::Unzeroed => HirAllocStrategy::HugeAlloc,
+            },
             // Below the threshold, or a `count * elem_size` that overflows `u64`. The
             // overflow lands on libc deliberately: the huge tier's free needs the exact
             // original size an overflowed product lacks. Such a count never reaches an
@@ -394,10 +402,14 @@ pub(super) fn decide_new_array(
         // for a constant total — cannot apply.
         (None, _) | (_, None) => HirAllocStrategy::LibcMalloc,
     };
+    let strategy = fill_tier::zeroed_libc_buffer_takes_calloc(strategy, m);
     // Recorded on every path. A buffer that stayed on libc when a reader
     // expected the huge tier left nothing behind saying which half of the
     // premise — a constant count, a sized element — was missing.
-    let is_huge = strategy == HirAllocStrategy::HugeAlloc;
+    let is_huge = matches!(
+        strategy,
+        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc
+    );
     let static_total = const_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
     // The count expression anchors the verdict: it is the node the caller
     // wrote and the one whose shape decided the tier.
@@ -549,7 +561,7 @@ mod tests {
     fn test_decide_new_array_positive_literal_count_skips_guard() {
         // `new i64[4]` — provably non-negative count → no runtime guard.
         let (strat, check) = decide_new_array_owned(&new_array(int_lit(4)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
         assert_eq!(check, ArrayCountCheck::None);
     }
 
@@ -558,7 +570,7 @@ mod tests {
         // `new i64[0]` — a literal zero is a valid empty allocation
         // (header-only buffer), known non-negative → no runtime guard.
         let (strat, check) = decide_new_array_owned(&new_array(int_lit(0)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
         assert_eq!(check, ArrayCountCheck::None);
     }
 
@@ -568,7 +580,7 @@ mod tests {
         // emit the guard; eliding it would let a negative count reach
         // malloc and underflow the byte-size product.
         let (strat, check) = decide_new_array_owned(&new_array(dynamic_count()));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
         assert_eq!(check, ArrayCountCheck::RequireNonNegative);
     }
 
@@ -630,7 +642,7 @@ mod tests {
     #[test]
     fn test_decide_new_array_unconfined_constant_small_stays_libc() {
         let (strat, _) = decide_new_array_owned(&new_array(int_lit(16)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     /// The shape still gates a verdict: a region past the stack cap, a dynamic
@@ -639,16 +651,16 @@ mod tests {
     fn test_decide_new_array_confined_but_misshapen_stays_libc() {
         let past_the_cap = int_lit(i128::from(STACK_ALLOC_BYTES_MAX));
         let (strat, _) = decide_new_array_owned(&confined_new_array(past_the_cap));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 
         let (strat, check) = decide_new_array_owned(&confined_new_array(dynamic_count()));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
         assert_eq!(check, ArrayCountCheck::RequireNonNegative);
 
         let mut owning = confined_new_array(int_lit(16));
         owning.elem = HirType::String;
         let (strat, _) = decide_new_array_owned(&owning);
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     /// A `Shared<T[]>` handle holds its block in the shared tier whatever the
@@ -681,5 +693,32 @@ mod tests {
             owned
         )));
         assert!(!allocates_in_frame(&int_lit(16)));
+    }
+
+    /// A zeroed libc buffer is one `calloc`; a buffer whose data is proven
+    /// overwritten keeps `malloc`, since nothing is left to clear.
+    #[test]
+    fn test_decide_new_array_uninitialised_libc_buffer_stays_malloc() {
+        let mut m = new_array(dynamic_count());
+        m.data_init = DataInit::Unzeroed;
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        m.data_init = DataInit::Zeroed;
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    }
+
+    /// A buffer a `realloc` grows never reaches the allocator, so it is not
+    /// routed to `calloc`: its tail is cleared where it is grown.
+    #[test]
+    fn test_decide_new_array_buffer_grown_by_realloc_stays_malloc() {
+        let mut m = new_array(dynamic_count());
+        m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
+            old: Box::new(dynamic_count()),
+            preserved: Box::new(dynamic_count()),
+            copy_bounds: axle_hir::CopyBounds::Proven,
+        }));
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 }

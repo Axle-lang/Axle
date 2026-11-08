@@ -15,7 +15,7 @@ pub mod types;
 pub mod visitor;
 
 // Re-export commonly used types
-pub use axle_common::{NodeId, VectorizeHint};
+pub use axle_common::{DataInit, NodeId, VectorizeHint};
 pub use axle_diagnostics::Span;
 // Tokens are NOT re-exported here: making `axle_ast` (L1) depend on
 // `axle_lexer` (L2) would be a layer violation flagged by

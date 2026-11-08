@@ -35,8 +35,12 @@ fn raw() -> String {
 #[test]
 fn test_a_twelve_byte_element_allocates_at_the_allocator_guarantee() {
     let ir = raw();
-    let sites = call_sites(&ir, &call_needle("malloc"));
-    assert!(!sites.is_empty(), "no `malloc` call site — IR:\n{ir}");
+    let mut sites = call_sites(&ir, &call_needle("malloc"));
+    sites.extend(call_sites(&ir, &call_needle("calloc")));
+    assert!(
+        !sites.is_empty(),
+        "no `malloc` or `calloc` call site — IR:\n{ir}"
+    );
     for site in &sites {
         assert!(
             site.contains("align 16 "),
@@ -51,7 +55,7 @@ fn test_a_twelve_byte_element_allocates_at_the_allocator_guarantee() {
 fn test_the_sample_really_allocates_a_buffer() {
     let ir = raw();
     assert!(
-        ir.contains("ptr @malloc("),
+        ir.contains("ptr @malloc(") || ir.contains("ptr @calloc("),
         "the sample allocates no buffer — IR:\n{ir}"
     );
 }

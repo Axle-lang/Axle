@@ -4,13 +4,14 @@
 //! `ArenaAlloc` / `NewArray` / `ArrayRepeat` site it reads the
 //! strategy and dispatches to the matching emission path.
 //!
-//! Pre-condition : `transforms::uninit_alloc` has already flipped
+//! Pre-condition : `transforms::unzeroed_alloc` has already flipped
 //! `ArrayRepeat.uninit_ok` where applicable so the classifier sees
 //! the final shape.
 //!
 //! Post-condition : every reachable allocation site has a non-default
 //! `strategy` (and, for `NewArray`, a finalised `runtime_check`).
 
+mod fill_tier;
 mod router;
 mod strategy;
 #[cfg(test)]

@@ -53,7 +53,10 @@ Criterion: constant total byte size **≥ 2 MiB** (`axle_common::limits::HUGE_PA
   `HirAllocStrategy::HugeAlloc` / `HugeCalloc` when the constant
   `N × sizeof(T)` is ≥ 2 MiB ; `aggregates/array/repeat.rs` reads the
   stamped strategy and emits the matching call.
-- **`malloc<T>(N)` arrays** — the same `alloc_routing` stamp decides the tier;
+- **`new T[N]` arrays** — the same `alloc_routing` stamp decides the tier, and
+  the buffer's `DataInit` picks the flavour: `HugeCalloc` while the slots must
+  start zeroed (the kernel's fresh pages are the zeros, so no `memset` faults
+  them in), `HugeAlloc` once `unzeroed_alloc` proved them overwritten;
   `mem/new_array.rs` and `aggregates/array/alloc.rs` resolve the allocator
   symbol from it through the single `alloc::tier_resolver::resolve_tier` table
   and never recompute the `count × sizeof` product to re-derive huge-vs-libc

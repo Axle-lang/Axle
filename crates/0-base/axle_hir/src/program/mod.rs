@@ -27,6 +27,7 @@ mod query;
 pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
+pub use axle_common::DataInit;
 pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
@@ -36,7 +37,7 @@ pub use fingerprint::hash_program;
 pub use hir_program::HirProgram;
 pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
-pub use model::alloc_strategy::{ArrayCountCheck, DataInit, HirAllocStrategy};
+pub use model::alloc_strategy::{ArrayCountCheck, HirAllocStrategy};
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{

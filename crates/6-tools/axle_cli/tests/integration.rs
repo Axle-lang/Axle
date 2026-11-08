@@ -95,8 +95,10 @@
 //! - [`native_malloc_import_keeps_allocator_attrs_ir`] — a native binding of a
 //!   catalogued symbol shares the allocator's declaration and its attributes,
 //!   and adds none of its own parameter facts to it.
-//! - [`uninit_alloc_while_fill_ir`] — a buffer a counted `while` loop fills
+//! - [`unzeroed_alloc_while_fill_ir`] — a buffer a counted `while` loop fills
 //!   completely is allocated without the zero-fill, and one read first keeps it.
+//! - [`unzeroed_array_ir`] — whether an array allocation clears its slots is
+//!   stated by the allocator it calls: `calloc`, or `malloc` with no clearing pass.
 //! - [`shared_alloc_fold_keeps_noalias_ir`] — the cache calls the native-leaf
 //!   fold leaves behind `axle_shared_alloc` keep the catalogue's attributes.
 //! - [`string_builder_grow_ir`] — the shipped `StringBuilder` grows with an
@@ -448,8 +450,10 @@ mod upsert_idiom_ir;
 #[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
 mod native_malloc_import_keeps_allocator_attrs_ir;
 
-#[path = "integration/uninit_alloc_while_fill_ir.rs"]
-mod uninit_alloc_while_fill_ir;
+#[path = "integration/unzeroed_alloc_while_fill_ir.rs"]
+mod unzeroed_alloc_while_fill_ir;
+#[path = "integration/unzeroed_array_ir.rs"]
+mod unzeroed_array_ir;
 
 #[path = "integration/shared_alloc_fold_keeps_noalias_ir.rs"]
 mod shared_alloc_fold_keeps_noalias_ir;

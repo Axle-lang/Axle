@@ -14,7 +14,11 @@ fn sp() -> Span {
 }
 
 fn buffer<'a>(target: &'a AxleType, count: &'a Expression) -> ArrayAllocation<'a> {
-    ArrayAllocation { target, count }
+    ArrayAllocation {
+        element_type: target,
+        count,
+        data_init: DataInit::Zeroed,
+    }
 }
 
 fn int(v: i128) -> Expression {

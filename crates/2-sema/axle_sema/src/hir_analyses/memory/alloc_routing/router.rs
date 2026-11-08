@@ -40,6 +40,12 @@ impl HirVisitMut for AllocRouter {
                 a.set_strategy(HirAllocStrategy::ArenaBump);
             }
             HirExprKind::NewArray(m) => {
+                // `new unzeroed T[n]` promises the program writes each slot first, but
+                // an element that owns something is torn down slot by slot, so a slot
+                // nobody wrote must read null. A generic body learns its element type
+                // only once instantiated, which is why this is decided here and not
+                // where the form is written.
+                m.settle_unzeroed_request();
                 let (strat, check) = strategy::decide_new_array(m, holder);
                 m.set_strategy(strat);
                 m.runtime_check = check;

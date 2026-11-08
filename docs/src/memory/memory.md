@@ -495,6 +495,26 @@ buffer is released at the end of its scope like any owner, or earlier with
 `new T[n]` is the heap buffer. A fixed-size array whose length is part of its
 type (`i32[4]`) is a different thing: it lives inline, with no allocation.
 
+### Skipping the clearing: `new unzeroed`
+
+Zeroing is what makes a buffer safe to read, and it costs a pass over memory the
+program may be about to overwrite. A buffer you fill yourself can start
+unwritten:
+
+```axle
+fn squares(n : i64) : i64[] {
+    unsafe {
+        return new unzeroed i64[n];   // slots hold whatever the allocator left
+    }
+}
+```
+
+`new unzeroed` is only accepted inside an `unsafe { }` block (error `E0787`
+otherwise): it is your promise that every slot is written before it is read. A
+buffer of owning elements (`string`, objects with a destructor, `Shared<T>`) is
+zeroed anyway, because releasing it visits every slot and a stale pointer would
+be freed.
+
 ---
 
 ## Releasing by hand: `drop`

@@ -15,7 +15,9 @@ mod patterns;
 
 use calls::{lower_args, method_call, struct_init};
 
-use axle_ast::{BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart};
+use axle_ast::{
+    BinaryOp, DataInit, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart,
+};
 
 use crate::doc::{concat, flat, group, indent, join, text, Doc};
 use crate::lower::types::{generics, type_str};
@@ -127,8 +129,16 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::NewArray {
             element_type,
             count,
+            data_init,
         } => concat(vec![
-            text(format!("new {}[", type_str(element_type))),
+            text(format!(
+                "new {}{}[",
+                match data_init {
+                    DataInit::Zeroed => "",
+                    DataInit::Unzeroed => "unzeroed ",
+                },
+                type_str(element_type)
+            )),
             lower_expr(cx, count),
             text("]"),
         ]),

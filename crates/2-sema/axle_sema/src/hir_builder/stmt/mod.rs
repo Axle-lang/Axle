@@ -21,7 +21,8 @@ pub mod super_call;
 pub mod synchronized;
 pub mod var_decl;
 
-use axle_ast::{Statement as AstStatement, StatementKind};
+use axle_ast::{Block as AstBlock, Statement as AstStatement, StatementKind};
+use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
 use super::ctx::LowerCtx;
@@ -39,7 +40,25 @@ pub(crate) fn convert_statement_seq(ctx: &mut LowerCtx, stmt: &AstStatement) -> 
     if let StatementKind::Destructure(d) = &stmt.kind {
         return destructure::lower(ctx, d);
     }
+    if let StatementKind::Unsafe(b) = &stmt.kind {
+        return lower_unsafe_block(ctx, b, stmt.span);
+    }
     vec![convert_statement(ctx, stmt)]
+}
+
+/// `unsafe { … }` as the statements it holds when it declares nothing of its
+/// own: the marker only raises the `unsafe` depth while the body is lowered, and
+/// a nested block would hide those statements from every analysis that reads a
+/// definite path (a buffer reassigned inside it would look conditional).
+fn lower_unsafe_block(ctx: &mut LowerCtx, b: &AstBlock, span: Span) -> Vec<HirStmt> {
+    let mut block = ctx.with_unsafe(|ctx| block::convert(ctx, b));
+    // A block in statement position yields to nobody, so its lifted tail is a
+    // statement like the others.
+    block.settle_result_as_statement(|_| true);
+    if block.owns_scope_state() {
+        return vec![HirStmt::new(HirStmtKind::Block(block), span)];
+    }
+    block.stmts
 }
 
 /// Convert an AST statement to its HIR counterpart.

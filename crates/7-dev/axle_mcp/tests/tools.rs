@@ -1760,7 +1760,7 @@ fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
 fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     // The metric counted `@malloc` and `@realloc` only, so an allocation that
     // went through any other entry read as none. That is not a rounding error
-    // in a tool whose whole output is a difference: `uninit_alloc` decides
+    // in a tool whose whole output is a difference: `unzeroed_alloc` decides
     // between `LibcMalloc` and `LibcCalloc`, so running without it turned one
     // `@malloc` into one `@calloc` and the cell reported
     // `allocations: 1 -> 0` — "disabling this pass removed an allocation",

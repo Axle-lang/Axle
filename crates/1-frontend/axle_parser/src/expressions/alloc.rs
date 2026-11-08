@@ -1,11 +1,14 @@
 //! Allocation expressions: `new ClassName(args)` and `new T[count]`.
 
-use axle_ast::{AxleType, Expression, ExpressionKind, Span};
+use axle_ast::{AxleType, DataInit, Expression, ExpressionKind, Span};
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
 use crate::parser::{Parser, Speculation};
+
+/// The modifier of `new unzeroed T[n]`.
+const UNZEROED_ARRAY_MODIFIER: &str = "unzeroed";
 
 impl Parser {
     /// The element type of `new T[count]` and the `[` that opens the count:
@@ -32,6 +35,7 @@ impl Parser {
     fn finish_new_array(
         &mut self,
         element_type: AxleType,
+        data_init: DataInit,
         start: Span,
     ) -> Result<Expression, ParseError> {
         let count = self.parse_expression()?;
@@ -40,9 +44,28 @@ impl Parser {
             ExpressionKind::NewArray {
                 element_type,
                 count: Box::new(count),
+                data_init,
             },
             start,
         ))
+    }
+
+    /// Consume the `unzeroed` of `new unzeroed T[n]` when it is the modifier.
+    ///
+    /// The word is a modifier only when a type follows it: `new unzeroed(…)` builds
+    /// a class of that name and `new unzeroed[n]` an array of it, so neither is
+    /// taken.
+    fn take_data_init_modifier(&mut self) -> DataInit {
+        let Token::Identifier(word) = self.peek() else {
+            return DataInit::Zeroed;
+        };
+        let type_follows = matches!(self.peek_ahead(1), Token::Identifier(_))
+            || Self::is_type_token(&self.peek_ahead(1));
+        if word != UNZEROED_ARRAY_MODIFIER || !type_follows {
+            return DataInit::Zeroed;
+        }
+        self.advance();
+        DataInit::Unzeroed
     }
 
     /// Parse `sizeof<T>()`.
@@ -82,10 +105,19 @@ impl Parser {
     pub(super) fn parse_new(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::New)?;
+        let data_init = self.take_data_init_modifier();
         match self.with_speculation(Self::parse_array_allocation_head) {
-            Speculation::Fit(element_type) => return self.finish_new_array(element_type, start),
+            Speculation::Fit(element_type) => {
+                return self.finish_new_array(element_type, data_init, start)
+            }
             Speculation::Refused(error) => return Err(error),
             Speculation::NoFit => {}
+        }
+        if data_init == DataInit::Unzeroed {
+            return Err(self.error_hint(
+                messages::ERR_UNZEROED_NEEDS_AN_ARRAY,
+                messages::HINT_UNZEROED_NEEDS_AN_ARRAY,
+            ));
         }
         let class_name = self.expect_identifier()?;
         let generic_args = self.maybe_parse_type_args()?;

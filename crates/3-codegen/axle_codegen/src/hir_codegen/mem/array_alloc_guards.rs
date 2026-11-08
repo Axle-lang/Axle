@@ -165,7 +165,7 @@ impl Refusal {
 /// The array tiers' refusal: `malloc`, `calloc`, `realloc` and the huge tier.
 const ARRAY_REFUSAL: Refusal = Refusal {
     message: abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG,
-    call: labels::LL_MALLOC_ARR,
+    call: labels::LL_NEW_ARRAY,
     compare: labels::LL_ARR_ALLOC_NULL,
     abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
     ok_block: labels::LL_ARR_ALLOC_NULL_OK,

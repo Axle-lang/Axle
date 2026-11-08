@@ -5,7 +5,7 @@ use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, function_body, workspace_root};
 
-const SAMPLE: &str = "tests/samples/compile_pass/optimize/uninit_alloc_while_fill.axle";
+const SAMPLE: &str = "tests/samples/compile_pass/optimize/unzeroed_alloc_while_fill.axle";
 
 #[test]
 fn test_counted_while_fill_allocates_without_zeroing_and_the_read_buffer_still_does() {

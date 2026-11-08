@@ -44,8 +44,12 @@ class HashSet<T> {
         self.mask = INITIAL_MASK;
         self.len = 0;
         self.tombstones = 0;
-        self.meta = new i8[INITIAL_CAP + MIRROR_WIDTH];
-        self.keys = new T[INITIAL_CAP];
+        // `meta` is cleared below and a key slot is read only where `meta`
+        // marks it occupied, so neither buffer needs a zero start.
+        unsafe {
+            self.meta = new unzeroed i8[INITIAL_CAP + MIRROR_WIDTH];
+            self.keys = new unzeroed T[INITIAL_CAP];
+        }
 
         let mut i : i64 = 0;
         let metaLen : i64 = INITIAL_CAP + MIRROR_WIDTH;
@@ -308,8 +312,10 @@ class HashSet<T> {
         self.mask = newCap - 1;
         self.len = 0;
         self.tombstones = 0;
-        self.meta = new i8[newCap + MIRROR_WIDTH];
-        self.keys = new T[newCap];
+        unsafe {
+            self.meta = new unzeroed i8[newCap + MIRROR_WIDTH];
+            self.keys = new unzeroed T[newCap];
+        }
 
         let mut i : i64 = 0;
         let metaLen : i64 = newCap + MIRROR_WIDTH;

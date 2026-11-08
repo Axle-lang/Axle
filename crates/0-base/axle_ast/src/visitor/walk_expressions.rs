@@ -41,6 +41,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::NewArray {
             element_type,
             count,
+            data_init: _,
         } => {
             walk_type(visitor, element_type);
             walk_expression(visitor, count);
@@ -274,7 +275,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::NodeId;
+    use axle_common::{DataInit, NodeId};
     use axle_diagnostics::Span;
 
     use super::*;
@@ -577,6 +578,7 @@ mod tests {
             ExpressionKind::NewArray {
                 element_type: AxleType::I32,
                 count: Box::new(int(4)),
+                data_init: DataInit::Zeroed,
             },
             Span::new(0, 1),
             NodeId::new(0),

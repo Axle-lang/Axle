@@ -73,7 +73,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
     #[cfg(target_os = "linux")]
     {
         if size >= HUGE_THRESHOLD {
-            return mmap_aligned(size, Zeroing::Uninitialised);
+            return mmap_aligned(size, Zeroing::Unzeroed);
         }
     }
     libc::malloc(size) as *mut c_void
@@ -119,7 +119,7 @@ enum Zeroing {
     /// `calloc` semantics: every byte reads zero.
     Zeroed,
     /// `malloc` semantics: contents are unspecified.
-    Uninitialised,
+    Unzeroed,
 }
 
 /// Last-resort fallback when every `mmap` in `mmap_aligned` fails. `malloc`

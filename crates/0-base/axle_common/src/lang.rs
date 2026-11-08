@@ -1,4 +1,5 @@
-//! Cross-phase language primitives — mutability, ownership, enum tags.
+//! Cross-phase language primitives — mutability, ownership, enum tags, what a
+//! fresh buffer holds.
 //!
 //! These enums describe *language semantics* that every phase
 //! (parser, AST, HIR, sema, codegen) consumes. Living in `axle_common`
@@ -25,6 +26,29 @@
 /// `i128::MIN`.
 pub fn next_enum_discriminant(previous: i128) -> i128 {
     previous.saturating_add(1)
+}
+
+/// What the data region of a fresh `new T[n]` holds when the allocation returns.
+///
+/// One type for the whole pipeline: the parser records the form the program
+/// wrote (`new T[n]` or `new unzeroed T[n]`), sema stamps the same type on the
+/// `HirNewArray` and may relax it, and codegen reads it. Orthogonal to where the
+/// buffer lives (`HirAllocStrategy`): the strategy says *where*, this says *what
+/// its slots contain*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum DataInit {
+    /// Every byte reads zero. A slot nobody wrote is a null, so the scope-exit
+    /// walk over an owning-element buffer releases nothing for it, and a read
+    /// sees `0`. The default: the direction that cannot expose garbage, at the
+    /// price of a clearing pass that a proof may remove.
+    #[default]
+    Zeroed,
+    /// The allocator's bytes stand. Either the program wrote
+    /// `unsafe { new unzeroed T[n] }` and promises each slot is written before it
+    /// is read, or sema proved as much for a loop that fills the whole buffer
+    /// (`unzeroed_alloc`). Sema zeroes the buffer anyway when its element owns
+    /// something a stale slot could release.
+    Unzeroed,
 }
 
 /// Mutability qualifier on variable / parameter bindings.

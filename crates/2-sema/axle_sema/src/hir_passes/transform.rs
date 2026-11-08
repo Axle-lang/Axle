@@ -32,7 +32,7 @@ pub enum Transform {
     Licm,
     SelfTailCall,
     SlotClass,
-    UninitAlloc,
+    UnzeroedAlloc,
     AutoVectorize,
     MonotonicBreak,
     SafeFieldNarrow,
@@ -59,7 +59,7 @@ impl Transform {
         Transform::Licm,
         Transform::SelfTailCall,
         Transform::SlotClass,
-        Transform::UninitAlloc,
+        Transform::UnzeroedAlloc,
         Transform::AutoVectorize,
         Transform::MonotonicBreak,
         Transform::SafeFieldNarrow,
@@ -122,9 +122,9 @@ impl Transform {
             // "the pass did not run" and "the pass found nothing" are the same
             // state and neither is a question left open: `slot_class` downgrades
             // the `Alloca` default to `Direct` and never upgrades,
-            // `uninit_alloc` flips `uninit_ok` / `data_init` toward uninitialised and never back, and
+            // `unzeroed_alloc` flips `uninit_ok` / `data_init` toward uninitialised and never back, and
             // `gather_prefetch` mints a `Prefetch` leaf that reads nothing.
-            Transform::SlotClass | Transform::UninitAlloc | Transform::GatherPrefetch => {
+            Transform::SlotClass | Transform::UnzeroedAlloc | Transform::GatherPrefetch => {
                 PassTier::Optimise
             }
             // Rewriters that carry no fact past themselves: each replaces a
@@ -180,7 +180,7 @@ impl Transform {
             Transform::Licm => "licm",
             Transform::SelfTailCall => "self_tail_call",
             Transform::SlotClass => "slot_class",
-            Transform::UninitAlloc => "uninit_alloc",
+            Transform::UnzeroedAlloc => "unzeroed_alloc",
             Transform::AutoVectorize => "auto_vectorize",
             Transform::MonotonicBreak => "monotonic_break",
             Transform::SafeFieldNarrow => "safe_field_narrow",

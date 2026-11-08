@@ -244,11 +244,13 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::NewArray {
             element_type,
             count,
+            data_init,
         } => allocation::new_array(
             ctx,
             allocation::ArrayAllocation {
-                target: element_type,
+                element_type,
                 count,
+                data_init: *data_init,
             },
             expr.span,
         ),

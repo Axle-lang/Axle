@@ -26,7 +26,7 @@ use crate::labels;
 pub(in crate::hir_codegen) enum InitialContent {
     /// Some read can see it, so the fill is emitted.
     Filled,
-    /// Sema's `uninit_alloc` pass proved the buffer is overwritten in full before
+    /// Sema's `unzeroed_alloc` pass proved the buffer is overwritten in full before
     /// any read: no fill is emitted and the fill `value` is never lowered. The
     /// pass concludes this only for a side-effect-free zero-byte literal, which
     /// is what makes dropping its evaluation safe.
@@ -182,7 +182,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     let init = if zero_fill && content == InitialContent::Filled {
         DataInit::Zeroed
     } else {
-        DataInit::Uninitialised
+        DataInit::Unzeroed
     };
     let buffer = mem::new_array(cg, &value.ty, count, strategy, runtime_check, init, None)?;
     // A zero fill was handled by `init`; only a non-zero fill remains.

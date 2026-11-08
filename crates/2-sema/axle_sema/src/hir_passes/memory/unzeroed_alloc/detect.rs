@@ -1,4 +1,4 @@
-//! Pattern detection for the uninit-alloc fill-loop rewrite.
+//! Pattern detection for the unzeroed-alloc fill-loop rewrite.
 //!
 //! Splits out the read-only matchers that decide whether a
 //! `let arr = T[N];` + `for (idx of 0..N) arr[idx] = …;` pair is the
@@ -8,28 +8,110 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
+    DataInit, HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirRangeBinary,
+    HirStmt, HirStmtKind, LocalId,
 };
 
 use axle_hir_facts::loops::counted;
 use axle_hir_facts::place::addr_taken::AddressTaken;
 
 use super::local_uses::{
-    block_can_divert, expr_mutates_local, expr_references_local, stmt_can_divert,
-    stmt_references_local, stmts_mutate_local,
+    block_can_divert, expr_mutates_binding, expr_references_local, stmt_can_divert,
+    stmt_references_local, stmts_mutate_binding, Binding,
 };
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
-/// A freshly declared `T[N](0)` buffer: the local and its literal count `N`,
-/// which the fill loop's range is matched against.
+/// How many elements a fresh buffer has, in the terms a fill loop's bound can be
+/// matched against.
 #[derive(Clone, Copy)]
-pub(super) struct ZeroFilledArray {
+pub(super) enum FillCount {
+    /// A non-negative literal `N`.
+    Literal(i128),
+    /// A scalar the allocation reads bare (`new T[n]`). Sound as a loop bound
+    /// only while nothing between the allocation and the loop writes it, which
+    /// the callers check through [`Self::binding`].
+    Binding(Binding),
+}
+
+impl FillCount {
+    /// The binding the count is read from, when it is not a literal.
+    pub(super) fn binding(self) -> Option<Binding> {
+        match self {
+            Self::Literal(_) => None,
+            Self::Binding(binding) => Some(binding),
+        }
+    }
+
+    /// `true` when `range` visits exactly the indices `0..count`. A literal
+    /// count accepts `0..N` and `0..=N-1`; a binding accepts only `0..n`, since
+    /// `n - 1` is not a bare read.
+    fn is_covered_by(self, range: &HirRangeBinary) -> bool {
+        if range.lo.as_int_literal() != Some(0) {
+            return false;
+        }
+        match self {
+            Self::Literal(count) => {
+                let expected_hi = if range.inclusive {
+                    count.checked_sub(1)
+                } else {
+                    Some(count)
+                };
+                expected_hi.is_some_and(|hi| range.hi.as_int_literal() == Some(hi))
+            }
+            Self::Binding(binding) => {
+                !range.inclusive && Binding::read_by(&range.hi) == Some(binding)
+            }
+        }
+    }
+
+    /// `true` when `limit` is the bound of a `while (i < limit)` loop that runs
+    /// exactly `count` times from a zeroed counter.
+    fn is_limit(self, limit: &HirExpr) -> bool {
+        match self {
+            Self::Literal(count) => limit.as_int_literal() == Some(count),
+            Self::Binding(binding) => Binding::read_by(limit) == Some(binding),
+        }
+    }
+}
+
+/// A freshly declared buffer whose fill loop is being looked for: the local and
+/// its element count, which the loop's range is matched against.
+#[derive(Clone, Copy)]
+pub(super) struct FillTarget {
     pub(super) local: LocalId,
-    pub(super) count: i128,
+    pub(super) count: FillCount,
+}
+
+/// Match `let local = new T[count]` over a plain scalar, for a literal or a
+/// bare-binding count. An owning element is left alone: storing into a slot
+/// that was never written would release a garbage previous occupant.
+pub(super) fn decl_new_array_target(stmt: &HirStmt) -> Option<FillTarget> {
+    let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
+        return None;
+    };
+    let HirExprKind::NewArray(m) = &decl.init.as_ref()?.kind else {
+        return None;
+    };
+    // Already uninitialised: idempotent. A superseded buffer carries old contents.
+    if m.data_init == DataInit::Unzeroed || m.supersedes.is_some() {
+        return None;
+    }
+    if !m.may_start_unzeroed() {
+        return None;
+    }
+    let count = match m.count.as_int_literal() {
+        Some(n) if n >= 0 => FillCount::Literal(n),
+        Some(_) => return None,
+        None => FillCount::Binding(Binding::read_by(&m.count)?),
+    };
+    Some(FillTarget {
+        local: decl.local,
+        count,
+    })
 }
 
 /// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
-pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<ZeroFilledArray> {
+pub(super) fn decl_repeat_target(stmt: &HirStmt) -> Option<FillTarget> {
     let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
         return None;
     };
@@ -66,17 +148,17 @@ pub(super) fn decl_array_zero_count(stmt: &HirStmt) -> Option<ZeroFilledArray> {
     if !array_repeat_freed_when_uninit(value, count) {
         return None;
     }
-    Some(ZeroFilledArray {
+    Some(FillTarget {
         local: decl.local,
-        count: n,
+        count: FillCount::Literal(n),
     })
 }
 
 /// `true` when `stmt` is `for (idx of 0..count) { … }` whose body
 /// covers every index of `local` exactly once and never reads
 /// `local`.
-pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: ZeroFilledArray) -> bool {
-    let ZeroFilledArray { local, count } = array;
+pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
+    let FillTarget { local, count } = array;
     let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return false;
     };
@@ -86,16 +168,7 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: ZeroFilledArray) -> boo
     let HirExprKind::RangeBinary(range) = &for_of.iterable.kind else {
         return false;
     };
-    // `0..N` and `0..=N-1` cover the same N elements; the upper bound the
-    // range must carry differs by one between the two spellings.
-    let Some(expected_hi) = (if range.inclusive {
-        count.checked_sub(1)
-    } else {
-        Some(count)
-    }) else {
-        return false;
-    };
-    if !int_literal_eq(&range.lo, 0) || !int_literal_eq(&range.hi, expected_hi) {
+    if !count.is_covered_by(range) {
         return false;
     }
     let body = &for_of.body;
@@ -112,7 +185,13 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: ZeroFilledArray) -> boo
     if block_can_divert(body) {
         return false;
     }
-    if stmts_mutate_local(&body.stmts, idx_local) {
+    if stmts_mutate_binding(&body.stmts, Binding::Local(idx_local)) {
+        return false;
+    }
+    if count
+        .binding()
+        .is_some_and(|bound| stmts_mutate_binding(&body.stmts, bound))
+    {
         return false;
     }
     if !stores_each_index_once(&body.stmts, local, idx_local) {
@@ -127,7 +206,13 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: ZeroFilledArray) -> boo
         // it, so an `idx = …` / `idx++` parked there would slip past and break
         // the "each index visited once" proof, leaving skipped elements as raw
         // heap bytes.
-        if expr_mutates_local(tail, idx_local) {
+        if expr_mutates_binding(tail, Binding::Local(idx_local)) {
+            return false;
+        }
+        if count
+            .binding()
+            .is_some_and(|bound| expr_mutates_binding(tail, bound))
+        {
             return false;
         }
     }
@@ -178,19 +263,18 @@ fn stores_each_index_once(stmts: &[HirStmt], local: LocalId, idx_local: LocalId)
 /// index of `0..count`.
 pub(super) fn while_loop_writes_all(
     stmt: &HirStmt,
-    array: ZeroFilledArray,
+    array: FillTarget,
     zeroed: &HashSet<LocalId>,
     addr_taken: &AddressTaken,
 ) -> bool {
-    let ZeroFilledArray { local, count } = array;
+    let FillTarget { local, count } = array;
     let HirStmtKind::While(w) = &stmt.kind else {
         return false;
     };
     let Some(shape) = counted::of_while(w, addr_taken) else {
         return false;
     };
-    if shape.step != 1 || !int_literal_eq(shape.limit, count) || !zeroed.contains(&shape.induction)
-    {
+    if shape.step != 1 || !count.is_limit(shape.limit) || !zeroed.contains(&shape.induction) {
         return false;
     }
     // The same split `of_while` just took the step out of — read from it rather
@@ -201,6 +285,12 @@ pub(super) fn while_loop_writes_all(
     };
     // A body that can leave early is the one way an iteration skips its store.
     if before_step.iter().any(stmt_can_divert) {
+        return false;
+    }
+    if count
+        .binding()
+        .is_some_and(|bound| stmts_mutate_binding(before_step, bound))
+    {
         return false;
     }
     stores_each_index_once(before_step, local, shape.induction)
@@ -248,8 +338,4 @@ fn is_zero_byte_literal(expr: &HirExpr) -> bool {
         HirExprKind::CharLiteral(c) => *c == '\0',
         _ => false,
     }
-}
-
-fn int_literal_eq(expr: &HirExpr, value: i128) -> bool {
-    expr.as_int_literal() == Some(value)
 }

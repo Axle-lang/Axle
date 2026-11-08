@@ -71,7 +71,7 @@ fn test_frame_buffer_escaping_twin_keeps_its_allocation() {
     for name in ESCAPING {
         let body = function_body(&ir, name);
         assert!(
-            calls(body, symbol::MALLOC),
+            calls(body, symbol::MALLOC) || calls(body, symbol::CALLOC),
             "`{name}` hands its buffer to a name that outlives the frame, so it stays on the heap:\n{body}"
         );
         assert!(
@@ -86,7 +86,12 @@ fn test_frame_buffer_confined_function_has_no_allocator_call_after_the_pipeline(
     let ir = ir_at(SAMPLE, OptLevel::O3);
     for name in CONFINED {
         let body = function_body(&ir, name);
-        for callee in [symbol::MALLOC, symbol::FREE, symbol::HUGE_FREE] {
+        for callee in [
+            symbol::MALLOC,
+            symbol::CALLOC,
+            symbol::FREE,
+            symbol::HUGE_FREE,
+        ] {
             assert!(
                 !calls(body, callee),
                 "`{name}` still calls `{callee}` at -O3:\n{body}"

@@ -193,6 +193,7 @@ and keeps no variant.
 | `E0784` | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one. A class carries its own `: Trait` clause; the block names a primitive, `string`, `struct` or `enum` | live | `error/msg/oop.rs` |
 | `E0785` | One target and method supplied by two different traits. A bare `value.method()` has no trait in scope to choose the body; rename one method, or call through a trait-typed binding | live | `error/msg/oop.rs` |
 | `E0786` | One method answered twice in one impl block | live | `error/msg/oop.rs` |
+| `E0787` | `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten, so the block is where the program signs for writing each one before it reads it | live | `error/msg/memory.rs` |
 
 ## Numbers that are not slots
 

@@ -6,16 +6,16 @@
 //! lives here so codegen stays a strict transcriber: it never opens a loop body,
 //! it lowers whichever variant sema produced (CONV-001).
 //!
-//! Entry: the pre-check order, `uninit_alloc` not yet run. Exit: the same, with
+//! Entry: the pre-check order, `unzeroed_alloc` not yet run. Exit: the same, with
 //! a fill this pass minted having settled its own buffer's calloc
 //! ([`calloc_elision`]).
 //!
-//! ## Interaction with `uninit_alloc`
+//! ## Interaction with `unzeroed_alloc`
 //!
-//! `uninit_alloc` runs later, in `run_post_check`, and flips a zero-`ArrayRepeat`
+//! `unzeroed_alloc` runs later, in `run_post_check`, and flips a zero-`ArrayRepeat`
 //! decl's `uninit_ok` when it recognises a following `for (i of 0..N) { dst[i] = …
 //! }` that writes every element. Once this pass has canonicalised a fill loop into
-//! an `ArrayFill`, that statement is no longer a `ForOf` and `uninit_alloc` cannot
+//! an `ArrayFill`, that statement is no longer a `ForOf` and `unzeroed_alloc` cannot
 //! see it — so this pass flips `uninit_ok` itself, in the same step, whenever the
 //! `ArrayFill` it emitted covers the whole buffer with a non-zero byte. Otherwise
 //! `let a = T[N]; for i { a[i] = nonzero }` would `memset(0)` the buffer and then
@@ -391,7 +391,7 @@ mod tests {
     /// This pins the order-independence guard (the peephole reads
     /// `uninit_ok`).
     #[test]
-    fn test_zero_fill_after_uninit_alloc_is_kept() {
+    fn test_zero_fill_after_unzeroed_alloc_is_kept() {
         let mut block = HirBlock::new(
             vec![
                 decl_arr(0, arr_repeat(int_lit(0), 8, true)),

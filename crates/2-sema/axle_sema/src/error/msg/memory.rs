@@ -66,6 +66,15 @@ impl SemanticError {
     );
 
     def_error!(
+        unzeroed_allocation_outside_unsafe() = E0787,
+        "`new unzeroed` leaves its slots unwritten and is only allowed inside an \
+         `unsafe {{ … }}` block",
+        hint = "write `new T[n]` for slots that start zeroed, or wrap the \
+                allocation in `unsafe {{ … }}` once every slot is written \
+                before it is read."
+    );
+
+    def_error!(
         unchecked_index_outside_unsafe(name: &str) = E0708,
         "`{name}` skips the array bounds guard and is only allowed inside an \
          `unsafe {{ … }}` block",

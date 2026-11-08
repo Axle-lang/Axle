@@ -626,10 +626,10 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1580  (20 fichiers)
+  labels/                                   1583  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            158
-    allocation.rs                            176
+    allocation.rs                            179
     builtins.rs                               80
     concurrency.rs                           140
     control_flow.rs                          125

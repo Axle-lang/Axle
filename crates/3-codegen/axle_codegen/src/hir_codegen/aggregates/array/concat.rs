@@ -98,7 +98,7 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
 
     let prepared = prepare_segments(cg, segments, &elem_hir)?;
     let total = total_length(cg, &prepared)?;
-    let buffer = mem::new_array_core(cg, &elem_hir, total, strategy, DataInit::Uninitialised)?;
+    let buffer = mem::new_array_core(cg, &elem_hir, total, strategy, DataInit::Unzeroed)?;
     let base = buffer.expect_pointer("array concat buffer")?;
 
     copy_into(cg, prepared, &elem_hir, base, inc)?;

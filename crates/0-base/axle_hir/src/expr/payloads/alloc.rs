@@ -222,8 +222,13 @@ pub struct HirNewArray {
     /// provably positive.
     pub runtime_check: ArrayCountCheck,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
-    /// `uninit_alloc` proved the buffer fully written before any read or
-    /// teardown; written through [`Self::set_data_init`] by that pass alone.
+    /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
+    /// fully written before any read or teardown. Written through
+    /// [`Self::set_data_init`] by three callers that run before `alloc_routing`
+    /// derives the tier from it: the builder (the written request),
+    /// `unzeroed_alloc` and the calloc elision of `array_idioms` (the proofs, which
+    /// only move toward `Unzeroed`), and `settle_unzeroed_request` (which moves a
+    /// request back to `Zeroed` for an element that owns something).
     ///
     /// The header records `length = count`, so the scope-exit per-element walk
     /// over an owning-element buffer visits every slot: zeroed slots read as

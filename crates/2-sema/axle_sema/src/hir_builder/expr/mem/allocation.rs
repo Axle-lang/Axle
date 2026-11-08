@@ -236,15 +236,27 @@ pub(crate) fn arena_allocate(
 /// The source form of a typed-count heap buffer: the element type as written
 /// and the count.
 pub(crate) struct ArrayAllocation<'a> {
-    pub(crate) target: &'a AxleType,
+    pub(crate) element_type: &'a AxleType,
     pub(crate) count: &'a AstExpression,
+    /// Whether the slots start zeroed or are left as the allocator had them.
+    pub(crate) data_init: DataInit,
 }
 
 /// `new T[count]` — typed-count array allocation on the heap; every slot is
-/// zero before the first write.
+/// zero before the first write. `new unzeroed T[count]` leaves the slots to the
+/// program and is confined to `unsafe { … }` (E0787); an element that owns
+/// something is zeroed all the same, by `alloc_routing`, because the
+/// scope-exit walk reads every slot.
 pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span) -> HirExpr {
-    let ArrayAllocation { target, count } = array;
-    let elem = resolve_type(ctx, target, span);
+    let ArrayAllocation {
+        element_type,
+        count,
+        data_init,
+    } = array;
+    if data_init == DataInit::Unzeroed && !ctx.in_unsafe() {
+        ctx.err(SemanticError::unzeroed_allocation_outside_unsafe(span));
+    }
+    let elem = resolve_type(ctx, element_type, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
     // Floats / strings / objects / null land here as hard errors.
@@ -281,9 +293,7 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
-            // Stamped by `alloc_routing` once the concrete element type is
-            // known and the dtor set is built.
-            data_init: DataInit::default(),
+            data_init,
             supersedes: None,
             confinement: Default::default(),
         }),

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// One function per start, each returning its buffer, so the IR guard reads
+// every allocation on its own.
+fn zeroed(n : i64) : i32[] {
+    return new i32[n];
+}
+
+fn unzeroed(n : i64) : i32[] {
+    unsafe {
+        return new unzeroed i32[n];
+    }
+}
+
+fn owning(n : i64) : string[] {
+    unsafe {
+        return new unzeroed string[n];
+    }
+}
+
+fn main() : i32 {
+    let z : i32[] = zeroed(4);
+    if (z[0] != 0) {
+        return 1;
+    }
+    let mut u : i32[] = unzeroed(4);
+    u[0] = 5;
+    if (u[0] != 5) {
+        return 2;
+    }
+    let o : string[] = owning(3);
+    if (o.length != 3) {
+        return 3;
+    }
+    return 0;
+}

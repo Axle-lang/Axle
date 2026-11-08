@@ -372,7 +372,7 @@ follow can read the cheaper shape.
 ## See also
 
 - [`overview.md`](overview.md)
-- [`structural.md`](structural.md) — dce + inline_trivial + uninit_alloc
+- [`structural.md`](structural.md) — dce + inline_trivial + unzeroed_alloc
 - [`../lowering/int-eval.md`](../lowering/int-eval.md) — AST-time const-eval (different)
 
 ## Limits / Uncabled

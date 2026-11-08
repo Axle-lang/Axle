@@ -24,6 +24,7 @@ mod element_cleanup;
 mod loop_unroll;
 mod loops;
 mod payloads;
+mod scope_state;
 mod select_diamond;
 mod trip_count;
 
@@ -44,6 +45,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{EnvTier, HirExpr, HirExprKind, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
+use crate::program::DataInit;
 use crate::ty::HirType;
 
 /// A sequence of statements — the body of a function, block
@@ -90,10 +92,12 @@ impl HirStmt {
         self
     }
 
-    /// Stamp `uninit_ok` on the array a `let` statement allocates — the fact's
-    /// one write door, shared by the two passes that prove the zero-fill dead
-    /// (`uninit_alloc` and the calloc elision of `array_idioms`). A statement
-    /// that declares no `T[N]` carries no such fact and is left untouched.
+    /// Stamp that the array a `let` statement allocates may start uninitialised —
+    /// `uninit_ok` on a `T[N]`, [`DataInit::Unzeroed`] on a `new T[n]` — the
+    /// facts' one write door, shared by the two passes that prove the zero-fill
+    /// dead (`unzeroed_alloc` and the calloc elision of `array_idioms`). A statement
+    /// that declares no array carries no such fact and is left untouched, and so
+    /// is a `new T[n]` whose element owns something a stale slot could release.
     pub fn set_declared_array_uninit_ok(&mut self) {
         let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
             return;
@@ -103,6 +107,10 @@ impl HirStmt {
         };
         if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
             *uninit_ok = true;
+        } else if let HirExprKind::NewArray(array) = &mut init.kind {
+            if array.may_start_unzeroed() {
+                array.set_data_init(DataInit::Unzeroed);
+            }
         }
     }
 }

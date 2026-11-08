@@ -212,5 +212,6 @@ mod strict_errors;
 mod string_concat_fresh;
 mod super_call_self_attrs;
 mod tail_release_order;
+mod unsafe_block_scope;
 mod workspace;
 mod workspace_traits;

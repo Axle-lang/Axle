@@ -151,7 +151,7 @@ pub(super) fn new_array_buffer<'ctx, 'hir>(
         count_v
     } else {
         cg.ir()
-            .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
+            .int_s_extend(count_v, i64_ty, labels::LL_NEW_ARRAY)?
     };
     let size_v = elem_size_operand(cg, elem, static_elem_size)?;
 

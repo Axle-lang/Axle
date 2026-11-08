@@ -580,19 +580,25 @@ fn test_a_one_argument_list_joins_even_when_written_broken() {
     );
 }
 
-/// A list written stacked inside `${…}` is laid out by width like every other
-/// list there, so the output is a fixed point.
-#[test]
-fn test_a_stacked_array_inside_an_interpolation_is_idempotent() {
-    let once = fmt("fn f() : string { return \"${[\na,\nb][0]}\"; }\n");
-    assert_eq!(fmt(&once), once);
-}
-
 #[test]
 fn test_new_array_allocation_keeps_its_element_type_and_count() {
     assert_formats(
         "fn f(n : i32) : void { let a = new   i32[ n*2 ]; }\n",
         "fn f(n : i32) : void {\n    let a = new i32[n * 2];\n}\n",
+    );
+}
+
+#[test]
+fn test_unzeroed_array_allocation_keeps_its_modifier() {
+    assert_formats(
+        "fn f(n : i32) : void { unsafe { let a = new   unzeroed  i32[ n ]; } }
+",
+        "fn f(n : i32) : void {
+    unsafe {
+        let a = new unzeroed i32[n];
+    }
+}
+",
     );
 }
 
@@ -628,4 +634,12 @@ fn test_a_call_named_like_a_verb_is_left_a_call() {
         "fn f(x : i32) : i32 { return upgrade(x) + share; }\n",
         "fn f(x : i32) : i32 {\n    return upgrade(x) + share;\n}\n",
     );
+}
+
+/// A list written stacked inside `${…}` is laid out by width like every other
+/// list there, so the output is a fixed point.
+#[test]
+fn test_a_stacked_array_inside_an_interpolation_is_idempotent() {
+    let once = fmt("fn f() : string { return \"${[\na,\nb][0]}\"; }\n");
+    assert_eq!(fmt(&once), once);
 }

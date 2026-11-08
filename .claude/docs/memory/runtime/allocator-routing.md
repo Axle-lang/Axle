@@ -57,7 +57,10 @@ a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
 same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
 slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
 of calling an allocator, and `drop_insertion` asks the same classifier
-(`decide_new_array`) and files no release. For `NewArray` it also stamps a
+(`decide_new_array`) and files no release. Above the huge threshold a `NewArray`
+takes `HugeCalloc` while its `data_init` is `Zeroed` and `HugeAlloc` once
+`unzeroed_alloc` stamped it `Unzeroed`; codegen clears the data region itself
+only when the tier does not (`HirAllocStrategy::zeroes_on_allocation`). For `NewArray` it also stamps a
 `ArrayCountCheck` (`None` for a count proven non-negative — a literal here, or an interval `hir_analyses::array_count_check_downgrade` reads later;
 `RequireNonNegative` otherwise — the runtime guard rejects only a
 negative count; a zero count is a valid empty buffer). For `ArrayRepeat` the pass **also** stamps
@@ -94,7 +97,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    `true` (memset required). The array-allocation paths
    use a separate `uninit_ok` flag (`ArrayRepeat`) or `data_init` stamp
    (`NewArray`) flipped by
-   [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
+   [`hir_passes::unzeroed_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.
 3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It
    calls `call_ctor` (user-defined constructor or default). The call is

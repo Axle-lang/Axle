@@ -33,7 +33,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirNewArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
 | `HirNewArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::new_array`, `mem::frame_buffer` | the tier of `new T[n]` |
 | `HirNewArray.runtime_check` | `ArrayCountCheck` | `alloc_routing`, downgraded by `array_count_check_downgrade` | `mem::new_array` | emit the `count >= 0` guard or not |
-| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `uninit_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Uninitialised` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
+| `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
 | `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `HirProgram.has_buffer_realloc` | `bool` | `realloc_idiom` | `read::program::array_header_is_write_once` | some header is rewritten in place, so no length load may be `!invariant.load` |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
@@ -69,8 +69,10 @@ the classifier and the runtime huge-page allocator read the same constants.
 - `NewArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
   handle owns the header); `StackAlloca` when `lives_in_frame` holds — stamped
   `Confined` and a constant count of plain scalars whose header-plus-data region
-  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; otherwise `HugeAlloc` above
-  the huge threshold, and `LibcMalloc` below it or on a non-constant size.
+  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; otherwise, above the huge
+  threshold, `HugeCalloc` while `data_init` is `Zeroed` (the kernel's pages are the
+  zeros) and `HugeAlloc` once it is `Unzeroed`, and `LibcMalloc` below it or
+  on a non-constant size.
   `decide_new_array` is the single classifier: the allocation site and the
   scope-exit release (`allocates_in_frame`, read by `drop_insertion`) both call
   it, so a buffer the frame holds is never freed.
@@ -96,7 +98,7 @@ without one is freed sixteen bytes past its start. See
 [`../../../memory/tiers/dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md)
 for the header routing.
 
-**Ordering.** `alloc_routing` runs after the `uninit_alloc` transform, so it sees
+**Ordering.** `alloc_routing` runs after the `unzeroed_alloc` transform, so it sees
 the final `ArrayRepeat.uninit_ok` and `HirNewArray.data_init`: the huge flavour
 is picked from the second. The schedule
 ([`../../../../../crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/schedule.rs))

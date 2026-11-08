@@ -187,7 +187,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 4b. Post-check transforms (run_post_check)                 │
 │    inline_trivial → self_tail_call → const_fold_cleanup    │
 │    → peephole_cleanup → safe_field_narrow → licm → cse     │
-│    → dce → branch_outline → uninit_alloc → monotonic_break │
+│    → dce → branch_outline → unzeroed_alloc → monotonic_break │
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
 │    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤

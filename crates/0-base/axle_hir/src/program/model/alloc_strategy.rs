@@ -25,10 +25,11 @@ pub enum HirAllocStrategy {
     /// strategy becomes eligible.
     StackAlloca,
 
-    /// libc `calloc(count, size)` — zero-initialised in one call.
-    /// Selected when both `count` and `size` are constants and the
-    /// product is below the huge-page threshold. If
-    /// `uninit_alloc` has proved that the immediately-following
+    /// libc `calloc(count, size)` — zero-initialised in one call. Selected
+    /// for a `T[N](0)` whose `count` and `size` are constants with a product
+    /// below the huge-page threshold, and for a zeroed `new T[n]` of any
+    /// count on the libc tier (`calloc(1, total)`, header included). If
+    /// `unzeroed_alloc` has proved that the immediately-following
     /// initialisation overwrites every element, sema downgrades to
     /// [`Self::LibcMalloc`].
     LibcCalloc,
@@ -46,7 +47,7 @@ pub enum HirAllocStrategy {
 
     /// `__axle_runtime_huge_alloc(size)` — allocation only, no
     /// zero-fill. Used when the allocation is above the huge-page
-    /// threshold but `uninit_alloc` proved zero-init is unnecessary.
+    /// threshold but `unzeroed_alloc` proved zero-init is unnecessary.
     HugeAlloc,
 
     /// Bump-allocation in the function's arena. Selected by
@@ -89,27 +90,6 @@ impl HirAllocStrategy {
             | Self::StdlibFfiHandle => false,
         }
     }
-}
-
-/// What the data region of a fresh `new T[n]` holds when the allocation returns.
-///
-/// Orthogonal to [`HirAllocStrategy`]: the strategy says *where* the buffer
-/// lives, this says *what its slots contain*. The two meet in one place — the
-/// huge tier is stamped [`HirAllocStrategy::HugeCalloc`] for a zeroed buffer and
-/// [`HirAllocStrategy::HugeAlloc`] for an uninitialised one — and codegen clears
-/// the buffer itself only when the stamped tier does not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum DataInit {
-    /// Every byte reads zero. A slot nobody wrote is a null, so the scope-exit
-    /// walk over an owning-element buffer releases nothing for it, and a read
-    /// sees `0`. The default: the direction that cannot expose garbage, at the
-    /// price of a clearing pass that a proof may remove.
-    #[default]
-    Zeroed,
-    /// The allocator's bytes stand. Sema proved every slot is written before it
-    /// is read and before any teardown visits it, and that the element owns
-    /// nothing a stale slot could release — see `uninit_alloc`.
-    Uninitialised,
 }
 
 /// Runtime guard for `new T[count]`. Sema decides whether a

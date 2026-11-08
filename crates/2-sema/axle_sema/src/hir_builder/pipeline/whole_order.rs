@@ -17,7 +17,7 @@
 //!
 //! # What this still cannot see
 //!
-//! A cross-phase `requires`. `alloc_routing` reads the `uninit_alloc` transform's
+//! A cross-phase `requires`. `alloc_routing` reads the `unzeroed_alloc` transform's
 //! result, `trip_count` the `auto_vectorize` rewrite, `realloc_idiom` the free
 //! `drop_insertion` inserted — and each is prose in a row comment, because naming
 //! a label from another table in `requires` would make that table fail its own

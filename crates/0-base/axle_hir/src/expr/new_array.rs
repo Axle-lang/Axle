@@ -58,6 +58,33 @@ impl HirNewArray {
         self.confinement = confinement;
     }
 
+    /// Conclude what the data region holds on return — the one write door of
+    /// [`Self::data_init`] (CONV-040); the callers are listed on the field.
+    pub fn set_data_init(&mut self, data_init: DataInit) {
+        self.data_init = data_init;
+    }
+
+    /// Whether the element can be left unwritten without a stale slot doing harm
+    /// at teardown or on overwrite: a plain scalar owns nothing, whereas an
+    /// owning element's store releases the previous occupant of its slot.
+    pub fn may_start_unzeroed(&self) -> bool {
+        self.elem.is_value_primitive()
+    }
+
+    /// Settle a written `new unzeroed T[n]` against what `T` turned out to be.
+    ///
+    /// An element that owns something is zeroed anyway, so the scope-exit walk
+    /// never meets a stale slot. A generic body still names `T` as a parameter
+    /// and keeps the request: only its instances know whether `T` owns, and each
+    /// is settled when it is routed.
+    pub fn settle_unzeroed_request(&mut self) {
+        if self.data_init == DataInit::Unzeroed
+            && !self.elem.contains_type_param()
+            && !self.may_start_unzeroed()
+        {
+            self.set_data_init(DataInit::Zeroed);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +121,41 @@ mod tests {
             supersedes: None,
             confinement: FrameConfinement::default(),
         }
+    }
+
+    fn unzeroed(elem: HirType) -> HirNewArray {
+        HirNewArray {
+            data_init: DataInit::Unzeroed,
+            ..buffer(elem, slots())
+        }
+    }
+
+    #[test]
+    fn test_settle_unzeroed_request_keeps_a_scalar_element_unzeroed() {
+        let mut m = unzeroed(HirType::I64);
+        m.settle_unzeroed_request();
+        assert_eq!(m.data_init, DataInit::Unzeroed);
+    }
+
+    #[test]
+    fn test_settle_unzeroed_request_zeroes_an_owning_element() {
+        let mut m = unzeroed(HirType::String);
+        m.settle_unzeroed_request();
+        assert_eq!(m.data_init, DataInit::Zeroed);
+    }
+
+    #[test]
+    fn test_settle_unzeroed_request_waits_for_a_generic_element() {
+        let mut m = unzeroed(HirType::TypeParam(0));
+        m.settle_unzeroed_request();
+        assert_eq!(m.data_init, DataInit::Unzeroed);
+    }
+
+    #[test]
+    fn test_settle_unzeroed_request_leaves_a_zeroed_buffer_zeroed() {
+        let mut m = buffer(HirType::I64, slots());
+        m.settle_unzeroed_request();
+        assert_eq!(m.data_init, DataInit::Zeroed);
     }
 
     #[test]

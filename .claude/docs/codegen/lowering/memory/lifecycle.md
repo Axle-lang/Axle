@@ -226,7 +226,7 @@ reads freed memory.
   over sparse capacity from tearing down whatever the allocator left there, so
   the backing buffer must have been zeroed — decided elsewhere: a `new T[n]`
   is `DataInit::Zeroed` by default, and the one pass that relaxes the stamp,
-  `uninit_alloc`, refuses any element that is not a plain scalar. Every element
+  `unzeroed_alloc`, refuses any element that is not a plain scalar. Every element
   type reaching a non-`None` disposition here is therefore one the buffer was
   zeroed for. The two tables are separate and both exhaustive on `HirType`, so a
   new element type is answered in each or compiles in neither.
@@ -434,4 +434,4 @@ discipline to rule out the case before it reaches codegen.
 
 | item | state | where it would plug in |
 |---|---|---|
-| The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | held by sema's contract, silent if broken: the IR stays well-formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and the `uninit_alloc` element gate, that refuses a store whose source reads the slot |
+| The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | held by sema's contract, silent if broken: the IR stays well-formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and the `unzeroed_alloc` element gate, that refuses a store whose source reads the slot |
