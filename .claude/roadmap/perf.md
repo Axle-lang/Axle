@@ -44,6 +44,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
+| 528 | Sema analyse chaque fonction de la stdlib, atteinte ou non | 🔴 | sema bornes + pipeline |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
@@ -1715,6 +1716,47 @@ qui est une décision d'ordonnancement.
 `build_by_trait(avant) == build_by_trait(après)` sur l'intervalle.
 
 **Coût** 🟢 (temps de compilation, une fois par build).
+
+---
+
+### 528. Sema analyse chaque fonction de la stdlib, atteinte ou non 🔴
+
+**Le fait.** Aucune passe de sema ne connaît l'atteignabilité : `relational`
+résout toutes les fonctions du programme fusionné (5 328 unités sur un petit jeu
+de dépendances) et vérifie les invariants de chacune des classes (704), y compris
+celles qu'aucun appel ne touche. Sur un projet de taille modeste c'est la plus
+grosse part de ce qui reste de sema : `publish_class_invariants` et la résolution
+whole-program se partagent l'essentiel des quelque 800 ms de la passe, et
+`nonneg_params` en ajoute plus de 200. Le même parcours total alimente
+`register-names` (mémoire du programme fusionné) et chaque passe qui parcourt
+toutes les fonctions. Le sondage par phase est dans le message de commit qui a
+livré le correctif quadratique de `store_away`.
+
+**Repro.** `axle build --verbose` dans un projet qui dépend de la stdlib ; lire
+les lignes `relational` et `nonneg_params` de l'arbre de temps.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/run.rs`
+(`RelationalInputs::of`, `run`) ; `.../relational/invariant/invariant.rs`
+(`class_invariants`) ; `hir_analyses/arithmetic/nonneg_params.rs`.
+
+**Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles), `.claude/docs/sema/pipeline/`.
+
+**Ce qui bloque.** Un ensemble « atteint » sûr n'existe pas encore. Ses racines
+doivent couvrir `main`, les entrées de tâche et de fil, les callbacks FFI, les
+valeurs de fonction et lambdas, chaque implémenteur d'un trait dont un site
+dispatche, les destructeurs que `drop_insertion` appelle et les constructeurs
+atteints par `new`. Une racine oubliée est une fonction dont les bornes ne sont
+plus établies : un contrôle reste, ou pire, un fait supposé sur un appelant que la
+passe n'a pas vu (`SealedCallees` suppose que chaque appelant est une unité de la
+résolution). L'alternative sans atteignabilité est de mettre en cache dans le blob
+de métadonnées stdlib les invariants de classe, qui ne dépendent pas du programme
+utilisateur ; elle exige le bump de `CURRENT_SCHEMA_VERSION`.
+
+**Garde.** `opt_floor_equivalence` et le corpus d'intégration inchangés, plus un
+test qui retire une racine et doit voir un contrôle de bornes revenir.
+
+**Coût** 🔴 (temps de compilation de tout projet, proportionnel à la stdlib et non
+au programme).
 
 ---
 
