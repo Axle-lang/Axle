@@ -60,7 +60,7 @@ fn main() : i32 {
 | E0016 | A field read or write on a type that declares no such field | `Field `{field}` not found on type `{type_name}`` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
 | E0017 | A `Namespace::name` path whose namespace resolves to nothing | ``Undefined namespace or type: `{ns}` `` | `hir_builder/expr/leaves/scoped_path.rs` | `undefined_namespace.axle` |
 | E0018 | A call whose callee is an expression that is not a function, method or builtin | `expression is not callable — only functions, methods, and builtins can be called` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
-| E0019 | Division or modulo by a literal zero, integer `0` or float `0.0` | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `error::msg::arith` | `division_by_zero.axle` |
+| E0019 | Integer division or modulo by a literal zero; a float divisor never raises it (IEEE-754) | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `hir_builder/expr/assignment/compound.rs` (through `arith::reject_zero_divisor`), `error::msg::arith` | `division_by_zero.axle`, `functions/int_divide_assign_by_zero.axle` |
 | E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | `Unreachable code: this statement comes after a `return`, …` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
 
 ### Factories that carry E0001

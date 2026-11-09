@@ -66,6 +66,24 @@ impl HirArithBinary {
     pub fn div_mut(&mut self) -> &mut DivFacts {
         self.div.get_or_insert_with(Box::default)
     }
+
+    /// `true` when this division or remainder cannot trap, whatever the
+    /// dividend.
+    ///
+    /// A float one never does: IEEE-754 answers a zero divisor with `±Inf` or
+    /// `NaN`. An integer one traps on `0` and on `-1` (paired with `INT_MIN` the
+    /// quotient overflows), so only a literal divisor other than those two makes
+    /// it total. A divisor that is not a literal stays on the trapping side,
+    /// which keeps a pass that moves or widens the division from hoisting a trap.
+    pub fn division_cannot_trap(&self) -> bool {
+        if self.unified_ty.is_float() {
+            return true;
+        }
+        match self.rhs.as_int_literal() {
+            Some(divisor) => divisor != 0 && divisor != -1,
+            None => false,
+        }
+    }
 }
 
 /// Comparison binary operator payload.
@@ -184,4 +202,59 @@ pub enum IncDecOp {
     PreDec,
     PostInc,
     PostDec,
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::expr::HirExprKind;
+    use crate::ids::HirNodeId;
+
+    fn operand(ty: HirType, kind: HirExprKind) -> Box<HirExpr> {
+        Box::new(HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind))
+    }
+
+    fn division(ty: HirType, divisor: HirExprKind) -> HirArithBinary {
+        HirArithBinary {
+            op: ArithOp::Div,
+            lhs: operand(ty.clone(), HirExprKind::IntLiteral(7)),
+            rhs: operand(ty.clone(), divisor),
+            unified_ty: ty,
+            signedness: Default::default(),
+            div: None,
+            exactness: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_division_cannot_trap_float_runtime_divisor_is_total() {
+        let divisor = HirExprKind::Local(crate::ids::LocalId::new(0));
+        assert!(division(HirType::F64, divisor).division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_integer_literal_zero_can_trap() {
+        let divisor = HirExprKind::IntLiteral(0);
+        assert!(!division(HirType::I32, divisor).division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_integer_literal_minus_one_can_trap() {
+        let divisor = HirExprKind::IntLiteral(-1);
+        assert!(!division(HirType::I32, divisor).division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_integer_literal_two_is_total() {
+        let divisor = HirExprKind::IntLiteral(2);
+        assert!(division(HirType::I32, divisor).division_cannot_trap());
+    }
+
+    #[test]
+    fn test_division_cannot_trap_integer_runtime_divisor_can_trap() {
+        let divisor = HirExprKind::Local(crate::ids::LocalId::new(0));
+        assert!(!division(HirType::I32, divisor).division_cannot_trap());
+    }
 }

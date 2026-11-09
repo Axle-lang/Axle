@@ -237,8 +237,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
     if result_ty.is_float() {
-        // The stand-alone float path keeps the divisor-zero guard and FpMode
-        // stamping on `x /= y`.
+        // The stand-alone float path keeps the FpMode stamping on `x /= y`.
         let l = downcast::expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let r = downcast::expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let out = ops::arith_float(cg, ops::ArithOperands { op, lhs: l, rhs: r })?;

@@ -133,7 +133,7 @@ le `llvm.assume` posé sur l'argument d'un appel, que LLVM replie ensuite.
    langage). Sans l'un des deux, pas de réécriture soutenable.
 
 **Garde.** Pour le 1 : un échantillon `compile_pass` de `floorDiv` par 16 dont l'IR
-final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_guard_ir.rs`).
+final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_ieee_ir.rs`).
 Rouge aujourd'hui.
 
 **Dépendances.** §6.8, §213.
@@ -740,8 +740,7 @@ première classe, et la fonction `internal fastcc` ne peut pas le recevoir autre
 des `.fca.N.extract`. Ce ne sont pas des instructions qui coûtent à l'exécution, ce
 sont les scalaires que le prologue sépare, et que le SLP regroupe ensuite en
 `insertelement` / `shufflevector`. `bilinearLin` rend un `{double,double,double}` et
-n'est pas inliné dans la boucle de pixel. Une garde `fdiv.guard.rzero` reste par
-pixel.
+n'est pas inliné dans la boucle de pixel.
 
 **Où.** `hir_codegen/functions/declare.rs` (paramètres), `abi_resolver.rs`, §6.5.
 

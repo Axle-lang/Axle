@@ -1,4 +1,5 @@
-//! What codegen must emit around a signed integer `Div` / `Mod`.
+//! What codegen must emit around an integer `Div` / `Mod`. A float division
+//! carries none of it: it follows IEEE-754 and has no guard.
 //!
 //! Carried by [`crate::HirArithBinary`]; written by `axle_sema`'s divisor
 //! analyses, read by codegen's arithmetic lowering.
@@ -73,11 +74,6 @@ pub enum DivGuard {
     Checked,
     /// The divisor is proven `>= 1`, so neither guard can fire and both are
     /// dropped; the instruction stays the hardware `idiv`.
-    ///
-    /// On a **float** `/` or `%` the same variant says the divisor is proven
-    /// not `±0.0` — the only value that guard traps. A `NaN` divisor passes the
-    /// guard (`x / NaN` is not a zero-divide), so the proof need not exclude it.
-    /// A float division has no overflow shape, hence one variant serves both.
     ///
     /// The proof has to cover wrapping. Axle's addition wraps, so "a local
     /// initialised to a positive literal and only ever incremented" does **not**

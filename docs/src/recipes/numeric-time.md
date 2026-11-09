@@ -118,9 +118,9 @@ fn main() : i32 {
 }
 ```
 
-A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at compile time, so
-NaN and infinity enter a program through operations like these rather than
-through a literal division.
+Float `/` and `%` follow IEEE-754, so `1.0 / 0.0` is `+Inf` and `0.0 / 0.0` is
+`NaN`: neither aborts nor is rejected at compile time. (An integer `1 / 0` is
+still rejected.)
 
 NaN-aware code should classify before comparing. `x == x` is `false` for NaN,
 so the usual `==` can mislead.

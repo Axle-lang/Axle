@@ -567,11 +567,15 @@ Two guard rails on the numeric operators:
   its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
   significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
   bits. An unsigned source is no different — `u32 → f64` is implicit too.
-- Division by zero is an **error**, never an `Inf` / `NaN` producer. A
-  literal zero divisor — integer `x / 0` or float `x / 0.0` alike — is
-  rejected at compile time (**E0019**). A zero divisor that is only known at
-  run time aborts the program (exit code 1, with a message) instead of
-  producing `Inf` or `NaN`.
+- Integer division by zero is an **error**. A literal zero divisor, `x / 0`,
+  is rejected at compile time (**E0019**), and a zero divisor that is only
+  known at run time aborts the program (exit code 1, with a message). Float
+  `/` and `%` follow **IEEE-754** instead: `1.0 / 0.0` is `+Inf`,
+  `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, with no
+  abort and no compile error. Under `@float(fast)` that no longer holds: the
+  function promises LLVM that no operand or result is `NaN` or infinite, so a
+  division that produces one has an undefined result. Keep `@float(fast)` off
+  code that divides by a value that may be zero.
 
 ## Tuples — several values, one expression
 

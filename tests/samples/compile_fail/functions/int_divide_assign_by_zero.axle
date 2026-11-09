@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0019
+// `y /= 0` over an integer is rejected as `y = y / 0` is: an integer division
+// by a literal zero traps, and the compound form does not hide it.
+fn main() : void {
+    let mut y : i32 = 10;
+    y /= 0;
+}

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
-// Float division / modulo by a runtime (non-literal) divisor compiles
-// with the divisor-zero guard and runs correctly when the divisor is
-// non-zero — the guard must not false-trap on a legitimate divide.
+// Float division / modulo by a runtime (non-literal) divisor compiles and
+// runs correctly when the divisor is non-zero. The zero-divisor case is
+// `float_division_ieee.axle`.
 fn divide(a : f64, b : f64) : f64 {
     return a / b;
 }

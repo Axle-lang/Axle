@@ -209,7 +209,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    narrowing_roundtrip                                     │
 │    may_throw_post_fault                                     │
 │    call_effects_post_fault                                 │
-│    positive_range · float_divisor · loop_invariant_divisor │
+│    positive_range · loop_invariant_divisor                 │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_dispatch_rows      │

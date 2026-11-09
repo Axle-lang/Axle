@@ -62,7 +62,7 @@ and keeps no variant.
 | `E0016` | Field not found on type | live | `error/msg/access.rs` |
 | `E0017` | Undefined namespace | live | `error/msg/access.rs` |
 | `E0018` | Callee expression is not callable | live | `error/msg/access.rs` |
-| `E0019` | Division by zero (literal RHS) | live | `error/msg/arith.rs` |
+| `E0019` | Integer division by zero (literal RHS) | live | `error/msg/arith.rs` |
 | `E0021` | Unreachable code after a terminator | live | `error/msg/flow.rs` |
 | `E0022` | retired — was: instantiate abstract class (the `abstract` keyword was removed) | retired | — |
 | `E0023` | retired — was: abstract method in a non-abstract class | retired | `error/code.rs` header |

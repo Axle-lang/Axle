@@ -40,7 +40,7 @@ A top-level `let x = e` in a loop body is hoistable iff:
 - `x` is **never reassigned** in the body.
 - `e` is one of three surfaces:
   - **non-trapping pure arithmetic** (`is_hoistable_init`). It must have an
-    operator at its root, read no memory, and contain no `Div` / `Mod` whose
+    operator at its root, read no memory, and contain no integer `Div` / `Mod` whose
     divisor could trap.
   - **a read of a field, or a cast over one** (`is_hoistable_load`, e.g.
     `obj.scale`). This is allowed only when the loop body writes no memory at all
@@ -109,9 +109,11 @@ All four loop kinds are covered:
 - **No trapping div or mod.** Hoisting a trapping operation ahead of a guard, or
   into a loop that may run zero times, would move the trap. Only two integer
   divisors trap: `0`, and `-1` paired with `INT_MIN`. A literal integer divisor
-  outside that pair is hoistable, and any other integer divisor is refused. For
-  floats, a nonzero literal divisor is hoistable, and `0.0` and `-0.0` are refused
-  because they fall through to the zero guard.
+  outside that pair is hoistable, and any other integer divisor is refused. A
+  float division or remainder follows IEEE-754 and cannot trap, so it is
+  hoistable whatever its divisor: a float literal (zero included), an integer
+  literal converted to the float type (`f / 0`), or a run-time value. The test is
+  the operation's unified type, not the divisor's spelling.
 - **Loads and pure calls need the whole body silent.** A field read, or a call
   proven pure, may leave the loop only when the body writes no memory at all.
   `body_writes_memory` is the veto. It refuses a store to a place, an opaque call,

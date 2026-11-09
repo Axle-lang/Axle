@@ -173,7 +173,6 @@ mod accessor_coalesce;
 mod array_literal_element_width;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
-mod compound_float_division;
 mod core;
 mod drop_clears_the_field;
 mod drop_places;

@@ -129,8 +129,8 @@ them:
 - **Arithmetic / casts** — `LL_ADD` … `LL_FREM`, `LL_ICMP` / `LL_FCMP`,
   `LL_AND` … `LL_ASHR`, `LL_SEXT` … `LL_BITCAST`.
 
-Guard-label families fold the per-step block names — the scalar div
-guards (`LL_SDIV_GUARD_*` / `LL_FDIV_GUARD_*`) and the vector div/mod
+Guard-label families fold the per-step block names — the scalar integer div
+guards (`LL_SDIV_GUARD_*` / `LL_UDIV_GUARD_*`) and the vector div/mod
 guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` / `ovf` / `bad` /
 `any` / `panic` / `ok` / `abort` — the per-lane bad-divisor mask
 steps), the array-size overflow guard (`LL_ARR_SIZE_*`), and the index

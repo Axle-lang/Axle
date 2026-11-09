@@ -35,20 +35,6 @@ use crate::hir_passes::loops::auto_vectorize::{
 /// accumulator).
 pub(super) const AUTOVEC_IV_NAME: &str = "autovec.iv";
 
-/// `true` when `rhs` is a literal divisor no lane can trap on.
-///
-/// Integer division aborts on `0`, and on `-1` paired with `INT_MIN`
-/// (the quotient overflows). Float division aborts on either zero —
-/// `-0.0 == 0.0`, so one comparison covers both. Every other operand
-/// shape, literal or not, is refused.
-fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
-    match &rhs.kind {
-        HirExprKind::IntLiteral(v) => *v != 0 && *v != -1,
-        HirExprKind::FloatLiteral(f) => *f != 0.0,
-        _ => false,
-    }
-}
-
 impl Vectorizer<'_> {
     /// Recursively rebuild the scalar RHS as a `Vec<elem, lanes>` value:
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
@@ -137,15 +123,15 @@ impl Vectorizer<'_> {
                     buffers,
                 })
             }
-            // `Div` rides along only when its divisor is a literal that provably
-            // cannot trap. `arith_vector` emits a per-lane divide guard, so a
-            // runtime divisor would still abort — but on a whole chunk rather
+            // An integer `Div` rides along only when its divisor is a literal that
+            // provably cannot trap. `arith_vector` emits a per-lane divide guard,
+            // so a runtime divisor would still abort — but on a whole chunk rather
             // than the offending element, changing which stores happened first.
             // A constant safe divisor sidesteps the question entirely; anything
-            // else keeps the loop scalar.
+            // else keeps the loop scalar. A float `Div` has no guard to abort in.
             HirExprKind::ArithBinary(ab)
                 if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
-                    || (matches!(ab.op, ArithOp::Div) && divisor_cannot_trap(&ab.rhs)) =>
+                    || (matches!(ab.op, ArithOp::Div) && ab.division_cannot_trap()) =>
             {
                 if let Some(fma) = self.try_build_fma(ab, ctx, expr.span) {
                     return Some(fma);
@@ -878,6 +864,20 @@ mod tests {
         let load = index_expr(array_local(10), local_expr(0, HirType::I32));
         let div = i32_arith(ArithOp::Div, load, local_expr(7, HirType::I32));
         assert!(v.build_vec(&div, &ctx).is_none());
+    }
+
+    /// A float division follows IEEE-754 and has no guard to abort in, so a
+    /// runtime divisor vectorises where the integer one stays scalar.
+    #[test]
+    fn test_build_vec_accepts_float_div_by_a_runtime_value() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = f32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = index_expr(f32_array_local(10), local_expr(0, HirType::I32));
+        let div = f32_arith(ArithOp::Div, load, local_expr(7, HirType::F32));
+        let built = v.build_vec(&div, &ctx).expect("float division cannot trap");
+        assert!(matches!(built.expr.kind, HirExprKind::ArithBinary(_)));
     }
 
     fn neg_of(operand: HirExpr, ty: HirType) -> HirExpr {

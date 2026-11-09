@@ -194,7 +194,7 @@ one in its `!` set, you must declare it onward or catch it, exactly like any
 other family. There is **no unchecked exemption**.
 
 > **Implicit faults abort the process — they are not exceptions.** A
-> division by zero (`/` or `%` on a runtime-zero divisor) and an
+> integer division by zero (`/` or `%` on a runtime-zero divisor) and an
 > out-of-bounds access through the built-in `a[i]` operator do **not**
 > raise a catchable exception. They print a diagnostic to stderr (e.g.
 > `axle: index 7 out of bounds for length 4`) and terminate the process

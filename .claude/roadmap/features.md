@@ -1383,7 +1383,6 @@ en 0.19. Les autres portent le marqueur d'en bas.
 |---|---|---|---|---|
 | I-01 | `==` change de sens selon le récepteur : tag (enum), contenu (string), adresse (classe), refus (struct, tuple, tableau, SIMD) ; `===` exige le même type statique et compare aussi le contenu des chaînes | 🔴 | `p == q` sur deux structs → E0761 ; le contenu d'une classe : `@derive(Eq)` puis `equals()`, jamais `==` | nouveau |
 | I-02 | `==` convertit silencieusement ses opérandes (« converts operands, widening, nullable payloads ») | 🟠 | `let n : i64 = 1; let m : i32 = 2;` puis `n == m` passe par widening silencieux | §5.7 |
-| I-03 | Division flottante par zéro : abort du processus, contre l'IEEE-754 que le langage revendique | 🟠 | `let w : f64 = x / 0.0;` → E0019 au littéral, abort (code 1) à l'exécution | nouveau |
 | I-04 | Le deux-points porte au moins sept rôles, et deux conventions d'espacement cohabitent (params `a : i32`, labels `(w: i32)`) | 🟠 | `fn clientSize() : (w: i32, h: i32)` — les deux orthographes dans une signature | nouveau |
 | I-06 | La liste après le nom déclare trois choses selon le mot-clé : base d'abord (class), backing d'abord (enum), base (exception) | 🟡 | `enum Level : i8, Area { … }` — le premier élément change de nature | nouveau |
 | I-07 | Deux protocoles d'instanciation : `new Texture(128)` obligatoire, `throw new NotFound(path)` refusé | 🟡 | `throw new NotFound(path);` → E0001 | nouveau |
@@ -1429,13 +1428,13 @@ refusée ; pour I-17, un test stdlib qui refuse qu'une même condition d'erreur
 traverse deux canaux.
 
 **Où** : `crates/1-frontend/axle_parser/src/` (I-10, I-11, I-12, I-13, I-16,
-I-18), `crates/2-sema/axle_sema/src/error/` (I-01, I-02, I-03, I-25),
+I-18), `crates/2-sema/axle_sema/src/error/` (I-01, I-02, I-25),
 `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs` (I-24),
 `crates/5-stdlib/axle_stdlib/axle/collections/` (I-17),
 `docs/src/language/tour.md` et les neuf pages qu'il expansse (la moitié des
 remédiations de la phase 0 sont de la doc).
 **Docs** : `.claude/docs/language/` (la surface : `match`, enums, exceptions),
-`.claude/docs/errors/codes/` (E0001, E0019, E0517, E0761, E0772).
+`.claude/docs/errors/codes/` (E0001, E0517, E0761, E0772).
 > **À reconfirmer :** l'audit est statique et porte la v0.18.3 ; la review du
 > 2026-10-14 avait 11 constats faux sur 31 contre la source du jour. Cinq sont
 > revérifiés ici (voir l'introduction) ; les treize « nouveau » ne le sont pas

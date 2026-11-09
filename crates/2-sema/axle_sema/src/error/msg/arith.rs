@@ -100,13 +100,11 @@ impl SemanticError {
         "Shift count {count} is out of range for type {ty} (must be 0..{width})"
     );
 
-    /// Right-hand side of `/` or `%` is a literal `0` (integer `0` or
-    /// float `0.0`) — catch it at compile time. Division by zero is an
-    /// error in Axle, not an `±Inf` / `NaN` producer: a *non-literal*
-    /// divisor that turns out to be zero traps at runtime through the
-    /// guard in `axle_codegen::hir_codegen::ops::arith` (integer and
-    /// float alike), so the value semantics are uniform whether the
-    /// zero is known statically or only at run time.
+    /// Right-hand side of integer `/` or `%` is a literal `0` — catch it at
+    /// compile time, since integer division by zero traps. A non-literal
+    /// divisor that turns out to be zero traps at run time through the guard in
+    /// `axle_codegen::hir_codegen::ops::div_guard`. Float `/` and `%` follow
+    /// IEEE-754 and never raise this.
     pub fn division_by_zero(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0019,

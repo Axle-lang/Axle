@@ -71,14 +71,11 @@ pub(crate) fn check(
         }
         NumericJoin::NotNumeric => lhs.ty.clone(),
     };
-    // Reject `_ / 0` and `_ % 0` for a literal-zero divisor, integer *and*
-    // float: integer `/ 0` traps (SIGFPE) and float `/ 0.0` is trapped by
-    // codegen's `FLOAT_DIV` guard, so a provably-zero float divisor is rejected
-    // here for consistency rather than on an IEEE-754 premise the runtime does
-    // not honour. Non-literal zero divisors are not analysed.
-    if matches!(op, ArithOp::Div | ArithOp::Mod) && is_literal_zero(&rhs) {
-        ctx.err(SemanticError::division_by_zero(span));
-    }
+    // Reject `_ / 0` and `_ % 0` for a literal-zero integer divisor: integer
+    // division by zero traps. A float divisor is never rejected, whatever its
+    // value, because float `/` and `%` follow IEEE-754 (`x / 0.0` is `±Inf` or
+    // `NaN`). Non-literal zero divisors are not analysed.
+    reject_zero_divisor(ctx, op, &ty, &rhs, span);
     // Constant-fold when both operands are integer literals: evaluate with
     // checked arithmetic and emit `int_literal_out_of_range` if the result
     // overflows the promoted target. Catches `let x : i8 = 100 + 100;`, which
@@ -203,10 +200,29 @@ fn operand_ok(e: &HirExpr) -> bool {
     }
 }
 
-/// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by
-/// the div / mod check to flag obvious zero divisors.
-pub(crate) fn is_literal_zero(e: &HirExpr) -> bool {
-    e.as_int_literal() == Some(0) || matches!(&e.kind, HirExprKind::FloatLiteral(v) if *v == 0.0)
+/// Report E0019 for `_ / 0` and `_ % 0` over an integer slot or join type `ty`:
+/// the one rule the stand-alone operator and the compound assignment share, so
+/// `y / 0` and `y /= 0` are refused alike.
+pub(crate) fn reject_zero_divisor(
+    ctx: &mut LowerCtx,
+    op: ArithOp,
+    ty: &HirType,
+    rhs: &HirExpr,
+    span: Span,
+) {
+    let divides = matches!(op, ArithOp::Div | ArithOp::Mod);
+    if !divides || ty.is_float() {
+        return;
+    }
+    if is_int_literal_zero(rhs) {
+        ctx.err(SemanticError::division_by_zero(span));
+    }
+}
+
+/// `true` iff `e` is the integer literal `0`. Used by the div / mod check to
+/// flag obvious zero divisors.
+fn is_int_literal_zero(e: &HirExpr) -> bool {
+    e.as_int_literal() == Some(0)
 }
 
 #[cfg(test)]
@@ -305,6 +321,26 @@ mod tests {
         assert!(
             !ctx.errors.is_empty(),
             "10 / 0 must emit a division-by-zero diagnostic"
+        );
+    }
+
+    /// A float divisor is IEEE-754: a literal `0.0` (or an integer `0` joined
+    /// to a float) is a valid division, not E0019.
+    #[test]
+    fn test_arith_float_division_by_literal_zero_is_clean() {
+        let mut ctx = LowerCtx::new();
+        for op in [ArithOp::Div, ArithOp::Mod] {
+            let lhs = literals::float_literal(&mut ctx, 1.0, sp());
+            let rhs = literals::float_literal(&mut ctx, 0.0, sp());
+            let _ = check(&mut ctx, op, lhs, rhs, sp());
+            let lhs = literals::float_literal(&mut ctx, 1.0, sp());
+            let rhs = literals::int_literal(&mut ctx, 0, sp());
+            let _ = check(&mut ctx, op, lhs, rhs, sp());
+        }
+        assert!(
+            ctx.errors.is_empty(),
+            "a float division by zero must not be diagnosed, got {:?}",
+            ctx.errors
         );
     }
 

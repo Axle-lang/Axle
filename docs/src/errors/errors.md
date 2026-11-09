@@ -88,7 +88,7 @@ The catalogue is organised by concern, not by phase:
 
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
-| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, an unhandled exception (`E0005`), literal division by zero (`E0019`), an unrecognised declaration annotation (`E0011`), and a known one on a declaration it does not concern (`E0012`) |
+| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, an unhandled exception (`E0005`), literal integer division by zero (`E0019`), an unrecognised declaration annotation (`E0011`), and a known one on a declaration it does not concern (`E0012`) |
 | `E0009`, `E0014`–`E0018` | A bare `return;` in a function that returns a value (`E0009`); a type name that is not registered (`E0014`); a method (`E0015`) or a field (`E0016`) the type does not declare; a `Namespace::name` path whose namespace resolves to nothing (`E0017`); a callee that is not a function, method or builtin (`E0018`) |
 | `E0026`, `E0029`–`E0030` | Trait conformance: a class that claims a trait but lacks one of its methods (`E0026`), a method whose signature differs from the trait's (`E0029`), a method called through a trait-typed receiver that the trait does not declare (`E0030`) |
 | `E0028` | A crate item named through a dependency that exists but is not `pub` |

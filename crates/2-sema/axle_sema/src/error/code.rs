@@ -47,7 +47,7 @@ pub enum ErrorCode {
     E0016, // Field not found on type
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
-    E0019, // Division by zero (literal RHS)
+    E0019, // Integer division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
     E0022, // retired: instantiate abstract class
     E0026, // Class implements a trait but is missing one of its methods

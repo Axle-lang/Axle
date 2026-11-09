@@ -203,10 +203,14 @@ are **total**: an out-of-range value saturates to the `i64` bound and
 `NaN` maps to `0` (they lower through the saturating
 `llvm.fptosi.sat` intrinsic).
 
-Division by zero is an **error**, never an `±Inf` / `NaN` producer:
-a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and
-a non-literal divisor that turns out to be zero traps at runtime (both
-integer and float) instead of diverging.
+Integer division by zero is an **error**: a literal `x / 0` is rejected at
+compile time (E0019), and a non-literal divisor that turns out to be zero
+traps at runtime. Float `/` and `%` follow **IEEE-754** and never trap or
+raise E0019: `1.0 / 0.0` is `+Inf`, `-1.0 / 0.0` is `-Inf`, `0.0 / 0.0` and
+`x % 0.0` are `NaN`. A program that needs a float divisor checked tests it
+itself. Under `@float(fast)` (`FpMode::Fast`, which stamps `nnan` / `ninf`) a
+division whose result is `±Inf` or `NaN` is undefined: the guarantee above holds
+only under the default and `strict` / `contract` modes.
 
 A `i64 ↔ ptr<T>` cast, a `ptr<A> → ptr<B>` reinterpret, and a dynamic
 `array → ptr` decay are **raw-pointer** operations: they are rejected

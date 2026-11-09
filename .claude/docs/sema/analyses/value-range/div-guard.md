@@ -35,10 +35,10 @@ LLVM loop scheduling.
   range ──fills──► HirProgram::nonneg_values  (node id -> Interval)
                           │
                           ▼ reads
-  div_guard ──► positive_range                float_divisor
-  (literal)     (interval >= 1)               (flow walk, float non-zero)
-       │               │                              │
-       └──────► plan on the Div / Mod node ◄──────────┘
+  div_guard ──► positive_range
+  (literal)     (interval >= 1)
+       │               │
+       └──────► plan on the Div / Mod node
                           │
                           ▼ read by
             codegen ops/div_guard.rs  (from ops/arith.rs)
@@ -107,63 +107,18 @@ residual path for the literal `idiv` sites that survive that rewrite. Like
 
 ---
 
-## `float_divisor` — the non-zero proof for a float `/` and `%`
+## Float division carries no guard
 
-A float division by zero is an error rather than `±Inf`, so codegen guards it
-with `fcmp oeq divisor, 0.0` and a panic edge — a branch that blocks hoisting and
-vectorising the division. `hir_analyses::float_divisor` (`requires =
-["div_guard", "range"]`, scheduled after `positive_range`) stamps the node's plan when the
-divisor is proven not `±0.0` where it is evaluated. A `NaN` divisor passes the
-guard (`x / NaN` is not a zero-divide), so a proof only has to exclude the two
-zeros.
+A float `/` and `%` follow IEEE-754 (`x / 0.0` is `±Inf`, `0.0 / 0.0` and
+`x % 0.0` are `NaN`), so there is nothing to elide: codegen emits a bare `fdiv` /
+`frem` and sema stamps no plan on a float division. `div_guard` itself leaves a
+float result type unstamped. The integer divisor stays the only subject of this
+page; its literal `0` is rejected by E0019, a float divisor never is.
 
-| Rule | Proves the divisor non-zero when |
-|---|---|
-| Literal | it is non-zero in the division's own type (an `f32` literal that flushes to `0` is refused) |
-| Conversion | it is an integer-to-float cast, a widening or a checked narrowing of a non-zero operand (magnitude `≥ 1` never rounds to zero), or a negation of one. An integer-to-float cast also qualifies when `range` proved its operand `≥ 1` (`(k & 255) + 1`), read from `nonneg_values` |
-| Dominating test | a comparison against a constant excludes zero — `if (d > c)`, `d >= c` with `c > 0`, `d != 0.0`, `if (d == 0.0) { return; }` — and the binding is not written in between |
-| Sum | a strictly positive term plus a non-negative one (`x * x + 1.0`) |
-
-The comparison rule is exact: a test proves `d != 0` iff the same test evaluated
-at `d = 0` gives the opposite outcome, which needs no special case for `NaN`.
-Facts survive `if` / `else`, early exits, `&&`, `||`, `!` and the ternary; they are
-dropped on any write, around `try`, at a loop head for a binding the loop writes,
-and intersect at branch merges. An address-taken or closure-captured binding never
-holds a fact.
-
-Refused on purpose: a product of non-zero floats (it can underflow to zero) and a
-float narrowing (it can flush to zero).
-
-A compound `x /= d` / `x %= d` has no node of its own to carry a plan, so the
-builder (`hir_builder/expr/assignment/compound.rs`) lowers a float one as
-`x = x / d` when the place is a binding or a field chain over bindings (re-reading
-it is free and both spellings emit the same load, divide and store), the two
-operands share the slot's type and the divisor is not a literal zero (the compound
-path does not report it). The divisor proofs then reach it through the
-stand-alone division. An indexed place (`a[i] /= d`) keeps the single-evaluation
-compound and its guard; so does an integer compound, whose signedness witness and
-guard the compound path fixes (`assign::apply_arith_op`).
-
-The proof rides on the existing `DivGuard::ProvenPositiveDivisor` half, which on a
-float division means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has no
-float counterpart, so no new variant and no schema bump.
-
-Guards, each proven case paired with a keep-the-guard neighbour:
-
-- `float_divisor_proven_nonzero.axle` against `float_divisor_unproven_keeps_guard.axle`,
-  read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus
-  the pass's own unit tests;
-- seven `float_divisor_<shape>_keeps_guard.axle` samples (`do`/`while` body, `for`
-  update, `catch` handler, `defer` body, `match` arm, ternary arm, narrowing cast),
-  each dividing by a value that an earlier proof does not cover;
-- `float_divisor_compound_proven.axle` against
-  `float_divisor_compound_unproven_keeps_guard.axle`, for the compound spelling;
-- `float_divisor_masked_cast_proven.axle` against
-  `float_divisor_unbounded_cast_keeps_guard.axle`, for the range-bounded cast.
-
-The IR test holds that the compare stays where it must, and the sample's
-`EXPECTED_EXIT: 1` holds that the program traps. The pass entry is `run` in
-`float_divisor/run.rs`.
+`float_division_ieee.axle` divides by a run-time zero and must exit `0` with
+`Inf` / `NaN`; `crates/6-tools/axle_cli/tests/integration/float_div_ieee_ir.rs`
+holds `main`'s body at `-O0` free of any divisor-guard block and of the panic
+call, and requires its bare `fdiv` / `frem`.
 
 ---
 

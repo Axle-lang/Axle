@@ -18,12 +18,6 @@ pub const LL_UDIV_GUARD_PANIC: &str = "udiv.guard.panic";
 pub const LL_UDIV_GUARD_OK: &str = "udiv.guard.ok";
 pub const LL_UDIV_GUARD_ABORT: &str = "udiv.guard.abort";
 
-// ── Float div / rem runtime guard (divisor == 0.0 → abort) ───────────────────
-pub const LL_FDIV_GUARD_RZERO: &str = "fdiv.guard.rzero";
-pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
-pub const LL_FDIV_GUARD_OK: &str = "fdiv.guard.ok";
-pub const LL_FDIV_GUARD_ABORT: &str = "fdiv.guard.abort";
-
 // ── Vector div / rem runtime guard (any lane divisor bad → abort) ────────────
 pub const LL_VDIV_GUARD_RZERO: &str = "vdiv.guard.rzero";
 pub const LL_VDIV_GUARD_RNEG1: &str = "vdiv.guard.rneg1";

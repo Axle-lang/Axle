@@ -48,8 +48,8 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 > dispatch, `@vectorize`/`@unroll` hints) is **shipped**. The **sema-side
 > auto-vectoriser** (`hir_passes::loops::auto_vectorize`) is **PARTIAL**: it
 > rewrites affine same-index element-wise loops (map / zip-map / AXPY
-> over `+ - *`, integer negation, and a non-trapping literal-divisor
-> `/`) **and** additive accumulator reductions (`acc = acc + <expr over
+> over `+ - *`, integer negation, and a non-trapping `/`: a float one, or an
+> integer one by a safe literal) **and** additive accumulator reductions (`acc = acc + <expr over
 > s[i]>` — integer unconditionally, float under `FpMode::Fast`). It does
 > **not** cover non-additive `min`/`max` reductions, shifted-index
 > stencils, widening maps, or float negation — those loops fall back to

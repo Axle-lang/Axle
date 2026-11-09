@@ -1,4 +1,4 @@
-//! Runtime panic messages for the division divisor guards, baked into the
+//! Runtime panic messages for the integer division divisor guards, baked into the
 //! binary through `axle_panic_msg`. Shared by the scalar and lane-wise vector
 //! guards so the same failure reads the same on both.
 
@@ -12,12 +12,6 @@ pub(super) const SIGNED_DIV_ZERO: &str = "signed division: divisor is zero";
 /// Scalar unsigned `/` `%`: zero divisor. No `INT_MIN / -1` case —
 /// that shape is not UB for `udiv`/`urem`.
 pub(super) const UNSIGNED_DIV: &str = "unsigned division: divisor is zero";
-
-/// Scalar float `/` `%`: zero divisor.
-pub(super) const FLOAT_DIV: &str = "float division: divisor is zero";
-
-/// Vector float `/` `%`: a lane divisor is zero.
-pub(super) const VEC_FLOAT_DIV: &str = "vector float division: a lane divisor is zero";
 
 /// Vector unsigned int `/` `%`: a lane divisor is zero (no
 /// `INT_MIN / -1` case — not UB for `udiv`/`urem`).
