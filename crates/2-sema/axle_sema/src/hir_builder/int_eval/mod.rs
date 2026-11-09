@@ -119,9 +119,9 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
 }
 
 /// Combine two evaluated integers through a bitwise / shift op. A shift
-/// amount outside `0..64` returns `None` (the shift would be undefined /
-/// platform-dependent), keeping the same checked discipline as
-/// [`apply_arith`].
+/// count outside the operand type's width returns `None` (the shift would be
+/// undefined / platform-dependent); a `<<` whose result leaves the width wraps,
+/// as the instruction does.
 fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
     // Every shift below needs the **operand type's** width, not the carrying
     // value's: a literal is held in `i128` and the program shifts an
@@ -135,10 +135,14 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
         BitOp::And => Some(lhs & rhs),
         BitOp::Or => Some(lhs | rhs),
         BitOp::Xor => Some(lhs ^ rhs),
+        // `<<` is a bit operation: the run-time instruction drops the bits that
+        // leave the width, so the folded value does the same (`1 << 31` over an
+        // `i32` is the sign bit, not an overflow).
         BitOp::Shl => u32::try_from(rhs)
             .ok()
             .filter(|&s| s < bits)
-            .and_then(|s| lhs.checked_shl(s)),
+            .and_then(|s| lhs.checked_shl(s))
+            .map(|shifted| kind.wrap(shifted)),
         BitOp::Shr => u32::try_from(rhs)
             .ok()
             .filter(|&s| s < bits)
@@ -349,6 +353,16 @@ mod tests {
             Some(0b0110)
         );
         assert_eq!(apply_bit(BitOp::Shl, 1, 4, &HirType::I64), Some(16));
+    }
+
+    #[test]
+    fn test_apply_bit_shl_into_the_sign_bit_wraps_within_the_type() {
+        assert_eq!(
+            apply_bit(BitOp::Shl, 1, 31, &HirType::I32),
+            Some(i128::from(i32::MIN))
+        );
+        assert_eq!(apply_bit(BitOp::Shl, 1, 7, &HirType::I8), Some(-128));
+        assert_eq!(apply_bit(BitOp::Shl, 1, 32, &HirType::I32), None);
     }
 
     #[test]
