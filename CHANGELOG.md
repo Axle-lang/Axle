@@ -51,6 +51,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **`axle build` says why it cannot replace its output.** When the executable a previous
+  build produced is still running, the build used to stop with exit code 1 and no
+  message, after seconds of compiling. It now refuses first, naming the file:
+  `cannot write <file>: … (is the previous build still running?)`.
+
 - **A branch that ends in `exit(...)` or `panicMsg(...)` narrows what follows it.**
   `if (x == null) { panicMsg("null"); } return x.value;` was rejected as a read
   through a possibly-null receiver, though the branch never returns; it now

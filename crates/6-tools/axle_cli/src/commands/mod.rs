@@ -8,6 +8,7 @@ mod build;
 mod check;
 mod fmt;
 mod new;
+mod output_path;
 mod ports;
 mod profile;
 mod run;
