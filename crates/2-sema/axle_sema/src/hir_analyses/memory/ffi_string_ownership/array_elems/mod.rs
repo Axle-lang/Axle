@@ -15,7 +15,7 @@
 //!
 //! # What has to be true for an array to own its elements
 //!
-//! 0. **This scope allocated the buffer**, by a `malloc<string>(n)` and nothing
+//! 0. **This scope allocated the buffer**, by a `new string[n]` and nothing
 //!    else. An array arriving by any other route holds payloads someone else
 //!    filled in: a container's rehash binds `let oldKeys : string[] = self.keys`,
 //!    **moves** every payload into the fresh table, and frees the old buffer bare;
@@ -122,7 +122,7 @@ fn upgradable_release(kind: &HirStmtKind) -> Option<&HirExpr> {
 }
 
 /// The candidates: locals that are **both** released here as a `string[]`
-/// buffer *and* allocated here by a `malloc<string>(n)` — conditions 0 and
+/// buffer *and* allocated here by a `new string[n]` — conditions 0 and
 /// the existence of a release to upgrade, in one walk.
 ///
 /// Reading the emitted *release statement* rather than the local's type is
@@ -149,7 +149,7 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
             }
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
-                    if matches!(init.kind, HirExprKind::MallocArray(_)) {
+                    if matches!(init.kind, HirExprKind::NewArray(_)) {
                         self.allocated.insert(decl.local.0);
                     }
                 }
@@ -163,7 +163,7 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
 }
 
 /// The local id behind a release statement's `ptr`, when that local holds a
-/// buffer of `string` elements. A `malloc<string>(n)` binding and a `string[]`
+/// buffer of `string` elements. A `new string[n]` binding and a `string[]`
 /// slot both spell it `Array { Dynamic, string }`; the headerless
 /// `string[N](v)` constructor keeps `HeapOwned<string>`, and its release
 /// carries the same upgrade.

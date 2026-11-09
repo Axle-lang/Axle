@@ -46,9 +46,9 @@ pub const SUPER_TARGET_UNRESOLVED_LEAKED_PAST_SEMA: &str =
 // ── `Shared` transitions — see `hir_codegen::alloc::transitions`.
 
 pub const SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA: &str =
-    "internal: Shared::wrap / Shared::try_unwrap reached codegen with a payload \
+    "internal: `share` / `unshare` reached codegen with a payload \
      that is not a class — sema's \
-     `expr::dispatch::calls::shared_call::shared_transition_call` refuses it \
+     `expr::dispatch::calls::intrinsics::shared_call` refuses it \
      with E0039";
 
 // ── `spawn` lowering — see `hir_codegen::concurrency::spawn` (E0710-E0713).

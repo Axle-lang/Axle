@@ -66,12 +66,12 @@ class Ring {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.buf = malloc<i64>(16);
+        self.buf = new i64[16];
     }
     pub fn regrow(mut self, newCap : i64) : void {
         self.cap = newCap;
         self.mask = newCap - 1;
-        self.buf = malloc<i64>(newCap);
+        self.buf = new i64[newCap];
     }
     pub fn guardedProbe(self, h : i64) : i64 {
         let mut probed : i64 = 0;
@@ -141,12 +141,12 @@ class WriteGood {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.buf = malloc<i64>(16);
+        self.buf = new i64[16];
     }
     fn __regrow(mut self, newCap : i64) : void {
         self.cap = newCap;
         self.mask = newCap - 1;
-        self.buf = malloc<i64>(newCap);
+        self.buf = new i64[newCap];
     }
     pub fn insert(mut self, h : i64) : i64 {
         if (self.cap < 4) { self.__regrow(self.cap * 2); }
@@ -173,12 +173,12 @@ class WriteBad {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.buf = malloc<i64>(16);
+        self.buf = new i64[16];
     }
     fn __regrow(mut self, newCap : i64) : void {
         self.cap = newCap;
         self.mask = newCap - 1;
-        self.buf = malloc<i64>(newCap);
+        self.buf = new i64[newCap];
     }
     pub fn resize(mut self, capacity : i64) : void {
         self.__regrow(capacity);

@@ -5,7 +5,7 @@
 //! Entry: the payload of one node. Exit: the value the memory lowerer yields;
 //! every field is copied off the node and nothing is derived.
 
-use axle_hir::{HirArenaAllocation, HirIndexExpr, HirMallocArray, HirType};
+use axle_hir::{HirArenaAllocation, HirIndexExpr, HirNewArray, HirType};
 
 use axle_codegen_kernel::ir::Value;
 
@@ -29,18 +29,18 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     mem::index(cg, access, node.bytes, result_ty)
 }
 
-/// `malloc<T>(count)`.
-pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
+/// `new T[count]`.
+pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    node: &HirMallocArray,
+    node: &HirNewArray,
 ) -> Result<Value<'ctx>, CodegenError> {
-    mem::malloc_array(
+    mem::new_array(
         cg,
         &node.elem,
         &node.count,
         node.strategy,
         node.runtime_check,
-        mem::DataInit::zeroed_if(node.zero_data),
+        node.data_init,
         node.supersedes.as_deref(),
     )
 }

@@ -121,14 +121,14 @@ pub const LLVM_CALLCONV_FAST: u32 = 8;
 pub const PTR_ALIGN_BYTES: u32 = 8;
 
 /// Runtime-abort message baked into the produced binary when a
-/// `malloc<T>(count)` array allocation would overflow the
+/// `new T[count]` array allocation would overflow the
 /// `count * sizeof(T) (+ header)` byte computation. Single source for the
 /// string the codegen size-overflow guard emits, so the wording lives once
 /// rather than as an inline literal at the emission site.
 pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow";
 
 /// Runtime-abort message baked into the produced binary when the allocator
-/// refuses a `malloc<T>(count)` array allocation — it answered null because
+/// refuses a `new T[count]` array allocation — it answered null because
 /// the request, though well-formed, is larger than the machine can serve.
 ///
 /// Distinct from the size-overflow and negative-count strings on purpose:
@@ -138,7 +138,7 @@ pub const ARRAY_ALLOC_SIZE_OVERFLOW_MSG: &str = "array allocation: size overflow
 pub const ARRAY_ALLOC_OUT_OF_MEMORY_MSG: &str = "array allocation: out of memory";
 
 /// Runtime-abort message baked into the produced binary when a
-/// `malloc<T>(count)` array allocation is requested with a **negative**
+/// `new T[count]` array allocation is requested with a **negative**
 /// `count` (a zero count is a valid empty allocation). Single source for
 /// the codegen `count >= 0` guard's abort string.
 pub const ARRAY_ALLOC_COUNT_NEGATIVE_MSG: &str = "array allocation: count must not be negative";

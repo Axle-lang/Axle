@@ -7,7 +7,7 @@
 // `drop_insertion` frees it at scope exit: the concat COPIES each slot (one
 // `RefcountInc` per `Shared<Node>` via the sema-stamped `copy_inc`), the source
 // temp's own `FreeArray` releases one `RefcountDec` per slot, so each referent
-// nets `source(+1) + copy(+1) - source-free(-1) = +1` owned by the result,
+// nets `source(+1) + copy(+1) - source-drop -1 = +1` owned by the result,
 // balanced by the result's own scope-exit `FreeArray`. Run in a LOOP so a
 // missing source free (leak) or a double free (premature `RefcountDec`) is
 // stressed 100×: a double-free shows as exit None / SIGSEGV, a leak balloons
@@ -21,9 +21,9 @@ class Node {
 }
 
 fn makeSharedArray(base : i32) : Shared<Node>[] {
-    let a : Shared<Node> = new shared Node(base);
-    let b : Shared<Node> = new shared Node(base + 1);
-    let mut src : Shared<Node>[] = malloc<Shared<Node>>(2);
+    let a : Shared<Node> = share new Node(base);
+    let b : Shared<Node> = share new Node(base + 1);
+    let mut src : Shared<Node>[] = new Shared<Node>[2];
     src[0] = a;
     src[1] = b;
     // Fresh dynamic `Shared<Node>[]` — the spread co-owns each handle (one

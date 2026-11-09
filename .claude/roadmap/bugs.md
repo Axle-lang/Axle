@@ -15,6 +15,13 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
+| `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | 🟡 | sema · paramètres / ABI |
+| `§525` | Écrire dans un paramètre non `mut` compile | 🟡 | sema · hir_checks/ownership |
+| `§516` | Une fonction `void` qui s'appelle en dernière instruction sans être éligible à la récursion terminale ne passe pas la vérification LLVM | 🟡 | sema · tail_expr / codegen · exit |
+| `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
+| `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
+| `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
+| `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | 🟢 | sema · loops / try |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -61,6 +68,183 @@ des fichiers ouverts dans un objet long-vivant épuise sa table de descripteurs.
 **Sévérité** : 🟡 (fuite de descripteur sur la forme champ/global).
 
 **Dépendances** : §417 (le filet du même build stdlib).
+
+### §474 — `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place
+
+Un paramètre `mut` de type **struct** est l'adresse du stockage de l'appelant : une fonction,
+une méthode ou un appel de trait écrit chez l'appelant, `p = S { … }` compris
+(`hir_passes/dispatch/param_passing/`, `.claude/docs/memory/ownership/aggregates.md`). Ce qui
+reste passe encore par copie, sans diagnostic :
+
+| Forme | Repro | Résultat |
+|---|---|---|
+| `mut` struct d'un constructeur | `constructor(mut p : P) { p.x = 1; }` puis `new H(a)` | `a.x` inchangé |
+| `mut` struct d'une cible de `spawn` | `let t = spawn task(a);` avec `fn task(mut p : P)` | `a.x` inchangé ; la fonction garde la copie à chaque appel, même direct |
+| `mut` struct d'un `async fn`, d'un `extern "C"` | idem | copie |
+| argument sans place | `bump(make())` | copie cachée, aucune erreur |
+
+**Ce qui bloque** : les constructeurs, cibles de `spawn` et `async fn` ont pour appelants des
+sites d'allocation, une tâche et un cadre de coroutine qui possèdent leur copie. Pour le dernier
+cas, le refus d'un argument sans place sous un paramètre `mut` suffirait.
+
+**Garde** : un `compile_pass` par forme qui lit l'écriture en code de sortie
+(`tests/samples/compile_pass/structs/mut_param_*.axle` pour le struct) ; un `compile_fail` pour
+l'argument sans place.
+
+**Sévérité** : 🟡 (écriture perdue en silence, sur des formes plus rares que le struct libre).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/param_passing/stamp.rs`
+(`passing_of`, `spawn_targets`), `crates/0-base/axle_hir/src/program/model/function_methods.rs`
+(`admits_by_address_params`), `.claude/docs/memory/ownership/aggregates.md`.
+
+### §524 — `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien
+
+```axle
+fn inc(mut v : i32) : void { v = v + 1; }
+let mut k = 1;
+inc(k);              // k vaut toujours 1 : la valeur est un mot, copiée
+```
+
+Le passage par valeur est voulu. Ce qui ment est la signature : `mut` promet une écriture chez
+l'appelant que rien ne fait, et la doc le disait jusqu'ici d'un scalaire.
+
+**Ce qui bloque** : rien ; refuser le préfixe `mut` sur un paramètre dont le type est un scalaire
+ou un énum sans champ, dans `hir_checks/ownership/mutate.rs`, avec un code d'erreur du catalogue.
+Un paramètre reste réassignable dans son corps sans `mut` (`lower_param`).
+
+**Garde** : un `compile_fail` ; le CHANGELOG le dit en Breaking.
+
+**Sévérité** : 🟢 (une promesse trompeuse, aucune miscompilation).
+
+### §525 — Écrire dans un paramètre non `mut` compile
+
+```axle
+fn w_struct(p : P) : void { p.x = 99; }   // écrit une copie
+fn w_class(c : C) : void { c.n = 99; }    // écrit chez l'appelant
+```
+
+Le contrat « lecture seule » d'un paramètre ordinaire n'est contrôlé que pour `self` (E0283).
+Le même geste fait deux choses selon le type, sans alerte. `keywords.md` et `aggregates.md` le
+disent « pas encore appliqué ».
+
+**Ce qui bloque** : étendre `hir_checks/ownership/receiver_mut.rs` à tout paramètre `Borrowed`
+(écriture directe, appel `mut self`, argument prêté en `mut`), et migrer ce que le corpus écrit
+dans un paramètre non déclaré `mut`.
+
+**Garde** : un `compile_fail` par forme (champ, élément, appel `mut self`), plus le balayage du
+corpus.
+
+**Sévérité** : 🟡 (un contrat annoncé et non appliqué).
+
+### §526 — Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct
+
+```axle
+fn rebind(mut c : C) : void { c = new C(); }     // classe : seul le nom local change
+fn reset(mut p : P) : void { p = P { x : 0 }; }  // struct : écrit chez l'appelant
+```
+
+Un paramètre `mut` de classe est un pointeur passé par valeur : réassigner le nom ne touche pas
+l'appelant. Pour un struct, le nom est l'adresse du stockage de l'appelant et `p = …` l'écrit.
+Deux sens d'un même `mut` sur une réassignation.
+
+**Ce qui bloque** : une décision : refuser `c = …` sur un paramètre `mut` de classe, ou le
+documenter comme la différence entre un objet et une valeur.
+
+**Garde** : un `compile_fail` si refusé, sinon une phrase dans `keywords.md` et un sample qui
+fige le comportement.
+
+**Sévérité** : 🟢.
+
+### §527 — Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite
+
+```axle
+for q of points { q.x = 5; }   // E0004, et aucun `let mut` à écrire sur q
+```
+
+La variable de boucle est immuable parce qu'une écriture dans le nœud phi serait perdue
+(`hir_builder/stmt/loops.rs`) ; la raison ne vaut que pour un élément struct. Pour un élément de
+classe, `q.x = 5` écrirait l'objet, et seul `q.bump()` (`mut self`) passe. Une ressource de `try`
+est un `let` immuable de la même façon.
+
+**Ce qui bloque** : une décision de syntaxe (un marqueur `mut` à la variable de boucle) ou de
+règle (n'interdire que l'élément struct).
+
+**Garde** : un `compile_pass` qui écrit un champ d'un élément de classe.
+
+**Sévérité** : 🟢.
+
+
+### §516 — Un appel récursif en position terminale d'une fonction `void` que le rewrite de récursion terminale refuse ne passe pas la vérification LLVM 🟡
+
+Une fonction `void` dont la dernière instruction est un appel d'elle-même, et que
+`self_tail_call` ne réécrit pas (un paramètre `own` : `is_tre_shadowable` le refuse), garde
+`return f(…)` dans son corps ; codegen lui répond `ret i8 0` dans une fonction `void`.
+
+**Repro** :
+```axle
+class Node { pub v : i32; constructor() { self.v = 0; } }
+fn rec(own a : Node, n : i32) : void {
+    if (n == 0) { return; }
+    a.v = a.v + 1;
+    rec(a, n - 1);
+}
+fn main() : i32 { let a = new Node(); rec(a, 3); return 0; }
+```
+`axle build` : `LLVM error: module failed LLVM verification: Found return instr that returns
+non-void in Function of void return type! ret i8 0`. Une fonction non récursive qui finit sur un
+appel `void` (`fn wrap(mut a : Acc) : void { a.total = 5; bump(a); }`) compile.
+
+**Garde** : un `compile_pass` de la fonction ci-dessus avec `EXPECTED_EXIT: 0`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/exit/clean.rs` (`emit_function_exit`
+reçoit `TailExpr { value: Some(unit) }`), et la passe qui range cet appel en `Return(Some(call))`.
+
+### §482 — Une libération manuelle conditionnelle d'un local non nullable fuit sur le chemin qui ne l'exécute pas 🟡
+
+`collect_explicit_freed` et `collect_transition_consumed` retiennent le backing dès qu'ils
+voient un `drop local` ou un `share local`, **quel que soit le chemin**. Quand la consommation
+est conditionnelle, la libération de portée est retirée sur les deux chemins, et celui qui n'a
+pas consommé fuit.
+
+```axle
+let mut a : i32[] = new i32[20000];
+if (cond()) { drop a; }        // cond() faux : a n'est libéré par personne
+```
+```axle
+fn go(x : i32) : i32 {
+    let c = new C();
+    if (x > 0) { let s : Shared<C> = share c; }
+    return 0;                    // x <= 0 : c n'est libéré par personne
+}
+```
+Un `return` placé avant le `drop` est le même défaut : la sortie anticipée ne libère rien.
+Le passage à un consommateur `own` (`if (c) { release(a); }`) a la même fuite silencieuse, et
+`share` aussi : `collect_moved_out` et `collect_transition_consumed` retiennent le backing
+quel que soit le chemin.
+
+**Ce qui est tranché** : une libération sur un seul chemin s'écrit `x = null` sur un local
+`T | null`, qui possède ce qu'il tient tant qu'il n'est pas null (`let mut a : i32[] | null`,
+`if (cond()) { a = null; }`). Le type est le contrat que la variable peut être vide ; la
+libération de portée teste la nullité. Cette voie marche pour un local (garde :
+`tests/nullable_owner_release.rs`). `drop` d'un opérande nullable est refusé (`E0001`).
+
+**Ce qui reste** : un local **non nullable** libéré sous un `if` fuit encore en silence. La
+réponse est un refus à la compilation, qui demande de distinguer « libéré sur certains chemins »
+de « libéré partout » : le treillis de flux joint `Dropped` à tout état en `Dropped`
+(`flow/state.rs`, `BindingState::join`), donc l'information est perdue au join. Même défaut pour
+`share local` sous condition.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`,
+`.../drop_insertion/ledger/withheld.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`.
+
+**Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Withholdings »),
+`.claude/docs/memory/runtime/destructors.md` (« An explicit `drop` »), `docs/src/memory/memory.md`.
+
+**Garde** : un `compile_fail` pour `if (c) { drop a; }` sur un `T[]` non nullable ; un
+`compile_fail` pour `share` sous condition.
+
+**Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
+
 
 ### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 
@@ -179,7 +363,7 @@ l'`unclaimed_release` d'une tâche, un `Future<T[]>` écarté et un élément de
 released on every teardown path, cancel included ») ; `.claude/docs/codegen/lowering/concurrency.md`
 (« The teardown descriptor »).
 
-**Repro** : un `Future<i32[]>` issu d'une `async fn` qui rend un `T[]` (`malloc<T>(n)`),
+**Repro** : un `Future<i32[]>` issu d'une `async fn` qui rend un `T[]` (`new T[n]`),
 jamais attendu : `of_value` ne nomme aucune libération pour son résultat.
 
 **Ce qui bloque** : le discriminant d'ABI `ASYNC_DROP_ARRAY` existe (un thunk par type
@@ -221,7 +405,7 @@ après le correctif qui libère `Rebuilt.kid` (le producteur par dispatch de tra
 `/proc/<pid>/status` (`VmRSS`) ; le HIR de `DataGrid.build` ne porte aucun
 `reclaim_slot` sur `self.field#19`/`#22` (les deux tableaux de cellules), et un
 interposeur `LD_PRELOAD` de `malloc`/`free` attribue les blocs perdus aux tableaux
-`malloc<dyn Widget>(N)` du pool (il avorte sous préchargement — l'attribution
+`new dyn Widget[N]` du pool (il avorte sous préchargement — l'attribution
 tient donc au HIR, pas à la mesure).
 
 **Ce qui bloque** : le protocole de réutilisation (« `kept` retire le slot qu'il
@@ -414,12 +598,10 @@ que quelques mots sont déjà acceptés comme identifiants à des places précis
 **Docs** : `.claude/docs/language.md` (la surface) ; `docs/src/` (les pages qui nomment
 les mots).
 
-**Repro** : `of`, `malloc`, `free`, `type`, `drop` sont refusés comme identifiants dès le
+**Repro** : `of`, `type`, `drop` sont refusés comme identifiants dès le
 lexer (`KEYWORDS`, chaque mot est un jeton propre, jamais `Identifier`), alors que la
-grammaire ne réclame pas chacun à toutes ces places.
-Les cinq mots sont des entrées de `KEYWORDS` (`keywords.rs` : `type`, `drop`, `malloc`,
-`free`, `of`), et `let of : i32 = 1;` est refusé au parse (« expected an identifier,
-found `of` »).
+grammaire ne réclame pas chacun à toutes ces places. `let of : i32 = 1;` est refusé au
+parse (« expected an identifier, found `of` »).
 
 **Ce qui bloque** : chaque retrait de `KEYWORDS` doit être justifié production par
 production dans la grammaire : aucun retrait n'est sûr sans cette relecture. C'est un
@@ -456,12 +638,12 @@ porter la liste.
 « When the release is owed »).
 
 **Repro** : 1 000 itérations sous `axle build -O 0 --alloc-stats`, avec
-`malloc<i32>(20000)` pour sortir de la pile ; la ligne « fuit » ne libère que les
+`new i32[20000]` pour sortir de la pile ; la ligne « fuit » ne libère que les
 exceptions.
 
 ```axle
 fn leaveA() : i32 ! IOException {
-    let mut buf : i32[] = malloc<i32>(20000);   // avant le try
+    let mut buf : i32[] = new i32[20000];   // avant le try
     buf[0] = 1;
     try { throw IOException("boom"); } finally { print(""); }
     return buf[0];
@@ -469,7 +651,7 @@ fn leaveA() : i32 ! IOException {
 
 fn leaveB() : i32 ! IOException {
     try {
-        let mut buf : i32[] = malloc<i32>(20000);   // dans le try extérieur
+        let mut buf : i32[] = new i32[20000];   // dans le try extérieur
         buf[0] = 1;
         try { throw IOException("boom"); } finally { print(""); }
     } finally { print(""); }
@@ -897,7 +1079,7 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
 | `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
-| `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `free(b)`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
+| `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `drop b`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
 | `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
 | `§347` | ouvert | `elementAt` reste non gardé (`ArrayList` borné par la capacité, `HashSet` / `HashMap` sans lecture de l'octet de contrôle) ; `elementAtChecked` est la voie validée. |
@@ -933,3 +1115,45 @@ chemins que cette page a cités avant le 2026-10-24 se lisent ainsi :
 
 Les tests de workspace de sema vivent sous `crates/2-sema/axle_sema/src/tests/`
 (`workspace.rs`, `workspace_traits.rs`), pas sous un `tests/` à la racine.
+
+### §515 — Un type valeur ne se partage pas : `share a` sur un struct est la porte voulue, et elle ne marche pas
+
+`share a`, `share P { … }` et `Shared<P>` sur un struct, un enum, un enum à payload ou un nullable
+de struct sont acceptés par `axle check`, puis `axle build` échoue : `Internal codegen error:
+Shared::wrap source: expected a pointer SSA value, got %T.P = type { i32, i32 } — sema invariant
+violated`. Le codegen suppose une classe (un pointeur d'objet) ; un struct est un agrégat en ligne.
+Une erreur interne atteint l'utilisateur, ce que la règle « les erreurs sont des données »
+interdit, et `axle check` ne la voit qu'avec `--deep`.
+
+C'est aussi **le seul moyen prévu** de partager un struct : un struct n'a qu'un propriétaire
+(`§507`), et `share a` est la porte vers plusieurs.
+
+**Décision** :
+1. **Tout de suite**, sema refuse `share` et `Shared<V>` sur un type valeur avec une erreur dédiée
+   (c'est la partie fermée par les commits de synchronisation de `check` et `build`).
+2. **Ensuite**, on l'implémente : `share a` déplace le struct dans un bloc partagé (en-tête de
+   refcount + les octets en ligne), sans copie ; `s.x` lit et écrit à travers le handle ; à zéro,
+   le destructeur synthétisé du struct tourne sur l'adresse du payload (`StackDtor` existe déjà),
+   puis le bloc est libéré. Comme une classe, le payload n'est pas synchronisé : c'est
+   `synchronized` qui protège.
+
+**Ce qui reste ouvert** : `unshare` rend `S | null`, et un struct qui possède une ressource ne peut
+pas être nullable (`E0001`, voir `types.md`) : sa forme de retour est à décider.
+
+**Repro** :
+```axle
+struct P { x : i32; y : i32; }
+fn main() : i32 {
+    let s = share P { x: 1, y: 2 };
+    return s.x;
+}
+```
+`axle check` réussit, `axle build` → erreur interne de codegen (jusqu'au refus).
+
+**Garde** : un `compile_fail` par genre de type valeur tant que le refus est la réponse ; ensuite un
+`compile_pass` qui partage un struct, écrit par un handle et lit par l'autre.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/` (`Shared::wrap`, `ShareOwned`),
+`crates/2-sema/axle_sema/src/hir_builder/expr/mem/` (le verbe `share`).
+**Taille** : S pour le refus, M pour l'implémentation. **Sévérité** : 🟡.
+**Dépendances** : §507.

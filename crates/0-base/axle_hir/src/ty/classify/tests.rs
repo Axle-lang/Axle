@@ -124,12 +124,12 @@ fn is_integer_rejects_char_pointers_and_vectors() {
 }
 
 /// `is_tagged_nullable_inner` decides the `T | null` representation:
-/// a non-pointer scalar (`0` is a valid value, no spare null
-/// sentinel) needs the tagged `{ i1, T }` struct, while every
+/// a non-pointer scalar or an inline aggregate (`0` is a valid value, no spare
+/// null sentinel) needs the tagged `{ i1, T }` struct, while every
 /// pointer-shaped inner — and `Unit`, the bare `null` literal's
 /// floor — keeps the opaque-pointer (null = null pointer) form.
 #[test]
-fn is_tagged_nullable_inner_only_value_primitives() {
+fn is_tagged_nullable_inner_value_primitives_and_inline_aggregates() {
     for t in [
         HirType::I8,
         HirType::I16,
@@ -139,6 +139,16 @@ fn is_tagged_nullable_inner_only_value_primitives() {
         HirType::F64,
         HirType::Bool,
         HirType::Char,
+    ] {
+        assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
+    }
+    // An aggregate laid out inline has no spare pattern either.
+    for t in [
+        HirType::Tuple(Vec::new().into()),
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(3),
+        },
     ] {
         assert!(t.is_tagged_nullable_inner(), "{t:?} must be tagged");
     }
@@ -155,7 +165,7 @@ fn is_tagged_nullable_inner_only_value_primitives() {
     }
 }
 
-/// `is_freeable` gates the user `free(...)` statement, and **neither half
+/// `is_freeable` gates the user `drop ...` statement, and **neither half
 /// of a refcounted pair passes it**.
 ///
 /// The block is released by `axle_shared_free` when the strong count
@@ -250,14 +260,20 @@ fn is_handle_portable_admits_the_round_trip_set_and_refuses_the_rest() {
 }
 
 #[test]
-fn is_freeable_covers_arrays_arena_and_raw_ptr() {
+fn is_freeable_covers_dynamic_arrays_and_raw_ptr_but_not_arena_or_inline_storage() {
     let arr = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Dynamic,
     };
+    let inline = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
     let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
     assert!(arr.is_freeable());
-    assert!(arena.is_freeable());
+    // An arena block goes back with its arena; an inline array has no pointer.
+    assert!(!arena.is_freeable());
+    assert!(!inline.is_freeable());
     assert!(HirType::Borrow(Box::new(HirType::I32)).is_freeable());
     assert!(HirType::Ptr(None).is_freeable());
     // String owns its buffer through the AxleString ABI — not user-freeable.

@@ -50,6 +50,8 @@ pub(in crate::hir_builder) fn struct_def(
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);
+    let default_scope = field_default::declaring_scope_of(ctx, &decl.fields);
+    ctx.naming.sigs.default_scopes.insert(id, default_scope);
     layout_decl::record_declared_layout(
         ctx,
         id,

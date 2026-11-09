@@ -2,7 +2,7 @@
 // ALLOC_BALANCED
 // A reassignment moves one name. It does not move the names that read it.
 //
-//   let a = malloc<i64>(4);   // buffer A
+//   let a = new i64[4];   // buffer A
 //   let b = a;                // b reads a — one storage, two names
 //   a = c;                    // a now reads C; b still holds A's address
 //
@@ -26,11 +26,11 @@
 //  3 — writing through `a` was visible through `b` (one storage, not two)
 
 fn main() : i32 {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = 11;
     let b = a;
 
-    let mut c = malloc<i64>(4);
+    let mut c = new i64[4];
     c[0] = 22;
     a = c;
 

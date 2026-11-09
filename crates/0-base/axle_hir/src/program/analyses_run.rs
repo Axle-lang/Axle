@@ -92,7 +92,7 @@ analyses_run! {
         atomic_lowering,
         address_taken,
         /// The malloc / copy / free idiom has been folded into stamped
-        /// [`crate::HirMallocArray::supersedes`] allocations. A consumer that
+        /// [`crate::HirNewArray::supersedes`] allocations. A consumer that
         /// emits an allocation must honour the field once this is set — the copy
         /// and the free that carried the old contents are gone.
         realloc_idiom,

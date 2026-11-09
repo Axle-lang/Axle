@@ -108,20 +108,20 @@ class Table {
     pub(crate) histLen : i32,
 
     constructor(cpus : i32) {
-        self.pid = malloc<i64>(MAX_PROCS as i64);
-        self.ppid = malloc<i64>(MAX_PROCS as i64);
-        self.threads = malloc<i32>(MAX_PROCS as i64);
-        self.handles = malloc<i32>(MAX_PROCS as i64);
-        self.mem = malloc<i64>(MAX_PROCS as i64);
-        self.priv = malloc<i64>(MAX_PROCS as i64);
-        self.cpuTime = malloc<i64>(MAX_PROCS as i64);
-        self.cpuPct = malloc<i64>(MAX_PROCS as i64);
-        self.nameOff = malloc<i64>(MAX_PROCS as i64);
-        self.nameLen = malloc<i32>(MAX_PROCS as i64);
-        self.seen = malloc<i32>(MAX_PROCS as i64);
-        self.order = malloc<i32>(MAX_PROCS as i64);
-        self.cpuHist = malloc<i32>(HIST as i64);
-        self.memHist = malloc<i32>(HIST as i64);
+        self.pid = new i64[MAX_PROCS as i64];
+        self.ppid = new i64[MAX_PROCS as i64];
+        self.threads = new i32[MAX_PROCS as i64];
+        self.handles = new i32[MAX_PROCS as i64];
+        self.mem = new i64[MAX_PROCS as i64];
+        self.priv = new i64[MAX_PROCS as i64];
+        self.cpuTime = new i64[MAX_PROCS as i64];
+        self.cpuPct = new i64[MAX_PROCS as i64];
+        self.nameOff = new i64[MAX_PROCS as i64];
+        self.nameLen = new i32[MAX_PROCS as i64];
+        self.seen = new i32[MAX_PROCS as i64];
+        self.order = new i32[MAX_PROCS as i64];
+        self.cpuHist = new i32[HIST as i64];
+        self.memHist = new i32[HIST as i64];
 
         self.count = 0;
         self.view = 0;

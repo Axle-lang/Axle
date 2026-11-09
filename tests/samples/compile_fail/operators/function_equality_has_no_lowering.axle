@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0761
+// A function value is an address paired with its captured environment, so two
+// of them have no word to compare.
+fn main() : i32 {
+    let a = (x : i32) => x + 1;
+    let b = (x : i32) => x + 1;
+    if (a == b) { return 1; }
+    return 0;
+}

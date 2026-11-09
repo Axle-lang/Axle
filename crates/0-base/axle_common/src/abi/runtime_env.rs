@@ -20,6 +20,11 @@ pub const CARRIERS_ENV: &str = "AXLE_CARRIERS";
 /// binary and will read the dump back.
 pub const PROFILE_OUT_ENV: &str = "AXLE_PROFILE_OUT";
 
+/// Names the event a Windows supervisor sets to ask a profiled run to write its
+/// dump and stop. Read once by the runtime's profile writer; set by the driver
+/// that supervises the run. Unix asks with `SIGINT` instead and needs no name.
+pub const PROFILE_STOP_ENV: &str = "AXLE_PROFILE_STOP";
+
 /// Replaces the last-level cache size, in bytes, that the runtime would
 /// otherwise probe for the prefetch guard. Read once per process by the
 /// runtime's cache probe; set by a test putting the guard on either side of its

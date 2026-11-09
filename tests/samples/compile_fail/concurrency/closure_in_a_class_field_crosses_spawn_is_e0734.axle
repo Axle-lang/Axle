@@ -19,7 +19,7 @@ fn apply(b : FBox) : i32 {
 }
 
 fn start(k : i32) : Future<i32> {
-    let c : Shared<Cell> = new shared Cell(k);
+    let c : Shared<Cell> = share new Cell(k);
     let b : FBox = new FBox(() => k * 10 + c.v);
     return spawn apply(b);
 }

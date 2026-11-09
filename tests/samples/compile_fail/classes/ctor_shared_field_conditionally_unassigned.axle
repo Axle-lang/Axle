@@ -14,7 +14,7 @@ class Holder {
     child : Shared<Node>;
     constructor(assign : bool) {
         if (assign) {
-            self.child = new shared Node(1);
+            self.child = share new Node(1);
         }
     }
 }

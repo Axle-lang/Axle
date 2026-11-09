@@ -21,7 +21,7 @@ class Box {
 fn main() : void {
     let buf : Box = new Box(7);
     try {
-        free(buf);
+        drop buf;
         throw Boom("gone");
     } catch e : Boom {
         let read : i32 = buf.value;

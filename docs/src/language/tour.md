@@ -225,7 +225,7 @@ Composite shapes:
 
 ```text
 T[N]            fixed-size array, count known at compile time
-T[]             dynamic array (`malloc<T>(n)`), header carries length
+T[]             dynamic array (`new T[n]`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
 Future<T>       handle for spawned or async work — consumed once with `await`
 Thread          handle for a platform thread — consumed once with `.join()`
@@ -252,7 +252,7 @@ Three declaration forms:
 | Form | Meaning | Note |
 |---|---|---|
 | `let x : T = v;` | Immutable local binding | **The default** |
-| `let mut x : T = v;` | Writable local binding | The only spelling that allows writes |
+| `let mut x : T = v;` | Writable local binding | Allows reassigning it and writing its fields directly |
 | `const NAME : T = v;` | File-scope constant | Not a local-binding keyword |
 
 Reassignment of an immutable binding is rejected at compile time with
@@ -260,6 +260,16 @@ Reassignment of an immutable binding is rejected at compile time with
 direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
 deref (`*x = …`). The diagnostic is the one a write through a `readonly`
 class field raises too.
+
+`let mut` is not the only way an object changes. A method declared `mut self`
+states in its signature that it mutates its receiver, so it is called on a plain
+`let`: the signature, not the binding, carries that permission.
+
+```axle
+let b = new Box(1);
+b.bump();        // ✓ `bump` is declared `mut self`
+b.x = 99;        // ✗ E0004 — an ad-hoc write needs `let mut`
+```
 
 ```axle
 const MAX_LINES : i32 = 1000;        // a constant, module scope
@@ -541,7 +551,7 @@ tests a runtime type.
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
 a stdlib utility method, an `enum` variant, and a module-qualified
 name are all reached through `::` — `Account::open("alice")`,
-`Color::Red`, `Shared::wrap(p)`, `math::pi()`. The `.`
+`Color::Red`, `share p`, `math::pi()`. The `.`
 operator is for **instance** members only (`account.deposit(5)`);
 spelling a static member with `.` is rejected (**E0027**).
 
@@ -670,6 +680,32 @@ fn main() : i32 {
 }
 ```
 
+A `mut` **parameter** is the exception to the copy: it is the caller's own
+value, so the function's writes are what the caller reads back:
+
+```axle
+struct Point {
+    x : i32;
+    y : i32;
+}
+
+fn bump(mut p : Point) : void {
+    p.x = p.x + 1;                   // writes the caller's `Point`
+}
+
+fn main() : i32 {
+    let mut a = Point { x: 1, y: 2 };
+    bump(a);
+    return a.x;                      // 2
+}
+```
+
+The argument names a place — a local, a field (`bump(h.pos)`), an array element
+(`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
+handed a copy. A function with a `mut` struct parameter cannot be used as a
+function value (**E0792**): a call through a value passes every argument by
+value.
+
 A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value
 comes from a binding of the same name may be written in shorthand:
@@ -735,7 +771,8 @@ A struct's default must be a **constant**: a literal, operators over
 literals, a `::` path such as `Mode::On`, or a literal of another struct
 built from those. Anything else is **E0760**, reported at the declaration.
 The reason is where the default is lowered — at *each literal's site*, in
-that scope, because it stands in for what you would otherwise have typed
+that scope (the type names it spells, such as `Mode` in `Mode::On`, still mean what
+the declaration meant, even in a crate that never imported them), because it stands in for what you would otherwise have typed
 there. A default reading a name would therefore read whatever that name
 means at the site, and one that calls would run once per construction,
 resolving the callee in the site's scope.
@@ -751,7 +788,7 @@ is the index loop that says what you meant.
 
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor
-body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
+body — one place, one scope. `px : i32[] = new i32[8]` is legal on a
 class and **E0760** on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
@@ -808,7 +845,7 @@ before it did:
 
 | Marker | Who reaches the member |
 |---|---|
-| *(none)* | The class that declares it — for a `struct` or `enum`, the file |
+| *(none)* | The class that declares it — for a `struct` or `enum`, everyone who can reach the type |
 | `pub(derived)` | That class and every type deriving from it |
 | `pub(file)` | The file the class is declared in |
 | `pub(crate)` | The crate |
@@ -826,8 +863,10 @@ a place, and it covers subclasses and trait implementers alike.
 
 The unmarked rung follows the declaration form. A class hides its state
 behind its methods, so an unmarked class member belongs to that class. A
-struct *is* its state, so its unmarked members belong to the file — which
-is what keeps `Vec2 { x, y }` readable in the code that declared it.
+struct *is* its state, so its unmarked members are open: as visible as the
+struct itself, which keeps `Vec2 { x, y }` readable wherever `Vec2` is. A
+struct that must protect an invariant is a class; a struct member can still be
+narrowed with `pub(file)` or `pub(crate)`.
 
 Two members take no marker at all. A **constructor** is reached by
 `new C(…)`, and a class you can name is a class you can build. A **trait
@@ -912,15 +951,19 @@ fn main() : i32 { return 0; }
 
 | Prefix | Contract | Caller after the call |
 |---|---|---|
-| *(none)* — borrowed | Read-only use; the borrow cannot escape the call | Keeps ownership |
+| *(none)* — borrowed | Read-only by contract; the borrow cannot escape the call | Keeps ownership |
 | `mut` | The callee may write through the argument | Keeps ownership |
 | `own` | The callee takes the value | Must not use it again |
 | `Shared<T>` (type, not prefix) | A refcounted handle | Keeps a handle |
 
-`mut` and `own` are prefix qualifiers — they don't change the
-runtime representation, only the contract. `Shared<T>` is a real
-type wrapper (refcounted, 16-byte header) — written in the type
-position, not as a prefix.
+`mut` and `own` are prefix qualifiers. For a class, an exception or a trait they
+don't change the runtime representation, only the contract. A `struct` is lent by
+address under `mut` (the callee writes the caller's value) and passed by value under
+any other prefix; a scalar or an enum is always passed by value, so `mut` on one
+changes nothing the caller can see. The read-only contract of a plain parameter is
+enforced for `self` (**E0283**) and not yet for an ordinary parameter.
+`Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
+type position, not as a prefix.
 
 See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
@@ -1400,11 +1443,11 @@ fn mix(state : i32, v : i32) : i32 { return state ^ v; }
 fn main() : i32 {
     let n : i32 = 64;
     let count : i32 = 64;
-    let a : i32[] = malloc<i32>(n);
-    let b : i32[] = malloc<i32>(n);
-    let mut out : i32[] = malloc<i32>(n);
-    let xs : i32[] = malloc<i32>(count);
-    let table : i32[] = malloc<i32>(n);
+    let a : i32[] = new i32[n];
+    let b : i32[] = new i32[n];
+    let mut out : i32[] = new i32[n];
+    let xs : i32[] = new i32[count];
+    let table : i32[] = new i32[n];
     let mut state : i32 = 0;
     let mut accum : i32 = 0;
 

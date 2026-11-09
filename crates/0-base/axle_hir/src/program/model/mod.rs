@@ -18,6 +18,7 @@ pub mod function_hints;
 pub mod function_kind;
 mod function_methods;
 pub mod lambda;
+pub mod param_passing;
 pub mod type_def;
 mod type_def_accessors;
 pub mod value_type;

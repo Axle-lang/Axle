@@ -1,0 +1,2 @@
+# A fixture is a file a gate reads byte for byte: a checkout must not rewrite its line endings.
+tools/watchdogs/fixtures/** -text

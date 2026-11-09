@@ -14,6 +14,10 @@
 //! undischarged; §468 holds the finding and the repro. Their rows follow what
 //! the compiler emits, and ratchet down again when the proof returns.
 //!
+//! `gather_sweep` at O1 also records a cost: `new i64[len]` hands back zeroed
+//! slots and the loop that follows overwrites every one of them. O2 folds the
+//! zero-fill into that loop; O1 keeps the `memset` call and its size arithmetic.
+//!
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
     /// `call void @axle_panic_oob` sites left in the module.
@@ -57,7 +61,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "euler9_pythagorean_triplets", o1: Level { traps: 0, instructions: 52 }, o2: Level { traps: 0, instructions: 54 } },
     Budget { bench: "exception_chain", o1: Level { traps: 0, instructions: 66 }, o2: Level { traps: 0, instructions: 63 } },
     Budget { bench: "fan_out_scaling", o1: Level { traps: 1, instructions: 279 }, o2: Level { traps: 0, instructions: 289 } },
-    Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 75 }, o2: Level { traps: 0, instructions: 95 } },
+    Budget { bench: "gather_sweep", o1: Level { traps: 1, instructions: 78 }, o2: Level { traps: 0, instructions: 95 } },
     Budget { bench: "graph_bfs_hashset", o1: Level { traps: 6, instructions: 632 }, o2: Level { traps: 7, instructions: 592 } },
     Budget { bench: "hashmap_int", o1: Level { traps: 0, instructions: 449 }, o2: Level { traps: 0, instructions: 372 } },
     Budget { bench: "hashmap_mixed", o1: Level { traps: 0, instructions: 607 }, o2: Level { traps: 0, instructions: 587 } },

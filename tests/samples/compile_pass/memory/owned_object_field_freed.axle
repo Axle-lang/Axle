@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Audit L-3: a HeapOwned<Inner> object field is released by the parent's
+// A HeapOwned<Inner> object field is released by the parent's
 // synthesised destructor (free at the field pointer; the element class
 // has no dtor here so it is a plain libc::free). `Outer` owns `inner`;
 // destroying an `Outer` frees its `inner` exactly once. 50 iterations

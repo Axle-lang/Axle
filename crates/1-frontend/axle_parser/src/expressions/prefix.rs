@@ -6,6 +6,7 @@ use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
 
 use axle_lexer::Token;
 
+use super::ownership_verb::OwnershipVerb;
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::messages;
@@ -48,22 +49,29 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::SelfExpr, start))
             }
+            // `share x`, `unshare s`, `downgrade s`, `upgrade w`: words only where
+            // an operand follows, so the same spellings stay ordinary names.
+            Token::Identifier(name) if self.at_ownership_verb(&name).is_some() => {
+                match self.at_ownership_verb(&name) {
+                    Some(verb) => self.parse_ownership_verb(verb, start),
+                    None => self.parse_identifier_expr(),
+                }
+            }
+            // `not x` is Python; two names side by side are never an expression, so
+            // the word can be told from a function called `not`.
+            Token::Identifier(name)
+                if name == "not" && matches!(self.peek_ahead(1), Token::Identifier(_)) =>
+            {
+                Err(self.error_hint(
+                    &messages::word_operator("not", "!"),
+                    messages::HINT_WORD_OPERATOR,
+                ))
+            }
             Token::Identifier(_) => self.parse_identifier_expr(),
-            // Memory-qualifier keywords are also legal identifiers in
-            // expression position (e.g. fields named `ptr`, `shared`).
-            Token::Ptr | Token::Shared => {
-                let name =
-                    match self.peek() {
-                        Token::Ptr => "ptr",
-                        Token::Shared => "shared",
-                        // The enclosing arm only matches these two keyword
-                        // tokens; any other token here is an internal parser
-                        // desync, surfaced as an error rather than a panic.
-                        _ => return Err(ParseError::new(
-                            "internal: memory-qualifier keyword expected in expression position",
-                            start,
-                        )),
-                    };
+            // `ptr` is also a legal identifier in expression position (a field
+            // or a local named `ptr`).
+            Token::Ptr => {
+                let name = "ptr";
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
             }
@@ -113,8 +121,6 @@ impl Parser {
                 let e = self.parse_expression()?;
                 Ok(self.make_expr(ExpressionKind::Spawn(Box::new(e)), start))
             }
-            // Malloc
-            Token::Malloc => self.parse_malloc(),
             // Layout measurements
             Token::SizeOf => self.parse_sizeof(),
             Token::OffsetOf => self.parse_offsetof(),
@@ -297,6 +303,42 @@ impl Parser {
             return Ok(self.make_expr(ExpressionKind::Spread(Box::new(inner)), start));
         }
         self.parse_expression()
+    }
+
+    /// `true` when `name` is an ownership verb used as one: spelled `share`,
+    /// `unshare`, `downgrade` or `upgrade` and followed directly by the start of
+    /// an operand (a name, `new` or `self`).
+    ///
+    /// Two adjacent operand starts with no operator between them are not an
+    /// expression in any other reading, so this takes no valid program from a
+    /// name that merely looks like a verb: `upgrade(x)`, `upgrade.n`, `upgrade[0]`,
+    /// `upgrade + 1` and a bare `upgrade` all keep their ordinary meaning.
+    fn at_ownership_verb(&self, name: &str) -> Option<OwnershipVerb> {
+        let verb = OwnershipVerb::from_word(name)?;
+        matches!(
+            self.peek_ahead(1),
+            Token::Identifier(_) | Token::New | Token::SelfKw | Token::Ptr
+        )
+        .then_some(verb)
+    }
+
+    /// Whether the cursor is on an ownership verb with its operand after it, which
+    /// is a statement that starts with an expression and not with a declaration.
+    pub(crate) fn at_ownership_verb_here(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(name) if self.at_ownership_verb(&name).is_some())
+    }
+
+    /// Parse an ownership verb and its operand. The operand binds like a unary
+    /// operator's: postfix (`.`, `[]`, a call) is part of it, binary operators
+    /// are not.
+    fn parse_ownership_verb(
+        &mut self,
+        verb: OwnershipVerb,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        self.advance();
+        let operand = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+        Ok(self.make_expr(verb.wrap(operand), start.merge(self.previous_span())))
     }
 
     /// Parse a typed array constructor.

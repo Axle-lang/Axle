@@ -8,32 +8,35 @@
 //!    STACK_ALLOC_BYTES_MAX`, byte-replicable fill → `StackAlloca`.
 //! 2. `T[N](0)`, both constants, total `≥ HUGE_PAGE_MIN_BYTES` → `HugeCalloc`.
 //! 3. `T[N](0)`, both constants, below that → `LibcCalloc`.
-//! 4. `T[N](v)` (non-zero fill, both constants) or `malloc<T>(N)` with constant
-//!    total `≥ HUGE_PAGE_MIN_BYTES` → `HugeAlloc`.
+//! 4. `T[N](v)` (non-zero fill, both constants) → `HugeAlloc`; `new T[N]` with
+//!    constant total `≥ HUGE_PAGE_MIN_BYTES` → `HugeCalloc` while its slots must
+//!    start zeroed, `HugeAlloc` once `unzeroed_alloc` proved them overwritten.
 //! 5. Everything else → `LibcMalloc`.
 //!
-//! `malloc<T>(N)` has a rung ahead of these: a constant-count buffer of plain
+//! `new T[N]` has a rung ahead of these: a constant-count buffer of plain
 //! scalars confined to its frame and fitting `STACK_ALLOC_BYTES_MAX` is
 //! `StackAlloca`. The allocation site and the scope-exit release both ask
-//! [`decide_malloc_array`], so a buffer placed in the frame is one nothing frees.
+//! [`decide_new_array`], so a buffer placed in the frame is one nothing frees.
 //!
 //! Shared, arena and FFI-handle allocations route to their dedicated variant.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirType, MallocRuntimeCheck, Reason,
+    ArrayCountCheck, DataInit, HirAllocStrategy, HirExpr, HirExprKind, HirNewArray, HirType, Reason,
 };
+
+use super::fill_tier;
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
 /// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
-/// to free `T[N](v)` / `malloc<T>(n)` locals that otherwise leak. `None`
+/// to free `T[N](v)` / `new T[n]` locals that otherwise leak. `None`
 /// from the classifier means "do not free at scope exit" (stack-promoted
 /// alloca, arena buffer, or an unknown-size huge buffer — leak rather
 /// than risk a wrong free).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ArrayBufferDrop {
-    /// `true` for `malloc<T>(n)` (a `[capacity|length]` header precedes
+    /// `true` for `new T[n]` (a `[capacity|length]` header precedes
     /// the data → free base is `ptr - ARRAY_HEADER_SIZE`); `false` for
     /// `T[N](v)` (no header → free base is `ptr`).
     pub has_header: bool,
@@ -64,20 +67,20 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             value.ty.storage_size_bytes(),
             // A `headered` buffer carries the `[capacity|length]` prefix, so
             // its free base is `ptr - ARRAY_HEADER_SIZE` — exactly like a
-            // `malloc<T>(n)` local. A plain (headerless) `T[N]` frees at `ptr`.
+            // `new T[n]` local. A plain (headerless) `T[N]` frees at `ptr`.
             *headered,
         ),
         // A shared array is released by its handle's count, never by a
         // scope-exit free of the binding.
-        HirExprKind::MallocArray(_) if ArrayHolder::of(&init.ty) == ArrayHolder::Shared => None,
-        HirExprKind::MallocArray(m) => buffer_drop(
-            decide_malloc_array(m, ArrayHolder::Owned).0,
+        HirExprKind::NewArray(_) if ArrayHolder::of(&init.ty) == ArrayHolder::Shared => None,
+        HirExprKind::NewArray(m) => buffer_drop(
+            decide_new_array(m, ArrayHolder::Owned).0,
             const_count(&m.count),
             m.elem.storage_size_bytes(),
             true,
         ),
         // A dynamic `T[]` literal is a header-bearing libc-heap buffer whose free base
-        // is `ptr - ARRAY_HEADER_SIZE`, exactly like `malloc<T>(n)`. Sema restricts it to
+        // is `ptr - ARRAY_HEADER_SIZE`, exactly like `new T[n]`. Sema restricts it to
         // scalar / trait elements, so `DropArray` frees the buffer once with no per-slot teardown.
         HirExprKind::HeapArrayInit {
             elements, strategy, ..
@@ -88,7 +91,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             true,
         ),
         // A spread/concat result is a header-bearing libc-heap buffer whose free base is
-        // `ptr - ARRAY_HEADER_SIZE`, exactly like `malloc<T>(n)`. Its total is a runtime
+        // `ptr - ARRAY_HEADER_SIZE`, exactly like `new T[n]`. Its total is a runtime
         // value, so the huge tier never applies — `buffer_drop` yields a header-bearing
         // libc-free plan, and per-slot cleanup is classified off the element type.
         HirExprKind::ArrayConcat { strategy, .. } => buffer_drop(*strategy, None, None, true),
@@ -96,7 +99,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
     }
 }
 
-/// The drop plan of a `malloc<T>(k)` whose count is a compile-time constant and
+/// The drop plan of a `new T[k]` whose count is a compile-time constant and
 /// whose tier sema stamped as libc, or `None` for every other allocation.
 ///
 /// The one buffer whose allocator is a fact of its initialiser: a constant count
@@ -105,7 +108,7 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
 /// constant and a shared array keep the tier dispatcher, which reads the tier
 /// off the buffer's own header.
 pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBufferDrop> {
-    let HirExprKind::MallocArray(m) = &init.kind else {
+    let HirExprKind::NewArray(m) = &init.kind else {
         return None;
     };
     const_count(&m.count)
@@ -113,7 +116,7 @@ pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBuffe
         .filter(|plan| plan.huge_size.is_none())
 }
 
-/// `true` when `init` allocates its buffer in the frame — a `malloc<T>(k)`
+/// `true` when `init` allocates its buffer in the frame — a `new T[k]`
 /// routed to [`HirAllocStrategy::StackAlloca`].
 ///
 /// The release side's question: such a buffer is reclaimed when the frame pops,
@@ -121,10 +124,10 @@ pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBuffe
 /// classifier the allocation site reads, never of the stamp alone, so the two
 /// cannot disagree about a stamped node whose shape the tier declines.
 pub(crate) fn allocates_in_frame(init: &HirExpr) -> bool {
-    let HirExprKind::MallocArray(m) = &init.kind else {
+    let HirExprKind::NewArray(m) = &init.kind else {
         return false;
     };
-    decide_malloc_array(m, ArrayHolder::of(&init.ty)).0 == HirAllocStrategy::StackAlloca
+    decide_new_array(m, ArrayHolder::of(&init.ty)).0 == HirAllocStrategy::StackAlloca
 }
 
 /// Alloc tier for an [`HirExprKind::ArrayConcat`]. A spread/concat total is
@@ -132,7 +135,7 @@ pub(crate) fn allocates_in_frame(init: &HirExpr) -> bool {
 /// length), so the huge tier — which sema can only prove for a constant
 /// total — can never apply: always the header-bearing libc-heap path. The
 /// actual libc-vs-huge tier is chosen at run time inside
-/// `malloc_array_core`, and the matching free is tier-agnostic (reads the
+/// `new_array_core`, and the matching free is tier-agnostic (reads the
 /// capacity header). This keeps a runtime-sized concat from bypassing the
 /// static byte-size threshold the tier decision rests on.
 pub(super) fn decide_array_concat() -> HirAllocStrategy {
@@ -229,7 +232,7 @@ pub(super) fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
 /// buffer on a tier `drop_insertion` frees at scope exit
 /// ([`classify_array_buffer_init`] returns `Some` for the post-flip shape).
 ///
-/// `uninit_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
+/// `unzeroed_alloc` asks before setting `uninit_ok`: dropping the zero-fill is
 /// sound only for a heap buffer that is freed. A buffer staying on
 /// `StackAlloca` (or any tier `buffer_drop` answers `None` for) keeps its
 /// fill, since `drop_insertion` registered no free for it. The same tier
@@ -262,7 +265,7 @@ pub(super) fn decide_array_repeat(
 ) -> HirAllocStrategy {
     // A `headered` store into a dynamic `T[]` slot takes the libc-heap-with-header path:
     // the buffer must survive the frame (never `StackAlloca`) and its `[capacity|length]`
-    // header is laid out by `malloc_array`. `libc::free`, not `munmap`, releases it, so the
+    // header is laid out by `new_array`. `libc::free`, not `munmap`, releases it, so the
     // huge tier is not taken here.
     if headered {
         return HirAllocStrategy::LibcMalloc;
@@ -275,7 +278,7 @@ pub(super) fn decide_array_repeat(
         return HirAllocStrategy::LibcMalloc;
     };
 
-    // `uninit_ok` (set by `uninit_alloc`) skips the fill entirely.
+    // `uninit_ok` (set by `unzeroed_alloc`) skips the fill entirely.
     // Routing becomes a plain malloc / huge_alloc decision.
     if uninit_ok {
         if use_huge_allocator(total) {
@@ -310,12 +313,12 @@ pub(super) fn decide_array_repeat(
     }
 }
 
-/// Who releases the buffer a `malloc<T>(n)` allocates.
+/// Who releases the buffer a `new T[n]` allocates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArrayHolder {
     /// A plain array binding or field: its tier is the one its size routes to.
     Owned,
-    /// A `Shared<T[]>` handle (`Shared::wrap(malloc<T>(n))`): the block comes
+    /// A `Shared<T[]>` handle (`share new T[n]`): the block comes
     /// from the shared tier, whatever size would route an owned buffer, so the
     /// count sits in front of it.
     Shared,
@@ -332,7 +335,7 @@ impl ArrayHolder {
     }
 }
 
-/// Decide the strategy + runtime guard for `malloc<T>(count)`.
+/// Decide the strategy + runtime guard for `new T[count]`.
 ///
 /// The huge-page tier compares the **payload** size (`elem_size * count`)
 /// against the threshold, not the allocation (`payload + ARRAY_HEADER_SIZE`).
@@ -340,14 +343,14 @@ impl ArrayHolder {
 /// a payload routed to `HugeAlloc` is freed via the huge path and one kept on
 /// `LibcMalloc` via `libc::free`. A payload within one header of the threshold
 /// stays on libc, a heuristic boundary only.
-pub(super) fn decide_malloc_array(
-    m: &HirMallocArray,
+pub(super) fn decide_new_array(
+    m: &HirNewArray,
     holder: ArrayHolder,
-) -> (HirAllocStrategy, MallocRuntimeCheck) {
+) -> (HirAllocStrategy, ArrayCountCheck) {
     let runtime_check = if m.count.as_int_literal().is_some_and(|n| n >= 0) {
-        MallocRuntimeCheck::None
+        ArrayCountCheck::None
     } else {
-        MallocRuntimeCheck::RequireNonNegative
+        ArrayCountCheck::RequireNonNegative
     };
     if holder == ArrayHolder::Shared {
         let node = m.count.id;
@@ -375,14 +378,19 @@ pub(super) fn decide_malloc_array(
             detail: format!(
                 "{:?}, {:?}",
                 HirAllocStrategy::StackAlloca,
-                MallocRuntimeCheck::None
+                ArrayCountCheck::None
             ),
         });
-        return (HirAllocStrategy::StackAlloca, MallocRuntimeCheck::None);
+        return (HirAllocStrategy::StackAlloca, ArrayCountCheck::None);
     }
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
-            Some(total) if use_huge_allocator(total) => HirAllocStrategy::HugeAlloc,
+            // A zeroed buffer takes the calloc flavour: fresh kernel pages are
+            // already zero, so the tier clears nothing a `memset` would fault in.
+            Some(total) if use_huge_allocator(total) => match m.data_init {
+                DataInit::Zeroed => HirAllocStrategy::HugeCalloc,
+                DataInit::Unzeroed => HirAllocStrategy::HugeAlloc,
+            },
             // Below the threshold, or a `count * elem_size` that overflows `u64`. The
             // overflow lands on libc deliberately: the huge tier's free needs the exact
             // original size an overflowed product lacks. Such a count never reaches an
@@ -394,10 +402,14 @@ pub(super) fn decide_malloc_array(
         // for a constant total — cannot apply.
         (None, _) | (_, None) => HirAllocStrategy::LibcMalloc,
     };
+    let strategy = fill_tier::zeroed_libc_buffer_takes_calloc(strategy, m);
     // Recorded on every path. A buffer that stayed on libc when a reader
     // expected the huge tier left nothing behind saying which half of the
     // premise — a constant count, a sized element — was missing.
-    let is_huge = strategy == HirAllocStrategy::HugeAlloc;
+    let is_huge = matches!(
+        strategy,
+        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc
+    );
     let static_total = const_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some();
     // The count expression anchors the verdict: it is the node the caller
     // wrote and the one whose shape decided the tier.
@@ -425,12 +437,12 @@ pub(super) fn decide_malloc_array(
 mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_diagnostics::Span;
-    use axle_hir::{FrameConfinement, HirNodeId, HirType, LocalId};
+    use axle_hir::{DataInit, FrameConfinement, HirNodeId, HirType, LocalId};
 
     use super::*;
 
-    fn decide_malloc_array_owned(m: &HirMallocArray) -> (HirAllocStrategy, MallocRuntimeCheck) {
-        decide_malloc_array(m, ArrayHolder::Owned)
+    fn decide_new_array_owned(m: &HirNewArray) -> (HirAllocStrategy, ArrayCountCheck) {
+        decide_new_array(m, ArrayHolder::Owned)
     }
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
@@ -470,7 +482,7 @@ mod tests {
     #[test]
     fn test_classify_array_buffer_init_headered_repeat_frees_with_header() {
         // A `headered` `ArrayRepeat` local frees at `ptr - ARRAY_HEADER_SIZE`,
-        // exactly like a `malloc<T>(n)` buffer — the field/local teardown and
+        // exactly like a `new T[n]` buffer — the field/local teardown and
         // the allocation must agree on the header offset.
         let init = expr(
             HirType::HeapOwned(Box::new(HirType::I32)),
@@ -526,50 +538,50 @@ mod tests {
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 
-    fn malloc_array(count: HirExpr) -> HirMallocArray {
-        HirMallocArray {
+    fn new_array(count: HirExpr) -> HirNewArray {
+        HirNewArray {
             elem: HirType::I64,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
-            runtime_check: MallocRuntimeCheck::RequireNonNegative,
-            zero_data: false,
+            runtime_check: ArrayCountCheck::RequireNonNegative,
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),
         }
     }
 
-    /// A `malloc<i64>(count)` the escape stamp confined to its frame.
-    fn confined_malloc_array(count: HirExpr) -> HirMallocArray {
-        let mut m = malloc_array(count);
+    /// A `new i64[count]` the escape stamp confined to its frame.
+    fn confined_new_array(count: HirExpr) -> HirNewArray {
+        let mut m = new_array(count);
         m.set_confinement(FrameConfinement::Confined);
         m
     }
 
     #[test]
-    fn test_decide_malloc_array_positive_literal_count_skips_guard() {
-        // `malloc<i64>(4)` — provably non-negative count → no runtime guard.
-        let (strat, check) = decide_malloc_array_owned(&malloc_array(int_lit(4)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
-        assert_eq!(check, MallocRuntimeCheck::None);
+    fn test_decide_new_array_positive_literal_count_skips_guard() {
+        // `new i64[4]` — provably non-negative count → no runtime guard.
+        let (strat, check) = decide_new_array_owned(&new_array(int_lit(4)));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+        assert_eq!(check, ArrayCountCheck::None);
     }
 
     #[test]
-    fn test_decide_malloc_array_zero_literal_count_skips_guard() {
-        // `malloc<i64>(0)` — a literal zero is a valid empty allocation
+    fn test_decide_new_array_zero_literal_count_skips_guard() {
+        // `new i64[0]` — a literal zero is a valid empty allocation
         // (header-only buffer), known non-negative → no runtime guard.
-        let (strat, check) = decide_malloc_array_owned(&malloc_array(int_lit(0)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
-        assert_eq!(check, MallocRuntimeCheck::None);
+        let (strat, check) = decide_new_array_owned(&new_array(int_lit(0)));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+        assert_eq!(check, ArrayCountCheck::None);
     }
 
     #[test]
-    fn test_decide_malloc_array_dynamic_count_keeps_nonneg_guard() {
-        // `malloc<i64>(n)` — sema cannot prove `n >= 0`, so codegen must
+    fn test_decide_new_array_dynamic_count_keeps_nonneg_guard() {
+        // `new i64[n]` — sema cannot prove `n >= 0`, so codegen must
         // emit the guard; eliding it would let a negative count reach
         // malloc and underflow the byte-size product.
-        let (strat, check) = decide_malloc_array_owned(&malloc_array(dynamic_count()));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
-        assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
+        let (strat, check) = decide_new_array_owned(&new_array(dynamic_count()));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+        assert_eq!(check, ArrayCountCheck::RequireNonNegative);
     }
 
     fn array_repeat_init(value: HirExpr, count: HirExpr) -> HirExpr {
@@ -611,57 +623,56 @@ mod tests {
     /// A `Shared<T[]>` takes the shared tier whatever its size would route an
     /// owned buffer to — a constant total past the huge threshold included.
     #[test]
-    fn test_decide_malloc_array_shared_holder_takes_the_shared_tier() {
-        let (strat, _) = decide_malloc_array(&malloc_array(int_lit(4)), ArrayHolder::Shared);
+    fn test_decide_new_array_shared_holder_takes_the_shared_tier() {
+        let (strat, _) = decide_new_array(&new_array(int_lit(4)), ArrayHolder::Shared);
         assert_eq!(strat, HirAllocStrategy::SharedAlloc);
     }
 
     /// A confined constant-count buffer of plain scalars takes the frame, and a
     /// literal count needs no runtime guard.
     #[test]
-    fn test_decide_malloc_array_confined_constant_small_is_stack_alloca() {
-        let (strat, check) = decide_malloc_array_owned(&confined_malloc_array(int_lit(16)));
+    fn test_decide_new_array_confined_constant_small_is_stack_alloca() {
+        let (strat, check) = decide_new_array_owned(&confined_new_array(int_lit(16)));
         assert_eq!(strat, HirAllocStrategy::StackAlloca);
-        assert_eq!(check, MallocRuntimeCheck::None);
+        assert_eq!(check, ArrayCountCheck::None);
     }
 
     /// The verdict alone places nothing: an unstamped buffer keeps the heap, so a
     /// pass that never ran costs the heap round trip and nothing else.
     #[test]
-    fn test_decide_malloc_array_unconfined_constant_small_stays_libc() {
-        let (strat, _) = decide_malloc_array_owned(&malloc_array(int_lit(16)));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+    fn test_decide_new_array_unconfined_constant_small_stays_libc() {
+        let (strat, _) = decide_new_array_owned(&new_array(int_lit(16)));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     /// The shape still gates a verdict: a region past the stack cap, a dynamic
     /// count and an element that owns storage each keep the heap.
     #[test]
-    fn test_decide_malloc_array_confined_but_misshapen_stays_libc() {
+    fn test_decide_new_array_confined_but_misshapen_stays_libc() {
         let past_the_cap = int_lit(i128::from(STACK_ALLOC_BYTES_MAX));
-        let (strat, _) = decide_malloc_array_owned(&confined_malloc_array(past_the_cap));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        let (strat, _) = decide_new_array_owned(&confined_new_array(past_the_cap));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 
-        let (strat, check) = decide_malloc_array_owned(&confined_malloc_array(dynamic_count()));
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
-        assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
+        let (strat, check) = decide_new_array_owned(&confined_new_array(dynamic_count()));
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+        assert_eq!(check, ArrayCountCheck::RequireNonNegative);
 
-        let mut owning = confined_malloc_array(int_lit(16));
+        let mut owning = confined_new_array(int_lit(16));
         owning.elem = HirType::String;
-        let (strat, _) = decide_malloc_array_owned(&owning);
-        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        let (strat, _) = decide_new_array_owned(&owning);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
     }
 
     /// A `Shared<T[]>` handle holds its block in the shared tier whatever the
     /// verdict says.
     #[test]
-    fn test_decide_malloc_array_confined_shared_holder_stays_shared() {
-        let (strat, _) =
-            decide_malloc_array(&confined_malloc_array(int_lit(16)), ArrayHolder::Shared);
+    fn test_decide_new_array_confined_shared_holder_stays_shared() {
+        let (strat, _) = decide_new_array(&confined_new_array(int_lit(16)), ArrayHolder::Shared);
         assert_eq!(strat, HirAllocStrategy::SharedAlloc);
     }
 
-    fn malloc_init(m: HirMallocArray, ty: HirType) -> HirExpr {
-        expr(ty, HirExprKind::MallocArray(m))
+    fn new_array_init(m: HirNewArray, ty: HirType) -> HirExpr {
+        expr(ty, HirExprKind::NewArray(m))
     }
 
     /// The release side reads the same classifier: a frame buffer owes nothing,
@@ -669,18 +680,45 @@ mod tests {
     #[test]
     fn test_allocates_in_frame_follows_the_tier_the_allocation_site_reads() {
         let owned = HirType::HeapOwned(Box::new(HirType::I64));
-        assert!(allocates_in_frame(&malloc_init(
-            confined_malloc_array(int_lit(16)),
+        assert!(allocates_in_frame(&new_array_init(
+            confined_new_array(int_lit(16)),
             owned.clone()
         )));
-        assert!(!allocates_in_frame(&malloc_init(
-            malloc_array(int_lit(16)),
+        assert!(!allocates_in_frame(&new_array_init(
+            new_array(int_lit(16)),
             owned.clone()
         )));
-        assert!(!allocates_in_frame(&malloc_init(
-            confined_malloc_array(dynamic_count()),
+        assert!(!allocates_in_frame(&new_array_init(
+            confined_new_array(dynamic_count()),
             owned
         )));
         assert!(!allocates_in_frame(&int_lit(16)));
+    }
+
+    /// A zeroed libc buffer is one `calloc`; a buffer whose data is proven
+    /// overwritten keeps `malloc`, since nothing is left to clear.
+    #[test]
+    fn test_decide_new_array_uninitialised_libc_buffer_stays_malloc() {
+        let mut m = new_array(dynamic_count());
+        m.data_init = DataInit::Unzeroed;
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
+        m.data_init = DataInit::Zeroed;
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    }
+
+    /// A buffer a `realloc` grows never reaches the allocator, so it is not
+    /// routed to `calloc`: its tail is cleared where it is grown.
+    #[test]
+    fn test_decide_new_array_buffer_grown_by_realloc_stays_malloc() {
+        let mut m = new_array(dynamic_count());
+        m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
+            old: Box::new(dynamic_count()),
+            preserved: Box::new(dynamic_count()),
+            copy_bounds: axle_hir::CopyBounds::Proven,
+        }));
+        let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+        assert_eq!(strat, HirAllocStrategy::LibcMalloc);
     }
 }

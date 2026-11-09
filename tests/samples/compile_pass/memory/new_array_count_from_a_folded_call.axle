@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `malloc` count that only becomes constant AFTER the drop plan is drawn.
+//
+// `inline_trivial` runs in the post-check half and replaces `size()` with its
+// body, so the cleanup constant-fold can then freeze `n` to `10` — turning
+// `new i32[n]` into a constant-count allocation. `alloc_routing` reads that
+// count to pick the tier and may place the buffer on the frame, while
+// `drop_insertion` has already written a `FreeArray` for a heap one: a `free`
+// on a frame address.
+//
+// The cleanup fold therefore leaves an allocation's tier-deciding operands
+// alone. Without that, a debug compiler aborts on this program before emitting
+// anything, and a release compiler emits a plan drawn for storage that moved.
+fn size() : i32 {
+    return 10;
+}
+
+fn main() : i32 {
+    let n : i32 = size();
+    let mut a : i32[] = new i32[n];
+    a[0] = 1;
+    a[9] = 2;
+    drop a;
+    return 0;
+}

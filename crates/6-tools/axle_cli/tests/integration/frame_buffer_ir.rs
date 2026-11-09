@@ -1,4 +1,4 @@
-//! IR guard: a `malloc<T>(k)` buffer that never leaves its frame is a slot in
+//! IR guard: a `new T[k]` buffer that never leaves its frame is a slot in
 //! that frame, not an allocation.
 //!
 //! The placement does not survive in a program's output. A buffer that went to
@@ -20,7 +20,7 @@ use axle_common::abi::symbol;
 use super::support::{call_needle, function_body, ir_at, raw_ir_at};
 
 const SAMPLE: &str = "tests/samples/compile_pass/memory/\
-     malloc_buffer_confined_to_its_frame_lives_in_the_frame.axle";
+     new_array_buffer_confined_to_its_frame_lives_in_the_frame.axle";
 
 /// The functions whose buffer only the frame reaches.
 const CONFINED: [&str; 2] = ["indexed_sum", "indexed_per_round"];
@@ -35,7 +35,7 @@ fn calls(body: &str, callee: &str) -> bool {
         .any(|line| line.contains("call ") && line.contains(&call_needle(callee)))
 }
 
-/// `true` when `body` reserves the frame slot of a `malloc<T>(k)` buffer.
+/// `true` when `body` reserves the frame slot of a `new T[k]` buffer.
 fn reserves_the_frame_slot(body: &str) -> bool {
     body.lines()
         .any(|line| line.contains(labels::LL_FRAME_ARRAY_REGION) && line.contains(" = alloca "))
@@ -71,7 +71,7 @@ fn test_frame_buffer_escaping_twin_keeps_its_allocation() {
     for name in ESCAPING {
         let body = function_body(&ir, name);
         assert!(
-            calls(body, symbol::MALLOC),
+            calls(body, symbol::MALLOC) || calls(body, symbol::CALLOC),
             "`{name}` hands its buffer to a name that outlives the frame, so it stays on the heap:\n{body}"
         );
         assert!(
@@ -86,7 +86,12 @@ fn test_frame_buffer_confined_function_has_no_allocator_call_after_the_pipeline(
     let ir = ir_at(SAMPLE, OptLevel::O3);
     for name in CONFINED {
         let body = function_body(&ir, name);
-        for callee in [symbol::MALLOC, symbol::FREE, symbol::HUGE_FREE] {
+        for callee in [
+            symbol::MALLOC,
+            symbol::CALLOC,
+            symbol::FREE,
+            symbol::HUGE_FREE,
+        ] {
             assert!(
                 !calls(body, callee),
                 "`{name}` still calls `{callee}` at -O3:\n{body}"

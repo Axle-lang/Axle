@@ -3,6 +3,7 @@ use axle_ast::*;
 #[test]
 fn test_create_simple_program() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "main".to_string(),
@@ -80,6 +81,7 @@ fn test_create_function_with_parameters() {
     };
 
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),
@@ -108,7 +110,6 @@ fn test_create_class_with_members() {
         field_type: AxleType::F64,
         annotations: vec![],
         visibility: Visibility::Private,
-        is_shared: false,
         mutability: Mutability::Mutable,
         is_readonly: false,
         default: None,
@@ -138,7 +139,6 @@ fn test_create_struct() {
         field_type: AxleType::I32,
         annotations: vec![],
         visibility: Visibility::Private,
-        is_shared: false,
         mutability: Mutability::Mutable,
         is_readonly: false,
         default: None,
@@ -151,7 +151,6 @@ fn test_create_struct() {
         field_type: AxleType::I32,
         annotations: vec![],
         visibility: Visibility::Private,
-        is_shared: false,
         mutability: Mutability::Mutable,
         is_readonly: false,
         default: None,

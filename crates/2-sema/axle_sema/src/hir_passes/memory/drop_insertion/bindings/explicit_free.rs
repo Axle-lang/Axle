@@ -1,4 +1,4 @@
-//! The release a user writes by hand — `free(x)`.
+//! The release a user writes by hand — `drop x`.
 //!
 //! Entry invariant: the operand type passed `is_freeable` at lowering. Exit
 //! invariant: the storage is released exactly once, whoever else also names it.
@@ -8,8 +8,9 @@
 //!
 //! * **what shape is the release** — a `T[N](v)` buffer is headerless and, on
 //!   the huge tier, must be unmapped at its exact original size rather than
-//!   handed to `libc::free`. Neither fact is recoverable from the operand's
-//!   type, so the release reads the plan the declaration filed;
+//!   handed to `libc::free`; an owned object runs its destructor first. The
+//!   first is not recoverable from the operand's type, so a local's release is
+//!   the one its scope exit would have taken;
 //! * **who else releases it** — a field a container's teardown also releases
 //!   is *cleared* by the free, so the teardown finds nothing. A destructor is
 //!   written once per class and cannot know that one instance's field was
@@ -25,54 +26,114 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Contain
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     peel_to_local, projection_field_key, PlaceRoot,
 };
+use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
-    /// Lower a user-written `free(x)` to the release its operand actually
+    /// Lower a user-written `drop x` to the release its operand actually
     /// needs.
     ///
-    /// A `T[N](v)` buffer is headerless, and on the huge tier must be
-    /// unmapped at its exact original size rather than handed to `libc::free`.
-    /// Neither fact is recoverable from the operand: `promote_array_size`
-    /// types such a local `HeapOwned<T>`, indistinguishable from a single
-    /// object, so a free that reads the type releases the wrong address with
-    /// the wrong deallocator.
+    /// The operand's *type* is not enough to pick the deallocator: a `T[N](v)`
+    /// buffer is headerless and, on the huge tier, must be unmapped at its
+    /// exact original size, yet `promote_array_size` types it `HeapOwned<T>`,
+    /// indistinguishable from a single object; an owning-element array must
+    /// walk its slots before the buffer goes. So a **local** operand takes the
+    /// very statement its scope exit would have taken ([`Self::mk_dec_stmt`]),
+    /// which is what makes an explicit release and an implicit one the same
+    /// release — there is one chooser, and the two cannot drift.
     ///
-    /// The plan that answers both is the one the declaration already
-    /// classified. Emitting the same `DropArray` the scope-exit drop would
-    /// have emitted is what makes an explicit free and an implicit one the
-    /// same release — the two cannot drift, because there is one plan.
+    /// Any other operand is released by what its own type says. An owned
+    /// object (class or trait) runs its destructor before its block goes, under
+    /// a null guard because a projection may already have been emptied; a
+    /// dynamic `T[]` field keeps the header-reading `Free`, whose element walk
+    /// belongs to the container's teardown; a raw `ptr<T>` is the libc
+    /// allocation itself.
     ///
-    /// Every other operand keeps `Free`, because its own type is the fact: a
-    /// dynamic `T[]` — a `malloc<T>(n)` binding, a field read — says a
-    /// `[ capacity | length ]` header precedes the data, and codegen releases
-    /// it through the same header-reading, tier-dispatching free the
-    /// scope-exit `FreeArray` uses. A single `HeapOwned<T>` object and a raw
-    /// `ptr<T>` say no header precedes them at all.
     /// Freeing a **place** a container also releases clears that place, so the
     /// container's teardown finds nothing left to release — see
     /// [`Self::clear_freed_place`].
     pub(in super::super) fn free_stmt(&mut self, ptr: HirExpr, span: Span, out: &mut Vec<HirStmt>) {
-        let clear = self.clear_freed_place(&ptr, span);
-        let plan = peel_to_local(&ptr).and_then(|l| self.buffer_plan(l));
-        out.push(match plan {
-            Some(plan) => HirStmt::new(
-                HirStmtKind::DropArray {
-                    has_header: plan.has_header,
-                    free_size: plan.huge_size,
-                    ptr,
-                },
-                span,
-            ),
-            None => HirStmt::new(HirStmtKind::Free(ptr), span),
-        });
+        let clear = self
+            .clear_freed_place(&ptr, span)
+            .or_else(|| self.clear_freed_slot(&ptr, span));
+        let release = match self.local_release(&ptr, span) {
+            Some(stmt) => stmt,
+            None => self.operand_release(ptr, span),
+        };
+        out.push(release);
         out.extend(clear);
+    }
+
+    /// The scope-exit statement for the local `ptr` names, when it is a type a
+    /// `drop` can release and the pass tracks the binding.
+    fn local_release(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
+        let local = peel_to_local(ptr)?;
+        let ty = self.local_tys.get(&local)?;
+        let releasable = ty.is_dynamic_array() || self.owned_object_drop(ty).is_some();
+        releasable.then(|| self.mk_dec_stmt(local, span).guarded_against_null())
+    }
+
+    /// The release for a `drop` whose operand is not a tracked local, read off
+    /// the operand's own type.
+    fn operand_release(&mut self, ptr: HirExpr, span: Span) -> HirStmt {
+        let Some(owned) = self.owned_object_drop(&ptr.ty) else {
+            return HirStmt::new(HirStmtKind::Free(ptr), span);
+        };
+        let kind = match owned.kind {
+            OwnedObjectKind::Class => HirStmtKind::DropOwnedObject {
+                class_id: ptr.ty.peel_class_id(),
+                ptr,
+                nullable: true,
+            },
+            OwnedObjectKind::Trait(trait_id) => HirStmtKind::DropTraitObject {
+                trait_id,
+                ptr,
+                nullable: true,
+            },
+        };
+        HirStmt::new(kind, span)
+    }
+
+    /// The store that empties the slot a `drop a[i]` just released.
+    ///
+    /// The array's own teardown walks every non-null slot, so a slot released
+    /// by hand and left set would be released again, and the author would have
+    /// to give the whole walk up to avoid it. Emptying the slot keeps the walk
+    /// for the siblings and makes a second release of the same slot a no-op
+    /// (a null operand is released under a guard). Only a slot that can be
+    /// spelled twice is emptied ([`HirIndexExpr::names_a_stable_slot`]).
+    fn clear_freed_slot(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
+        let HirExprKind::Index(slot) = &ptr.kind else {
+            return None;
+        };
+        if !slot.names_a_stable_slot() {
+            return None;
+        }
+        let receiver = self.build_expr(span, slot.receiver.ty.clone(), slot.receiver.kind.clone());
+        let idx = self.build_expr(span, slot.idx.ty.clone(), slot.idx.kind.clone());
+        let null = self.build_expr(span, ptr.ty.clone(), HirExprKind::NullLiteral);
+        let store = self.build_expr(
+            span,
+            ptr.ty.clone(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(receiver),
+                    idx: Box::new(idx),
+                    idx_signedness: slot.idx_signedness,
+                    check: slot.check,
+                    len_source: slot.len_source,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(null),
+            }),
+        );
+        Some(HirStmt::new(HirStmtKind::Expression(store), span))
     }
 
     /// The store that empties the place a user's `free` just released, when
     /// that place is a field a container's teardown releases too.
     ///
-    /// `free(bx.data)` releases the buffer; `bx`'s destructor then releases
+    /// `drop bx.data` releases the buffer; `bx`'s destructor then releases
     /// `bx.data` again, because a destructor is written once per *class* and
     /// cannot know that one instance's field was freed by hand. Nothing in
     /// this pass can teach it — so the store itself carries the fact: the
@@ -133,8 +194,8 @@ impl Walker<'_> {
     /// The container place the storage this `free` releases is *also* reached
     /// through, whichever way the operand spells it.
     ///
-    /// Two spellings, one fact. `free(bx.data)` names the place outright.
-    /// `let a = bx.data; free(a);` names a local — and the local reaches the
+    /// Two spellings, one fact. `drop bx.data` names the place outright.
+    /// `let a = bx.data; drop a;` names a local — and the local reaches the
     /// same storage, which the ledger knows because the declaration merged the
     /// two names onto one backing. Deciding from the *spelling* is exactly the
     /// drift that made three ways of writing the same free behave three ways.

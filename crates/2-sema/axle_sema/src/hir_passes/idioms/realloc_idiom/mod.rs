@@ -75,7 +75,7 @@
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    HirBlock, HirExprKind, HirFunction, HirMallocArray, HirProgram, HirReallocSource, HirStmt,
+    HirBlock, HirExprKind, HirFunction, HirNewArray, HirProgram, HirReallocSource, HirStmt,
     HirStmtKind, HirTypeDef,
 };
 
@@ -198,7 +198,7 @@ fn apply(block: &mut HirBlock, plan: Plan) -> bool {
 
 /// The array allocation a statement performs, whichever way it binds the
 /// result — a store into a place or a fresh binding.
-fn malloc_at_mut(st: &mut HirStmt) -> Option<&mut HirMallocArray> {
+fn malloc_at_mut(st: &mut HirStmt) -> Option<&mut HirNewArray> {
     let value = match &mut st.kind {
         HirStmtKind::Expression(e) => match &mut e.kind {
             HirExprKind::Assign(a) => &mut a.value.kind,
@@ -208,7 +208,7 @@ fn malloc_at_mut(st: &mut HirStmt) -> Option<&mut HirMallocArray> {
         _ => return None,
     };
     match value {
-        HirExprKind::MallocArray(m) => Some(m),
+        HirExprKind::NewArray(m) => Some(m),
         _ => None,
     }
 }

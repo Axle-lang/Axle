@@ -14,7 +14,7 @@ async fn put(a : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(4);
+    let a : i32[] = new i32[4];
     let r : i32 = await put(a);
     return r - 5;
 }

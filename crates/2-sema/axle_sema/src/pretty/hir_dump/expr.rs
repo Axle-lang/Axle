@@ -8,7 +8,7 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirProgram, SpawnResult};
 use super::forms::{
     write_alloc, write_arena_alloc, write_arith, write_assign, write_bit, write_call, write_cmp,
     write_compound, write_conditional, write_field, write_incdec, write_index, write_logic,
-    write_malloc, write_range, write_struct_init, write_unary,
+    write_new_array, write_range, write_struct_init, write_unary,
 };
 use crate::pretty::{pretty_type, pretty_type_id};
 
@@ -121,7 +121,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::HeapAlloc(a) => write_alloc(out, program, "new", a),
         HirExprKind::SharedAlloc(a) => write_alloc(out, program, "shared", a),
         HirExprKind::ArenaAlloc(a) => write_arena_alloc(out, program, a),
-        HirExprKind::MallocArray(m) => write_malloc(out, program, m),
+        HirExprKind::NewArray(m) => write_new_array(out, program, m),
         HirExprKind::StructInit(s) => write_struct_init(out, program, s),
         HirExprKind::ArrayInit(elems) => {
             out.push('[');
@@ -206,25 +206,21 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push(')');
         }
         HirExprKind::ShareOwned(inner) => {
-            out.push_str("Shared::wrap(");
+            out.push_str("share ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::TryUnwrapShared(u) => {
             let inner = &u.inner;
-            out.push_str("Shared::try_unwrap(");
+            out.push_str("unshare ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::Downgrade(inner) => {
-            out.push_str("Shared::downgrade(");
+            out.push_str("downgrade ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::UpgradeWeak(inner) => {
-            out.push_str("Weak::upgrade(");
+            out.push_str("upgrade ");
             write_expr(out, program, inner);
-            out.push(')');
         }
         HirExprKind::WeakDec(inner) => {
             out.push_str("weak_dec(");

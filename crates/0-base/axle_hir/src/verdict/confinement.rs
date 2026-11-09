@@ -1,8 +1,8 @@
-//! Whether a `malloc<T>(k)` buffer is reachable only from the frame that made it.
+//! Whether a `new T[k]` buffer is reachable only from the frame that made it.
 
 use serde::{Deserialize, Serialize};
 
-/// Whether the buffer a `malloc<T>(k)` site allocates is reachable only through
+/// Whether the buffer a `new T[k]` site allocates is reachable only through
 /// the local that holds it, in the frame that allocated it.
 ///
 /// Distinct from [`super::AllocEscape`]: that verdict is about an object whose

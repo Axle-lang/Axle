@@ -112,7 +112,10 @@ service the contract:
   `:` supertype closure (`collect_trait_closure`, the visited-set
   walker shared with the dispatch-row build so the two never disagree) and
   requires a signature-exact body for every contract method — **E0026**
-  (missing), **E0029** (signature mismatch). The check re-walks the full
+  (missing), **E0029** (signature mismatch). Exact means the type of each
+  parameter and how it is passed: a body that takes a `mut` struct by address
+  where the contract passes it by value, or the reverse, is a mismatch too
+  (`signature_matches` compares `HirParameter.passing`). The check re-walks the full
   **base chain**, so an inherited / overriding method whose signature drifts
   from the contract is caught (E0029), not silently accepted. A **static**
   class method never satisfies an instance contract: `signature_matches`

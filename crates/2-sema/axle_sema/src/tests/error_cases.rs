@@ -375,9 +375,9 @@ fn test_new_shared_handle_class_rejected_e0031() {
     use crate::error::ErrorCode;
     let result = analyze_code(
         "use std::concurrent::AtomicI32; \
-         fn main() : void { let mut a = new shared AtomicI32(0); }",
+         fn main() : void { let mut a = share new AtomicI32(0); }",
     );
-    let errs = result.expect_err("new shared on a handle class must be rejected");
+    let errs = result.expect_err("share new on a handle class must be rejected");
     assert!(
         errs.iter().any(|e| e.code == ErrorCode::E0031),
         "expected E0031, got {:#?}",

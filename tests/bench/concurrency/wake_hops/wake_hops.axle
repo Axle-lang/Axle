@@ -36,8 +36,8 @@ class Crew {
     pub done : i64[],
 
     constructor() {
-        self.woke = malloc<i64>(WORKERS);
-        self.done = malloc<i64>(WORKERS);
+        self.woke = new i64[WORKERS];
+        self.done = new i64[WORKERS];
     }
 }
 
@@ -98,7 +98,7 @@ fn measure(kind : string) : void ! IllegalStateException {
     let mut last : i64 = 0;
     let mut lastDone : i64 = 0;
     let mut back : i64 = 0;
-    let mut order : i64[] = malloc<i64>(WORKERS);
+    let mut order : i64[] = new i64[WORKERS];
     for (p of 0..(WARMUP + PASSES)) {
         c.ticket.set(0);
         let s : i64 = monotonicNanos();

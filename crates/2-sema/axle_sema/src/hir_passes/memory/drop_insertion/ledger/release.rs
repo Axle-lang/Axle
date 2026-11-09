@@ -11,7 +11,7 @@
 //! reports a revoked filing rather than reaching into it — so every operation that
 //! can revoke one ends in [`Walker::honour`], which takes the displaced name off
 //! the stack. `Displaced` is `#[must_use]` so forgetting is a compile error:
-//! without it `let b = a; free(b);` frees one buffer twice.
+//! without it `let b = a; drop b;` frees one buffer twice.
 //!
 //! [`ReleaseLedger`] states the collapse rule once: a release is filed against the
 //! **backing**, aliases collapse onto it, and a second filing is refused rather
@@ -108,7 +108,7 @@ pub(in super::super) enum ReleasePlan {
     /// and the filing is what makes a second name reaching the same storage
     /// get [`Claim::Held`] instead of registering its own free.
     Container,
-    /// A headerless heap array buffer (`T[N](v)` / `malloc<T>(n)`) —
+    /// A headerless heap array buffer (`T[N](v)` / `new T[n]`) —
     /// `DropArray`, freed at the tier and offset the allocation determined.
     Buffer(ArrayBufferDrop),
     /// A heap closure environment — `DropClosureEnv`, releasing each co-owned
@@ -258,6 +258,9 @@ impl Walker<'_> {
         if let Some(src) = init.and_then(|e| peel_to_backed(e, self.self_param)) {
             let displaced = self.releases.alias(Backed::Local(local), src);
             self.honour(displaced);
+            if let Backed::Local(source) = src {
+                self.note_alias_of_field_reader(local, source);
+            }
             return true;
         }
         if let Some((root, index)) = init.and_then(projection_field_key) {
@@ -301,7 +304,7 @@ impl Walker<'_> {
     /// own. The ledger reports that as [`Displaced::superseded`] precisely
     /// because the emission order is a *second* structure: a name left on the
     /// scope stack is emitted whatever the ledger decided. Dropping the report
-    /// is how `let b = a; free(b);` came to free one buffer twice.
+    /// is how `let b = a; drop b;` came to free one buffer twice.
     pub(in super::super) fn honour(&mut self, displaced: Displaced<Backed>) {
         if let Some(Backed::Local(dropped)) = displaced.superseded {
             self.drop_scope_entry(dropped);
@@ -379,6 +382,22 @@ impl Walker<'_> {
                 | ReleasePlan::BeforeFieldStore,
             )
             | None => None,
+        }
+    }
+
+    /// `local` is a second name for a local that already reads a field: it
+    /// reaches the field's storage too, so a release through it must find the
+    /// same container place (`let a = h.buf; let b = a; drop b;`). Deciding the
+    /// place from the direct reader alone is the spelling drift this ledger
+    /// exists to remove.
+    fn note_alias_of_field_reader(&mut self, local: LocalId, source: LocalId) {
+        let scope = self.current_scope();
+        if let Some(group) = self
+            .field_aliases
+            .values_mut()
+            .find(|group| group.locals.iter().any(|reader| reader.local == source))
+        {
+            group.locals.push(FieldReader { local, scope });
         }
     }
 

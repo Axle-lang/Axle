@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 42
 // ALLOC_BALANCED
-// Exercises both `axle_shared_alloc` sites — the `new shared T()` site and
-// the `Shared::wrap(own)` transition — INSIDE a try-scope. `axle_shared_alloc`
+// Exercises both `axle_shared_alloc` sites — the `share new T()` site and
+// the `share own` transition — INSIDE a try-scope. `axle_shared_alloc`
 // aborts on out-of-memory (it never returns null for a live request), so there
 // is no post-alloc poll and the allocation cannot throw; the enclosing catch
 // exists only for a throwing ctor (none here). Reading `42` back proves the
@@ -22,10 +22,10 @@ class Cell {
 
 fn main() : i32 {
     try {
-        let direct : Shared<Cell> = new shared Cell(42);  // axle_shared_alloc site #1
+        let direct : Shared<Cell> = share new Cell(42);  // axle_shared_alloc site #1
         let owned = new Cell(direct.n);                   // own Cell
-        let wrapped : Shared<Cell> = Shared::wrap(owned); // axle_shared_alloc site #2
-        let recovered = Shared::try_unwrap(wrapped);      // Nullable<own Cell>
+        let wrapped : Shared<Cell> = share owned; // axle_shared_alloc site #2
+        let recovered = unshare wrapped;      // Nullable<own Cell>
         if (recovered != null) {
             return recovered.n;
         }

@@ -15,7 +15,7 @@
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram,
+    CalleeReceiver, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram,
 };
 
 use crate::error::SemanticError;
@@ -87,27 +87,15 @@ impl HirVisit for ReceiverChecker<'_> {
             // Calling a `mut self` / `own self` method with the receiver as the
             // call's receiver mutates it transitively.
             HirExprKind::Call(call) => {
-                if let HirCallTarget::Function(fid) = call.target {
-                    if let Some(recv_arg) = call.args.first() {
-                        if self.expr_roots_at_receiver(recv_arg) {
-                            let callee = self.program.function(fid);
-                            let mutates = callee
-                                .receiver_param()
-                                .and_then(|id| callee.params.iter().find(|p| p.id == id))
-                                .is_some_and(|p| {
-                                    matches!(
-                                        p.ownership,
-                                        OwnershipKind::Mutable | OwnershipKind::Owned
-                                    )
-                                });
-                            if mutates {
-                                self.errors.push(SemanticError::receiver_readonly_call(
-                                    self.in_method,
-                                    &callee.name,
-                                    expr.span,
-                                ));
-                            }
-                        }
+                let receiver_arg = call.args.first();
+                if receiver_arg.is_some_and(|arg| self.expr_roots_at_receiver(arg)) {
+                    let callee = self.program.callee_receiver(&call.target);
+                    if let Some(callee) = callee.filter(CalleeReceiver::may_write) {
+                        self.errors.push(SemanticError::receiver_readonly_call(
+                            self.in_method,
+                            callee.method,
+                            expr.span,
+                        ));
                     }
                 }
             }

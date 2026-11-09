@@ -15,11 +15,11 @@ class Cell {
 fn pick(k : i32) : i32 {
     return match k {
         0 => {
-            let s = new shared Cell(1);
+            let s = share new Cell(1);
             s.n;
         },
         _ => {
-            let s = new shared Cell(2);
+            let s = share new Cell(2);
             s.n;
         },
     };

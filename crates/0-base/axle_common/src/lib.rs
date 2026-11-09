@@ -54,7 +54,7 @@ mod contract_tests;
 
 pub use abi::resolve_symbol;
 pub use int_kind::{IntBits, IntKind};
-pub use lang::{Mutability, OwnershipKind};
+pub use lang::{DataInit, Mutability, OwnershipKind};
 pub use node_id::NodeId;
 pub use profiling::{timed, PassSample, Profiler};
 pub use target::Platform;

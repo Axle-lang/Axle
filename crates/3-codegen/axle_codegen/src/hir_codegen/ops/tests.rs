@@ -139,6 +139,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -198,6 +199,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -297,6 +299,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -783,6 +786,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -866,6 +870,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -1062,6 +1067,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         container_move: Default::default(),
         rc_convention: Default::default(),
         nullability: Default::default(),
+        passing: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);

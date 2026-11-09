@@ -17,7 +17,7 @@
 // the non-negativity half of the rule and prove nothing about the
 // stability half.
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(16);
+    let mut a : i64[] = new i64[16];
     let mut i : i64 = 0;
     while (i < 16) {
         a[i] = i;

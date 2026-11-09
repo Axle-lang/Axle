@@ -292,13 +292,16 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, TypeId};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
     use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
-    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
+    use crate::hir_passes::memory::drop_insertion::test_support::{
+        local_operand, owned_buffer, with_walker,
+    };
 
-    /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
+    /// A hand-written `drop a` on a `new T[n]` binding becomes the same
     /// `DropArray` the scope-exit drop would have emitted — header offset and
     /// tier size included. The operand's own type cannot say either
     /// (`HeapOwned<i8>` is what a single object carries too), so a free that
@@ -308,6 +311,7 @@ mod tests {
         with_walker(|w| {
             // Filed through the ledger, as the declaration path does — the
             // plan lives on the backing, so there is no second table to seed.
+            w.local_tys.insert(LocalId::new(0), owned_buffer());
             w.releases.claim(
                 Backed::Local(LocalId::new(0)),
                 ReleasePlan::Buffer(ArrayBufferDrop {
@@ -324,7 +328,7 @@ mod tests {
                     free_size,
                     ..
                 } => {
-                    assert!(has_header, "a malloc<T>(n) buffer frees at its header base");
+                    assert!(has_header, "a new T[n] buffer frees at its header base");
                     assert_eq!(
                         free_size,
                         Some(4096),
@@ -336,19 +340,80 @@ mod tests {
         });
     }
 
-    /// An operand with no registered buffer plan — a single `HeapOwned<T>`
-    /// object, a raw `ptr<T>` — keeps `Free`. No header precedes it, and
-    /// aiming a free 16 bytes earlier would be the mirror of the bug above.
+    /// A raw `ptr<T>` keeps `Free`. No header precedes it, and aiming a free 16
+    /// bytes earlier would hand the allocator an address it never returned.
     #[test]
     fn test_free_stmt_on_a_plain_pointer_stays_a_free() {
         with_walker(|w| {
             let mut out = Vec::new();
-            w.free_stmt(local_operand(7), Span::new(0, 1), &mut out);
+            let pointer = HirExpr::new(
+                HirNodeId::new(7),
+                Span::new(0, 1),
+                HirType::Ptr(None),
+                HirExprKind::Local(LocalId::new(7)),
+            );
+            w.free_stmt(pointer, Span::new(0, 1), &mut out);
             assert!(
                 matches!(out.first().map(|s| &s.kind), Some(HirStmtKind::Free(_))),
                 "an operand with no buffer plan must not gain a header offset"
             );
             assert_eq!(out.len(), 1, "a local operand names no place to clear");
+        });
+    }
+
+    /// A hand `drop obj` on a tracked object local is the release its scope
+    /// exit would have taken: destructor, then the block. A bare `Free` skipped
+    /// the destructor, so every owned field the class released leaked.
+    #[test]
+    fn test_free_stmt_on_an_owned_object_local_runs_the_scope_exit_release() {
+        with_walker(|w| {
+            let class = TypeId::new(3);
+            let object = HirType::HeapOwned(Box::new(HirType::User(class)));
+            w.local_tys.insert(LocalId::new(5), object.clone());
+            let operand = HirExpr::new(
+                HirNodeId::new(5),
+                Span::new(0, 1),
+                object,
+                HirExprKind::Local(LocalId::new(5)),
+            );
+            let mut out = Vec::new();
+            w.free_stmt(operand, Span::new(0, 1), &mut out);
+            assert!(
+                matches!(
+                    out.first().map(|s| &s.kind),
+                    Some(HirStmtKind::DropOwnedObject {
+                        class_id: Some(id),
+                        nullable: true,
+                        ..
+                    }) if *id == class
+                ),
+                "an object local must be dropped through its class, under a null guard, got {:?}",
+                out.first().map(|s| &s.kind)
+            );
+        });
+    }
+
+    /// The same object reached through a field may already have been emptied,
+    /// so its release runs under a null guard.
+    #[test]
+    fn test_free_stmt_on_an_untracked_object_operand_is_a_guarded_drop() {
+        with_walker(|w| {
+            let class = TypeId::new(3);
+            let mut out = Vec::new();
+            let operand = HirExpr::new(
+                HirNodeId::new(9),
+                Span::new(0, 1),
+                HirType::HeapOwned(Box::new(HirType::User(class))),
+                HirExprKind::Local(LocalId::new(9)),
+            );
+            w.free_stmt(operand, Span::new(0, 1), &mut out);
+            assert!(
+                matches!(
+                    out.first().map(|s| &s.kind),
+                    Some(HirStmtKind::DropOwnedObject { nullable: true, .. })
+                ),
+                "an operand the pass does not track is released under a null guard"
+            );
         });
     }
 

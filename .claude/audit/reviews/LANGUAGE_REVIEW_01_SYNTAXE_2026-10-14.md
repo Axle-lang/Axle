@@ -327,8 +327,7 @@ sœur déclarée plus bas compile (elle était, à l'époque de la rédaction, u
 
 `@derive` sur un `struct` est refusé proprement — `E0012: @derive does not apply
 to a struct`. *(J'avais écrit le contraire, sur la foi du parser ; c'est faux, et
-la leçon sur les sources non-compilateur est conservée en
-[`05`](LANGUAGE_REVIEW_05_DOC_CODE_2026-10-14.md).)*
+la leçon sur les sources non-compilateur est dans [`README.md`](README.md).)*
 
 ### Enums et `match`
 
@@ -373,12 +372,6 @@ pas d'effacement, pas de boxe.
   fat-pointer representation is a later phase ; today it is a clarity marker »).
   **Verdict : à finir ou à retirer.** Un mot qui promet une distinction et n'en
   livre aucune est plus coûteux que son absence.
-- **Un trait générique ne lie pas ses arguments de type** ([`§116`]) : donc
-  `class C : Iterator<i32>` perd le `i32`, `next` revient en `TypeParam(0)` non
-  lié, et un implémenteur réel est **rejeté**. Corollaire : `Iterator`,
-  `Collection`, `List`, `Map`, `Set` sont déclarés dans le stdlib et **n'ont
-  aucun implémenteur**. Ce sont des contrats décoratifs. C'est le même sujet que
-  le manque d'itération du `for`.
 - **`@derive` n'existe que sur une classe concrète** — refusé proprement (E0012)
   sur un `struct`, un `enum`, une `fn` et une `exception`, et refusé sur une
   classe générique. Donc `Vec3`, `Mat4`, `Rect` de smalt — tous des types
@@ -471,20 +464,6 @@ bornée. C'est un modèle très propre, et plus simple que le `Promise`/`async`/
 
 Il n'en reste qu'un, les autres ayant été corrigés depuis la rédaction (voir le
 récapitulatif du [README](LANGUAGE_REVIEW_2026-10-14.md#verdict-global)).
-
-### `const X : u32 = 7;` au niveau fichier est refusé
-
-Vérifié et documenté ([`§20`]) : `eval_int_literal` n'a de bras que pour
-`I8`/`I16`/`I32`/`I64` et `ty_name` ne sait nommer aucun non-signé, donc le
-diagnostic est même *faux* :
-
-> `Top-level global 'SEED' is declared 'value' but its initializer is 'integer'`
-
-(`u8`, `u32`, `u64` ; `i64` passe ; le **même `const` en local est accepté**.)
-Pour un langage qui livre les quatre largeurs non-signées depuis longtemps,
-c'est un trou net dans la surface. **Correctif : deux bras dans un `match`.**
-
----
 
 ## Le coût en frappe, mesuré sur smalt
 

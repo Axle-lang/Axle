@@ -3,7 +3,7 @@
 // Releasing a field by hand, three ways, none of which may double-free.
 //
 // A destructor is written once per *class*. It cannot know that one instance's
-// field was released by hand, so `free(bx.data)` and the container's teardown
+// field was released by hand, so `drop bx.data` and the container's teardown
 // both aim at the same block. Nothing sema decides at compile time can tell
 // them apart — the fact is per-instance — so the store carries it: freeing a
 // place **clears** that place, and every field release the destructor
@@ -11,11 +11,10 @@
 // `DropOwnedObject { nullable: true }` guard on null, `libc::free(NULL)` and
 // the refcount / weak decrements are no-ops on it).
 //
-// The three spellings used to behave three different ways, and which one was
-// safe depended on how the free was *written* rather than on what it released:
-// `drop() { free(self.data); }` was suppressed, while `free(bx.data)` from
-// outside and `fn release(self) { free(self.data); }` both double-freed. The
-// place is now found by identity — the ledger merged `let a = bx.data` onto the
+// The three spellings must behave the same, whatever way the free is *written*:
+// `drop() { drop self.data; }`, `drop bx.data` from outside and
+// `fn release(self) { drop self.data; }` all release the same field. The
+// place is found by identity — the ledger merged `let a = bx.data` onto the
 // field's backing, so freeing through `a` clears the field too.
 //
 // 200 turns turn a double free into a crash rather than a coincidence.
@@ -29,7 +28,7 @@ class Box {
 
     /// Releasing through `self` in an ordinary method — not a destructor.
     pub fn release(mut self) : void {
-        free(self.data);
+        drop self.data;
     }
 }
 
@@ -43,32 +42,32 @@ class Owned {
     /// The spelling that was already correct: an explicit destructor owns all
     /// of its own cleanup, so nothing is appended to it.
     drop() {
-        free(self.data);
+        drop self.data;
     }
 }
 
 fn round(turn : i64) : i64 {
     // (1) freed from outside, by naming the place.
-    let mut outside = new Box(malloc<i64>(4));
+    let mut outside = new Box(new i64[4]);
     outside.data[0] = turn;
     let mut seen : i64 = outside.data[0];
-    free(outside.data);
+    drop outside.data;
 
     // (2) freed through a local that reaches the same storage.
-    let mut aliased = new Box(malloc<i64>(4));
+    let mut aliased = new Box(new i64[4]);
     aliased.data[1] = turn;
     let a = aliased.data;
     seen = seen + a[1];
-    free(a);
+    drop a;
 
     // (3) freed from inside an ordinary method.
-    let mut inside = new Box(malloc<i64>(4));
+    let mut inside = new Box(new i64[4]);
     inside.data[2] = turn;
     seen = seen + inside.data[2];
     inside.release();
 
     // (4) freed from the destructor, where it always worked.
-    let mut owned = new Owned(malloc<i64>(4));
+    let mut owned = new Owned(new i64[4]);
     owned.data[3] = turn;
     return seen + owned.data[3];
 }

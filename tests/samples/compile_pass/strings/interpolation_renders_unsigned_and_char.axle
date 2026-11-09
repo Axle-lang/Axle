@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// An interpolation renders every primitive that `toString()` renders.
+//
+// The interpolation coercion kept its own list of types (`i8` to `i64`, `f64`,
+// `bool`) beside the table `toString()` lowers through, so `"${n}"` was an error
+// for `u8`, `u16`, `u32`, `u64`, `f32` and `char` while `n.toString()` worked.
+// It now reads the one table. The `u64` value is above `i64::MAX`: a detour
+// through the signed renderer would print it negative.
+
+fn main() : i32 {
+    let a : u8 = 200;
+    let b : u16 = 60000;
+    let c : u32 = 4000000000;
+    let d : u64 = 18446744073709551615;
+    let e : f32 = 1.5;
+    let f : char = 'z';
+    let line : string = "${a} ${b} ${c} ${d} ${e} ${f}";
+    if (line != "200 60000 4000000000 18446744073709551615 1.5 z") {
+        println(line);
+        return 1;
+    }
+    return 0;
+}

@@ -223,6 +223,9 @@ expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and bui
 expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_missing"     "a lib.rs with no layer declaration is rejected"
 expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_stale"     "a declaration that omits a real manifest edge is rejected"
 expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good"     "a matching declaration, with a dev-dependency left unnamed, is accepted"
+expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good_wrapped"     "a declaration wrapped onto a second line is read whole, and prose after it is not"
+expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good_wrapped_crlf"     "a declaration checked out with CRLF line endings is read the same way"
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_named_only_in_prose"     "an edge named only in prose after the declaration is not declared"
 
 # check_no_manual_full_hir_walk — the stricter sibling of the wildcard gate, and
 # the one whose must-reject case is easy to get wrong: the bad fixture

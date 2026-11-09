@@ -1,10 +1,10 @@
 // EXPECT_ERROR: E0501
-// `Shared::wrap(own x)` consumes `x`: the value is moved into a fresh
+// `share own x` consumes `x`: the value is moved into a fresh
 // refcounted slot and its original buffer is `free`d by the transition
 // lowering itself (and excluded from drop-insertion to avoid a double
 // free). Reading `x` afterwards is a use-after-move and must be
 // rejected by the ownership-flow lattice — the symmetric counterpart of
-// `use_after_shared_transition` (which covers `Shared::try_unwrap`).
+// `use_after_shared_transition` (which covers `unshare`).
 class Cell {
     pub(file) n : i32;
 
@@ -15,6 +15,6 @@ class Cell {
 
 fn main() : i32 {
     let owned = new Cell(1);
-    let shared : Shared<Cell> = Shared::wrap(owned); // `owned` consumed
+    let shared : Shared<Cell> = share owned; // `owned` consumed
     return owned.n; // E0501: `owned` was moved into the Shared slot
 }

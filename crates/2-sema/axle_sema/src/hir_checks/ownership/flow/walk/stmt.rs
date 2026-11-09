@@ -10,7 +10,9 @@ use super::branches::{walk_loop_fixpoint, LoopCycle};
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::flow::diagnostics::key_of;
+use crate::hir_checks::ownership::flow::diagnostics::{
+    element_key_of, element_root_of, field_path_of, key_of,
+};
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 use crate::hir_checks::ownership::flow::transfers::charge_scrutinee_owned_binder;
@@ -52,9 +54,44 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
             if let Some(key) = target.as_place().and_then(key_of) {
-                reject_free_of_borrowed_param(t, key, stmt.span);
+                reject_drop_of_borrowed_param(t, key, stmt.span);
                 charge_scrutinee_owned_binder(t, key, stmt.span, state);
                 state.set(key, BindingState::Dropped { at: stmt.span });
+                if let BindingKey::Local(id) = key {
+                    if let Some(place) = t.field_aliases.place_of(id) {
+                        // A local that holds a field read out of an object releases
+                        // that field, so the right to do it is the object's.
+                        if let BindingKey::Field { root, .. } = place {
+                            reject_drop_of_borrowed_param(t, root.key(), stmt.span);
+                        }
+                        state.set(place, BindingState::Dropped { at: stmt.span });
+                    }
+                }
+            } else if let HirExprKind::Field(field) = &peel_transparent(target).kind {
+                // A field is a place with its own liveness: the release is
+                // charged to it, and the root's right to release is the root's.
+                if let Some(path) = field_path_of(&field.receiver, field.origin, field.index) {
+                    reject_drop_of_borrowed_param(t, path.root.key(), stmt.span);
+                    state.set(path.place, BindingState::Dropped { at: stmt.span });
+                    for alias in t.field_aliases.locals_of(path.place) {
+                        state.set(
+                            BindingKey::Local(alias),
+                            BindingState::Dropped { at: stmt.span },
+                        );
+                    }
+                }
+            } else if let HirExprKind::Index(slot) = &peel_transparent(target).kind {
+                // A slot belongs to its array: the right to release is the
+                // array's, and a second release of the same constant slot is a
+                // double free the lattice can name.
+                // The right to release is the array's whichever slot is named, a
+                // variable index included.
+                if let Some(root) = element_root_of(&slot.receiver) {
+                    reject_drop_of_borrowed_param(t, root.key(), stmt.span);
+                }
+                if let Some(key @ BindingKey::Element { .. }) = element_key_of(slot) {
+                    state.set(key, BindingState::Dropped { at: stmt.span });
+                }
             }
         }
         HirStmtKind::If(i) => {
@@ -295,7 +332,7 @@ fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, stat
     charge_scrutinee_owned_binder(t, BindingKey::Local(id.0), span, state);
 }
 
-/// A `free(p)` on a parameter is a release, and a release is a right the
+/// A `drop p` on a parameter is a release, and a release is a right the
 /// callee has only when the binding was **transferred** to it.
 ///
 /// The asymmetry is what makes this worth a diagnostic rather than a
@@ -304,7 +341,7 @@ fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, stat
 /// therefore does not leak — it double-frees, and the caller has no way to
 /// learn it happened. `own p : T[]` is the spelling that both grants the
 /// right and suppresses the caller's teardown, so the fix is one keyword.
-fn reject_free_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
+fn reject_drop_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
     let BindingKey::Param(id) = key else { return };
     let Some(p) = t.params.iter().find(|p| p.id.0 == id) else {
         return;
@@ -313,5 +350,5 @@ fn reject_free_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Spa
         return;
     }
     t.errors
-        .push(SemanticError::free_of_borrowed_param(&p.name, span));
+        .push(SemanticError::drop_of_borrowed_param(&p.name, span));
 }

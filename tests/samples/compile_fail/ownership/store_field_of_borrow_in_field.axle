@@ -5,7 +5,7 @@
 class Store {
     pub buf : i32[],
     constructor() {
-        self.buf = malloc<i32>(4096);
+        self.buf = new i32[4096];
     }
 }
 

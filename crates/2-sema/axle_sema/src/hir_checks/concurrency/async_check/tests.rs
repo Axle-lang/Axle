@@ -706,7 +706,7 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
          fn main() : i32 {\n\
              let mut f : Future<i32> = spawn id(1);\n\
              let g : Future<i32> = spawn waiter(f);\n\
-             let mut h : Shared<Holder> = new shared Holder();\n\
+             let mut h : Shared<Holder> = share new Holder();\n\
              h.f = spawn id(2);\n\
              let r : Future<i32> = spawn reads(h);\n\
              return await g + await r;\n\
@@ -971,7 +971,7 @@ fn test_async_check_shared_release_with_a_parking_destructor_emits_e0767() {
     let (_hir, errors) = analyze_code_recovering(&format!(
         "{PARKING_DESTRUCTOR}\
          async fn f() : i32 {{\n\
-             let g : Shared<Guard> = new shared Guard();\n\
+             let g : Shared<Guard> = share new Guard();\n\
              await Async::sleep(1);\n\
              return g.n;\n\
          }}\n"

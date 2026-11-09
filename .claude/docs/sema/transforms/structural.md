@@ -1,4 +1,4 @@
-# Structural transforms — dce + inline_trivial + uninit_alloc
+# Structural transforms — dce + inline_trivial + unzeroed_alloc
 
 Three post-check passes that remove code or substitute a callee's body. Each one
 reshapes the HIR so that later sema passes and codegen see a simpler program.
@@ -13,7 +13,11 @@ the removal until a round removes nothing:
 - **An unused local with a pure initializer.** A `let x = pure_expr;` whose
   binding is never read is dropped. A local that is written but never read is
   kept: its assignment survives, because it is not a pure leaf, and that
-  assignment needs the declaration to write into.
+  assignment needs the declaration to write into. A binding named by a
+  compiler-inserted teardown (`DropEnumPayload`, `DropClosureEnv`) is read too:
+  those statements carry a `LocalId`, not an expression, so the pass reads it
+  off the statement. After `inline_trivial` turns `let b = f(a)` into a pure
+  init, dropping the declaration would leave the teardown on an unbound local.
 - **A pure expression statement.** A bare expression statement with no side
   effect is dropped. `f();` is kept, because the call is the side effect.
 
@@ -78,13 +82,24 @@ one guard per call. See `tests/samples/compile_pass/functions/inline_method_stru
 **Skipped by LSP** ([`../pipeline/config.md`](../pipeline/config.md)). Inlining
 breaks the `HirNodeId` to span mapping that the LSP uses for hover and go-to.
 
-## `uninit_alloc` — skip zero-fill
+## `unzeroed_alloc` — skip zero-fill
 
-`hir_passes/memory/uninit_alloc/`. When a `let arr = T[N];` is **provably
-overwritten** by a following fill loop, `uninit_alloc` sets `uninit_ok` on the
+`hir_passes/memory/unzeroed_alloc/`. When a `let arr = T[N];` is **provably
+overwritten** by a following fill loop, `unzeroed_alloc` sets `uninit_ok` on the
 `HirExprKind::ArrayRepeat`. Codegen then skips the zero-fill and allocates plain
 memory. A buffer on a stack tier keeps its fill, because the free that makes
 the skip safe is only registered on a heap tier.
+
+A `let arr = new T[n];` is matched the same way and stamped
+`DataInit::Unzeroed` instead (through `HirNewArray::set_data_init`, behind
+`HirStmt::set_declared_array_uninit_ok`). Its count is a literal, or a local or
+parameter read bare: `FillCount::Binding`. Such a count is the buffer's length only
+while it keeps the value the allocation read, so the scan refuses a statement
+between the allocation and the loop that writes it, and a loop body that does.
+Only a plain scalar element qualifies (`HirNewArray::may_start_unzeroed`):
+an owning element's store releases the previous occupant of its slot, which would
+be garbage. A frame-resident buffer has no free to register, so the stack-tier
+caveat above does not apply to it.
 
 ```axle
 let arr = i32[1_000_000];        // zero-filled unless the loop below proves it unnecessary
@@ -103,7 +118,7 @@ The match is **narrow**. Each clause is a way the proof could fail:
 | Clause | Accepted form | Refused form |
 |---|---|---|
 | Store | Top-level `local[idx] = rhs`, with `rhs` read-only and not reading `local` | A store nested under a condition, or any other statement touching `local` |
-| Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` | A range that covers a different count |
+| Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
 | Induction | Written only by its own step | Mutated in the body, or its address taken |
 | Aliasing | The buffer is not aliased | Its address is taken |

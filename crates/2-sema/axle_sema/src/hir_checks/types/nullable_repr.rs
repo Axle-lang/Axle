@@ -1,4 +1,4 @@
-//! `T | null` over a value type — `E0001` when `T` owns a resource.
+//! `T | null` over a value type or an inline aggregate — `E0001` when `T` owns a resource.
 //!
 //! A `T | null` is the null pointer when `T` is pointer-shaped
 //! (`axle_hir::nullable::is_tagged`: a class, exception, `string` or heap
@@ -20,7 +20,7 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirProgram, HirType, HirTypeDef};
+use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
@@ -70,16 +70,36 @@ fn report_unrepresentable(
     errors: &mut Vec<SemanticError>,
 ) {
     if let HirType::Nullable(inner) = ty {
-        if let HirType::User(id) = inner.as_ref() {
-            if program.is_value_type(*id) && !program.is_inert_value_type(*id) {
-                let pretty = pretty::pretty_type(&program.types, inner);
-                errors.push(SemanticError::nullable_owning_value_type(&pretty, span));
-            }
+        if owns_a_resource(program, inner) {
+            let pretty = pretty::pretty_type(&program.types, inner);
+            errors.push(SemanticError::nullable_owning_value_type(&pretty, span));
         }
     }
     for child in type_children(ty) {
         report_unrepresentable(program, child, span, errors);
     }
+}
+
+/// Whether `ty`, a nullable's payload, is laid out inline and holds a resource its
+/// teardown would have to release: a value type with an owning field, or a tuple
+/// or a static array with an owning element. A pointer-shaped payload is not
+/// asked: its null is the null pointer, and its release already skips it.
+fn owns_a_resource(program: &HirProgram, ty: &HirType) -> bool {
+    match ty {
+        HirType::User(id) => program.is_value_type(*id) && !program.is_inert_value_type(*id),
+        HirType::Tuple(items) => items.iter().any(|t| holds_a_resource(program, t)),
+        HirType::Array {
+            elem,
+            size: ArraySize::Static(_),
+        } => holds_a_resource(program, elem),
+        _ => false,
+    }
+}
+
+/// Whether a value of `ty`, as an element of an inline aggregate, is or contains a
+/// resource.
+fn holds_a_resource(program: &HirProgram, ty: &HirType) -> bool {
+    ty.names_heap_storage() || owns_a_resource(program, ty)
 }
 
 /// The types `ty` is built out of — what a nullable can hide behind.

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Regression: a blank line makes BufferedReader.readLine build its result
 // from an EMPTY ByteArrayOutputStream, whose toString() allocates
-// `malloc<i8>(len)` with `len == 0`. A zero-length array allocation is a
+// `new i8[len]` with `len == 0`. A zero-length array allocation is a
 // valid empty buffer (header-only), so it must NOT abort — the readLine
 // loop over a file with blank lines is a documented I/O idiom.
 use std::io::BufferedReader;

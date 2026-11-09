@@ -396,7 +396,7 @@ attribute (`LLVMCreateConstantRangeAttribute`), and
 - the RTTI class id (never mutated after allocation);
 - the dynamic-array length header, but only in a program where no allocation
   supersedes another (`HirProgram::has_buffer_realloc`). A grow
-  (`mem/malloc_array.rs`) extends the block in place when the allocator can, and
+  (`mem/new_array.rs`) extends the block in place when the allocator can, and
   rewrites the same header word. `mem/index/length.rs` therefore gates the attach
   on `read::program::array_header_is_write_once`. See
   [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md).

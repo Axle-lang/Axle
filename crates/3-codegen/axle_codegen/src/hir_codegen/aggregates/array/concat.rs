@@ -12,14 +12,16 @@
 //! 1. Pre-evaluate every operand **once, left to right**: each plain element to
 //!    a value, each spread source to its user pointer and runtime length.
 //! 2. `total = Σ(1 per plain) + Σ(len per spread)`.
-//! 3. Allocate a header-bearing heap buffer through `malloc_array_core`, the
-//!    runtime-count path `malloc<T>(n)` uses (a spread total is never a
+//! 3. Allocate a header-bearing heap buffer through `new_array_core`, the
+//!    runtime-count path `new T[n]` uses (a spread total is never a
 //!    compile-time constant).
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>` slot
 //!    is `RefcountInc`-ed as it is copied.
 
 use axle_common::IntBits;
-use axle_hir::{HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId};
+use axle_hir::{
+    DataInit, HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId,
+};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::compare::Signedness;
@@ -90,14 +92,13 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
         class: copy_inc,
         atomicity,
         // A source slot can be null even for a non-nullable `Shared<U>`: sema's
-        // `zero_data` zeroes an owning buffer's capacity (as `array_free` assumes).
+        // `DataInit::Zeroed` clears an owning buffer's capacity (as `array_free` assumes).
         nullability: PointerNullability::MaybeNull,
     };
 
     let prepared = prepare_segments(cg, segments, &elem_hir)?;
     let total = total_length(cg, &prepared)?;
-    let buffer =
-        mem::malloc_array_core(cg, &elem_hir, total, strategy, mem::DataInit::Uninitialised)?;
+    let buffer = mem::new_array_core(cg, &elem_hir, total, strategy, DataInit::Unzeroed)?;
     let base = buffer.expect_pointer("array concat buffer")?;
 
     copy_into(cg, prepared, &elem_hir, base, inc)?;

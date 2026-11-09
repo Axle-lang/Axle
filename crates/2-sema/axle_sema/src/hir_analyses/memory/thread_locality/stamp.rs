@@ -3,7 +3,7 @@
 //! fact onto every refcount node ([`stamp_atomicity`]). See [`super`] for
 //! the algorithm overview.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{
@@ -125,16 +125,19 @@ struct Site {
 /// `Plain` when `class_id` names a proven thread-local class, else the
 /// conservative `Atomic` default (including the `None` — no resolved
 /// class — case).
+///
+/// `escape_causes` names, per escaping class, the seed that put it there; it is
+/// read only to word the refusal and is empty when nothing is recording.
 fn atomicity_for(
     class_id: Option<TypeId>,
     thread_local: &HashSet<TypeId>,
+    escape_causes: &HashMap<TypeId, String>,
     site: Site,
 ) -> RefcountAtomicity {
-    let (atomicity, outcome, detail) = match class_id {
+    let (atomicity, outcome) = match class_id {
         Some(id) if thread_local.contains(&id) => (
             RefcountAtomicity::Plain,
             Outcome::Applied(Reason::ProvenThreadConfined),
-            "no instance of the class reaches a spawned thread",
         ),
         // Two refusals share this default. A class that does reach a `spawn` is
         // answered by the program; a class the pass could not resolve is answered by
@@ -142,21 +145,28 @@ fn atomicity_for(
         Some(_) => (
             RefcountAtomicity::Atomic,
             Outcome::Declined(Blocker::EscapesFrame),
-            "an instance can reach another thread",
         ),
         None => (
             RefcountAtomicity::Atomic,
             Outcome::Declined(Blocker::OpenWorld),
-            "the referent's class is not resolved at this site",
         ),
     };
-    record(move || Decision {
+    record(|| Decision {
         pass: "thread_locality",
         function: Some(site.function),
         node: site.node,
         subject: Subject::RefcountAtomicity,
         outcome,
-        detail: detail.to_string(),
+        detail: match class_id {
+            Some(id) if thread_local.contains(&id) => {
+                "no instance of the class reaches a spawned thread".to_owned()
+            }
+            Some(id) => escape_causes
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| "an instance can reach another thread".to_owned()),
+            None => "the referent's class is not resolved at this site".to_owned(),
+        },
     });
     atomicity
 }
@@ -173,10 +183,15 @@ fn atomicity_for(
 /// `body`) still needs its `atomicity` stamped, or it silently keeps the
 /// conservative `Atomic` default while its normal-exit twin is `Plain` —
 /// two different emitted shapes for what should be one class-wide fact.
-pub(super) fn stamp_atomicity(program: &mut HirProgram, thread_local: &HashSet<TypeId>) {
+pub(super) fn stamp_atomicity(
+    program: &mut HirProgram,
+    thread_local: &HashSet<TypeId>,
+    escape_causes: &HashMap<TypeId, String>,
+) {
     for f in &mut program.functions {
         let mut stamper = AtomicityStamper {
             thread_local,
+            escape_causes,
             function: f.id,
         };
         stamper.visit_block(&mut f.body);
@@ -187,6 +202,8 @@ pub(super) fn stamp_atomicity(program: &mut HirProgram, thread_local: &HashSet<T
 /// node's stamped field.
 struct AtomicityStamper<'a> {
     thread_local: &'a HashSet<TypeId>,
+    /// Why each escaping class escapes, for the journal line of a refusal.
+    escape_causes: &'a HashMap<TypeId, String>,
     /// The function being walked — the site a record names when the node it was
     /// reached through has no id of its own.
     function: FunctionId,
@@ -209,7 +226,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 atomicity,
                 ..
             } => {
-                *atomicity = atomicity_for(*class_id, self.thread_local, site);
+                *atomicity = atomicity_for(*class_id, self.thread_local, self.escape_causes, site);
             }
             // The per-slot co-owning inc of a `Shared<U>` concat element —
             // `copy_inc` is the same resolved class `atomicity_for` reads.
@@ -218,7 +235,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 atomicity,
                 ..
             } => {
-                *atomicity = atomicity_for(*copy_inc, self.thread_local, site);
+                *atomicity = atomicity_for(*copy_inc, self.thread_local, self.escape_causes, site);
             }
             _ => {}
         }
@@ -247,6 +264,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 *atomicity = atomicity_for(
                     *class,
                     self.thread_local,
+                    self.escape_causes,
                     Site {
                         function: self.function,
                         node: None,
@@ -418,7 +436,7 @@ mod tests {
 
         let mut thread_local = HashSet::new();
         thread_local.insert(node);
-        stamp_atomicity(&mut p, &thread_local);
+        stamp_atomicity(&mut p, &thread_local, &HashMap::new());
 
         let HirStmtKind::Expression(awaited) = &p.functions[0].body.stmts[0].kind else {
             panic!("expected an Expression statement");
@@ -480,7 +498,7 @@ mod tests {
         });
 
         let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
-        stamp_atomicity(&mut p, &HashSet::new());
+        stamp_atomicity(&mut p, &HashSet::new(), &HashMap::new());
         let log: Vec<_> = r.take();
         let recorded = log
             .iter()
@@ -495,7 +513,7 @@ mod tests {
     fn test_atomicity_for_thread_local_class_is_plain() {
         let node = TypeId::new(3);
         assert_eq!(
-            atomicity_for(Some(node), &HashSet::from([node]), site()),
+            atomicity_for(Some(node), &HashSet::from([node]), &HashMap::new(), site()),
             RefcountAtomicity::Plain
         );
     }
@@ -505,7 +523,12 @@ mod tests {
     #[test]
     fn test_atomicity_for_escaping_class_is_atomic() {
         assert_eq!(
-            atomicity_for(Some(TypeId::new(3)), &HashSet::new(), site()),
+            atomicity_for(
+                Some(TypeId::new(3)),
+                &HashSet::new(),
+                &HashMap::new(),
+                site()
+            ),
             RefcountAtomicity::Atomic
         );
     }
@@ -522,6 +545,7 @@ mod tests {
             atomicity_for(
                 None,
                 &HashSet::from([TypeId::new(0), TypeId::new(3)]),
+                &HashMap::new(),
                 site()
             ),
             RefcountAtomicity::Atomic
@@ -536,6 +560,7 @@ mod tests {
             atomicity_for(
                 Some(TypeId::new(1)),
                 &HashSet::from([TypeId::new(0)]),
+                &HashMap::new(),
                 site()
             ),
             RefcountAtomicity::Atomic
@@ -579,7 +604,7 @@ mod tests {
             ..Default::default()
         });
 
-        stamp_atomicity(&mut p, &HashSet::from([node]));
+        stamp_atomicity(&mut p, &HashSet::from([node]), &HashMap::new());
 
         let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
             panic!("expected an Expression statement");
@@ -621,7 +646,7 @@ mod tests {
             ..Default::default()
         });
 
-        stamp_atomicity(&mut p, &HashSet::from([node]));
+        stamp_atomicity(&mut p, &HashSet::from([node]), &HashMap::new());
 
         let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
             panic!("expected an Expression statement");
@@ -808,7 +833,7 @@ mod tests {
         let (mut p, node) = program_with_concat(RefcountAtomicity::default());
 
         let thread_local = HashSet::from([node]);
-        stamp_atomicity(&mut p, &thread_local);
+        stamp_atomicity(&mut p, &thread_local, &HashMap::new());
 
         assert_eq!(concat_atomicity(&p), RefcountAtomicity::Plain);
     }
@@ -821,7 +846,7 @@ mod tests {
     fn test_stamp_atomicity_array_concat_escaping_class_is_atomic() {
         let (mut p, _node) = program_with_concat(RefcountAtomicity::Plain);
 
-        stamp_atomicity(&mut p, &HashSet::new());
+        stamp_atomicity(&mut p, &HashSet::new(), &HashMap::new());
 
         assert_eq!(concat_atomicity(&p), RefcountAtomicity::Atomic);
     }

@@ -308,6 +308,7 @@ mod tests {
             extern_from: None,
             visibility: Default::default(),
             name: name.into(),
+            span: sp(),
             params,
             return_type,
             return_clause_written: true,
@@ -528,6 +529,7 @@ mod tests {
         // No class registered — `lookup_type_or_err` pushes E0014 and the
         // ctor falls back to a `Free` stub with no params.
         let ctor = ConstructorDecl {
+            span: sp(),
             params: vec![],
             throws: vec![],
             body: Block::empty(sp()),

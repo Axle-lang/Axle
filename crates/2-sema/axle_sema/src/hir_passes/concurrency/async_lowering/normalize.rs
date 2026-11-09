@@ -260,7 +260,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::ArrayRepeat { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Spawn(_)

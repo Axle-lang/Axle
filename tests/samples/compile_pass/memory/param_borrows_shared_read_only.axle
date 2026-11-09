@@ -47,7 +47,7 @@ fn main() : i32 {
     }
 
     {
-        let p : Shared<Point> = new shared Point(cell, 7); // strong count 1
+        let p : Shared<Point> = share new Point(cell, 7); // strong count 1
         let got : i32 = read_n(p);                         // borrow — no inc/dec
         if (got != 7) { return 99; }
     } // p drops → dec → 0 → Point::drop once

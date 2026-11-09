@@ -19,7 +19,7 @@ class Ring {
     constructor() {
         self.cap = 8;
         self.count = 0;
-        self.data = malloc<i64>(self.cap);
+        self.data = new i64[self.cap];
     }
     pub fn add(mut self, v : i64) : void {
         if (self.count >= self.cap) { return; }

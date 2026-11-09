@@ -71,15 +71,15 @@ impl SemanticError {
     );
 
     def_error!(
-        use_after_free(name: &str) = E0506,
-        "Use of '{name}' after free — the binding was dropped earlier on this path",
-        hint = "Move the read above the `free(...)` call, or rebind the value before reading it."
+        use_after_drop(name: &str) = E0506,
+        "Use of '{name}' after drop — the binding was released earlier on this path",
+        hint = "Move the read above the `drop` statement, or rebind the value before reading it."
     );
 
     def_error!(
-        free_of_borrowed_param(name: &str) = E0514,
-        "Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
-        hint = "Declare it `own {name} : …` to take the transfer, or let the owner free it."
+        drop_of_borrowed_param(name: &str) = E0514,
+        "Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
+        hint = "Declare it `own {name} : …` to take the transfer, or let the owner drop it."
     );
 
     def_error!(
@@ -94,6 +94,15 @@ impl SemanticError {
         hint = "`self` releases `{field}` when it is destroyed, and so does the owner \
                 it is handed to. Create the value where it is to live, give the new \
                 owner a fresh one, or share it as a `Shared<T>`."
+    );
+
+    def_error!(
+        owner_drop_skipped_by_field_move(field: &str) = E0788,
+        "`{field}` is moved out of `self`, and its class's `drop()` would never run",
+        hint = "Returning a field from a method taking `own self` hands that storage \
+                on without tearing the object down, so the user-written `drop()` is \
+                skipped. Return a value created for the caller instead of the field, \
+                give this owner a value of its own, or hold the field as a `Shared<T>`."
     );
 
     def_error!(

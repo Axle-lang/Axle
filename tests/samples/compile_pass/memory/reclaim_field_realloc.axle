@@ -15,11 +15,11 @@ class Grower {
     buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(4);
+        self.buf = new i8[4];
     }
 
     pub fn grow(mut self) : void {
-        let bigger : i8[] = malloc<i8>(64);
+        let bigger : i8[] = new i8[64];
         self.buf = bigger;
     }
 

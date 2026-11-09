@@ -18,10 +18,28 @@
 
 use axle_ast::Span;
 
-use super::{blank_lines_before, LowerCtx, SeqLevel, ALIGN_MAX_SPREAD};
+use super::{run_column, LowerCtx, SeqLevel};
 use crate::comments::{comment_doc, Comment};
 use crate::config::FmtConfig;
 use crate::doc::{concat, layout, text, Doc};
+use crate::source::{blank_lines_before, line_start};
+
+/// What the sequencer puts between two adjacent items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Separation {
+    /// Whatever the author wrote, capped by `max_blank_lines`.
+    Author,
+    /// The author's spacing, measured at this source offset instead of at the
+    /// node: an item a rule moved carries the gap that belonged to the place it
+    /// now fills.
+    AuthorAt(u32),
+    /// At least one blank line, still capped — a boundary the layout owns
+    /// (a class between its fields and its methods, two `use` layers).
+    ForceBlank,
+    /// No blank at all — a run whose order a rule replaced, so the blank
+    /// lines the author wrote between its items no longer mean anything.
+    Glue,
+}
 
 /// Emit a sequence of sibling nodes with their interleaved comments and
 /// blank lines, draining every comment that begins before `end_pos`.
@@ -37,14 +55,23 @@ pub(crate) fn lower_seq<T>(
     end_pos: u32,
     level: SeqLevel,
 ) -> Doc {
-    lower_seq_spaced(cx, items, span_of, lower_one, end_pos, |_, _| false, level)
+    lower_seq_spaced(
+        cx,
+        items,
+        span_of,
+        lower_one,
+        end_pos,
+        |_, _| Separation::Author,
+        level,
+    )
 }
 
-/// [`lower_seq`] with an extra rule: when `force_blank_between(prev, cur)`
-/// holds for two adjacent items, a blank line is guaranteed before `cur`
-/// even if the author wrote none (a class separates its field block from
-/// its methods this way). The forced blank still honours `max_blank_lines`,
-/// so a project that bans blank lines is left untouched.
+/// [`lower_seq`] with an extra rule: what `separate_between(prev, cur)`
+/// answers decides the gap before `cur`. `ForceBlank` guarantees a blank
+/// line even if the author wrote none (a class separates its field block
+/// from its methods this way); `Glue` suppresses any blank; `Author` keeps
+/// the source. A forced blank still honours `max_blank_lines`, so a project
+/// that bans blank lines is left untouched.
 ///
 /// A [`SeqLevel::Item`] entry carrying documentation is forced apart the
 /// same way, so a doc comment always opens a visually separate item instead
@@ -55,7 +82,7 @@ pub(crate) fn lower_seq_spaced<T>(
     span_of: impl Fn(&T) -> Span,
     lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
     end_pos: u32,
-    force_blank_between: impl Fn(&T, &T) -> bool,
+    separate_between: impl Fn(&T, &T) -> Separation,
     level: SeqLevel,
 ) -> Doc {
     let max_blank = cx.cfg.max_blank_lines;
@@ -72,15 +99,28 @@ pub(crate) fn lower_seq_spaced<T>(
         let node_start = span_of(item).start();
         let mut leading = Vec::new();
         let mut documented = false;
+        let mut comment_break = false;
         for c in cx.trivia.take_before(node_start) {
             documented |= level == SeqLevel::Item && c.is_doc();
+            comment_break = c.blank_after;
             leading.push((
                 blank_lines_before(cx.src, c.start, max_blank),
                 comment_doc(&c),
             ));
         }
-        let node_blanks = blank_lines_before(cx.src, node_start, max_blank);
-        let force_blank_before = k > 0 && force_blank_between(&items[k - 1], item);
+        let separation = if k == 0 {
+            Separation::Author
+        } else {
+            separate_between(&items[k - 1], item)
+        };
+        let node_blanks = match separation {
+            Separation::Glue => 0,
+            Separation::Author | Separation::ForceBlank => {
+                gap_before_node(cx, node_start, comment_break, max_blank)
+            }
+            Separation::AuthorAt(anchor) => gap_before_node(cx, anchor, comment_break, max_blank),
+        };
+        let force_blank_before = separation == Separation::ForceBlank;
         let node = lower_one(cx, item);
         let width = flat_width(&node, cx.cfg, avail);
         let trailing = cx.trivia.take_trailing(cx.src, span_of(item).end());
@@ -154,6 +194,18 @@ pub(crate) fn lower_seq_spaced<T>(
     concat(parts)
 }
 
+/// The blank lines between a node and whatever precedes it.
+///
+/// Measured from the node's *line*, not its first byte: a span may open
+/// mid-line (`pub(file) instances`), and walking back from the token would
+/// stop on `pub` and read the field as glued. Never fewer than the blank the
+/// author left under the last leading comment — a reordered run must keep
+/// that separation even when the node that now follows was written glued.
+fn gap_before_node(cx: &LowerCtx, node_start: u32, comment_break: bool, max: usize) -> usize {
+    let from_line = blank_lines_before(cx.src, line_start(cx.src, node_start), max);
+    from_line.max(usize::from(comment_break)).min(max)
+}
+
 /// One lowered sibling node plus the comments bound to it, retained so a run
 /// of trailing comments can be aligned before emission.
 struct SeqEntry {
@@ -184,8 +236,9 @@ struct SeqEntry {
 /// the entry's *alignment run* — a maximal stretch of adjacent entries that
 /// each carry a single-line node plus a trailing comment, unbroken by a
 /// blank line, a leading comment, or a comment-less line. Runs shorter than
-/// two lines, or whose width spread exceeds [`ALIGN_MAX_SPREAD`], collapse to
-/// each line's own width (a single leading space before the comment).
+/// two lines, or whose width spread exceeds `MAX_SPREAD` (`lower/align.rs`),
+/// collapse to each line's own width (a single leading space before the
+/// comment).
 fn align_columns(entries: &[SeqEntry], avail: usize) -> Vec<usize> {
     let mut out: Vec<usize> = entries.iter().map(|e| e.width.unwrap_or(0)).collect();
     let alignable = |e: &SeqEntry, at_run_start: bool| {
@@ -204,25 +257,23 @@ fn align_columns(entries: &[SeqEntry], avail: usize) -> Vec<usize> {
         while j < entries.len() && alignable(&entries[j], false) {
             j += 1;
         }
-        // entries[i..j] is one run; align its comments unless it is a lone
-        // line or too ragged to align without abusive padding.
-        let widths = entries[i..j].iter().filter_map(|e| e.width);
-        let max = widths.clone().max().unwrap_or(0);
-        let min = widths.min().unwrap_or(0);
+        // entries[i..j] is one run; align its comments unless the run is a
+        // lone line, too ragged, or the shared column would push a comment
+        // past the page — the padding is measured before the node is
+        // rendered, so an overflowing line breaks the node it was measured
+        // against and the comment lands at a column no run agrees on; the
+        // output was never a fixed point.
+        let widths: Vec<usize> = entries[i..j].iter().filter_map(|e| e.width).collect();
         let widest_comment = entries[i..j]
             .iter()
             .map(|e| e.comment_width.unwrap_or(0))
             .max()
             .unwrap_or(0);
-        // A column that pushes a comment past the page is not an alignment:
-        // the padding is measured before the node is rendered, so an
-        // overflowing line breaks the node it was measured against and the
-        // comment lands at a column no run agrees on — the output was never a
-        // fixed point.
-        let column_fits = max + 1 + widest_comment <= avail;
-        if j - i >= 2 && max - min <= ALIGN_MAX_SPREAD && column_fits {
-            for col in out.iter_mut().take(j).skip(i) {
-                *col = max;
+        if let Some(col) = run_column(&widths) {
+            if col + 1 + widest_comment <= avail {
+                for c in out.iter_mut().take(j).skip(i) {
+                    *c = col;
+                }
             }
         }
         i = j;

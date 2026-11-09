@@ -43,6 +43,11 @@ const DEFAULT_BUDGET_SECS: u64 = 60;
 const MAX_REPORTED_FAILURES: usize = 32;
 const MUTATION_MAX_PER_SAMPLE: u32 = 8;
 
+/// Where the input being run is written before it runs. A parser that overflows
+/// its stack aborts the process, which no handler sees, so the file is the only
+/// record of what killed the run.
+const LAST_INPUT_PATH: &str = "intensive_fuzz.last";
+
 thread_local! {
     /// Reuse one LLVM `Context` across iterations — opening one is cheap, but
     /// every codegen module interned into a fresh context leaks over a long
@@ -53,6 +58,31 @@ thread_local! {
 /// LLVM target backends register once per process; subsequent
 /// iterations no-op through the [`Once`].
 static LLVM_TARGETS_READY: Once = Once::new();
+
+/// Openers that deepen the tree, each repeated many times by the `nest` mutation.
+///
+/// A byte-level mutation never produces structured depth, so the parser's bounds on
+/// how deep a tree may grow (blocks, `else if` ladders, `defer` chains, generic
+/// arguments, operator and call chains) need a mutation of their own. An overflow
+/// aborts the process rather than panicking, which is why each input is written
+/// to [`LAST_INPUT_PATH`] before it runs.
+const NEST_OPENERS: &[&[u8]] = &[
+    b"{ ",
+    b"(",
+    b"[",
+    b"if (true) { ",
+    b"else if (true) { ",
+    b"defer ",
+    b"Box<",
+    b"1 + ",
+    b".m()",
+    b"() => ",
+    b"match 1 { _ => { ",
+];
+
+/// The fewest and the most times one opener is repeated: enough to pass every bound
+/// the parser keeps, short enough to leave room in the sample.
+const NEST_REPEAT_RANGE: (usize, usize) = (8, 200);
 
 fn xorshift(state: &mut u64) -> u64 {
     let mut x = *state;
@@ -75,7 +105,7 @@ fn mutate(state: &mut u64, src: &[u8]) -> Vec<u8> {
     }
     let nmuts = (xorshift(state) as u32) % (MUTATION_MAX_PER_SAMPLE + 1);
     for _ in 0..nmuts {
-        let kind = xorshift(state) % 6;
+        let kind = xorshift(state) % 7;
         let pos = (xorshift(state) as usize) % out.len();
         match kind {
             0 => out[pos] = out[pos].wrapping_add(1),
@@ -93,6 +123,12 @@ fn mutate(state: &mut u64, src: &[u8]) -> Vec<u8> {
             5 => {
                 let chunk = b" return; }";
                 out.splice(pos..pos, chunk.iter().copied());
+            }
+            6 => {
+                let (fewest, most) = NEST_REPEAT_RANGE;
+                let opener = pick(state, NEST_OPENERS);
+                let repeats = fewest + (xorshift(state) as usize) % (most - fewest + 1);
+                out.splice(pos..pos, opener.repeat(repeats));
             }
             _ => unreachable!(),
         }
@@ -140,8 +176,8 @@ fn load_corpus() -> Vec<Vec<u8>> {
 /// Drive the front + middle + back through one mutated input.
 /// Returns `Ok(())` for a clean pipeline pass (or any expected
 /// early-exit at the lex / parse / sema gates), and `Err(msg)` for a
-/// panic or a `module.verify()` rejection — both are real fuzz
-/// signals.
+/// panic, a codegen refusal of a sema-clean program, or a `module.verify()`
+/// rejection — each is a real fuzz signal.
 fn run_one(input: &[u8]) -> Result<(), String> {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| -> Option<String> {
         let src = str::from_utf8(input).ok()?;
@@ -154,13 +190,20 @@ fn run_one(input: &[u8]) -> Result<(), String> {
         LLVM_TARGETS_READY
             .call_once(|| axle_codegen::ensure_backends_for(TargetSpec::host().triple()));
         LLVM_CTX.with(|context| {
-            let module = hir_codegen::compile_hir_to_module_with_meta(
+            // A sema-clean program codegen refuses is the finding this harness
+            // exists for: `axle check` accepted it, and the first build would
+            // report an internal error for source that checked clean.
+            let module = match hir_codegen::compile_hir_to_module_with_meta(
                 &hir,
                 context,
                 "intensive_fuzz",
                 meta,
-            )
-            .ok()?;
+            ) {
+                Ok(module) => module,
+                Err(error) => {
+                    return Some(format!("codegen refused a sema-clean program: {error:?}"));
+                }
+            };
             module.verify().err().map(|e| {
                 format!(
                     "module.verify() rejected codegen output:\n{}\nIR:\n{}",
@@ -172,7 +215,7 @@ fn run_one(input: &[u8]) -> Result<(), String> {
     }));
     match outcome {
         Ok(None) => Ok(()),
-        Ok(Some(verify_msg)) => Err(format!("VERIFY FAILURE: {}", verify_msg)),
+        Ok(Some(finding)) => Err(format!("CODEGEN FINDING: {}", finding)),
         Err(payload) => {
             // `catch_unwind` returns `Box<dyn Any + Send>` — the
             // stdlib's `panic!` macros stash either a `&'static str`
@@ -200,10 +243,11 @@ fn main() {
 
     let corpus = load_corpus();
     eprintln!(
-        "intensive_fuzz: budget {}s, seed {:#018x}, corpus {} samples",
+        "intensive_fuzz: budget {}s, seed {:#018x}, corpus {} samples; the input being run is in {}",
         budget,
         seed,
         corpus.len(),
+        LAST_INPUT_PATH,
     );
 
     let mut state = seed;
@@ -223,6 +267,8 @@ fn main() {
         if str::from_utf8(&mutated).is_ok() {
             reached += 1;
         }
+        // Best effort: a fuzzer that cannot write its scratch file still fuzzes.
+        let _ = std::fs::write(LAST_INPUT_PATH, &mutated);
         if let Err(msg) = run_one(&mutated) {
             if failures.len() < MAX_REPORTED_FAILURES {
                 failures.push((mutated, msg));

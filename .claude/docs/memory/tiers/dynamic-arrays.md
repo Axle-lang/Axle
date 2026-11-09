@@ -1,6 +1,14 @@
-# Dynamic arrays — `malloc<T>(n)` / `Free(arr)`
+# Dynamic arrays — `new T[n]` / `drop arr`
 
-`malloc<T>(count : i64) : T[]` allocates a libc-backed contiguous buffer of
+`new T[n]` is the one spelling of a dynamic buffer. It lowers to a
+`NewArray` node whose slots are zero before the first write: its `data_init`
+stamp is `DataInit::Zeroed` unless `unzeroed_alloc` proved the buffer overwritten
+first (a plain-scalar buffer only — see [Skipping the clearing
+pass](#skipping-the-clearing-pass)), and the per-element teardown below can rely
+on it for every owning element. The expression `new T[n]` does not exist — not in user code, not in the stdlib —
+and `malloc` is the name of the libc allocator behind the heap tier, nothing more.
+
+`new T[count]` (`count : i64`, any integer expression) allocates a libc-backed contiguous buffer of
 `count` `T` slots. It is the building block under every pure-Axle collection
 (SwissTable `HashMap`, `ArrayList`, …) — fully manual, fully predictable, no
 auto-promotion.
@@ -13,12 +21,12 @@ allocator and about its elements:
 | Buffer | Allocator known from | Release | Why |
 |---|---|---|---|
 | Local with a **constant count** whose region (`ARRAY_HEADER_SIZE` + data) fits `STACK_ALLOC_BYTES_MAX`, **never bound again**, **only indexed or measured**, plain **scalar** elements | its initialiser | none — an entry-block slot in the frame | Nothing outside the frame can reach it, so it needs no allocator call and no free. See [The frame-resident buffer](#the-frame-resident-buffer) |
-| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `free(base)` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
+| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `drop base` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
 | Local or field `T[]` of any other shape | the buffer's own header, at runtime | `__axle_runtime_huge_free(base, n)` | The slot may hold a libc or an mmap'd huge buffer; the dispatcher `munmap`s the one and `libc::free`s the other |
 | Local with a constant count at or above the huge threshold | its initialiser | `__axle_runtime_huge_free(base, total)` | The huge tier is stamped, so the exact size is known |
 | Elements that own something (`Shared<U>`, a class with `drop()`, an owned `string`) | — | per-element walk, then the buffer free above | See [Element cleanup walk](#element-cleanup-walk) |
 
-Whether a bare `free(arr)` alone is safe therefore depends on `T`. Which shape
+Whether a bare `drop arr` alone is safe therefore depends on `T`. Which shape
 each element gets is classified once by `drop_insertion`'s
 `Walker::classify_array_element`; the refcount slot path is codegen's
 `alloc::refcount::emit_dec_is_last`. The dispatcher is described in
@@ -26,7 +34,7 @@ each element gets is classified once by `drop_insertion`'s
 
 ### The constant-count local
 
-A `T[]` initialised by a `malloc<T>(k)` whose count is a compile-time constant
+A `T[]` initialised by a `new T[k]` whose count is a compile-time constant
 below the huge threshold holds exactly the libc buffer its initialiser made.
 `drop_insertion` files its buffer plan (`classify_constant_libc_buffer`) and the
 release is the libc `free` that pairs with the `malloc`.
@@ -56,16 +64,16 @@ leaves its frame, so it is not allocated at all:
 - **Shape.** A literal non-negative count, plain scalar elements (`bool`, `char`,
   the integer and float widths — no `string`, no class, no struct, no pointer),
   and a region of `ARRAY_HEADER_SIZE + count * sizeof(T)` bytes within
-  `limits::STACK_ALLOC_BYTES_MAX`. `HirMallocArray::frame_region_bytes` answers it.
-- **Verdict.** `hir_passes::escape` stamps `HirMallocArray::confinement`
+  `limits::STACK_ALLOC_BYTES_MAX`. `HirNewArray::frame_region_bytes` answers it.
+- **Verdict.** `hir_passes::escape` stamps `HirNewArray::confinement`
   ([`FrameConfinement`](../../../../crates/0-base/axle_hir/src/verdict/confinement.rs))
   `Confined` for such a declaration, in the same mandatory row as the `HeapAlloc`
   escape stamp. Anything it cannot prove stays `Escapes`: the buffer is then the
   heap buffer the rest of this page describes. A body that is not the author's
   synchronous one — a carried generic body, an `async` function, a declaration
   inside an `async` block — is left unstamped.
-- **One classifier.** `HirMallocArray::lives_in_frame` (verdict and shape) is read
-  by `decide_malloc_array`, which `alloc_routing` calls at the allocation site and
+- **One classifier.** `HirNewArray::lives_in_frame` (verdict and shape) is read
+  by `decide_new_array`, which `alloc_routing` calls at the allocation site and
   `drop_insertion` calls (through `allocates_in_frame`) at the release site. The
   tier is `StackAlloca` and the declaration files **no release** — a `free` of a
   frame slot would hand a stack address to the allocator.
@@ -73,27 +81,28 @@ leaves its frame, so it is not allocated at all:
   region and lays the `[capacity | length]` header down at the **allocation
   site**, then returns the pointer past it. The slot is shared by every iteration
   of an enclosing loop and its header is written again on each; the contents are
-  uninitialised, as a `malloc`'s are. The header is laid out for any reader of
+  uninitialised, as a `malloc`'s are, unless the site is a `new T[n]`, whose
+  slot is cleared by one `memset` before the header is laid. The header is laid out for any reader of
   the user pointer, but none reads it: `hir_analyses::len_source` states every
   length of a frame-resident buffer — an index guard and `.length` alike — as the
   constant count. A header load of a slot shared across loop iterations could be
   hoisted by LLVM above the store that writes it, so the constant is what keeps
   the slot sound.
 
-An explicit `free(buf)` names the local, so such a buffer is never confined: a
+An explicit `drop buf` names the local, so such a buffer is never confined: a
 hand-freed buffer stays on the heap.
 
 ## Surface syntax
 
 ```axle
-let buf : i64[]    = malloc<i64>(16);     // contiguous 16 × i64 slot
-let ks  : string[] = malloc<string>(64);  // 64 × i64 string handle
+let buf : i64[]    = new i64[16];     // contiguous 16 × i64 slot
+let ks  : string[] = new string[64];  // 64 × i64 string handle
 buf[0] = 42;
 buf[1] = buf[0] * 2;
-free(buf);                                // explicit, or auto at scope exit
+drop buf;                                // explicit, or auto at scope exit
 ```
 
-`free(arr)` is also inserted automatically by
+`drop arr` is also inserted automatically by
 [`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 
@@ -102,7 +111,12 @@ freeing a stack address corrupts the allocator.
 
 ## Element-type safety matrix
 
-| `T` in `malloc<T>(n)` | `arr[i] = x` | `free(arr)` | Notes |
+A hand `drop arr` takes the row's **scope-exit** release (a local operand reaches
+the very statement the scope exit would have emitted). A hand `drop arr[i]`
+releases the one element and empties its slot, so the walk below still visits
+the siblings and skips it; see [`../runtime/destructors.md`](../runtime/destructors.md#an-explicit-drop).
+
+| `T` in `new T[n]` | `arr[i] = x` | `drop arr` | Notes |
 |---|---|---|---|
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64` | safe | safe | POD bytes |
@@ -150,7 +164,7 @@ scope allocated and filled with fresh payloads** does walk its slots.
 `hir_analyses::ffi_string_ownership::array_elems` upgrades its release when
 four things hold:
 
-1. the buffer came from a `malloc<string>(n)` here — never an alias (a
+1. the buffer came from a `new string[n]` here — never an alias (a
    container's rehash binds `let oldKeys = self.keys` and moves the payloads
    on);
 2. every store is a fresh producer or a literal *whose own value is discarded*;
@@ -169,7 +183,7 @@ expression, and its value is the pointer it just parked in the slot. Written as
 a block's tail —
 
 ```axle
-fn f() : string { let pool = malloc<string>(4); pool[0] = n.toString() }
+fn f() : string { let pool = new string[4]; pool[0] = n.toString() }
 ```
 
 — that pointer is also the caller's, and the per-slot walk frees it out from
@@ -194,6 +208,49 @@ clears condition 2.
   current `self.keys` / `self.values` / `self.data` buffer frees its slots at
   collection drop.
 
+## Skipping the clearing pass
+
+A `new T[n]` is `DataInit::Zeroed` by default: the header records
+`length = count`, so every later reader — the bounds guard, the element walk,
+the program itself — may assume a slot nobody wrote reads `0` or null. How the
+zeros are paid for depends on the tier `alloc_routing` stamped:
+
+| Tier | Zeroed (default) | Uninitialised (proved) |
+|---|---|---|
+| libc heap | `malloc` + `memset` | `malloc` |
+| frame slot | `alloca` + `memset` | `alloca` |
+| huge (constant total over the huge threshold) | `HugeCalloc`: the kernel's fresh pages are the zeros, no `memset` touches them | `HugeAlloc` |
+| shared | `axle_shared_alloc` + `memset` | `axle_shared_alloc` |
+
+`DataInit` is orthogonal to the tier, and the two meet in exactly one place: the
+huge tier picks its allocator from the stamp (`decide_new_array`), and codegen
+clears the buffer itself only when the stamped tier does not
+(`HirAllocStrategy::zeroes_on_allocation`).
+
+`unzeroed_alloc` relaxes the stamp, and only on a proof. The shape it accepts is a
+declaration followed by the loop that fills it:
+
+```axle
+let squares = new i64[n];
+for (i of 0..n) { squares[i] = i * i; }   // every slot written, none read first
+```
+
+- the loop's range is the buffer's own count: a literal, or a local or parameter
+  that nothing between the allocation and the loop writes (`0..n`, not `0..=n-1`),
+  and whose address the function never takes: a store through a pointer to `n`
+  changes the count where no statement names it;
+- the store is at the top level of the body, once per index, over a right-hand
+  side that cannot throw and does not read the buffer;
+- nothing between the declaration and the loop mentions the buffer or can leave
+  the block;
+- the element is a plain scalar. An owning element keeps its zeros whatever the
+  loop does: storing a string into a slot nobody wrote would release a garbage
+  previous occupant.
+
+What the proof does not reach stays zeroed: a collection that allocates more
+capacity than it fills (`ArrayList`, `HashMap`, `StringBuilder`), because the
+loop bound is the length and the buffer holds the capacity.
+
 ## Bounds safety
 
 Index bounds enforcement is split by array kind:
@@ -201,7 +258,7 @@ Index bounds enforcement is split by array kind:
 | Array kind | Header | Bounds check |
 |---|---|---|
 | **Static `T[N]`** (e.g. `i32[5]`) | None (stack) | Sema-stamped `BoundsCheckPolicy`. If range proves `0 ≤ idx < N`, stamp `Elided` and emit a bare GEP. Else `Checked`: codegen emits `icmp uge idx, N` trapping through `axle_panic_oob` (`axle_common::abi::symbol::PANIC_OOB`) |
-| **`malloc<T>(N)` / dynamic `T[]`** | 16-byte `[ capacity \| length ]` at `ptr - ARRAY_HEADER_SIZE` (the user pointer is past it) | Constant `N`: guard against that `N` (LLVM SCEV can drop it in loops). Dynamic or variable length: load at `ptr - 8` and trap on `idx ≥ len`. **Which is used is stamped**, not re-derived: `hir_analyses::len_source` folds it into `HirLenSource` |
+| **`new T[N]` / dynamic `T[]`** | 16-byte `[ capacity \| length ]` at `ptr - ARRAY_HEADER_SIZE` (the user pointer is past it) | Constant `N`: guard against that `N` (LLVM SCEV can drop it in loops). Dynamic or variable length: load at `ptr - 8` and trap on `idx ≥ len`. **Which is used is stamped**, not re-derived: `hir_analyses::len_source` folds it into `HirLenSource` |
 | **SIMD `i8x16.load`** | — | Intentionally `Elided` (no guard) |
 
 The guard logic lives in:
@@ -284,7 +341,7 @@ Where each caller's answer comes from:
   callee only borrows, or a `let k = arr[i]` alias judged by those same rows.
 
 A heap class with no destructor earns the same walk. `alloc_routing` zeroes a
-`malloc<T>(n)` buffer whenever the shared element classifier names a per-slot
+`new T[n]` buffer whenever the shared element classifier names a per-slot
 cleanup, so an unwritten slot is null and the walk skips it — the proof admits
 the malloc without reading a stamp that analysis runs too late to have written.
 A literal writes every slot at construction and is admitted the same way.
@@ -320,12 +377,19 @@ the type parameter is a class nothing overrides the method in.
 #### Why the walk is null-safe
 
 A `FreeString` or `DtorThenFree` walk is null-safe over unwritten capacity
-because such a buffer is zero-filled (`hir_analyses::alloc_routing` stamps
-`zero_data`), so every slot past the logical length is null and skipped.
+because such a buffer is zero-filled (`HirNewArray.data_init` is
+`DataInit::Zeroed`), so every slot past the logical length is null and skipped.
 
-The zero-fill and the walk read the same verdict, which is what keeps them from
-drifting apart: `zero_data_for` asks `ArrayElementCleanup::classify` at the
-widest ownership, and a type it answers `None` for gets no zero-fill.
+A program can also ask for the unwritten buffer itself: `unsafe { new unzeroed
+T[n] }` stamps `DataInit::Unzeroed` at the source. It is a request, not a
+stamp: `alloc_routing` settles it per element
+(`HirNewArray::settle_unzeroed_request`), so an owning element is zeroed all the
+same, and a generic body keeps it until its instances are routed.
+
+The stamp and the walk cannot drift apart because the writers that relax
+it, `unzeroed_alloc` and that request, refuse any element that is not a plain scalar
+(`HirNewArray::may_start_unzeroed`): a buffer whose walk could visit a slot
+nobody wrote is never left uninitialised.
 
 Both that classifier and its twin `slot_ownership::classify` — the one that
 names the per-slot disposition a collection mutator reclaims with — are
@@ -362,7 +426,7 @@ displaced element.
 
 ### Element store reclaim (user code)
 
-A store the user writes — `k[0] = new Big()` on a local `malloc<T>(n)` buffer, or
+A store the user writes — `k[0] = new Big()` on a local `new T[n]` buffer, or
 `self.cells[i] = new Big()` on a `T[]` field — gets the same `ReclaimSlot`
 through `drop_insertion`'s `walk/element_store.rs`, under a proof stricter than
 the teardown walk's.
@@ -399,7 +463,7 @@ the teardown walk's.
 The OLD slot referent is dec'd when overwritten only under the element-store
 proof (see [Element store reclaim](#element-store-reclaim-user-code)):
 
-- an owning buffer is zero-filled at allocation, so fresh slots are null;
+- an owning buffer is zeroed at allocation (`DataInit::Zeroed`), so fresh slots are null;
 - a buffer whose slots are written, never read, takes a `ReclaimSlot` with
   `RefcountDec` / `WeakDec` before each store, so the prior referent is released;
 - any other buffer conservatively **leaks** the prior referent (memory-safe,
@@ -416,10 +480,10 @@ cleanup; a single `libc::free(arr)` fires at scope exit, regardless of how many
 local names refer to the buffer.
 
 ```axle
-let buf : i64[] = malloc<i64>(16)
+let buf : i64[] = new i64[16]
 let alias : i64[] = buf
 // Single `Free(...)` emitted at scope exit, attributed to the
-// origin of `malloc<i64>(16)`. `buf` and `alias` are sibling views.
+// origin of `new i64[16]`. `buf` and `alias` are sibling views.
 ```
 
 ## Reassignment without double-free
@@ -461,7 +525,7 @@ ledger's report rather than recognised by the walker:
   else. A block that has already closed declines, and the buffer leaks;
 - nothing reaches the old backing any more (`Repointed::abandoned`) — no name
   can emit its release, and the buffer leaks unless `local_reclaim` proves the
-  overwrite safe to reclaim before the store. The same shape as `a = malloc()`
+  overwrite safe to reclaim before the store. The same shape as `a = new T[n]`
   overwriting a live pointer;
 - the name was rebound to storage it already reached — a machine no-op, and the
   ledger is left exactly as it was.
@@ -471,8 +535,8 @@ Two refusals keep the successor from becoming a second release:
 - **The reclaim before the store stands down when the release was handed on.**
   The buffer has a releaser, and the name holding it reads the buffer below the
   store, so reclaiming would be a use-after-free before it is a double free.
-- **A release the author writes by hand follows the *name*.** A `free(a)`, a
-  move into a callee, an `own ↔ Shared` transition — `free(a)` releases whatever
+- **A release the author writes by hand follows the *name*.** A `drop a`, a
+  move into a callee, an `own ↔ Shared` transition — `drop a` releases whatever
   `a` holds when it runs, which after the store is the storage it just joined.
   That one is keyed per name and not per backing, because `let b = a` puts two
   names on one storage and the ledger's own withholding can no longer say which
@@ -542,7 +606,7 @@ fn take(own xs : i64[]) : i64 {
 verdict: the parameter owes the release only when its pointer never reaches a
 position that is not a pure load-through.
 
-- Every give-away is one of those positions — `free(xs)`, `return xs`,
+- Every give-away is one of those positions — `drop xs`, `return xs`,
   `sink(own xs)`, `new Holder(xs)`, `spawn` — and so is a `let b = xs` re-bind,
   which is right rather than merely safe: that binding claims the release
   itself.
@@ -569,7 +633,7 @@ storage the hand-off had already given away:
 fn take(own xs : i64[]) : i64 {
     let c = xs;
     let v = c[0];
-    free(xs);       // exit 127: two releases of one buffer
+    drop xs;       // exit 127: two releases of one buffer
     return v;
 }
 ```
@@ -582,7 +646,7 @@ decision and becomes a lookup.
 
 ### A written `own` parameter
 
-A solely-owned parameter the body **writes** — `xs = malloc<i64>(4)` — is one
+A solely-owned parameter the body **writes** — `xs = new i64[4]` — is one
 name holding several values, and a reclaim that reads only locals would release
 none of them past the transferred one. `own_params` retargets such a parameter
 onto its entry binding:
@@ -657,8 +721,8 @@ the only producer that could have filed for it — which is why `let c = b;` on 
 `own` object leaked while the same shape on an `own i64[]` did not.
 
 ```axle
-let buf : i64[] = malloc<i64>(16)
-buf = malloc<i64>(32)    // old 16-elem buffer leaks; no double-free at exit
+let buf : i64[] = new i64[16]
+buf = new i64[32]    // old 16-elem buffer leaks; no double-free at exit
 ```
 
 ## Owned `T[]` *fields* — synthesised destructor
@@ -706,7 +770,7 @@ releases) assumes the `[ capacity | length ]` header:
 - its free base is `ptr - ARRAY_HEADER_SIZE`;
 - a `Checked` index reads the length at `ptr - 8`.
 
-A `malloc<T>(n)` buffer always carries that header — `decide_malloc_array`
+A `new T[n]` buffer always carries that header — `decide_new_array`
 routes the site to the libc or the huge tier, or to a frame slot, and all three
 hold `payload + ARRAY_HEADER_SIZE` — so a `malloc` binding *is* a `T[]` and
 keeps that type.
@@ -789,7 +853,7 @@ declaration produced:
   later `x[i]` still addresses the inline array — nothing refused, nothing
   crashed, the buffer leaked and the reads answering from the wrong memory.
 - **Adopting `HeapOwned<T>`** is a pointer slot and so stores correctly, but
-  re-spells the type: `malloc<T>(n)` is a `T[]`, which assignability refuses
+  re-spells the type: `new T[n]` is a `T[]`, which assignability refuses
   into a `T*`.
 
 So a binding the body re-binds keeps exactly the type its declaration wrote, and
@@ -831,16 +895,16 @@ constructor flows into a dynamic `T[]` slot
   reads the `[capacity|length]` header and dispatches the matching free (see
   above);
 - lays out the `[ capacity | length ]` header in codegen exactly like
-  `malloc<T>(n)` (`aggregates::array::array_repeat` reuses `mem::malloc_array`),
+  `new T[n]` (`aggregates::array::array_repeat` reuses `mem::new_array`),
   returning the user pointer past the header.
 
 The allocation base and the field's `FreeArray` base then match. A bare inline
 `[a, b, c]` literal (`ArrayInit`) is a distinct shape and is not routed here —
-fill a `T[]` field with `malloc<T>(n)`.
+fill a `T[]` field with `new T[n]`.
 
 ## Why not `axle_arena_allocate` for the buffer?
 
-Dynamic arrays from `malloc<T>(n)` are usually long-lived — collection backing
+Dynamic arrays from `new T[n]` are usually long-lived — collection backing
 buffers that survive across many function calls. The arena's per-function reset
 would free the buffer the moment the constructor returns.
 
@@ -848,7 +912,7 @@ A `Shared<T[]>` (refcounted array wrapper) alternative is rejected because it
 doubles the allocation count (header for the array + header for each refcounted
 element) and makes the dec-path recursive.
 
-Plain `malloc<T>(n)` + explicit / auto `free(arr)` is the simplest contract that
+Plain `new T[n]` + explicit / auto `drop arr` is the simplest contract that
 maps cleanly to libc and lets the collection author own the memory lifecycle
 explicitly.
 

@@ -24,7 +24,7 @@ let a : i32[3] = [1, 2, 3];
 
 // After:
 let head : i32[] = [0];
-let tail : i32[] = malloc<i32>(2);  tail[0] = 5; tail[1] = 6;
+let tail : i32[] = new i32[2];  tail[0] = 5; tail[1] = 6;
 let all  : i32[] = [ ...head, 99, ...tail ];   // {0, 99, 5, 6}, length 4, heap
 let cat  : i32[] = head + tail;                // {0, 5, 6}, via `+`
 let cat2 : i32[] = head.concat(tail);          // identical lowering to `head + tail`
@@ -41,7 +41,7 @@ head = { 0 }            tail = { 5, 6 }          (both borrowed, untouched)
   segment 3  Spread(tail)  → copy 2 slots  → [ 0, 99, 5, 6 ]   length 4
 ```
 
-Value: array building without a manual `malloc<T>(n)` + index loop; and it is
+Value: array building without a manual `new T[n]` + index loop; and it is
 the substrate `await all [f(), g()]` and `Async::all(futs)` reuse to
 materialise their `Future<T>[]` buffer (see [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md)).
 

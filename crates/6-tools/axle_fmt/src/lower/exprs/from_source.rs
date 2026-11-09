@@ -15,6 +15,7 @@
 use axle_ast::Expression;
 
 use crate::doc::{text, Doc};
+use crate::lower::verbatim::verbatim_expr;
 use crate::lower::LowerCtx;
 
 /// Emit an integer literal exactly as written — preserving the `0x` / `0b`
@@ -28,6 +29,29 @@ pub(super) fn int_lit(cx: &LowerCtx, e: &Expression, n: i128) -> Doc {
         Some(raw) if is_int_literal_text(raw) => text(raw.to_string()),
         _ => text(n.to_string()),
     }
+}
+
+/// Emit a floating literal exactly as written — keeping an exponent
+/// (`1.0e30`) and trailing zeros — by reading it back from the source span.
+/// The AST keeps only the `f64`, and printing it would expand `1.0e30` into
+/// thirty-one digits, which re-parses to the same value but is not the
+/// author's spelling. Falls back to the numeric form when the span does not
+/// line up on a literal.
+pub(super) fn float_lit(cx: &LowerCtx, e: &Expression, n: f64) -> Doc {
+    let (s, t) = (e.span.start() as usize, e.span.end() as usize);
+    match cx.src.get(s..t) {
+        Some(raw) if is_float_literal_text(raw) => text(raw.to_string()),
+        _ => text(super::atoms::float_to_text(n)),
+    }
+}
+
+/// Whether `s` is the surface form of a floating literal: a leading digit
+/// followed only by digits, a point, an exponent and its sign, or `_`.
+fn is_float_literal_text(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_digit())
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-' | '_'))
 }
 
 /// Whether `s` is the surface form of an integer literal: a leading digit
@@ -52,11 +76,11 @@ pub(super) fn array_repeat_doc(cx: &LowerCtx, e: &Expression) -> Doc {
     let start = e.span.start() as usize;
     let open = match (start..len).find(|&i| bytes[i] == b'[') {
         Some(i) => i,
-        None => return verbatim(cx, e),
+        None => return verbatim_expr(cx, e),
     };
     let mut end = match balanced(bytes, open, b'[', b']') {
         Some(i) => i,
-        None => return verbatim(cx, e),
+        None => return verbatim_expr(cx, e),
     };
     let mut k = end;
     while k < len && (bytes[k] == b' ' || bytes[k] == b'\t') {
@@ -69,7 +93,7 @@ pub(super) fn array_repeat_doc(cx: &LowerCtx, e: &Expression) -> Doc {
     }
     match cx.src.get(start..end) {
         Some(slice) => text(slice.trim().to_string()),
-        None => verbatim(cx, e),
+        None => verbatim_expr(cx, e),
     }
 }
 
@@ -90,14 +114,4 @@ fn balanced(bytes: &[u8], from: usize, open: u8, close: u8) -> Option<usize> {
         i += 1;
     }
     None
-}
-
-/// Emit a node verbatim from the source — a last-resort fallback for a
-/// shape the AST cannot reconstruct when even its span is unusable.
-pub(super) fn verbatim(cx: &LowerCtx, e: &Expression) -> Doc {
-    let (start, end) = (e.span.start() as usize, e.span.end() as usize);
-    match cx.src.get(start..end) {
-        Some(slice) => text(slice.trim().to_string()),
-        None => Doc::Nil,
-    }
 }

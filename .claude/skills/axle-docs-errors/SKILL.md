@@ -23,6 +23,7 @@ catalogue, never invented at a site.
 - @.claude/docs/errors/codes/simd.md — vector builtin dispatch errors and the `@vectorize` width gate.
 - @.claude/docs/errors/codes/internal-and-codegen.md — diagnostics that report a compiler bug rather than a user error, and the `CodegenError` surface.
 - @.claude/docs/errors/codes/unimplemented.md — surface the parser accepts and sema rejects (E0700–E0709), naming the reserved shape and the blocking gap.
+- @.claude/docs/errors/failure-transport.md — what carries an exception between two functions: the `ErrorMask`/`ErrorRanks` escaping set, the failure carried in a signature, and which parts of the model are built.
 
 ## Related
 

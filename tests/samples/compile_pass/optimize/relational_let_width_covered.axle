@@ -3,8 +3,8 @@
 // width written `let` instead of `const`.
 //
 // `const_fold` propagates a local into its uses so a later pass sees the
-// literal, and the difference-bound engine *needs* that literal: `malloc<i8>(c +
-// W)` seeds `meta.length == cap + W` only when one side is a constant. For a
+// literal, and the difference-bound engine *needs* that literal: `new i8[c +
+// W]` seeds `meta.length == cap + W` only when one side is a constant. For a
 // long time only a declared `const` was propagated, so these two spellings —
 // which mean the same thing, since nothing writes either binding — compiled to
 // different facts, and `let` lost every bound in the class.
@@ -20,7 +20,7 @@ class Table {
     constructor(c : i64) {
         self.cap = c;
         let mirror : i64 = 16;
-        self.meta = malloc<i8>(c + mirror);
+        self.meta = new i8[c + mirror];
     }
 
     pub fn set(mut self, slot : i64, ctrl : i8) : void {
@@ -40,7 +40,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let mut seed : i64[] = malloc<i64>(1);
+    let mut seed : i64[] = new i64[1];
     seed[0] = 32;
     let t : Table = new Table(seed[0]);
 

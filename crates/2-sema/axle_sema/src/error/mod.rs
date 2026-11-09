@@ -15,6 +15,7 @@
 //!   per diagnostic family (types, ownership, flow, …).
 
 pub mod code;
+mod code_wire;
 pub mod diag;
 pub mod msg;
 

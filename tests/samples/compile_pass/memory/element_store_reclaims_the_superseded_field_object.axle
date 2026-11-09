@@ -24,7 +24,7 @@ class Row {
     pub(file) cells : Big[];
 
     constructor() {
-        self.cells = malloc<Big>(2);
+        self.cells = new Big[2];
         self.cells[0] = new Big(10);
         self.cells[1] = new Big(20);
     }

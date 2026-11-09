@@ -25,7 +25,7 @@ run_recovering()
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
      ├─ synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
-     ├─ pre-check transforms  (const_fold … escape_promote)
+     ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
      ├─ blocking checks       (32 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
@@ -103,7 +103,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ├────────────────────────────────────────────────────────────┤
 │ 2. Pre-check transforms                                    │
 │    (hir_passes::transforms_schedule::run_pre_check)        │
-│    const_fold                                              │
+│    param_passing (HirParameter::passing, lent `&place`)    │
+│    → const_fold                                            │
 │    → peephole + abs_idiom + array_idioms                   │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
@@ -163,6 +164,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    enum_payload::check      — E0001 (unsupported payload)  │
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
+│    shared_value_type::check — E0789 (`share` of a value)   │
 │    extern_layout::check     — E0749 / E0750                │
 │    catalogued_import::check — E0764                        │
 │    unsupported_features::check  — E0700/E0701/E0705/       │
@@ -187,7 +189,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 4b. Post-check transforms (run_post_check)                 │
 │    inline_trivial → self_tail_call → const_fold_cleanup    │
 │    → peephole_cleanup → safe_field_narrow → licm → cse     │
-│    → dce → branch_outline → uninit_alloc → monotonic_break │
+│    → dce → branch_outline → unzeroed_alloc → monotonic_break │
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
 │    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤
@@ -217,7 +219,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
 │    short_trip · unpredictable_branch                       │
-│    malloc_check_downgrade · assume_utility                 │
+│    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │
 │    access_bytes                                            │
 │    monitor_exclusion                                       │

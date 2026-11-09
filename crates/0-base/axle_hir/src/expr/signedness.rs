@@ -21,7 +21,7 @@ pub enum IndexSignedness {
 /// `arr[i]` GEP. Stamped by `bounds::check_index_access` at lowering
 /// (the only point the `BoundsScope` range info is live), read by
 /// codegen. Mirrors the sema-decides-codegen-transcribes idiom of
-/// [`crate::MallocRuntimeCheck`].
+/// [`crate::ArrayCountCheck`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum BoundsCheckPolicy {
     /// Conservative default — codegen emits `icmp uge idx, N → trap`
@@ -76,7 +76,7 @@ pub enum BoundsCheckPolicy {
 ///
 /// The invariant that keeps the two readings compatible: **a receiver that does
 /// carry a length never reaches codegen stamped `Unknown`.** A static `T[N]` is
-/// [`Const`](Self::Const), a headered `T[]` / `malloc<T>(n)` buffer is
+/// [`Const`](Self::Const), a headered `T[]` / `new T[n]` buffer is
 /// [`Header`](Self::Header) or [`Const`](Self::Const), and every synthesised
 /// access to such a buffer stamps the source it knows. `Unknown` is a statement
 /// about the receiver, not an admission of ignorance about it.

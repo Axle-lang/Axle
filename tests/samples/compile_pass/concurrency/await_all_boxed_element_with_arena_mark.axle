@@ -41,7 +41,7 @@ async fn make(x : i32) : Pair {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let mut prev : Tracker = new Tracker(0, ctr);
     let mut acc : i32 = 0;
     let mut i : i32 = 1;

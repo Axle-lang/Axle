@@ -11,7 +11,7 @@ fn sum(buf : u8[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let buf : u8[] = malloc<u8>(16);
+    let buf : u8[] = new u8[16];
     for (k of 0..4) {
         setU32LE(buf, k * 4, (k + 1) as u32);
     }

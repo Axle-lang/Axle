@@ -42,6 +42,9 @@ pub(in super::super) fn is_reclaimable_local_ty(
         | HirType::HeapOwned(_)
         | HirType::TraitObject { .. } => true,
         HirType::User(tid) => value_dtors.contains(tid) || traits.contains(tid),
+        // `T | null` owns what `T` owns whenever it is not null; the release
+        // skips a null, so superseding a null releases nothing.
+        HirType::Nullable(inner) => is_reclaimable_local_ty(inner, value_dtors, traits),
 
         // A static array is inline in the frame; `Borrow`, `Ptr`, `ArenaRef`
         // and a `Vec` lane name storage somebody else releases. A `string`
@@ -76,7 +79,6 @@ pub(in super::super) fn is_reclaimable_local_ty(
         | HirType::Tuple(_)
         | HirType::Function(_)
         | HirType::Future(_)
-        | HirType::Nullable(_)
         | HirType::Range(_)
         | HirType::TypeParam(_)
         | HirType::Error => false,

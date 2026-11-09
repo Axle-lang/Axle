@@ -25,12 +25,12 @@ class Buffer {
     constructor() {
         self.cap = 2;
         self.len = 0;
-        self.data = malloc<i64>(2);
+        self.data = new i64[2];
     }
 
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
 
         let mut i : i64 = 0;

@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// `new unzeroed` skips the clearing pass of a buffer the program fills itself.
+// A scalar buffer starts unwritten; a buffer of owning elements is zeroed by the
+// compiler all the same, because its scope-exit walk visits every slot and a
+// stale pointer there would be released.
+struct Window {
+    values : i32[];
+}
+
+fn filled(n : i32) : i32 {
+    let mut sum : i32 = 0;
+    let mut scratch : i32[] = new i32[1];
+    unsafe {
+        scratch = new unzeroed i32[n];
+    }
+    for (i of 0..n) {
+        scratch[i] = i;
+    }
+    for (i of 0..n) {
+        sum = sum + scratch[i];
+    }
+    return sum;
+}
+
+fn owning_slots_read_null() : i32 {
+    let mut names : string[] = new string[1];
+    unsafe {
+        names = new unzeroed string[3];
+    }
+    names[1] = "x";
+    return names.length as i32;
+}
+
+fn main() : i32 {
+    if (filled(5) != 10) {
+        return 1;
+    }
+    if (owning_slots_read_null() != 3) {
+        return 2;
+    }
+    return 0;
+}

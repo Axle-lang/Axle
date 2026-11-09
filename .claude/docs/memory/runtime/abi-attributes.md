@@ -49,7 +49,7 @@ flags.
 
 | Attribute | True when |
 |---|---|
-| `nonnull` | `PointerNullability::admits_nonnull_attr` holds. That is the case for a `HeapOwned`, `HeapWeak`, `Borrow` or `ArenaRef` type, which excludes `Nullable<...>`, because Axle's type system rules out null for them. It is also the case for a `HeapShared` parameter whose `nullability` is proven `NonNull`, since a zeroed `malloc<Shared<T>>(n)` slot can hand one out as null. |
+| `nonnull` | `PointerNullability::admits_nonnull_attr` holds. That is the case for a `HeapOwned`, `HeapWeak`, `Borrow` or `ArenaRef` type, which excludes `Nullable<...>`, because Axle's type system rules out null for them. It is also the case for a `HeapShared` parameter whose `nullability` is proven `NonNull`, since a zeroed `new Shared<T>[n]` slot can hand one out as null. |
 | `noundef` | Always. Axle parameters are fully initialised at every call site. |
 
 `bool`, `i32` and similar scalars get `noundef` but not `nonnull`, since they
@@ -88,7 +88,10 @@ pointer parameters therefore gets no structural `noalias`.
 `param_abi_type` lowering. A pointer-like type, `String`, an `Array`, a raw
 `Ptr`, a function pointer or a non-handle `User(id)` counts. A `User(id)` is
 decided by `HirTypeDef::param_abi_is_pointer`, so a class, an exception and a
-trait all count. Stdlib handle classes lower to `i64` and do not.
+trait all count. Stdlib handle classes lower to `i64` and do not. A parameter
+stamped `ByAddress` (a `mut` struct) is a pointer whatever its type says, and
+counts as a pointer sibling: it forfeits the structural `noalias` of an `own`
+pointer beside it, and earns no `readonly` or `writeonly`.
 
 ## Why it matters
 

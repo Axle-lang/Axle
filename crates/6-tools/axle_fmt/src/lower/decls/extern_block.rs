@@ -52,9 +52,9 @@ impl TopItem<'_> {
     /// block rather than around its first member.
     pub(crate) fn span(&self) -> Span {
         match self {
-            TopItem::One(decl) => decl.span,
+            TopItem::One(decl) => decl.extent,
             TopItem::ExternBlock { start, members, .. } => match members.last() {
-                Some(last) => Span::new(*start, last.span.end()),
+                Some(last) => Span::new(*start, last.extent.end()),
                 None => Span::dummy(),
             },
         }

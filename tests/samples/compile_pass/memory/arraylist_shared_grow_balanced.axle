@@ -42,7 +42,7 @@ fn main() : i32 {
         let list : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
         let mut i : i32 = 0;
         while (i < 20) {
-            let g : Shared<Guard> = new shared Guard(cell);
+            let g : Shared<Guard> = share new Guard(cell);
             list.add(g);
             i = i + 1;
         }

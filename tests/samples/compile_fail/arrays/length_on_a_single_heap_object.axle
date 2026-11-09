@@ -9,7 +9,7 @@
 // answered whatever the allocator had left in front of the block.
 //
 // The receiver must now be an array type, `T[N]` or `T[]`, including behind a
-// pointer wrapper. A `malloc<T>(n)` buffer is one; a `new Cell()` is not.
+// pointer wrapper. A `new T[n]` buffer is one; a `new Cell()` is not.
 
 class Cell {
     pub n : i32;

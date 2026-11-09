@@ -27,8 +27,6 @@
 //! E0001 stands for "type or shape mismatch" in many named factories
 //! (`error::msg::*`); splitting it per shape would change what users observe.
 
-use std::fmt;
-
 /// Semantic error code for classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
@@ -57,14 +55,14 @@ pub enum ErrorCode {
     E0028, // Cross-crate item exists but is not `pub`
     E0029, // Class method signature does not match the trait contract
     E0030, // Method called through a trait is not in its contract
-    E0031, // `new shared` on a stdlib handle class (i64 handle can't be refcounted)
+    E0031, // `share new` on a stdlib handle class (i64 handle can't be refcounted)
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
     E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
     E0036, // Cross-crate item does not exist in the named dependency
     E0037, // Signed and unsigned integers mixed in one operation
     E0038, // Unary `-` applied to an unsigned integer
-    E0039, // `Shared::wrap` / `Shared::try_unwrap` on a payload that is not a class
+    E0039, // `share` / `unshare` on a payload that is not a class
     E0040, // `super(...)` in a class that declares no base class
     E0041, // `super(...)` where no class up the base chain declares a constructor
     E0281, // mut<T> parameter declared but never mutated
@@ -147,7 +145,7 @@ pub enum ErrorCode {
     /// Conditional consume: one branch consumed the binding, another reached past it without
     /// consuming, and a later read merges them into a `MaybeConsumed` state.
     E0505,
-    /// Use after free — a binding read after `free(x)` has dropped it.
+    /// Use after free — a binding read after `drop x` has dropped it.
     E0506,
     /// `spawn fn(&local, …)` — argument captures the address of a caller-local.
     E0509,
@@ -157,13 +155,13 @@ pub enum ErrorCode {
     /// A local of a `Closeable`-implementing class went out of scope without a visible `close()`
     /// call.
     E0511,
-    /// Reserved: `malloc<T>(n)` over a refcounted or destructor-bearing element compiles safely
+    /// Reserved: `new T[n]` over a refcounted or destructor-bearing element compiles safely
     /// through a per-element `FreeArray` walk, so no diagnostic is needed.
     E0512,
     /// A `borrowed` / `mut` reference binding escapes the owner that lent it — returned from the
     /// function, or stored into a field.
     E0513,
-    /// `free(p)` where `p` is a parameter the callee only borrowed.
+    /// `drop p` where `p` is a parameter the callee only borrowed.
     E0514,
     /// `for … of <expr>` iterable is none of a `Range<T>`, an array, or a class that declares an
     /// iteration protocol (`hasNext` / `next`, or `nextSlot` / `elementAt`).
@@ -385,54 +383,22 @@ pub enum ErrorCode {
     E0785,
     /// One method is answered twice in one impl block.
     E0786,
-}
-
-/// Defines both directions of the stable wire spelling from a single
-/// variant list. `stable_id`'s `match` is exhaustive, so adding an
-/// `ErrorCode` variant without listing it here is a compile error —
-/// the spelling table can't silently fall out of sync with the enum.
-macro_rules! error_code_wire {
-    ($($code:ident),* $(,)?) => {
-        impl ErrorCode {
-            /// Stable wire spelling (`"E0001"`). Source of truth for
-            /// encoding the code across the LSP boundary, decoupled from
-            /// `Debug`/`Display` so a derive change can't shift it.
-            pub fn stable_id(&self) -> &'static str {
-                match self {
-                    $(ErrorCode::$code => stringify!($code),)*
-                }
-            }
-
-            /// Inverse of [`ErrorCode::stable_id`]: parse a wire spelling
-            /// back into a code, or `None` if it names no known slot.
-            pub fn from_stable_id(s: &str) -> Option<Self> {
-                match s {
-                    $(_ if s == stringify!($code) => Some(ErrorCode::$code),)*
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-error_code_wire!(
-    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0012, E0013, E0014,
-    E0015, E0016, E0017, E0018, E0019, E0021, E0022, E0026, E0027, E0028, E0029, E0030, E0031,
-    E0032, E0033, E0034, E0036, E0037, E0038, E0039, E0040, E0041, E0281, E0283, E0292, E0293,
-    E0294, E0501, E0502, E0504, E0505, E0506, E0509, E0510, E0511, E0512, E0513, E0514, E0517,
-    E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0610, E0700, E0701, E0705,
-    E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
-    E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0733,
-    E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745, E0747,
-    E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760,
-    E0761, E0762, E0763, E0764, E0765, E0766, E0767, E0769, E0770, E0772, E0773, E0774, E0775,
-    E0776, E0777, E0778, E0779, E0780, E0781, E0782, E0783, E0784, E0785, E0786,
-);
-
-impl fmt::Display for ErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.stable_id())
-    }
+    /// `new unzeroed T[n]` outside an `unsafe { … }` block: its slots are left unwritten.
+    E0787,
+    /// A method taking `own self` moves a field of `self` out — a `return` of it, directly or
+    /// through a local — while the class runs a user-written `drop()`, which the move would skip.
+    /// Raised by `hir_checks::ownership::receiver_move`.
+    E0788,
+    /// `share` of a `struct` or `enum` value: no pointer to move behind a refcount header.
+    E0789,
+    /// A float as the key of a hashing collection: `NaN != NaN`, so a stored key is never found.
+    E0790,
+    /// A carried-body collection of a nullable `struct` or `enum`: null and absent coincide.
+    E0791,
+    /// A function with a `mut` struct parameter, which takes the caller's value by address, named
+    /// as a function value: a call through a value passes every argument by value.
+    /// Raised by `hir_checks::unsupported_features`.
+    E0792,
 }
 
 #[cfg(test)]

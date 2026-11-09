@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirReallocSource, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
+use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
@@ -209,33 +209,39 @@ pub struct HirStructInit {
     pub name_span: axle_diagnostics::Span,
 }
 
-/// `malloc<T>(count)` — typed array allocation payload.
+/// `new T[count]` — typed array allocation payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirMallocArray {
+pub struct HirNewArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_malloc_array`.
+    /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array`.
     pub strategy: HirAllocStrategy,
     /// Whether codegen must emit a runtime guard on `count`. Sema
-    /// downgrades to [`MallocRuntimeCheck::None`] when `count` is
+    /// downgrades to [`ArrayCountCheck::None`] when `count` is
     /// provably positive.
-    pub runtime_check: MallocRuntimeCheck,
-    /// Whether codegen must zero the data region after allocation. Stamped
-    /// `true` by `alloc_routing` when the element type carries a per-element
-    /// teardown (the shared classifier `ArrayElementCleanup::classify_with_facts`
-    /// names one — a `Shared<U>` slot, or an owned class, which owns its heap
-    /// allocation whether or not it declares a destructor). `malloc` leaves
-    /// data uninitialised by contract and the header writes `length = count`,
-    /// so the scope-exit `FreeArray`/`DropArray` per-element walk would
-    /// `RefcountDec` / `dtor` a garbage pointer in any slot never written
-    /// (e.g. an `ArrayList` capacity beyond its length). Zeroing makes an
-    /// unwritten slot null, so that per-element teardown is a null-safe
-    /// no-op. POD-element arrays stay `false` (no per-element walk, no cost).
+    pub runtime_check: ArrayCountCheck,
+    /// What the data region holds on return — see [`DataInit`]. Zeroed unless
+    /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
+    /// fully written before any read or teardown. Written through
+    /// [`Self::set_data_init`] by three callers that run before `alloc_routing`
+    /// derives the tier from it: the builder (the written request),
+    /// `unzeroed_alloc` and the calloc elision of `array_idioms` (the proofs, which
+    /// only move toward `Unzeroed`), and `settle_unzeroed_request` (which moves a
+    /// request back to `Zeroed` for an element that owns something).
+    ///
+    /// The header records `length = count`, so the scope-exit per-element walk
+    /// over an owning-element buffer visits every slot: zeroed slots read as
+    /// null and release nothing (an `ArrayList` capacity beyond its length), where
+    /// an uninitialised slot would be a garbage pointer.
+    ///
+    /// Persisted: a generic body carried in the stdlib metadata arrives with the
+    /// proof already made, and a decoded default would put the clearing pass
+    /// back. [`DataInit::Zeroed`] is the safe direction for a blob that predates it.
     #[serde(default)]
-    pub zero_data: bool,
+    pub data_init: DataInit,
     /// The buffer this allocation **supersedes**, when the surrounding
-    /// malloc / copy / free is one `realloc` written out — see
+    /// allocate / copy / free is one `realloc` written out — see
     /// [`crate::HirReallocSource`]. Stamped by
     /// `axle_sema::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
     /// the free it subsumes, so a consumer that ignores this field would emit an

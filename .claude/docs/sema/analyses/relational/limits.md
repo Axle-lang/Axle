@@ -109,7 +109,7 @@ and the oracle would both have to be built before either could be evaluated.
 ## Allocation relationships the HIR does not carry
 
 `HirAllocStrategy` decides how **one** allocation is made. One relationship
-between allocations is stamped: `HirMallocArray::supersedes`, which records
+between allocations is stamped: `HirNewArray::supersedes`, which records
 the `malloc` / copy / `free` idiom that `realloc_idiom` folds into a single
 `realloc`. The stamp is skipped by serialisation and by the stdlib build,
 because it names node ids from the body it was recognised in.

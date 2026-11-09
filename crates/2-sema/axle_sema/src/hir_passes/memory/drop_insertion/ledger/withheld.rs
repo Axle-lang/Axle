@@ -74,13 +74,13 @@ pub(in super::super) fn withheld_by_name(
 ///
 /// * **moved out** — passed as an `own` argument, stored into an outliving
 ///   place, spawned. The new holder releases it;
-/// * **explicitly released** — `free(local)`, or a handle the author
-///   `free(local)`. A `close()` is not one of them: it releases the
+/// * **explicitly released** — `drop local`, or a handle the author
+///   `drop local`. A `close()` is not one of them: it releases the
 ///   resource, never the registration, which the compiler owns and stamps;
 /// * **index escaped** — a handle whose `rawHandle()` this body read. The
 ///   number it answered has a holder no name in the HIR reaches, so the scope
 ///   releases nothing;
-/// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
+/// * **consumed by a transition** — `share x` / `unshare s`
 ///   reclaim the operand's storage in their own lowering;
 /// * **held by the caller** — every parameter whose convention is not `own`.
 ///   `Borrowed` and `Mutable` both read "caller retains ownership", so storage

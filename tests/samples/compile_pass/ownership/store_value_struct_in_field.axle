@@ -33,7 +33,7 @@ class Board {
 
     constructor() {
         self.origin = Point { x: 0, y: 0 };
-        self.slots = malloc<Point>(4);
+        self.slots = new Point[4];
         self.nested = Pair {
             a: Point { x: 0, y: 0 },
             b: Point { x: 0, y: 0 },

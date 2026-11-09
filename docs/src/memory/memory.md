@@ -115,7 +115,7 @@ don't choose — the compiler proves the right one.
 | **Stack**        | The object provably never escapes its declaring scope.                                                                                                      | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                                 |
 | **Arena**        | The object escapes its scope but not the function: no `return`, `throw`, `spawn`, or store into an escaping owner.                                          | one bump of a cursor     | The function's exit (or the end of a loop iteration) rewinds the arena in bulk.        |
 | **Heap (owned)** | The object outlives its scope but only one owner ever holds it, or it is a stdlib handle, or the arena cannot take it.                                     | one `malloc`             | Single owner is dropped → destructor (if any) → `free`.                                |
-| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it.                    | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.                        |
+| **Shared**       | You wrote `share new T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it.                    | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.                        |
 
 The tiers form a ladder from cheapest to most flexible. The
 compiler always tries the cheapest tier that is provably safe and
@@ -226,7 +226,7 @@ fn make() : Point {
 
 // (3) SHARED: you asked for a refcounted handle another owner can hold.
 fn shared_use() : i64 {
-    let p = new shared Point(3, 4);    // HIR: shared Point(3, 4)
+    let p = share new Point(3, 4);    // HIR: shared Point(3, 4)
     return p.x + p.y;                  // atomic dec at scope exit → free
 }
 ```
@@ -344,15 +344,16 @@ fn share(p : Shared<Point>) : void {
 
 | Form              | The callee may…                                | Ownership         |
 |-------------------|------------------------------------------------|-------------------|
-| `p : T` (default) | read `p` only, for the duration of the call    | stays with caller |
+| `p : T` (default) | read `p`, for the duration of the call (by contract) | stays with caller |
 | `mut p : T`       | read **and mutate** `p` in place               | stays with caller |
 | `own p : T`       | do anything, including store or free `p`       | **transferred** to callee |
 | `p : Shared<T>`   | take a co-owning refcounted reference          | shared            |
 
 `mut` and `own` are **prefix qualifiers** (they sit before the
-name). They don't change the runtime representation — a parameter
-still compiles to one pointer regardless. Only the *contract*
-differs, and that contract is what lets escape analysis work:
+name). For a class a parameter compiles to one pointer whatever the prefix,
+and only the *contract* differs; a `struct` under `mut` is the caller's own
+storage passed by address, and a scalar or an enum is passed by value. The
+contract is what lets escape analysis work:
 
 - **Borrowed (default)** params cannot be stored, returned, or
   sent to a task — they end with the call. Because the callee
@@ -471,6 +472,115 @@ Implementation details live in this section's deep-dive pages:
 exact atomic ordering on each refcount op in [Refcount and
 transitions](./refcount-and-transitions.md), and the allocation
 routing in [Escape analysis and promotion](./escape-and-promotion.md).
+
+---
+
+## Allocating a buffer: `new T[n]`
+
+An object is `new C(…)`; a buffer is `new T[n]`. The element type is written,
+never inferred, so the size of what you allocate is on the line that allocates
+it:
+
+```axle
+let a : i32[] = new i32[4096];     // 4096 slots, every one 0
+let cells : Cell[] = new Cell[8];  // 8 slots, every one null
+let flags = new bool[n + 1];       // the count may be any integer expression
+```
+
+The slots start **zeroed**: `0`, `false`, `null`. Reading a slot you never wrote
+is therefore defined, never leftover bytes from an earlier allocation. The
+buffer is released at the end of its scope like any owner, or earlier with
+`drop`; a buffer of owning elements (objects with a destructor, `string`,
+`Shared<T>`) releases each slot first.
+
+`new T[n]` is the heap buffer. A fixed-size array whose length is part of its
+type (`i32[4]`) is a different thing: it lives inline, with no allocation.
+
+### Skipping the clearing: `new unzeroed`
+
+Zeroing is what makes a buffer safe to read, and it costs a pass over memory the
+program may be about to overwrite. A buffer you fill yourself can start
+unwritten:
+
+```axle
+fn squares(n : i64) : i64[] {
+    unsafe {
+        return new unzeroed i64[n];   // slots hold whatever the allocator left
+    }
+}
+```
+
+`new unzeroed` is only accepted inside an `unsafe { }` block (error `E0787`
+otherwise): it is your promise that every slot is written before it is read. A
+buffer of owning elements (`string`, objects with a destructor, `Shared<T>`) is
+zeroed anyway, because releasing it visits every slot and a stale pointer would
+be freed.
+
+---
+
+## Releasing by hand: `drop`
+
+Most releases need no statement: the compiler ends an owner's life at its
+scope exit. `drop x;` is for the ones you want earlier — a buffer you are done
+with, an object a loop replaces each turn.
+
+```axle
+let mut buf : i32[] = new i32[1024];
+// ... use buf ...
+drop buf;                    // released here, not at the end of the scope
+```
+
+`drop` is a prefix statement, like `return`: the operand follows it bare, and
+`drop(buf)` is refused. It ends the value's life with the release its scope
+exit would have taken: an object runs its destructor first and goes back to the
+allocator, an array of owning elements releases every element before its
+buffer, and which tier the memory returns to is the compiler's business.
+
+**What `drop` accepts.** An owned object, a dynamic `T[]` and a raw `ptr`. It
+refuses what has nothing to give back: a `Shared<T>` or `Weak<T>` (released by
+its refcount), a static `T[N]` (inline storage), an arena reference (reclaimed
+when its arena rewinds), and a field of a `Shared<T>` (the block releases its
+own fields). A field or a slot of a **borrowed** parameter is refused too
+(`E0514`): it is the caller's, and the caller releases it at its own scope
+exit.
+
+**What `drop` leaves empty.** The place you named, and every other name for the
+same storage:
+
+```axle
+let mut a = h.buf;
+drop a;
+let x = h.buf[0];            // E0506: h.buf was released through `a`
+```
+
+A field (`drop h.buf`) and a slot written with a constant index (`drop a[0]`)
+are places of their own: reading one afterwards, or dropping it twice, is
+`E0506`. Refill it (`h.buf = new i32[4]`) and it is live again. A slot
+written with a variable index (`drop a[i]`) cannot be named at compile time, so
+`drop` empties the slot at run time instead: the array's own teardown skips it
+and still releases its siblings, and a second `drop` of the same slot does
+nothing.
+
+**What `drop` does not do.** It cannot release on one path only and let the
+other path's scope exit take over: a local dropped inside an `if` is not
+released when the condition is false. Drop it on every path, or not at all.
+
+**Releasing on one path: `x = null`.** A variable that may be released early
+says so in its type. A `T | null` owns what it holds while it is not null, and
+assigning `null` releases that value; the scope exit then releases whatever is
+still there, and does nothing when the variable is empty. The same holds for a field
+(`h.buf = null`) and for a slot of a `(T | null)[]` (`slots[i] = null`). The price of the
+type is a proof at each use: `buf[i]`, `buf.length` and a method call on a `T | null` are
+refused until `if (buf != null)`, `?.` or `??` has narrowed it.
+
+```axle
+let mut buf : i32[] | null = new i32[1024];
+if (done) { buf = null; }    // released here on this path only
+// scope exit: releases buf if it still holds a buffer
+```
+
+`drop` itself refuses a nullable operand and points at the assignment: two
+spellings for one release would leave the reader asking whether they differ.
 
 ---
 

@@ -17,9 +17,9 @@ class Holder {
 
     constructor(pick : bool) {
         if (pick) {
-            self.child = new shared Node(1);
+            self.child = share new Node(1);
         } else {
-            self.child = new shared Node(2);
+            self.child = share new Node(2);
         }
     }
     pub fn value(self) : i32 {

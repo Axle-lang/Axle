@@ -42,7 +42,7 @@ use std::text::{addrAsPtr, bufferAddr, bytesToString};
  * site more than the case is worth.
  */
 fn cwd() : string {
-    let buf : i8[] = malloc<i8>(PATH_BYTES);
+    let buf : i8[] = new i8[PATH_BYTES];
     let n : i64 = getCwd(addrAsPtr(bufferAddr(buf)), PATH_BYTES);
     if (n <= 0) { return ""; }
     return bytesToString(buf, n);
@@ -85,7 +85,7 @@ fn argc() : i32 {
  * @param index  position in argv; `0` is the program name
  */
 fn __argAt(index : i32) : string {
-    let buf : i8[] = malloc<i8>(ARG_BYTES);
+    let buf : i8[] = new i8[ARG_BYTES];
     let n : i64 = argAtInto(index, addrAsPtr(bufferAddr(buf)), ARG_BYTES);
     if (n <= 0) { return ""; }
     return bytesToString(buf, n);
@@ -141,7 +141,7 @@ fn getEnv(key : string) : string {
     // answer acted on, not an error reported.
     let mut size : i64 = ENV_VALUE_BYTES;
     while (size <= ENV_VALUE_MAX_BYTES) {
-        let buf : i8[] = malloc<i8>(size);
+        let buf : i8[] = new i8[size];
         let n : i64 = envGet(key, addrAsPtr(bufferAddr(buf)), size);
         if (n > 0) {
             return bytesToString(buf, n);

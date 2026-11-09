@@ -53,3 +53,9 @@ Two of those are traps a diagnosis walks into: a fact read off a
 silently, and a guard that has come back is not always the guard that
 left — ask *which function emitted the instruction* before asking why a
 fact was lost.
+
+## Shortcuts, and when the bug is a sweep
+
+- `axle-guide-mcp` — the same bisection through bounded tools (`axle_check`, `axle_hir fn:`, `axle_llvm grep:`, `axle_why`, `axle_own`, `axle_verify`) instead of re-reading dumps; read the error class first and rebuild the **release** server after a compiler change.
+- `axle-guide-findery` — find the code, the page and the test for a symptom before reading files.
+- A single symptom is this skill. **Many** suspected bugs across the tree is `axle-guide-bug-hunt`, with one `axle-hunt-*` map per region.

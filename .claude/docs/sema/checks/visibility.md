@@ -23,7 +23,7 @@ one before it did; the fifth names a **set of types**.
 
 | `axle_ast::Visibility` | marker | admits |
 |---|---|---|
-| `Private` | *(none)* | the declaring class — for a `struct` or `enum`, the declaring file |
+| `Private` | *(none)* | the declaring class — for a `struct` or `enum`, **open**: as visible as the struct itself (`Public`), narrowed only by a written rung |
 | `Derived` | `pub(derived)` | the declaring class and every type deriving from it |
 | `File` | `pub(file)` | the file the declaration is in |
 | `Crate` | `pub(crate)` | the crate the declaration is in |

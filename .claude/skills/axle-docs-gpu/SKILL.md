@@ -1,6 +1,6 @@
 ---
 name: axle-docs-gpu
-description: "Axle GPU compute design — the `@gpu` annotation and kernel ID, kernel restrictions as sema rules, the `axle_gpu_enqueue_v1` / `axle_gpu_await_v1` runtime ABI, the fat-binary (PTX / SPIR-V / AMDGPU) picker, and the implementation phases. STATUS SPEC ONLY — no GPU code exists in the tree; load to read intent, never to cite a shipped behaviour."
+description: "Axle GPU compute design — the `@gpu` annotation and kernel ID, kernel restrictions as sema rules, the `axle_gpu_enqueue_v1` / `axle_gpu_await_v1` runtime ABI, the fat-binary (PTX / SPIR-V / AMDGPU) picker and the implementation phases. STATUS: SPEC ONLY — no GPU code exists in the tree. Use to read intent or check a proposed design against what the pages decided, never to cite a shipped behaviour."
 ---
 
 # Axle — GPU compute (SPEC ONLY)

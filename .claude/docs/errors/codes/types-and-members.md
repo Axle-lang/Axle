@@ -22,7 +22,7 @@ The codes group by the mistake a user makes:
   aggregates.
 - **Breaking a trait or inheritance contract** — E0026, E0029 to E0033, E0040,
   E0041, E0777, E0779 to E0786.
-- **Sharing an object wrongly** — E0031, E0034, E0039: a refcount header is
+- **Sharing an object wrongly** — E0031, E0034, E0039, E0789: a refcount header is
   missing or sits on a value that has no class under it.
 - **Declaring what the compiler does not read** — E0003, E0004, E0011, E0012,
   E0720, E0775, E0778: a name, an annotation, a visibility marker or a
@@ -311,17 +311,19 @@ notice is to already suspect it.
 `u64::MAX`); `0 - x` stays legal too, because a subtraction from zero says out
 loud that it is one.
 
-## Shared allocation & construction (E0031, E0034, E0039)
+## Shared allocation & construction (E0031, E0034, E0039, E0789)
 
 A `Shared<T>` is a refcounted block with a `{strong, weak}` header in front of
-the object's fields. Three constructions put a value where that header is
+the object's fields. Four constructions put a value where that header is
 missing or wrong, and each one is refused.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0031 | `new shared T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `new shared {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
+| E0031 | `share new T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `share new {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
 | E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/types/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
-| E0039 | `Shared::wrap(x)` / `Shared::try_unwrap(s)` where the payload has no class beneath its pointer wrappers | `` `Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`shared_transition_call`) | `concurrency/shared_wrap_non_class.axle` |
+| E0039 | `share x` / `unshare s` where the payload has no class beneath its pointer wrappers | `` `{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share`, `unshare`) | `concurrency/shared_wrap_non_class.axle` |
+| E0039 | an ownership verb whose operand is in the wrong tier: `share` of a `Shared<T>` or `Weak<T>`, `unshare` / `downgrade` of anything but a `Shared<T>`, `upgrade` of anything but a `Weak<T>` | `` `{verb}` takes {takes}, but the operand is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`refuse_operand_tier`) | `memory/share_of_a_shared_handle.axle`, `unshare_of_an_owned_object.axle`, `downgrade_of_an_owned_object.axle`, `upgrade_of_a_shared_handle.axle` |
+| E0789 | `share x` where `x` is a `struct` or `enum` value (nullable included), not an owned pointer | `` `{found}` is a struct or an enum value, which has a single owner and cannot be shared `` | `hir_checks/types/shared_value_type.rs` | `memory/share_of_a_struct.axle`, `memory/share_of_an_enum.axle`, `memory/share_of_an_enum_with_a_payload.axle`, `memory/share_of_a_nullable_struct.axle` |
 
 ```axle
 class Report {
@@ -342,12 +344,21 @@ unrelated memory and corrupt the heap, a segfault rather than a diagnostic.
 
 E0039 rests on the same fact. Both transitions move an object's **fields** behind
 a refcount header, copying the size of the source type, so a primitive has neither
-fields to copy nor a size the allocator was told about. `Shared::wrap(malloc<T>(n))`
+fields to copy nor a size the allocator was told about. `share new T[n]`
 is not this case: an array operand is the allocation itself, typed as the handle
 (`share_array_allocation` in the same module).
 
-**Fix:** construct the value shared (`new shared T(…)`), share an existing value
-(`Shared::wrap(new Foo(…))`, which `Shared::try_unwrap` recovers), or copy a
+E0789 is the value-type half. `HirType::User(id)` spells a class and a struct the
+same way, and whether `id` is a value is read off its definition, which a body being
+lowers cannot see for a type declared further down, so the check runs once the type
+table is whole (`shared_value_type`). It reads the operand's *type*: a bare `User(id)`
+(or a nullable of it) is a value, while `new Rect()` is a `HeapOwned` pointer and shares
+like a class, so `Shared<Rect>` as a written type stays legal. Codegen has no lowering
+for a value operand: the refcounted block wraps an object *pointer*. Sharing a value
+type is not decided; declare the type as a `class` to share it.
+
+**Fix:** construct the value shared (`share new T(…)`), share an existing value
+(`share new Foo(…)`, which `unshare` recovers), or copy a
 primitive by assignment, which needs no refcount.
 
 ## Member access & class construction (E0027, E0740, E0741, E0743–E0747, E0760, E0761)
@@ -371,7 +382,7 @@ codegen.
 | E0746 | retired (see Limits / Uncabled) | — | — | — |
 | E0747 | `Name { …, ..base }` where `base` is not a `Name` | `` `..base` in a `{expected} { ... }` literal must supply a `{expected}`, but the base has type `{found}` `` | `hir_builder/expr/mem/struct_literal.rs` (`fill_from_spread`) | `structs/struct_spread_wrong_type.axle` |
 | E0760 | A `struct` field default that the expression alone does not settle | `the default for `{name}.{field}` is not a constant — a struct default is evaluated at every literal that omits the field` | `hir_builder/type_def/field_default.rs` | `structs/field_default_reads_a_name.axle` |
-| E0761 | `a == b` / `a != b` where an operand is an aggregate | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle` |
+| E0761 | `a == b` / `a != b` where an operand is an aggregate (a struct, tuple, `T[N]`, vector or function value) | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle`, `operators/function_equality_has_no_lowering.axle` |
 
 **E0740 and E0777 explained.** Both codes name the same zero-initialised state.
 E0740 is the constructor that finishes without writing a non-nullable heap field,
@@ -441,7 +452,7 @@ fn far() : i32 {
 Accepted defaults are literals, operators over them, a `::` path, a literal of
 another struct built from those, and an array literal in either shape
 (`[e, …]` or `T[N](v)`). A **class** field is exempt: its default is lowered in
-the constructor, one place and one scope, so `px : i32[] = malloc<i32>(8)` stays
+the constructor, one place and one scope, so `px : i32[] = new i32[8]` stays
 legal there.
 
 **E0761.** Equality lowers to a comparison of two words: a numeric compare on a

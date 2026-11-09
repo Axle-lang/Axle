@@ -126,7 +126,7 @@ impl HirVisit for Stores {
             self.store(&c.target, Some(&c.value.ty));
         } else if let HirExprKind::IncDec(i) = &expr.kind {
             self.store(&i.target, None);
-        } else if let HirExprKind::MallocArray(m) = &expr.kind {
+        } else if let HirExprKind::NewArray(m) = &expr.kind {
             self.refused |= m.supersedes.is_some();
         }
         walk_hir_expr(self, expr);
@@ -137,9 +137,10 @@ impl HirVisit for Stores {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, CompoundOp, CopyBounds, HirAllocStrategy, HirAssignExpr,
-        HirCompoundExpr, HirIncDecExpr, HirMallocArray, HirNodeId, HirReallocSource, HirStmt,
-        HirStmtKind, IncDecOp, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, TypeId,
+        AccessBytes, ArithOp, ArrayCountCheck, ArraySize, CompoundOp, CopyBounds, DataInit,
+        HirAllocStrategy, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirNewArray, HirNodeId,
+        HirReallocSource, HirStmt, HirStmtKind, IncDecOp, IndexSignedness, LocalId, ParamId,
+        TypeId,
     };
 
     use super::*;
@@ -349,12 +350,12 @@ mod tests {
     fn malloc(supersedes: Option<Box<HirReallocSource>>) -> HirBlock {
         statement(expr(
             int_array(),
-            HirExprKind::MallocArray(HirMallocArray {
+            HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I32,
                 count: Box::new(int()),
                 strategy: HirAllocStrategy::LibcMalloc,
-                runtime_check: MallocRuntimeCheck::None,
-                zero_data: false,
+                runtime_check: ArrayCountCheck::None,
+                data_init: DataInit::default(),
                 supersedes,
                 confinement: Default::default(),
             }),

@@ -5,7 +5,7 @@
 // initialiser is a call nothing proves fresh, so the ledger refuses its claim
 // and the buffer is released once — by the object's destructor.
 class Frame {
-    px : i32[] = malloc<i32>(8);
+    px : i32[] = new i32[8];
 
     pub fn pixels(self) : i32[] {
         return self.px;

@@ -36,8 +36,9 @@ pub use iteration::{
 
 pub use axle_common::abi::stdlib_naming::INTERNAL_PREFIX;
 pub use lang_names::{
-    ASYNC_RECEIVER_NAME, AWAIT_KEYWORD, FUTURE_TYPE_NAME, SELF_PARAM_NAME, SHARED_TYPE_NAME,
-    SPAWN_KEYWORD, STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME, WEAK_TYPE_NAME,
+    ASYNC_RECEIVER_NAME, AWAIT_KEYWORD, FUTURE_TYPE_NAME, HASHING_COLLECTION_NAMES,
+    SELF_PARAM_NAME, SHARED_TYPE_NAME, SPAWN_KEYWORD, STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME,
+    WEAK_TYPE_NAME,
 };
 pub use member_keys::{
     crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,

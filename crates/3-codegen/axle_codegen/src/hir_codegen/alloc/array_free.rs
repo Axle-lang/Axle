@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
             let atomicity = *atomicity;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
                 // An unwritten capacity slot is zero-initialised (sema's
-                // `zero_data` contract), so even a non-nullable `Shared<U>`
+                // `DataInit::Zeroed` contract), so even a non-nullable `Shared<U>`
                 // element can be null here.
                 refcount::emit_refcount_dec_with_drop(
                     cg,
@@ -133,7 +133,7 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 /// to a plain libc free when the element type has no sized array storage
 /// (unreachable for a real `FreeArray`, whose subject is a dynamic `T[]`).
 ///
-/// Shared with [`super::free::lower_free`] so a hand-written `free(arr)` on a
+/// Shared with [`super::free::lower_free`] so a hand-written `drop arr` on a
 /// dynamic `T[]` takes the same tier dispatcher as the inserted teardown;
 /// handing an mmap'd buffer to `libc::free` is the mismatch this rules out.
 pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(

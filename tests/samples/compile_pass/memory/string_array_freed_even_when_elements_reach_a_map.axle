@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 fn main() : i32 {
     let direct : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut keys : string[] = malloc<string>(64);
+    let mut keys : string[] = new string[64];
     let mut i : i64 = 0;
     while (i < 64) {
         keys[i] = i.toString();
@@ -31,7 +31,7 @@ fn main() : i32 {
     if (direct.size() != 64) { return 1; }
 
     let laundered : HashMap<string, i64> = new HashMap<string, i64>();
-    let mut other : string[] = malloc<string>(64);
+    let mut other : string[] = new string[64];
     let mut j : i64 = 0;
     while (j < 64) {
         other[j] = (j + 1000).toString();

@@ -11,7 +11,7 @@ class Widget {
 }
 
 fn take(own w : Widget) : void {
-    free(w);
+    drop w;
 }
 
 fn drop_twice(own w : Widget) : void {

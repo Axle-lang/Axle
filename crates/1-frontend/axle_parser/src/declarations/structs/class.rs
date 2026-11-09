@@ -1,8 +1,8 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
 use axle_ast::{
-    Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
-    Visibility, WhenBlock,
+    Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, DestructorDecl, Span,
+    StructField, Visibility, WhenBlock,
 };
 
 use axle_lexer::Token;
@@ -12,6 +12,7 @@ use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages::{
     OrphanAnnotationSite, ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
+    ERR_FIELD_OWNERSHIP_QUALIFIER,
 };
 use crate::parser::Parser;
 
@@ -66,8 +67,9 @@ impl Parser {
         let mut methods = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             self.skip_doc_comments();
+            let start = self.current_span();
             let member_annotations = self.parse_annotations()?;
-            match self.try_parse_member()? {
+            match self.try_parse_member(start)? {
                 MemberProbe::Method(boxed) => match *boxed {
                     DeclarationKind::Function(mut m) => {
                         m.annotations = member_annotations;
@@ -107,8 +109,11 @@ impl Parser {
                 Ok(BodyItem::Member(member)) => members.push(member),
                 Ok(BodyItem::When(block)) => when_blocks.push(block),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }
@@ -124,6 +129,7 @@ impl Parser {
     /// item is refused rather than silently dropped.
     fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
+        let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
 
         // `when T: Bound { … }` — contextual. Only a `when` followed by an
@@ -139,18 +145,18 @@ impl Parser {
         if self.check(&Token::Constructor) {
             refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Constructor)?;
             return Ok(BodyItem::Member(ClassMember::Constructor(
-                self.parse_constructor()?,
+                self.parse_constructor(start)?,
             )));
         }
 
         if self.check(&Token::Drop) {
             refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Destructor)?;
             return Ok(BodyItem::Member(ClassMember::Destructor(
-                self.parse_destructor()?,
+                self.parse_destructor(start)?,
             )));
         }
 
-        match self.try_parse_member()? {
+        match self.try_parse_member(start)? {
             MemberProbe::Method(boxed) => match *boxed {
                 DeclarationKind::Function(mut method) => {
                     method.annotations = member_annotations;
@@ -171,7 +177,21 @@ impl Parser {
         }
     }
 
-    /// Parse a struct/class field: [visibility] [const] name : [own|shared] type
+    /// `own` or `shared` in front of a field's type, which a field has no use for.
+    /// `shared` is an ordinary name, so it counts only when a type follows.
+    fn at_field_ownership_qualifier(&self) -> bool {
+        match self.peek() {
+            Token::Own => true,
+            Token::Identifier(word) => {
+                word == "shared"
+                    && (matches!(self.peek_ahead(1), Token::Identifier(_))
+                        || Self::is_type_token(&self.peek_ahead(1)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Parse a struct/class field: [visibility] [const] name : type
     /// Shared by struct and class fields; both carry their annotations.
     pub(crate) fn parse_struct_field(
         &mut self,
@@ -186,14 +206,12 @@ impl Parser {
         let field_name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
 
-        // Parse ownership qualifier: `own` or `shared` (optional).
-        // `own` sets `is_shared = false` (exclusive ownership).
-        // `shared` sets `is_shared = true` (shared ownership).
-        let mut is_shared = false;
-        if self.match_token(&Token::Own) {
-            is_shared = false;
-        } else if self.match_token(&Token::Shared) {
-            is_shared = true;
+        // A field owns what its type says (`T`, `Shared<T>`, `Weak<T>`); a
+        // qualifier in front of the type would say nothing the type does not.
+        if self.at_field_ownership_qualifier() {
+            let refusal = self.error(ERR_FIELD_OWNERSHIP_QUALIFIER);
+            self.add_error(refusal);
+            self.advance();
         }
 
         let mut field_type = self.parse_type()?;
@@ -218,7 +236,6 @@ impl Parser {
             field_type,
             annotations,
             visibility: mods.visibility,
-            is_shared,
             mutability: mods.mutability,
             is_readonly: mods.is_readonly,
             default,
@@ -230,7 +247,7 @@ impl Parser {
     /// Parse `constructor(params) { body }`. A base constructor is
     /// invoked from inside the body with a `super(args);` statement (the
     /// first statement of a derived constructor), never as an initializer.
-    pub(crate) fn parse_constructor(&mut self) -> Result<ConstructorDecl, ParseError> {
+    pub(crate) fn parse_constructor(&mut self, start: Span) -> Result<ConstructorDecl, ParseError> {
         self.expect(Token::Constructor)?;
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
@@ -244,6 +261,7 @@ impl Parser {
         };
         let body = self.parse_block()?;
         Ok(ConstructorDecl {
+            span: start.merge(self.previous_span()),
             params,
             throws,
             body,
@@ -254,13 +272,17 @@ impl Parser {
     /// parameters and declares no error set: the compiler still
     /// synthesises per-field cleanup, this body runs first. The
     /// reserved `drop` member is the symmetric counterpart of
-    /// `constructor`; only the body travels on the AST
+    /// `constructor`; its body and span travel on the AST
     /// (`ClassMember::Destructor`), keyed by sema on the class name.
-    pub(crate) fn parse_destructor(&mut self) -> Result<Block, ParseError> {
+    pub(crate) fn parse_destructor(&mut self, start: Span) -> Result<DestructorDecl, ParseError> {
         self.expect(Token::Drop)?;
         self.expect(Token::LParen)?;
         self.expect(Token::RParen)?;
-        self.parse_block()
+        let body = self.parse_block()?;
+        Ok(DestructorDecl {
+            span: start.merge(self.previous_span()),
+            body,
+        })
     }
 }
 
@@ -307,8 +329,8 @@ mod destructor_tests {
 
     #[test]
     fn test_parse_drop_is_reserved_outside_class() {
-        // `drop` is a reserved keyword, so it can no longer name a free
-        // function — `fn drop()` must fail to parse.
+        // `drop` is a reserved keyword, so it cannot name a free function:
+        // `fn drop()` must fail to parse.
         let tokens = tokenize("fn drop() : i32 { return 0; }").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(parser.parse_declaration().is_err());

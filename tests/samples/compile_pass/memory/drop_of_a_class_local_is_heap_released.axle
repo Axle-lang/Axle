@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A hand `drop` on a class local must hand the allocator an address the
+// allocator owns.
+//
+// A `new C()` that never leaves the frame is a stack candidate, and a `drop` of
+// read as no escape would leave the object in the frame, and the release would
+// run `libc::free` over a stack address. Dropping is the one use that proves
+// the allocation must be heap, so the escape pass files it as an escape and the
+// object stays where `free` can take it back.
+//
+// The loop form is the arena twin: a value carried across iterations through
+// an outer local is bump-allocated when nothing frees it by hand, and an arena
+// block is never returned to the allocator one object at a time.
+
+class Node {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn main() : i32 {
+    let mut c : Node = new Node(7);
+    let seen : i32 = c.n;
+    drop c;
+
+    let mut prev : Node = new Node(0);
+    let mut i : i32 = 1;
+    while (i < 4) {
+        let cur : Node = new Node(i);
+        drop prev;
+        prev = cur;
+        i = i + 1;
+    }
+    let last : i32 = prev.n;
+    drop prev;
+    return seen + last - 10;
+}

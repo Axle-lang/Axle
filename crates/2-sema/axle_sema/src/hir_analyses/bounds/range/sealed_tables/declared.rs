@@ -5,7 +5,7 @@
 //! an initializer whose contents are known, the cell window of its element type
 //! and the join of the values the initializer puts in every cell. A local
 //! declared twice, declared without an initializer, or initialised by anything
-//! whose cells this module cannot enumerate (a `malloc<T>(n)` buffer holds
+//! whose cells this module cannot enumerate (a `new T[n]` buffer holds
 //! whatever the allocator left, a call result holds whatever the callee built,
 //! an `uninit_ok` `T[n](v)` whose fill the transform elided holds nothing until
 //! a later loop writes it) is simply absent: no entry is the conservative
@@ -148,7 +148,7 @@ fn fills_exactly(declared: &HirType, len: usize) -> bool {
 /// at is "unknown cells" and that has to be a choice rather than an omission.
 fn init_form(kind: &HirExprKind) -> InitForm<'_> {
     match kind {
-        // `uninit_ok` means `uninit_alloc` elided the fill, so the cells hold
+        // `uninit_ok` means `unzeroed_alloc` elided the fill, so the cells hold
         // nothing until a later loop writes them — the initializer knows no
         // contents, not the repeated value.
         HirExprKind::ArrayRepeat {
@@ -190,7 +190,7 @@ fn init_form(kind: &HirExprKind) -> InitForm<'_> {
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayConcat { .. }
         | HirExprKind::TupleInit(_)

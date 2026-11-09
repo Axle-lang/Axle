@@ -1,9 +1,10 @@
 //! The functions the compiler emits calls to, and the allocation accounting the
 //! `--alloc-stats` shims feed into the same tree.
 //!
-//! Entry: [`__axle_prof_enter`] / [`__axle_prof_exit`] from generated code,
-//! [`note_alloc`] / [`Charged::release`] from the allocation shims. Exit: the
-//! calling thread's tree is updated under its own lock and nothing else.
+//! Entry: [`__axle_prof_enter`], [`__axle_prof_exit`] and [`__axle_prof_catch`]
+//! from generated code, [`note_alloc`] / [`Charged::release`] from the allocation
+//! shims. Exit: the calling thread's tree is updated under its own lock and
+//! nothing else.
 
 use core::ptr;
 
@@ -52,6 +53,23 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
         let mut tree = tree.lock();
         let depth = depth.max(0) as usize;
         while tree.stack.len() > depth {
+            tree.pop();
+        }
+    });
+}
+
+/// A `catch` took control back in the function that entered at `depth`: drop the
+/// frames the exception abandoned and keep that function's own, which sits at
+/// `depth`.
+///
+/// The abandoned frames are popped, not discarded, so the time the thrower spent
+/// is still credited to it and to its callers up to the catching function.
+#[no_mangle]
+pub extern "C" fn __axle_prof_catch(depth: i64) {
+    with_tree(|tree| {
+        let mut tree = tree.lock();
+        let own_frame_top = (depth.max(0) as usize).saturating_add(1);
+        while tree.stack.len() > own_frame_top {
             tree.pop();
         }
     });

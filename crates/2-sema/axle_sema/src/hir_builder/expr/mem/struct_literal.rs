@@ -67,6 +67,7 @@ use crate::hir_builder::tables::FieldLayoutEntry;
 /// already explains why the type is unknown.
 fn fill_defaults_and_report_omissions(
     ctx: &mut LowerCtx,
+    struct_id: TypeId,
     name: &str,
     layout: Option<&[FieldLayoutEntry]>,
     written: &[bool],
@@ -77,16 +78,25 @@ fn fill_defaults_and_report_omissions(
     };
     let mut defaulted = Vec::new();
     let mut omitted: Vec<&str> = Vec::new();
+    let declaring_scope = ctx
+        .naming
+        .sigs
+        .default_scopes
+        .get(&struct_id)
+        .cloned()
+        .unwrap_or_default();
     for index in unfilled_slots(written) {
         match layout[index as usize].default.clone() {
             Some(expr) => {
                 let slot_ty = layout[index as usize].ty.clone();
+                let site_scope = ctx.naming.ids.swap_declaring_scope(declaring_scope.clone());
                 let value = coerce::into_slot::lower_into_slot(
                     ctx,
                     &expr,
                     Some(&slot_ty),
                     coerce::into_slot::SlotKind::Place,
                 );
+                ctx.naming.ids.swap_declaring_scope(site_scope);
                 defaulted.push(HirFieldInit {
                     index,
                     value,
@@ -237,6 +247,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
         .and_then(|base| fill_from_spread(ctx, ty_id, base, &mut written, &mut hir_fields, span));
     hir_fields.extend(fill_defaults_and_report_omissions(
         ctx,
+        ty_id,
         name,
         layout.as_deref(),
         &written,

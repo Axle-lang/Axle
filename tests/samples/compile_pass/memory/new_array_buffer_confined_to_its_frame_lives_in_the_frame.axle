@@ -1,0 +1,132 @@
+// EXPECTED_EXIT: 0
+// A constant-count `new T[k]` buffer of plain scalars that its function only
+// indexes and measures never leaves the frame: nothing is passed, returned,
+// stored, captured, freed by hand or re-bound, so the buffer is a slot in the
+// frame and owes no release. `indexed_sum` and `indexed_per_round` are that
+// shape; the IR guard `frame_buffer_ir` reads that they hold no allocator call.
+//
+// The four functions after them keep the buffer on the heap, each because
+// something outside the frame can reach it: handed to a callee, handed back to
+// the caller, freed by hand, re-bound. A frame slot returned or freed
+// would be a dangling pointer or a `free` of a stack address, so the exit code is
+// the assertion — a wrong placement shows as a crash or a wrong sum.
+//
+// `indexed_per_round` declares its buffer inside a loop: one slot, its header
+// written again on every iteration.
+
+@inline(never)
+fn indexed_sum(seed : i64) : i64 {
+    let mut buf : i64[] = new i64[16];
+    if ((buf.length as i32) != 16) { return -1; }
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        i = i + 1;
+    }
+    let mut sum : i64 = 0;
+    i = 0;
+    while (i < 16) {
+        sum = sum + buf[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+@inline(never)
+fn indexed_per_round(rounds : i64) : i64 {
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < rounds) {
+        let mut cell : i64[] = new i64[4];
+        cell[0] = r;
+        cell[1] = r * 2;
+        cell[2] = r * 3;
+        cell[3] = cell[0] + cell[1] + cell[2];
+        total = total + cell[3];
+        r = r + 1;
+    }
+    return total;
+}
+
+@inline(never)
+fn sum_of(xs : i64[]) : i64 {
+    let mut sum : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < 16) {
+        sum = sum + xs[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+@inline(never)
+fn handed_on(seed : i64) : i64 {
+    let mut buf : i64[] = new i64[16];
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        i = i + 1;
+    }
+    return sum_of(buf);
+}
+
+@inline(never)
+fn handed_back(seed : i64) : i64[] {
+    let mut buf : i64[] = new i64[16];
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        i = i + 1;
+    }
+    return buf;
+}
+
+@inline(never)
+fn freed_by_hand(seed : i64) : i64 {
+    let mut buf : i64[] = new i64[16];
+    let mut sum : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        sum = sum + buf[i];
+        i = i + 1;
+    }
+    drop buf;
+    return sum;
+}
+
+@inline(never)
+fn rebound(seed : i64) : i64 {
+    let mut buf : i64[] = new i64[16];
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = i;
+        i = i + 1;
+    }
+    buf = new i64[16];
+    let mut sum : i64 = 0;
+    i = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        sum = sum + buf[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let mut total : i64 = 0;
+    let mut s : i64 = 0;
+    while (s < 2000) {
+        total = total + indexed_sum(s);
+        s = s + 1;
+    }
+    if (total != 32224000) { return 1; }
+    if (indexed_per_round(100) != 29700) { return 2; }
+    if (handed_on(5) != 200) { return 3; }
+    let got : i64[] = handed_back(3);
+    if (got[0] != 3 || got[15] != 18) { return 4; }
+    if (freed_by_hand(7) != 232) { return 5; }
+    if (rebound(2) != 152) { return 6; }
+    return 0;
+}

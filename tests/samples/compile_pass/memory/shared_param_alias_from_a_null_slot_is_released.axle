@@ -15,6 +15,6 @@ fn keep(c : Shared<Cell>) : i32 {
 }
 
 fn main() : i32 {
-    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    let cells : Shared<Cell>[] = new Shared<Cell>[4];
     return keep(cells[1]);
 }

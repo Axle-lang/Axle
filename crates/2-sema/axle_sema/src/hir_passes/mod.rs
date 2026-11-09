@@ -33,7 +33,7 @@ pub(crate) mod transform;
 pub mod transforms_schedule;
 
 pub use concurrency::async_lowering;
-pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial};
+pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};
 pub use idioms::{array_idioms, upsert_idiom};
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
@@ -43,7 +43,7 @@ pub(crate) use memory::param_rc_convention;
 pub(crate) use memory::payload_binder_move;
 pub use memory::{
     drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,
-    slot_class, string_acquire, uninit_alloc,
+    slot_class, string_acquire, unzeroed_alloc,
 };
 
 pub(crate) use nullability::local_nullability;

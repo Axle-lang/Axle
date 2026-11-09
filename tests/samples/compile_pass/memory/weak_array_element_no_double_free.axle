@@ -17,7 +17,7 @@
 // this sample cannot fail on it; the balance is covered by the `drop_insertion`
 // unit tests. Here it just documents the intended shape.
 //
-// Counting: `new shared Cell(55)` sets strong=1, weak=1; `downgrade(s)` raises
+// Counting: `share new Cell(55)` sets strong=1, weak=1; `downgrade(s)` raises
 // weak to 2; `w` is MOVED into slot 0. The inner scope frees the array and
 // weak-decs slot 0 — the block stays mapped (strong=1), so `s.n` reads a live
 // Cell. `s`'s scope exit decs strong to 0 and frees the block once.
@@ -30,10 +30,10 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(55);
+    let s : Shared<Cell> = share new Cell(55);
     {
-        let mut arr : Weak<Cell>[] = malloc<Weak<Cell>>(2);
-        let w : Weak<Cell> = Shared::downgrade(s); // NAMED weak local
+        let mut arr : Weak<Cell>[] = new Weak<Cell>[2];
+        let w : Weak<Cell> = downgrade s; // NAMED weak local
         arr[0] = w; // moved into the slot
     }
     // The array is gone; `s` still strongly owns the Cell. Reading it proves

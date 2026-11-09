@@ -109,6 +109,56 @@ mod tests {
     }
 
     #[test]
+    fn test_new_array_of_a_primitive_is_a_buffer_allocation() {
+        let expr = parse_expr_ok("new i32[n + 1]");
+        let ExpressionKind::NewArray { count, .. } = &expr.kind else {
+            panic!("expected NewArray, got {:?}", expr.kind);
+        };
+        assert!(matches!(count.kind, ExpressionKind::Binary { .. }));
+    }
+
+    #[test]
+    fn test_new_array_of_a_class_is_a_buffer_allocation() {
+        let expr = parse_expr_ok("new Cell[8]");
+        assert!(matches!(expr.kind, ExpressionKind::NewArray { .. }));
+    }
+
+    #[test]
+    fn test_new_array_element_type_may_be_generic_or_an_array() {
+        let generic = parse_expr_ok("new Pair<i64, f64>[4]");
+        let ExpressionKind::NewArray { element_type, .. } = &generic.kind else {
+            panic!("expected NewArray, got {:?}", generic.kind);
+        };
+        assert!(matches!(element_type, axle_ast::AxleType::Named { .. }));
+        let nested = parse_expr_ok("new i32[][n]");
+        let ExpressionKind::NewArray { element_type, .. } = &nested.kind else {
+            panic!("expected NewArray, got {:?}", nested.kind);
+        };
+        assert!(matches!(
+            element_type,
+            axle_ast::AxleType::Array { size: None, .. }
+        ));
+    }
+
+    #[test]
+    fn test_new_generic_class_call_is_not_a_buffer_allocation() {
+        let expr = parse_expr_ok("new Box<i32>(8)");
+        assert!(matches!(expr.kind, ExpressionKind::New { .. }));
+    }
+
+    #[test]
+    fn test_new_array_with_an_unclosed_count_reports_the_count() {
+        assert!(parse_expr_is_err("new i32[n"));
+    }
+
+    /// A name followed by `(` stays a constructor call: only `[` makes it a buffer.
+    #[test]
+    fn test_new_class_call_is_not_a_buffer_allocation() {
+        let expr = parse_expr_ok("new Cell(8)");
+        assert!(matches!(expr.kind, ExpressionKind::New { .. }));
+    }
+
+    #[test]
     fn typed_array_constructor_zero_init() {
         // `T[N]` with no fill expression — parser synthesises the
         // language default and routes to `ArrayRepeat`.

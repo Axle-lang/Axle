@@ -65,14 +65,14 @@ fn perIteration(t : Shared<Trace>) : i32 {
 }
 
 fn main() : i32 {
-    let t : Shared<Trace> = new shared Trace();
+    let t : Shared<Trace> = share new Trace();
     let r : i32 = leavesBoth(t);
     if (t.deferAt == -1) { return 1; }
     // A `finally` that never ran leaves `finallyAt` at -1, which is also
     // before the deferred body — the same failure, reported the same way.
     if (t.finallyAt < t.deferAt) { return 2; }
 
-    let t2 : Shared<Trace> = new shared Trace();
+    let t2 : Shared<Trace> = share new Trace();
     let n : i32 = perIteration(t2);
     if (t2.perIter != 3) { return 3; }
 

@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A payload-free enum is its tag, not an address: the generic bodies that
+// compare or hash an element (`indexOf`, `sort`, `HashSet`, a `HashMap` key)
+// read the tag instead of treating the value as an object pointer.
+use std::collections::{ArrayList, HashMap, HashSet};
+
+enum Color { Red, Green, Blue }
+enum Shape { Dot, Circle(i32), Label(string) }
+
+fn main() : i32 {
+    let colors = new ArrayList<Color>();
+    colors.add(Color::Blue);
+    colors.add(Color::Red);
+    colors.add(Color::Green);
+    if (colors.indexOf(Color::Green) != 2) { return 1; }
+    if (!colors.contains(Color::Red)) { return 2; }
+    colors.sort();
+    if (colors.get(0) != Color::Red) { return 3; }
+    if (colors.get(2) != Color::Blue) { return 4; }
+
+    let seen = new HashSet<Color>();
+    seen.add(Color::Red);
+    seen.add(Color::Red);
+    seen.add(Color::Blue);
+    if (seen.size() != 2) { return 5; }
+    if (!seen.contains(Color::Blue)) { return 6; }
+    if (seen.contains(Color::Green)) { return 7; }
+
+    let shapes = new HashSet<Shape>();
+    shapes.add(Shape::Dot);
+    shapes.add(Shape::Circle(3));
+    if (!shapes.contains(Shape::Dot)) { return 8; }
+
+    let names = new HashMap<Color, i32>();
+    names.put(Color::Green, 20);
+    names.put(Color::Red, 10);
+    if (names.get(Color::Green) != 20) { return 9; }
+    return 0;
+}

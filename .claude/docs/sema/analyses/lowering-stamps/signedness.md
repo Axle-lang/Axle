@@ -152,7 +152,7 @@ including when there is no seed to apply.
 
 The pass runs after `range`, which fills the call-argument intervals it reads, and after
 `address_taken`, which provides its visibility witness. The remaining analyses rows
-(`short_trip`, `malloc_check_downgrade`, `access_bytes` and the rest) come after it.
+(`short_trip`, `array_count_check_downgrade`, `access_bytes` and the rest) come after it.
 
 The same re-interpretation also refreshes `HirProgram.loop_guard_ranges`
 (`extend_loop_guard_ranges`): a `while` whose limit is a seeded parameter has its

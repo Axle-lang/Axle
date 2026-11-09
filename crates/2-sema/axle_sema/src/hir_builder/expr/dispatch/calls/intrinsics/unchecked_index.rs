@@ -235,7 +235,7 @@ fn main() : i32 { return 0; }";
     fn test_get_unchecked_on_scalar_element_is_accepted() {
         let src = "\
 fn main() : i32 {
-    let arr : i64[] = malloc<i64>(4);
+    let arr : i64[] = new i64[4];
     let mut v : i64 = 0;
     unsafe {
         setUnchecked(arr, 1, 7);

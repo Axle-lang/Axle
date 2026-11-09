@@ -91,7 +91,7 @@ fn test_spawn_expression() {
 
 #[test]
 fn test_defer_statement() {
-    let source = "defer { free(ptr); }";
+    let source = "defer { drop ptr; }";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::Defer);
     assert_eq!(tokens[1].token, Token::LBrace);

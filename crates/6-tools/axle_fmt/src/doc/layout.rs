@@ -13,10 +13,12 @@
 //! flat and then the continuation in its own mode, stopping at the first
 //! break that ends the current line.
 
+use std::collections::HashSet;
+
 use crate::config::FmtConfig;
 use crate::doc::Doc;
 
-/// Whether a group is being rendered on one line or across several.
+/// Whether a group is laid out on one line or across several.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Flat,
@@ -33,6 +35,8 @@ pub fn layout(doc: &Doc, cfg: &FmtConfig) -> String {
     let iw = cfg.indent_width.max(1);
     let mut out = String::new();
     let mut col: i64 = 0;
+    let mut line: usize = 0;
+    let mut keeps_trailing: HashSet<usize> = HashSet::new();
     let mut stack: Vec<Cmd> = vec![(0, Mode::Break, doc)];
 
     while let Some((ind, mode, d)) = stack.pop() {
@@ -41,6 +45,11 @@ pub fn layout(doc: &Doc, cfg: &FmtConfig) -> String {
             Doc::Text(s) => {
                 out.push_str(s);
                 col += s.chars().count() as i64;
+            }
+            Doc::Verbatim(s) => {
+                out.push_str(s);
+                col += s.chars().count() as i64;
+                keeps_trailing.insert(line);
             }
             Doc::Concat(parts) => {
                 for p in parts.iter().rev() {
@@ -58,13 +67,22 @@ pub fn layout(doc: &Doc, cfg: &FmtConfig) -> String {
                     out.push(' ');
                     col += 1;
                 }
-                Mode::Break => col = break_line(&mut out, ind, cfg),
+                Mode::Break => {
+                    col = break_line(&mut out, ind, cfg);
+                    line += 1;
+                }
             },
             Doc::SoftLine => match mode {
                 Mode::Flat => {}
-                Mode::Break => col = break_line(&mut out, ind, cfg),
+                Mode::Break => {
+                    col = break_line(&mut out, ind, cfg);
+                    line += 1;
+                }
             },
-            Doc::HardLine => col = break_line(&mut out, ind, cfg),
+            Doc::HardLine => {
+                col = break_line(&mut out, ind, cfg);
+                line += 1;
+            }
             Doc::IfBreak(broken, flat) => match mode {
                 Mode::Flat => stack.push((ind, mode, flat)),
                 Mode::Break => stack.push((ind, mode, broken)),
@@ -72,7 +90,7 @@ pub fn layout(doc: &Doc, cfg: &FmtConfig) -> String {
         }
     }
 
-    finish(out)
+    finish(out, &keeps_trailing)
 }
 
 /// Emit a newline followed by `ind` columns of indentation; return the
@@ -120,7 +138,7 @@ fn fits(width: i64, ind: usize, group: &Doc, rest: &[Cmd], iw: usize) -> bool {
         };
         match d {
             Doc::Nil => {}
-            Doc::Text(s) => {
+            Doc::Text(s) | Doc::Verbatim(s) => {
                 remaining -= s.chars().count() as i64;
                 if remaining < 0 {
                     return false;
@@ -132,10 +150,16 @@ fn fits(width: i64, ind: usize, group: &Doc, rest: &[Cmd], iw: usize) -> bool {
                 }
             }
             Doc::Indent(inner) => local.push((i + iw, mode, inner)),
-            // In the fitting scan every group is probed flat — that is
-            // exactly the hypothetical the outer group is being tested
-            // against.
-            Doc::Group(inner) => local.push((i, Mode::Flat, inner)),
+            // A nested group inherits the mode it was met in: inside the
+            // group under test that is Flat (the hypothetical being tested),
+            // in the continuation it is Break — a breakable group there is
+            // measured as the break it will take, not as its whole flat
+            // width. Probing it flat instead makes the outer group's
+            // decision read through a list that will break anyway, and the
+            // same statement then lays out differently depending on whether
+            // the list was broken by width or by the author — the output
+            // stops being a fixed point.
+            Doc::Group(inner) => local.push((i, mode, inner)),
             Doc::Line => match mode {
                 Mode::Flat => {
                     remaining -= 1;
@@ -161,15 +185,19 @@ fn fits(width: i64, ind: usize, group: &Doc, rest: &[Cmd], iw: usize) -> bool {
     }
 }
 
-/// Final clean-up: trim trailing whitespace from every line and ensure
-/// the output ends with exactly one newline.
-fn finish(rendered: String) -> String {
+/// Final clean-up: trim trailing whitespace from every line but the ones that
+/// carry verbatim source, and ensure the output ends with exactly one newline.
+fn finish(rendered: String, keeps_trailing: &HashSet<usize>) -> String {
     let mut out = String::with_capacity(rendered.len() + 1);
     for (i, line) in rendered.split('\n').enumerate() {
         if i > 0 {
             out.push('\n');
         }
-        out.push_str(line.trim_end());
+        if keeps_trailing.contains(&i) {
+            out.push_str(line);
+        } else {
+            out.push_str(line.trim_end());
+        }
     }
     let trimmed = out.trim_end_matches('\n');
     let mut result = trimmed.to_string();

@@ -479,7 +479,7 @@ fn test_shared_binding_emits_refcount_dec_at_scope_exit() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn use_shared() : void {
-            let mut c : Shared<Cell> = new shared Cell(7);
+            let mut c : Shared<Cell> = share new Cell(7);
         }
     ";
     let tp = analyze_code(src).unwrap();
@@ -505,7 +505,7 @@ fn test_shared_alias_balances_inc_and_dec() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn alias_shared() : void {
-            let mut p : Shared<Cell> = new shared Cell(1);
+            let mut p : Shared<Cell> = share new Cell(1);
             let mut q : Shared<Cell> = p;
         }
     ";
@@ -538,7 +538,7 @@ fn test_break_emits_cleanup_for_shared_binding() {
         class Cell { pub(file) value : i32 }
         fn loop_break() : void {
             for (let mut i : i32 = 0; i < 10; i = i + 1) {
-                let mut c : Shared<Cell> = new shared Cell(i);
+                let mut c : Shared<Cell> = share new Cell(i);
                 if (i > 5) { break; }
             }
         }
@@ -573,7 +573,7 @@ fn test_shared_self_assign_emits_inc_before_dec() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn self_assign() : i32 {
-            let mut p : Shared<Cell> = new shared Cell(1);
+            let mut p : Shared<Cell> = share new Cell(1);
             p = p;
             return p.value;
         }
@@ -617,7 +617,7 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
             throw ArithmeticException(\"boom\");
         }
         fn holder() : void ! ArithmeticException {
-            let mut buf : i32[] = malloc<i32>(10000);
+            let mut buf : i32[] = new i32[10000];
             buf[0] = 7;
             let v : i32 = boom();
             buf[1] = v;
@@ -629,8 +629,8 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
         .iter()
         .find(|f| f.name == "holder")
         .expect("holder function present");
-    // The only `Call` in holder is `boom()` — `malloc<T>(n)` lowers to
-    // `MallocArray`, the index stores to plain assignments.
+    // The only `Call` in holder is `boom()` — `new T[n]` lowers to
+    // `NewArray`, the index stores to plain assignments.
     let call = find_in_hir_block(&holder.body, &|e| matches!(e.kind, HirExprKind::Call(_)))
         .expect("holder must contain the boom() call");
     let HirExprKind::Call(c) = &call.kind else {
@@ -652,7 +652,7 @@ fn test_no_e0512_emitted_anywhere_in_sema() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn make_shared_cell() : void {
-            let mut c : Shared<Cell> = new shared Cell(7);
+            let mut c : Shared<Cell> = share new Cell(7);
         }
     ";
     let errs = analyze_code(src).unwrap_err_or_default();

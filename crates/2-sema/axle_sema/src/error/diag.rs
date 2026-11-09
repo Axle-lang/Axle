@@ -197,9 +197,30 @@ mod tests {
     fn test_def_error_hint_form_sets_some_hint() {
         // A `def_error!`-generated factory with a `hint =` clause sets
         // `Some(hint)` and the right code.
-        let e = SemanticError::malloc_unsized_element(Span::dummy());
+        let e = SemanticError::array_element_unsized(Span::dummy());
         assert_eq!(e.code, ErrorCode::E0001);
         assert!(e.hint.is_some());
+    }
+
+    #[test]
+    fn test_hints_written_over_several_source_lines_carry_no_run_of_spaces() {
+        // A string continued with a missing `\` keeps the next line's indentation
+        // inside the sentence the user reads.
+        let hints = [
+            SemanticError::float_hash_key("f64", "HashMap", Span::dummy()).hint,
+            SemanticError::nullable_value_element("P | null", "ArrayList", Span::dummy()).hint,
+            SemanticError::ownership_verb_wrong_tier(
+                "share",
+                "Shared<C>",
+                "an owned object",
+                Span::dummy(),
+            )
+            .hint,
+        ];
+        for hint in hints {
+            let hint = hint.expect("each of these carries a hint");
+            assert!(!hint.contains("  "), "{hint}");
+        }
     }
 
     #[test]

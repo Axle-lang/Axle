@@ -11,7 +11,7 @@
 //! A `new T(…)` argument is that same position for a strong `Shared`, and only
 //! for one: a constructor stores what it is handed, so the field co-owns the
 //! count it raises while the caller's own end has no name —
-//! `new Holder(new shared G())` leaks that end. An owning allocation passed to a
+//! `new Holder(share new G())` leaks that end. An owning allocation passed to a
 //! constructor is the object's from that point, and naming it would release it
 //! twice.
 //!
@@ -287,6 +287,11 @@ impl HirStmtRewrite for Binder<'_> {
 /// a `Shared` receiver that is a plain name does not close the door on its own
 /// arguments, while one read out of an index or a call does.
 fn is_inert(e: &HirExpr) -> bool {
+    // The address of a name, or of a field down a chain of names, is computed
+    // from storage nothing else writes while the arguments evaluate.
+    if let HirExprKind::AddrOf(place) = &e.kind {
+        return place.is_binding_place();
+    }
     if let HirExprKind::Cast(c) = &e.kind {
         if is_payload_cast(c.kind) {
             return c.expr.is_binding_place();
@@ -345,7 +350,7 @@ impl ArgsOwner {
     ///
     /// And the expression must not already have an owner: [`has_an_owner`] for
     /// the names and views, and a value **assigned somewhere** is owned by that
-    /// destination — `depth(self.a = new shared Node(1))` stores a count into a
+    /// destination — `depth(self.a = share new Node(1))` stores a count into a
     /// field, and naming the store's value again would file a second release for
     /// it.
     ///
@@ -383,10 +388,13 @@ fn is_payload_cast(kind: CastKind) -> bool {
 /// lent for one call, whose count the handle keeps), and a **store** — an
 /// `Assign`'s value belongs to its lvalue, and that store is what files the
 /// acquisition. Naming any of them again would file a second release for one
-/// value.
+/// value. The address of such a place (`&a`, a struct lent to a by-address
+/// parameter) is a view of it, owned by whoever owns the place; the address of an
+/// unowned value (`&make()`) is not.
 fn has_an_owner(e: &HirExpr) -> bool {
     match &e.kind {
         HirExprKind::Cast(c) => is_payload_cast(c.kind),
+        HirExprKind::AddrOf(place) => has_an_owner(place),
         kind => matches!(
             kind,
             HirExprKind::Local(_)
@@ -442,7 +450,7 @@ mod tests {
         // A constructor takes possession of an owning allocation, so naming the
         // temporary would file a second release for it. A strong `Shared` is the
         // exception: the count the constructor raised is the caller's to give
-        // back, which is what makes a `new T(new shared U())` balanced.
+        // back, which is what makes a `new T(share new U())` balanced.
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
         assert!(ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), shared_ty)));
         assert!(!ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), owned_ty())));
@@ -459,6 +467,22 @@ mod tests {
         ] {
             assert!(!ArgsOwner::Call.owes_release_for(&node(named, owned_ty())));
         }
+    }
+
+    /// The address of a held place is a view, not a second owner: a struct lent
+    /// to a by-address parameter is `&a`, and naming the pointer would file a
+    /// release for storage the frame already tears down. The address of a call
+    /// result owns nothing and is still named.
+    #[test]
+    fn test_owes_release_refuses_the_address_of_a_held_place_only() {
+        let pointer = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let lent = |inner: HirExpr| node(HirExprKind::AddrOf(Box::new(inner)), pointer.clone());
+        let held = lent(node(HirExprKind::Local(LocalId::new(0)), HirType::I64));
+        assert!(!ArgsOwner::Call.owes_release_for(&held));
+        assert!(is_inert(&held), "the address of a name moves past nothing");
+        let temporary = lent(a_call(Vec::new(), HirType::I64));
+        assert!(ArgsOwner::Call.owes_release_for(&temporary));
+        assert!(!is_inert(&temporary));
     }
 
     /// And the other half: an unowned type is not this pass's business, name

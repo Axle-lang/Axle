@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A static `T[N]` is an inline aggregate: there is no allocation behind it and
+// no pointer to hand to a release. Sema refuses the `drop` instead of letting
+// codegen discover an aggregate where it expected an address.
+
+fn main() : i32 {
+    let mut a : i32[4] = [0, 0, 0, 0];
+    drop a;
+    return 0;
+}

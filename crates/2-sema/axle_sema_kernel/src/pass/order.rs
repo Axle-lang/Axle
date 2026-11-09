@@ -338,12 +338,12 @@ mod tests {
     #[test]
     fn test_check_order_accepts_a_require_satisfied_by_an_earlier_provides() {
         // The whole point of `provides`: "post_check" wraps a sub-schedule
-        // containing "uninit_alloc", and "analyses" depends on that inner
+        // containing "unzeroed_alloc", and "analyses" depends on that inner
         // pass across the phase boundary.
         assert_eq!(
             check_order([
-                spec("post_check", &[], &["uninit_alloc"], &[]),
-                OrderSpec::requiring("analyses", &["uninit_alloc"]),
+                spec("post_check", &[], &["unzeroed_alloc"], &[]),
+                OrderSpec::requiring("analyses", &["unzeroed_alloc"]),
             ]),
             Ok(())
         );
@@ -356,12 +356,12 @@ mod tests {
         // to hold.
         assert_eq!(
             check_order([
-                OrderSpec::requiring("analyses", &["uninit_alloc"]),
-                spec("post_check", &[], &["uninit_alloc"], &[]),
+                OrderSpec::requiring("analyses", &["unzeroed_alloc"]),
+                spec("post_check", &[], &["unzeroed_alloc"], &[]),
             ]),
             Err(OrderError::MissingRequire {
                 pass: "analyses",
-                missing: "uninit_alloc"
+                missing: "unzeroed_alloc"
             })
         );
     }

@@ -112,12 +112,12 @@ Axle has four allocation tiers picked automatically by the compiler's escape ana
 | **Stack** | Local that never escapes the fn | Never — automatic |
 | **Arena** | Local that escapes its declaring block but not the function frame | Rare — automatic in most code |
 | **Heap** (`new T(…)`) | Escape into a return value / long-lived store | `let x = new Foo(…)` |
-| **Shared** (`new shared T(…)`) | Needs to outlive a single owner, or be handed to a spawned task | `let x = new shared Foo(…)` |
+| **Shared** (`share new T(…)`) | Needs to outlive a single owner, or be handed to a spawned task | `let x = share new Foo(…)` |
 
 The escape analysis is conservative — when it can't prove an
 allocation stays local, it leaves it on the heap rather than risk
 an unsound promotion. The two you choose
-explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
+explicitly are heap (`new T(…)`) and shared (`share new T(…)`).
 
 ```axle
 class Point {
@@ -142,7 +142,7 @@ fn makePoint() : Point {
 
 // You pick shared — pt will be handed to a spawned task.
 fn shared_point() : Shared<Point> {
-    return new shared Point(1.0, 2.0);
+    return share new Point(1.0, 2.0);
 }
 ```
 
@@ -316,7 +316,7 @@ fn worker(c : Shared<Counter>) : i32 {
 }
 
 fn main() : i32 ! InterruptedException {
-    let c : Shared<Counter> = new shared Counter();
+    let c : Shared<Counter> = share new Counter();
 
     let f1 : Future<i32> = spawn worker(c);
     let f2 : Future<i32> = spawn worker(c);

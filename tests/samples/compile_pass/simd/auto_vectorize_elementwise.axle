@@ -8,9 +8,9 @@
 // has no indexed store target, so it stays scalar too. Correctness is
 // checked by the exact sum, which must match the scalar semantics.
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(10);
-    let mut b : i32[] = malloc<i32>(10);
-    let mut c : i32[] = malloc<i32>(10);
+    let mut a : i32[] = new i32[10];
+    let mut b : i32[] = new i32[10];
+    let mut c : i32[] = new i32[10];
 
     for (i of 0..10) {
         a[i] = i + 1; // a = [1, 2, …, 10]   (scalar)

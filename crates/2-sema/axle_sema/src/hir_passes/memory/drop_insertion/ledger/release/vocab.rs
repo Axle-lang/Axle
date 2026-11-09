@@ -15,7 +15,7 @@ use super::super::scope::ScopeSerial;
 /// A name that can reach heap storage inside one function body.
 ///
 /// Two kinds, because a field is a name too. `let old = self.buf` parks a
-/// container's storage in a local, and `free(bx.data)` releases storage the
+/// container's storage in a local, and `drop bx.data` releases storage the
 /// container's destructor also releases — neither is expressible while only
 /// locals have names. Naming what each reaches, rather than reading the
 /// *shape* of the initialiser, is what makes both answerable.
@@ -52,7 +52,7 @@ pub(in super::super::super) enum Withheld {
     /// Passed as an `own` argument, stored into an outliving place, spawned.
     /// The new holder releases it.
     MovedOut,
-    /// `free(local)`, or a handle the author `close()`s by hand. A second
+    /// `drop local`, or a handle the author `close()`s by hand. A second
     /// `handles::release` on the same `i64` reconstructs a `Box`, so that is a
     /// double free rather than a no-op.
     ReleasedByHand,
@@ -61,8 +61,8 @@ pub(in super::super::super) enum Withheld {
     /// cannot name, so the scope hands nothing back — see
     /// `program::collectors::collect_handle_index_escapes`.
     HandleIndexEscaped,
-    /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
-    /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
+    /// Consumed by an `own ↔ Shared<T>` transition (`share x` /
+    /// `unshare s`), whose lowering reclaims the operand.
     TransitionConsumed,
     /// A parameter the caller kept — `xs : T[]` or `mut xs : T[]`, whose
     /// convention is documented as "caller retains ownership". The direction

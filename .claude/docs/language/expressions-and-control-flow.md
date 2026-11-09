@@ -102,8 +102,8 @@ receiver in a local first.
 receiver: when `receiver` is null the whole expression short-circuits to
 `null` instead of dereferencing, so the result type is the member's type made
 nullable. This is the sanctioned way to reach into a `T | null` without first
-narrowing it — the plain forms `nullable.field` and `nullable.method()` are
-both **E0001**, and their hints point here.
+narrowing it — the plain forms `nullable.field`, `nullable.method()` and
+`nullable[i]` are all **E0001**, and their hints point here.
 
 Both forms work on every receiver shape: a primitive or `string`, a class, and
 a trait-typed value alike. The guard binds the receiver to a temp evaluated
@@ -134,7 +134,7 @@ for ($for_index of 0..xs.length) { let v = xs[$for_index]; … }
 
 That equivalence is the definition of the array form. Sema desugars it, so `v` binds what `xs[i]` reads and the iterable is evaluated once.
 
-The loop takes what the type *says* is a run of elements. A `malloc<T>(n)` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
+The loop takes what the type *says* is a run of elements. A `new T[n]` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
 
 #### The two protocols
 
@@ -160,6 +160,21 @@ The desugar and its evaluation rules are in [`../sema/checks/range-and-double-aw
 - the binding borrows the element: do not read it after the body removed or overwrote that element ([`../stdlib/collections.md`](../stdlib/collections.md#the-binding-after-a-mutation)).
 
 Everything else is **E0517**: a `string`, a `T | null`, a trait-typed iterator, and a buffer held through a plain pointer. The first and last are iterated by index over `0..items.length`.
+
+### `drop x;` releases a value by hand
+
+`drop` is a prefix statement like `return` and `throw`: its operand follows it bare
+(`drop buf;`, `drop self.cells;`, `drop a[0];`), and the parenthesised call spelling
+is refused. It runs the object's destructor, then returns its block, exactly as the
+scope exit would; on an array of owning elements it releases every slot before the
+buffer. The place is dead afterwards: reading it, or dropping it again, is **E0506**,
+and a slot written with a variable index is emptied at run time so a second `drop`
+is harmless.
+
+What it cannot release is refused where it is written: an arena reference, a static
+`T[N]` array and a field read out of a `Shared<T>` / `Weak<T>` value are **E0001**;
+a borrowed parameter, or a field or slot of one, is **E0514**. `unshare` first, or let
+the owner release it. `defer` runs a statement at the exit of its block.
 
 ### `defer` is block-scoped
 

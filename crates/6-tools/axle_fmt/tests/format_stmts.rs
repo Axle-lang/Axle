@@ -75,10 +75,10 @@ fn test_defer_statement_keeps_inner_statement_on_same_line() {
 }
 
 #[test]
-fn test_free_statement_wraps_pointer_expression() {
+fn test_drop_statement_keeps_one_space_before_operand() {
     assert_formats(
-        "fn f(p : ptr) : void { free(p); }\n",
-        "fn f(p : ptr) : void {\n    free(p);\n}\n",
+        "fn f(p : ptr) : void { drop p; }\n",
+        "fn f(p : ptr) : void {\n    drop p;\n}\n",
     );
 }
 
@@ -190,4 +190,17 @@ fn test_loop_vectorize_and_unroll_decorators_survive() {
         );
         assert_eq!(fmt(&out), out, "the decorated loop is idempotent");
     }
+}
+
+/// A block comment with code after it on its line leads that code, so a blank
+/// line below the statement does not detach the comment from it.
+#[test]
+fn test_block_comment_with_code_after_it_stays_attached() {
+    let src = "fn g() : void {\n    /* why */ foo();\n\n    bar();\n}\n";
+    let once = fmt(src);
+    assert_eq!(
+        once,
+        "fn g() : void {\n    /* why */\n    foo();\n\n    bar();\n}\n"
+    );
+    assert_eq!(fmt(&once), once);
 }

@@ -8,6 +8,7 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 
+use super::param_passing::ParamPassing;
 use crate::ids::{LocalId, MethodId, ParamId};
 use crate::ty::HirType;
 use crate::verdict::PointerNullability;
@@ -127,6 +128,10 @@ pub struct HirParameter {
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
     pub nullability: PointerNullability,
+    /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
+    /// persisted: recomputed from the signature by `set_passing`'s one writer.
+    #[serde(skip)]
+    pub passing: ParamPassing,
     /// Storage class decided by sema's `slot_class` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
@@ -250,7 +255,7 @@ pub struct HirLocal {
     #[serde(default)]
     pub frame_reclaims_owned_graph: bool,
     /// `Some(N)` when the local was initialised by a `T[N]` /
-    /// `T[N](v)` / `malloc<T>(N)` expression with a constant `N`.
+    /// `T[N](v)` / `new T[N]` expression with a constant `N`.
     /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
     /// the static size info for LLVM's SCEV / IndVarSimplify.
     /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
@@ -266,7 +271,7 @@ pub struct HirLocal {
     /// `HirFieldExpr.load_attrs.nonnull`).
     pub load_nonnull: bool,
     /// Whether the binding can hold a null its type denies: a `Shared<T>` local
-    /// bound from an unwritten `malloc<Shared<T>>(n)` slot needs the refcount
+    /// bound from an unwritten `new Shared<T>[n]` slot needs the refcount
     /// null guard and must not load with `!nonnull`. Stamped by
     /// `hir_passes::local_nullability`, read through
     /// [`PointerNullability::of_operand_with`]; the `MaybeNull` default costs a

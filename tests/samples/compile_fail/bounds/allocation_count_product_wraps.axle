@@ -5,5 +5,5 @@
 const SIDE : i16 = 30000;
 
 fn main() : void {
-    let _ : i32[] = malloc<i32>(SIDE * SIDE);
+    let _ : i32[] = new i32[SIDE * SIDE];
 }

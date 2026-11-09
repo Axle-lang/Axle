@@ -52,7 +52,7 @@ fn check() : i32 ! IOException {
     Path::from(SCRATCH).writeText("0123456789");
 
     let src : FileInputStream = new FileInputStream(SCRATCH);
-    let small : i8[] = malloc<i8>(4);
+    let small : i8[] = new i8[4];
 
     // ── The three ways a window leaves the buffer ───────────────
     // A non-positive length is not here: it takes the early `return 0`

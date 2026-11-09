@@ -882,7 +882,7 @@ fn recordHit(counter : Shared<HitCounter>) : void {
 }
 
 fn buildCounter() : Shared<HitCounter> {
-    let counter : Shared<HitCounter> = new shared HitCounter();
+    let counter : Shared<HitCounter> = share new HitCounter();
     recordHit(counter);
     return counter;
 }

@@ -685,7 +685,7 @@ fn test_tuple_init_allocas_and_stores_fields() {
 
 /// `fn mk(n : i32) : owned<i32> { return i32[n](0x01020304); }`: a **dynamic**
 /// count with a non-byte-replicable fill on `LibcMalloc`. Stack and calloc both
-/// need a constant count, so this reaches `malloc_array_buffer`'s dynamic path,
+/// need a constant count, so this reaches `new_array_buffer`'s dynamic path,
 /// where the checked-overflow byte size makes a huge `n` trap instead of wrapping
 /// into an undersized allocation the fill loop writes past.
 #[test]

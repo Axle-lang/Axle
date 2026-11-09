@@ -3,7 +3,7 @@
 // stated in another pass.
 //
 // `HirLocal::static_buf_count` is stamped for an `ArrayRepeat` initialiser just
-// as it is for a `malloc<T>(N)` one, so a re-bound local declared this way has
+// as it is for a `new T[N]` one, so a re-bound local declared this way has
 // its length source downgraded from `Const(N)` to `Header` — the guard loads the
 // element count from the `[capacity | length]` prefix at `ptr - 8`.
 //
@@ -29,14 +29,14 @@ fn rebound_repeat(n : i64) : i32 {
 
     // Re-bound to a smaller buffer: from here the stale count of 8 would be a
     // length no overrun could trip.
-    a = malloc<i32>(4);
+    a = new i32[4];
     a[0] = 35;
     return first + a[0];
 }
 
 fn main() : i32 {
     // An opaque index the front end cannot fold to a literal.
-    let mut cell : i64[] = malloc<i64>(1);
+    let mut cell : i64[] = new i64[1];
     cell[0] = 5;
     return rebound_repeat(cell[0]);
 }

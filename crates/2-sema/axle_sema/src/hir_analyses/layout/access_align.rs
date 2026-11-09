@@ -114,7 +114,7 @@ impl AlignedBases {
         }
         match &expr.kind {
             // A `malloc`-family buffer starts on the allocation boundary.
-            HirExprKind::MallocArray(alloc) if allocation_is_aligned(alloc.strategy) => {
+            HirExprKind::NewArray(alloc) if allocation_is_aligned(alloc.strategy) => {
                 ProvenAlign::from_bytes(limits::ALLOCATION_ALIGN)
             }
             // A pointer reinterpretation under opaque pointers is the same
@@ -276,7 +276,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirCastExpr, HirMallocArray, HirNodeId, HirStmt, HirStmtKind,
+        ArraySize, DataInit, HirAssignExpr, HirCastExpr, HirNewArray, HirNodeId, HirStmt,
+        HirStmtKind,
     };
 
     use super::*;
@@ -307,12 +308,12 @@ mod tests {
     fn malloc(strategy: HirAllocStrategy) -> HirExpr {
         expr(
             bytes_array(),
-            HirExprKind::MallocArray(HirMallocArray {
+            HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(literal(64)),
                 strategy,
                 runtime_check: Default::default(),
-                zero_data: false,
+                data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),
             }),
@@ -342,7 +343,7 @@ mod tests {
         }
     }
 
-    /// `let buf = malloc<i8>(64); let words : ptr<elem> = buf as ptr<elem>;` —
+    /// `let buf = new i8[64]; let words : ptr<elem> = buf as ptr<elem>;` —
     /// local 0 is the buffer and local 1 the typed pointer.
     fn bases_with_words(elem: HirType) -> AlignedBases {
         let mut bases = AlignedBases::default();

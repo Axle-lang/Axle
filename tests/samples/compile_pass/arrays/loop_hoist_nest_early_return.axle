@@ -18,7 +18,7 @@ fn find(samples : i32[], rows : i32, cols : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut samples : i32[] = malloc<i32>(8);
+    let mut samples : i32[] = new i32[8];
     for (k of 0..8) {
         samples[k] = k;
     }

@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17793  (126 fichiers)
+  concurrency/                             17792  (126 fichiers)
     frame_pool.rs                            188
     refusal.rs                               162
     result_drop.rs                           129
@@ -276,7 +276,7 @@ src/
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1343  (12 fichiers)
+    thread/                                 1342  (12 fichiers)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             234
@@ -287,7 +287,7 @@ src/
       spawn_latch.rs                         105
       tasks.rs                               109
       tests.rs                               116  [test]
-      thread_names.rs                         36
+      thread_names.rs                         35
       wake.rs                                 38
     wait/                                   1186  (11 fichiers)
       closed.rs                               36
@@ -388,12 +388,14 @@ src/
     stats/                                   701  (2 fichiers)
       alloc_stats.rs                         431
       alloc_track.rs                         270
-  profile/                                   870  (6 fichiers)
-    dump.rs                                  270
-    hooks.rs                                 135
-    interrupt.rs                             117
-    mod.rs                                    75
+  profile/                                   974  (8 fichiers)
+    dump.rs                                  265
+    hooks.rs                                 153
+    interrupt.rs                              91
+    mod.rs                                    76
     registry.rs                              115
+    stop_event.rs                             65
+    stop_signal.rs                            51
     tree.rs                                  158
   simd_dispatch/                             718  (4 fichiers)
     cpu_features.rs                          149
@@ -431,7 +433,7 @@ src/
 ```
 src/
   ids.rs                                      33
-  lib.rs                                     269
+  lib.rs                                     270
   platform.rs                                 96
   poller.rs                                   63
   queue.rs                                   396

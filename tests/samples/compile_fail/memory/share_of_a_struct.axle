@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0789
+// A struct value has a single owner: there is no pointer to move into a counted
+// block, so the verb is refused at check rather than at code generation.
+struct Point { x : i32; y : i32; }
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    let s = share p;
+    return 0;
+}

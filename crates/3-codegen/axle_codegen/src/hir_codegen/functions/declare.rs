@@ -3,7 +3,7 @@
 //! user struct types ([`crate::hir_codegen::decl_types`]).
 
 use axle_common::abi::runtime_fn::def_for_symbol;
-use axle_hir::{HirFunction, HirParameter, HirType};
+use axle_hir::{HirFunction, HirParameter};
 
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_kernel::calls::CallShape;
@@ -16,7 +16,7 @@ use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::attrs::{self, call_conv, memory_effect};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
-use crate::hir_codegen::types::FailShape;
+use crate::hir_codegen::types::{AbiParam, FailShape};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 
@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // function its receiver, decides the parameters; `abi_params` is the one
     // answer, shared with the body's parameter binding.
     let effective_params = read::function::abi_params(f);
-    let param_types: Vec<&HirType> = effective_params.iter().map(|p| &p.ty).collect();
+    let param_types: Vec<AbiParam<'_>> = effective_params.iter().map(AbiParam::declared).collect();
     // A function-value target takes the closure convention `ret (params…, ptr
     // env)`; the trailing env leaves the param-position stamps without an offset.
     let fn_ty = if read::function::closure_env(f).is_some() {

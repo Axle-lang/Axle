@@ -84,7 +84,7 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
         | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
         | HirExprKind::Unary(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::TupleAccess { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Ternary(_)

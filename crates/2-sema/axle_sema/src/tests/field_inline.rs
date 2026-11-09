@@ -258,7 +258,7 @@ fn test_field_inline_refuses_a_shared_child() {
 class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
     pub(file) a : Shared<Wrap>;
-    constructor(v : i64) { self.a = new shared Wrap(v); }
+    constructor(v : i64) { self.a = share new Wrap(v); }
 }
 fn use_it(v : i64) : i64 {
     let h : Holder = new Holder(v);

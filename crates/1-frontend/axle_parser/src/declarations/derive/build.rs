@@ -121,7 +121,6 @@ impl Parser {
                 class_name: class_name.to_string(),
                 args,
                 generic_args: vec![],
-                shared: false,
             },
             span,
         )
@@ -168,6 +167,7 @@ impl Parser {
         let method = FunctionDecl {
             extern_from: None,
             name: name.to_string(),
+            span,
             params,
             return_type,
             return_clause_written: true,

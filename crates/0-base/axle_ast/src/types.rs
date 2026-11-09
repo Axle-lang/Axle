@@ -292,7 +292,10 @@ pub fn tuple_syntax(
             _ => elem(t),
         })
         .collect();
-    format!("({})", parts.join(", "))
+    // A lone unnamed element keeps its comma: `(A)` is the grouping of `A`, and
+    // `(A,)` is the one-element tuple.
+    let lone = parts.len() == 1 && labels.first().is_none_or(Option::is_none);
+    format!("({}{})", parts.join(", "), if lone { "," } else { "" })
 }
 
 #[cfg(test)]

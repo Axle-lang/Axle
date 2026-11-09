@@ -23,8 +23,8 @@
 use std::collections::HashMap;
 
 fn main() : i32 {
-    let mut src : i32[] = malloc<i32>(12);
-    let mut dst : i32[] = malloc<i32>(12);
+    let mut src : i32[] = new i32[12];
+    let mut dst : i32[] = new i32[12];
 
     for (i of 0..12) {
         src[i] = i + 1; // scalar (`i` used as a value)

@@ -50,7 +50,7 @@ Shared byte-level primitives for the pure-Axle stdlib: the low-level toolbox tha
 
 **Two lengths.** A `string` has a byte length and a codepoint length, and they differ on any non-ASCII text. `byteLength` counts octets and is the bound of a `byteAt` walk. `length` counts codepoints and is the bound of a character walk. The byte walkers in this module use `byteLength`.
 
-**Buffers.** A scratch buffer is an allocation from `malloc<T>(n)` (see [`../memory/tiers/dynamic-arrays.md`](../memory/tiers/dynamic-arrays.md)), addressed as a `ptr<i8>`. The buffer travels as a pointer rather than an `i64`, so each access keeps the provenance of its allocation. An address carried as an integer would force a `(buffer + offset) as ptr<i8>` cast at every access, and the resulting `inttoptr` is a pointer that alias analysis must assume can point anywhere. `bytePtrFromAddr` is the one confined adapter from a raw address, used where scratch space is a stack `i32[N]` array, the one shape that cannot decay to a pointer.
+**Buffers.** A scratch buffer is an allocation from `new T[n]` (see [`../memory/tiers/dynamic-arrays.md`](../memory/tiers/dynamic-arrays.md)), addressed as a `ptr<i8>`. The buffer travels as a pointer rather than an `i64`, so each access keeps the provenance of its allocation. An address carried as an integer would force a `(buffer + offset) as ptr<i8>` cast at every access, and the resulting `inttoptr` is a pointer that alias analysis must assume can point anywhere. `bytePtrFromAddr` is the one confined adapter from a raw address, used where scratch space is a stack `i32[N]` array, the one shape that cannot decay to a pointer.
 
 | fn | sig | role |
 |---|---|---|

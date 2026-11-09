@@ -216,7 +216,7 @@ impl<'a> ResolveCtx<'a> {
 
     /// Resolve a builtin wrapper `Future<T>` / `Shared<T>` / `Weak<T>`.
     /// `Shared` / `Weak` take the bare `User(id)` element — the form
-    /// `new shared C` / `Shared::wrap` / `Shared::downgrade` stamp — peeling the
+    /// `share new C` / `share` / `downgrade` stamp — peeling the
     /// `HeapOwned` a class name resolves to, so an annotated `Shared<Node>`
     /// unifies with the value's `HeapShared<Node>` instead of reading
     /// `HeapShared<Node*>`.
@@ -295,8 +295,8 @@ pub(crate) enum UnknownExceptionPolicy {
 /// are reference types (`resolve_user_type_in`). Inside a `HeapShared`
 /// / `HeapWeak` wrapper that owning layer is redundant — the shared /
 /// weak pointer already refers to the block — and it is *not* what the
-/// runtime value carries (`new shared C`, `Shared::wrap`,
-/// `Shared::downgrade` all stamp a bare `User(id)` inner). Peeling it
+/// runtime value carries (`share new C`, `share`,
+/// `downgrade` all stamp a bare `User(id)` inner). Peeling it
 /// here keeps the annotated form and the value form identical. A
 /// non-class inner (struct `User(id)`, primitive, raw `Ptr`) carries no
 /// such wrap and passes through unchanged.

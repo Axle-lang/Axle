@@ -280,10 +280,10 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'
 
 /// The proven element count of the buffer `receiver` denotes, or `None`
 /// when its size is not statically known at this pass — a runtime-sized
-/// `malloc<T>(n)`, a borrowed / parameter / field array, or a local whose
+/// `new T[n]`, a borrowed / parameter / field array, or a local whose
 /// declaration carried no constant count or which this body re-binds. The
 /// count is `HirLocal::static_buf_count` — stamped at HIR-build time for a
-/// `T[N]` / `malloc<T>(N)` binding with a constant `N` — projected over the
+/// `T[N]` / `new T[N]` binding with a constant `N` — projected over the
 /// bindings the body never re-binds, collected into `buf_counts` and keyed
 /// here by the buffer's root local ([`super::alias::peel_local`] peels a
 /// `Cast` / rebind).

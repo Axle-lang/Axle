@@ -6,7 +6,7 @@
 //! surface grammar (`string`, `bool`, `T?`, `T[]`, `ptr<T>`, `i32x4`, …),
 //! not the AST's `Display`, so a formatted type re-parses identically.
 
-use axle_ast::AxleType;
+use axle_ast::{AxleType, GenericParam};
 
 /// Render a type as surface source text.
 pub fn type_str(ty: &AxleType) -> String {
@@ -42,8 +42,8 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Pointer(None) => "ptr".to_string(),
         AxleType::Pointer(Some(inner)) => format!("ptr<{}>", type_str(inner)),
         AxleType::Array { element_type, size } => match size {
-            Some(n) => format!("{}[{}]", type_str(element_type), n),
-            None => format!("{}[]", type_str(element_type)),
+            Some(n) => format!("{}[{}]", element_str(element_type), n),
+            None => format!("{}[]", element_str(element_type)),
         },
         // `T | null` is the explicit nullable spelling the parser accepts
         // in every type position; the `T?` shorthand is not universally
@@ -66,13 +66,42 @@ pub fn type_str(ty: &AxleType) -> String {
     }
 }
 
+/// The element type of an array, as it is written before the `[`.
+///
+/// `T | null[]` would read as a nullable array: the parentheses are what make
+/// the elements nullable, in a type and after `new` alike.
+pub(crate) fn element_str(element: &AxleType) -> String {
+    match element {
+        AxleType::Nullable(_) => format!("({})", type_str(element)),
+        _ => type_str(element),
+    }
+}
+
 /// `<A, B>` for a non-empty generic-argument list, else the empty string.
-fn generics(args: &[AxleType]) -> String {
+pub(crate) fn generics(args: &[AxleType]) -> String {
     if args.is_empty() {
         String::new()
     } else {
         format!("<{}>", list(args))
     }
+}
+
+/// `<T, U : Bound>` for a non-empty generic-parameter list.
+pub(crate) fn generic_params(params: &[GenericParam]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let inner: Vec<String> = params
+        .iter()
+        .map(|g| {
+            if g.constraints.is_empty() {
+                g.name.clone()
+            } else {
+                format!("{} : {}", g.name, g.constraints.join(", "))
+            }
+        })
+        .collect();
+    format!("<{}>", inner.join(", "))
 }
 
 /// Comma-join a list of types.

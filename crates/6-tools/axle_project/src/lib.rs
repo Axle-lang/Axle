@@ -55,6 +55,7 @@ mod qualifiers;
 pub mod unit;
 mod use_paths;
 mod use_sig;
+pub mod version_req;
 pub mod workspace;
 
 pub use graph::{canon, disk_read, ResolveError};

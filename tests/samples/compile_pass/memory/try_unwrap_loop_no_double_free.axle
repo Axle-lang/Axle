@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// Audit L-1: the `own Cell` that `Shared::try_unwrap` recovers is a fresh
-// libc allocation the escape pass cannot stack-promote. It now gets a
+// The `own Cell` that `unshare` recovers is a fresh
+// libc allocation the escape pass cannot stack-promote. It gets a
 // scope-exit teardown (dtor-then-free) — exactly once. Looping the
-// wrap→try_unwrap→recover→drop cycle 50 times turns a double-free or a
+// share→unshare→recover→drop cycle 50 times turns a double-free or a
 // stack-pointer free into a SIGSEGV/abort; a clean exit 0 proves the
 // recovered owner is released once per iteration with no corruption.
 class Cell {
@@ -18,8 +18,8 @@ fn main() : i32 {
     let mut i : i32 = 0;
     while (i < 50) {
         let owned = new Cell(i);                         // own Cell
-        let shared : Shared<Cell> = Shared::wrap(owned); // owned consumed
-        let recovered = Shared::try_unwrap(shared);      // Nullable<own Cell>
+        let shared : Shared<Cell> = share owned; // owned consumed
+        let recovered = unshare shared;      // Nullable<own Cell>
         if (recovered != null) {
             i = recovered.n + 1; // recovered freed once at scope exit
         } else {

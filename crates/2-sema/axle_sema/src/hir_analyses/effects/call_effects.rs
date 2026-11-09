@@ -280,7 +280,7 @@ impl CallEffectPass<'_> {
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
             | HirExprKind::Call(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }

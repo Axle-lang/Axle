@@ -73,12 +73,14 @@ impl HirVisit for FrameWalker<'_> {
                     self.mark_frame(a);
                 }
             }
+            // The allocator is handed the operand's address; an arena bump
+            // pointer is not one it can take back.
+            HirStmtKind::Free(operand) => self.mark_frame(operand),
             // No frame-escape decision at this statement: the expressions they
             // hold are classified by `visit_expr` as the descent reaches them.
             HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(None)
-            | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
@@ -156,7 +158,7 @@ impl HirVisit for FrameWalker<'_> {
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
             HirExprKind::Spawn(spawn) => self.mark_launch_operands(spawn),
             // Refcount ops imply shared ownership across frames, so the operand
-            // stays heap-resident. `Shared::wrap(own x)` frees the operand's
+            // stays heap-resident. `share x` frees the operand's
             // buffer with libc `free`, which an arena pointer cannot undergo.
             HirExprKind::RefcountInc { inner, .. }
             | HirExprKind::RefcountDec { inner, .. }
@@ -189,7 +191,7 @@ impl HirVisit for FrameWalker<'_> {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
             | HirExprKind::Ternary(_)

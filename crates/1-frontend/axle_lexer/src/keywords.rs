@@ -60,8 +60,6 @@ pub const KEYWORDS: &[&str] = &[
     "constructor",
     "drop",
     // Memory
-    "malloc",
-    "free",
     "sizeof",
     "offsetof",
     "defer",
@@ -71,7 +69,6 @@ pub const KEYWORDS: &[&str] = &[
     "spawn",
     "async",
     "await",
-    "shared",
     "readonly",
     "synchronized",
     // Exceptions
@@ -163,8 +160,6 @@ mod tests {
             "super",
             "constructor",
             "drop",
-            "malloc",
-            "free",
             "ptr",
             "synchronized",
             "as",

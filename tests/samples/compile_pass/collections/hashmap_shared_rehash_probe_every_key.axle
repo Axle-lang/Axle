@@ -37,7 +37,7 @@ fn main() : i32 {
     let m : HashMap<i64, Shared<Node>> = new HashMap<i64, Shared<Node>>();
 
     for (i of 0..128) {
-        let n : Shared<Node> = new shared Node(i);
+        let n : Shared<Node> = share new Node(i);
         m.put(i as i64, n);
     }
     if (m.size() != 128) { return 1; }

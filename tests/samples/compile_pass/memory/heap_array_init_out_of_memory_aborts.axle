@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
 // EXPECTED_STDERR:
-// The twin of `malloc_out_of_memory_aborts.axle`, on the OTHER heap-array
+// The twin of `new_array_out_of_memory_aborts.axle`, on the OTHER heap-array
 // emitter. `T[N](v)` allocates through `malloc_array_buffer`, not through
-// `malloc<T>(n)`'s path, and the null check lived on only one of the two: the
+// `new T[n]`'s path, and the null check lived on only one of the two: the
 // fill loop stored through the returned pointer with nothing between.
 //
 // This allocation succeeds, so the sample locks the shape rather than the

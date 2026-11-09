@@ -29,7 +29,7 @@ use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir::visitor::{
-    walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, HirVisit, HirVisitMut,
+    walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit, HirVisitMut,
 };
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
@@ -112,6 +112,19 @@ impl LiveLocals {
 }
 
 impl HirVisit for LiveLocals {
+    /// A teardown statement names its binding by `LocalId`, not through an
+    /// expression, so the canonical descent never reports it as a read. Dropping
+    /// the `VariableDecl` under it leaves the release reading an unbound local.
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::DropEnumPayload { local, .. }
+        | HirStmtKind::DropClosureEnv {
+            env_local: local, ..
+        } = &stmt.kind
+        {
+            self.locals.insert(*local);
+        }
+        walk_hir_stmt(self, stmt);
+    }
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Local(id) = &expr.kind {
             self.locals.insert(*id);
@@ -142,7 +155,9 @@ impl HirVisit for LiveLocals {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId};
+    use axle_hir::{
+        HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId, TypeId,
+    };
 
     use super::*;
 
@@ -224,6 +239,32 @@ mod tests {
             0,
             "pure unused decl should be eliminated"
         );
+    }
+
+    #[test]
+    fn test_dce_keeps_decl_read_only_by_an_enum_payload_drop() {
+        // `let b = a; drop_enum(b);` — the teardown names `b` by id, so the
+        // decl must outlive it even though `a` is a pure init.
+        let drop = HirStmt::new(
+            HirStmtKind::DropEnumPayload {
+                local: LocalId::new(2),
+                enum_ty: TypeId::new(1),
+            },
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![decl_stmt(1, int(5)), decl_stmt(2, local_read(1)), drop],
+            sp(),
+        );
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        assert_eq!(prog.functions[0].body.stmts.len(), 3);
     }
 
     fn local_read(id: u32) -> HirExpr {

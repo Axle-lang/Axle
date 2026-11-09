@@ -10,8 +10,8 @@
 //! The rule itself is short — **is the payload pointer-shaped**. A
 //! pointer-shaped payload has a spare bit pattern to spend on `null`, so
 //! `T | null` is just `T` with the null pointer as the sentinel. A payload
-//! that is laid out inline has none: `0` is a valid `i32`, and a `struct`
-//! is its fields, so the null has to be carried alongside as a flag —
+//! that is laid out inline has none: `0` is a valid `i32`, a `struct` and a
+//! tuple are their fields, a static array is its slots, so the null has to be carried alongside as a flag —
 //! the tagged `{ i1 present, T value }` pair.
 //!
 //! Only the `User(id)` case needs more than the type: a class, an

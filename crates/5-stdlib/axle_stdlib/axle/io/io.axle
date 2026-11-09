@@ -512,7 +512,7 @@ class ByteArrayInputStream : InputStream {
      */
     pub static fn fromString(s : string) : ByteArrayInputStream {
         let n : i64 = s.byteLength;
-        let mut buf : i8[] = malloc<i8>(n);
+        let mut buf : i8[] = new i8[n];
         let mut i : i64 = 0;
         while (i < n) {
             buf[i] = s.byteAt(i) as i8;
@@ -615,7 +615,7 @@ class ByteArrayOutputStream : OutputStream {
     /** Start with a 16-byte initial capacity; the buffer grows on demand. */
     constructor() {
         let INITIAL_CAPACITY : i64 = 16;
-        self.buf = malloc<i8>(INITIAL_CAPACITY);
+        self.buf = new i8[INITIAL_CAPACITY];
         self.len = 0;
         self.cap = INITIAL_CAPACITY;
     }
@@ -634,7 +634,7 @@ class ByteArrayOutputStream : OutputStream {
         while (newCap < need) {
             newCap = newCap * GROWTH_FACTOR;
         }
-        let mut bigger : i8[] = malloc<i8>(newCap);
+        let mut bigger : i8[] = new i8[newCap];
         let mut i : i64 = 0;
         while (i < self.len) {
             bigger[i] = self.buf[i];
@@ -689,7 +689,7 @@ class ByteArrayOutputStream : OutputStream {
      * @return a new array containing bytes `0 .. len-1`
      */
     pub fn toByteArray(self) : i8[] {
-        let mut out : i8[] = malloc<i8>(self.len);
+        let mut out : i8[] = new i8[self.len];
         let mut i : i64 = 0;
         while (i < self.len) {
             out[i] = self.buf[i];
@@ -767,7 +767,7 @@ class BufferedReader : Closeable {
     constructor(input : FileInputStream) {
         self.handle = input.handle;
         input.handle = 0;
-        self.buf = malloc<i8>(READ_BLOCK_BYTES);
+        self.buf = new i8[READ_BLOCK_BYTES];
         self.pos = 0;
         self.filled = 0;
     }
@@ -1049,7 +1049,7 @@ class Scanner : Closeable {
      * @return the line content without its terminator, or "" at EOF
      * @throws IOException if the scanner has been closed.
      */
-    pub fn nextLine(self) : string ! IOException {
+    pub fn nextLine(mut self) : string ! IOException {
         let NEWLINE_CHAR : i32 = 10; // '\n'
         let CR_CHAR : i32 = 13;      // '\r'
 
@@ -1094,7 +1094,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    pub fn nextI32(self) : i32 ! IOException, ParseException {
+    pub fn nextI32(mut self) : i32 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI32: end of input");
         }
@@ -1106,7 +1106,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid integer.
      */
-    pub fn nextI64(self) : i64 ! IOException, ParseException {
+    pub fn nextI64(mut self) : i64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextI64: end of input");
         }
@@ -1118,7 +1118,7 @@ class Scanner : Closeable {
      * @throws IOException if input is exhausted before a line is read.
      * @throws ParseException if the line is not a valid number.
      */
-    pub fn nextF64(self) : f64 ! IOException, ParseException {
+    pub fn nextF64(mut self) : f64 ! IOException, ParseException {
         if (!self.hasNextLine()) {
             throw IOException("Scanner.nextF64: end of input");
         }
@@ -1149,7 +1149,7 @@ class Scanner : Closeable {
 fn copy(src : InputStream, dst : OutputStream) : i64 ! IOException {
     let CHUNK_SIZE : i64 = 8192;
 
-    let buf : i8[] = malloc<i8>(CHUNK_SIZE);
+    let buf : i8[] = new i8[CHUNK_SIZE];
     let mut total : i64 = 0;
     let mut got : i64 = src.readBytes(buf, 0, CHUNK_SIZE);
     while (got > 0) {

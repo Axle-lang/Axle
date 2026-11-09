@@ -62,7 +62,7 @@ class HttpResponse {
         self.status = status;
         self.headerBlock = headerBlock;
         self.length = len;
-        self.data = malloc<i8>(len + 1);
+        self.data = new i8[len + 1];
         let mut i : i64 = 0;
         while (i < len) {
             self.data[i] = data[i];
@@ -87,7 +87,7 @@ class HttpResponse {
      * a large body to a stream pays it once, at the point it writes.
      */
     pub fn bytes(self) : i8[] {
-        let mut out : i8[] = malloc<i8>(self.length + 1);
+        let mut out : i8[] = new i8[self.length + 1];
         let mut i : i64 = 0;
         while (i < self.length) {
             out[i] = self.data[i];

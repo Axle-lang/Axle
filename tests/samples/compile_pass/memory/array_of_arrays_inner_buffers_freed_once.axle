@@ -19,10 +19,10 @@
 // into a crash rather than a coincidence.
 
 fn round(turn : i64) : i64 {
-    let mut outer : i64[][] = malloc<i64[]>(4);
+    let mut outer : i64[][] = new i64[][4];
     // Slot 3 is never allocated: it stays null from `zero_data`.
     for (i of 0..3) {
-        outer[i] = malloc<i64>(4);
+        outer[i] = new i64[4];
         outer[i][0] = turn + i;
         outer[i][3] = turn - i;
     }
@@ -32,9 +32,9 @@ fn round(turn : i64) : i64 {
     }
     // Released back-to-front, while `outer` still holds every pointer and is
     // about to run its own scope-exit teardown on the outer buffer.
-    free(outer[2]);
-    free(outer[0]);
-    free(outer[1]);
+    drop outer[2];
+    drop outer[0];
+    drop outer[1];
     return sum;
 }
 

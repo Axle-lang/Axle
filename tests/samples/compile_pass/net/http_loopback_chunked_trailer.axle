@@ -39,7 +39,7 @@ use std::text::bytesToString;
 
 /** Drain the request head so the client's write always completes. */
 fn drainHead(inp : SocketInputStream) : void ! IOException {
-    let buf : i8[] = malloc<i8>(2048);
+    let buf : i8[] = new i8[2048];
     let mut used : i64 = 0;
     let mut seen : bool = false;
     while (!seen && used < 2000) {
@@ -109,7 +109,7 @@ fn serveThenHangUp(srv : ServerSocket) : i32 ! IOException {
  */
 fn remainder(wire : Wire, body : HttpBody) : string ! IOException {
     let cap : i64 = 4096;
-    let mut buf : i8[] = malloc<i8>(cap);
+    let mut buf : i8[] = new i8[cap];
     let mut used : i64 = 0;
     while (used < body.spillLen) {
         buf[used] = body.spill[used];

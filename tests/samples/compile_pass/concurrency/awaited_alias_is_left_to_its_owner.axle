@@ -99,7 +99,7 @@ fn freshOnce(ctr : Shared<Counter>) : i32 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let r : i32 = throughParameter(ctr);
     if (r != 0) { return r; }
     if (ctr.hits != 1) { return 4; }

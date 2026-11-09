@@ -95,7 +95,7 @@ pub struct Capture {
     /// Stamped by escape analysis once the environment tier is known.
     pub refcount_on_capture: bool,
     /// Whether the captured value can be null despite its `HeapShared` type (its
-    /// source bound from an unwritten `malloc<Shared<T>>(n)` slot), so the
+    /// source bound from an unwritten `new Shared<T>[n]` slot), so the
     /// capture-time increment and the env teardown's decrement share one guard.
     /// Copied from [`crate::HirLocal::nullability`] by `hir_passes::local_nullability`
     /// for a [`CaptureSource::Local`]; a [`CaptureSource::Param`] keeps `MaybeNull`.

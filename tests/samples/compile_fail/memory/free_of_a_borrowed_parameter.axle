@@ -1,4 +1,4 @@
-// E0514 — `free(p)` on a parameter the callee only borrowed.
+// E0514 — `drop p` on a parameter the callee only borrowed.
 //
 // A borrowed parameter's buffer is still owned by the caller, whose own
 // teardown releases it at scope exit. The callee's `free` therefore does not
@@ -10,11 +10,11 @@
 // the accepted form.
 
 fn release(xs : i64[]) {
-    free(xs); // E0514
+    drop xs; // E0514
 }
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = new i64[4];
     a[0] = 1;
     release(a);
     return 0;

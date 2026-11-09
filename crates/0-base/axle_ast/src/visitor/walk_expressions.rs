@@ -38,10 +38,18 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, arg);
             }
         }
-        ExpressionKind::Malloc { target_type, count } => {
-            walk_type(visitor, target_type);
+        ExpressionKind::NewArray {
+            element_type,
+            count,
+            data_init: _,
+        } => {
+            walk_type(visitor, element_type);
             walk_expression(visitor, count);
         }
+        ExpressionKind::Share(inner)
+        | ExpressionKind::Unshare(inner)
+        | ExpressionKind::Downgrade(inner)
+        | ExpressionKind::Upgrade(inner) => walk_expression(visitor, inner),
         // Both measurements name a type and hold no sub-expression. The
         // field of an `offsetof` is a name resolved against that type, not
         // a binding, so there is nothing under it for a walk to reach.
@@ -267,7 +275,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::NodeId;
+    use axle_common::{DataInit, NodeId};
     use axle_diagnostics::Span;
 
     use super::*;
@@ -563,12 +571,14 @@ mod tests {
         );
     }
 
+    /// `new T[count]` names its element type and then its count, in that order.
     #[test]
-    fn test_walk_expression_malloc_visits_target_type_then_count() {
+    fn test_walk_expression_new_array_visits_element_type_then_count() {
         let expr = Expression::new(
-            ExpressionKind::Malloc {
-                target_type: AxleType::I32,
+            ExpressionKind::NewArray {
+                element_type: AxleType::I32,
                 count: Box::new(int(4)),
+                data_init: DataInit::Zeroed,
             },
             Span::new(0, 1),
             NodeId::new(0),
@@ -581,6 +591,45 @@ mod tests {
         );
     }
 
+    /// Each ownership verb holds exactly one operand and the walk reaches it:
+    /// a verb the walk skipped would hide every name under it from resolution,
+    /// the formatter and the editor.
+    #[test]
+    fn test_walk_expression_ownership_verbs_visit_their_operand() {
+        let verbs: [fn(Box<Expression>) -> ExpressionKind; 4] = [
+            ExpressionKind::Share,
+            ExpressionKind::Unshare,
+            ExpressionKind::Downgrade,
+            ExpressionKind::Upgrade,
+        ];
+        for build in verbs {
+            let expr = Expression::new(build(Box::new(int(7))), Span::new(0, 1), NodeId::new(0));
+            let mut v = TaggingVisitor::default();
+            walk_expression(&mut v, &expr);
+            assert_eq!(v.events, vec!["e:?".to_string(), "e:7".to_string()]);
+        }
+    }
+
+    #[test]
+    fn test_walk_expression_nested_ownership_verbs_reach_the_innermost_operand() {
+        let inner = Expression::new(
+            ExpressionKind::Downgrade(Box::new(int(3))),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let expr = Expression::new(
+            ExpressionKind::Upgrade(Box::new(inner)),
+            Span::new(0, 1),
+            NodeId::new(0),
+        );
+        let mut v = TaggingVisitor::default();
+        walk_expression(&mut v, &expr);
+        assert_eq!(
+            v.events,
+            vec!["e:?".to_string(), "e:?".to_string(), "e:3".to_string()]
+        );
+    }
+
     #[test]
     fn test_walk_expression_new_visits_each_arg_in_order() {
         let expr = Expression::new(
@@ -588,7 +637,6 @@ mod tests {
                 class_name: "Point".to_string(),
                 args: vec![int(1), int(2)],
                 generic_args: vec![],
-                shared: false,
             },
             Span::new(0, 1),
             NodeId::new(0),

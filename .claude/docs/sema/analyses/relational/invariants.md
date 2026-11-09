@@ -408,7 +408,7 @@ can fail once `a + c` exceeds `i64`.
 
 That never yields a wrong elision. Eliding `arr[idx]` requires proving **both**
 `idx ≥ 0` and `idx < len` at the same access. `len` is a real array length, and
-it is bounded by allocation success: `malloc<T>(n)` aborts, with checked `umul`
+it is bounded by allocation success: `new T[n]` aborts, with checked `umul`
 and `uadd` or the allocator on out-of-memory, as soon as `n·sizeof(T) + header`
 cannot be represented. So on any execution that reaches an elided access,
 `idx < len` is far below the overflow threshold. The arithmetic that produced
@@ -417,7 +417,7 @@ the upper bound the elision already demanded.
 
 The write-path `cap ≥ 1` discharge inherits this argument. It is consumed only
 through `mask ≤ cap − 1 < cap == keys.length`. A doubled capacity that would
-overflow `i64` is one whose backing `malloc(cap)` aborted first, so the corrupted
+overflow `i64` is one whose backing `new T[cap]` aborted first, so the corrupted
 value never reaches an access.
 
 The one place this co-bound argument does **not** apply is the separate
@@ -524,7 +524,7 @@ The transfer is one of five pieces:
    (`container/grow_precondition.rs`). `__growTo` sets `cap = newCap` from an
    unconstrained parameter. It re-establishes `len <= cap` at exit only under the
    precondition `len <= newCap`, because its copy loop `data[i] = old[i]`, with
-   `i < len`, writes into the `malloc(newCap)` buffer.
+   `i < len`, writes into the `new T[newCap]` buffer.
 
    The precondition is assumed at entry only when **every** call site discharges
    `len <= arg`. There are two patterns:
@@ -596,8 +596,8 @@ the rebind kills them.
 The seed is gated on the value's **type denoting a buffer**
 (`HirType::peel_array().is_some() || peel_pointer().is_some()`), never on the
 array spelling. A grow helper writes its new buffer through a local, and
-`let nd : i8[] = malloc<i8>(n)` lowers that local to `i8*`. A test on the spelling
-would pass for the constructor's direct `self.data = malloc(…)` and fail for every
+`let nd : i8[] = new i8[n]` lowers that local to `i8*`. A test on the spelling
+would pass for the constructor's direct `self.data = new T[…]` and fail for every
 rebind that goes through a temporary, which is the shape every grow helper has.
 Losing the seed there costs the whole class invariant. With no edge tying
 `FieldLen(data)` to the new capacity, the exit carries no relation, and every
@@ -605,7 +605,7 @@ candidate that names either term is withdrawn.
 
 The seed is sound because the two names denote one buffer at the moment of the
 bind. Each side's length is killed independently when its own name is rebound.
-`self.data = malloc(…)` drops `FieldLen(data)` and leaves `Len(oldData)`, which is
+`self.data = new T[…]` drops `FieldLen(data)` and leaves `Len(oldData)`, which is
 correct: `oldData` still points at the old buffer.
 
 Guarded by `relational_ctor_capacity_{covered,uncovered}` and
@@ -617,7 +617,7 @@ surviving traps are the expected result.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Seeding `count >= 0` from `malloc<T>(count)` | sound (the emitted allocation aborts on a negative count), but not landed: it moves no check in the corpus, because the chain needs `>= 1`, not `>= 0` | `invariant/invariant_solve.rs` seeding, next to the array-alias length equality in `graph/seed.rs` |
+| Seeding `count >= 0` from `new T[count]` | sound (the emitted allocation aborts on a negative count), but not landed: it moves no check in the corpus, because the chain needs `>= 1`, not `>= 0` | `invariant/invariant_solve.rs` seeding, next to the array-alias length equality in `graph/seed.rs` |
 | Static-array lengths for a class with a base | not built: the class is skipped because its field indices are the flattened layout's | `invariant/static_lengths.rs`, once the flattened indices are mapped back to the declaring class |
 | Field-write visibility on the `lvalue.rs` write path | **Unverified** whether the write path reaches the same check | `hir_builder/expr/access_grp/lvalue.rs` |
 | Public grow helper whose callers cannot be listed | the precondition is not assumed: the guard is kept, never elided wrongly | `container/grow_precondition.rs`, private-helper gate |

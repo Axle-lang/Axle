@@ -6,7 +6,7 @@
 //! run.
 //!
 //! Three entry points, in widening order — the test alone
-//! ([`emit_dec_is_last`], which `Shared::try_unwrap` needs without the drop),
+//! ([`emit_dec_is_last`], which `unshare` needs without the drop),
 //! the test plus the drop ([`emit_refcount_dec_with_drop`]), and the `HirExpr`
 //! form the dispatcher routes ([`refcount_dec`]). The shape and the orderings
 //! are documented once, in the parent module.
@@ -114,7 +114,7 @@ fn open_dec_null_guard<'ctx, 'hir>(
 /// typed `HeapShared(T)`, never `Nullable`) skips the null branch — and its
 /// merging φ — entirely.
 ///
-/// Used where the answer is a value — the `Shared::try_unwrap` recovery. The
+/// Used where the answer is a value — the `unshare` recovery. The
 /// drop diamond ([`emit_refcount_dec_with_drop`]) branches on the observed count
 /// itself, so its hot path pays one compare instead of materialising this
 /// predicate.

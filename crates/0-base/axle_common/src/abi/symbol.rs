@@ -94,19 +94,23 @@ pub const EXIT: &str = "__axle_exit";
 /// reporter formats, formatting reaches the panic path, and a decision taken
 /// at runtime instead of here leaves that chain linked into every binary.
 pub const STATS_EXIT: &str = "__axle_stats_exit";
-/// The two hooks a profiling build carries: one at every function's entry,
-/// one on every clean exit.
+/// The three hooks a profiling build carries: one at every function's entry,
+/// one on every clean exit, one where a `catch` takes control back.
 ///
 /// `PROF_ENTER` takes the function's id and answers the shadow-stack depth to
 /// return to; `PROF_EXIT` takes that depth back. A **depth** and not a plain
-/// pop, because an exception leaves a function without running its exit hook
-/// and the next enclosing exit has to be able to repair the stack.
+/// pop, because an exception leaves a function without running its exit hook.
+/// `PROF_CATCH` takes the same depth at the entry of a `try`'s dispatch chain
+/// and drops the frames the exception abandoned, keeping the catching function's
+/// own: from there to its exit every call belongs under it, not under the callee
+/// that threw.
 ///
 /// Named here rather than spelled at the emission site for the reason every
 /// other runtime symbol is (CONV-005): a rename on the runtime side has to
 /// reach codegen mechanically.
 pub const PROF_ENTER: &str = "__axle_prof_enter";
 pub const PROF_EXIT: &str = "__axle_prof_exit";
+pub const PROF_CATCH: &str = "__axle_prof_catch";
 pub const SLEEP: &str = "__axle_sleep";
 pub const NOW: &str = "__axle_now";
 

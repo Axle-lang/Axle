@@ -12,7 +12,7 @@ struct Slot<A, B> { k : A; v : B; }
 
 class Box<A, B> {
     e : Slot<A, B>[];
-    constructor() { self.e = malloc<Slot<A, B>>(4); }
+    constructor() { self.e = new Slot<A, B>[4]; }
 }
 
 fn main() : i32 {

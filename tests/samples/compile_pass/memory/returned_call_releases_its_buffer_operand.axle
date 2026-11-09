@@ -9,12 +9,12 @@ class Res {
     pub(file) a : i64[];
 
     constructor(n : i64) {
-        self.a = malloc<i64>(n);
+        self.a = new i64[n];
         self.a[0] = 1;
     }
 
     drop() {
-        free(self.a);
+        drop self.a;
     }
 }
 
@@ -22,17 +22,17 @@ class Buf {
     pub(file) block : i64[];
 
     constructor(n : i64) {
-        self.block = malloc<i64>(n);
+        self.block = new i64[n];
         self.block[0] = 7;
     }
 
     drop() {
-        free(self.block);
+        drop self.block;
     }
 }
 
 fn parse(b : Buf, n : i64) : Res[] {
-    let mut out : Res[] = malloc<Res>(n);
+    let mut out : Res[] = new Res[n];
     for (i of 0..n) {
         out[i] = new Res(8);
     }

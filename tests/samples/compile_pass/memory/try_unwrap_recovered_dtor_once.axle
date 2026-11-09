@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// The `own Cell` that `Shared::try_unwrap` recovers on the *uncontended*
-// branch (last reference held → `Some`) must run its destructor exactly
+// The `own Cell` that `unshare` recovers on the *uncontended*
+// branch (last reference held → the object) must run its destructor exactly
 // once when it leaves scope. The transition deliberately does NOT run the
-// dtor at the unwrap site — the resources move into the recovered owned
+// dtor at the `unshare` site — the resources move into the recovered owned
 // copy, which is `dtor`-then-`free`'d at scope exit. This sample proves
-// that move-out is honoured: a doubled dtor (one at unwrap, one at scope
+// that move-out is honoured: a doubled dtor (one at `unshare`, one at scope
 // exit) leaves the counter at 2; a missing dtor leaves it at 0.
 //
 // `Guard` increments a heap cell from `drop()`; after the recovered owner
@@ -37,8 +37,8 @@ fn main() : i32 {
 
     {
         let owned = new Guard(cell);                 // own Guard
-        let s : Shared<Guard> = Shared::wrap(owned); // owned consumed
-        let recovered = Shared::try_unwrap(s);       // last ref → Some
+        let s : Shared<Guard> = share owned; // owned consumed
+        let recovered = unshare s;       // last ref → Some
         if (recovered == null) {
             return 1; // we held the only reference; must recover it
         }

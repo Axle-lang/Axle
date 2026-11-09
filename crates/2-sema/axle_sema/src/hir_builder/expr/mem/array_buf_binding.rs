@@ -1,12 +1,12 @@
 //! Desugar an array literal targeting a **dynamic** `T[]` slot into
-//! `malloc<T>(N)` + per-slot stores, so the buffer has a *name* from the
+//! `new T[N]` + per-slot stores, so the buffer has a *name* from the
 //! moment it exists rather than a value that only materialises once every
 //! element has been evaluated.
 //!
 //! Entry: [`desugar_into_dynamic_slot`], called by
 //! [`super::collections::finish_array`] once it has the lowered element
 //! expressions, the element type, and the fact that the literal flows
-//! into a dynamic slot. Exit: a value-block `{ let __t = malloc<T>(N);
+//! into a dynamic slot. Exit: a value-block `{ let __t = new T[N];
 //! __t[0] = e0; …; __t }` typed `T[]`, which the enclosing `let` / field
 //! store accepts into its `T[]` slot by identity.
 //!
@@ -17,10 +17,10 @@
 //! then walks each slot for its per-element release (`RefcountDec` for
 //! `Shared<U>`, the destructor for an owned class, the owned-string free). A
 //! headerless inline `[N x elem]` buffer carries no such header, so that walk
-//! runs over garbage — a double-free / OOB crash. The `malloc<T>(N)` buffer
+//! runs over garbage — a double-free / OOB crash. The `new T[N]` buffer
 //! carries the header the free assumes, and the per-slot stores route through
 //! the move/copy-aware ownership machinery (`refcount_balance` co-owns a
-//! copied `Shared<U>`; a fresh `new shared` / `new` rvalue is a move; the
+//! copied `Shared<U>`; a fresh `share new` / `new` rvalue is a move; the
 //! ownership check rejects a non-shared owned copy), so each referent is owned
 //! exactly once.
 //!
@@ -36,9 +36,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr,
-    HirExprKind, HirLValue, HirLenSource, HirMallocArray, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, IndexSignedness, MallocRuntimeCheck,
+    AccessBytes, ArrayCountCheck, ArraySize, BoundsCheckPolicy, DataInit, HirAllocStrategy,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNewArray, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, IndexSignedness,
 };
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -48,9 +48,9 @@ use crate::hir_builder::ctx::LowerCtx;
 const ARRAY_BUF_TMP_NAME: &str = "__array_buf";
 
 /// Lower a non-empty literal `[e0, …, e{N-1}]` targeting a dynamic `T[]` slot
-/// to `{ let __t = malloc<T>(N); __t[i] = e_i; __t }`.
+/// to `{ let __t = new T[N]; __t[i] = e_i; __t }`.
 ///
-/// The buffer temp is typed `HeapOwned<T>` to match the `malloc<T>(N)`
+/// The buffer temp is typed `HeapOwned<T>` to match the `new T[N]`
 /// init exactly; the block yields it as its tail, so `drop_insertion`
 /// hoists it out of the block (moved into the enclosing slot) rather than
 /// freeing it — the slot's owner frees the single headered buffer once.
@@ -66,7 +66,7 @@ pub(super) fn desugar_into_dynamic_slot(
     // The buffer temp (and the block) are typed as the dynamic array slot:
     // this is what flows into a `T[]` field / return / `let` in every
     // assignability context (init AND return), and it is the truthful type for
-    // indexing — the `malloc<T>(N)` buffer carries the same
+    // indexing — the `new T[N]` buffer carries the same
     // `[capacity|length]` header a `Checked` `Array{Dynamic}` index reads.
     let buf_ty = HirType::Array {
         elem: Box::new(elem_ty.clone()),
@@ -77,7 +77,7 @@ pub(super) fn desugar_into_dynamic_slot(
     ctx.push_local(buf_id, ARRAY_BUF_TMP_NAME, buf_ty.clone(), span);
 
     let mut stmts: Vec<HirStmt> = Vec::with_capacity(n + 1);
-    stmts.push(malloc_decl(ctx, buf_id, &elem_ty, &buf_ty, n, span));
+    stmts.push(new_array_decl(ctx, buf_id, &elem_ty, &buf_ty, n, span));
     let buf = BufferSlots {
         local: buf_id,
         ty: &buf_ty,
@@ -95,14 +95,14 @@ pub(super) fn desugar_into_dynamic_slot(
     )
 }
 
-/// `let __t : T[] = malloc<T>(N);` — the headered heap buffer bound to the
+/// `let __t : T[] = new T[N];` — the headered heap buffer bound to the
 /// dynamic-array local. Node and binding carry the same `T[]`: that is what
-/// `malloc<T>` produces, and it is the truthful type for a buffer whose
+/// `new T[n]` produces, and it is the truthful type for a buffer whose
 /// `[capacity|length]` header the slot's index and free both read.
-/// `zero_data` and `runtime_check` are left at their defaults for
-/// `alloc_routing` to finalise (it zeroes an owning-element buffer and drops
-/// the non-negative guard on the literal count).
-fn malloc_decl(
+/// `data_init` stays zeroed (its default), and `runtime_check` is left at its
+/// default for `alloc_routing` to finalise (it drops the non-negative guard on
+/// the literal count).
+fn new_array_decl(
     ctx: &mut LowerCtx,
     buf_id: axle_hir::LocalId,
     elem_ty: &HirType,
@@ -114,12 +114,12 @@ fn malloc_decl(
     let malloc = ctx.make_expr(
         span,
         buf_ty.clone(),
-        HirExprKind::MallocArray(HirMallocArray {
+        HirExprKind::NewArray(HirNewArray {
             elem: elem_ty.clone(),
             count: Box::new(count_expr),
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
-            zero_data: false,
+            runtime_check: ArrayCountCheck::default(),
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
         }),
@@ -137,7 +137,7 @@ fn malloc_decl(
 }
 
 /// The synthesised buffer every slot store addresses: the binding it was bound
-/// to, its dynamic-array type, and the element count `malloc<T>(N)` was given.
+/// to, its dynamic-array type, and the element count `new T[N]` was given.
 /// The three are one description of one buffer and travel together to every
 /// slot, so they are grouped rather than threaded positionally (CONV-014).
 struct BufferSlots<'a> {
@@ -150,7 +150,7 @@ struct BufferSlots<'a> {
 ///
 /// The bounds facts are decided here rather than left to their defaults,
 /// because this is the only point that knows them: the buffer is
-/// `malloc<T>(N)` and `i` is a literal in `[0, N)`, so the access is in bounds
+/// `new T[N]` and `i` is a literal in `[0, N)`, so the access is in bounds
 /// by construction — [`BoundsCheckPolicy::Elided`] — and its length is the
 /// compile-time `N` — [`axle_hir::HirLenSource::Const`]. `check_index_access`
 /// runs at lowering over *source* index expressions and never sees this

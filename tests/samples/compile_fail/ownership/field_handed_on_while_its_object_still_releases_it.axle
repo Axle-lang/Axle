@@ -7,7 +7,7 @@ class Holder {
     pub(file) buf : i8[];
 
     constructor(n : i64) {
-        self.buf = malloc<i8>(n);
+        self.buf = new i8[n];
     }
 }
 

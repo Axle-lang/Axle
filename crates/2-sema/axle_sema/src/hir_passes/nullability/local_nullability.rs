@@ -1,6 +1,6 @@
 //! Stamp [`HirLocal::nullability`] and `Capture::nullability`: whether a
 //! binding can hold a null its type denies (`let x = cells[i]` over an
-//! unwritten `malloc<Shared<T>>(n)` slot). Runs before `refcount_balance`; the
+//! unwritten `new Shared<T>[n]` slot). Runs before `refcount_balance`; the
 //! refcount nodes, `drop_insertion` and `load_abi_attrs` read the stamp.
 //!
 //! `NonNull` only when every value the local can hold traces to a producer
@@ -155,7 +155,7 @@ pub(super) fn holds_non_null(
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }

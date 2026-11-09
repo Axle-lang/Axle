@@ -38,7 +38,7 @@ fn sumParam(xs : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    let log : Shared<Log> = new shared Log();
+    let log : Shared<Log> = share new Log();
 
     // Parameter.
     if (sumParam(build(log)) != 18) { return 1; }

@@ -16,13 +16,11 @@
 //!   (`compile_pass/oop/primitive_to_trait_value_escaping.axle`). This case
 //!   is NOT gated.
 //! - A **class** implementer stored into the field is where the contract
-//!   breaks: `type_def::lower_field` drops the field's ownership qualifier
-//!   (the parser collapses `own` / `shared` onto a `StructField.is_shared`
-//!   bool sema never consults), so an `own` field would leak its object and a
-//!   `shared` one is never refcount-balanced — the resource silently leaks
-//!   with no diagnostic. This is the "trait-typed owned field" case; rather
-//!   than ship the leak behind a green build, sema rejects
-//!   it here with **E0709**.
+//!   breaks: a field's ownership is its type, and a trait-typed field has no
+//!   class to release, so the object stored into it is conservatively leaked
+//!   and never refcount-balanced — the resource silently leaks with no
+//!   diagnostic. This is the "trait-typed owned field" case; rather than ship
+//!   the leak behind a green build, sema rejects it here with **E0709**.
 //!
 //! The two are told apart by their implementor surface: a synthesised box
 //! class is recorded in `HirProgram::trait_box_rows` (`box_class`), so a

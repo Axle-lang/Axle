@@ -19,7 +19,7 @@ use axle_common::target::TargetFacts;
 use axle_diagnostics::{SourceMap, Span};
 
 use axle_lexer::tokenize_with_source;
-use axle_project::{load_workspace, workspace_units};
+use axle_project::{load_workspace, version_req, workspace_units, Manifest};
 use axle_sema::{AnalyzeOptions, CrateInput};
 
 use super::{fail, first_seen, CompileFail, Phase, Unit};
@@ -97,6 +97,20 @@ fn compile_project(
         ),
         source: String::new(),
     })?;
+
+    // A check is a compile, and this server compiles in-process: a project
+    // pinned to another compiler version is refused here in the same words
+    // the CLI refuses it, before anything parses. The server's own package
+    // version is the embedded compiler's — they are built and released
+    // together.
+    let manifest = Manifest::load(Path::new(dir))
+        .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e}")))?;
+    version_req::enforce(env!("CARGO_PKG_VERSION"), manifest.package.axle.as_deref()).map_err(
+        |e| CompileFail {
+            phase: Phase::Toolchain(e),
+            source: String::new(),
+        },
+    )?;
 
     let ws = load_workspace(Path::new(dir))
         .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e:?}")))?;
@@ -204,6 +218,30 @@ mod tests {
         fs::write(dir.join("axle.toml"), manifest).expect("the manifest is writable");
         fs::write(dir.join("src").join("main.axle"), main).expect("the entry is writable");
         dir
+    }
+
+    /// A project pinned to another compiler version is refused before
+    /// anything parses. The server compiles in-process, so the CLI's
+    /// refusal is the server's — and it is a toolchain verdict: the
+    /// embedded compiler is the wrong one for this project.
+    #[test]
+    fn test_compile_input_project_pinned_to_another_version_is_refused_before_parsing() {
+        let dir = project(
+            "pin",
+            "[package]\nname = \"pinned\"\naxle = \">=9.99\"\n",
+            "fn main() : void {}\n",
+        );
+        let fail = match compile_input(&json!({ "project": dir.to_string_lossy() })) {
+            Err(f) => f,
+            Ok(_) => panic!("a project pinned away must not compile"),
+        };
+        let Phase::Toolchain(message) = fail.phase else {
+            panic!("a pinned-away project is a toolchain refusal, not another phase");
+        };
+        assert!(
+            message.contains("project requires axle >=9.99"),
+            "the refusal names the requirement, got: {message}"
+        );
     }
 
     /// A project's link line is the manifest's `[link]` and the program's own

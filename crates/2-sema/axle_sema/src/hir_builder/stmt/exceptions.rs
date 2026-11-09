@@ -20,7 +20,7 @@ use axle_hir::{HirCatchClause, HirExpr, HirStmt, HirStmtKind, HirType};
 use super::block;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::mem::allocation::new_expr;
+use crate::hir_builder::expr::mem::allocation::{new_expr, AllocShape};
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::{expr, stdlib_class};
@@ -76,7 +76,7 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
                     if ctx.naming.ids.lookup_type(name).is_none() {
                         let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
-                    return new_expr(ctx, name, args, generic_args, false, value.span);
+                    return new_expr(ctx, name, args, generic_args, AllocShape::Heap, value.span);
                 }
             }
             expr::convert_expression(ctx, value)

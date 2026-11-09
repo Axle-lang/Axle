@@ -8,7 +8,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let src : Cell[] = malloc<Cell>(1);
+    let src : Cell[] = new Cell[1];
     let all : Cell[] = [ ...src ];
     return 0;
 }

@@ -2,7 +2,7 @@
 // A single heap object (`new Cell()`, typed `Cell*`) must NOT be passed
 // where a dynamic array `Cell[]` is expected — indexing it would read
 // past the single instance. Only a real heap *byte* buffer
-// (`malloc<i8>`) flows implicitly into a byte-array slot; a user-class
+// (`new i8[n]`) flows implicitly into a byte-array slot; a user-class
 // pointer never does.
 class Cell {
     pub(file) n : i32;

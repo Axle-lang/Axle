@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0039
+// An owned object carries no weak count; `downgrade` takes a `Shared<T>`.
+class Cell { pub n : i32; constructor(n : i32) { self.n = n; } }
+fn main() : i32 {
+    let c = new Cell(1); let w = downgrade c;
+    return 0;
+}

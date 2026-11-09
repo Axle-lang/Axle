@@ -12,7 +12,7 @@ transcribes it. Two dispatch keys carry the decision, one per kind of site:
 
 | Site kind | Dispatch key | Read in |
 |---|---|---|
-| Array buffers (`T[N](v)`, `malloc<T>(n)`, `ArrayRepeat`, `ArrayConcat`, …) | `HirAllocStrategy` on the node | `alloc/tier_resolver.rs` and `aggregates/array/` |
+| Array buffers (`T[N](v)`, `new T[n]`, `ArrayRepeat`, `ArrayConcat`, …) | `HirAllocStrategy` on the node | `alloc/tier_resolver.rs` and `aggregates/array/` |
 | Object construction (`new T(args)`) | the HIR variant `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc` | `alloc/heap.rs` (`AllocKind`) |
 
 An object's `strategy` field is not its tier. Sema sets `LibcMalloc` on every
@@ -25,7 +25,7 @@ only fact that says where an object lives.
 array site ──► HirAllocStrategy ──┬─ StackAlloca ─────► alloca (entry block)
                                   ├─ LibcMalloc ──────► malloc
                                   ├─ LibcCalloc ──────► calloc
-                                  ├─ HugeAlloc/HugeCalloc ─► __axle_runtime_huge_*
+                                  ├─ HugeAlloc/HugeCalloc ─► __axle_runtime_huge_*  (`new T[N]`: Calloc while zeroed)
                                   ├─ ArenaBump ───────► inline bump, axle_arena_alloc_slow
                                   ├─ SharedAlloc ─────► axle_shared_alloc
                                   └─ StdlibFfiHandle ─► the class's native constructor
@@ -48,8 +48,8 @@ not from literals in codegen.
 | Strategy | Codegen emission | Header | Cleanup |
 |---|---|---|---|
 | `StackAlloca` | `alloca [N x T]` (+ optional memset) | none | frame reclaim |
-| `LibcCalloc` | `calloc(count, sizeof T)` | none | `free` |
-| `HugeCalloc` | `__axle_runtime_huge_calloc(count, sizeof T)` | none | `__axle_runtime_huge_free` |
+| `LibcCalloc` | `calloc(1, total)` — one member of the byte total | none | `free` |
+| `HugeCalloc` | `__axle_runtime_huge_calloc(1, total)` | none | `__axle_runtime_huge_free` |
 | `LibcMalloc` | `malloc(count * sizeof T)` (+ optional fill) | none | `free` |
 | `HugeAlloc` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
 | `ArenaBump` | inline bump, `axle_arena_alloc_slow` on chunk exhaustion | none | frame reclaim |
@@ -62,7 +62,7 @@ not from literals in codegen.
 |---|---|---|---|
 | `TierKind` | `alloc/tier_resolver.rs` | `Libc`, `Huge`, `Shared` | a caller comparing an allocator's symbol spelling to learn its family |
 | `TierOps` | `alloc/tier_resolver.rs` | `kind`, `allocator`, `header_size` | a symbol, a header size and a tier flag travelling as separate values |
-| `DataInit` | `mem/malloc_array.rs` | `Uninitialised`, `Zeroed` | a positional `bool` for "clear the data region"; `DataInit::zeroed_if` reads sema's `zero_data` stamp |
+| `DataInit` | `axle_common` (`lang.rs`) | `Zeroed`, `Unzeroed` | a positional `bool` for "clear the data region"; the AST field (`NewArray.data_init`), the HIR stamp (`HirNewArray.data_init`) and the codegen argument are one type |
 
 Sema writes the strategy. The routing pass is `hir_analyses::alloc_routing`.
 
@@ -77,7 +77,16 @@ Object paths converge in `alloc/heap.rs`:
    `ctor_inits_all`.
 2. **Constructor.** `call_ctor` invokes the user constructor, if there is one.
 
-The array-repeat path skips zero-init when sema stamped `uninit_ok`.
+The array-repeat path skips zero-init when sema stamped `uninit_ok`. A `new T[n]`
+clears its data region only when `data_init` is `Zeroed` **and** the stamped tier
+does not hand over zeros itself (`HirAllocStrategy::zeroes_on_allocation`): a
+`HugeCalloc` buffer is allocated through `__axle_runtime_huge_calloc(1, total)`
+and left alone. A zeroed buffer on the libc tier is one `calloc(1, total)` for the same
+reason: one call to emit and to count, and the byte total stays the **last** operand,
+where it sits on a plain `malloc`, so a reader of the size operand sees the total and
+not the member count. The allocation's SSA value is named `%new.array`
+(`labels::LL_NEW_ARRAY`) whichever call made it, because it is the `new T[n]`, not the
+libc function, that the name reports.
 
 When the constructor may throw, `call_ctor` runs
 `exceptions::emit_polled_unwind_check`

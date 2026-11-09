@@ -254,7 +254,7 @@ class Big : Cell {
     pad : i64[];
 
     constructor() {
-        self.pad = malloc<i64>(4);
+        self.pad = new i64[4];
     }
 
     pub fn size(self) : i32 {

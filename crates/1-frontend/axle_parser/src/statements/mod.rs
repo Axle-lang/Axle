@@ -4,15 +4,16 @@
 //! The central `parse_statement` dispatcher delegates to thematic
 //! submodules:
 //! - [`if_stmt`] — `if` / `else`
-//! - [`loops`] — `for`, `while`, `do-while`, `for-of`, `for-in`
-//! - [`switch`] — `switch` with `case`/`default`
+//! - [`loops`] — `for`, `while`, `do-while`, `for-of`
+//! - [`foreign`] — statement keywords of another language, refused where they begin
 //! - [`match_stmt`] — `match` as a statement
 //! - [`throw_try`] — `throw`, `try-catch`, `try-with-resources`
-//! - [`jumps`] — `return`, `defer`, `unset`, `free`, `synchronized`
+//! - [`jumps`] — `return`, `defer`, `unset`, `drop`, `synchronized`
 //! - [`variables`] — variable declarations
 
 pub(crate) mod variables;
 
+mod foreign;
 mod if_stmt;
 mod jumps;
 mod loops;
@@ -20,22 +21,33 @@ mod match_stmt;
 mod throw_try;
 
 #[cfg(test)]
+mod foreign_tests;
+#[cfg(test)]
 mod tests;
 
 use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
 
 use axle_lexer::Token;
 
-use crate::error::ParseError;
+use crate::error::{ParseError, Recovery};
 use crate::messages;
-use crate::parser::Parser;
+use crate::parser::{Nesting, Parser};
 
 use self::variables::VarDeclSite;
 
 impl Parser {
-    /// Parse statement - dispatcher.
+    /// Parse statement - dispatcher. The entry bounds how deep statements nest
+    /// ([`with_depth`]): every block, loop body and `defer` chain re-enters here.
     pub fn parse_statement(&mut self) -> Result<Statement, ParseError> {
+        self.with_depth(Nesting::Statement, |p| p.parse_statement_inner())
+    }
+
+    fn parse_statement_inner(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
+
+        if let Some(refusal) = self.refuse_foreign_statement() {
+            return Err(refusal);
+        }
 
         match self.peek() {
             Token::LBrace => {
@@ -77,7 +89,7 @@ impl Parser {
             Token::Throw => self.parse_throw(),
             Token::Try => self.parse_try(),
             Token::Synchronized => self.parse_synchronized(),
-            Token::Free => self.parse_free(),
+            Token::Drop => self.parse_drop(),
             Token::Super => {
                 self.advance();
                 let args = self.parse_call_args()?;
@@ -251,11 +263,17 @@ impl Parser {
             // the block: a malformed statement is recorded and skipped,
             // and the following statements keep parsing instead of being
             // dropped with the propagated error.
+            let statement_start = self.pos;
             match self.parse_statement() {
                 Ok(stmt) => statements.push(stmt),
                 Err(e) => {
+                    let recovery = e.recovery;
                     self.add_error(e);
-                    self.synchronize_in_block();
+                    match recovery {
+                        Recovery::Resync => self.synchronize_in_block(),
+                        Recovery::DiscardStatement => self.discard_statement_from(statement_start),
+                        Recovery::AlreadyConsumed => {}
+                    }
                 }
             }
         }

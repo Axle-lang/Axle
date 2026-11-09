@@ -23,7 +23,7 @@ fn main() : void {
     let mut done : bool = false;
     do {
         if (flip()) {
-            free(x);
+            drop x;
             done = true;
         } else {
             x = new Box(2);

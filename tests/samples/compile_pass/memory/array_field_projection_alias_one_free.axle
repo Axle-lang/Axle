@@ -11,7 +11,7 @@ class Obj {
     pub(file) buf : i32[];
 
     constructor() {
-        self.buf = malloc<i32>(4);
+        self.buf = new i32[4];
         self.buf[0] = 7;
     }
 }

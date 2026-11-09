@@ -56,7 +56,7 @@ fn main() : i32 {
     }
 
     {
-        let h : Held = Held::Full(new shared Guard(cell));
+        let h : Held = Held::Full(share new Guard(cell));
         let tag : i32 = peek(h);
         if (tag != 1) { return 3; } // match tag desynced: fell through to Empty
     }

@@ -344,7 +344,7 @@ fn relational_shift_cancellation_bounds_an_index_carrying_a_variable_shift() {
 #[test]
 fn relational_an_immutable_let_bounds_exactly_like_the_const_beside_it() {
     // `const_fold` propagates a local into its uses, and the difference-bound
-    // engine needs that literal: `malloc<i8>(c + W)` seeds `meta.length == cap +
+    // engine needs that literal: `new i8[c + W]` seeds `meta.length == cap +
     // W` only when one side is constant. Propagating only a *declared* `const`
     // made two spellings that mean the same thing compile to different facts,
     // and the `let` side lost every bound in the class.

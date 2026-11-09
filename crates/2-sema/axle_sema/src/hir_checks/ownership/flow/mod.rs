@@ -16,7 +16,7 @@
 //!
 //! Each binding (local or parameter) sits in one of five states: `LiveOwned` /
 //! `LiveBorrow` (a readable binding), `Consumed` (an `own<T>` passed / moved),
-//! `Dropped` (an explicit `free(x)`), and `MaybeConsumed` — the meet of two
+//! `Dropped` (an explicit `drop x`), and `MaybeConsumed` — the meet of two
 //! branches that disagree, which is what makes the walk branch-aware.
 //!
 //! ## Diagnostics emitted
@@ -35,7 +35,7 @@
 //! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
-//! - **E0506** — use after `free(x)`.
+//! - **E0506** — use after `drop x`.
 //!
 //! E0280 is an alias of E0501. E0507 (free in an unreachable branch)
 //! needs full reachability analysis, which this walk does not perform. The
@@ -54,6 +54,7 @@
 
 mod binders;
 mod diagnostics;
+mod field_aliases;
 mod field_chain;
 mod state;
 mod tracker;
@@ -100,6 +101,7 @@ pub(super) fn check_function(
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,
         ),
+        field_aliases: field_aliases::FieldAliases::collect(&f.body),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
@@ -183,7 +185,7 @@ mod tests {
     #[test]
     fn loop_fixpoint_emits_each_diagnostic_once() {
         use axle_hir::HirWhileStmt;
-        // while (cond) { free(x); read(x); }
+        // while (cond) { drop x; read(x); }
         // The lattice converges in 2 iterations: iter 1 sets x=Dropped,
         // iter 2 reads x → E0506. Without dedup, iter 3..8 keep firing.
         let cond = HirExpr::new(
@@ -240,7 +242,7 @@ mod tests {
     /// while true {
     ///     x = local#0;     // re-bind (Assign restores LiveOwned)
     ///     read(x);
-    ///     free(x);
+    ///     drop x;
     /// }
     /// ```
     /// The fixpoint widening must let the assign-then-free cycle

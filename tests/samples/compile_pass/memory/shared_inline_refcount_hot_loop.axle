@@ -24,7 +24,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let c = new shared Cell(7);
+    let c = share new Cell(7);
 
     // Hot alias loop: `let d = c` incs on entry, drops (decs) at scope exit
     // each iteration.
@@ -41,8 +41,8 @@ fn main() : i32 {
 
     // Nullable<Shared> path: upgrade a live weak, alias and drop it — this
     // decrement is the null-guarded inline path.
-    let w = Shared::downgrade(c);
-    let r = Weak::upgrade(w); // Nullable<Shared<Cell>>, payload alive
+    let w = downgrade c;
+    let r = upgrade w; // Nullable<Shared<Cell>>, payload alive
     if (r != null) {
         let r2 = r; // alias raises the strong count; both dec at scope exit
         if (r2.n != 7) { return 2; }

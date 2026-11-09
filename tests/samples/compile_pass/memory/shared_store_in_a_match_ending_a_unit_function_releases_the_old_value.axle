@@ -6,7 +6,7 @@
 // A `Unit` function body is in statement position, and its trailing `match` is
 // the body's tail. The arms keep statement position, so the store is lifted
 // into the arm and the block bound at the top of the function comes back before
-// the scope exit releases the new one. Every `new shared` is a heap block the
+// the scope exit releases the new one. Every `share new` is a heap block the
 // allocation counter reaches.
 //
 // exit codes: none — a leak shows as an unbalanced allocation count
@@ -19,13 +19,13 @@ class Wrap {
 }
 
 fn replace(turn : i32) {
-    let mut held : Shared<Wrap> = new shared Wrap(0);
+    let mut held : Shared<Wrap> = share new Wrap(0);
     match turn % 2 {
         0 => {
-            held = new shared Wrap(turn);
+            held = share new Wrap(turn);
         },
         _ => {
-            held = new shared Wrap(turn + 100);
+            held = share new Wrap(turn + 100);
         },
     }
 }

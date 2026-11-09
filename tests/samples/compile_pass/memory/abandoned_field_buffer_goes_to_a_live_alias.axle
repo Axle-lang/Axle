@@ -7,16 +7,16 @@
 // container's filing is withdrawn and the abandoned backing is offered to each
 // reader in turn, first claim granted.
 //
-// The offer used to be made without asking where the reader lived. A reader
-// declared inside a block that has already closed still sat in the per-function
-// alias table, so the promotion granted it a claim and registered the release in
-// the block the *store* was in. Two things then went wrong at once: the free
-// fired in a scope that no longer names the binding, and on the path where the
+// The offer must ask where the reader lives. A reader declared inside a block
+// that has already closed still sits in the per-function alias table, so a
+// promotion that ignored scope would grant it a claim and register the release
+// in the block the *store* is in. Two things would go wrong at once: the free
+// fires in a scope that no longer names the binding, and on the path where the
 // reader's block never ran it fired over a slot nothing had written. Exit 127
 // at -O0 — the levels above happen to fold the indeterminate slot away, which is
 // exactly why the corpus runs every one of them.
 //
-// A cleanup frame now carries the identity of its block, and the release is
+// A cleanup frame carries the identity of its block, and the release is
 // registered in the reader's own frame or not at all. A closed block declines,
 // and the abandoned buffer leaks — which is the side to be wrong on.
 //
@@ -39,7 +39,7 @@ class Holder {
                 return -1;
             }
         }
-        self.buf = malloc<i64>(4);
+        self.buf = new i64[4];
         self.buf[0] = 7;
         return self.buf[0];
     }
@@ -49,18 +49,18 @@ class Holder {
     pub fn swap_in_one_block(mut self, turn : i64) : i64 {
         let old = self.buf;
         let seen = old[0];
-        self.buf = malloc<i64>(4);
+        self.buf = new i64[4];
         self.buf[0] = turn;
         return seen + self.buf[0];
     }
 }
 
 fn round(turn : i64) : i64 {
-    let mut a = new Holder(malloc<i64>(4));
+    let mut a = new Holder(new i64[4]);
     a.buf[0] = turn;
     let one = a.swap_after_a_closed_block(turn % 2 == 0);
 
-    let mut b = new Holder(malloc<i64>(4));
+    let mut b = new Holder(new i64[4]);
     b.buf[0] = turn;
     let two = b.swap_in_one_block(turn);
 

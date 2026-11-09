@@ -30,8 +30,8 @@ class Item {
 }
 
 class Holder {
-    owned : Item[] = malloc<Item>(2);
-    viewed : Item[] = malloc<Item>(2);
+    owned : Item[] = new Item[2];
+    viewed : Item[] = new Item[2];
 
     pub fn fill(mut self, cell : i64) : void {
         self.owned[0] = new Item(cell);

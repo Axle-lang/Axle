@@ -181,6 +181,8 @@ same engine powers the `axle fmt` CLI command:
 axle fmt              # format every .axle file under the current directory
 axle fmt src/main.axle
 axle fmt --check      # list unformatted files, exit non-zero if any (CI)
+axle fmt --diff       # show what would change, write nothing
+axle fmt --json       # one entry per file with its status, for editors and CI
 ```
 
 Enable format-on-save for Axle files in `settings.json`:

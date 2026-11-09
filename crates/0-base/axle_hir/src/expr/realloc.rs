@@ -26,11 +26,11 @@
 
 use crate::expr::HirExpr;
 
-/// The buffer a [`super::HirMallocArray`] supersedes — present only where the
+/// The buffer a [`super::HirNewArray`] supersedes — present only where the
 /// surrounding malloc / copy / free really is one `realloc`.
 ///
 /// Deliberately **not** `Serialize` / `Deserialize`: its sole holder
-/// ([`super::HirMallocArray::supersedes`]) is `#[serde(skip)]` because the
+/// ([`super::HirNewArray::supersedes`]) is `#[serde(skip)]` because the
 /// payload names node ids of a body that monomorphisation renumbers. Deriving
 /// the traits anyway would advertise a stamp that may travel, which is the one
 /// thing this fact must never do.

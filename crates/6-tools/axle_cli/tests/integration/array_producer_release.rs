@@ -26,7 +26,7 @@ class List<T : Copy> {
 
     constructor() {
         self.room = 16;
-        self.rows = malloc<T>(self.room as i64);
+        self.rows = new T[self.room as i64];
     }
 
     pub fn add(mut self, own item : T) : void {
@@ -35,7 +35,7 @@ class List<T : Copy> {
     }
 
     pub fn toArray(self) : T[] {
-        let mut out : T[] = malloc<T>(self.used as i64);
+        let mut out : T[] = new T[self.used as i64];
         for (i of 0..self.used) {
             out[i as i64] = self.rows[i as i64].copy();
         }
@@ -73,7 +73,7 @@ fn rows_source(snapshot_body: &str) -> String {
         r#"{LIST}
 class Block {{
     buf : i64[];
-    constructor(n : i32) {{ self.buf = malloc<i64>(n as i64); }}
+    constructor(n : i32) {{ self.buf = new i64[n as i64]; }}
     drop() {{ println("block"); }}
 }}
 

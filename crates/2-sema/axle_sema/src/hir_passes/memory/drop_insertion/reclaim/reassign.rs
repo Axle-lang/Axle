@@ -146,13 +146,13 @@ impl Walker<'_> {
         }
     }
 
-    /// A release written against `target` elsewhere in this body — a `free(a)`,
+    /// A release written against `target` elsewhere in this body — a `drop a`,
     /// a move into a callee, an `own ↔ Shared` transition — releases whatever
     /// `target` holds when it runs. After a reassignment that is the storage it
     /// just joined, so the withholding travels with the **name**.
     ///
     /// Against the *name*, not against the backing it reaches: `let b = a`
-    /// puts two names on one storage, so a `free(b)` withholds that backing and
+    /// puts two names on one storage, so a `drop b` withholds that backing and
     /// `withheld_reason` answers for both names. Carrying that onto `a = c`
     /// would withhold `c`'s storage for a free written against `b`, which does
     /// not move — a leak of `c`'s buffer. The ledger records both indexes, and
@@ -210,7 +210,7 @@ impl Walker<'_> {
     ///
     /// Being the single owner is not enough to make the reclaim safe: the
     /// binding may hold a buffer it no longer owns because the author already
-    /// released it. `free(s); s = <new>;` reclaims a block that went back to
+    /// released it. `drop s; s = <new>;` reclaims a block that went back to
     /// the allocator on the line before — a double free, and the shape every
     /// hand-rolled `resize()` is written in. So the same
     /// [`Walker::released_elsewhere`] question the scope-exit registration
@@ -218,7 +218,7 @@ impl Walker<'_> {
     ///
     /// It is flow-insensitive, and the direction it errs in is the one to
     /// state: a binding freed *anywhere* in the body loses the reclaim at
-    /// *every* reassignment, so `s = a; free(s);` written in that order leaks
+    /// *every* reassignment, so `s = a; drop s;` written in that order leaks
     /// `a` instead of double-freeing it.
     ///
     /// The other name for the same buffer is the second refusal. When a name

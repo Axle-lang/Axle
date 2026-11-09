@@ -5,6 +5,7 @@ use axle_ast::*;
 #[test]
 fn test_declaration_function() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "test".to_string(),
@@ -37,7 +38,6 @@ fn test_declaration_struct() {
         field_type: AxleType::I32,
         annotations: vec![],
         visibility: Visibility::Private,
-        is_shared: false,
         mutability: Mutability::Mutable,
         is_readonly: false,
         default: None,

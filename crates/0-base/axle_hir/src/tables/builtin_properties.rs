@@ -70,7 +70,7 @@ pub fn builtin_properties_for(ty: &HirType) -> Vec<&'static str> {
 /// pointer wrapper ([`HirType::peel_array`]) — and not merely something an
 /// index expression accepts. The two differ by exactly the population this
 /// property is unsound for: a pointer to **one** object (`new Cell()`,
-/// `new shared Cell()`, a collection handle) is indexable, carries no
+/// `share new Cell()`, a collection handle) is indexable, carries no
 /// `[capacity|length]` header, and answered `.length` by loading the eight
 /// bytes that live below it. A raw `ptr<T>` is excluded for the same reason,
 /// and needs no separate test — it is not an array behind a wrapper either.

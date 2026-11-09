@@ -97,7 +97,7 @@ fn declare_zeroed_i32_table() -> HirStmt {
     )
 }
 
-/// `T[LEN](v)` with the fill elided — the shape `uninit_alloc` stamps when an
+/// `T[LEN](v)` with the fill elided — the shape `unzeroed_alloc` stamps when an
 /// immediately-following loop overwrites every cell.
 fn uninit_filled(elem: HirType) -> HirExpr {
     node(
@@ -484,13 +484,13 @@ fn test_element_ranges_declaration_without_initialiser_is_not_a_table() {
     assert!(ranges.is_empty());
 }
 
-/// `uninit_alloc` elided the fill, so the cells hold nothing until the loop
+/// `unzeroed_alloc` elided the fill, so the cells hold nothing until the loop
 /// writes them: the initial contents are unknown and the table is not one.
 /// Reddens if the flag is read as the element join — the zero the initializer
 /// names would bound the cells and join with the masked store to `[0, 3]`, a
 /// claim about memory no writer has filled.
 #[test]
-fn test_element_ranges_uninit_alloc_is_not_a_table() {
+fn test_element_ranges_unzeroed_alloc_is_not_a_table() {
     assert!(ranges_of(vec![
         declare_uninit_i32_table(),
         store(0, masked_unknown(3)),

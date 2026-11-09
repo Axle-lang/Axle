@@ -11,7 +11,7 @@ use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
     BulkBounds, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirForOfStmt,
-    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirMallocArray,
+    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
     HirProgram, HirTripCount, IndexSignedness, InlineHint, IntrinsicLowering,
 };
 
@@ -122,7 +122,7 @@ impl HirArenaAllocation {
     }
 }
 
-impl HirMallocArray {
+impl HirNewArray {
     /// Stamp [`Self::strategy`]; `hir_analyses::alloc_routing` alone concludes it.
     pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
         self.strategy = strategy;

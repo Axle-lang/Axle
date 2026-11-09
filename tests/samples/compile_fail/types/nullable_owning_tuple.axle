@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// A `T | null` over an inline aggregate is the tagged `{ present, T }` pair, which
+// carries no teardown: for a tuple that holds a `string` the release would have to
+// be conditioned on the present flag, and no drop path emits that. The type is
+// refused rather than leaking, exactly as a `struct` that owns a resource is.
+
+fn describe(a : (string, i32) | null) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -215,7 +215,7 @@ impl ResultProofs<'_> {
             HirExprKind::Index(index) => self.summarise(&index.receiver, out),
             HirExprKind::Local(local) => out.locals.push(*local),
             // A fresh buffer holds no handle until a store, recorded on its own.
-            HirExprKind::MallocArray(_) => {}
+            HirExprKind::NewArray(_) => {}
             // A handle from anywhere else — a parameter, a field, a call that
             // returns one — names no launch this function can see.
             HirExprKind::Prefetch(_)

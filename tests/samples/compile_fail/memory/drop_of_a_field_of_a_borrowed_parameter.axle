@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0514
+// A field of a borrowed parameter is the caller's: the caller reads it after
+// the call and its object releases it at teardown. The root decides whether the
+// callee may release, so a projection is refused for the reason the whole
+// parameter is.
+
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = new i32[2];
+    }
+}
+
+fn destroy(h : Cell) : void {
+    drop h.buf;
+}
+
+fn main() : i32 {
+    let c : Cell = new Cell();
+    destroy(c);
+    return 0;
+}

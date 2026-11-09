@@ -263,7 +263,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let bufferStore : i8[] = malloc<i8>(len);
+    let bufferStore : i8[] = new i8[len];
     let mut buffer : ptr<i8> = bufferPtr(bufferStore);
 
     for (i of (0 as i64)..len) {

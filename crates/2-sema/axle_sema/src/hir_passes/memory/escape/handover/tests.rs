@@ -60,7 +60,7 @@ const SUM: &str = "fn sum(a : i32[]) : i32 {
 fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
     let src = format!(
         "{SUM}fn start(n : i32) : Future<i32> {{
-    let mut a : i32[] = malloc<i32>(n);
+    let mut a : i32[] = new i32[n];
     for (i of 0..n) {{ a[i] = 1; }}
     return spawn sum(a);
 }}
@@ -88,7 +88,7 @@ fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
 fn test_handover_buffer_read_after_the_launch_stays_with_the_frame() {
     let src = format!(
         "{SUM}fn start(n : i32) : i32 {{
-    let mut a : i32[] = malloc<i32>(n);
+    let mut a : i32[] = new i32[n];
     a[0] = 1;
     let mut f : Future<i32> = spawn sum(a);
     let r : i32 = await f;
@@ -115,7 +115,7 @@ fn test_handover_shared_name_is_co_owned_and_raised() {
     let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 fn read(c : Shared<Cell>) : i32 { return c.v; }
 fn start() : Future<i32> {
-    let mut c : Shared<Cell> = new shared Cell(4);
+    let mut c : Shared<Cell> = share new Cell(4);
     return spawn read(c);
 }
 ";

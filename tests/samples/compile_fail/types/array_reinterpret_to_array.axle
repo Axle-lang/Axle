@@ -4,7 +4,7 @@
 // element buffer — an out-of-bounds write in "safe" code. The only
 // legal array decay is `array as ptr` (the FFI seam, gated by `unsafe`).
 fn main() : i32 {
-    let a : i8[] = malloc<i8>(4);
+    let a : i8[] = new i8[4];
     let mut b : i32[] = a as i32[];
     b[3] = 7;
     return 0;

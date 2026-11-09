@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Reassigning one shared local to another: `a = b` between two
-// `new shared Cell(...)` bindings (a store, not a `let` alias). The
+// `share new Cell(...)` bindings (a store, not a `let` alias). The
 // assignment must inc the new referent (b's Cell) and dec the Cell
 // `a` previously held, so the old object is freed exactly once at the
 // store and the survivor is freed exactly once at scope exit. A
@@ -15,8 +15,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let mut a = new shared Cell(11);
-    let b = new shared Cell(22);
+    let mut a = share new Cell(11);
+    let b = share new Cell(22);
 
     a = b; // a's old Cell(11) released; a, b alias Cell(22)
 

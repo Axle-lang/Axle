@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `drop obj` ends the object's life, not just its block: the destructor runs
+// first, then the storage goes back.
+//
+// A bare `libc::free` of the object skipped `drop()`, so the buffer the
+// destructor releases leaked on every hand drop. The same object released at
+// scope exit always ran it; an explicit `drop` is the same release and must
+// take the same path. A field projection (`drop h.inner`) takes it too, under a
+// null guard because the place may already have been emptied.
+
+class Store {
+    pub data : i32[];
+
+    constructor() {
+        self.data = new i32[4];
+        self.data[0] = 5;
+    }
+
+    drop() {
+        drop self.data;
+    }
+}
+
+class Holder {
+    pub inner : Store;
+
+    constructor() {
+        self.inner = new Store();
+    }
+}
+
+fn main() : i32 {
+    let mut s : Store = new Store();
+    let a : i32 = s.data[0];
+    drop s;
+
+    let mut h : Holder = new Holder();
+    let b : i32 = h.inner.data[0];
+    drop h.inner;
+    drop h;
+    return a + b - 10;
+}

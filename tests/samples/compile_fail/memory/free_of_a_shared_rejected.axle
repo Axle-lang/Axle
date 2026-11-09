@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// A `Shared<T>` is released by its refcount, never by `free()`.
+// A `Shared<T>` is released by its refcount, never by `drop`.
 //
 // The block is handed back by `axle_shared_free` when the strong count reaches
 // zero — `libc::free` on it returns a block the value does not own, and leaves
@@ -13,7 +13,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(42);
-    free(s);                        // E0001 — a refcounted value is not freeable
+    let s : Shared<Cell> = share new Cell(42);
+    drop s;                        // E0001 — a refcounted value is not freeable
     return 0;
 }

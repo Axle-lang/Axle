@@ -7,6 +7,7 @@ use crate::types::AxleType;
 #[test]
 fn test_declaration_creation() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "foo".to_string(),
@@ -60,6 +61,7 @@ fn test_struct_decl() {
 #[test]
 fn test_function_decl() {
     let func = FunctionDecl {
+        span: Span::dummy(),
         visibility: Default::default(),
         extern_from: None,
         name: "add".to_string(),

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A `malloc<T>(n)` buffer whose element slots are written and never read is
+// A `new T[n]` buffer whose element slots are written and never read is
 // proven single-owner, so an element store releases the object it displaces.
 //
 // `k[0]` is written twice: the first `Big` is released at the second store, the
@@ -24,7 +24,7 @@ class Big {
 }
 
 fn main() : i32 {
-    let mut k : Big[] = malloc<Big>(2);
+    let mut k : Big[] = new Big[2];
     k[0] = new Big(1);
     k[0] = new Big(2); // releases the Big(1)
     k[1] = new Big(3);

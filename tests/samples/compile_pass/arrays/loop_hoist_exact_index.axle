@@ -14,7 +14,7 @@ fn sum(px : u8[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut px : u8[] = malloc<u8>(30);
+    let mut px : u8[] = new u8[30];
     for (k of 0..30) {
         px[k] = 1 as u8;
     }

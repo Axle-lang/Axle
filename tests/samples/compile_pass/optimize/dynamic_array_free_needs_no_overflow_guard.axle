@@ -21,7 +21,7 @@
 // lives in the frame and has neither an allocation nor a teardown to inspect.
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(5000);
+    let mut a : i64[] = new i64[5000];
     let mut i : i64 = 0;
     while (i < 5000) {
         a[i] = i;

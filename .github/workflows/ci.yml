@@ -57,6 +57,11 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --verbose
 
+      # Three whole-corpus sweeps are `#[ignore]`d so a local `cargo test` stays
+      # quick; CI is where they run.
+      - name: Run the whole-corpus sweeps
+        run: cargo test -p axle_cli --test integration --verbose -- --ignored
+
       - name: Run doc tests
         run: cargo test --doc --workspace --verbose
 

@@ -15,7 +15,7 @@ class Crate {
 }
 
 fn makeCrate() : Shared<Crate> {
-    return new shared Crate();
+    return share new Crate();
 }
 
 fn getId(b : Shared<Crate>) : i32 {

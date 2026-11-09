@@ -83,7 +83,7 @@ impl UseScan<'_> {
     }
 
     /// Whether `expr` is this destructor releasing one of its own class's
-    /// fields — `free(self.f)` inside `C::__dtor`, where `f` is declared by
+    /// fields — `drop self.f` inside `C::__dtor`, where `f` is declared by
     /// `C`. Narrow on purpose: a destructor that hands the child anywhere else
     /// is observing it, and a user-written `drop()` can do exactly that.
     fn is_own_field_release(&self, expr: &HirExpr) -> bool {
@@ -293,7 +293,7 @@ impl HirVisit for UseScan<'_> {
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }

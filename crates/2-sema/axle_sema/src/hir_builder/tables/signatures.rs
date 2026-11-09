@@ -116,6 +116,11 @@ pub(crate) struct SignatureTable {
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
+    /// The type names each struct's field defaults spell, with what the
+    /// declaring scope resolves them to. A default is lowered at the
+    /// literal's site, which may not know those names: this is what the site
+    /// reads them through (see `type_def::field_default::declaring_scope_of`).
+    pub default_scopes: HashMap<TypeId, Vec<(String, TypeId)>>,
     /// Method table for every class TypeId. Maps method name to
     /// the list of `(MethodId, FunctionId)` overloads — multiple
     /// entries when the class has overloaded methods (e.g.

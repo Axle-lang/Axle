@@ -22,9 +22,9 @@ use std::sys::process::argc;
 fn main() : i32 {
     let seed : i32 = argc();
     let blocks : i32 = 4 * seed;
-    let mut words : i16[] = malloc<i16>(64 * blocks);
-    let mut bytes : u8[] = malloc<u8>(32 * blocks);
-    let mut longs : i32[] = malloc<i32>(16 * blocks);
+    let mut words : i16[] = new i16[64 * blocks];
+    let mut bytes : u8[] = new u8[32 * blocks];
+    let mut longs : i32[] = new i32[16 * blocks];
     for (i of 0..64 * blocks) {
         words[i] = ((i << 9) ^ (seed << 3) ^ (i + 7)) as i16;
     }
@@ -35,14 +35,14 @@ fn main() : i32 {
         longs[i] = (seed << (i % 29)) ^ (i + 1);
     }
 
-    let pairs : i32[] = malloc<i32>(8 * blocks);
-    let high : i16[] = malloc<i16>(16 * blocks);
-    let unsigned_high : u16[] = malloc<u16>(16 * blocks);
-    let packed : i16[] = malloc<i16>(8 * blocks);
-    let widened : i16[] = malloc<i16>(32 * blocks);
-    let lengths : i32[] = malloc<i32>(16 * blocks);
-    let interleaved : i16[] = malloc<i16>(32 * blocks);
-    let kept : i16[] = malloc<i16>(32 * blocks);
+    let pairs : i32[] = new i32[8 * blocks];
+    let high : i16[] = new i16[16 * blocks];
+    let unsigned_high : u16[] = new u16[16 * blocks];
+    let packed : i16[] = new i16[8 * blocks];
+    let widened : i16[] = new i16[32 * blocks];
+    let lengths : i32[] = new i32[16 * blocks];
+    let interleaved : i16[] = new i16[32 * blocks];
+    let kept : i16[] = new i16[32 * blocks];
     for (block of 0..blocks) {
         let a : i16x16 = i16x16.load(words, 64 * block);
         let b : i16x16 = i16x16.load(words, 64 * block + 16);

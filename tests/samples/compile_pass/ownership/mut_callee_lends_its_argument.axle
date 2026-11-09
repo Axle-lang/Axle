@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A value may be lent to a `mut self` method and to a `mut` parameter, and a
+// binding needs no `mut` for either: the signature carries the permission. A
+// `mut` parameter that only forwards its argument to another `mut` callee, or
+// calls a `mut self` method on it, is not "never mutated".
+class Counter {
+    pub(file) n : i32,
+
+    constructor() {
+        self.n = 0;
+    }
+
+    pub fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+}
+
+struct Point {
+    x : i32;
+}
+
+fn shift(mut p : Point) : void {
+    p.x = p.x + 1;
+}
+
+fn shift_twice(mut p : Point) : void {
+    shift(p);
+    shift(p);
+}
+
+fn bump_through(mut c : Counter) : void {
+    c.bump();
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.bump();
+    bump_through(c);
+    if (c.n != 2) { exit(1); }
+
+    let p : Point = Point { x : 0 };
+    shift_twice(p);
+    if (p.x != 2) { exit(2); }
+    return 0;
+}

@@ -212,6 +212,7 @@ The HIR-level passes that run by default:
 
 | Pass | Role |
 |---|---|
+| `param_passing` | Stamps how each parameter crosses the call boundary (a `mut` struct is passed by address) and lends the caller's place to such a parameter as `&argument` |
 | `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
 | `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |
@@ -226,7 +227,7 @@ The HIR-level passes that run by default:
 | `escape_promote` | Rewrites the allocations stamped *confined* off the heap — to `alloca`, or to the arena for a scope-local one |
 | `slot_class` | Computes per-local storage class |
 | `ptr_offset` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits a `getelementptr` where it emitted a `ptrtoint`/`inttoptr` round trip that loses pointer provenance |
-| `uninit_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
+| `unzeroed_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |

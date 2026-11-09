@@ -1,6 +1,6 @@
 ---
 title: "The manifest reference"
-description: "Every table and key of axle.toml — package, workspace, dependencies, features, port, fmt and link — with the values each accepts and the defaults it falls back to."
+description: "Every table and key of axle.toml — package, workspace, dependencies, features, port, fmt, profile and link — with the values each accepts and the defaults it falls back to."
 tags: ["manifest", "axle-toml", "reference", "projects", "ports"]
 ---
 
@@ -42,13 +42,14 @@ max_line_width = 100
 
 | Table | Required | Holds |
 |---|---|---|
-| `[package]` | yes | the name, version, kind, entry and promised targets |
+| `[package]` | yes | the name, version, kind, entry, promised targets and the compiler-version pin |
 | `[workspace]` | no | the member crates compiled with this one |
 | `[dependencies]` | no | path dependencies, and the features they are asked to turn on |
 | `[features]` | no | feature names and their default state |
 | `[port.<name>]` | no | one backend's condition and the directories that carry it |
 | `[link]` | no | native libraries and their search paths |
 | `[fmt]` | no | overrides for `axle fmt` and the editor's formatter |
+| `[profile]` | no | what each build mode tunes (`dev` for a plain build, `release` for `--release`) |
 
 ## `[package]`
 
@@ -59,6 +60,7 @@ max_line_width = 100
 | `kind` | `"bin"` or `"lib"` | inferred | what the crate builds to |
 | `entry` | path, relative to the project | inferred | the crate's entry source |
 | `targets` | list of triples | `[]` | the targets this project promises to serve |
+| `axle` | version requirement | none | the compiler versions this package builds against, checked before any compile (see below) |
 
 `kind` and `entry` are inferred from the source layout when they are omitted:
 
@@ -77,6 +79,22 @@ hold a program together with the library its tests import. A `lib` exports its
 port checks enforce it. A project that lists no triple has promised nothing, and
 that is what lets a port be written one module at a time. A triple the compiler
 does not recognise is refused, not skipped.
+
+`axle` pins the compiler. Versions break weekly at the pace a young language
+moves, and a build against the wrong one fails somewhere unhelpful inside the
+compiler — so a project that needs a floor states it, and every driver that
+compiles (`build`, `run`, `check`, and the MCP server) stops with both versions
+named before anything parses. Three
+spellings say what a project means:
+
+| Written | Means |
+|---|---|
+| `0.19` / `0.19.0` | that major.minor (any patch) |
+| `>=0.19` / `>=0.19.3` | that version or newer |
+| `=0.19.0` | exactly that version |
+
+A requirement this compiler cannot read is an error, not a pass — a pin that
+silently accepts anything pins nothing.
 
 ## `[workspace]`
 
@@ -207,14 +225,53 @@ key is optional. An absent key uses the formatter's default.
 | `trailing_comma` | bool | trailing comma on a broken brace-delimited list |
 | `max_blank_lines` | integer | blank lines preserved between items |
 | `single_line_if_max_width` | integer | column ceiling under which a single-statement `if` with no `else` stays on one line. `0` disables the rule |
+| `use_sort` | `"layers"` or `"none"` | how `use` lines are ordered: `"layers"` (the default) groups them stdlib first, then external packages, then this project's other crates, then this crate, lexicographically within a layer, with a blank line between layers; `"none"` keeps the author's order |
+
+A `use` run the author's comments touch is never reordered — moving a remark
+onto a statement it was not written about is damage, not formatting.
+
+## `[profile]`
+
+What each build mode tunes. `[profile.dev]` governs a plain `axle build`,
+`[profile.release]` a `--release` one (the flag exists on `build` and `run`).
+An explicit `-O` on the command line wins over either.
+
+```toml
+[profile.dev]
+opt-level = 0
+
+[profile.release]
+opt-level = 3
+target-cpu = "x86-64-v3"
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `opt-level` | integer `0`–`3` | `1` for `dev`, `3` for `release` | the optimisation level a build in this mode compiles at when the command line named none; a higher value saturates to `3`, as `-O` does |
+| `target-cpu` | string | the target's portable baseline | the CPU the build tunes for, as `--target-cpu` spells it; the flag wins over it |
+| `target-features` | string | none | the feature string handed to LLVM (`"+avx2,+fma"`), as `--target-features` spells it; the flag wins over it |
+
+The portable baseline leaves instruction sets such as AVX2 and FMA unused, so a
+numeric project gains by naming a CPU. `native` tunes for the machine that
+compiles: write it in `[profile.dev]`, not in the profile of a binary that ships
+to other machines. A CPU with FMA also lets the compiler fuse a multiply and an
+add into one rounding, so two builds for different CPUs may differ in the last
+bits of a float result.
+
+The plain-build default is `1`: every HIR transform, with only LLVM's
+canonicalisation pipeline behind them. `-O 0` is the level to compile at when
+the question is whether an optimisation is responsible for something, and a
+project that ships optimised writes the release level once, here, instead of
+remembering `-O 3` on every invocation.
 
 ## Unknown keys and tables
 
 A misspelled key inside `[package]`, `[workspace]`, `[link]`, `[fmt]`,
-`[port.<name>]` or its `when` table is refused, and the error names the key. An
-unrefused typo would show up only as a setting that has no effect. A misspelled
-`when` would leave the condition empty, so the port would apply to every target.
-A misspelled `max_line_width` would leave a formatter rule that never fires.
+`[profile]` and its mode sections, `[port.<name>]` or its `when` table is
+refused, and the error names the key. An unrefused typo would show up only as a
+setting that has no effect. A misspelled `when` would leave the condition empty,
+so the port would apply to every target. A misspelled `max_line_width` would
+leave a formatter rule that never fires.
 
 A whole table that this parser does not know is left alone, not refused. A
 manifest written for a newer compiler, one that declares a table this compiler

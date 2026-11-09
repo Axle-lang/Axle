@@ -1,8 +1,8 @@
-//! A `malloc<T>(k)` buffer that lives in its frame.
+//! A `new T[k]` buffer that lives in its frame.
 //!
 //! Sema stamps [`axle_hir::HirAllocStrategy::StackAlloca`] on a constant-count
 //! buffer of plain scalars that only its own frame can reach (see
-//! `axle_hir::HirMallocArray::lives_in_frame`), and this module transcribes it:
+//! `axle_hir::HirNewArray::lives_in_frame`), and this module transcribes it:
 //! one entry-block slot holding the `[ capacity | length ]` header and the data,
 //! laid out exactly as the heap path lays out a `malloc` block, so any reader of
 //! the user pointer sees the same coordinates whichever tier produced it. Sema
@@ -14,7 +14,8 @@
 //! allocation site**, so a declaration inside a loop re-initialises it on every
 //! iteration while sharing one slot. Nothing is freed: the frame reclaims it, and
 //! `drop_insertion` filed no release against the same stamp. The contents are
-//! uninitialised, as `malloc`'s are.
+//! uninitialised, as `malloc`'s are, unless the site asked for a zeroed region
+//! (`new T[n]`), which is one `memset` over the slot before the header is laid.
 //!
 //! Entry: a constant count and the stack-cap bound sema already applied; both are
 //! re-checked here and refused as typed errors, because a slot sized from a
@@ -23,13 +24,13 @@
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir::{DataInit, HirType};
 
 use axle_codegen_kernel::ir::{Int, Value};
 use axle_codegen_kernel::types;
 
 use super::array_size::{array_total_bytes, ArraySize, CountBound};
-use super::malloc_array::write_array_header;
+use super::new_array::write_array_header;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -39,7 +40,7 @@ use crate::labels;
 /// slot's alignment is its element's.
 const REGION_WORD_BYTES: u64 = 8;
 
-/// Allocate the frame slot for a `malloc<T>(count)` site and lay its header
+/// Allocate the frame slot for a `new T[count]` site and lay its header
 /// down, returning the user pointer past it.
 ///
 /// # Errors
@@ -50,6 +51,7 @@ pub(super) fn frame_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: Int<'ctx>,
+    init: DataInit,
 ) -> Result<Value<'ctx>, CodegenError> {
     let total = array_total_bytes(
         cg,
@@ -62,13 +64,17 @@ pub(super) fn frame_array<'ctx, 'hir>(
     )?;
     let bytes = total
         .zero_extended()
-        .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_FRAME_SLOT_NOT_CONSTANT))?;
+        .ok_or_else(|| internal_err(msg::NEW_ARRAY_FRAME_SLOT_NOT_CONSTANT))?;
     if bytes > STACK_ALLOC_BYTES_MAX {
-        return Err(internal_err(msg::MALLOC_ARRAY_FRAME_SLOT_PAST_STACK_CAP));
+        return Err(internal_err(msg::NEW_ARRAY_FRAME_SLOT_PAST_STACK_CAP));
     }
     let word = cg.types().int(IntBits::B64);
     let region_ty = types::array_type_of(word, bytes.div_ceil(REGION_WORD_BYTES))?;
     let region = cg.entry_slot(region_ty.into(), labels::LL_FRAME_ARRAY_REGION)?;
+    if init == DataInit::Zeroed {
+        let zero = cg.types().int(IntBits::B8).const_zero();
+        cg.memset_buffer(region.ptr(), REGION_WORD_BYTES as u32, zero, total)?;
+    }
     let user = write_array_header(cg, region.ptr(), count)?;
     Ok(user.into())
 }

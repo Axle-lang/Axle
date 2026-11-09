@@ -12,15 +12,15 @@ use super::support::{emit_ir_raw, workspace_root};
 const SAMPLE: &str = "tests/samples/compile_pass/functions/outlined_tail_writes_through_self.axle";
 const TAIL: &str = "@\"Sink.reserve$tail\"";
 
-/// The name of every function whose body calls `malloc` with a size computed
-/// at run time.
+/// The name of every function whose body calls `malloc`, or `calloc` for one
+/// member, with a size computed at run time.
 fn dynamic_allocators(ir: &str) -> Vec<&str> {
     let mut current = None;
     let mut found = Vec::new();
     for line in ir.lines() {
         if line.starts_with("define ") {
             current = line.split(" @").nth(1).and_then(|r| r.split('(').next());
-        } else if line.contains("@malloc(i64 %") {
+        } else if line.contains("@malloc(i64 %") || line.contains("@calloc(i64 1, i64 %") {
             found.extend(current.take());
         }
     }

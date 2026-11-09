@@ -19,9 +19,9 @@
 //  2 — both agree but on the wrong total (they drifted together)
 
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(11);
-    let mut x : i32[] = malloc<i32>(11);
-    let mut y : i32[] = malloc<i32>(11);
+    let mut a : i32[] = new i32[11];
+    let mut x : i32[] = new i32[11];
+    let mut y : i32[] = new i32[11];
 
     for (i of 0..11) {
         a[i] = i * i; // 0, 1, 4, 9, …, 100  (scalar: `i` used as a value)

@@ -12,16 +12,16 @@
 
 class Holder {
     pub(file) data : i32[];
-    constructor() { self.data = malloc<i32>(4); self.data[0] = 1; }
+    constructor() { self.data = new i32[4]; self.data[0] = 1; }
 }
 
 fn main() : i32 {
     let mut h = new Holder();
     let mut parked = h.data;
-    let mut other = malloc<i32>(4);
+    let mut other = new i32[4];
     other[0] = 3;
 
-    h.data = malloc<i32>(4);
+    h.data = new i32[4];
     h.data[0] = 2;
 
     if (parked[0] != 1) { return 1; }

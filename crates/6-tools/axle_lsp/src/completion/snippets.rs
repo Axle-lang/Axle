@@ -124,8 +124,8 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "Synchronized block.",
     ),
     (
-        "shared",
-        "let ${1:name} : Shared<${2:T}> = new shared ${2:T}(${3:args});$0",
+        "share",
+        "let ${1:name} : Shared<${2:T}> = share new ${2:T}(${3:args});$0",
         "Refcounted allocation.",
     ),
     (

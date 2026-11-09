@@ -6,10 +6,11 @@
 
 use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 
+use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::hir_codegen::read;
@@ -47,10 +48,29 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
 }
 
 /// Reads a parameter through its slot.
+///
+/// A static `T[N]` crosses the ABI as a pointer to its storage, but the
+/// expression that names it is the array *value* (a `return`, a `let`, a field
+/// store, a launch argument all consume the aggregate, exactly as a local of the
+/// same type reads). The pointer the slot holds is therefore loaded through.
+/// The places that want the address (an index receiver, an array argument)
+/// resolve the slot themselves and never come here.
 pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     id: ParamId,
 ) -> Result<Value<'ctx>, CodegenError> {
     let slot = cg.resolve_param(id, ctx_hint::LOAD)?;
-    slot.read(cg.ir(), &labels::ll_load_param(id.0))
+    let pointer = slot.read(cg.ir(), &labels::ll_load_param(id.0))?;
+    let Some(array_ty) = cg
+        .current_param(id)
+        .map(read::parameter::ty)
+        .filter(|ty| ty.is_static_array())
+    else {
+        return Ok(pointer);
+    };
+    let storage = downcast::expect_ptr(pointer, msg::STATIC_ARRAY_PARAM_SLOT_HOLDS_A_POINTER)?;
+    let repr = cg.mcg.type_mapper.map(array_ty)?;
+    Ok(cg
+        .ir()
+        .load(repr, storage, labels::LL_ARRAY_PARAM_VALUE_LOAD)?)
 }

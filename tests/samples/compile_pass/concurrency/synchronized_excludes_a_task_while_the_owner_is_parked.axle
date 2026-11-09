@@ -42,7 +42,7 @@ fn fastBump(c : Shared<Counter>, inside : AtomicI32, overlap : AtomicI32) : i32 
 }
 
 fn main() : i32 ! InterruptedException {
-    let c : Shared<Counter> = new shared Counter();
+    let c : Shared<Counter> = share new Counter();
     let gate : UnboundedChannel = new UnboundedChannel();
     let inside : AtomicI32 = new AtomicI32(0);
     let overlap : AtomicI32 = new AtomicI32(0);

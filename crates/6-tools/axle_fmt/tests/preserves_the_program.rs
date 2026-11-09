@@ -111,8 +111,8 @@ fn test_written_void_return_clause_stays_written() {
 #[test]
 fn test_the_grammar_has_no_method_call_turbofish() {
     // `MethodCall` carries a `generic_args` field the surface has no spelling
-    // for, so the lowering must not print one — inventing a syntax is what made
-    // a formatted function type unparseable once already.
+    // for, so the lowering must not print one: a syntax the grammar cannot read
+    // back leaves a formatted function type unparseable.
     let out = format_source(
         "fn read(b : Buf) : i32 {\n    return b.take<i32>();\n}\n",
         &FmtConfig::default(),

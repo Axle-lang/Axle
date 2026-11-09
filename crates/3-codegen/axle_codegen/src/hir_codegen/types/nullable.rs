@@ -43,8 +43,24 @@ pub(in crate::hir_codegen) fn is_tagged_nullable(
     matches!(ty, HirType::Nullable(inner) if is_tagged_nullable_inner(cg, inner))
 }
 
-/// `v` as the tagged `{ i1, T }` struct a `Nullable<value-primitive>` target slot
-/// demands, dispatching on the LLVM shape of `v`, which identifies the source:
+/// Whether `ty` is a `C | null` over an object (a class, an exception or a trait
+/// object): the object's own address with `null` as the sentinel, so identity
+/// and ordering of the pair are those of two addresses.
+pub(in crate::hir_codegen) fn is_nullable_object(
+    cg: &ProgramCodegen<'_, '_>,
+    ty: &HirType,
+) -> bool {
+    matches!(
+        ty,
+        HirType::Nullable(inner)
+            if !is_tagged_nullable_inner(cg, inner)
+                && matches!(inner.peel_ownership(), HirType::User(_) | HirType::TraitObject { .. })
+    )
+}
+
+/// `v` as the tagged `{ i1, T }` struct a `T | null` target slot demands when `T`
+/// is not pointer-shaped, dispatching on the LLVM shape of `v`, which identifies
+/// the source:
 ///
 /// * a value whose LLVM type *is* the target's `{ i1, T }`: an existing
 ///   `Nullable<T>` flowing on, passed through;

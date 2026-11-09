@@ -7,7 +7,7 @@
 //! ([`super::trait_conformance`]) and the structural predicate generic bounds
 //! use, so both read a signature one way.
 
-use axle_hir::{HirFunction, HirTraitMethod, HirType, TypeId};
+use axle_hir::{HirFunction, HirParameter, HirTraitMethod, HirType, TypeId};
 
 /// Number of leading `self`-receiver slots an instance method carries
 /// before its user-visible parameters (a static method carries none).
@@ -18,7 +18,7 @@ const SELF_PARAM_SLOTS: usize = 1;
 /// the contract declares only the user-visible params.
 ///
 /// Matching is **invariant** modulo `Self`: exact equality on every user
-/// param type and on the return type, except that a contract slot naming
+/// param type, on how each is passed (by value or by address) and on the return type, except that a contract slot naming
 /// the trait itself (`Self`, which a trait resolves to as `User(iface_id)`)
 /// is honoured by the implementing class's own reference type
 /// (`HeapOwned(User(class_id))`). Invariance is intentional, not a missing
@@ -47,20 +47,20 @@ pub(super) fn signature_matches(
     if func.is_async {
         return false;
     }
-    let user_params: Vec<&HirType> = func
-        .params
-        .iter()
-        .skip(SELF_PARAM_SLOTS)
-        .map(|p| &p.ty)
-        .collect();
+    let user_params: Vec<&HirParameter> = func.params.iter().skip(SELF_PARAM_SLOTS).collect();
     if user_params.len() != contract.params.len() {
         return false;
     }
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+    // The contract's call hands each argument over in the way its own parameter
+    // says, so a body that takes it another way — an address where the call
+    // passes a value — would read a pointer out of an aggregate.
     let params_ok = user_params
         .iter()
         .zip(contract.params.iter())
-        .all(|(got, want)| iface.admits(&want.ty, got, &self_ty));
+        .all(|(got, want)| {
+            got.passing == want.passing && iface.admits(&want.ty, &got.ty, &self_ty)
+        });
     params_ok && iface.admits(&contract.return_type, &func.return_type, &self_ty)
 }
 

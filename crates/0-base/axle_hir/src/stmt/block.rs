@@ -55,6 +55,14 @@ impl HirBlock {
         Some(a)
     }
 
+    /// Whether the block owns something whose lifetime ends with it: a binding,
+    /// a deferred action or a tail value. A block that owns nothing is only a
+    /// grouping, and its statements can sit in the enclosing list without any
+    /// teardown moving.
+    pub fn owns_scope_state(&self) -> bool {
+        self.result.is_some() || self.stmts.iter().any(|stmt| stmt.kind.owns_scope_state())
+    }
+
     /// An empty statement-position block (no statements, no tail
     /// expression) carrying `span`.
     pub fn empty(span: Span) -> Self {

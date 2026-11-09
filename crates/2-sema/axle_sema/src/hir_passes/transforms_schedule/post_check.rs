@@ -127,12 +127,12 @@ pub(super) fn post_check_schedule(
         .into_entry(),
         // After `dce`, so a bind about to be deleted is not rewritten.
         Row {
-            label: "uninit_alloc",
+            label: "unzeroed_alloc",
             tier: PassTier::Optimise,
             destroys: FactSet::NONE,
             requires: &["dce"],
-            gate: |t, _| t.uninit_alloc,
-            body: RowBody::Rewrite(uninit_alloc::run),
+            gate: |t, _| t.unzeroed_alloc,
+            body: RowBody::Rewrite(unzeroed_alloc::run),
         }
         .into_entry(),
         // The predicate must not have been folded out.

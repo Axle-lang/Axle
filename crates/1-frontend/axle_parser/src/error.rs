@@ -4,6 +4,27 @@ use axle_ast::Span;
 
 use axle_lexer::LexError;
 
+/// What the block loop does with the statement an error interrupted.
+///
+/// Most errors leave the cursor somewhere in the middle of the statement, and
+/// resynchronising from there is the right guess: skip to the next token that can
+/// start a statement. A *refusal of the shape of the whole statement* — a nest or a
+/// chain past the bound — is different. Its cursor sits deep inside the construct,
+/// every token left in it still looks like the start of a statement, and
+/// resynchronising reads them one by one, each earning an error of its own. The
+/// construct as a whole is what was refused, so the whole of it is discarded.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Recovery {
+    /// Skip to the next token that can start a statement. The default.
+    #[default]
+    Resync,
+    /// Return to where the statement began and consume all of it.
+    DiscardStatement,
+    /// The refusal already consumed the construct it names, so the cursor sits on
+    /// what follows and skipping a token to resynchronise would drop it.
+    AlreadyConsumed,
+}
+
 /// Parse error with position information
 #[derive(Debug, Clone)]
 pub struct ParseError {
@@ -13,6 +34,8 @@ pub struct ParseError {
     /// Additional labeled spans rendered alongside `span`. Empty for
     /// single-span diagnostics.
     pub labels: Vec<(Span, String)>,
+    /// How the enclosing block resumes after this error.
+    pub(crate) recovery: Recovery,
 }
 
 impl ParseError {
@@ -22,6 +45,7 @@ impl ParseError {
             span,
             hint: None,
             labels: Vec::new(),
+            recovery: Recovery::default(),
         }
     }
 
@@ -31,7 +55,27 @@ impl ParseError {
             span,
             hint: Some(hint.into()),
             labels: Vec::new(),
+            recovery: Recovery::default(),
         }
+    }
+
+    /// Mark this error as a refusal of the whole statement it interrupted, so the
+    /// enclosing block discards that statement instead of resynchronising inside it.
+    pub(crate) fn discarding_statement(mut self) -> Self {
+        self.recovery = Recovery::DiscardStatement;
+        self
+    }
+
+    /// Mark this error as raised after the refused construct was consumed whole.
+    pub(crate) fn already_consumed(mut self) -> Self {
+        self.recovery = Recovery::AlreadyConsumed;
+        self
+    }
+
+    /// Whether a body or the top level skips ahead to the next item after this
+    /// error: every error but one that already consumed what it refused.
+    pub(crate) fn resynchronises(&self) -> bool {
+        self.recovery != Recovery::AlreadyConsumed
     }
 
     /// Attach a secondary labeled span (e.g. "opening `{` here" on a

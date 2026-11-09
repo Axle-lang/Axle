@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 7
+// A `T[] | null` is read only where the walk has proven it non-null, and is
+// released by assigning `null`: the narrowing is the type's contract made
+// visible at each use, and the release after it leaves the scope's own
+// release nothing to do.
+
+fn read(first : bool) : i64 {
+    let mut a : i64[] | null = new i64[20000];
+    if (a != null) {
+        a[0] = 7;
+    }
+    let mut v : i64 = 0;
+    if (a != null) {
+        v = a[0];
+    }
+    if (first) {
+        a = null;
+    }
+    return v;
+}
+
+fn main() : i32 {
+    let mut i : i32 = 0;
+    while (i < 50) {
+        if (read(i % 2 == 0) != 7) { return 1; }
+        i = i + 1;
+    }
+    return 7;
+}

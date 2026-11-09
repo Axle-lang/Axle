@@ -53,7 +53,7 @@ class Counted : InputStream {
 
 /** Trait-typed receiver, so the call goes through the contract. */
 fn drain(s : InputStream) : i64 ! IOException {
-    let buf : i8[] = malloc<i8>(64);
+    let buf : i8[] = new i8[64];
     let mut total : i64 = 0;
     let mut got : i64 = s.readBytes(buf, 0, 64);
     while (got > 0) {

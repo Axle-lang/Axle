@@ -8,7 +8,7 @@
 use axle_common::IntKind;
 
 use crate::expr::ScalarSignedness;
-use crate::ty::HirType;
+use crate::ty::{ArraySize, HirType};
 
 impl HirType {
     /// The machine integer this type *is*, or `None` when it is not one.
@@ -272,10 +272,10 @@ impl HirType {
         }
     }
 
-    /// `true` for the scalar value primitives that, wrapped in `T | null`,
-    /// need the tagged `{ i1, T }` representation: their value space has no
-    /// spare null sentinel (every bit pattern, `0` included, is valid), so
-    /// a present flag must ride alongside the payload. Pointer-shaped
+    /// `true` for the value primitives and the inline aggregates that, wrapped
+    /// in `T | null`, need the tagged `{ i1, T }` representation: their value
+    /// space has no spare null sentinel (every bit pattern, `0` included, is
+    /// valid), so a present flag must ride alongside the payload. Pointer-shaped
     /// inners (`String`, classes, heap wrappers) instead use the opaque
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
@@ -287,12 +287,30 @@ impl HirType {
     /// `HirType` cannot reach. The full verdict therefore lives on the
     /// program-aware sibling `HirTypeMapper::is_tagged_nullable_inner`
     /// (codegen) and its sema mirror in `param_abi_attrs`; this predicate
-    /// answers the primitive half they both start from.
+    /// answers the half a `HirType` alone can: the primitives and the aggregates
+    /// whose type says they are inline.
     ///
     /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
     /// scalar is classified at that single enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
-        self.is_value_primitive()
+        self.is_value_primitive() || self.is_inline_aggregate()
+    }
+
+    /// `true` for the aggregates laid out inline whose type alone says so: a
+    /// tuple, a static `T[N]`, a function value (the `{ code, environment }`
+    /// pair) and a SIMD vector. Like a `struct`, none has a bit pattern to
+    /// spare, so a `T | null` over one carries its present flag alongside.
+    pub fn is_inline_aggregate(&self) -> bool {
+        matches!(
+            self,
+            HirType::Tuple(_)
+                | HirType::Array {
+                    size: ArraySize::Static(_),
+                    ..
+                }
+                | HirType::Function(_)
+                | HirType::Vec { .. }
+        )
     }
     /// `true` while the front end has not settled what this type is:
     /// the `Unit` a literal carries before its slot is known, and the

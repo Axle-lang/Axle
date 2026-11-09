@@ -58,11 +58,12 @@ then-branch never leaks into siblings or the enclosing scope.
 | `!(a \|\| b)` (De Morgan → `!a && !b`) | — | both `a` and `b`, negated, recursively |
 | `!(a && b)` | — | — (a disjunction the flat set cannot represent; skipped) |
 
-The narrowing is consumed by the two member-access paths — `expr::access_grp::access::field_access`
-and `expr::dispatch::calls::method::method_call` — through one predicate,
-`null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
-access is rejected with `field_on_nullable_receiver` or
-`method_on_nullable_receiver`.
+The narrowing is consumed by the member-access and indexing paths —
+`expr::access_grp::access::field_access`, `expr::dispatch::calls::method::method_call`
+and `access::require_non_null_indexable` (an index read or write) — through one
+predicate, `null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null`
+access is rejected with `field_on_nullable_receiver`, `method_on_nullable_receiver`
+or `index_on_nullable_receiver`.
 
 One predicate for both, because the two answers cannot differ: dereferencing a
 null receiver to read a field and dereferencing it to load a dispatch tag fault

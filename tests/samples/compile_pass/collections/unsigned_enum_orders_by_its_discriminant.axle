@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// An enum is ordered by its discriminant at the signedness of its backing type: a
+// `u8` tag of 200 is greater than a tag of 1, not the negative number the same
+// eight bits read as signed.
+use std::collections::ArrayList;
+
+enum Level : u8 { Low = 1, High = 200 }
+
+fn main() : i32 {
+    if (compare(Level::High, Level::Low) != 1) { return 1; }
+    if (compare(Level::Low, Level::High) != -1) { return 2; }
+    let levels = new ArrayList<Level>();
+    levels.add(Level::High);
+    levels.add(Level::Low);
+    levels.sort();
+    if (levels.get(0) != Level::Low) { return 3; }
+    return 0;
+}

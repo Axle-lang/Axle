@@ -222,6 +222,7 @@ fn render(bytes: &[u8]) -> String {
 /// Every runnable sample must behave identically at the floor and at the
 /// default level.
 #[test]
+#[ignore = "whole-corpus sweep: builds every sample at -O0, -O1 and -O2 and runs each three times; run with `cargo test -p axle_cli --test integration -- --ignored`"]
 fn every_level_and_the_floor_produce_the_same_behaviour() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
     let targets: Vec<Target> = collect_axle_files(&samples_dir)

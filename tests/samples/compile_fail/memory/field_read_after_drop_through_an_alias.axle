@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0506
+// `a` and `h.buf` are two spellings of one buffer: releasing it through the
+// alias ends the field's life too, and reading the field afterwards reads
+// released storage.
+
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = new i32[2];
+    }
+}
+
+fn main() : i32 {
+    let mut h : Cell = new Cell();
+    let mut a : i32[] = h.buf;
+    drop a;
+    return h.buf[0];
+}

@@ -322,11 +322,11 @@ class MiniVec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
@@ -488,7 +488,7 @@ class Gauge {
 class Seed {
     state : i64;
     data : i64[];
-    constructor() { self.state = 0; self.data = malloc<i64>(1); }
+    constructor() { self.state = 0; self.data = new i64[1]; }
     pub fn current(self) : i64 { return self.state; }
 }
 "#;

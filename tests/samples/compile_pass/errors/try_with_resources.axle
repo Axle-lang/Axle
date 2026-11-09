@@ -72,7 +72,7 @@ fn openRes(log : Shared<Log>, id : i32) : Res ! Boom {
 
 fn main() : i32 {
     // The clean exit: both resources close, the second-declared one first.
-    let log : Shared<Log> = new shared Log();
+    let log : Shared<Log> = share new Log();
     try (a : Res = new Res(log, 1); b : Res = new Res(log, 2)) {
         if (log.count != 0) { return 1; }
     }
@@ -82,7 +82,7 @@ fn main() : i32 {
 
     // The throw path: the body throws, the enclosing catch sees it, and the
     // resources still close in reverse order before the unwind reaches it.
-    let log2 : Shared<Log> = new shared Log();
+    let log2 : Shared<Log> = share new Log();
     try {
         try (c : Res = new Res(log2, 3); d : Res = new Res(log2, 4)) {
             boom();
@@ -96,7 +96,7 @@ fn main() : i32 {
 
     // A resource whose initialiser throws: the ones bound before it still
     // close, and the failing one binds nothing.
-    let log3 : Shared<Log> = new shared Log();
+    let log3 : Shared<Log> = share new Log();
     try {
         try (e : Res = new Res(log3, 5); f : Res = openRes(log3, 99)) {
             return 99;

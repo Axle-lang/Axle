@@ -276,7 +276,7 @@ impl HirVisit for DirectWalker<'_> {
             }
             // A typed-array count carries the `RequireNonNegative` runtime check,
             // which a proven non-negative range discharges outright.
-            HirExprKind::MallocArray(m) => self.note(&m.count),
+            HirExprKind::NewArray(m) => self.note(&m.count),
             HirExprKind::ArrayRepeat { count, .. } => self.note(count),
             // Positions that store, forward, or compute over the value without a
             // guard to fold against. A call is judged by the callee it reaches

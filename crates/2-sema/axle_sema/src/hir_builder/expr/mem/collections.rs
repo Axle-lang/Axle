@@ -269,6 +269,9 @@ pub(crate) fn index_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let receiver = shared_array::array_view(ctx, receiver);
+    if !access::require_non_null_indexable(ctx, &receiver, span) {
+        return ctx.make_error(span, HirType::Unit);
+    }
     // Reading through a raw `ptr<T>` index is unchecked pointer arithmetic —
     // the same operation `index_access_lvalue` gates on the write side, legal
     // only inside `unsafe`. Both directions must gate: `unsafe` is erased

@@ -29,7 +29,7 @@ fn churn(c : Shared<Cell>, out : AtomicI32) : void {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let head : Shared<Cell> = new shared Cell(1);
+    let head : Shared<Cell> = share new Cell(1);
     // A second handle on the same block, so each thread churns through its own.
     let alias : Shared<Cell> = head;
     let theirs : AtomicI32 = new AtomicI32(0);

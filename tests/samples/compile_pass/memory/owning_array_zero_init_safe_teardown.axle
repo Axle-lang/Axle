@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A `malloc<T>(n)` array whose element owns a resource (here `Guard`, a class
-// with a destructor) is zero-initialised by codegen: `malloc` leaves data
-// uninitialised and the header writes `length = n`, so the scope-exit
+// A `new T[n]` array whose element owns a resource (here `Guard`, a class
+// with a destructor) is zero-initialised by codegen: the header writes
+// `length = n`, so the scope-exit
 // per-element teardown walk visits all `n` slots. A slot never written would
 // be a garbage pointer the walk would `dtor`/`free` → crash. Zeroing makes an
 // unwritten slot null, so the teardown is a null-safe no-op.
@@ -22,7 +22,7 @@ class Guard {
 }
 
 fn main() : i32 {
-    let mut buf : Guard[] = malloc<Guard>(4);
+    let mut buf : Guard[] = new Guard[4];
     buf[0] = new Guard(7);
     return buf[0].x - 7; // 0
 }

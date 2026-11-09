@@ -15,7 +15,10 @@ use axle_ast::{BinaryOp, ExpressionKind, UnaryOp};
 pub(crate) const ATOM_PREC: u8 = 100;
 
 /// Precedence of an expression's outermost operator, mirroring the
-/// parser's binding powers.
+/// parser's binding powers. Exhaustive on purpose: a new `ExpressionKind`
+/// must declare where it binds, so a form added to the grammar cannot
+/// silently read as an atom and lose the parentheses its operand position
+/// demands.
 pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
     match kind {
         ExpressionKind::Lambda { .. } => 1,
@@ -28,6 +31,10 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         ExpressionKind::Unary { .. }
         | ExpressionKind::AddressOf(_)
         | ExpressionKind::Dereference(_)
+        | ExpressionKind::Share(_)
+        | ExpressionKind::Unshare(_)
+        | ExpressionKind::Downgrade(_)
+        | ExpressionKind::Upgrade(_)
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
@@ -42,7 +49,33 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::TupleAccess { .. }
         | ExpressionKind::IndexAccess { .. }
         | ExpressionKind::ScopedPath { .. } => 29,
-        _ => ATOM_PREC,
+        ExpressionKind::IntLiteral(_)
+        | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::StringLiteral(_)
+        | ExpressionKind::CharLiteral(_)
+        | ExpressionKind::BoolLiteral(_)
+        | ExpressionKind::NullLiteral
+        | ExpressionKind::StringInterpolation(_)
+        | ExpressionKind::Identifier(_)
+        | ExpressionKind::SelfExpr
+        | ExpressionKind::NamedArg { .. }
+        | ExpressionKind::SizeOf(_)
+        | ExpressionKind::OffsetOf { .. }
+        | ExpressionKind::NewArray { .. }
+        | ExpressionKind::New { .. }
+        | ExpressionKind::ArenaAllocate { .. }
+        | ExpressionKind::RefcountIncrement { .. }
+        | ExpressionKind::RefcountDecrement { .. }
+        | ExpressionKind::AsyncBlock(_)
+        | ExpressionKind::Block(_)
+        | ExpressionKind::StructInit { .. }
+        | ExpressionKind::ArrayInit(_)
+        | ExpressionKind::Spread(_)
+        | ExpressionKind::ArrayRepeat { .. }
+        | ExpressionKind::TupleInit(_)
+        | ExpressionKind::Match { .. }
+        | ExpressionKind::MatchType { .. }
+        | ExpressionKind::Error => ATOM_PREC,
     }
 }
 
@@ -104,7 +137,7 @@ pub(crate) fn unary_sym(op: &UnaryOp) -> &'static str {
 
 /// Render a float so it always re-parses as a float (a value with no
 /// fractional or exponent part gains a `.0`).
-pub(crate) fn float_lit(n: f64) -> String {
+pub(crate) fn float_to_text(n: f64) -> String {
     let s = format!("{}", n);
     if s.contains(['.', 'e', 'E']) {
         s
@@ -160,8 +193,8 @@ mod tests {
 
     #[test]
     fn test_float_lit_adds_decimal_for_whole_value() {
-        assert_eq!(float_lit(1.0), "1.0");
-        assert_eq!(float_lit(1.5), "1.5");
+        assert_eq!(float_to_text(1.0), "1.0");
+        assert_eq!(float_to_text(1.5), "1.5");
     }
 
     #[test]

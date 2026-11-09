@@ -168,7 +168,7 @@ to every concrete override in the finalised dispatch table.
 
 The raw set exists for the codegen sites that have no HIR refcount node to stamp: a
 bare-pointer inc or dec on a value already in hand, such as a closure capture, an
-env drop, or `Shared::try_unwrap`.
+env drop, or `unshare`.
 
 The stamp is per-**class**, not per-allocation. Two aliases of one class read the
 same fact, so aliasing or reassignment can never increment atomically at one site
@@ -263,7 +263,7 @@ last-strong-drop free.
 | `HirProgram` | `program_weak_free: bool` |
 
 The flag is `true` iff no `HirExprKind::Downgrade` node and no `HeapWeak` type appears
-anywhere in the program. A `Weak` only comes from `Shared::downgrade`, and the
+anywhere in the program. A `Weak` only comes from `downgrade`, and the
 stdlib is itself `Weak`-free. So a program with neither can never hold a weak
 reference, and every shared object's weak count is always `1`.
 

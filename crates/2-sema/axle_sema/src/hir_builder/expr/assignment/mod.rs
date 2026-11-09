@@ -55,7 +55,7 @@ pub(crate) fn assign(
     // `[capacity|length]` header its free / bounds-check assume — otherwise
     // `FreeArray` frees `ptr - 16` on a headerless (often stack-promoted, thus
     // dangling) buffer, corrupting the heap. Route the constructor through the
-    // headered heap path so its layout matches `malloc<T>(n)`.
+    // headered heap path so its layout matches `new T[n]`.
     let mut rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
     // A named function stored into a thin `extern "C"` slot takes that shape, for
     // the reason the declaration and argument paths do: the two types differ only

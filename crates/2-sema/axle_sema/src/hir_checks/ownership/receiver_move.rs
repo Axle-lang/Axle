@@ -1,4 +1,5 @@
-//! **E0765** — a field of `self` handed to a new owner while `self` keeps it.
+//! **E0765** — a field of `self` handed to a new owner while `self` keeps it —
+//! and **E0788**, its counterpart for a receiver that is consumed.
 //!
 //! `new Holder(self.store)` into an `own` parameter, `f(self.buf)` into a
 //! consuming one, `other.store = self.store`: each gives the value a second
@@ -30,6 +31,16 @@
 //! or the same through a local) is refused too, since the field's own
 //! liveness is not modelled.
 //!
+//! **E0788.** A method taking `own self` owns the object, so a field it
+//! returns leaves with the storage the object's teardown would have released:
+//! the teardown is withheld, or the buffer would be freed twice. When the class
+//! runs a user-written `drop()` (itself or through a base), withholding the
+//! teardown skips that `drop()`, and running it after the move would read a
+//! field that is gone. Neither is acceptable, so the return is refused. A class
+//! whose teardown is synthesised only (or absent) has nothing to skip and may
+//! return a field. The same aliases and the same "sole-owned type" verdict as
+//! the transfers above decide what counts as a field of `self` being moved.
+//!
 //! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
 
 use std::collections::HashMap;
@@ -39,6 +50,7 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
     ParamId, PlaceRef,
 };
+use axle_hir_facts::ownership::escape;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -59,10 +71,35 @@ pub(crate) fn check_function(
         program,
         facts,
         receiver,
+        consumed_with_user_drop: receiver_is_consumed_by_user_drop(program, f, receiver),
         aliases: HashMap::new(),
         errors,
     };
     visitor.visit_block(&f.body);
+    if let Some(tail) = &f.body.result {
+        visitor.refuse_if_returned(tail);
+    }
+}
+
+/// Whether `receiver` is an `own self` whose class tears down through a
+/// user-written `drop()`, chain included.
+fn receiver_is_consumed_by_user_drop(
+    program: &HirProgram,
+    f: &HirFunction,
+    receiver: ParamId,
+) -> bool {
+    let Some(param) = f.params.iter().find(|p| p.id == receiver) else {
+        return false;
+    };
+    if !param.ownership.retains_argument() {
+        return false;
+    }
+    param
+        .ty
+        .peel_class_id()
+        .and_then(|class| program.types.get(class.0 as usize))
+        .and_then(|(_, def)| def.class_facts())
+        .is_some_and(|facts| facts.finalization.runs_user_code())
 }
 
 struct ReceiverMove<'a> {
@@ -71,6 +108,9 @@ struct ReceiverMove<'a> {
     /// The receiver as a parameter, for a body that names it that way rather
     /// than as `self`.
     receiver: ParamId,
+    /// The receiver is consumed and its class runs a user-written `drop()`:
+    /// a field returned out of it would skip that `drop()`.
+    consumed_with_user_drop: bool,
     /// Locals currently bound to a field of the receiver, with the field's
     /// path. Grown and cleared in source order, as `borrow_escape` tracks its
     /// aliases.
@@ -84,6 +124,27 @@ impl ReceiverMove<'_> {
         if let Some(path) = self.names_receiver_field(value) {
             self.errors
                 .push(SemanticError::move_out_of_receiver(&path, value.span));
+        }
+    }
+
+    /// E0788 when a value `return`ed is a sole-owned field of a consumed
+    /// receiver whose class runs a user-written `drop()`. Each branch of a
+    /// value-position conditional is a return position.
+    fn refuse_if_returned(&mut self, value: &HirExpr) {
+        if !self.consumed_with_user_drop {
+            return;
+        }
+        if escape::for_each_value_out(value, |branch| self.refuse_if_returned(branch)) {
+            return;
+        }
+        if !self.facts.store_consumes(&value.ty) {
+            return;
+        }
+        if let Some(path) = self.names_receiver_field(value) {
+            self.errors
+                .push(SemanticError::owner_drop_skipped_by_field_move(
+                    &path, value.span,
+                ));
         }
     }
 
@@ -133,6 +194,9 @@ impl ReceiverMove<'_> {
 
 impl HirVisit for ReceiverMove<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            self.refuse_if_returned(value);
+        }
         walk_hir_stmt(self, stmt);
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             self.rebind(d.local, d.init.as_ref());

@@ -365,6 +365,26 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
     }
 }
 
+/// `true` when `receiver` may be indexed: it is not a nullable the current
+/// narrowing frame leaves unproven. A `T[] | null` read through `a[i]` would
+/// load through a null the type admits, so it is refused like a field access
+/// or a method call on the same receiver, and for the same reason — codegen
+/// emits no check of its own.
+pub(in crate::hir_builder::expr) fn require_non_null_indexable(
+    ctx: &mut LowerCtx,
+    receiver: &HirExpr,
+    span: Span,
+) -> bool {
+    if !matches!(receiver.ty, HirType::Nullable(_))
+        || null_scope::receiver_is_proven_non_null(receiver, ctx)
+    {
+        return true;
+    }
+    let pretty = ctx.pretty_type(&receiver.ty);
+    ctx.err(SemanticError::index_on_nullable_receiver(&pretty, span));
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};

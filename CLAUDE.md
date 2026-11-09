@@ -122,6 +122,7 @@ cargo test --workspace              # includes axle_doccheck + axle_internal_lin
 for s in tools/watchdogs/check_*.sh; do bash "$s"; done
 bash tools/watchdogs/test_watchdogs.sh
 cargo test -p axle_cli --test integration       # compile-AND-run corpus
+cargo test -p axle_cli --test integration -- --ignored   # the whole-corpus sweeps
 ```
 
 Every `cargo test` and `cargo build` above runs in the **`guard`** agent — rule
@@ -152,17 +153,23 @@ tests/programs/    Larger end-to-end demo programs (games, http server).
 docs/              User-facing docs source, rendered by the site under web/.
 web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
 
-.claude/docs/      Internal specs per area (overview, sema, codegen, memory,
+.claude/docs/      Internal specs per area (overview, frontend, sema, codegen, memory,
                    concurrency, errors, runtime, stdlib, lsp, fmt, simd, gpu)
                    + language.md + north-star.md. The design SSOT.
 .claude/rules/     CONVENTIONS.md — the coding constitution.
-.claude/skills/    Routers into `.claude/docs/`, carrying no design content:
-                   they name the pages that answer a question and say what
-                   each holds. Two families, by name prefix — `axle-docs-*`
-                   one per area of the tree, `axle-guide-*` one per task.
-                   Discovery is one level deep, so the grouping lives in the
-                   name, and the index of both families is that folder's
-                   README. The docs stay the SSOT: nothing to sync.
+.claude/skills/    How Claude Code is taught to work here: routers into
+                   `.claude/docs/` that carry no design content — they name
+                   the pages that answer a question, say what each holds, and
+                   give the procedure. Four families, by name prefix —
+                   `axle-docs-*` one per area (and one for the public
+                   `docs/`), `axle-guide-*` one per task (searching with
+                   findery, driving the compiler through MCP, bug and
+                   performance sweeps, kernel consolidation, the ledger),
+                   `axle-hunt-*` one bug-hunt map per code region,
+                   `axle-perf-*` one performance map per layer. Discovery is
+                   one level deep, so the grouping lives in the name, and the
+                   index is that folder's README. The docs stay the SSOT:
+                   nothing to sync.
 .claude/agents/    23 agents — 11 domain + 5 craft + 6 generalist, one file
                    each, in craft/ domain/ generalist/, plus the legacy
                    bug-hunter (routing in §8).
@@ -174,7 +181,7 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
                    finding that lives only in a fiche is a lost one. Holds the
                    argument a ledger entry cannot carry — why it is a risk,
                    which test closes it, what was tried and dropped. `reviews/`
-                   → `decisions/` | `design/` | ledger is the path. Map:
+                   → `decisions/` | `proposals/` | ledger is the path. Map:
                    README.md.
 ```
 
@@ -193,7 +200,9 @@ The skills index the whole tree. `axle-docs-<area>` names every page of an area
 and what it covers — load it rather than listing the folder. `axle-guide-<task>`
 routes a *job* (adding a feature, going faster, debugging a free, writing the
 code, respecting the layers, building) to the doctrine pages, the right area
-routers and the ledger. Both reach the right page in one hop.
+routers and the ledger. Both reach the right page in one hop. To *locate* anything
+in the repository, start with `axle-guide-findery` (the findery MCP tools) before
+grepping or reading files.
 
 Rules of reading:
 1. Read the whole folder when the question spans it. Pages are short and
@@ -241,6 +250,10 @@ cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 # (a double-free shows as a wrong exit code / SIGSEGV)
 cargo test -p axle_cli --test integration
 AXLE_SAMPLE_FILTER=<substring> cargo test -p axle_cli --test integration   # narrowed
+# Three sweeps rebuild the whole corpus at several settings (codegen units,
+# optimisation levels, the allocation counter). They are `#[ignore]`d so the
+# corpus above stays quick; CI and the definition of done run them explicitly.
+cargo test -p axle_cli --test integration -- --ignored
 
 # Inspect any pipeline stage
 cargo run -p axle_cli -- build file.axle \

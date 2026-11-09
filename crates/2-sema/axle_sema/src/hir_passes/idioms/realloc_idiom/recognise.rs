@@ -13,7 +13,7 @@
 
 use axle_common::IntKind;
 use axle_hir::{
-    CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray, HirStmt,
+    CopyBounds, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNewArray, HirStmt,
     HirStmtKind, HirType, LocalId,
 };
 
@@ -49,7 +49,7 @@ pub(crate) fn find(block: &HirBlock) -> Option<Plan> {
     find_overwritten_place(block).or_else(|| find_published_temp(block))
 }
 
-/// `let old = place; place = malloc(n); copy place ← old; free(old)`.
+/// `let old = place; place = malloc(n); copy place ← old; drop old`.
 ///
 /// The place is re-pointed by the allocation itself, so the old buffer survives
 /// only in `old`. Scanning the block for every other mention of that local is
@@ -81,7 +81,7 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     // Nowhere else may name the old buffer: after the rewrite it is memory the
     // allocator may have moved, and the free that bounded its life is gone. The
     // block's tail counts — scanning only `stmts` would let
-    // `{ …; free(old); old[0] }` fold into a read of a moved buffer.
+    // `{ …; drop old; old[0] }` fold into a read of a moved buffer.
     let elsewhere = stmts
         .iter()
         .enumerate()
@@ -106,7 +106,7 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     })
 }
 
-/// `let new = malloc(n); copy new ← place; free(place); place = new`.
+/// `let new = malloc(n); copy new ← place; drop place; place = new`.
 ///
 /// The place still names the old buffer until the store, so the proof is
 /// positional rather than name-based: the copy, the free and the store are
@@ -243,7 +243,7 @@ fn publication(st: &HirStmt) -> Option<(PlaceKey, LocalId)> {
     Some((lvalue_key(&a.target)?, *new))
 }
 
-/// `place = malloc<T>(count)` in the one tier `realloc` can take over.
+/// `place = new T[count]` in the one tier `realloc` can take over.
 fn allocates_into(st: &HirStmt, place: &PlaceKey) -> bool {
     let HirStmtKind::Expression(e) = &st.kind else {
         return false;
@@ -254,13 +254,13 @@ fn allocates_into(st: &HirStmt, place: &PlaceKey) -> bool {
     if lvalue_key(&a.target) != Some(*place) {
         return false;
     }
-    let HirExprKind::MallocArray(m) = &a.value.kind else {
+    let HirExprKind::NewArray(m) = &a.value.kind else {
         return false;
     };
     reallocatable(m)
 }
 
-/// `let new = malloc<T>(count)` in that same tier.
+/// `let new = new T[count]` in that same tier.
 fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
     let HirStmtKind::VariableDecl(d) = &st.kind else {
         return false;
@@ -271,7 +271,7 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
     let Some(init) = d.init.as_ref() else {
         return false;
     };
-    let HirExprKind::MallocArray(m) = &init.kind else {
+    let HirExprKind::NewArray(m) = &init.kind else {
         return false;
     };
     reallocatable(m)
@@ -280,6 +280,16 @@ fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
 /// The tier and fill contract `realloc` can honour, and an allocation not
 /// already stamped — re-stamping one would name a buffer a previous rewrite
 /// already consumed.
-fn reallocatable(m: &HirMallocArray) -> bool {
-    matches!(m.strategy, HirAllocStrategy::LibcMalloc) && !m.zero_data && m.supersedes.is_none()
+///
+/// A zeroed buffer of plain scalars qualifies: its slots past the preserved copy
+/// owe a clear, which the grown allocation performs itself. A buffer zeroed
+/// because its elements own something does not, since the old block's per-element
+/// teardown is not the grown block's.
+fn reallocatable(m: &HirNewArray) -> bool {
+    let zeroed = m.data_init == DataInit::Zeroed;
+    matches!(
+        m.strategy,
+        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc
+    ) && (!zeroed || m.elem.is_value_primitive())
+        && m.supersedes.is_none()
 }

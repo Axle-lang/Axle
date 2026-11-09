@@ -436,7 +436,7 @@ fn jsonEscapeString(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
-    let bufferStore : i8[] = malloc<i8>(srcLen * 6);
+    let bufferStore : i8[] = new i8[srcLen * 6];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let outLen : i64 = __escapeInto(buffer, 0, s);
@@ -452,7 +452,7 @@ fn jsonQuoteString(s : string) : string {
     let srcLen : i64 = s.byteLength;
 
     // Two quote bytes plus the worst-case 6× escape expansion.
-    let mut bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);
+    let mut bufferStore : i8[] = new i8[srcLen * 6 + 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut outLen : i64 = 0;
@@ -601,7 +601,7 @@ fn __jsonDecodeString(src : string, start : i64, end : i64) : string {
 
     // A decoded string is never longer than its escaped form: the shortest
     // escape is two bytes and the longest expansion of one is four.
-    let bufferStore : i8[] = malloc<i8>(span);
+    let bufferStore : i8[] = new i8[span];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
     let mut out : i64 = 0;
     let mut cursor : i64 = start + 1;
@@ -895,7 +895,7 @@ class Json {
 fn __jsonSpan(src : string, start : i64, end : i64) : string {
     let span : i64 = end - start;
     if (span <= 0) { return ""; }
-    let bufferStore : i8[] = malloc<i8>(span);
+    let bufferStore : i8[] = new i8[span];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
     for (i of (0 as i64)..span) {
         putByte(buffer, i, src.byteAt(start + i) & 0xFF);

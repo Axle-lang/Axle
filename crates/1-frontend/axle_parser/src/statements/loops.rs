@@ -20,6 +20,9 @@ impl Parser {
     ) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::For)?;
+        if let Some(refusal) = self.refuse_foreign_for_head() {
+            return Err(refusal);
+        }
 
         // Try: for pattern of expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {

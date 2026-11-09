@@ -16,7 +16,7 @@ fn walk(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(300);
+    let mut a : i32[] = new i32[300];
     for (k of 0..300) {
         a[k] = 0;
     }

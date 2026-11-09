@@ -12,7 +12,7 @@ fn allocates(f: &HirFunction) -> bool {
     struct Seen(bool);
     impl HirVisit for Seen {
         fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::MallocArray(_)) {
+            if matches!(e.kind, HirExprKind::NewArray(_)) {
                 self.0 = true;
             }
             walk_hir_expr(self, e);
@@ -54,13 +54,13 @@ fn calls(program: &HirProgram, f: &HirFunction, callee: &str) -> bool {
 const GROWABLE: &str = "class Sink {
     pub bytes : u8[];
     pub length : i32;
-    constructor() { self.bytes = malloc<u8>(4); self.length = 0; }
+    constructor() { self.bytes = new u8[4]; self.length = 0; }
     pub fn reserve(mut self, count : i32) : void {
         let mut needed : i32 = self.length + count;
         if (needed <= self.bytes.length) {
             return;
         }
-        let mut grown : u8[] = malloc<u8>(needed * 2);
+        let mut grown : u8[] = new u8[needed * 2];
         for (i of 0..self.length) {
             grown[i] = self.bytes[i];
         }
@@ -93,7 +93,7 @@ fn test_branch_outline_growth_tail_leaves_its_caller() {
 #[test]
 fn test_branch_outline_light_or_returning_region_stays() {
     let light = GROWABLE.replace(
-        "let mut grown : u8[] = malloc<u8>(needed * 2);
+        "let mut grown : u8[] = new u8[needed * 2];
         for (i of 0..self.length) {
             grown[i] = self.bytes[i];
         }
@@ -123,7 +123,7 @@ fn test_branch_outline_light_or_returning_region_stays() {
 #[test]
 fn test_branch_outline_loop_without_allocation_stays() {
     let src = GROWABLE.replace(
-        "let mut grown : u8[] = malloc<u8>(needed * 2);
+        "let mut grown : u8[] = new u8[needed * 2];
         for (i of 0..self.length) {
             grown[i] = self.bytes[i];
         }
@@ -152,11 +152,11 @@ fn test_branch_outline_tail_declares_its_receiver() {
 const BRANCHES: &str = "class Buf {
     pub data : i32[];
     pub used : i32;
-    constructor() { self.data = malloc<i32>(2); self.used = 0; }
+    constructor() { self.data = new i32[2]; self.used = 0; }
     pub fn ensure(mut self, extra : i32) : void {
         let want : i32 = self.used + extra;
         if (want > (self.data.length as i32)) {
-            let mut bigger : i32[] = malloc<i32>(want * 2);
+            let mut bigger : i32[] = new i32[want * 2];
             for (k of 0..self.used) {
                 bigger[k] = self.data[k];
             }
@@ -169,7 +169,7 @@ fn sized(n : i32, fill : i32) : i32 {
     if (n < 0) {
         return 0;
     } else {
-        let mut xs : i32[] = malloc<i32>(base);
+        let mut xs : i32[] = new i32[base];
         for (k of 0..base) {
             xs[k] = fill;
         }
@@ -217,9 +217,9 @@ fn test_branch_outline_branch_that_returns_stays() {
 #[test]
 fn test_branch_outline_region_writing_an_outer_local_stays() {
     let src = GROWABLE.replace(
-        "let mut grown : u8[] = malloc<u8>(needed * 2);",
+        "let mut grown : u8[] = new u8[needed * 2];",
         "needed = needed + 1;
-        let mut grown : u8[] = malloc<u8>(needed * 2);",
+        let mut grown : u8[] = new u8[needed * 2];",
     );
     let program = crate::tests::analyze_code(&src).expect("the fixture compiles");
     assert!(
@@ -237,7 +237,7 @@ fn test_branch_outline_region_writing_an_outer_local_it_never_reads_stays() {
     let src = "fn f(b : bool) : i32 {
     let mut hit : i32 = 0;
     if (b) {
-        let mut buf : u8[] = malloc<u8>(64);
+        let mut buf : u8[] = new u8[64];
         buf[0] = 0 as u8;
         hit = 1;
     }
@@ -283,8 +283,8 @@ fn check(n : i32) : i32 ! Boom {{
                 "pub fn reserve(mut self, count : i32) : void ! Boom {"
             )
             .replace(
-                "malloc<u8>(needed * 2)",
-                "malloc<u8>(check(needed * 2))"
+                "new u8[needed * 2]",
+                "new u8[check(needed * 2)]"
             )
             .replace(
                 "s.reserve(9);\n    return s.length;",
@@ -306,7 +306,7 @@ fn test_branch_outline_generic_template_body_stays_without_licm() {
     let src = GROWABLE
         .replace("class Sink {", "class Sink<T> {")
         .replace("pub bytes : u8[];", "pub bytes : T[];")
-        .replace("malloc<u8>", "malloc<T>")
+        .replace("new u8[", "new T[")
         .replace("let mut grown : u8[]", "let mut grown : T[]")
         .replace("new Sink()", "new Sink<u8>()")
         .replace("let mut s : Sink", "let mut s : Sink<u8>");
@@ -331,7 +331,7 @@ fn test_branch_outline_region_reading_an_owning_outer_local_stays() {
         .replace(
             "let mut needed : i32 = self.length + count;",
             "let mut needed : i32 = self.length + count;
-        let spare : u8[] = malloc<u8>(1);",
+        let spare : u8[] = new u8[1];",
         )
         .replace(
             "self.bytes = grown;",
@@ -357,7 +357,7 @@ fn test_branch_outline_then_block_writing_a_field_of_an_outer_value_stays() {
 fn grow(n : i32) : i32 {
     let mut p : Pair = Pair { a: 0, b: 0 };
     if (n > 0) {
-        let mut xs : i32[] = malloc<i32>(n);
+        let mut xs : i32[] = new i32[n];
         for (k of 0..n) {
             xs[k] = k;
         }

@@ -14,7 +14,7 @@ class MiniVec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn size(self) : i32 {
         return self.len as i32;

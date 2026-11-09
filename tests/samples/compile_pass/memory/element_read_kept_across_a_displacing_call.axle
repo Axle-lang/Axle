@@ -23,7 +23,7 @@ class Holder {
     kid : Card[];
 
     constructor() {
-        self.kid = malloc<Card>(1);
+        self.kid = new Card[1];
         self.kid[0] = new Card(1);
     }
 

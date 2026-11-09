@@ -35,7 +35,7 @@ fn main() : i32 {
     let mut acc : i32 = 0;
 
     for (i of 0..200) {
-        let n : Shared<Node> = new shared Node(i);
+        let n : Shared<Node> = share new Node(i);
         acc = acc + n.v; // read the handle before the list co-owns it
         l.add(n);
     }

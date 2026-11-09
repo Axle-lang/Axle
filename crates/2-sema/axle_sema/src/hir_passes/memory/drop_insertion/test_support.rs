@@ -171,7 +171,7 @@ pub(super) fn owned_buffer() -> HirType {
     HirType::HeapOwned(Box::new(HirType::I8))
 }
 
-/// A `Local` operand, the shape a `free(a)` carries.
+/// A `Local` operand, the shape a `drop a` carries.
 pub(super) fn local_operand(slot: u32) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(slot),

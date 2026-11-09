@@ -1,4 +1,4 @@
-.PHONY: build test check fmt clippy clean doc help all dev release corpus sweep
+.PHONY: build test check fmt clippy clean doc help all dev release corpus corpus-sweeps sweep
 
 # Colors for output
 BOLD := \033[1m
@@ -32,6 +32,7 @@ help:
 	@echo "  make release     Build optimized release"
 	@echo "  make corpus      Run the compile-and-run corpus"
 	@echo "                   (AXLE_RAM_SCRATCH=1 keeps its scratch files in RAM)"
+	@echo "  make corpus-sweeps  Run the whole-corpus equivalence sweeps (slow)"
 	@echo ""
 	@echo "$(GREEN)Code Quality$(RESET)"
 	@echo "  make fmt         Format code"
@@ -101,6 +102,12 @@ codegen:
 corpus:
 	$(TMPDIR_ENV) cargo test -p axle_cli --test integration
 
+# The three sweeps that rebuild the whole corpus at several settings — codegen
+# units, optimisation levels, the allocation counter. They are `#[ignore]`d so
+# the corpus above stays quick; this is the explicit second half CI runs too.
+corpus-sweeps:
+	$(TMPDIR_ENV) cargo test -p axle_cli --test integration -- --ignored
+
 clean:
 	cargo clean
 	rm -rf target/
@@ -116,5 +123,5 @@ sweep:
 	@echo "$(GREEN)✓ Incremental caches dropped$(RESET)"
 
 # CI-like target
-ci: check test fmt clippy
+ci: check test corpus-sweeps fmt clippy
 	@echo "$(GREEN)✓ CI checks passed$(RESET)"

@@ -203,7 +203,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
   SSA value; one live → 1-incoming φ; both dead → `unreachable` + a zero of
   `ty`). Every 2-way join in codegen rides one — the if-expression / ternary /
   null-coalesce diamonds, `&&` / `||` short-circuit, the arena fast/slow merge,
-  `Shared::try_unwrap`'s recovered/contended join, the await timeout merge, the
+  `unshare`'s recovered/contended join, the await timeout merge, the
   spawn thunk's boxed/throw join, the nullable string-equality join. A
   hand-written merge φ is how the both-dead shape gets forgotten site by site;
   `axle_internal_lint`'s `raw-cond-br-outside-region` is what keeps one from

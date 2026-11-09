@@ -4,7 +4,7 @@
 //! These variants decide **where** a value is stored. The AST has
 //! already tagged which flavour by the syntactic form; HIR keeps
 //! the distinction in its variant (`HeapAlloc`, `ArenaAlloc`,
-//! `MallocArray`, `StructInit`) so later passes can reason about
+//! `NewArray`, `StructInit`) so later passes can reason about
 //! ownership directly from the HIR shape.
 //!
 //! The allocated type is resolved to its concrete `TypeId` here (via
@@ -17,8 +17,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
-    HirType, MallocRuntimeCheck, TypeId,
+    ArenaId, ArrayCountCheck, ArraySize, DataInit, HirAllocStrategy, HirAllocation,
+    HirArenaAllocation, HirExpr, HirExprKind, HirType, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -32,11 +32,11 @@ use crate::hir_builder::types::resolve_type;
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].
 #[derive(Clone, Copy)]
-enum AllocShape {
+pub(crate) enum AllocShape {
     /// `new ClassName(args)` → `HeapOwned<User(ty)>` + `HeapAlloc`.
     /// Also validates the ctor arity against the registered signature.
     Heap,
-    /// `new shared ClassName(args)` → `HeapShared<User(ty)>` +
+    /// `share new ClassName(args)` → `HeapShared<User(ty)>` +
     /// `SharedAlloc`. Routes through the atomic-refcount runtime.
     Shared,
     /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
@@ -215,14 +215,9 @@ pub(crate) fn new_expr(
     class_name: &str,
     args: &[AstExpression],
     generic_args: &[AxleType],
-    shared: bool,
+    shape: AllocShape,
     span: Span,
 ) -> HirExpr {
-    let shape = if shared {
-        AllocShape::Shared
-    } else {
-        AllocShape::Heap
-    };
     lower_named_alloc(ctx, class_name, args, generic_args, span, shape)
 }
 
@@ -238,14 +233,30 @@ pub(crate) fn arena_allocate(
     lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Arena)
 }
 
-/// `malloc<T>(count)` — typed-count array allocation on the heap.
-pub(crate) fn malloc(
-    ctx: &mut LowerCtx,
-    target: &AxleType,
-    count: &AstExpression,
-    span: Span,
-) -> HirExpr {
-    let elem = resolve_type(ctx, target, span);
+/// The source form of a typed-count heap buffer: the element type as written
+/// and the count.
+pub(crate) struct ArrayAllocation<'a> {
+    pub(crate) element_type: &'a AxleType,
+    pub(crate) count: &'a AstExpression,
+    /// Whether the slots start zeroed or are left as the allocator had them.
+    pub(crate) data_init: DataInit,
+}
+
+/// `new T[count]` — typed-count array allocation on the heap; every slot is
+/// zero before the first write. `new unzeroed T[count]` leaves the slots to the
+/// program and is confined to `unsafe { … }` (E0787); an element that owns
+/// something is zeroed all the same, by `alloc_routing`, because the
+/// scope-exit walk reads every slot.
+pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Span) -> HirExpr {
+    let ArrayAllocation {
+        element_type,
+        count,
+        data_init,
+    } = array;
+    if data_init == DataInit::Unzeroed && !ctx.in_unsafe() {
+        ctx.err(SemanticError::unzeroed_allocation_outside_unsafe(span));
+    }
+    let elem = resolve_type(ctx, element_type, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
     // Floats / strings / objects / null land here as hard errors.
@@ -253,20 +264,20 @@ pub(crate) fn malloc(
     // already emitted upstream), so skip the redundant cascade.
     if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit | HirType::Error) {
         let found = ctx.pretty_type(&count_hir.ty);
-        ctx.err(SemanticError::malloc_count_not_integer(
+        ctx.err(SemanticError::array_count_not_integer(
             &found,
             count_hir.span,
         ));
     }
-    // `malloc<T>` needs an element with a storage representation: a `Unit`
+    // `new T[n]` needs an element with a storage representation: a `Unit`
     // element (a malformed alias) has no slot to size, so codegen would reject
     // it with an internal error — surface the front-end diagnostic here
     // instead. `Error` is a post-error sentinel: skip it to avoid a duplicate.
     if matches!(elem, HirType::Unit) {
-        ctx.err(SemanticError::malloc_unsized_element(span));
+        ctx.err(SemanticError::array_element_unsized(span));
         return ctx.make_error(span, HirType::Unit);
     }
-    // An owning element type needs no guard here: `strategy::decide_malloc_array`
+    // An owning element type needs no guard here: `strategy::decide_new_array`
     // picks the tier and `drop_insertion` walks the slots. The result type is
     // the dynamic array the declaration claims, never `HeapOwned<T>` — every
     // site here allocates `payload + ARRAY_HEADER_SIZE`, so the header its
@@ -277,14 +288,12 @@ pub(crate) fn malloc(
             elem: Box::new(elem.clone()),
             size: ArraySize::Dynamic,
         },
-        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+        HirExprKind::NewArray(axle_hir::HirNewArray {
             elem,
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
-            // Stamped by `alloc_routing` once the concrete element type is
-            // known and the dtor set is built.
-            zero_data: false,
+            runtime_check: ArrayCountCheck::default(),
+            data_init,
             supersedes: None,
             confinement: Default::default(),
         }),

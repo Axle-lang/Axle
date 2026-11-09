@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
 They decide who may read, move or lend a value. An `own` value has exactly one
@@ -12,18 +12,18 @@ hir_checks/ownership/
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
 ├── flow/              E0501-E0506   move/use lattice over the control flow
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
-└── receiver_move.rs   E0765         a field of self handed to a new owner
+└── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
 ```
 
 ## Sub-modules
 
 | Sub-module | Codes | Role |
 |---|---|---|
-| `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
+| `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
-| `receiver_move.rs` | E0765 | A field of `self` handed to a new owner while `self` keeps it |
+| `receiver_move.rs` | E0765, E0788 | A field of `self` handed to a new owner while `self` keeps it; a field returned from a consumed `self` whose class runs a `drop()` |
 
 `check` (`ownership/mod.rs`) runs every rule of the table above on each user
 function. A function whose body was carried from a stdlib template
@@ -47,10 +47,11 @@ fn maybeUpdate(mut x : MyClass) {
 
 The write counter tallies assignments / compound-assigns / inc-dec whose
 root binding is the parameter — a whole-binding write (`x = ...`), a field
-write (`x.field = ...`), or an element write (`x.0 = ...`). A method call
-(`x.push(v)`) is **not** counted: distinguishing a mutating method from a
-read-only one needs callee introspection the E0281 walker does not do. If
-the write counter is 0, warn.
+write (`x.field = ...`), or an element write (`x.0 = ...`). A call that lends
+the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
+`bump(x)` with `mut p`) counts too, through `HirProgram::lent_arguments`. A call
+to a method that does not take `mut self` does not. If the write counter is 0,
+warn.
 
 ## E0283 — read-only `self` receiver mutated
 
@@ -61,7 +62,12 @@ body may read `self.field` but may not, *through the receiver*:
 
 - **write a field** — `self.field = v` (`receiver_readonly_write`), nor
 - **call a `mut self` / `own self` method** on the receiver
-  (`receiver_readonly_call`) — that would mutate it transitively.
+  (`receiver_readonly_call`) — that would mutate it transitively. The callee
+  is found for every call shape: a free or struct function (`Function`), a
+  class method (`Method`, resolved through the class's method table) and a call
+  through a trait, whose receiver is the one the contract declares
+  (`TraitMethod`). Held by
+  `compile_fail/oop/self_readonly_calls_mut_method.axle`.
 
 Both spellings key on the same E0283. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
@@ -295,6 +301,21 @@ through the local: handing `s` on is refused as handing `self.store` on, until
 the field's own liveness is not modelled for a `self` field — the flow lattice
 tracks fields of a local or a parameter, not of `self`, which has no binding.
 
+**E0788.** The same file refuses the one transfer that leaves through no call
+and no store: a `return` of a sole-owned field of a **consumed** receiver (`own
+self`) — directly, through a local bound to it, or from a branch of a
+value-position conditional — when the receiver's class has a `drop()` written by
+the user, itself or through a base (`Finalization::UserEffecting`, stamped by
+`synth_dtor` before the checks run). Returning the field takes the storage out
+of the object, so `drop_insertion` withholds the owner's teardown to keep the
+buffer from being freed twice; that teardown is where the user's `drop()` runs,
+so it would be skipped, and running it after the move would read a field that is
+gone. The verdict on what is sole-owned is the one E0765 uses
+(`store_consumes`). A class whose teardown is synthesised only returns a field
+freely, and an `own self` that moves nothing out keeps running its `drop()`. The
+static class of the receiver decides: a base-class method consumed on a subclass
+object whose own `drop()` the base does not know is not seen.
+
 ## See also
 
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — keywords these checks validate
@@ -306,7 +327,6 @@ tracks fields of a local or a parameter, not of `self`, which has no binding.
 | Item | State | Where it would plug in |
 |---|---|---|
 | E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
-| E0281 counts only writes; a mutating method call (`x.push(v)`) is not a write | by design today; needs callee introspection to tell a mutating method from a read-only one | `hir_checks/ownership/mutate.rs` |
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);

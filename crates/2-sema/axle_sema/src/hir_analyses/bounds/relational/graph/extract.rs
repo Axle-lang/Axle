@@ -483,7 +483,7 @@ mod tests {
 
     /// A store into a field through a **bare local/param** kills the *place-rooted*
     /// term an invariant was instantiated with, not only the self-rooted one:
-    /// `b.data = malloc<i64>(1)` must break `b.cap <= b.data.length`, and a kill
+    /// `b.data = new i64[1]` must break `b.cap <= b.data.length`, and a kill
     /// naming only `Field(0)` leaves that relation standing — a reproduced OOB.
     #[test]
     fn test_field_store_through_a_bare_binding_kills_the_place_rooted_term() {

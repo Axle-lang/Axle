@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels mean, the ten --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels and [profile] mean, the ten --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -12,10 +12,10 @@ section per subcommand, then the flags that cut across them.
 ```bash
 axle new     <NAME> [--lib | --workspace]
 axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND]
-axle run     [SOURCE] [-O LEVEL] [-- ARGS]
-axle check   [SOURCE] [--target TRIPLE]
+axle run     [SOURCE] [-O LEVEL] [--release] [-- ARGS]
+axle check   [SOURCE] [--target TRIPLE] [--deep]
 axle ports   [SOURCE] [--target TRIPLE]
-axle fmt     [FILES...] [--check]
+axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
 axle profile [SOURCE] [-O LEVEL] [-- ARGS]
 ```
@@ -68,7 +68,8 @@ axle build --incremental      # skip codegen and link when nothing changed
 | Flag | Effect |
 |---|---|
 | `-o`, `--output PATH` | where the artefact goes |
-| `-O LEVEL` | optimisation level, `0` to `3` (see [`-O LEVEL`](#-o-level)). Default `1` |
+| `-O LEVEL` | optimisation level, `0` to `3` (see [`-O LEVEL`](#-o-level)). A project build that names none follows the `[profile]` table; a single-file build defaults to `1` |
+| `--release` | build in release mode: `[profile.release]` governs, defaulting to the optimised level |
 | `--optimize` | legacy boolean shortcut for `-O 2`. An explicit `-O` beside it still wins |
 | `--emit KIND` | stop at an intermediate stage (see [`--emit KIND`](#--emit-kind)) |
 | `--incremental` | skip codegen and link on a cache hit, under `.axle-cache/` |
@@ -124,12 +125,24 @@ binary that is about to be executed is always built fresh.
 ```bash
 axle check                    # analyse the project, generate nothing
 axle check --target x86_64-unknown-linux-gnu
+axle check --deep             # also lower to LLVM IR and verify it
 ```
 
-Lexes, parses and runs sema. It performs no codegen and no link. `--target`
-selects the port that is active, so the half of a program written for another
-platform can be checked without that platform's toolchain. `check` takes
-`--target` and `--features`.
+Lexes, parses and runs sema. By default it performs no codegen and no link, which
+is what keeps it fast. `--target` selects the port that is active, so the half of
+a program written for another platform can be checked without that platform's
+toolchain. `check` takes `--target`, `--features` and `--deep`.
+
+In a project, `check` answers for the plain build: it reads `[profile.dev]` (its
+`target-cpu` and `target-features` decide which vector widths a loop may ask for,
+and its `opt-level` which transforms run), the way `axle build` does. It takes no
+`--release`.
+
+`--deep` goes one step further after sema: it lowers the program to LLVM IR with
+no optimisation and runs the module verifier, writing and linking nothing. A
+program that passes sema and that code generation would refuse is reported as an
+error, with a non-zero exit, instead of at your first build. The editor's checks
+and the default `axle check` stop at sema and do not show those.
 
 ## `ports`
 
@@ -149,11 +162,26 @@ names a feature becomes active when that feature is on. See
 ```bash
 axle fmt src/                 # format in place
 axle fmt --check src/         # list what would change, exit non-zero, write nothing
+axle fmt --diff src/          # show what would change as a coloured diff, write nothing
+axle fmt --json src/          # print a JSON report, write nothing
 ```
 
 With no path, `fmt` formats every `.axle` file under the current directory. The
 layout comes from the `[fmt]` table of `axle.toml` when there is one. See the
 [manifest reference](./manifest.md). Otherwise the formatter's defaults apply.
+
+All three reporting modes leave every file untouched. `--diff` prints each
+file's would-be change as a coloured line diff and exits non-zero when any file
+differs, like `--check`. `--json` prints one stable report
+(`schema_version` first, one entry per file with its status — `formatted`,
+`would_reformat`, or `error`) for editors and CI; `--json --diff` adds each
+file's plain-text diff to its entry, and the exit code is non-zero while any
+file would change or failed.
+
+A construct the author fenced off with `// fmt: off` … `// fmt: on` — or
+skipped alone with `// fmt-ignore` on the line above — is re-emitted
+byte-for-byte, at item granularity: a SPIR-V table, a LUT, anything whose
+bytes are load-bearing.
 
 ## `bench`
 
@@ -228,6 +256,21 @@ appear.
 A program with a main loop is ended by `--timeout`, or by `Ctrl-C`. The report is
 written in either case. That is how a game is profiled, and it is not a failure
 of the run.
+
+### What a profile does not cover
+
+- **The memory half is a floor.** Only allocations the program itself makes are
+  charged to a function. Blocks the runtime allocates internally (`Shared<T>`
+  values, arenas, task stacks, `async` frames) do not appear, so a program built
+  from them can show little memory in `profile` and a lot in its resident set.
+- **Time is the instrumented program's.** The hooks cost two clock reads and a
+  lock per call, so the shape is real and the absolute durations are longer than
+  the shipped program's.
+- **Windows: a program stopped by `--timeout` leaves no call tree.** The run is
+  ended by terminating the process, which skips the step that writes the tree.
+  Make the program exit on its own, or use a unix host, to get the full report.
+- **`--sample` on Windows** ignores `--frequency`, and `--timeout` does not stop
+  the run. **On macOS** `profile` is unavailable.
 
 ## `-O LEVEL`
 

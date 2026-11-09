@@ -30,7 +30,7 @@ fn payload() : string {
 
 /** Drain the request head so the client's write always completes. */
 fn drainHead(inp : SocketInputStream) : void ! IOException {
-    let buf : i8[] = malloc<i8>(2048);
+    let buf : i8[] = new i8[2048];
     let mut used : i64 = 0;
     let mut seen : bool = false;
     while (!seen && used < 2000) {

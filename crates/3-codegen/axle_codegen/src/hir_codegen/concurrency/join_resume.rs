@@ -14,7 +14,7 @@
 
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_common::IntBits;
-use axle_hir::{ArraySize, HirAllocStrategy, HirType};
+use axle_hir::{ArraySize, DataInit, HirAllocStrategy, HirType};
 
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
@@ -29,7 +29,7 @@ use super::join_narrow::{narrow_children_into, NarrowWalk};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
-use crate::hir_codegen::mem::{malloc_array_core, DataInit};
+use crate::hir_codegen::mem::new_array_core;
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -208,12 +208,12 @@ impl<'ctx> Resume<'_, 'ctx> {
         let count = returned::of_call::<Int>(count_site, symbol::JOIN_COUNT)?;
 
         let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
-        let result_val = malloc_array_core(
+        let result_val = new_array_core(
             cg,
             elem_result,
             count,
             HirAllocStrategy::LibcMalloc,
-            DataInit::Uninitialised,
+            DataInit::Unzeroed,
         )?;
         let dst = result_val.expect_pointer(msg::JOIN_RESULT_ARRAY)?;
 

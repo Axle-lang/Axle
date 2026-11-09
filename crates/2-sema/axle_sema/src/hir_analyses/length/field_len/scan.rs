@@ -113,7 +113,7 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
 struct Scan<'a> {
     counts: &'a mut HashMap<FieldKey, Count>,
     /// The program's global table — a count is routinely spelled as a named
-    /// constant (`malloc<T>(CAP as i64)`), and a global's initialiser is a
+    /// constant (`new T[CAP as i64]`), and a global's initialiser is a
     /// `HirConstValue` by construction.
     globals: &'a [HirGlobal],
     /// What every class's construction sites say about its constructor's

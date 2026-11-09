@@ -12,9 +12,23 @@
 //! [`Trivia`] cursor whose comments are sorted by start offset; lowering
 //! drains it in source order via [`Trivia::take_before`], so each comment
 //! is re-emitted exactly once, ahead of the nearest following item or
-//! statement (leading / standalone granularity).
+//! statement (leading / standalone granularity). The scan also lifts the
+//! `// fmt: off` / `// fmt: on` / `// fmt-ignore` directives into byte
+//! ranges the lowering must slice verbatim — the directives themselves
+//! stay ordinary comments and travel the normal path.
 
 use crate::doc::{text, Doc};
+use crate::source::line_start;
+
+/// A line comment whose whole text opens a directive region. A directive
+/// must own its line: a marker glued behind code is left alone (it reads
+/// as prose, not as an instruction), and an unknown `// fmt: …` spelling
+/// is prose too.
+const FMT_OFF_MARKER: &str = "// fmt: off";
+/// Closes an open [`FMT_OFF_MARKER`] region.
+const FMT_ON_MARKER: &str = "// fmt: on";
+/// Skips the one construct written on the next line.
+const FMT_IGNORE_MARKER: &str = "// fmt-ignore";
 
 /// One recovered comment with its start offset and cleaned lines.
 #[derive(Debug, Clone)]
@@ -26,6 +40,12 @@ pub struct Comment {
     pub lines: Vec<String>,
     /// A block (`/* */`, `/** */`) rather than a line (`//`, `///`).
     pub block: bool,
+    /// The line after the comment is blank.
+    ///
+    /// The separation an author leaves *under* a banner belongs to the
+    /// comment, not to the node below it: a reordered run would otherwise
+    /// glue the banner to whatever import the sort moved to the top.
+    pub blank_after: bool,
 }
 
 impl Comment {
@@ -45,20 +65,61 @@ impl Comment {
     }
 }
 
+/// A byte range the lowering must re-emit untouched: opened by a
+/// [`FMT_OFF_MARKER`] line (through the matching [`FMT_ON_MARKER`], or the
+/// end of source), or by a [`FMT_IGNORE_MARKER`] (through the end of the
+/// following line, so the construct written there is skipped alone).
+#[derive(Debug, Clone, Copy)]
+pub struct FmtOffRegion {
+    /// First byte of the marker's own line.
+    pub start: u32,
+    /// First byte past the region (exclusive).
+    pub end: u32,
+}
+
 /// A source-ordered, drainable list of the source's comments.
 #[derive(Debug, Default)]
 pub struct Trivia {
     comments: Vec<Comment>,
     next: usize,
+    fmt_off: Vec<FmtOffRegion>,
 }
 
 impl Trivia {
-    /// Scan `source` for every comment, in source order.
+    /// Scan `source` for every comment and formatting directive, in source
+    /// order.
     pub fn scan(source: &str) -> Self {
+        let comments = scan_comments(source);
+        let fmt_off = fmt_off_regions(source, &comments);
         Trivia {
-            comments: scan_comments(source),
+            comments,
             next: 0,
+            fmt_off,
         }
+    }
+
+    /// Forget the regions that open inside one of `extents`: a directive written
+    /// in an item's body is an ordinary comment, and a `// fmt: off` there with no
+    /// `// fmt: on` would otherwise fence every item after it.
+    pub fn discard_regions_inside(&mut self, extents: &[(u32, u32)]) {
+        self.fmt_off.retain(|r| {
+            !extents
+                .iter()
+                .any(|&(start, end)| r.start > start && r.start < end)
+        });
+    }
+
+    /// Whether the construct beginning at `start` opens inside a region the
+    /// formatter must leave untouched.
+    ///
+    /// The question is where the construct *starts*, not whether its extent
+    /// overlaps the region: a directive written inside a function body is an
+    /// ordinary comment (the item-level contract), and the function's span
+    /// covers it without the function being the thing the author fenced.
+    pub fn is_fmt_off(&self, start: u32) -> bool {
+        self.fmt_off
+            .iter()
+            .any(|r| start >= r.start && start < r.end)
     }
 
     /// Drain and return every not-yet-emitted comment that begins before
@@ -105,6 +166,16 @@ impl Trivia {
     /// preserve and defer to the multi-line form that drains them properly.
     pub fn has_comment_before(&self, pos: u32) -> bool {
         self.comments.get(self.next).is_some_and(|c| c.start < pos)
+    }
+
+    /// Whether any comment still undrained begins in `start..end`, without
+    /// consuming it. A range question rather than a next-one question:
+    /// reordering a run of siblings would change which node each comment
+    /// drains onto, so a caller sorts only when the whole range is clear.
+    pub fn has_comment_between(&self, start: u32, end: u32) -> bool {
+        self.comments[self.next..]
+            .iter()
+            .any(|c| c.start >= start && c.start < end)
     }
 }
 
@@ -155,6 +226,7 @@ fn scan_line(source: &str, bytes: &[u8], start: usize, out: &mut Vec<Comment>) -
         start: start as u32,
         lines: vec![raw],
         block: false,
+        blank_after: blank_line_after(source, k),
     });
     k
 }
@@ -178,8 +250,36 @@ fn scan_block(source: &str, bytes: &[u8], start: usize, out: &mut Vec<Comment>) 
         start: start as u32,
         lines,
         block: true,
+        // A comment with code after it on its line leads that code, and the blank
+        // that follows belongs to the code's line.
+        blank_after: !code_follows(source, close) && blank_line_after(source, close),
     });
     close
+}
+
+/// Whether anything but whitespace follows `end` on its line.
+fn code_follows(source: &str, end: usize) -> bool {
+    source
+        .get(end..)
+        .and_then(|rest| rest.lines().next())
+        .is_some_and(|rest| !rest.trim().is_empty())
+}
+
+/// Whether the line following the one that ends at `end` is blank.
+fn blank_line_after(source: &str, end: usize) -> bool {
+    let bytes = source.as_bytes();
+    let mut i = end;
+    while i < bytes.len() && bytes[i] != b'\n' {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return false;
+    }
+    i += 1;
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r') {
+        i += 1;
+    }
+    i < bytes.len() && bytes[i] == b'\n'
 }
 
 /// Reframe one line of a block comment: the first line is kept verbatim
@@ -195,6 +295,106 @@ fn frame_block_line(index: usize, raw: &str) -> String {
         format!(" {}", body)
     } else {
         body.to_string()
+    }
+}
+
+/// Lift the formatting directives out of the scanned comments: `off`
+/// regions run from their marker's line to the `on` marker's line (or the
+/// end of source), an `ignore` region covers its own line plus the
+/// following one — enough that the construct written there starts inside
+/// it. A region is what the lowering tests a span against; the markers
+/// themselves re-emit as the ordinary comments they are.
+fn fmt_off_regions(source: &str, comments: &[Comment]) -> Vec<FmtOffRegion> {
+    let len = source.len() as u32;
+    let mut out = Vec::new();
+    let mut open: Option<u32> = None;
+    for c in comments {
+        if c.block {
+            continue;
+        }
+        let line = match c.lines.first() {
+            Some(l) => l.as_str(),
+            None => continue,
+        };
+        // A directive owns its line: one glued behind code reads as prose.
+        if !source[line_start(source, c.start) as usize..c.start as usize]
+            .trim()
+            .is_empty()
+        {
+            continue;
+        }
+        match line {
+            FMT_OFF_MARKER => {
+                if open.is_none() {
+                    open = Some(line_start(source, c.start));
+                }
+            }
+            FMT_ON_MARKER => {
+                if let Some(start) = open.take() {
+                    out.push(FmtOffRegion {
+                        start,
+                        end: line_start(source, c.start),
+                    });
+                }
+            }
+            FMT_IGNORE_MARKER => out.push(FmtOffRegion {
+                start: line_start(source, c.start),
+                end: line_after_next_start(source, c.start, len),
+            }),
+            _ => {}
+        }
+    }
+    if let Some(start) = open {
+        out.push(FmtOffRegion { start, end: len });
+    }
+    out
+}
+
+/// First byte of the block of comment and annotation lines sitting directly
+/// above `pos`, with no blank line between them and the construct.
+///
+/// A blank line *above* a member's doc comment is what separates that member
+/// from the one before it, and a scanner that starts at the declaration
+/// keyword cannot see it: the doc text sits between the blank and the
+/// keyword. The sequencer's blank-line count and the field-alignment run
+/// both ask this function instead, so a documented member keeps the author's
+/// separation.
+pub(crate) fn leading_block_start(src: &str, pos: u32) -> u32 {
+    let mut start = line_start(src, pos);
+    while start > 0 {
+        let prev_end = start - 1;
+        let prev_start = line_start(src, prev_end);
+        let line = src
+            .get(prev_start as usize..prev_end as usize)
+            .unwrap_or("");
+        let text = line.trim();
+        if text.is_empty() {
+            break;
+        }
+        let leads = text.starts_with("//")
+            || text.starts_with("/*")
+            || text.starts_with("*/")
+            || text.starts_with('*')
+            || text.starts_with('@');
+        if !leads {
+            break;
+        }
+        start = prev_start;
+    }
+    start
+}
+
+/// The end of the line below the one `pos` is on — the end of the region a
+/// `// fmt-ignore` marker covers. The end of source when there is none.
+fn line_after_next_start(source: &str, pos: u32, len: u32) -> u32 {
+    let after = pos as usize;
+    let next_line = match source.get(after..).and_then(|s| s.find('\n')) {
+        Some(i) => after + i + 1,
+        None => return len,
+    };
+    match source.get(next_line..).and_then(|s| s.find('\n')) {
+        Some(i) => (next_line + i) as u32,
+        None => len,
     }
 }
 

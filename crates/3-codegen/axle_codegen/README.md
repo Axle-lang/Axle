@@ -77,7 +77,7 @@ and `globaldce`s what the merge left unreferenced.
 **The lowering**, under `hir_codegen/`, organised by the taxonomy of the
 *language* rather than of the Rust (CONV-018): `expr/` and `stmt/` are the two
 dispatchers and their per-shape lowerers; `functions/` the declare pass and body
-emission; `mem/` fields, indexing and `malloc<T>`; `aggregates/` arrays and their
+emission; `mem/` fields, indexing and `new T[n]` buffers; `aggregates/` arrays and their
 storage; `alloc/` the four allocation tiers; `assignment/`; `loops/`;
 `exceptions/` for throw, landing pads and unwind tables; `concurrency/` for
 spawn, futures and the mutex bridges; `closures/`; `builtins/` and

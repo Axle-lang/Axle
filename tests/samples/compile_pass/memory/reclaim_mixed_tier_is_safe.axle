@@ -9,8 +9,8 @@
 // local.
 
 fn main() : i32 {
-    let mut s : i8[] = malloc<i8>(8);
-    s = malloc<i8>(3000000);
-    s = malloc<i8>(16);
+    let mut s : i8[] = new i8[8];
+    s = new i8[3000000];
+    s = new i8[16];
     return 5;
 }

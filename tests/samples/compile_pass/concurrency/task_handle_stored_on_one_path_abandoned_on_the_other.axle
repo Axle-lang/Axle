@@ -84,7 +84,7 @@ fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! 
 }
 
 fn main() : i32 ! InterruptedException {
-    let abandoned : Shared<Counter> = new shared Counter();
+    let abandoned : Shared<Counter> = share new Counter();
     let first : UnboundedChannel = new UnboundedChannel();
     let lost : Holder = launch(false, first, abandoned);
     first.send(7);
@@ -97,7 +97,7 @@ fn main() : i32 ! InterruptedException {
         return 1;
     }
 
-    let kept : Shared<Counter> = new shared Counter();
+    let kept : Shared<Counter> = share new Counter();
     let second : UnboundedChannel = new UnboundedChannel();
     let owner : Holder = launch(true, second, kept);
     second.send(9);

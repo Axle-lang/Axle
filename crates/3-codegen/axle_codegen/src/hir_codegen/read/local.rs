@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn binder_owns_payload(
 }
 
 /// The constant element count the binding's initialiser fixed (`T[N]`,
-/// `T[N](v)`, `malloc<T>(N)`), or `None` for a dynamic buffer. A surviving count
+/// `T[N](v)`, `new T[N]`), or `None` for a dynamic buffer. A surviving count
 /// names a single-assignment buffer: `hir_analyses::buf_count` clears it on every
 /// re-bound local.
 pub(in crate::hir_codegen) fn static_buffer_count(

@@ -30,7 +30,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         if f.carried_body {
             return;
         }
-        mutate::check_function(f, errors);
+        mutate::check_function(program, f, errors);
         flow::check_function(&facts, program, f, errors);
         borrow_escape::check_function(program, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
@@ -49,7 +49,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
 
-    /// Synthetic `free(x); x;` that the flow tracker flags as E0506.
+    /// Synthetic `drop x; x;` that the flow tracker flags as E0506.
     fn program_with_free_then_use() -> HirProgram {
         let sp = Span::new(0, 1);
         let local = LocalId::new(0);

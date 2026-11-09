@@ -17,7 +17,7 @@ pub enum HirAllocStrategy {
     /// Entry-block `alloca [N x T]` (+ optional memset). Reserved
     /// for `T[N](v)` arrays where N is constant and
     /// `N * sizeof(T) <= axle_common::limits::STACK_ALLOC_BYTES_MAX`,
-    /// and for a `malloc<T>(N)` buffer of plain scalars that
+    /// and for a `new T[N]` buffer of plain scalars that
     /// [`crate::FrameConfinement`] proved reachable only from its
     /// frame — there the slot also holds the `[capacity|length]`
     /// header, within the same bound. Escape analysis must have
@@ -25,10 +25,11 @@ pub enum HirAllocStrategy {
     /// strategy becomes eligible.
     StackAlloca,
 
-    /// libc `calloc(count, size)` — zero-initialised in one call.
-    /// Selected when both `count` and `size` are constants and the
-    /// product is below the huge-page threshold. If
-    /// `uninit_alloc` has proved that the immediately-following
+    /// libc `calloc(count, size)` — zero-initialised in one call. Selected
+    /// for a `T[N](0)` whose `count` and `size` are constants with a product
+    /// below the huge-page threshold, and for a zeroed `new T[n]` of any
+    /// count on the libc tier (`calloc(1, total)`, header included). If
+    /// `unzeroed_alloc` has proved that the immediately-following
     /// initialisation overwrites every element, sema downgrades to
     /// [`Self::LibcMalloc`].
     LibcCalloc,
@@ -46,7 +47,7 @@ pub enum HirAllocStrategy {
 
     /// `__axle_runtime_huge_alloc(size)` — allocation only, no
     /// zero-fill. Used when the allocation is above the huge-page
-    /// threshold but `uninit_alloc` proved zero-init is unnecessary.
+    /// threshold but `unzeroed_alloc` proved zero-init is unnecessary.
     HugeAlloc,
 
     /// Bump-allocation in the function's arena. Selected by
@@ -73,7 +74,25 @@ impl Default for HirAllocStrategy {
     }
 }
 
-/// Runtime guard for `malloc<T>(count)`. Sema decides whether a
+impl HirAllocStrategy {
+    /// Whether the allocator itself returns zeroed bytes, so a buffer that must
+    /// start zeroed needs no clearing pass after it. The calloc tiers do; the
+    /// huge one gets its zeros from fresh kernel pages, which a `memset` would
+    /// only fault in.
+    pub fn zeroes_on_allocation(self) -> bool {
+        match self {
+            Self::LibcCalloc | Self::HugeCalloc => true,
+            Self::StackAlloca
+            | Self::LibcMalloc
+            | Self::HugeAlloc
+            | Self::ArenaBump
+            | Self::SharedAlloc
+            | Self::StdlibFfiHandle => false,
+        }
+    }
+}
+
+/// Runtime guard for `new T[count]`. Sema decides whether a
 /// dynamic `count >= 0` check must be emitted; codegen reads the
 /// field and elides the guard when sema marked it [`Self::None`].
 ///
@@ -83,7 +102,7 @@ impl Default for HirAllocStrategy {
 /// `malloc(0)`. Only a **negative** count is rejected — it underflows
 /// the unsigned byte-size product to a huge value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum MallocRuntimeCheck {
+pub enum ArrayCountCheck {
     /// No runtime guard — sema proved `count` is non-negative
     /// (typically a non-negative literal).
     None,
@@ -91,7 +110,7 @@ pub enum MallocRuntimeCheck {
     RequireNonNegative,
 }
 
-impl Default for MallocRuntimeCheck {
+impl Default for ArrayCountCheck {
     /// Conservative default: emit the guard. `alloc_routing::run`
     /// downgrades to [`Self::None`] when the count is provably
     /// non-negative.

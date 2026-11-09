@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Releasing one slot by hand empties it and leaves the rest of the array's
+// teardown intact.
+//
+// A `drop stores[0]` is not an exposure of the slots: counted as one, it would
+// take the per-slot walk away from the whole array, and the sibling would keep
+// its block and its owned buffer with nothing to release either. The slot is
+// emptied after the release, so the scope exit's walk skips it and still visits the others — and
+// a second `drop` of a slot named by a variable index lands on an empty slot
+// and does nothing instead of freeing twice. (A constant folded into
+// the index would name the slot, and the second `drop` would be E0506.)
+
+class Store {
+    pub data : i32[];
+
+    constructor() {
+        self.data = new i32[2];
+    }
+}
+
+fn main() : i32 {
+    let mut stores : Store[] = new Store[4];
+    stores[0] = new Store();
+    stores[1] = new Store();
+    stores[2] = new Store();
+    stores[3] = new Store();
+    drop stores[0];
+    // The index is a loop variable, so the compiler cannot name the slot: the
+    // second `drop` lands on a slot the first one emptied.
+    let mut which : i32 = 1;
+    while (which < 3) {
+        drop stores[which];
+        drop stores[which];
+        which = which + 1;
+    }
+    return 0;
+}

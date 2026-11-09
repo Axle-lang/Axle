@@ -14,7 +14,7 @@ class Buf {
     len : i64;
 
     constructor(n : i64) {
-        self.data = malloc<i32>(n);
+        self.data = new i32[n];
         self.len = n;
         for (i of (0 as i64)..n) {
             self.data[i] = (i as i32) * 10;

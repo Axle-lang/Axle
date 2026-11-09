@@ -3,7 +3,7 @@
 // S08 (SLOT_UNINIT findings 1 & 4): a zero-fill array whose payload is
 // above the stack window (`i32[20000]` = 80 KB > 32 KiB) routes to a
 // heap tier. Its every element is overwritten by the following loop, so
-// `uninit_alloc` legitimately drops the zero-fill (codegen `malloc`s it
+// `unzeroed_alloc` legitimately drops the zero-fill (codegen `malloc`s it
 // raw). The safety invariant: a buffer the pass flips MUST be freed by
 // `drop_insertion` — the heap tier registers a scope-exit free, so the
 // malloc'd buffer is released. Looping the kernel 100× turns a leak into

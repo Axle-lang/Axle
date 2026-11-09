@@ -187,7 +187,7 @@ fn is_wrapped_fresh_concat(s: &HirExpr) -> bool {
 }
 
 /// `true` when a plain [`HirArraySegment::One`] element is a fresh owned
-/// `Shared<U>` rvalue with no binding — a `new shared` allocation, or a call
+/// `Shared<U>` rvalue with no binding — a `share new` allocation, or a call
 /// that returns a new owner. Codegen co-owns every plain slot with a
 /// `copy_inc` `RefcountInc`; for such a temporary that inc is unbalanced (no
 /// scope-exit `RefcountDec`), so the element is materialised into a `let` temp
@@ -295,7 +295,7 @@ fn segment_elem_ty(ctx: &mut LowerCtx, seg: &HirArraySegment, span: Span) -> Opt
 
 /// The element type of an array-buffer value usable as a spread / concat
 /// source, or `None` when the value is not an array. Accepts a genuine
-/// `Array { .. }` **and** a heap array buffer (`malloc<T>(n)` produces a
+/// `Array { .. }` **and** a heap array buffer (`new T[n]` produces a
 /// `HeapOwned<T>`, indexed and length-read exactly like a `T[]`) — the same
 /// permissiveness `arr[i]` / `arr.length` already grant via
 /// [`HirType::peel_indexable`]. A raw `ptr<T>` is excluded (no length

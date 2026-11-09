@@ -9,7 +9,7 @@ outlive its frame.
 
 **How.** Sema rewrites a `HeapAlloc` to `StackAlloc` when no escape position
 reaches it. Sema also stamps a stack-or-heap decision on fixed-size arrays and on
-frame-confined constant-count `malloc<T>(k)` buffers. Codegen emits the `alloca`.
+frame-confined constant-count `new T[k]` buffers. Codegen emits the `alloca`.
 
 ## When an object lands on the stack
 
@@ -25,7 +25,7 @@ Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_a
 - Placed in a collection (`ArrayInit` / `TupleInit` / `ArrayRepeat`)
 - Bound to a `try-resources`
 - Materialised as a value-position branch of a conditional (`Ternary` / `If` / `Match` arm / `??`)
-- Passed to `spawn` (crosses the task boundary), or consumed by `Shared::wrap(own x)`
+- Passed to `spawn` (crosses the task boundary), or consumed by `share x`
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 
@@ -39,16 +39,16 @@ The stack-alloc byte threshold lives in `axle_common::limits::STACK_ALLOC_BYTES_
 
 Larger or non-byte-rep arrays stay on the heap.
 
-### 3. Constant-count `malloc<T>(k)`
+### 3. Constant-count `new T[k]`
 
-A `malloc<T>(k)` bound by a `let` to a local that the body never re-binds and only
+A `new T[k]` bound by a `let` to a local that the body never re-binds and only
 indexes or measures — not passed, returned, stored, captured, spawned, freed by
 hand or addressed — is reachable from its own frame alone. When `k` is a literal,
 the elements are plain scalars and the region (`ARRAY_HEADER_SIZE` plus the data)
 is within `STACK_ALLOC_BYTES_MAX`, it is placed in the frame:
 
-- `hir_passes::escape` stamps `HirMallocArray::confinement = Confined`;
-- `alloc_routing`'s `decide_malloc_array` turns that into
+- `hir_passes::escape` stamps `HirNewArray::confinement = Confined`;
+- `alloc_routing`'s `decide_new_array` turns that into
   `HirAllocStrategy::StackAlloca`, and `drop_insertion` asks the same classifier
   and files no release;
 - codegen reserves one entry-block `alloca` for the whole region, writes the
@@ -56,7 +56,7 @@ is within `STACK_ALLOC_BYTES_MAX`, it is placed in the frame:
   re-initialises it each iteration over the one slot — and returns the pointer
   past the header.
 
-The contents are uninitialised, as a heap `malloc`'s are. Details, and the cases
+The contents are uninitialised unless the site is a `new T[k]`, whose slot is cleared by one `memset` before the header is laid (there is no other spelling of a buffer). Details, and the cases
 that keep the heap, are in [`dynamic-arrays.md`](dynamic-arrays.md) §"The
 frame-resident buffer".
 
@@ -107,7 +107,7 @@ path does not have.
 
 ## Limits
 
-- Dynamic-size arrays (`malloc<T>(count)` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::MallocArray`, and the stack pass rewrites only `HeapAlloc`. A `malloc<T>(k)` with a **constant** `k` reaches the stack by a third path: when its local is only indexed or measured and its elements are plain scalars, the frame holds it — path 3 above.
+- Dynamic-size arrays (`new T[count]` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::NewArray`, and the stack pass rewrites only `HeapAlloc`. A `new T[k]` with a **constant** `k` reaches the stack by a third path: when its local is only indexed or measured and its elements are plain scalars, the frame holds it — path 3 above.
 - Recursive types (struct that indirectly contains itself) can't stack-allocate. **Unverified:** the refusal was not traced to a sema check.
 - Classes with non-trivial destructors are less natural for the stack, but can stack-allocate if escape analysis validates.
 

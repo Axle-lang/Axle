@@ -13,7 +13,7 @@
 // publishes `self` into a holder that outlives the unwind, so the handler can
 // read it back. `seen.a` / `seen.b` must be `0` (the zero-init), not allocator
 // garbage. For an `i32` that is a wrong value; for a field of pointer type the
-// same hole turns an uninitialised read into `free(garbage)`.
+// same hole turns an uninitialised read into `drop garbage`.
 //
 // A constructor that throws mid-body can leave fields unwritten with no memset
 // behind them. Kept out of

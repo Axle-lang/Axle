@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0790
+// `NaN != NaN`, so a stored float key could never be found again.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let seen = new HashSet<f64>();
+    seen.add(1.5);
+    return 0;
+}

@@ -56,8 +56,8 @@ fn main() : i32 {
     }
 
     {
-        let mut arr : Shared<Guard>[] = malloc<Shared<Guard>>(1);
-        arr[0] = new shared Guard(cell); // fresh element, count 1
+        let mut arr : Shared<Guard>[] = new Shared<Guard>[1];
+        arr[0] = share new Guard(cell); // fresh element, count 1
         let b : Bag = Bag::Items(arr);   // array moved into the enum
         let tag : i32 = peek(b);
         if (tag != 1) { return 3; }

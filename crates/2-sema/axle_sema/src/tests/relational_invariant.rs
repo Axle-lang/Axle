@@ -91,11 +91,11 @@ class MiniVec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn grow(mut self, newCap : i64) : void {
         let old : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) {
@@ -144,7 +144,7 @@ class Bag {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     pub fn add(mut self, v : i64) : void {
         self.data[0] = v;
@@ -181,11 +181,11 @@ class MiniVec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) {
@@ -226,11 +226,11 @@ class MiniVec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) {
@@ -286,10 +286,10 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() { self.cap = 8; self.len = 0; self.data = malloc<i64>(8); }
+    constructor() { self.cap = 8; self.len = 0; self.data = new i64[8]; }
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
@@ -338,7 +338,7 @@ class Table {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.keys = malloc<i64>(16);
+        self.keys = new i64[16];
     }
     pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
@@ -381,7 +381,7 @@ class Table {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.keys = malloc<i64>(16);
+        self.keys = new i64[16];
     }
     pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
@@ -426,7 +426,7 @@ class Table {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.keys = malloc<i64>(16);
+        self.keys = new i64[16];
     }
     pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
@@ -467,7 +467,7 @@ class Table {
     constructor() {
         self.cap = 16;
         self.mask = 15;
-        self.keys = malloc<i64>(16);
+        self.keys = new i64[16];
     }
     pub fn probe(self, h : i64) : i64 {
         let slot : i64 = h & self.mask;
@@ -508,11 +508,11 @@ class Vec {
     constructor() {
         self.cap = 8;
         self.len = 0;
-        self.data = malloc<i64>(8);
+        self.data = new i64[8];
     }
     fn __growTo(mut self, newCap : i64) : void {
         let old : i64[] = self.data;
-        self.data = malloc<i64>(newCap);
+        self.data = new i64[newCap];
         self.cap = newCap;
         let mut i : i64 = 0;
         while (i < self.len) { self.data[i] = old[i]; i = i + 1; }

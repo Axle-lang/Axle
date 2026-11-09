@@ -178,20 +178,20 @@ program is tagged with one of eight strategies. The enum is
 
 An object allocation (`new T(...)`) carries its tier on the expression
 itself — `StackAlloc`, `ArenaAlloc`, `HeapAlloc` or `SharedAlloc` — and
-not through this enum. The enum answers for `T[N](v)` and `malloc<T>(n)`
+not through this enum. The enum answers for `T[N](v)` and `new T[n]`
 sites. The decision is made once at compile time; the code emitter
 mechanically picks the matching call shape and never re-inspects
 allocation sizes, types, or escape state.
 
 | Strategy | When it is chosen | What is emitted |
 |---|---|---|
-| `StackAlloca` | A constant-count `T[N]` whose byte size is at most `STACK_ALLOC_BYTES_MAX` (32 KiB), and which does not escape its frame; or a constant-count `malloc<T>(n)` of plain scalars (header plus data within the same 32 KiB) held by a local the function only indexes or measures. | One `alloca [N x T]` in the entry block, plus an optional zero-fill; for `malloc<T>(n)`, one slot holding the `[capacity \| length]` header and the data, with nothing to free. |
+| `StackAlloca` | A constant-count `T[N]` whose byte size is at most `STACK_ALLOC_BYTES_MAX` (32 KiB), and which does not escape its frame; or a constant-count `new T[n]` of plain scalars (header plus data within the same 32 KiB) held by a local the function only indexes or measures. | One `alloca [N x T]` in the entry block, plus an optional zero-fill; for `new T[n]`, one slot holding the `[capacity \| length]` header and the data, with nothing to free. |
 | `LibcCalloc` | Constant `count` and `sizeof(T)`, product below `HUGE_PAGE_MIN_BYTES`, and the buffer is read before it is fully written. | `calloc(count, size)` — zero-filled in one call. |
-| `HugeCalloc` | Same operands as `LibcCalloc`, with a total of at least 2 MiB (`HUGE_PAGE_MIN_BYTES`). | `__axle_runtime_huge_calloc(count, size)`: mapping with the huge-page hint, zero-filled. |
-| `LibcMalloc` | A dynamic-count `malloc<T>(n)`; or a constant count above the stack threshold and below 2 MiB; or a `malloc<T>(n)` that is passed, returned, stored, captured, freed by hand, re-assigned or not made of plain scalars; or any buffer proven to be fully overwritten before its first read, so the zero-fill is skipped. | `malloc(N)`, uninitialised. |
+| `HugeCalloc` | Same operands as `LibcCalloc`, with a total of at least 2 MiB (`HUGE_PAGE_MIN_BYTES`); or a constant-size `new T[n]` of at least 2 MiB, whose slots must start zeroed. | `__axle_runtime_huge_calloc(count, size)`: mapping with the huge-page hint, zero-filled by the operating system's fresh pages, so no clearing pass follows. |
+| `LibcMalloc` | A dynamic-count `new T[n]`; or a constant count above the stack threshold and below 2 MiB; or a `new T[n]` that is passed, returned, stored, captured, freed by hand, re-assigned or not made of plain scalars; or any buffer proven to be fully overwritten before its first read, so the zero-fill is skipped. | `malloc(N)`. A `T[N]` that skips its fill is left uninitialised; a `new T[n]` is cleared right after, unless the loop that follows provably overwrites every slot. |
 | `HugeAlloc` | A constant total of at least 2 MiB whose zero-fill is proven unnecessary. | `__axle_runtime_huge_alloc(size)`: mapping with the huge-page hint, no zero-fill. |
 | `ArenaBump` | A buffer whose value stays inside the function's arena scope. | An inline bump of the thread's `axle_arena_cursor`, calling the slow path only when the active chunk is full. |
-| `SharedAlloc` | `Shared<T>` storage (`new shared T(...)`, or `Shared::wrap(malloc<T>(n))`). | `axle_shared_alloc(size)`: a 16-byte refcount header followed by a 16-byte-aligned payload. |
+| `SharedAlloc` | `Shared<T>` storage (`share new T(...)`, or `share new T[n]`). | `axle_shared_alloc(size)`: a 16-byte refcount header followed by a 16-byte-aligned payload. |
 | `StdlibFfiHandle` | `new ClassName(args)` on a stdlib handle class such as `ReentrantLock`, `BoundedChannel` or `Semaphore`. | `__axle_stdlib_<module>_<Class>_new(args)`, which returns an `i64` handle. The address of the state the native half allocated; no `malloc` runs on the Axle side. |
 
 The most conservative strategy (`LibcMalloc`) is the default — it's
@@ -247,7 +247,7 @@ Two consequences are worth stating here, because they are permanent:
   depend on which tier a program got.
 - **You cannot request a tier.** There is no annotation that pins an object to
   the stack or the arena — only the workarounds the analysis recognises
-  (`Shared::wrap(malloc<T>(n))` for a shared array, a constant-size `T[N]`
+  (`share new T[n]` for a shared array, a constant-size `T[N]`
   buffer, and so on).
 
 ## Limits / Uncabled

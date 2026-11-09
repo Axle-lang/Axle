@@ -12,7 +12,7 @@ class C {
     pub(file) buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(3000000);
+        self.buf = new i8[3000000];
         self.buf[0] = 7 as i8;
     }
 }

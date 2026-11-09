@@ -117,7 +117,7 @@ fn test_array_addressing_program_emits_only_inbounds_geps() {
     let source = r#"
 fn main() : i32 {
     let heap_literal : i32[] = [11, 22, 33];
-    let mut malloced : i32[] = malloc<i32>(4);
+    let mut malloced : i32[] = new i32[4];
     malloced[0] = heap_literal[0];
     malloced[3] = heap_literal[2];
     let mut stack : i32[4] = i32[4];
@@ -169,7 +169,7 @@ fn main() : i32 {
 
 /// Both properties over every emitter and every join the corpus reaches —
 /// string concat, array concat, the join loop, the arena fast/slow merge,
-/// `Shared::try_unwrap`, the await timeout merge, the spawn thunk's
+/// `unshare`, the await timeout merge, the spawn thunk's
 /// boxed/throw join, the loop idioms, the loop-header induction φ.
 ///
 /// One sweep for both gates: compiling 950 samples is the expensive half,

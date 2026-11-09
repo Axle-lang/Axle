@@ -1,8 +1,9 @@
 //! The profiler's entry and exit hooks.
 //!
 //! Pipeline role: called from [`super::emit_body`] at the top of a function's
-//! entry block, and from [`crate::hir_codegen::exit`] on the clean-exit chain.
-//! Entry: a function about to be lowered. Exit: two calls, or nothing at all.
+//! entry block, from [`crate::hir_codegen::exit`] on the clean-exit chain, and
+//! from the start of a `try`'s dispatch chain.
+//! Entry: a function about to be lowered. Exit: three calls, or nothing at all.
 //!
 //! # Emitted before the optimiser, which is the whole point
 //!
@@ -36,7 +37,7 @@ use axle_codegen_kernel::ir::Addr;
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
-use crate::labels::{LL_PROF_DEPTH_SLOT, LL_PROF_ENTER, LL_PROF_EXIT};
+use crate::labels::{LL_PROF_CATCH, LL_PROF_DEPTH_SLOT, LL_PROF_ENTER, LL_PROF_EXIT};
 
 /// Emit `__axle_prof_enter(fn_id)` and stash the depth it answers.
 ///
@@ -71,6 +72,26 @@ pub(in crate::hir_codegen) fn emit_enter<'ctx>(
 pub(in crate::hir_codegen) fn emit_exit(
     cg: &mut ProgramCodegen<'_, '_>,
 ) -> Result<(), CodegenError> {
+    emit_with_depth(cg, symbol::PROF_EXIT, LL_PROF_EXIT)
+}
+
+/// Emit `__axle_prof_catch(depth)` where a `try`'s dispatch chain begins.
+///
+/// An exception reaches a handler without any exit hook having run for the
+/// callees it left, so their frames are still on the shadow stack; everything
+/// the handler and the rest of the function call would be recorded beneath them.
+pub(in crate::hir_codegen) fn emit_catch(
+    cg: &mut ProgramCodegen<'_, '_>,
+) -> Result<(), CodegenError> {
+    emit_with_depth(cg, symbol::PROF_CATCH, LL_PROF_CATCH)
+}
+
+/// Call the hook `symbol` with the depth this function's entry hook answered.
+fn emit_with_depth(
+    cg: &mut ProgramCodegen<'_, '_>,
+    hook: &str,
+    label: &str,
+) -> Result<(), CodegenError> {
     if !cg.opts.profile {
         return Ok(());
     }
@@ -84,8 +105,6 @@ pub(in crate::hir_codegen) fn emit_exit(
         loaded,
         "the profiler's depth slot holds the i64 the entry hook returned",
     )?;
-    RuntimeCall::new(cg, symbol::PROF_EXIT)
-        .arg(depth)
-        .build(LL_PROF_EXIT)?;
+    RuntimeCall::new(cg, hook).arg(depth).build(label)?;
     Ok(())
 }

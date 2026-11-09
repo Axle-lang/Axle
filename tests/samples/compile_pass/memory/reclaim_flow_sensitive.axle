@@ -5,17 +5,17 @@
 // buffer, so the floor declines to reclaim s at all. The flow-sensitive
 // analysis (kernel `forward_dataflow` over the body's CFG) instead reclaims
 // s only where it is uniquely owned:
-//   - NOT at `s = malloc(16)` — s is Aliased there (a holds the old buffer);
-//   - AT `s = malloc(32)` — s uniquely owns malloc(16) there (a holds the
-//     ORIGINAL buffer, not malloc(16)), so malloc(16) is freed exactly once.
+//   - NOT at `s = new i8[16]` — s is Aliased there (a holds the old buffer);
+//   - AT `s = new i8[32]` — s uniquely owns the 16-slot buffer there (a holds the
+//     ORIGINAL buffer, not the 16-slot one), so that buffer is freed exactly once.
 // `a` reads its buffer (=7) after all reassignments; a clean exit 7 proves
 // the reclaim never freed a live-aliased value.
 
 fn main() : i32 {
-    let mut s : i8[] = malloc<i8>(8);
+    let mut s : i8[] = new i8[8];
     s[0] = 7 as i8;
     let a : i8[] = s;
-    s = malloc<i8>(16);
-    s = malloc<i8>(32);
+    s = new i8[16];
+    s = new i8[32];
     return a[0] as i32;
 }

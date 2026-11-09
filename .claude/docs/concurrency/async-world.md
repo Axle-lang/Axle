@@ -309,8 +309,8 @@ header and allocator tier are the compiler's), so the entry is
 the descriptor's destructor word points at the emitted function
 (`ASYNC_DROP_ARRAY`). A result or a join element of array type stays
 unclassified: no statement in a frame says how its release was chosen.
-A field two statements release differently (a hand `free` on one path, the scope's
-slot walk on another) is filed once, as the slot walk, when the hand free is one
+A field two statements release differently (a hand `drop` on one path, the scope's
+slot walk on another) is filed once, as the slot walk, when the hand `drop` is one
 the walk repeats: a buffer with a header and a tier that tracks no size. The walk
 then frees the same buffer from the same pointer and also releases what the slots
 own (`frame_release::FieldRelease::preferred`).

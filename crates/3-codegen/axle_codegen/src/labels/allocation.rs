@@ -107,7 +107,10 @@ pub const LL_ARENA_RESET_BIGS_EQ: &str = "arena.reset.bigs.eq";
 /// four operations with the runtime.
 pub const LL_ARENA_OPS_BLOB_FREE: &str = "arena.ops.blob.free";
 pub const LL_ARENA_OPS_REGISTER_CALL: &str = "arena.ops.register";
-pub const LL_MALLOC_ARR: &str = "malloc.arr";
+/// The pointer an array allocation answers with, whichever allocator produced it:
+/// the value is named for the language construct, not for a libc symbol, so a
+/// `calloc` result does not read as a `malloc`.
+pub const LL_NEW_ARRAY: &str = "new.array";
 /// Empty label for void-returning runtime hint calls (THP advice, allocator
 /// metadata, …): LLVM allocates no SSA name for it.
 pub const LL_NOOP: &str = "";

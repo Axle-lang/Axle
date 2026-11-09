@@ -13,47 +13,58 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitStatus};
-use std::{env, fs, mem};
+use std::{env, fs};
 
 use colored::Colorize;
 
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
 
-use super::{build_command, build_project_command, BuildCache};
+use super::{build_command, build_project_command, BuildCache, BuildIntent};
 
 /// What `axle run` accepts that reaches the build.
 pub(crate) struct RunOptions {
-    pub(crate) opt_level: OptLevel,
+    /// Everything the command line said about the build: the level, the
+    /// mode, and the link libraries. The project path resolves the profile
+    /// with it, the single-file path compiles at the level it names.
+    pub(crate) intent: BuildIntent,
     pub(crate) pie: bool,
     pub(crate) features: Vec<String>,
-    pub(crate) link_libs: Vec<String>,
-    pub(crate) lib_paths: Vec<String>,
 }
 
 impl RunOptions {
-    /// The pipeline options of a build made to be run.
+    /// The build a run asks for: what the command line chose, and the
+    /// pipeline options that carry the run-only settings.
     ///
     /// `run` carries no `--alloc-stats` (the tally would interleave with the
     /// program's own stderr), no profiler hooks (`axle profile` asks for those
     /// through `build`) and no `--codegen-units` (the default, sized from the
     /// program, is the answer for a build made to run).
-    fn pipeline(self) -> PipelineOptions {
-        PipelineOptions {
-            opt_level: self.opt_level,
+    ///
+    /// The intent keeps its own copy of the link lists: a project build
+    /// merges them with every crate's `[link]` section after this point.
+    fn into_build(self) -> (BuildIntent, PipelineOptions) {
+        let RunOptions {
+            intent,
+            pie,
+            features,
+        } = self;
+        let pipeline = PipelineOptions {
+            opt_level: OptLevel::from_u8(intent.cli_level()),
             verbose: 0,
             timings: false,
             target: None,
-            link_libs: self.link_libs,
-            lib_paths: self.lib_paths,
+            link_libs: intent.extra_libs.clone(),
+            lib_paths: intent.extra_paths.clone(),
             target_cpu: None,
             target_features: None,
-            pie: self.pie,
+            pie,
             alloc_stats: false,
             profile: false,
-            features: self.features,
+            features,
             codegen_units: None,
-        }
+        };
+        (intent, pipeline)
     }
 }
 
@@ -65,7 +76,8 @@ pub(crate) fn run_command(input: &Path, opts: RunOptions, args: &[String]) -> Re
     let dir = env::temp_dir().join(format!("axle_run_{}", process::id()));
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create temp directory: {e}"))?;
 
-    let outcome = build_and_run(input, &dir, opts.pipeline(), args);
+    let (_, pipeline) = opts.into_build();
+    let outcome = build_and_run(input, &dir, pipeline, args);
 
     // Removed on every path, build failure included; the `process::exit`
     // below would skip a drop guard.
@@ -84,19 +96,17 @@ pub(crate) fn run_command(input: &Path, opts: RunOptions, args: &[String]) -> Re
 /// its code. The project's own `[link]` libraries join the CLI's.
 pub(crate) fn run_project_command(
     dir: &Path,
-    mut opts: RunOptions,
+    opts: RunOptions,
     args: &[String],
 ) -> Result<(), String> {
-    let extra_libs = mem::take(&mut opts.link_libs);
-    let extra_paths = mem::take(&mut opts.lib_paths);
+    let (intent, pipeline) = opts.into_build();
     let binary = build_project_command(
         dir,
         None,
         EmitKind::Binary,
-        opts.pipeline(),
-        extra_libs,
-        extra_paths,
+        pipeline,
         BuildCache::Rebuild,
+        &intent,
     )?;
     println!("{}", format!("Running {binary}").cyan());
     process::exit(exit_code_of(run_binary(Path::new(&binary), args)?));

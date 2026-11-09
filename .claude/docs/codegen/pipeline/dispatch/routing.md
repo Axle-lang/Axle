@@ -105,7 +105,7 @@ Routing by family:
 | Index | `Index(i)` | `payload_lowerers::index` → `mem::index` |
 | Struct init | `StructInit(s)` | `mem::struct_init` |
 | Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`; `ArenaAlloc` unpacks through `payload_lowerers::arena_alloc`) |
-| Array alloc | `MallocArray(m)` | `payload_lowerers::malloc_array` → `mem::malloc_array` |
+| Array alloc | `NewArray(m)` | `payload_lowerers::new_array` → `mem::new_array` |
 | Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` (`alloc/refcount/`) |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |

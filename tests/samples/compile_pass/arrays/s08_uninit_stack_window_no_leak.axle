@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // S08 (SLOT_UNINIT finding 1): a zero-fill array whose payload sits in
 // the stack window (`i32[1000]` = 4000 bytes: above 512, below 32 KiB)
-// is fully overwritten by an immediately-following loop. `uninit_alloc`
+// is fully overwritten by an immediately-following loop. `unzeroed_alloc`
 // must NOT drop the zero-fill here: at the stack tier `drop_insertion`
 // registered no scope-exit free, so flipping `uninit_ok` would make
 // codegen `malloc` a buffer nobody frees — a deterministic per-call

@@ -16,18 +16,18 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s1 : Shared<Cell> = new shared Cell(1);
-    let s2 : Shared<Cell> = new shared Cell(2);
-    let mut a = Shared::downgrade(s1);
+    let s1 : Shared<Cell> = share new Cell(1);
+    let s2 : Shared<Cell> = share new Cell(2);
+    let mut a = downgrade s1;
     let b = a;
-    let c = Shared::downgrade(s2);
+    let c = downgrade s2;
     a = c;
 
-    let ra = Weak::upgrade(a);
+    let ra = upgrade a;
     if (ra == null) { return 1; }
     if (ra.n != 2) { return 2; }
 
-    let rb = Weak::upgrade(b);
+    let rb = upgrade b;
     if (rb == null) { return 3; }
     if (rb.n != 1) { return 4; }
     return 0;

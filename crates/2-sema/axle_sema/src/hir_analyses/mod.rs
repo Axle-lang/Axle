@@ -88,7 +88,7 @@ pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonne
 // by the restriction rather than by a private alias: a bare `use` would hide
 // the name from the module tree a doc reference resolves against.
 
-pub(in crate::hir_analyses) use memory::malloc_check_downgrade;
+pub(in crate::hir_analyses) use memory::array_count_check_downgrade;
 pub(in crate::hir_analyses) use shared::{call_graph, div_facts, purity_compose, return_summary};
 
 pub(crate) mod schedule;

@@ -5,17 +5,21 @@
 //!   `Compiler` configuration (`make_compiler`), the convenience entry points
 //!   (`run_pipeline*`, `run_check_pipeline*`) and the `analyze_capturing`
 //!   test-facing driver.
+//! - [`deep_check`]: `axle check --deep`, the analysis half plus a verified
+//!   lowering to LLVM IR.
 //! - [`front`]: the analysis half (`run_analysis_pipeline`, `analyse_unit`).
 //! - [`emit`]: artefact emission (`EmitKind`, `compile_to_binary*`,
 //!   `compile_emit_with_opts`), re-exported here as the public path.
 
 mod decisions;
+mod deep_check;
 mod emit;
 pub(crate) mod front;
 mod header;
 mod workspace;
 
-pub use workspace::{check_workspace, compile_workspace_emit};
+pub use deep_check::{lower_and_verify, run_deep_check_pipeline_unit, CheckDepth};
+pub use workspace::{check_workspace, compile_workspace_emit, deep_check_workspace};
 mod profiling;
 
 use std::mem;

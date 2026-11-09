@@ -19,7 +19,7 @@ class Box : Sink {
     pub(file) data : i64[];
 
     constructor() {
-        self.data = malloc<i64>(1);
+        self.data = new i64[1];
     }
     pub fn take(mut self, xs : i64[]) : void {
         self.data = xs;
@@ -31,7 +31,7 @@ fn mid(s : Sink, xs : i64[]) : void {
 }
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = new i64[4];
     a[0] = 11;
     let b : Box = new Box();
     mid(b, a);

@@ -62,12 +62,27 @@ impl SemanticError {
     );
 
     def_error!(
-        free_not_pointer(found: &str) = E0001,
-        "`free(...)` expects a pointer-like operand, got {found}",
-        hint = "free() releases a heap allocation you own — the value of a \
-                `new T()` / `malloc(…)` expression. A `Shared<T>` / `Weak<T>` is \
+        drop_not_pointer(found: &str) = E0001,
+        "`drop` expects a pointer-like operand, got {found}",
+        hint = "drop releases a heap allocation you own — the value of a \
+                `new T()` / `new T[n]` expression. A `Shared<T>` / `Weak<T>` is \
                 released by its refcount when the last reference leaves scope; \
                 there is nothing to write."
+    );
+
+    def_error!(
+        drop_of_nullable(found: &str) = E0001,
+        "`drop` cannot release a `{found}`: the value may already be null",
+        hint = "A `T | null` is released by assigning `null` to it — the value it                 held is released and the variable stays usable. Write `x = null;`;                 `drop` is for a value that is certainly there."
+    );
+
+    def_error!(
+        drop_of_refcounted_projection() = E0001,
+        "`drop` cannot release a field of a `Shared<T>` / `Weak<T>` value",
+        hint = "The field belongs to a block every handle reaches, and the block \
+                releases it when the last strong reference leaves — a release \
+                through one handle is a second release. Reassign the field \
+                instead, or recover the value with `unshare` first."
     );
 
     def_error!(

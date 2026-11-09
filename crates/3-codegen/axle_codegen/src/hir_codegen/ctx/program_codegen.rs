@@ -100,7 +100,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// The refcount discipline for a bare-pointer site — the handful of
     /// node-less refcount emissions (a closure capture, an env-drop,
-    /// `Shared::try_unwrap`) that carry no HIR `RefcountInc` / `RefcountDec`
+    /// `unshare`) that carry no HIR `RefcountInc` / `RefcountDec`
     /// node to read a stamped `atomicity` off. Every other site reads the
     /// node's own field instead: sema decides once, and this is the fallback for
     /// the sites with no node to carry it.

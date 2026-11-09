@@ -8,7 +8,7 @@ lit avec le n°1, pas après le n°18.) Chacun porte :
 - **aujourd'hui** — ce qu'on écrit réellement (souvent relevé dans smalt) ;
 - **attendu** — ce qu'un développeur TS/Kotlin/Rust écrit sans y penser ;
 - **bloqueur** — le mécanisme précis qui empêche, quand il est connu (le ledger
-  interne nomme la plupart d'entre eux, ex. `[§116]`) ;
+  interne nomme la plupart d'entre eux) ;
 - **verdict** — manque réel / arbitrage assumé / à revisiter.
 
 Une ligne en fin d'entrée dit ce qui **n'est pas** un manque, quand la tentation
@@ -16,49 +16,6 @@ existe.
 
 *Les items retirés depuis la rédaction (correctifs livrés) : le `?` postfixe de
 propagation, élargi puis supprimé, et la surcharge de constructeur, livrée.*
-
----
-
-## 1. Itération générique — il n'y a pas d'itérateur
-
-**Aujourd'hui** (smalt, des dizaines de boucles indexées + une douzaine de
-boucles manuelles) :
-
-```axle
-for (i of 0..xs.size()) {
-    let v : i32 = xs.get(i) ?? 0;      // le `?? 0` est là pour satisfaire le compilateur
-    …
-}
-
-// sur une file d'événements, il faut écrire le protocole à la main :
-while (events.hasNext()) { let e = events.next(); … }
-```
-
-**Attendu :**
-
-```axle
-for (v of xs) { … }
-for (e of events) { … }
-for (c of s) { … }                     // une string
-```
-
-**Bloqueur** : `[§116]` — `HirTypeDef::Trait` ne porte **ni paramètre de type ni
-argument de type** (là où `Class` porte les deux). Donc `class C : Iterator<i32>`
-**perd le `i32`** : `resolve_ctx.rs` jette les `generic_args` d'un type nommé
-non-builtin, `supertypes.rs` ne garde que l'id du trait, et au retour des
-métadonnées stdlib `next` revient en `TypeParam(0)` non lié — un implémenteur
-réel est **rejeté** (E0029) au lieu d'être accepté. Conséquence visible :
-`Iterator`, `Collection`, `List`, `Map`, `Set` sont déclarés dans
-`collections.axle` et **n'ont aucun implémenteur dans tout le stdlib**.
-
-**Verdict : le manque n°1 du langage.** Le type le plus utilisé (`ArrayList`)
-n'est pas itérable, et le désucrage de `for` en dépend directement (le ledger le
-dit : la forme correcte est `while (it.hasNext()) { let x = it.next(); … }`, et
-il faut le `T` du binding manquant pour typer `x`).
-
-Ce qui **n'est pas** le problème : `p[i]` sur un `ptr<T>` marche (lecture et
-écriture), et `for (x of ch)` sur un canal a son échappatoire (`while` explicite
-sur `recv()`).
 
 ---
 
@@ -192,17 +149,6 @@ for (i of 0..rows) {
 
 **Verdict : manque réel, et le correctif le moins cher de toute la revue.** Un
 champ dans l'AST, un dans le HIR, un label LLVM par boucle étiquetée.
-
----
-
-## 6. Un trait générique ne lie pas ses arguments
-
-Voir manque n°1 — c'est le **même bloqueur**, vu depuis l'autre bout. Ici
-l'entrée existe pour dire que le problème n'est pas seulement l'itération :
-**aucun** trait générique n'est implémentable aujourd'hui (`[§116]`), donc
-`Collection<T>`, `List<T>`, `Map<K,V>`, `Set<T>` sont des décorations.
-
-**Verdict : manque réel, chantier generics/traits identifié.**
 
 ---
 
@@ -428,19 +374,10 @@ Le *receiver gate* admet désormais les quatre largeurs non-signées (`min` /
 `max` / `toHex` / `toBin` / `toString`), donc `u.abs()`-style et les conversions
 de base par la valeur marchent. Ce qui manque encore ([`§20`]) :
 
-- **`parseU32` / `parseU64` n'existent pas.**
 - **Le formatage / parsing par base est signé seulement** dans
   `axle/text/boxing.axle` (aucune variante non signée exposée).
-- **Aucune constante nommée** : le max d'un `u32` s'écrit `4294967295` ou
-  `~(0 as u32)`.
-- **`const SEED : u32 = 7;` au niveau fichier est refusé** (E0001, avec un
-  message *faux* : « declared 'value' but its initializer is 'integer' »), alors
-  que le **même `const` en local est accepté**. Cause : `eval_int_literal` n'a
-  de bras que pour `I8`/`I16`/`I32`/`I64`.
 
-**Verdict : manque réel, et le plus irritant des quatre points.** smalt a écrit
-un md5 en Axle et a dû laisser sa graine xorshift en `const` **local** pour
-cette raison exacte — c'est-à-dire que les non-signés, qui sont *le* type du
+**Verdict : manque réel, et le plus irritant des quatre points.** Les non-signés, qui sont *le* type du
 travail sur les bits, ont la surface la plus pauvre du langage.
 
 ---
@@ -464,7 +401,7 @@ Help: storing owned/heap-class elements in a generic collection is not yet
       supported — use a value/primitive element type.
 ```
 
-Il faut donc `ArrayList<Shared<Job>>` + `new shared Job(…)` : le partage par
+Il faut donc `ArrayList<Shared<Job>>` + `share new Job(…)` : le partage par
 compteur de références devient le **seul** moyen de mettre un objet dans une
 collection, alors que c'est précisément ce que `Shared<T>` est censé ne pas être
 (un choix explicite de partage, pas la condition d'entrée).
@@ -479,7 +416,7 @@ tableau de chaînes ne traverse pas l'ABI.
 **Bloqueur** : la machinerie de *reclaim* par élément. Le ledger la suit déjà —
 `§3.2` (ce qui bloque les collections pure-Axle), `§81` (les collections qui
 possèdent un élément de classe « se ferment d'un bloc »), et
-`.claude/audit/design/owned-collections.md`. Donc ce n'est pas un manque
+`.claude/audit/proposals/memory/owned-collections.md`. Donc ce n'est pas un manque
 inconnu, c'est un manque **sous-pondéré** : `Shared<T>` a été livré comme la
 réponse, et la réponse est devenue la seule voie.
 

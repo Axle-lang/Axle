@@ -9,11 +9,11 @@
 // header: the bug this sample guards against does not fail an `assert`.
 
 fn release(own xs : i64[]) {
-    free(xs);
+    drop xs;
 }
 
 fn main() : i32 {
-    let mut a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = new i64[4];
     a[0] = 7;
     let seen : i64 = a[0];
     release(a);

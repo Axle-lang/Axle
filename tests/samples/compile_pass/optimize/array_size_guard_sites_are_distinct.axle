@@ -3,7 +3,7 @@
 // different functions — so the question "is the checked pair emitted?" can
 // only be answered by naming the function that emitted it.
 //
-// `Bag`'s constructor allocates `malloc<i64>(n)` from a count nothing bounds
+// `Bag`'s constructor allocates `new i64[n]` from a count nothing bounds
 // (it comes off a native string primitive, which is refused as a return
 // summary by construction), so `CountBound::Unproven` keeps
 // `@llvm.umul.with.overflow.i64` and its trap. `Bag`'s synthesised destructor
@@ -26,7 +26,7 @@ class Bag {
     pub(file) buf : i64[];
 
     constructor(n : i64) {
-        self.buf = malloc<i64>(n);
+        self.buf = new i64[n];
     }
 }
 

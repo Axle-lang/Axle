@@ -9,7 +9,7 @@ use super::HirType;
 impl HirType {
     /// Element type of an indexable value: array element, or the
     /// element type behind a pointer wrapper. `Heap<Array<T>>` and
-    /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the
+    /// `Heap<T>` both peel to `T` — `new T[count]` produces the
     /// latter, `T[count]` the former, and indexing wants `T` either
     /// way. Peels through `Nullable` wrappers.
     ///

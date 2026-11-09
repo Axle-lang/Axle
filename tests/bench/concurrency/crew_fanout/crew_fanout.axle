@@ -118,10 +118,10 @@ class Crew {
 
     constructor(spins : i32) {
         self.spins = spins;
-        self.home = malloc<i32>(SHARES);
-        self.t0 = malloc<i64>(SHARES);
-        self.t1 = malloc<i64>(SHARES);
-        self.sink = malloc<i64>(SHARES);
+        self.home = new i32[SHARES];
+        self.t0 = new i64[SHARES];
+        self.t1 = new i64[SHARES];
+        self.sink = new i64[SHARES];
     }
 }
 

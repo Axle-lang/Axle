@@ -21,7 +21,7 @@ fn make(cells : Shared<Cell>[]) : () => Shared<Cell> {
 }
 
 fn main() : i32 {
-    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    let cells : Shared<Cell>[] = new Shared<Cell>[4];
     let f : () => Shared<Cell> = make(cells);
     let r : Shared<Cell> = f();
     return 0;

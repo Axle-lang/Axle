@@ -17,7 +17,7 @@ mod struct_decl;
 mod trait_decl;
 mod type_alias;
 
-use axle_ast::{DeclarationKind, Mutability, Visibility};
+use axle_ast::{DeclarationKind, Mutability, Span, Visibility};
 
 use axle_lexer::Token;
 
@@ -96,7 +96,7 @@ impl Parser {
     /// `async fn`). Returns `None` when the next tokens look like a
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
-    pub(crate) fn try_parse_member(&mut self) -> Result<MemberProbe, ParseError> {
+    pub(crate) fn try_parse_member(&mut self, start: Span) -> Result<MemberProbe, ParseError> {
         // `[visibility] [static]`, the order languages that have both write them.
         // Read here rather than per branch because the probe must consume both
         // before telling a method from a field; consuming one on a path and
@@ -117,21 +117,27 @@ impl Parser {
 
         if self.check(&Token::Extern) || self.check(&Token::Fn) {
             return Ok(MemberProbe::Method(Box::new(
-                self.parse_fn_function_decl_with_modifiers(FnModifiers {
-                    is_static,
-                    visibility,
-                    ..FnModifiers::default()
-                })?,
+                self.parse_fn_function_decl_with_modifiers(
+                    start,
+                    FnModifiers {
+                        is_static,
+                        visibility,
+                        ..FnModifiers::default()
+                    },
+                )?,
             )));
         }
         let is_async = self.match_token(&Token::Async);
         if self.check(&Token::Extern) || self.check(&Token::Fn) {
             return Ok(MemberProbe::Method(Box::new(
-                self.parse_fn_function_decl_with_modifiers(FnModifiers {
-                    is_async,
-                    is_static,
-                    visibility,
-                })?,
+                self.parse_fn_function_decl_with_modifiers(
+                    start,
+                    FnModifiers {
+                        is_async,
+                        is_static,
+                        visibility,
+                    },
+                )?,
             )));
         }
         // `async` describes a body this member does not have. `static` does

@@ -15,7 +15,7 @@ pub mod types;
 pub mod visitor;
 
 // Re-export commonly used types
-pub use axle_common::{NodeId, VectorizeHint};
+pub use axle_common::{DataInit, NodeId, VectorizeHint};
 pub use axle_diagnostics::Span;
 // Tokens are NOT re-exported here: making `axle_ast` (L1) depend on
 // `axle_lexer` (L2) would be a layer violation flagged by
@@ -23,12 +23,12 @@ pub use axle_diagnostics::Span;
 // directly from `axle_lexer`.
 pub use declaration::{
     link_symbol, Annotation, AnnotationArg, ClassBody, ClassDecl, ClassMember, ConstructorDecl,
-    Declaration, DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant,
-    ExceptionDecl, ExternAbi, ExternBlockOrigin, ExternLink, FunctionDecl, GenericParam,
-    Mutability, OwnershipKind, Parameter, ReceiverKind, ReservedSlot, StructDecl, StructField,
-    TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypeAliasDecl, TypePattern,
-    VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS,
-    LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
+    Declaration, DeclarationKind, DestructorDecl, DestructureBinding, DestructureDecl, EnumDecl,
+    EnumVariant, ExceptionDecl, ExternAbi, ExternBlockOrigin, ExternLink, FunctionDecl,
+    GenericParam, Mutability, OwnershipKind, Parameter, ReceiverKind, ReservedSlot, StructDecl,
+    StructField, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod, TypeAliasDecl,
+    TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK,
+    LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT, WAIT,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

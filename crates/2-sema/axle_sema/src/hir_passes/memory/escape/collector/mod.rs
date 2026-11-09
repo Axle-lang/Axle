@@ -13,6 +13,7 @@
 use axle_hir::HirType;
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
@@ -22,13 +23,16 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId, TypeId};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
+///
+/// `torn_down` names the classes whose objects run a destructor when they die.
 pub(super) fn collect_escaped_block(
     block: &HirBlock,
     facts: &OwnershipFacts,
+    torn_down: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
     let mut collector = EscapeCollector {
@@ -38,6 +42,7 @@ pub(super) fn collect_escaped_block(
         loop_depth: 0,
         decl_loop_depth: HashMap::new(),
         facts,
+        torn_down,
         local_origins: &local_origins,
     };
     collector.visit_block(block);
@@ -67,6 +72,8 @@ struct EscapeCollector<'a> {
     /// from inside a loop it outlives — see [`Self::outlives_iteration`].
     decl_loop_depth: HashMap<LocalId, u32>,
     facts: &'a OwnershipFacts,
+    /// The classes whose objects run a destructor when they die.
+    torn_down: &'a HashSet<TypeId>,
     local_origins: &'a OriginMap,
 }
 
@@ -78,6 +85,9 @@ impl<'a> EscapeCollector<'a> {
     /// would let `StackPromoter` rewrite the `HeapAlloc` even though
     /// its pointer escapes the frame.
     fn mark_if_heap(&mut self, expr: &HirExpr) {
+        // The same notion of "the same place" the release side uses: `*&p` and a
+        // block ending in `p` escape what `p` does.
+        let expr = alias::peel_transparent(expr);
         // A field / element read whose value escapes carries its container's
         // ownership — peel to the receiver and escape it too (see
         // `super::peel_escape_receiver`).
@@ -147,9 +157,26 @@ impl<'a> EscapeCollector<'a> {
         let Some(target_local) = target.as_local() else {
             return;
         };
+        // An object with a destructor stored into a reassigned slot is released
+        // object by object — each superseded one at its overwrite, the last at
+        // scope exit — and that is the heap path's release. A frame slot is
+        // torn down once, over whatever it holds last, so both the declaration
+        // and the stored value stay off the stack.
+        if self.is_torn_down(rhs) {
+            self.mark_if_heap(rhs);
+            self.keep_declaration_with_stores(target, rhs);
+        }
         if let Some(src) = reassign_source(rhs) {
             self.reassigns.push((target_local, src));
         }
+    }
+
+    /// `true` when `value` is an object whose class runs a destructor when it dies.
+    fn is_torn_down(&self, value: &HirExpr) -> bool {
+        value
+            .ty
+            .peel_class_id()
+            .is_some_and(|class| self.torn_down.contains(&class))
     }
 
     /// Keep the allocation a slot was declared with off the stack when a fresh

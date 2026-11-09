@@ -418,13 +418,13 @@ local are tallied, the occurrences in those four positions are tallied again, an
 the table is sealed when the two agree. A use nobody listed — a call argument, a
 `return`, a cast to a raw pointer, a spread, a `for-of` source, a whole-table
 assignment, the destination or source of an `ArrayFill` / `ArrayCopy` /
-`ArrayMove` idiom, a vector builtin's buffer, a `MallocArray` `supersedes` source
+`ArrayMove` idiom, a vector builtin's buffer, a `NewArray` `supersedes` source
 — is an occurrence nobody sanctioned and unseals by construction. Three uses are
 not occurrences of the local and are named: a closure capture, `&t[i]` (the local
 sits in a sanctioned position, but the address opens a write channel), and the
 compound / `++` update of a cell (its result depends on the old cell, so it
 cannot be joined). A lambda that was never hoisted is code this pass cannot read,
-and unseals every table of its function. `malloc<T>(n)` is never a table: its
+and unseals every table of its function. `new T[n]` is never a table: its
 cells hold whatever the allocator left.
 
 **The element interval.** The element interval is the kernel's join with the

@@ -11,8 +11,8 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i64 = 256 + (argc() as i64) - 1;
-    let mut src : u32[] = malloc<u32>(n);
-    let mut dst : u32[] = malloc<u32>(n);
+    let mut src : u32[] = new u32[n];
+    let mut dst : u32[] = new u32[n];
 
     let mut i : i64 = 0;
     while (i < n) {
@@ -34,8 +34,8 @@ fn main() : i32 {
         }
     }
 
-    free(dst);
-    free(src);
+    drop dst;
+    drop src;
     if (bad != 0) { return 1; }
     return 42;
 }

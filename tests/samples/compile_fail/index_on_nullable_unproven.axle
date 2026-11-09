@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// E0001: `a[i]` on an `i64[] | null` receiver is rejected because sema cannot
+// prove `a` non-null at this access site, exactly as a field access or a method
+// call on the same receiver is. Codegen emits no null check of its own, so an
+// accepted read would load through the null the type admits. The fix is one of:
+//   - `if (a != null) { a[i] }` (smart-narrowing),
+//   - `(a ?? fallback)[i]` (coalesce a non-null fallback).
+
+fn main() : i32 {
+    let mut a : i64[] | null = new i64[4];
+    a = null;
+    // `a` is `i64[] | null` here: no narrowing has happened, so the indexed
+    // load is statically unsafe.
+    return a[0] as i32;
+}

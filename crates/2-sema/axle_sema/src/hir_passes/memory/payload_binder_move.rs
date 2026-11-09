@@ -18,7 +18,7 @@
 //!
 //! The positions the ownership flow charges as a transfer — an argument to a
 //! callee that consumes it, a `new Class(…)` argument the constructor keeps, a
-//! store into a place that outlives the binding, `free(x)`, `return x` /
+//! store into a place that outlives the binding, `drop x`, `return x` /
 //! `throw x`, `spawn` hand-over, the `Shared` transitions — plus an
 //! enum-payload operand, which takes sole possession exactly as a consuming
 //! parameter does. Every other use is a read, and a read leaves the scrutinee
@@ -659,7 +659,7 @@ mod tests {
         );
     }
 
-    /// `free(g)` releases by hand: the payload leaves the arm.
+    /// `drop g` releases by hand: the payload leaves the arm.
     #[test]
     fn test_payload_binder_freed_by_hand_is_stamped() {
         let arm = arm_block(HirStmt::new(
@@ -670,7 +670,7 @@ mod tests {
         program.push_function(f);
         assert!(
             stamped(&mut program),
-            "`free(g)` is the transfer the stamp must follow"
+            "`drop g` is the transfer the stamp must follow"
         );
     }
 

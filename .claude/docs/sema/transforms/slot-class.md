@@ -73,13 +73,19 @@ locals that are **mutated** or **address-taken**:
 The decision then differs for parameters and locals:
 
 ```text
-  parameter:  mutated or address-taken  ->  Alloca
-              otherwise                 ->  Direct
+  parameter:  by-address (`passing == ByAddress`) ->  Alloca
+              mutated or address-taken            ->  Alloca
+              otherwise                           ->  Direct
 
   local:      mutated or address-taken  ->  Alloca
               !ty.fits_in_ssa_value()   ->  Alloca      (aggregates)
               otherwise                 ->  Direct
 ```
+
+A by-address parameter (a `mut` struct, see
+[`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md)) is
+`Alloca` whatever the body does: its storage is the caller's, read and written through
+the incoming pointer, so there is no register value to keep.
 
 `fits_in_ssa_value` is checked for locals only. A scalar, a `String`, a pointer
 wrapper or a `Nullable` fits in one SSA value. An `Array`, a tuple, a range, a
@@ -97,7 +103,9 @@ annotated.
 
 - `functions/bind_params.rs` reads `HirParameter.slot_class`. For `Direct` it
   binds `ParamSlot::Direct(incoming)`, the LLVM parameter value verbatim. For
-  `Alloca` it creates an entry-block slot initialised from the incoming value.
+  `Alloca` it creates an entry-block slot initialised from the incoming value. A
+  by-address parameter is the exception: its slot is the incoming pointer, with no
+  spill, and `Direct` is refused for it as an internal error.
 - `read/local.rs` exposes the stamp through `cg.current_local(id)`. A binding
   missing from the table answers `Alloca`, the safe default.
 - `stmt/var_decl.rs` binds a `Direct` local straight to its initializer's SSA

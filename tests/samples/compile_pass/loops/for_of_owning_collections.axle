@@ -72,12 +72,12 @@ fn main() : i32 {
     if (keyChars != 6) { return 2; }
     if (sum != 71) { return 3; }
 
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let mut total : i32 = 0;
     for (round of 0..4) {
         let cells : ArrayList<Shared<Cell>> = new ArrayList<Shared<Cell>>();
-        cells.add(new shared Cell(1, ctr));
-        cells.add(new shared Cell(2, ctr));
+        cells.add(share new Cell(1, ctr));
+        cells.add(share new Cell(2, ctr));
         for (c of cells) {
             total = total + c.n;
         }

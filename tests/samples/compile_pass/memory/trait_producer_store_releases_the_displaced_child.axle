@@ -52,9 +52,9 @@ class Holder {
     kid : dyn Widget[];
 
     constructor(own m : dyn Maker) {
-        self.maker = malloc<dyn Maker>(1 as i64);
+        self.maker = new dyn Maker[1 as i64];
         self.maker[0] = m;
-        self.kid = malloc<dyn Widget>(1 as i64);
+        self.kid = new dyn Widget[1 as i64];
         let d : dyn Maker = self.maker[0];
         self.kid[0] = d.make();
     }
@@ -80,7 +80,7 @@ class Shelf : Widget, Recycler {
     kept : dyn Widget[];
 
     constructor() {
-        self.kept = malloc<dyn Widget>(1 as i64);
+        self.kept = new dyn Widget[1 as i64];
         self.kept[0] = new Card(3);
     }
 
@@ -102,9 +102,9 @@ class Aliased {
     kid : dyn Widget[];
 
     constructor(own s : dyn Recycler) {
-        self.shelf = malloc<dyn Recycler>(1 as i64);
+        self.shelf = new dyn Recycler[1 as i64];
         self.shelf[0] = s;
-        self.kid = malloc<dyn Widget>(1 as i64);
+        self.kid = new dyn Widget[1 as i64];
         let r : dyn Recycler = self.shelf[0];
         self.kid[0] = r.reuse();
     }

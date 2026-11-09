@@ -11,7 +11,7 @@ class Widget {
 }
 
 fn take(own w : Widget) : void {
-    free(w);
+    drop w;
 }
 
 fn relay(w : Widget) : void {

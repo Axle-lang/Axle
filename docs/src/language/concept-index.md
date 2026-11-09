@@ -33,11 +33,11 @@ section covers it.
 | `=>` (the arm arrow in `match`, an impl-block arm, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
 | `(params) => expr` (lambda / closure), `(A) => R` (its type) | [Language tour → Lambdas](./tour.md#lambdas) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
+| `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private on a class member, open on a struct or enum member) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `static` **field** (one slot for the class, read `Class::FIELD`) · `field : T = v` on a class (initialiser) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `constructor` / `drop()` (destructor) | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
-| `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
+| `::` (static / module access — `Color::Red`, `Config::load`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
@@ -66,7 +66,11 @@ section covers it.
 | `sizeof<T>()` / `offsetof(T, field)` | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `unsafe { ... }` block | [FFI → unsafe blocks](../interop/ffi.md#unsafe----blocks) |
 | `new T(...)` | [Memory model](../memory/memory.md) |
-| `new shared T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
+| `share new T(...)` | [`Shared<T>` → Allocating](../memory/shared.md#allocating-a-sharedt) |
+| `new T[n]` (a buffer of zeroed slots) | [Memory model → Allocating a buffer](../memory/memory.md#allocating-a-buffer-new-tn) |
+| `unsafe { new unzeroed T[n] }` (slots left unwritten) | [Memory model → Skipping the clearing](../memory/memory.md#skipping-the-clearing-new-unzeroed) |
+| `drop x;` (release by hand) | [Memory model → Releasing by hand](../memory/memory.md#releasing-by-hand-drop) |
+| `share x`, `unshare s`, `downgrade s`, `upgrade w` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 
 ## Parameter prefixes
 
@@ -112,7 +116,7 @@ section covers it.
 | **Stack** | Provably non-escaping `new T(...)` | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Arena** | Escapes its scope but not the function | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
 | **Heap (owned)** | Escapes the function with a single owner | [Memory model → Four tiers](../memory/memory.md#the-four-tiers) |
-| **Shared** (opt-in) | You wrote `new shared T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](../memory/shared.md) |
+| **Shared** (opt-in) | You wrote `share new T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](../memory/shared.md) |
 | **No allocation** | An owned child provably living and dying with its parent is folded into it | [Memory placement → The cheapest tier is no allocation at all](../optimisations/memory-placement.md#the-cheapest-tier-is-no-allocation-at-all) |
 
 ## SIMD operations
@@ -172,6 +176,7 @@ section covers it.
 | `E0700`, `E0701`, `E0705` | Unimplemented features: a lambda capturing `self` or nested in a capturing lambda (E0700), an `async { … }` block (E0701), a nested type declaration (E0705). `E0702`–`E0704` are unused | [Language tour → Lambdas](./tour.md#lambdas) · [Limits / Uncabled](./tour.md#limits--uncabled) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0787` | `new unzeroed T[n]` outside an `unsafe { }` block | [Reading compiler errors](../errors/errors.md#e0787--new-unzeroed-outside-an-unsafe-block) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |
@@ -208,7 +213,7 @@ feature it backs:
 | Inline decisions + tail-call detection | [Inlining and tail calls](../internals/inlining-and-tail-calls.md) · [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md) |
 | Whole-program merge (stdlib + hot runtime leaves into your module) | [Runtime and stdlib inlining](../internals/runtime-inlining.md) |
 | LLVM attributes / metadata the compiler stamps (`noalias`, `!tbaa`, `!range`, fast-math) | [What the compiler tells LLVM](../optimisations/llvm-attributes.md) |
-| `Shared<T>` header, atomic ordering, `wrap` / `try_unwrap` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
+| `Shared<T>` header, atomic ordering, `share` / `unshare` | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 | `throw` / `catch` dispatch model | [Exception dispatch](../errors/exception-dispatch.md) |
 | CPU-level multi-versioning for FMA / reductions | [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) |
 

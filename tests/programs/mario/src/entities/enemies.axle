@@ -20,11 +20,11 @@ class Enemies {
     /** Allocate the parallel arrays for up to `maxEnemies` goombas. */
     constructor() {
         let m : i32 = maxEnemies;
-        self.ex = malloc<i32>(m);
-        self.ey = malloc<i32>(m);
-        self.evx = malloc<i32>(m);
-        self.evy = malloc<i32>(m);
-        self.live = malloc<i32>(m);
+        self.ex = new i32[m];
+        self.ey = new i32[m];
+        self.evx = new i32[m];
+        self.evy = new i32[m];
+        self.live = new i32[m];
         self.count = 0;
     }
 

@@ -111,7 +111,7 @@ fn csvField(line : string, index : i32) : string ! IndexOutOfBoundsException {
 
     // A field's content is at most twice the row length (every byte
     // widened) plus a guard byte so an empty row still allocates.
-    let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 1);
+    let bufferStore : i8[] = new i8[srcLen * 2 + 1];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut outLen : i64 = 0;
@@ -199,7 +199,7 @@ fn csvEncode(field : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let mut buffer : i8[] = malloc<i8>(srcLen * 2 + 2);
+    let mut buffer : i8[] = new i8[srcLen * 2 + 2];
 
     let mut outLen : i64 = 0;
     buffer[outLen] = QUOTE_CHAR as i8;
@@ -235,7 +235,7 @@ fn csvJoin2(a : string, b : string) : string {
     let lenA : i64 = a.byteLength;
     let lenB : i64 = b.byteLength;
 
-    let mut bufferStore : i8[] = malloc<i8>(lenA + lenB + 1);
+    let mut bufferStore : i8[] = new i8[lenA + lenB + 1];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut outLen : i64 = putStr(buffer, 0, a);

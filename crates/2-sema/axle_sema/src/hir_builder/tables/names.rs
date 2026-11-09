@@ -11,6 +11,7 @@
 //! belongs to the sibling `signatures` module.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::{FunctionId, GlobalId, HirType, TypeId};
 
@@ -89,6 +90,11 @@ pub(crate) struct IdTable {
     /// crate view: a refusal is a declaration of the crate being lowered, even
     /// when the name it lost lives in `base`.
     refused_type_names: HashSet<String>,
+    /// Type names a struct's declaration binds for the default it is
+    /// lowering at a literal's site, consulted **before** the crate's own
+    /// names: the default was written where those names meant these types,
+    /// whatever the site's crate calls (or does not call) them.
+    declaring_scope: Vec<(String, TypeId)>,
 }
 
 impl IdTable {
@@ -283,9 +289,25 @@ impl IdTable {
     }
 
     /// Look up a top-level type (struct / class / trait / enum /
-    /// alias) by name (`local` then `base`).
+    /// alias) by name: the declaring scope of a default being lowered, then
+    /// `local`, then `base`.
     pub(crate) fn lookup_type(&self, name: &str) -> Option<TypeId> {
-        self.probe(|m| m.types_by_name.get(name)).copied()
+        let declared = self
+            .declaring_scope
+            .iter()
+            .find_map(|(bound, id)| (bound == name).then_some(*id));
+        declared.or_else(|| self.probe(|m| m.types_by_name.get(name)).copied())
+    }
+
+    /// Make `scope` the declaring scope and return the one it replaces, to be
+    /// put back by the caller when the default is lowered. A swap rather than
+    /// a push: the scope of a default never nests inside another's, and a
+    /// caller that forgets to restore leaves a scope no site chose.
+    pub(crate) fn swap_declaring_scope(
+        &mut self,
+        scope: Vec<(String, TypeId)>,
+    ) -> Vec<(String, TypeId)> {
+        mem::replace(&mut self.declaring_scope, scope)
     }
 
     /// Look up a `use`-bound name and return the original symbol it

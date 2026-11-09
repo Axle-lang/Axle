@@ -16,10 +16,10 @@ class Node {
 }
 
 fn main() : i32 {
-    let s : Shared<Node> = new shared Node(7);
+    let s : Shared<Node> = share new Node(7);
     let s2 = s;                   // strong alias — count rises, balanced by its dec
-    let w = Shared::downgrade(s); // weak slot — released by WeakDec at scope exit
-    let r = Weak::upgrade(w);     // Nullable<Shared<Node>> — strong, payload alive
+    let w = downgrade s; // weak slot — released by WeakDec at scope exit
+    let r = upgrade w;     // Nullable<Shared<Node>> — strong, payload alive
     if (r != null) {
         if (s2.v != 7) { return 1; }
         return r.v;

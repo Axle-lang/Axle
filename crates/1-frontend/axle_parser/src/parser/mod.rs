@@ -23,6 +23,8 @@ mod recovery;
 pub(crate) use recovery::Speculation;
 
 #[cfg(test)]
+mod nesting_tests;
+#[cfg(test)]
 mod tests;
 
 use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span, Statement};
@@ -32,6 +34,66 @@ use axle_lexer::{SpannedToken, Token};
 
 use crate::error::ParseError;
 use crate::messages;
+
+/// Which budget a nested construct is charged to.
+///
+/// The two kinds are separate because they bound different things. Expressions
+/// and types recurse into each other *inside* the parser (a lambda body, a generic
+/// argument, a parenthesised operand), so their budget is about the parser's own
+/// stack. Statements nest in the tree without the parser re-entering an expression
+/// entry, and what their budget protects is every later reader of that tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Nesting {
+    /// Expressions and types: they share one budget because they reach each other.
+    Expression,
+    /// Statements: a block inside a block, an `else if` ladder, a `defer` chain.
+    Statement,
+}
+
+impl Nesting {
+    /// The deepest this kind may nest.
+    fn limit(self) -> usize {
+        match self {
+            Self::Expression => limits::MAX_PARSE_DEPTH,
+            Self::Statement => limits::MAX_STATEMENT_DEPTH,
+        }
+    }
+
+    /// The refusal owed once [`Self::limit`] is passed, spanning the construct that
+    /// would have been one level too deep. It names the way out, which makes it a
+    /// signposted error: a speculative parse reports it instead of retrying another
+    /// reading of the same text, and the block that catches it discards the whole
+    /// statement.
+    fn refusal(self, span: Span) -> ParseError {
+        let (message, hint) = match self {
+            Self::Expression => (
+                messages::PARSE_NESTING_TOO_DEEP,
+                messages::HINT_NESTING_TOO_DEEP,
+            ),
+            Self::Statement => (
+                messages::PARSE_STATEMENT_NESTING_TOO_DEEP,
+                messages::HINT_STATEMENT_NESTING_TOO_DEEP,
+            ),
+        };
+        ParseError::with_hint(message, span, hint).discarding_statement()
+    }
+}
+
+/// The current depth in each [`Nesting`] budget.
+#[derive(Debug, Default)]
+pub(super) struct NestingDepths {
+    expression: usize,
+    statement: usize,
+}
+
+impl NestingDepths {
+    fn of(&mut self, kind: Nesting) -> &mut usize {
+        match kind {
+            Nesting::Expression => &mut self.expression,
+            Nesting::Statement => &mut self.statement,
+        }
+    }
+}
 
 /// Core parser structure.
 pub struct Parser {
@@ -46,11 +108,11 @@ pub struct Parser {
     /// speculation permanently corrupts the stream and a valid `a >> b` /
     /// `a >= b` re-parses as the wrong tree (a silent misparse).
     pub(super) token_splits: Vec<(usize, Token)>,
-    /// Current recursive-descent nesting depth (expressions + types), bounded by
-    /// [`axle_common::limits::MAX_PARSE_DEPTH`] via [`with_depth`](Self::with_depth)
-    /// so pathological input returns a `ParseError` instead of overflowing the
-    /// OS stack (a DoS on the `axle build` / LSP public entry).
-    pub(super) depth: usize,
+    /// How deep the parser currently sits in each kind of nest, bounded through
+    /// [`with_depth`](Self::with_depth) so pathological input returns a
+    /// `ParseError` instead of overflowing the OS stack (a DoS on the `axle build`
+    /// / LSP public entry).
+    pub(super) nesting: NestingDepths,
     /// Whether a `{` at the cursor opens a **block** rather than a struct
     /// literal — true only in a head position, where a construct's body
     /// follows its expression with nothing between them (`if x { }`,
@@ -77,7 +139,7 @@ impl Parser {
             errors: vec![],
             next_node_id: 0,
             token_splits: vec![],
-            depth: 0,
+            nesting: NestingDepths::default(),
             brace_opens_block: false,
         }
     }
@@ -103,25 +165,45 @@ impl Parser {
         out
     }
 
-    /// Run `f` one recursion level deeper, returning a `ParseError` instead of
-    /// recursing past [`axle_common::limits::MAX_PARSE_DEPTH`]. Wraps the two
-    /// unbounded recursion entries (`parse_expression_bp`, `parse_type`); the
-    /// depth is always decremented, including on the error path.
+    /// Run `f` one level deeper in the `kind` budget, returning a `ParseError`
+    /// instead of nesting past [`Nesting::limit`]. The recursion entries wrap
+    /// themselves in it (`parse_expression_bp`, `parse_type` for
+    /// [`Nesting::Expression`], `parse_statement` and an `else if` for
+    /// [`Nesting::Statement`]); the depth is always decremented, including on the
+    /// error path.
     pub(super) fn with_depth<T>(
         &mut self,
+        kind: Nesting,
         f: impl FnOnce(&mut Self) -> Result<T, ParseError>,
     ) -> Result<T, ParseError> {
-        self.depth += 1;
-        if self.depth > limits::MAX_PARSE_DEPTH {
-            self.depth -= 1;
-            return Err(ParseError::new(
-                messages::PARSE_NESTING_TOO_DEEP,
-                self.current_span(),
-            ));
+        let depth = self.nesting.of(kind);
+        *depth += 1;
+        if *depth > kind.limit() {
+            *depth -= 1;
+            return Err(kind.refusal(self.current_span()));
         }
         let result = f(self);
-        self.depth -= 1;
+        *self.nesting.of(kind) -= 1;
         result
+    }
+
+    /// Count one more link of the chain a loop is folding into the tree, refusing
+    /// the one that passes [`limits::MAX_EXPRESSION_CHAIN`].
+    ///
+    /// A chain (`a + b + c`, `a.b().c`, `i32[][]`) is built iteratively, so
+    /// [`with_depth`](Self::with_depth) never sees it, yet each link is one more
+    /// level for every reader of the tree. `links` is the loop's own tally.
+    pub(super) fn count_chain_link(&self, links: &mut usize) -> Result<(), ParseError> {
+        *links += 1;
+        if *links > limits::MAX_EXPRESSION_CHAIN {
+            return Err(ParseError::with_hint(
+                messages::PARSE_CHAIN_TOO_LONG,
+                self.current_span(),
+                messages::HINT_CHAIN_TOO_LONG,
+            )
+            .discarding_statement());
+        }
+        Ok(())
     }
 
     /// Generate next NodeId.
@@ -162,8 +244,11 @@ impl Parser {
             match self.parse_top_level_item() {
                 Ok(mut items) => declarations.append(&mut items),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize();
+                    if resync {
+                        self.synchronize();
+                    }
                     // Skip any doc comments after error recovery.
                     self.skip_doc_comments();
                 }

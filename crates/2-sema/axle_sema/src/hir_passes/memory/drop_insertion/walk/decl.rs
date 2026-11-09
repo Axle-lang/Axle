@@ -174,7 +174,7 @@ impl Walker<'_> {
         // counterpart, so alias balancing is a collapse, handled below.
         let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
-        if decl.ty.is_dynamic_array() {
+        if decl.ty.peel_nullable().is_dynamic_array() {
             // A buffer the frame holds is reclaimed when the frame pops: filing
             // the dispatcher free would hand a stack address to `libc::free`.
             // Asked of the classifier the allocation site reads, so the two
@@ -214,7 +214,7 @@ impl Walker<'_> {
     }
 
     /// The buffer plan of a `T[]` local initialised by a constant-count libc
-    /// `malloc<T>(k)`, never re-bound and only ever indexed or measured, whose
+    /// `new T[k]`, never re-bound and only ever indexed or measured, whose
     /// elements need no per-slot walk.
     ///
     /// Such a local's tier is its initialiser's, so its release is the libc
@@ -263,7 +263,7 @@ impl Walker<'_> {
         // classifies `None` and is left un-freed.
         if let Some(plan) = decl.init.as_ref().and_then(classify_array_buffer_init) {
             // The plan reaches the ledger even when the claim is refused: it
-            // describes the allocation, not the releaser, and a hand-`free(a)`
+            // describes the allocation, not the releaser, and a hand-`drop a`
             // needs it most — without it the free aims at the payload, not the
             // `[capacity|length]` base.
             self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::Buffer(plan));
@@ -362,8 +362,8 @@ impl Walker<'_> {
     /// goes back to the allocator only once the count reaches zero, which is
     /// what already makes an alias of one safe — `refcount_balance` paired it.
     /// Withholding the decrement would not protect the result, it would keep
-    /// an object alive the program let die: `let w = Shared::downgrade(s);
-    /// return w;` must still drop `s`, or `Weak::upgrade` recovers a payload
+    /// an object alive the program let die: `let w = downgrade s;
+    /// return w;` must still drop `s`, or `upgrade` recovers a payload
     /// that is supposed to be gone.
     fn release_is_a_count(&self, local: LocalId) -> bool {
         self.local_tys

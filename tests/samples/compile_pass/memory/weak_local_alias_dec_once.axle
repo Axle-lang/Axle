@@ -13,8 +13,8 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(5);
-    let w1 : Weak<Cell> = Shared::downgrade(s);
+    let s : Shared<Cell> = share new Cell(5);
+    let w1 : Weak<Cell> = downgrade s;
     let w2 : Weak<Cell> = w1; // local alias of the weak handle
     return 0;
 }

@@ -13,7 +13,7 @@ class Box {
 }
 
 fn drop_it(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn rebind_then_move(mut p : Box) : void {

@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// A hand-written `free(buf)` must release the allocation, not the payload.
+// A hand-written `drop buf` must release the allocation, not the payload.
 //
-// `malloc<T>(n)` lays out `[ capacity | length | data… ]` and hands back the
+// `new T[n]` lays out `[ capacity | length | data… ]` and hands back the
 // data pointer, so the block the allocator owns starts ARRAY_HEADER_SIZE bytes
 // earlier. Nothing in the binding says so: `promote_array_size` types such a
 // local `HeapOwned<T>`, the same spelling a single `new T()` object carries.
@@ -25,21 +25,21 @@ fn main() : i32 {
     for (i of 0..48) {
         small_count = small_count + 1;
     }
-    let mut bytes : i8[] = malloc<i8>(small_count);
+    let mut bytes : i8[] = new i8[small_count];
     bytes[0] = 3 as i8;
     bytes[47] = 4 as i8;
     let small_total : i64 = (bytes[0] as i64) + (bytes[47] as i64);
-    free(bytes);
+    drop bytes;
 
     let mut huge_count : i64 = 0;
     for (j of 0..1048576) {
         huge_count = huge_count + 1;
     }
-    let mut words : i64[] = malloc<i64>(huge_count); // 8 MiB → mmap tier
+    let mut words : i64[] = new i64[huge_count]; // 8 MiB → mmap tier
     words[0] = 5;
     words[1048575] = 6;
     let huge_total : i64 = words[0] + words[1048575];
-    free(words);
+    drop words;
 
     if (small_total != 7) {
         return 1;

@@ -3,7 +3,7 @@
 // known at runtime.
 //
 // `field_len` reads a count off an allocation whose count folds to a
-// compile-time integer. A `malloc<i32>(cap)` sized by a parameter folds to
+// compile-time integer. A `new i32[cap]` sized by a parameter folds to
 // nothing — and "nothing" has to disqualify the field, not be skipped over.
 // Skipping it would leave the constructor's eight standing as the field's
 // length while the object holds a three-element buffer, and index 7 would run
@@ -21,11 +21,11 @@ class Rows {
     data : i32[],
 
     constructor() {
-        self.data = malloc<i32>(8);
+        self.data = new i32[8];
     }
 
     pub fn resize(mut self, cap : i32) : void {
-        self.data = malloc<i32>(cap as i64);
+        self.data = new i32[cap as i64];
     }
 
     pub fn put(mut self, i : i32, v : i32) : void {

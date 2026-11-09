@@ -8,9 +8,10 @@ use super::*;
 use crate::expr::{AccessBytes, Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
 use crate::ids::{ArenaId, BuiltinId};
 use crate::ops::CastKind;
+use crate::program::DataInit;
 use crate::{
-    ArithOp, ArrayBulkMode, CmpOp, FillByte, HirAllocStrategy, HirBlock, HirExprKind, HirNodeId,
-    LocalId, MallocRuntimeCheck, MethodId, RefcountAtomicity, ScalarSignedness,
+    ArithOp, ArrayBulkMode, ArrayCountCheck, CmpOp, FillByte, HirAllocStrategy, HirBlock,
+    HirExprKind, HirNodeId, LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
 };
 
 fn tid(n: u32) -> TypeId {
@@ -833,25 +834,25 @@ fn test_rewrite_retargets_struct_init_ty() {
 }
 
 #[test]
-fn test_rewrite_retargets_malloc_array_elem_ty() {
+fn test_rewrite_retargets_new_array_elem_ty() {
     let mut expr = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Unit,
-        HirExprKind::MallocArray(crate::HirMallocArray {
+        HirExprKind::NewArray(crate::HirNewArray {
             elem: HirType::User(tid(3)),
             count: Box::new(dummy_expr(HirType::I32)),
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
-            zero_data: false,
+            runtime_check: ArrayCountCheck::default(),
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
         }),
     );
     let mut ids = NodeIdAllocator::new(0);
     with_full_rewrite(&mut ids, false, false, true, |rw| rw.visit_expr(&mut expr));
-    let HirExprKind::MallocArray(m) = &expr.kind else {
-        unreachable!("test fixture built a MallocArray above");
+    let HirExprKind::NewArray(m) = &expr.kind else {
+        unreachable!("test fixture built a NewArray above");
     };
     assert_eq!(m.elem, HirType::User(tid(11)));
 }

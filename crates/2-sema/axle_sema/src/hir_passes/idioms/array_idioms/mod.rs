@@ -6,16 +6,16 @@
 //! lives here so codegen stays a strict transcriber: it never opens a loop body,
 //! it lowers whichever variant sema produced (CONV-001).
 //!
-//! Entry: the pre-check order, `uninit_alloc` not yet run. Exit: the same, with
+//! Entry: the pre-check order, `unzeroed_alloc` not yet run. Exit: the same, with
 //! a fill this pass minted having settled its own buffer's calloc
 //! ([`calloc_elision`]).
 //!
-//! ## Interaction with `uninit_alloc`
+//! ## Interaction with `unzeroed_alloc`
 //!
-//! `uninit_alloc` runs later, in `run_post_check`, and flips a zero-`ArrayRepeat`
+//! `unzeroed_alloc` runs later, in `run_post_check`, and flips a zero-`ArrayRepeat`
 //! decl's `uninit_ok` when it recognises a following `for (i of 0..N) { dst[i] = …
 //! }` that writes every element. Once this pass has canonicalised a fill loop into
-//! an `ArrayFill`, that statement is no longer a `ForOf` and `uninit_alloc` cannot
+//! an `ArrayFill`, that statement is no longer a `ForOf` and `unzeroed_alloc` cannot
 //! see it — so this pass flips `uninit_ok` itself, in the same step, whenever the
 //! `ArrayFill` it emitted covers the whole buffer with a non-zero byte. Otherwise
 //! `let a = T[N]; for i { a[i] = nonzero }` would `memset(0)` the buffer and then
@@ -391,7 +391,7 @@ mod tests {
     /// This pins the order-independence guard (the peephole reads
     /// `uninit_ok`).
     #[test]
-    fn test_zero_fill_after_uninit_alloc_is_kept() {
+    fn test_zero_fill_after_unzeroed_alloc_is_kept() {
         let mut block = HirBlock::new(
             vec![
                 decl_arr(0, arr_repeat(int_lit(0), 8, true)),
@@ -784,11 +784,11 @@ mod tests {
     #[test]
     fn test_growth_copy_into_a_fresh_array_is_one_checked_copy() {
         let src = "fn grow(old : u8[], n : i32) : u8[] {
-            let mut grown : u8[] = malloc<u8>(n * 2);
+            let mut grown : u8[] = new u8[n * 2];
             for (i of 0..n) { grown[i] = old[i]; }
             return grown;
 }
-            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); let mut b : u8[] = grow(a, 4); return b.length as i32; }
+            fn main() : i32 { let mut a : u8[] = new u8[4]; let mut b : u8[] = grow(a, 4); return b.length as i32; }
 ";
         let copies = copies_in(src, "grow");
         assert!(
@@ -803,12 +803,12 @@ mod tests {
     fn test_fresh_array_named_before_the_copy_keeps_the_loop() {
         let src = "fn peek(b : u8[]) : i32 { return b[0] as i32; }
             fn fill(old : u8[], n : i32) : i32 {
-            let mut grown : u8[] = malloc<u8>(16);
+            let mut grown : u8[] = new u8[16];
             let first : i32 = peek(grown);
             for (i of 0..n) { grown[i] = old[i]; }
             return first + (grown[0] as i32);
 }
-            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); return fill(a, 2); }
+            fn main() : i32 { let mut a : u8[] = new u8[4]; return fill(a, 2); }
 ";
         assert!(copies_in(src, "fill").is_empty());
     }
@@ -819,13 +819,13 @@ mod tests {
     #[test]
     fn test_fresh_array_declared_outside_an_enclosing_loop_keeps_the_loop() {
         let src = "fn twice(old : u8[], n : i32) : i32 {
-            let mut grown : u8[] = malloc<u8>(16);
+            let mut grown : u8[] = new u8[16];
             for (r of 0..2) {
                 for (i of 0..n) { grown[i] = old[i]; }
             }
             return grown[0] as i32;
 }
-            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); return twice(a, 2); }
+            fn main() : i32 { let mut a : u8[] = new u8[4]; return twice(a, 2); }
 ";
         assert!(copies_in(src, "twice").is_empty());
     }

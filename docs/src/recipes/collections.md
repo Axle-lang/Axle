@@ -474,7 +474,7 @@ class Session {
 
 fn main() : i32 {
     let cache : HashMap<i64, Shared<Session>> = new HashMap<i64, Shared<Session>>();
-    cache.put(7, new shared Session("abc"));
+    cache.put(7, share new Session("abc"));
     if (cache.containsKey(7)) { return 0; }
     return 1;
 }
@@ -580,8 +580,8 @@ class Job {
 
 fn main() : i32 {
     let jobs : ArrayList<Shared<Job>> = new ArrayList<Shared<Job>>();
-    jobs.add(new shared Job(1, "first"));
-    jobs.add(new shared Job(2, "second"));
+    jobs.add(share new Job(1, "first"));
+    jobs.add(share new Job(2, "second"));
 
     let j : Shared<Job> | null = jobs.get(0);
     if (j != null) { return j.id; }              // narrowed to Shared<Job> here

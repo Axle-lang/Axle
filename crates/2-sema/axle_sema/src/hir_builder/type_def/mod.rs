@@ -160,7 +160,6 @@ mod tests {
             field_type: ty,
             annotations: vec![],
             visibility: Visibility::Public,
-            is_shared: false,
             mutability: Mutability::Mutable,
             is_readonly: false,
             default: None,

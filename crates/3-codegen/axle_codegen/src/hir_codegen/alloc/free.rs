@@ -1,4 +1,4 @@
-//! `free(expr)` statement — manual heap deallocation via the libc
+//! `drop expr` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
 use axle_hir::{HirExpr, TypeId};
@@ -16,7 +16,7 @@ use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-/// A hand-written `free(expr)`; sema rejects non-pointer operands.
+/// A hand-written `drop expr`; sema rejects non-pointer operands.
 ///
 /// A value typed `T[]` (`HirType::Array { size: Dynamic, .. }`) is the data
 /// pointer of a `[ capacity | length | data… ]` buffer, so the address to
@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
 /// `libc::free` of the object itself (no array header).
 ///
 /// When `nullable` the operand is a `Nullable<HeapOwned<T>>` (e.g. what
-/// `Shared::try_unwrap` recovers) and the teardown runs under a `ptr != null`
+/// `unshare` recovers) and the teardown runs under a `ptr != null`
 /// guard.
 pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -124,8 +124,8 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
 }
 
 /// `DropArray { ptr, has_header, free_size }`: the scope-exit release of a heap
-/// array buffer local (`T[N](v)` or `malloc<T>(n)`). The allocation base is
-/// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`malloc<T>(n)`), else `ptr`.
+/// array buffer local (`T[N](v)` or `new T[n]`). The allocation base is
+/// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`new T[n]`), else `ptr`.
 /// `free_size = Some(n)` is the mmap'd huge tier
 /// (`__axle_runtime_huge_free(base, n)`); `None` is the libc tier.
 pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(

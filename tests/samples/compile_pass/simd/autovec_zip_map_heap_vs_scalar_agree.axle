@@ -19,10 +19,10 @@
 //  1 — vectorised and scalar results differ at some index
 
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(16);
-    let mut b : i32[] = malloc<i32>(16);
-    let mut v : i32[] = malloc<i32>(16);
-    let mut s : i32[] = malloc<i32>(16);
+    let mut a : i32[] = new i32[16];
+    let mut b : i32[] = new i32[16];
+    let mut v : i32[] = new i32[16];
+    let mut s : i32[] = new i32[16];
 
     for (i of 0..16) {
         a[i] = i * 7 % 13; // non-monotone: 0,7,1,8,2,9,3,10,4,11,5,12,6,0,7,1

@@ -25,7 +25,7 @@ La résolution d'ownership de callee vit dans
 |---|---|---|
 | F2 | Asymétrie collecteur stack ↔ walker arène | **OUVERT, L** — forme littérale refusée, alternative bornée cadrée |
 | F4 | Branches de conditionnel toujours escaping | **CONSERVATEUR VOULU** |
-| F5 | `MallocArray` jamais arène-promu | **REFUSÉ** — pas de tier array-arène en codegen |
+| F5 | `NewArray` jamais arène-promu | **REFUSÉ** — pas de tier array-arène en codegen |
 | F6 | `ArrayRepeat` fill non byte-réplicable | **BLOQUÉ** — dépendance codegen |
 | F7 | Builtins retiennent tout | **DIFFÉRÉ** — hors périmètre (`OwnershipFacts`) |
 | F8 | La passe arène saute les lambdas | **BLOQUÉ** — analyse de capture absente |
@@ -87,11 +87,11 @@ use-after-return ; il reste en place volontairement.
 
 ## Refusés
 
-**F5 — ne PAS stamper `ArenaBump` sur un `MallocArray`.** Le codegen n'a **pas**
+**F5 — ne PAS stamper `ArenaBump` sur un `NewArray`.** Le codegen n'a **pas**
 de tier array-arène : `aggregates/array/repeat.rs:103-109` hard-error sur
 `HirAllocStrategy::ArenaBump` (avec `SharedAlloc`), verrouillé par test. Router
-un `MallocArray` vers l'arène côté sema produirait un miscompile et violerait
-« sema décide, codegen transcrit ». `decide_malloc_array`
+un `NewArray` vers l'arène côté sema produirait un miscompile et violerait
+« sema décide, codegen transcrit ». `decide_new_array`
 (`hir_analyses/alloc_routing/strategy.rs:307`) route donc `LibcMalloc` /
 `HugeAlloc` — jamais arène. Fermé tant qu'un tier array-arène n'existe pas côté codegen.
 

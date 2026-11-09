@@ -93,7 +93,7 @@ access was stamped (`hir_passes/loops/auto_vectorize/bounds.rs`):
   `Elided` (sema proved the index) or `Waived` (`unsafe`), or its
   `len_source` is `Unknown` — a bare `ptr<T>`, which codegen addresses with
   the flat `T [i]` GEP and guards against nothing — or the buffer is a
-  `malloc<T>(N)` local with constant `N` and the span is literal, starts at
+  `new T[N]` local with constant `N` and the span is literal, starts at
   or above zero, and ends at or below `N`. The `Unknown` case is asked before
   `check`, because `check` alone reads it as owed: codegen refuses a precheck
   whose stamp names no length (`mem::index::stamped_array_len`), so building

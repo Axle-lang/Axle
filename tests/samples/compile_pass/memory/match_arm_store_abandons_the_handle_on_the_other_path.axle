@@ -68,7 +68,7 @@ fn launch(take : bool, ch : UnboundedChannel, ctr : Shared<Counter>) : Holder ! 
 fn main() : i32 ! InterruptedException {
     // take == false: the handle is left alone, the task is abandoned, and its
     // result is destroyed exactly once.
-    let abandoned : Shared<Counter> = new shared Counter();
+    let abandoned : Shared<Counter> = share new Counter();
     let first : UnboundedChannel = new UnboundedChannel();
     let lost : Holder = launch(false, first, abandoned);
     first.send(7);
@@ -83,7 +83,7 @@ fn main() : i32 ! InterruptedException {
 
     // take == true: the field's owner awaits the task, so the exit cancel must
     // not have reached its row.
-    let kept : Shared<Counter> = new shared Counter();
+    let kept : Shared<Counter> = share new Counter();
     let second : UnboundedChannel = new UnboundedChannel();
     let owner : Holder = launch(true, second, kept);
     second.send(9);

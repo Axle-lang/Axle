@@ -17,7 +17,7 @@ class Grid {
         self.cap = 32;
         self.mask = 31;
         self.count = 0;
-        self.cells = malloc<i64>(32);
+        self.cells = new i64[32];
     }
     pub fn put(mut self, v : i64) : void {
         if (self.count >= self.cap) { return; }

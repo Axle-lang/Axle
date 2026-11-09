@@ -119,7 +119,7 @@ impl StatementWriter<'_> {
             }
             HirStmtKind::Free(e) => {
                 write_indent(self.out, indent);
-                let _ = writeln!(self.out, "free({});", expr_to_str(self.program, e));
+                let _ = writeln!(self.out, "drop {};", expr_to_str(self.program, e));
             }
             HirStmtKind::FreeArray {
                 ptr,

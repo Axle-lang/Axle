@@ -64,6 +64,18 @@ impl Compiler {
         Ok(module.ir_text())
     }
 
+    /// Lower `hir` to LLVM IR with no optimisation and run the module verifier,
+    /// producing nothing: the answer to "would a build get past codegen".
+    ///
+    /// The module is the one [`Self::compile_hir_to_ir_str_raw`] prints, so a
+    /// refusal here is the refusal `--emit=llvm-raw` reports, without rendering
+    /// the text or touching the LLVM pass pipeline, the linker or the disk.
+    pub fn verify_lowering(&self, hir: &axle_hir::HirProgram) -> Result<(), Vec<CodegenError>> {
+        let context = Context::new();
+        self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
+        Ok(())
+    }
+
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a native
     /// binary.
     ///
@@ -346,8 +358,15 @@ mod tests {
 
     use axle_codegen_kernel::machine::Reloc;
 
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
+    };
+
     use super::ensure_parent_dir;
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
+    use crate::error::CodegenError;
     use crate::target::{Arch, Platform, TargetSpec};
 
     /// A final ELF/Linux executable would resolve to `Static`, but the blob
@@ -400,5 +419,58 @@ mod tests {
 
         assert!(result.is_ok(), "ensure_parent_dir must create the chain");
         assert!(parent_exists, "the nested parent chain must exist on disk");
+    }
+
+    /// A program returning `value` from a function of type `i32`.
+    fn returning(value: HirExpr) -> HirProgram {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(value)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        hir
+    }
+
+    /// The deep check's answer for a program codegen lowers.
+    #[test]
+    fn test_verify_lowering_accepts_a_program_that_lowers() {
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        );
+        let hir = returning(value);
+        assert!(Compiler::new("deep_ok").verify_lowering(&hir).is_ok());
+    }
+
+    /// A HIR sema should have stopped is a program only codegen refuses: the case
+    /// `axle check` cannot see and `check --deep` exists to report.
+    #[test]
+    fn test_verify_lowering_reports_what_only_codegen_refuses() {
+        let hir = returning(HirExpr::error(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+        ));
+        let errors = Compiler::new("deep_refused")
+            .verify_lowering(&hir)
+            .expect_err("an Error node must be refused by the lowering");
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "{errors:?}"
+        );
     }
 }

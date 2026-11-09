@@ -122,7 +122,7 @@ src/
   highlight.rs                                71
   hover.rs                                   335
   hover_docs.rs                              199
-  hover_keyword.rs                           156
+  hover_keyword.rs                           153
   imports.rs                                  77
   inlay_hints.rs                             368
   lib.rs                                      95
@@ -135,7 +135,7 @@ src/
   requests.rs                                434
   requests_nav.rs                             85
   selection.rs                                83
-  server.rs                                  441
+  server.rs                                  440
   stdlib.rs                                   93
   type_hierarchy.rs                          186
   type_nav.rs                                105
@@ -179,14 +179,15 @@ src/
 ```
 src/
   graph.rs                                   332
-  lib.rs                                      70
-  manifest.rs                                387
+  lib.rs                                      71
+  manifest.rs                                449
   model.rs                                   324
   pathutil.rs                                 39
   qualifiers.rs                              150
   unit.rs                                    244
   use_paths.rs                               280
   use_sig.rs                                  53
+  version_req.rs                             138
   ports/                                    1121  (7 fichiers)
     audit.rs                                 179
     mod.rs                                    67

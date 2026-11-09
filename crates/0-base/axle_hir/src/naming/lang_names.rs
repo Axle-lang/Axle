@@ -40,6 +40,10 @@ pub const THREAD_TYPE_NAME: &str = "Thread";
 /// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
 /// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
 pub const SHARED_TYPE_NAME: &str = "Shared";
+/// The stdlib collections that hash their first type argument (`HashMap<K, V>`,
+/// `HashSet<T>`): the key is hashed by `hash_key` and matched with `==`.
+pub const HASHING_COLLECTION_NAMES: [&str; 2] = ["HashMap", "HashSet"];
+
 /// Surface spelling of the weak-reference wrapper `Weak<T>`
 /// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
 pub const WEAK_TYPE_NAME: &str = "Weak";

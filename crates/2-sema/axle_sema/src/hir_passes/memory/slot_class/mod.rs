@@ -27,7 +27,7 @@ mod mutation_visitor;
 use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirFunction, HirLambda, HirProgram, SlotClass};
+use axle_hir::{HirFunction, HirLambda, HirProgram, ParamPassing, SlotClass};
 
 use mutation_visitor::MutationVisitor;
 
@@ -66,7 +66,10 @@ fn annotate_lambda(l: &mut HirLambda) {
 
 fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
     for p in params {
-        p.set_slot_class(if mutated.contains(&p.id.0) {
+        // A by-address parameter's storage is the caller's, read and written
+        // through the incoming pointer; there is no register value to keep.
+        let lives_in_memory = p.passing == ParamPassing::ByAddress;
+        p.set_slot_class(if lives_in_memory || mutated.contains(&p.id.0) {
             SlotClass::Alloca
         } else {
             SlotClass::Direct

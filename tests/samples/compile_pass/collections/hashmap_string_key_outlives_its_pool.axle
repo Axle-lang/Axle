@@ -26,7 +26,7 @@ fn main() : i32 {
     let m : HashMap<string, i64> = new HashMap<string, i64>();
 
     {
-        let mut pool : string[] = malloc<string>(4);
+        let mut pool : string[] = new string[4];
         let mut i : i64 = 0;
         while (i < 4) {
             pool[i] = (i * 111).toString();

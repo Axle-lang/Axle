@@ -33,7 +33,7 @@ adjusting the last one to compensate.
 - @.claude/docs/memory/tiers/arena.md — the thread-local bump allocator, its freelist, and the reset-to-mark protocol.
 - @.claude/docs/memory/tiers/heap.md — the default `new T(...)` path and its deterministic teardown.
 - @.claude/docs/memory/tiers/huge-alloc.md — why a statically large allocation swaps `malloc` for the huge-page allocator.
-- @.claude/docs/memory/tiers/dynamic-arrays.md — `malloc<T>(count)` / `Free(arr)`, the buffer under every dynamic array.
+- @.claude/docs/memory/tiers/dynamic-arrays.md — `new T[count]` / `drop arr`, the buffer under every dynamic array.
 - @.claude/docs/memory/tiers/shared-refcount.md — `Shared<T>`: the header, the atomic strong count, and when sema reaches for it.
 - @.claude/docs/memory/ownership/escape-analysis.md — the pass that decides stack versus heap, and where it sits in the order.
 - @.claude/docs/sema/transforms/escape-promote.md — the code face of that decision.

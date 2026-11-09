@@ -4,7 +4,7 @@
 //! heap-corruption primitive: the buffer is sized for the wrapped total while
 //! the header records the full `count`, so indexed writes past the wrap run
 //! outside the allocation. The overflow policy therefore lives here, shared by
-//! [`super::malloc_array`], the dynamic `T[]` literal and the teardown that
+//! [`super::new_array`], the dynamic `T[]` literal and the teardown that
 //! recomputes the total for `huge_free`:
 //!
 //! * a statically known count folds to one literal through `checked_mul` /
@@ -16,7 +16,7 @@
 //!
 //! Entry invariant: the count is non-negative. A constant count is refused by
 //! sema (`hir_checks::allocation_count`, also for a total overflowing `u64`); a
-//! runtime count keeps the `count >= 0` guard ([`super::malloc_array`]) ahead of
+//! runtime count keeps the `count >= 0` guard ([`super::new_array`]) ahead of
 //! the arithmetic. Reading it zero-extended is therefore its true value.
 
 use axle_common::{abi, IntBits};
@@ -29,7 +29,7 @@ use crate::hir_codegen::aggregates::array::elem_size_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Sign-extends a `malloc<T>(count)` count to the i64 of the byte-size arithmetic
+/// Sign-extends a `new T[count]` count to the i64 of the byte-size arithmetic
 /// and the header slots.
 ///
 /// **Signed, unlike [`super::index::gep`]'s index widening**, which follows a
@@ -55,7 +55,7 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
 /// `[capacity|length]` prefix byte count.
 ///
 /// A static count and element size fold to one literal (the common stdlib case,
-/// e.g. `malloc<i8>(32)`), since a constexpr `mul` / `add` is rejected in
+/// e.g. `new i8[32]`), since a constexpr `mul` / `add` is rejected in
 /// bitcode; a dynamic count emits real instructions.
 ///
 /// The element size is [`HirType::storage_size_bytes`], the size sema's
@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
-                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+                .ok_or_else(|| internal_err(msg::NEW_ARRAY_UNSIZED_ELEMENT))?
         }
     };
     // Zero-extended equals the count only while non-negative, which
@@ -92,9 +92,7 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
         let bytes = count_const
             .checked_mul(sz)
             .and_then(|data| data.checked_add(header))
-            .ok_or_else(|| {
-                internal_err(msg::malloc_array_size_overflow(count_const, sz, header))
-            })?;
+            .ok_or_else(|| internal_err(msg::new_array_size_overflow(count_const, sz, header)))?;
         return Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?);
     }
     // [`CountBound`] decides when the checked pair is dead weight, so callers

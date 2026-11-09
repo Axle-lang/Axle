@@ -1,6 +1,6 @@
 ---
 name: axle-guide-commit
-description: "Task-shaped entry into turning a branch into readable history — writing the commit plan before the first commit, splitting by subject and testing a split by the revert, the branch order (behaviour, proof, documents, process, changelog last), verifying each commit compiles alone with a rebase --exec rather than trusting the tip, the imperative subject and the body that carries the mechanism and the guard, the Co-Authored-By trailer and the git commit -F - form that loses it, reading an exit code on the command rather than on the pipeline that filtered it, rebuilding a branch with reset --soft when the commits are wrong in shape, and what a commit never does to a pushed tree. Load before committing anything, when a branch needs un-committing or re-splitting, or when a review asked for a commit plan."
+description: "Turning a branch into readable history on Axle — write the commit plan before the first commit, split by subject and test the split by the revert, order the branch (behaviour, proof, documents, process, changelog last), verify each commit compiles alone with `git rebase --exec`, write the imperative subject and a body carrying mechanism and guard, keep the Co-Authored-By trailer (`git commit -F -`), read exit codes on the command rather than the pipeline, and rebuild a branch with `reset --soft` when its shape is wrong. Use before committing, when a branch needs un-committing or re-splitting, or when a review asks for a commit plan."
 ---
 
 # Axle — turning a branch into readable history

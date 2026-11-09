@@ -43,6 +43,7 @@ pub use ownership::closeable_check;
 pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
 pub use types::{
     aggregate_equality, enum_payload, nullable_repr, print_args, range_check, return_type,
+    shared_value_type,
 };
 
 pub(crate) use traits::{edge_arity, trait_handle_dispatch};

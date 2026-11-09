@@ -11,20 +11,20 @@ use axle_ast::{
     AxleType, ClassDecl, ClassMember, EnumDecl, ExceptionDecl, Span, StructDecl, WhenBlock,
 };
 
-use super::generic_params;
 use super::member_span::{enum_item_start, member_start, struct_item_start};
 use super::members::{
-    enum_item_doc, member_doc, populate_field_align_class, populate_field_align_struct,
+    enum_item_doc, member_doc, populate_decl_field_cols_class, populate_decl_field_cols_struct,
     struct_item_doc, EnumItem, StructItem,
 };
-use crate::doc::{concat, indent, text, Doc};
-use crate::lower::types::type_str;
-use crate::lower::{lower_seq, lower_seq_spaced, LowerCtx, SeqLevel};
+use crate::doc::{concat, text, Doc};
+use crate::lower::braces::braced;
+use crate::lower::types::{generic_params, type_str};
+use crate::lower::{lower_seq, lower_seq_spaced, LowerCtx, Separation, SeqLevel};
 
 /// Lower a `class` and its members.
 pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     let head = class_head(c);
-    populate_field_align_class(cx, &c.members);
+    populate_decl_field_cols_class(cx, &c.members);
     // Keep the field block visually distinct from the methods: a blank line
     // is guaranteed at the field→non-field boundary even when the author
     // glued them.
@@ -59,14 +59,19 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
 /// with a blank line guaranteed at the field→non-field boundary even when the
 /// author glued them together.
 fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc {
-    let src = cx.src;
     lower_seq_spaced(
         cx,
         members,
-        |m| zero(member_start(src, m)),
+        |m| zero(member_start(m)),
         member_doc,
         end_pos,
-        |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
+        |prev, cur| {
+            if matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)) {
+                Separation::ForceBlank
+            } else {
+                Separation::Author
+            }
+        },
         SeqLevel::Item,
     )
 }
@@ -75,7 +80,7 @@ fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc 
 /// parameter, and an exception has none to gate on.
 pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc {
     let head = exception_head(e);
-    populate_field_align_class(cx, &e.members);
+    populate_decl_field_cols_class(cx, &e.members);
     let inner = cx.indented(|cx| members_doc(cx, &e.members, body_end));
     braced(cx, head, inner)
 }
@@ -107,14 +112,13 @@ fn exception_head(e: &ExceptionDecl) -> Doc {
 /// they are conditional: printed as ordinary members — or, as it was, not
 /// printed at all — the class means something else.
 fn when_doc(cx: &mut LowerCtx, w: &WhenBlock, end_pos: u32) -> Doc {
-    let src = cx.src;
     let head = text(format!("when {} : {}", w.type_param, w.bounds.join(" + ")));
     let items: Vec<StructItem> = w.methods.iter().map(StructItem::Method).collect();
     let inner = cx.indented(|cx| {
         lower_seq(
             cx,
             &items,
-            |it| zero(struct_item_start(src, it)),
+            |it| zero(struct_item_start(it)),
             struct_item_doc,
             end_pos,
             SeqLevel::Item,
@@ -125,7 +129,7 @@ fn when_doc(cx: &mut LowerCtx, w: &WhenBlock, end_pos: u32) -> Doc {
 
 /// Lower a `struct` — its fields then its methods.
 pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
-    populate_field_align_struct(cx, &s.fields);
+    populate_decl_field_cols_struct(cx, &s.fields);
     let mut items: Vec<StructItem> = Vec::new();
     for f in &s.fields {
         items.push(StructItem::Field(f));
@@ -146,16 +150,19 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
         generic_params(&s.generic_params),
         supertype_suffix(&s.implements)
     ));
-    let src = cx.src;
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
             &items,
-            |it| zero(struct_item_start(src, it)),
+            |it| zero(struct_item_start(it)),
             struct_item_doc,
             body_end,
             |prev, cur| {
-                matches!(prev, StructItem::Field(_)) && matches!(cur, StructItem::Method(_))
+                if matches!(prev, StructItem::Field(_)) && matches!(cur, StructItem::Method(_)) {
+                    Separation::ForceBlank
+                } else {
+                    Separation::Author
+                }
             },
             SeqLevel::Item,
         )
@@ -178,18 +185,23 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
         format!(" : {}", supertypes.join(", "))
     };
     let head = text(format!("enum {}{}", e.name, clause));
-    let src = cx.src;
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();
     items.extend(e.methods.iter().map(EnumItem::Method));
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
             &items,
-            |it| zero(enum_item_start(src, it)),
+            |it| zero(enum_item_start(it)),
             enum_item_doc,
             body_end,
-            |prev, cur| matches!(prev, EnumItem::Variant(_)) && matches!(cur, EnumItem::Method(_)),
-            SeqLevel::Item,
+            |prev, cur| {
+                if matches!(prev, EnumItem::Variant(_)) && matches!(cur, EnumItem::Method(_)) {
+                    Separation::ForceBlank
+                } else {
+                    Separation::Author
+                }
+            },
+            SeqLevel::Variant,
         )
     });
     braced(cx, head, inner)
@@ -223,25 +235,6 @@ fn class_head(c: &ClassDecl) -> Doc {
         s.push_str(&format!(" : {}", supertypes.join(", ")));
     }
     text(s)
-}
-
-/// Wrap a brace-delimited body around `head`, honouring the brace-
-/// placement config; an empty body collapses to ` {}`.
-fn braced(cx: &LowerCtx, head: Doc, inner: Doc) -> Doc {
-    if matches!(&inner, Doc::Concat(v) if v.is_empty()) {
-        return concat(vec![head, text(" {}")]);
-    }
-    let open = if cx.cfg.brace_on_same_line {
-        concat(vec![head, text(" {")])
-    } else {
-        concat(vec![head, Doc::HardLine, text("{")])
-    };
-    concat(vec![
-        open,
-        indent(concat(vec![Doc::HardLine, inner])),
-        Doc::HardLine,
-        text("}"),
-    ])
 }
 
 /// A zero-width span carrying only a position (the sequencer needs a

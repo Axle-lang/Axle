@@ -16,7 +16,7 @@ class Box {
 }
 
 fn consume(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn main() : i32 {

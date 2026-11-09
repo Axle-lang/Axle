@@ -32,6 +32,7 @@ cargo run -p axle_cli -- build file.axle --timings
 ```bash
 cargo test --workspace                            # includes axle_doccheck + axle_internal_lint
 cargo test -p axle_cli --test integration         # compile-AND-run corpus
+cargo test -p axle_cli --test integration -- --ignored   # the whole-corpus sweeps (slow)
 cargo test -p axle_cli --test integration -- <sample_name>
 bash tools/watchdogs/test_watchdogs.sh
 ```

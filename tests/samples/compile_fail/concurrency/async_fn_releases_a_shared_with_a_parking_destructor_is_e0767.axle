@@ -15,7 +15,7 @@ class Guard {
 }
 
 async fn f() : i32 {
-    let g : Shared<Guard> = new shared Guard();
+    let g : Shared<Guard> = share new Guard();
     await Async::sleep(1);
     return g.n;
 }

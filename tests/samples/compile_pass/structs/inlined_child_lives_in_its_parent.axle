@@ -72,7 +72,7 @@ fn main() : i32 {
     }
 
     // A refcounted parent: the sub-objects ride the same block.
-    let s : Shared<Pair> = new shared Pair(100, 200);
+    let s : Shared<Pair> = share new Pair(100, 200);
     if (s.a.value != 100) {
         return 4;
     }
@@ -82,7 +82,7 @@ fn main() : i32 {
 
     // Array elements: the parent's own size is what strides the buffer, so a
     // sub-object that was not counted in it would alias its neighbour.
-    let mut arr : Pair[] = malloc<Pair>(3);
+    let mut arr : Pair[] = new Pair[3];
     let mut k : i64 = 0;
     while (k < 3) {
         arr[k] = new Pair(k, k + 50);
@@ -100,7 +100,7 @@ fn main() : i32 {
     if (arr[1].b.value != 51) {
         return 9;
     }
-    free(arr);
+    drop arr;
 
     // The control: the child is bound to a name, which is an address that
     // outlives the read, so the field keeps its pointer — and still reads back

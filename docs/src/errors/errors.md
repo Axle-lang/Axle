@@ -95,19 +95,19 @@ The catalogue is organised by concern, not by phase:
 | `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
 | `E0034`         | A plain `new T(...)` (owned, no refcount header) assigned or returned into a `Shared<T>` slot |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
-| `E0039`         | `Shared::wrap` / `Shared::try_unwrap` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header |
+| `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is retired — its variant was removed, and no diagnostic emits it.) |
 | `E0283`         | A read-only `self` receiver is mutated — a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` |
 | `E0292`         | `@vectorize(width: N)` requests a lane width the compiling machine cannot execute (`N` exceeds the host CPU's maximum lane count, whichever `--target` is given) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
-| `E0501`–`E0506` | Ownership flow lattice: `E0501` (a value consumed on one path and read after, or consumed twice — including an enum value whose payload a `match` binder moved out), `E0504` (an `own` argument transferred out of a binding the caller only borrowed), `E0505` (a conditional consume, then a read), `E0506` (a read after `free`). `E0503`, `E0507` and `E0508` are reserved. `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
+| `E0501`–`E0506` | Ownership flow lattice: `E0501` (a value consumed on one path and read after, or consumed twice — including an enum value whose payload a `match` binder moved out), `E0504` (an `own` argument transferred out of a binding the caller only borrowed), `E0505` (a conditional consume, then a read), `E0506` (a read after `drop`: of a binding, of a field or constant-index slot, or of an alias of one). `E0503`, `E0507` and `E0508` are reserved. `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow; a handle consumed twice, by `await`, `.timeout(ms)` or `await all` — through a copy, an array element, or a function that awaits its parameter) |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
-| `E0514`         | `free(p)` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
+| `E0514`         | `drop p`, `drop p.field` or `drop p[0]` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
 | `E0517`         | `for … of` iterable that is not a `Range<T>`, an array, or an iteration protocol. A range must be written in the `for` header (`for (i of 0..n)`); one held in a variable, a field or a call is refused the same way |
-| `E0520`–`E0522` | *(not minted)* the `Shared::wrap` / `Shared::try_unwrap` transitions have no code of their own; a shared array is refused under `E0766` |
+| `E0520`–`E0522` | *(not minted)* the `share` / `unshare` transitions have no code of their own; a shared array is refused under `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — an origin the cleanup pass cannot resolve is absorbed conservatively; no diagnostic is raised |
 | `E0601`–`E0610` | Generics and traits — an unsatisfied bound (`E0601`), a selected `match type` `unsupported` arm (`E0602`), a generic free-function type argument that cannot be inferred (`E0603`), an owned / heap element in a generic collection (`E0604`), a trait with no implementor used as a value type (`E0605`), a class leaning on a trait default without an explicit `implements` (`E0606`), type arguments on a non-generic function (`E0608`), a throwable implementing a trait (`E0609`), a stdlib handle class implementing a trait (`E0610`). (`E0607` is a reserved slot, never emitted.) |
 | `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
@@ -143,11 +143,11 @@ The catalogue is organised by concern, not by phase:
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0735`–`E0737` | Array spread and concat — a `...` outside an array literal (`E0735`); an operand that is not a `T[]` (`E0736`); a copy of a `T[]` whose elements own a resource, which would create two owners (`E0737`) |
 | `E0007`, `E0020`, `E0022`–`E0025`, `E0280`, `E0503`, `E0507`, `E0508`, `E0512`, `E0702`, `E0703`, `E0724`, `E0746`, `E0768` | *(reserved, retired or never minted)* — the numbers are held so that no id is reused for a different subject; the compiler emits none of them |
-| `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
+| `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value. Compare the parts, or `@derive(Eq)` on a class |
 | `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
-| `E0766`         | A shared array the language cannot hold: `Shared::wrap` of an array allocated earlier (write `Shared::wrap(malloc<T>(n))`), elements that own something or hold a SIMD vector wider than 16 bytes, or `Shared::try_unwrap` on one |
+| `E0766`         | A shared array the language cannot hold: `share` of an array allocated earlier (write `share new T[n]`), elements that own something or hold a SIMD vector wider than 16 bytes, or `unshare` on one |
 | `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
 | `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
@@ -159,6 +159,12 @@ The catalogue is organised by concern, not by phase:
 | `E0784`         | An impl-block target that is not a concrete headerless value: a class, a trait, a nullable, a type parameter, a generic struct template or an array of one |
 | `E0785`         | One target and method supplied by two different traits, leaving a bare `value.method()` with no trait to choose the body |
 | `E0786`         | One method answered twice in one impl block |
+| `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
+| `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
+| `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
+| `E0791`         | A `HashMap` / `ArrayList` / `HashSet` holding a `T \| null` over a `struct` or `enum` — a stored null and an absent entry would be one answer |
+| `E0790`         | A float as the key of a `HashMap` / `HashSet` — `NaN != NaN`, so a stored key could never be found again. Key by an integer or a `string` |
+| `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -307,7 +313,7 @@ fn main() : i32 {
 }
 ```
 
-### E0031 — `new shared` of a stdlib handle class
+### E0031 — `share new` of a stdlib handle class
 
 Stdlib handle classes (locks, channels, atomics, …) are integer
 handles onto state the stdlib's native half owns, not heap structs, so they can't be wrapped in a
@@ -317,7 +323,7 @@ refcounted `Shared<…>`:
 use std::concurrent::AtomicI32;
 
 fn main() : i32 {
-    let a = new shared AtomicI32(0);   // ✗ E0031
+    let a = share new AtomicI32(0);   // ✗ E0031
     return 0;
 }
 ```
@@ -447,7 +453,7 @@ class Holder {
 fn child(h : Holder) : i32[] { return h.n; }
 
 fn start() : Future<i32[]> {
-    let h : Holder = new Holder(malloc<i32>(1));
+    let h : Holder = new Holder(new i32[1]);
     return spawn child(h);            // ✗ E0769 — `h` outlives `start` in the task
 }
 ```
@@ -472,7 +478,7 @@ class Holder {
 fn child(h : Holder) : i32[] { return h.n; }
 
 fn early(skip : bool) : i32 {
-    let h : Holder = new Holder(malloc<i32>(1));
+    let h : Holder = new Holder(new i32[1]);
     let f : Future<i32[]> = spawn child(h);
     if (skip) { return 0; }           // ✗ E0769 — this path abandons `f`, and `h` with it
     let a : i32[] = await f;
@@ -635,6 +641,103 @@ extern "C" from "winmm" {
 ```
 
 **Fix:** move it onto the kind of declaration it names, or remove it.
+
+### E0787 — `new unzeroed` outside an `unsafe` block
+
+`new unzeroed T[n]` leaves its slots exactly as the allocator returned them, so reading one you never
+wrote is reading leftover bytes. The form is a promise that every slot is written before it is read,
+and the compiler wants it signed for:
+
+```axle
+fn main() : i32 {
+    let a : i32[] = new unzeroed i32[4];   // ✗ E0787
+    a[0] = 1;
+    return a[0] - 1;
+}
+```
+
+```
+✗ E0787 — `new unzeroed` leaves its slots unwritten and is only allowed inside an `unsafe { … }` block
+  Help: write `new T[n]` for slots that start zeroed, or wrap the allocation in `unsafe { … }` once every slot is written before it is read.
+```
+
+**Fix:** drop the modifier (plain `new T[n]` starts zeroed), or put the allocation in an `unsafe` block.
+A buffer of owning elements (`string`, objects with a destructor) is zeroed anyway, because releasing it
+visits every slot. See [Memory model — skipping the clearing](../memory/memory.md).
+
+### E0788 — a field moved out of an `own self` receiver whose class has a `drop()`
+
+A method taking `own self` consumes the object. Returning one of its fields takes that storage out of the
+object, so the object is not torn down at the end of the method (the buffer would be freed twice
+otherwise). When the class declares a `drop()` — or inherits one — that teardown is the place the
+`drop()` runs, so the move would silently skip it: a `drop()` that closes a file or a socket would leak it.
+
+```axle
+class Handle {
+    pub(file) buf : i32[];
+    constructor() { self.buf = new i32[2]; }
+    drop() { println("closing"); }
+    pub fn take(own self) : i32[] {
+        return self.buf;   // ✗ E0788
+    }
+}
+```
+
+```
+✗ E0788 — `self.buf` is moved out of `self`, and its class's `drop()` would never run
+  Help: Returning a field from a method taking `own self` hands that storage on without tearing the object down, so the user-written `drop()` is skipped. Return a value created for the caller instead of the field, give this owner a value of its own, or hold the field as a `Shared<T>`.
+```
+
+**Fix:** return a value built for the caller, or hold the field as a `Shared<T>`. A class without a
+`drop()` may return a field of a consumed receiver, and an `own self` method that moves nothing out still
+runs the `drop()`.
+
+### E0789 — `share` over a `struct` or an `enum`
+
+`share` hands one *object* to several owners. A `struct` or an `enum` bound by value is copied at every
+assignment, so there is no object to count references to. A struct allocated with `new` is an object and
+shares like a class.
+
+```axle
+struct Point { x : i32; y : i32; }
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    let s = share p;   // ✗ E0789
+    return 0;
+}
+```
+
+```
+✗ E0789 — `Point` is a struct or an enum value, which has a single owner and cannot be shared
+  Help: Declare it as a `class` to share it: `share` and `Shared<T>` hand one object to several owners, and a `struct` or `enum` value is copied at every assignment instead.
+```
+
+**Fix:** declare the type as a `class`. Sharing a scalar, a `string`, a class or a freshly allocated array is
+unchanged.
+
+### A construct from another language
+
+A word that belongs to another language is refused **where it begins**, once, with the form Axle uses.
+Each of these is a single error on exactly the wrong word, and the rest of the function is still read
+normally:
+
+| You wrote | The error points at | Write |
+|---|---|---|
+| `loop { … }` | `loop` | `while (true) { … }` |
+| `switch (x) { … }` | `switch` | `match x { … }` |
+| `foreach (x in xs) { … }` | `foreach` | `for (x of xs) { … }` |
+| `elif (c) { … }`, `elsif`, `elseif` | `elif` | `else if (c) { … }` |
+| `unless (c) { … }` | `unless` | `if (!c) { … }` |
+| `function f() …`, `def`, `fun`, `func` | the keyword | `fn f() : T { … }` |
+| `for x in xs`, `for (x : xs)` | `in` or `:` | `for (x of xs)` |
+| `fn f() -> T`, `fn f() T` | the arrow or the type | `fn f() : T` |
+| `a and b`, `a or b`, `not a` | the word | `a && b`, `a \|\| b`, `!a` |
+| `println!(…)` | the `!` | `println(…)` |
+| `new shared C(…)` | `shared` | `share new C(…)` |
+
+The refusal only fires in the shape that cannot be anything else: a function named `switch`, or a variable
+called `loop` or `and`, keeps working.
 
 ## When the message isn't enough
 

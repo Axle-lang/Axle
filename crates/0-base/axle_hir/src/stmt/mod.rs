@@ -24,6 +24,7 @@ mod element_cleanup;
 mod loop_unroll;
 mod loops;
 mod payloads;
+mod scope_state;
 mod select_diamond;
 mod trip_count;
 
@@ -44,6 +45,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{EnvTier, HirExpr, HirExprKind, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
+use crate::program::DataInit;
 use crate::ty::HirType;
 
 /// A sequence of statements — the body of a function, block
@@ -76,10 +78,26 @@ impl HirStmt {
         Self { span, kind }
     }
 
-    /// Stamp `uninit_ok` on the array a `let` statement allocates — the fact's
-    /// one write door, shared by the two passes that prove the zero-fill dead
-    /// (`uninit_alloc` and the calloc elision of `array_idioms`). A statement
-    /// that declares no `T[N]` carries no such fact and is left untouched.
+    /// This release with a guard against a null operand, whatever the operand's
+    /// type says: the scope-exit release of a local may trust a strict owned
+    /// type, but a local a `drop` names can hold what a slot read left null.
+    /// Only an object release has a guard to widen; every other statement is
+    /// returned as it was.
+    pub fn guarded_against_null(mut self) -> Self {
+        if let HirStmtKind::DropOwnedObject { nullable, .. }
+        | HirStmtKind::DropTraitObject { nullable, .. } = &mut self.kind
+        {
+            *nullable = true;
+        }
+        self
+    }
+
+    /// Stamp that the array a `let` statement allocates may start uninitialised —
+    /// `uninit_ok` on a `T[N]`, [`DataInit::Unzeroed`] on a `new T[n]` — the
+    /// facts' one write door, shared by the two passes that prove the zero-fill
+    /// dead (`unzeroed_alloc` and the calloc elision of `array_idioms`). A statement
+    /// that declares no array carries no such fact and is left untouched, and so
+    /// is a `new T[n]` whose element owns something a stale slot could release.
     pub fn set_declared_array_uninit_ok(&mut self) {
         let HirStmtKind::VariableDecl(decl) = &mut self.kind else {
             return;
@@ -89,6 +107,10 @@ impl HirStmt {
         };
         if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
             *uninit_ok = true;
+        } else if let HirExprKind::NewArray(array) = &mut init.kind {
+            if array.may_start_unzeroed() {
+                array.set_data_init(DataInit::Unzeroed);
+            }
         }
     }
 }
@@ -143,7 +165,7 @@ pub enum HirStmtKind {
     /// `defer stmt;` — run `stmt` at scope exit (LIFO).
     Defer(Box<HirStmt>),
 
-    /// `free(expr);`.
+    /// `drop expr;`.
     Free(HirExpr),
 
     /// Compiler-inserted release of a dynamic-array buffer with an
@@ -256,7 +278,7 @@ pub enum HirStmtKind {
     /// only, no free) and [`Self::FreeArray`] (array layout, header
     /// offset). `ptr` is the single allocation — no `[capacity|length]`
     /// header. When `nullable` is `true` the operand is
-    /// `Nullable<HeapOwned<T>>` (e.g. the value `Shared::try_unwrap`
+    /// `Nullable<HeapOwned<T>>` (e.g. the value `unshare`
     /// recovers) and codegen guards the teardown behind a null check.
     /// Inserted only for bindings whose init is a real heap allocation
     /// (never a stack/arena-promoted one — freeing those corrupts the
@@ -314,10 +336,10 @@ pub enum HirStmtKind {
     DropEnumPayload { local: LocalId, enum_ty: TypeId },
 
     /// Compiler-inserted teardown of a heap **array buffer** local at
-    /// scope exit (`T[N](v)` / `malloc<T>(n)`, which would otherwise
+    /// scope exit (`T[N](v)` / `new T[n]`, which would otherwise
     /// leak). Frees the backing allocation tier-correctly:
     /// - `has_header` → the libc base is `ptr - ARRAY_HEADER_SIZE` (the
-    ///   `[capacity|length]` prefix of `malloc<T>(n)`); otherwise the
+    ///   `[capacity|length]` prefix of `new T[n]`); otherwise the
     ///   base is `ptr` (`T[N](v)` carries no header).
     /// - `free_size = Some(n)` → `__axle_runtime_huge_free(base, n)`
     ///   (munmap the mmap'd huge buffer with its exact original size);

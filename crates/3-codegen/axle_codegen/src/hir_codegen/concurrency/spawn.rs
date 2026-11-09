@@ -288,7 +288,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
         | HirExprKind::StackAlloc(_)
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }

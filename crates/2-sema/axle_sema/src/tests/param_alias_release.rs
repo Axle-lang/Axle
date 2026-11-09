@@ -92,8 +92,8 @@ const OWNED: &str = "class Box { pub(file) v : i64; constructor(v : i64) { self.
      fn arr_bare(own xs : i64[]) : i64 { return xs[0]; }\n\
      fn arr_rebound(own xs : i64[]) : i64 { let mut b = xs; return b[0]; }\n\
      fn arr_rebound_twice(own xs : i64[]) : i64 { let mut b = xs; let mut c = b; return c[0]; }\n\
-     fn arr_freed(own xs : i64[]) : i64 { let v = xs[0]; free(xs); return v; }\n\
-     fn arr_rebound_then_freed(own xs : i64[]) : i64 { let mut b = xs; let v = b[0]; free(xs); return v; }\n\
+     fn arr_freed(own xs : i64[]) : i64 { let v = xs[0]; drop xs; return v; }\n\
+     fn arr_rebound_then_freed(own xs : i64[]) : i64 { let mut b = xs; let v = b[0]; drop xs; return v; }\n\
      fn arr_forwarded(own xs : i64[]) : i64 { return sink(xs); }\n\
      fn arr_rebound_then_forwarded(own xs : i64[]) : i64 { let mut b = xs; let v = b[0]; return sink(xs) + v - v; }\n\
      fn arr_handed_back(own xs : i64[]) : i64[] { return xs; }\n\
@@ -139,7 +139,7 @@ fn test_drop_insertion_own_parameter_kept_by_the_callee_is_released_once() {
 /// forward to another `own` callee, a return, a store into a container. All
 /// four were invisible while the fact was filed under a `LocalId` a parameter
 /// does not have, so a re-bind was granted a release of storage already given
-/// away — `let b = xs; free(xs);` exited 127.
+/// away — `let b = xs; drop xs;` exited 127.
 #[test]
 fn test_drop_insertion_own_parameter_handed_on_is_released_by_nobody_here() {
     let program = analyze_code(OWNED).expect("the fixture compiles");
@@ -188,9 +188,9 @@ fn test_drop_insertion_own_parameter_parked_in_a_container_is_freed_by_it() {
 fn test_drop_insertion_own_parameter_written_by_the_body_releases_each_value() {
     let program = analyze_code(
         "fn churn(own xs : i64[]) : i64 {\n\
-             xs = malloc<i64>(4);\n\
+             xs = new i64[4];\n\
              xs[0] = 2;\n\
-             xs = malloc<i64>(4);\n\
+             xs = new i64[4];\n\
              return xs[0];\n\
          }\n",
     )

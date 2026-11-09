@@ -67,7 +67,7 @@ fn completed_rebound(
 
 #[test]
 fn test_len_source_unknown_receiver_with_a_const_count_becomes_that_constant() {
-    // The case the pass is for: a `malloc<T>(16)` buffer types as `HeapOwned`,
+    // The case the pass is for: a `new T[16]` buffer types as `HeapOwned`,
     // so lowering could stamp nothing, but the declaring local knows the count.
     assert_eq!(
         completed(3, HirLenSource::Unknown, &[(3, 16)]),
@@ -229,18 +229,18 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
     );
 }
 
-/// Only a declaration whose `malloc<T>(k)` the frame holds names a count: the
+/// Only a declaration whose `new T[k]` the frame holds names a count: the
 /// verdict alone is not enough, and neither is the shape.
 #[test]
 fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
-    use axle_hir::{FrameConfinement, HirAllocStrategy, HirMallocArray, MallocRuntimeCheck};
+    use axle_hir::{ArrayCountCheck, DataInit, FrameConfinement, HirAllocStrategy, HirNewArray};
 
     let declare = |local: u32, confinement: FrameConfinement, count: i128| {
         let init = HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::I64)),
-            HirExprKind::MallocArray(HirMallocArray {
+            HirExprKind::NewArray(HirNewArray {
                 elem: HirType::I64,
                 count: Box::new(HirExpr::new(
                     HirNodeId::new(2),
@@ -249,8 +249,8 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
                     HirExprKind::IntLiteral(count),
                 )),
                 strategy: HirAllocStrategy::default(),
-                runtime_check: MallocRuntimeCheck::default(),
-                zero_data: false,
+                runtime_check: ArrayCountCheck::default(),
+                data_init: DataInit::default(),
                 supersedes: None,
                 confinement,
             }),

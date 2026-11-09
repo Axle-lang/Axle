@@ -50,6 +50,7 @@ cargo test --workspace
 for s in tools/watchdogs/check_*.sh; do bash "$s"; done
 bash tools/watchdogs/test_watchdogs.sh
 cargo test -p axle_cli --test integration
+cargo test -p axle_cli --test integration -- --ignored   # the whole-corpus sweeps
 ```
 
 - @.claude/docs/overview/watchdogs.md — one gate per invariant, what each holds, and the harness that proves a gate still looks for something.
@@ -66,3 +67,9 @@ Fixing something the ledger lists **deletes** the entry. Fixing something it
 never listed touches nothing there. What a fix produces lives elsewhere: the
 CHANGELOG is what a user must know, the commit message is the mechanism and its
 guard, the area doc is the design as it now stands.
+
+## Searching, sweeping, consolidating
+
+- Locate with `axle-guide-findery` before grepping or reading; run the **docs** project for rationale and the code project for behaviour.
+- A sweep for crashes and miscompiles: `axle-guide-bug-hunt` and its regional maps. A sweep for slow code: `axle-guide-perf-hunt`. A consolidation around the kernels: `axle-guide-kernel`. Open work: `axle-guide-roadmap`.
+- Syntax work starts at `axle-guide-frontend`; a change a user can see also touches `axle-docs-public`.

@@ -44,8 +44,11 @@ impl Parser {
                 Ok(Some(StructBodyMember::Method(method))) => methods.push(method),
                 Ok(None) => {}
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }
@@ -68,9 +71,10 @@ impl Parser {
     /// inline form's silent skip; should not occur in practice).
     fn parse_struct_member(&mut self) -> Result<Option<StructBodyMember>, ParseError> {
         self.skip_doc_comments();
+        let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
 
-        match self.try_parse_member()? {
+        match self.try_parse_member(start)? {
             // A method carries its own annotations, as it does in a class
             // body: they are what `@target` and the rest are read from,
             // and a method that lost them applies everywhere.
@@ -114,6 +118,37 @@ mod tests {
             .next()
             .expect("one declaration")
             .kind
+    }
+
+    /// A field owns what its type says, so a qualifier in front of the type is
+    /// refused rather than parsed and ignored.
+    #[test]
+    fn test_parse_field_ownership_qualifier_is_refused() {
+        for qualifier in ["own", "shared"] {
+            let src = format!("class C {{ inner : {qualifier} Leaf; }}");
+            let tokens = tokenize(&src).expect("lex");
+            let (program, errors) = crate::parse_recovering(tokens);
+            assert_eq!(
+                errors.len(),
+                1,
+                "{qualifier}: one mistake is one error: {errors:?}"
+            );
+            assert_eq!(
+                errors[0].message,
+                crate::messages::ERR_FIELD_OWNERSHIP_QUALIFIER
+            );
+            let field_kept = program.declarations.iter().any(|d| {
+                matches!(&d.kind, axle_ast::DeclarationKind::Class(c)
+                    if c.members.iter().any(|m| matches!(m, axle_ast::ClassMember::Field(f) if f.name == "inner")))
+            });
+            assert!(field_kept, "{qualifier}: the field survives its qualifier");
+        }
+    }
+
+    /// A field typed `Shared<T>` states its ownership in the type, the only form.
+    #[test]
+    fn test_parse_field_shared_type_is_accepted() {
+        parse_struct("class C { inner : Shared<Leaf>; }");
     }
 
     /// A struct method's annotations are parsed and must land on it: an

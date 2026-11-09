@@ -116,20 +116,21 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 /// The same row writes each launch's argument handover ([`handover`]): what a
 /// task keeps alive past the launching statement is the other half of what
 /// outlives its scope, and `drop_insertion` reads both. It also writes the
-/// frame confinement of each `malloc<T>(k)` buffer ([`frame_confinement`]),
+/// frame confinement of each `new T[k]` buffer ([`frame_confinement`]),
 /// which `drop_insertion` and `alloc_routing` read through one classifier.
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
+    let torn_down = program.destructor_classes();
     {
         let HirProgram {
             functions, lambdas, ..
         } = &mut *program;
         for function in functions.iter_mut() {
-            let escaped = collect_escaped_block(&function.body, &facts);
+            let escaped = collect_escaped_block(&function.body, &facts, &torn_down);
             EscapeStamper::new(escaped).visit_block(&mut function.body);
         }
         for lambda in lambdas.iter_mut() {
-            let escaped = collect_escaped_block(&lambda.body, &facts);
+            let escaped = collect_escaped_block(&lambda.body, &facts, &torn_down);
             EscapeStamper::new(escaped).visit_block(&mut lambda.body);
         }
     }

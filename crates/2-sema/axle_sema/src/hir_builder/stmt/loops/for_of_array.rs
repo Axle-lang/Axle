@@ -53,7 +53,7 @@ use crate::hir_builder::expr::mem::collections;
 /// admitting it would turn `for (x of obj)` into a walk off the end of one
 /// object. The loop accepts exactly the receivers whose length the type
 /// itself accounts for — array literals, static arrays, array parameters,
-/// array-returning calls, and a `malloc<T>(n)` buffer, which is a `T[]` and
+/// array-returning calls, and a `new T[n]` buffer, which is a `T[]` and
 /// carries the `[capacity|length]` header the bound is read from.
 ///
 /// A `Range` is excluded because it *is* the counted loop already; it takes
@@ -124,7 +124,7 @@ pub(super) fn desugar(
 /// `drop_insertion` would free the buffer at the end of the loop while the
 /// author still holds it; and it would discard the declaring count
 /// `hir_analyses::len_source` folds into the length stamp, dropping a
-/// `malloc<T>(16)` local from a constant bound to a header load. So a pure
+/// `new T[16]` local from a constant bound to a header load. So a pure
 /// leaf is re-read as written, and only a computed iterable is evaluated once
 /// into a binding — exactly what an author would have to write.
 ///

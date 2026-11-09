@@ -321,7 +321,7 @@ impl HirVisit for Scan<'_> {
                     self.refused = true;
                 }
             }
-            HirExprKind::MallocArray(_)
+            HirExprKind::NewArray(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. }

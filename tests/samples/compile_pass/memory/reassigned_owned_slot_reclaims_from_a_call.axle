@@ -3,7 +3,7 @@
 // Re-binding an owned slot from a **call** releases the value it superseded.
 //
 // The reclaim used to require a direct allocation on the right-hand side, so
-// `local = malloc<i8>(n)` in a loop was balanced and `local = copyOf(src, n)`
+// `local = new i8[n]` in a loop was balanced and `local = copyOf(src, n)`
 // leaked every iteration — the same slot, the same ownership, told apart by
 // whether the allocation happened at the store or one frame down. That is the
 // shape a byte-stream reader is written in: every hand-off is a helper that
@@ -27,7 +27,7 @@
 
 /** Builds the buffer it returns: the caller owns it. */
 fn copyOf(buf : i8[], len : i64) : i8[] {
-    let mut out : i8[] = malloc<i8>(len + 1);
+    let mut out : i8[] = new i8[len + 1];
     let mut i : i64 = 0;
     while (i < len) {
         out[i] = buf[i];
@@ -40,7 +40,7 @@ class Buf {
     data : i8[];
 
     constructor() {
-        self.data = malloc<i8>(1);
+        self.data = new i8[1];
     }
 
     /** Re-binds an owned field from a call, once per iteration. */
@@ -54,7 +54,7 @@ class Buf {
 }
 
 fn main() : i32 {
-    let mut src : i8[] = malloc<i8>(4);
+    let mut src : i8[] = new i8[4];
     src[0] = 7;
 
     let mut local : i8[] = copyOf(src, 4);

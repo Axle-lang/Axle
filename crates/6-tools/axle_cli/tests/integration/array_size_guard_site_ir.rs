@@ -12,7 +12,7 @@
 //! count matches whether the guard sits at the allocation or at the teardown,
 //! so a change that moved it from the first to the second keeps every tally
 //! intact while removing the only guard that was load-bearing. The sibling
-//! module [`super::malloc_count_guard_ir`] works around that by *constructing*
+//! module [`super::new_array_count_guard_ir`] works around that by *constructing*
 //! samples in which only one kind of site can emit anything ("the allocation
 //! folds to a literal, so every checked multiply left in the module is a
 //! free's") — a property of the sample, which the next edit to that sample
@@ -44,7 +44,7 @@ const FOLDED: &str =
     "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
 /// A count the interval pass bounded, so the allocation's own trap is
 /// discharged by a proven ceiling rather than by folding.
-const CEILING: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
+const CEILING: &str = "tests/samples/compile_pass/optimize/new_array_count_bounded_covered.axle";
 
 /// How the byte-size operand of an allocation / release call was produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +97,14 @@ fn total_shapes(ir: &str, callee: &str) -> Vec<TotalShape> {
         .collect()
 }
 
+/// [`total_shapes`] over every array allocation call: a zeroed buffer is one
+/// `calloc` member of the byte total, an unzeroed one a `malloc`.
+fn allocation_shapes(ir: &str) -> Vec<TotalShape> {
+    let mut shapes = total_shapes(ir, &call_needle(symbol::MALLOC));
+    shapes.extend(total_shapes(ir, &call_needle(symbol::CALLOC)));
+    shapes
+}
+
 /// The final `i64 <operand>` of a call instruction's argument list.
 fn last_i64_operand(line: &str) -> Option<String> {
     let args = line.rsplit_once('(')?.1;
@@ -146,10 +154,10 @@ fn classify(defs: &HashMap<String, String>, operand: &str) -> TotalShape {
 fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
     let ir = module(TWO_SITES);
 
-    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
+    let allocs = allocation_shapes(&ir);
     assert!(
         !allocs.is_empty(),
-        "the sample must reach `@malloc` — with no allocation site the \
+        "the sample must reach `@malloc` or `@calloc` — with no allocation site the \
          assertions below compare nothing"
     );
     assert!(
@@ -183,10 +191,10 @@ fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
 #[test]
 fn test_literal_count_allocation_passes_a_folded_total() {
     let ir = module(FOLDED);
-    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
+    let allocs = allocation_shapes(&ir);
     assert!(
         !allocs.is_empty(),
-        "the sample must reach `@malloc`, or nothing below is measured"
+        "the sample must reach `@malloc` or `@calloc`, or nothing below is measured"
     );
     assert!(
         allocs.iter().all(|s| *s == TotalShape::Folded),
@@ -206,10 +214,10 @@ fn test_literal_count_allocation_passes_a_folded_total() {
 #[test]
 fn test_ceiling_bounded_allocation_passes_a_bare_total() {
     let ir = module(CEILING);
-    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
+    let allocs = allocation_shapes(&ir);
     assert!(
         !allocs.is_empty(),
-        "the sample must reach `@malloc`, or nothing below is measured"
+        "the sample must reach `@malloc` or `@calloc`, or nothing below is measured"
     );
     assert!(
         allocs.iter().all(|s| *s != TotalShape::Checked),

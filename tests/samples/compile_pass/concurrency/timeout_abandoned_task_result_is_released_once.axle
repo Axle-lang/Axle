@@ -42,7 +42,7 @@ fn late(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) :
 }
 
 fn main() : i32 ! InterruptedException {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     let ch : UnboundedChannel = new UnboundedChannel();
     let done : UnboundedChannel = new UnboundedChannel();
     let t : Future<Payload> = spawn late(ch, done, ctr);

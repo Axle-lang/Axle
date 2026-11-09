@@ -13,8 +13,8 @@ class Table {
     pub(file) label : string;
 
     constructor() {
-        self.xs = malloc<i32>(64);
-        self.ys = malloc<i32>(64);
+        self.xs = new i32[64];
+        self.ys = new i32[64];
         for (k of 0..64) {
             self.xs[k] = k;
             self.ys[k] = 2 * k;

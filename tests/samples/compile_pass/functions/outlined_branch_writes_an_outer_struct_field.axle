@@ -11,7 +11,7 @@ struct Pair {
 fn grow(n : i32) : i32 {
     let mut p : Pair = Pair { a: 0, b: 0 };
     if (n > 0) {
-        let mut xs : i32[] = malloc<i32>(n);
+        let mut xs : i32[] = new i32[n];
         for (k of 0..n) {
             xs[k] = k;
         }

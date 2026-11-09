@@ -219,7 +219,7 @@ class Stack {
     items : i32[];
     n : i32;
     constructor() {
-        self.items = malloc<i32>(64);
+        self.items = new i32[64];
         self.n = 0;
     }
     pub fn touch(mut self) : void {

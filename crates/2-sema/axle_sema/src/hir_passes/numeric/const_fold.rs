@@ -81,7 +81,7 @@ impl LetPropagation {
 /// `hir_analyses::alloc_routing` reads both through `const_count` (an
 /// `as_int_literal`) and `byte_replicable_fill_byte`, and picks the allocation
 /// tier from them — including `StackAlloca`, which needs no free at all. Turning
-/// `malloc<T>(2 * 4)` into `malloc<T>(8)` can therefore move a buffer from the
+/// `new T[2 * 4]` into `new T[8]` can therefore move a buffer from the
 /// heap to the frame, and a drop plan already drawn against the heap then frees a
 /// frame address. Every other fold leaves the tier where it was.
 pub(in crate::hir_passes) fn fold_program(
@@ -157,9 +157,9 @@ fn allocation_operands_are_constant(expr: &HirExpr) -> Option<AllocOperands> {
             count: count.as_int_literal().is_some(),
             fill: value.as_literal().is_some(),
         }),
-        HirExprKind::MallocArray(m) => Some(AllocOperands {
+        HirExprKind::NewArray(m) => Some(AllocOperands {
             count: m.count.as_int_literal().is_some(),
-            // `malloc<T>(n)` has no fill operand. Reported as already constant
+            // `new T[n]` has no fill operand. Reported as already constant
             // so it can never register a transition — there is nothing here for
             // a fold to freeze.
             fill: true,

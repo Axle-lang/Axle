@@ -85,7 +85,7 @@ pub struct ReleaseLedger<K, P, R = ()> {
     /// like*, and only the first has an answer that can be "nobody".
     ///
     /// It therefore survives a withholding. A buffer the author frees by hand
-    /// is withheld before the walk begins, and that `free(a)` is the only
+    /// is withheld before the walk begins, and that `drop a` is the only
     /// release it will get — it must still aim at the `[capacity|length]` base
     /// and use the tier's own deallocator, exactly as the scope-exit drop
     /// would have. Dropping the plan with the filing is what forced the
@@ -106,7 +106,7 @@ pub struct ReleaseLedger<K, P, R = ()> {
     /// backing. `withheld` answers "does this storage still owe a scope-exit
     /// release" — one answer for every name that reaches it, which is what a
     /// claim needs. This answers "did the caller write the release against
-    /// *this* name", which is what a **reassignment** needs: `free(b)` does not
+    /// *this* name", which is what a **reassignment** needs: `drop b` does not
     /// move when `a` does, and carrying it onto `a`'s new storage would withhold
     /// a buffer nothing releases.
     ///

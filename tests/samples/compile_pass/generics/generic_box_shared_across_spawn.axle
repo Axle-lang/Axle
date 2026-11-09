@@ -47,7 +47,7 @@ fn readOnThread(h : Holder<Shared<Counted>>) : i32 {
 }
 
 fn main() : i32 {
-    let c : Shared<Counted> = new shared Counted(32);
+    let c : Shared<Counted> = share new Counted(32);
     let h : Holder<Shared<Counted>> = new Holder<Shared<Counted>>(10, c);
 
     let a : Future<i32> = spawn readOnThread(h);

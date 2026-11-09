@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Smoke for `Shared<T>` end-to-end: allocation via `new shared T`,
+// Smoke for `Shared<T>` end-to-end: allocation via `share new T`,
 // `Shared<T>` type annotation, and the scope-exit decrement+free.
 // A missing drop would leak (test still exits 0 — silent), but a
 // doubled drop would double-free (SIGSEGV / abort), which this
@@ -16,20 +16,20 @@ class Cell {
 fn main() : i32 {
     let mut total : i32 = 0;
     {
-        let c = new shared Cell(42);
+        let c = share new Cell(42);
         total = c.n;
     }
     if (total != 42) { return 1; }
 
     {
-        let c : Shared<Cell> = new shared Cell(7);
+        let c : Shared<Cell> = share new Cell(7);
         total = c.n;
     }
     if (total != 7) { return 2; }
 
     let mut i : i32 = 0;
     while (i < 100) {
-        let c = new shared Cell(i);
+        let c = share new Cell(i);
         i = c.n + 1;
     }
     if (i != 100) { return 3; }

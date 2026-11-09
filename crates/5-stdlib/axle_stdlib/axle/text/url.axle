@@ -65,7 +65,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let mut buffer : i8[] = malloc<i8>(len);
+    let mut buffer : i8[] = new i8[len];
 
     for (i of (0 as i64)..len) {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -94,7 +94,7 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
-    let mut buffer : i8[] = malloc<i8>(srcLen * 3);
+    let mut buffer : i8[] = new i8[srcLen * 3];
 
     let mut outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -136,7 +136,7 @@ fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
 
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
-    let mut bufferStore : i8[] = malloc<i8>(srcLen);
+    let mut bufferStore : i8[] = new i8[srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut outLen : i64 = 0;

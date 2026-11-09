@@ -209,16 +209,51 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             class_name,
             args,
             generic_args,
-            shared,
-        } => allocation::new_expr(ctx, class_name, args, generic_args, *shared, expr.span),
+        } => allocation::new_expr(
+            ctx,
+            class_name,
+            args,
+            generic_args,
+            allocation::AllocShape::Heap,
+            expr.span,
+        ),
         ExpressionKind::ArenaAllocate {
             class_name,
             args,
             generic_args,
         } => allocation::arena_allocate(ctx, class_name, args, generic_args, expr.span),
-        ExpressionKind::Malloc { target_type, count } => {
-            allocation::malloc(ctx, target_type, count, expr.span)
-        }
+        ExpressionKind::Share(operand) => mem::ownership_verbs::share(ctx, operand, expr.span),
+        ExpressionKind::Unshare(operand) => mem::ownership_verbs::transition(
+            ctx,
+            mem::ownership_verbs::Transition::Unshare,
+            operand,
+            expr.span,
+        ),
+        ExpressionKind::Downgrade(operand) => mem::ownership_verbs::transition(
+            ctx,
+            mem::ownership_verbs::Transition::Downgrade,
+            operand,
+            expr.span,
+        ),
+        ExpressionKind::Upgrade(operand) => mem::ownership_verbs::transition(
+            ctx,
+            mem::ownership_verbs::Transition::Upgrade,
+            operand,
+            expr.span,
+        ),
+        ExpressionKind::NewArray {
+            element_type,
+            count,
+            data_init,
+        } => allocation::new_array(
+            ctx,
+            allocation::ArrayAllocation {
+                element_type,
+                count,
+                data_init: *data_init,
+            },
+            expr.span,
+        ),
         ExpressionKind::SizeOf(target_type) => layout_query::size_of(ctx, target_type, expr.span),
         ExpressionKind::OffsetOf { target_type, field } => {
             layout_query::offset_of(ctx, target_type, field, expr.span)

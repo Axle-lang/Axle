@@ -25,12 +25,13 @@ the matching lines with line numbers.
 
 | Tool | What it does |
 |------|--------------|
-| `axle_check` | Sema only (fast, no codegen) → verdict + structured diagnostics. The cheapest feedback loop. |
+| `axle_check` | Sema only (fast, no codegen) → verdict + structured diagnostics. The cheapest feedback loop. `deep: true` also lowers to LLVM IR (no optimisation, no link) and verifies the module, so a program sema accepts and codegen would refuse fails here too; the verdict and diagnostics keep the same shape. |
 | `axle_build` | Full pipeline → `binary` / `object` / `bitcode` artefact + diagnostics. |
 | `axle_run` | Compile **and execute**, bounded (hard timeout, drained + capped output) → exit + stdout/stderr. |
 | `axle_hir` | Filtered HIR: `summary` (per-function counts — locals split immutable/mutable, plus globals & types) \| `fn:<name>` \| `spy` (every read/write site of a binding — needs `fn`+`name`) \| `full` (bounded). |
 | `axle_llvm` | Filtered `.ll`: `summary` \| `fn:<name>` \| `grep:<pattern>` \| `full` (bounded). Never the whole module blindly. |
 | `axle_ast` | Filtered AST (lex+parse only): `summary` \| `decl:<name>` \| `full`. Single-source (inline \| file). |
+| `axle_fmt` | The canonical layout (`axle fmt`, format-on-save and this tool agree): `check` (verdict only) \| `diff` (+/- line script) \| `full` (the formatted text). Config from the file's owning project; un-parseable source returned untouched with its diagnostics. Single-source (inline \| file). |
 | `axle_facts` | The sema facts codegen reads: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, … and, per class, its `sharing` verdict |
 | `axle_own` | Ownership per **binding**: who aliases it, which call / constructor sites it was handed to, and where it is released — or that it never is. `unreleased: true` is the leak list. |
 | `axle_verify` | Re-parse the emitted IR and run `module.verify()` — independent validity + round-trip check. |
@@ -55,7 +56,7 @@ and where it dies*. The two are kept apart on purpose — one fact, one place.
 
 `released_by` names the statement the compiler inserted —
 `DropOwnedObject`, `FreeArray`, `DropArray`, `StringFree`, `DropEnumPayload`,
-`CloseStdlibHandle`, `StackDtor` — or `Free (written by hand)` for a `free`
+`CloseStdlibHandle`, `StackDtor` — or `Free (written by hand)` for a `drop`
 the author wrote. A compiler-decided release and an author's read the same,
 which is the point: the question "who frees this" has one answer whoever
 decided it.

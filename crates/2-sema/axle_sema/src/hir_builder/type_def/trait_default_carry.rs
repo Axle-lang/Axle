@@ -184,7 +184,7 @@ impl BodyShape<'_> {
             StatementKind::ForLoop { .. } => Some(CarryRefusal::Construct("a `for` loop")),
             StatementKind::ForOf { .. } => Some(CarryRefusal::Construct("a `for … of` loop")),
             StatementKind::Defer(_) => Some(CarryRefusal::Construct("a `defer` statement")),
-            StatementKind::Free(_) => Some(CarryRefusal::Construct("a `free` statement")),
+            StatementKind::Drop(_) => Some(CarryRefusal::Construct("a `drop` statement")),
             StatementKind::SuperCall { .. } => Some(CarryRefusal::Construct("a `super(…)` call")),
             StatementKind::TryCatch { .. } | StatementKind::TryResources { .. } => {
                 Some(CarryRefusal::Construct("a `try` statement"))
@@ -266,7 +266,7 @@ impl BodyShape<'_> {
             ExpressionKind::FunctionCall { .. } => {
                 Some(CarryRefusal::Construct("a call to a free function"))
             }
-            ExpressionKind::Malloc { .. }
+            ExpressionKind::NewArray { .. }
             | ExpressionKind::SizeOf(_)
             | ExpressionKind::OffsetOf { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))
@@ -287,6 +287,12 @@ impl BodyShape<'_> {
             }
             ExpressionKind::AddressOf(_) | ExpressionKind::Dereference(_) => {
                 Some(CarryRefusal::Construct("a raw pointer operation"))
+            }
+            ExpressionKind::Share(_)
+            | ExpressionKind::Unshare(_)
+            | ExpressionKind::Downgrade(_)
+            | ExpressionKind::Upgrade(_) => {
+                Some(CarryRefusal::Construct("an ownership transition"))
             }
             ExpressionKind::Cast { .. } | ExpressionKind::TypeCheck { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))

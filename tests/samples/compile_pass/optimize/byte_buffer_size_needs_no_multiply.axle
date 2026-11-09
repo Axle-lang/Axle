@@ -22,15 +22,15 @@ fn main() : i32 {
         n = n + 1;
     }
 
-    let mut bytes : i8[] = malloc<i8>(n);
+    let mut bytes : i8[] = new i8[n];
     bytes[7] = 3 as i8;
 
-    let mut words : i64[] = malloc<i64>(n);
+    let mut words : i64[] = new i64[n];
     words[7] = 9;
 
     let total : i64 = (bytes[7] as i64) + words[7];
-    free(bytes);
-    free(words);
+    drop bytes;
+    drop words;
 
     if (total != 12) {
         return 1;

@@ -11,8 +11,11 @@
 //! fields read out of it, so `a.b.buf` and `a.c.buf` are different places.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirFieldExpr, HirLValue, LocalId, PlaceRef, TypeId};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, LocalId, PlaceRef, TypeId,
+};
 
+use axle_hir_facts::place::alias::peel_transparent;
 use axle_hir_facts::place::root::RootBinding;
 
 use super::field_chain::FieldChain;
@@ -38,7 +41,9 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
                 BindingKey::Local(id) => {
                     t.scrutinee_owned_binders.scrutinee_moved(LocalId::new(id))
                 }
-                BindingKey::Param(_) | BindingKey::Field { .. } => false,
+                BindingKey::Param(_) | BindingKey::Field { .. } | BindingKey::Element { .. } => {
+                    false
+                }
             };
             let error = if moved_by_match {
                 SemanticError::payload_moved_out(&name, span)
@@ -49,7 +54,7 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
         }
         BindingState::Dropped { .. } => {
             let name = t.name_of(key);
-            t.errors.push(SemanticError::use_after_free(&name, span));
+            t.errors.push(SemanticError::use_after_drop(&name, span));
         }
         BindingState::MaybeConsumed { .. } => {
             let name = t.name_of(key);
@@ -83,6 +88,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
         HirLValue::Local(id) => {
             let key = BindingKey::Local(id.0);
             state.forget_field_keys(BindingRoot::Local(id.0));
+            state.forget_element_keys(BindingRoot::Local(id.0));
             state.set(key, BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
@@ -101,6 +107,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 | None => BindingState::LiveOwned,
             };
             state.forget_field_keys(BindingRoot::Param(id.0));
+            state.forget_element_keys(BindingRoot::Param(id.0));
             state.set(key, restored);
         }
         HirLValue::Field {
@@ -114,16 +121,61 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 state.set(path.place, BindingState::LiveOwned);
             }
         }
+        // A store into a slot refills it. A variable index may have refilled
+        // any slot of the array, so every slot state of that root is forgotten:
+        // the side that errs is a missed diagnostic, never a refused program.
+        HirLValue::Index { receiver, idx, .. } => {
+            if let Some(root) = element_root_of(receiver) {
+                match element_slot(idx) {
+                    Some(index) => {
+                        state.set(BindingKey::Element { root, index }, BindingState::LiveOwned)
+                    }
+                    None => state.forget_element_keys(root),
+                }
+            }
+        }
         // A write through a pointer restores no binding's liveness.
-        HirLValue::Index { .. } | HirLValue::Deref(_) | HirLValue::Error => {}
+        HirLValue::Deref(_) | HirLValue::Error => {}
     }
+}
+
+/// The binding an array expression is held in, when it is a bare local or
+/// parameter.
+pub(super) fn element_root_of(array: &HirExpr) -> Option<BindingRoot> {
+    match peel_transparent(array).as_place()? {
+        PlaceRef::Local(id) => Some(BindingRoot::Local(id.0)),
+        PlaceRef::Param(id) => Some(BindingRoot::Param(id.0)),
+        PlaceRef::Global(_)
+        | PlaceRef::Field(_)
+        | PlaceRef::SafeField(_)
+        | PlaceRef::Index(_)
+        | PlaceRef::ScopedPath { .. }
+        | PlaceRef::SelfExpr
+        | PlaceRef::TupleAccess { .. } => None,
+    }
+}
+
+/// The constant slot an index expression names, `None` for any other index.
+pub(super) fn element_slot(idx: &HirExpr) -> Option<i128> {
+    match idx.kind {
+        HirExprKind::IntLiteral(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// `array[constant]` as the slot place it stands for.
+pub(super) fn element_key_of(access: &HirIndexExpr) -> Option<BindingKey> {
+    Some(BindingKey::Element {
+        root: element_root_of(&access.receiver)?,
+        index: element_slot(&access.idx)?,
+    })
 }
 
 /// The [`BindingKey`] of a `Local` / `Param` expression; `None` for compound
 /// shapes, which have no single tracked binding.
 pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
     // Enumerated: a new `PlaceRef` falling through to `None` would silently
-    // disarm every consumer, the E0514 `free(borrowed_param)` gate included.
+    // disarm every consumer, the E0514 `drop borrowed_param` gate included.
     match place {
         PlaceRef::Local(id) => Some(BindingKey::Local(id.0)),
         PlaceRef::Param(id) => Some(BindingKey::Param(id.0)),

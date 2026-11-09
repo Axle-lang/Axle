@@ -34,10 +34,11 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    if parts.is_empty() {
-        // `StringConcat` always has at least 2 operands; a silent null would
-        // crash the runtime.
-        return Err(internal_err(msg::STRING_CONCAT_EMPTY));
+    // A join of fewer than two parts would return its operand, aliasing a
+    // buffer another name releases; sema builds every concatenation with two
+    // parts or more, so anything shorter is a broken contract, not a case.
+    if parts.len() < 2 {
+        return Err(internal_err(msg::STRING_CONCAT_TOO_FEW_PARTS));
     }
     if parts.len() >= STRING_CONCAT_VARIADIC_MIN_PARTS {
         return concat_variadic(cg, parts);

@@ -2,7 +2,7 @@
 //!
 //! # Pipeline role
 //!
-//! A read-only check over the lowered HIR. `malloc<T>(count)` requests
+//! A read-only check over the lowered HIR. `new T[count]` requests
 //! `header + count * sizeof(T)` bytes; for a constant count that is a *number*
 //! codegen folds to one literal (LLVM rejects `mul` / `add` constant expressions
 //! in bitcode), so a count the arithmetic cannot carry has nowhere to decline to
@@ -22,7 +22,7 @@
 //! # Still accepted
 //!
 //! A count of `0` (the header alone, a valid empty buffer); a *dynamic* count,
-//! however negative at run time ([`MallocRuntimeCheck::RequireNonNegative`]
+//! however negative at run time ([`ArrayCountCheck::RequireNonNegative`]
 //! aborts ahead of the allocation); and every other allocation node (an
 //! `ArrayRepeat` count is already refused if negative, a heap array literal's
 //! count is its own element list).
@@ -53,7 +53,7 @@ struct AllocationCount<'a> {
 
 impl<'hir> HirVisit for AllocationCount<'hir> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::MallocArray(m) = &expr.kind {
+        if let HirExprKind::NewArray(m) = &expr.kind {
             self.check_count(&m.count, &m.elem);
         }
         walk_hir_expr(self, expr);

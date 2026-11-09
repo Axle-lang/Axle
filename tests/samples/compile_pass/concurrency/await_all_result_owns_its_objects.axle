@@ -39,7 +39,7 @@ fn joined(ctr : Shared<Counter>) : i32 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     if (joined(ctr) != 6) { return 1; }
     if (ctr.hits != 3) { return 2; }
     return 0;

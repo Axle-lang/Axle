@@ -13,6 +13,6 @@ fn gather(a : i32[], base : i16, n : i16) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(40001);
+    let a : i32[] = new i32[40001];
     return gather(a, 30000 as i16, 10000 as i16);
 }

@@ -22,6 +22,6 @@ pub(in crate::hir_codegen) use repeat::{
     array_repeat, ArrayRepeatPlan, BufferLayout, InitialContent,
 };
 
-// Reused by `mem::malloc_array` and `loops::idiom` to fold a constant extent to
+// Reused by `mem::new_array` and `loops::idiom` to fold a constant extent to
 // one literal (LLVM rejects `mul`/`add` constant expressions in bitcode).
 pub(in crate::hir_codegen) use layout::{elem_alignment, elem_size_bytes};

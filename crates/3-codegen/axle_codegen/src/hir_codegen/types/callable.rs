@@ -11,7 +11,7 @@
 //! two would agree until one of them was edited.
 
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir::{HirParameter, HirType, ParamPassing};
 
 use axle_codegen_kernel::calls::{CallShape, FnParams};
 use axle_codegen_kernel::types::{FnRepr, Packing, Repr, StructRepr};
@@ -19,10 +19,41 @@ use axle_codegen_kernel::{calls, types};
 
 use super::table::HirTypeMapper;
 use crate::error::CodegenError;
+use crate::hir_codegen::read;
 
 /// Parameters a signature may carry beyond the user's: the closure environment
 /// and the failure record.
 const IMPLICIT_PARAMS: usize = 2;
+
+/// One parameter of a signature: its type and how it crosses the boundary.
+///
+/// What the LLVM slot is depends on both — a `mut` struct is a pointer to the
+/// caller's storage, the same struct under any other prefix is the aggregate —
+/// so a signature is built from this pair and never from the type alone.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_codegen) struct AbiParam<'a> {
+    pub ty: &'a HirType,
+    pub passing: ParamPassing,
+}
+
+impl<'a> AbiParam<'a> {
+    /// The parameter as the declaration sema stamped it.
+    pub(in crate::hir_codegen) fn declared(p: &'a HirParameter) -> Self {
+        Self {
+            ty: read::parameter::ty(p),
+            passing: read::parameter::passing(p),
+        }
+    }
+
+    /// A parameter of a function value's signature, which carries no passing:
+    /// a function with a by-address parameter is not a function value.
+    pub(in crate::hir_codegen) fn of_function_value(ty: &'a HirType) -> Self {
+        Self {
+            ty,
+            passing: ParamPassing::ByValue,
+        }
+    }
+}
 
 /// How a callable carries a failure, if at all.
 ///
@@ -63,7 +94,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     pub(in crate::hir_codegen) fn closure_code_fn_type(
         &self,
         return_type: &HirType,
-        params: &[&HirType],
+        params: &[AbiParam<'_>],
     ) -> Result<FnRepr<'ctx>, CodegenError> {
         self.callable_fn_type(return_type, params, CallShape::Fat, FailShape::None)
     }
@@ -73,13 +104,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
     pub(in crate::hir_codegen) fn callable_fn_type(
         &self,
         return_type: &HirType,
-        params: &[&HirType],
+        params: &[AbiParam<'_>],
         shape: CallShape,
         fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
         let mut param_tys = FnParams::with_capacity(params.len() + IMPLICIT_PARAMS);
         for p in params {
-            param_tys.push(self.param_abi_type(p)?);
+            param_tys.push(self.param_abi_type(*p)?);
         }
         if fail == FailShape::Tagged {
             param_tys.push(self.types.pointer());
@@ -130,7 +161,10 @@ mod tests {
     fn tagged_carries_one_more_parameter_and_a_tagged_return() {
         let ctx = Context::new();
         let m = HirTypeMapper::new(ctx.types());
-        let params = [&HirType::I32, &HirType::Bool];
+        let params = [
+            AbiParam::of_function_value(&HirType::I32),
+            AbiParam::of_function_value(&HirType::Bool),
+        ];
 
         let plain = m
             .callable_fn_type(&HirType::Unit, &params, CallShape::Fat, FailShape::None)

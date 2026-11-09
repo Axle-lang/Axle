@@ -14,7 +14,7 @@
 
 use axle_ast::{
     Annotation, AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternBlockOrigin,
-    ExternLink, Visibility,
+    ExternLink, Span, Visibility,
 };
 
 use axle_lexer::Token;
@@ -69,6 +69,7 @@ impl Parser {
     /// block's ABI. The `fn` keyword is already consumed.
     fn parse_extern_block_member(
         &mut self,
+        start: Span,
         abi: ExternAbi,
     ) -> Result<axle_ast::DeclarationKind, ParseError> {
         let name = self.expect_identifier()?;
@@ -83,9 +84,11 @@ impl Parser {
             AxleType::Void
         };
         self.expect(Token::Semicolon)?;
+        let extent = start.merge(self.previous_span());
         Ok(DeclarationKind::Function(axle_ast::FunctionDecl {
             extern_from: None,
             name,
+            span: extent,
             params,
             return_type,
             return_clause_written,
@@ -156,7 +159,7 @@ impl Parser {
             annotations.extend(self.parse_annotations()?);
             // The marker is the block's, so a member spells only `fn`.
             self.expect(Token::Fn)?;
-            let kind = self.parse_extern_block_member(abi)?;
+            let kind = self.parse_extern_block_member(start, abi)?;
             let mut decl = Declaration::new(kind, start.merge(self.previous_span()), id);
             decl.annotations = annotations;
             if let DeclarationKind::Function(f) = &mut decl.kind {

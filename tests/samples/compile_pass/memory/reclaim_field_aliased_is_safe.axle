@@ -11,13 +11,13 @@ class Holder {
     buf : i8[];
 
     constructor() {
-        self.buf = malloc<i8>(8);
+        self.buf = new i8[8];
         self.buf[0] = 7 as i8;
     }
 
     pub fn swap_and_read_old(mut self) : i8 {
         let alias : i8[] = self.buf;
-        self.buf = malloc<i8>(16);
+        self.buf = new i8[16];
         return alias[0];
     }
 }

@@ -7,6 +7,7 @@
 //! by ownership/escape analysis.
 
 mod lambda;
+mod number;
 mod operators;
 mod parts;
 #[cfg(test)]
@@ -16,7 +17,7 @@ pub use lambda::{LambdaBody, LambdaParam};
 pub use operators::{BinaryOp, UnaryOp};
 pub use parts::{FieldInit, StringPart};
 
-use axle_common::NodeId;
+use axle_common::{DataInit, NodeId};
 use axle_diagnostics::Span;
 
 use crate::declaration::TypePattern;
@@ -208,10 +209,23 @@ pub enum ExpressionKind {
     },
 
     // === Allocation ===
-    /// malloc<T>(count)
-    Malloc {
-        target_type: AxleType,
+    /// `share x` / `share new C(…)` — an owned value, or a fresh allocation, in a counted block.
+    Share(Box<Expression>),
+    /// `unshare s` — sole ownership back (`T | null`); consumes `s` either way.
+    Unshare(Box<Expression>),
+    /// `downgrade s` — a `Weak<T>` onto the block `s` names; `s` stays live.
+    Downgrade(Box<Expression>),
+    /// `upgrade w` — a `Shared<T>` while the object lives, else `null`.
+    Upgrade(Box<Expression>),
+
+    /// `new T[count]` — a heap buffer of `count` slots, zeroed unless the form
+    /// is `new unzeroed T[count]` (see [`DataInit`]). `element_type` is spelled,
+    /// never inferred, so the size of what is allocated is on the line that
+    /// allocates it.
+    NewArray {
+        element_type: AxleType,
         count: Box<Expression>,
+        data_init: DataInit,
     },
 
     /// `sizeof<T>()` — the byte size of a type, as a compile-time constant.
@@ -227,15 +241,11 @@ pub enum ExpressionKind {
         field: String,
     },
 
-    /// new ClassName(args)  /  new shared ClassName(args)
-    ///
-    /// `shared = true` selects the refcounted tier and lowers to
-    /// `HirExprKind::SharedAlloc` with type `HirType::HeapShared<T>`.
+    /// `new ClassName(args)`; `share new ClassName(args)` wraps it in [`Share`](Self::Share).
     New {
         class_name: String,
         args: Vec<Expression>,
         generic_args: Vec<AxleType>,
-        shared: bool,
     },
 
     // === Ownership & Memory ===

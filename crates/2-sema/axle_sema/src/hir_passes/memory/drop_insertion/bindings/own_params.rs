@@ -7,7 +7,7 @@
 //! nobody. The mirror hole is a double free: `own` also lets the callee hand the
 //! storage on, and a producer recognising a hand-off files it against a `LocalId`
 //! the parameter lacks, so a re-bind was granted a release the hand-off had
-//! already given away (`let c = xs; free(xs);` exits 127).
+//! already given away (`let c = xs; drop xs;` exits 127).
 //!
 //! Both are one fact filed against the wrong thing, so both are one fact filed
 //! against the right one: a parameter's verdict is written into the ledger under
@@ -50,7 +50,7 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// The question is
 /// [`captured_params`](axle_hir_facts::ownership::param::capture::captured_params), the
 /// shared over-approximation of a pointer reaching a position that is not a
-/// pure load-through. Every hand-off is one of its positions — `free(xs)`,
+/// pure load-through. Every hand-off is one of its positions — `drop xs`,
 /// `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn`, a closure capture,
 /// `&xs`, a `throw` — and reading the *complete* enumeration rather than the
 /// list of shapes this pass happens to model is the point: an unmodelled shape

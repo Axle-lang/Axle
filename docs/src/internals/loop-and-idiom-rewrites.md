@@ -46,8 +46,8 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i32 = argc() + 1;
-    let a : i32[] = malloc<i32>(n + 1);
-    let mut b : i32[] = malloc<i32>(n + 1);
+    let a : i32[] = new i32[n + 1];
+    let mut b : i32[] = new i32[n + 1];
     for (i of 0..n) { b[i] = a[i]; }
     return b[0];
 }

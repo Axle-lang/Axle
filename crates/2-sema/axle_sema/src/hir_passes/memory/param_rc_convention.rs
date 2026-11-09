@@ -22,6 +22,13 @@
 //!   field and index projections). A slot with no observed call site is *not*
 //!   dominated — an external caller the pass cannot see keeps `Consumes`.
 //!
+//! Every strong-refcounted parameter files one verdict in the decision journal
+//! (`Subject::ParameterRefcountConvention`): applied under
+//! `Reason::NonRetainingAndCallerDominated`, or declined for the first premise
+//! that failed, in the order a reader would repair them — an opaque body, an
+//! `own` slot, a retaining body (with the channel it retains through), no
+//! visible call site, an argument that is not a stable place.
+//!
 //! Entry: the built HIR after ownership checking. Exit: every
 //! `HirParameter.rc_convention` stamped; `Consumes` is the default and the
 //! answer for a native, async, carried or `own Shared` parameter, which carries
@@ -29,13 +36,18 @@
 //! (skips the param-rooted co-ownership inc for a `Borrows` slot) and the codegen
 //! refcount emitter (skips the inc/dec of a bare `Borrows`-param operand).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention, Reason,
+};
 
-use axle_hir_facts::ownership::param::capture::captured_params;
+use axle_hir_facts::ownership::param::capture::{
+    capture_channels, captured_params, CaptureChannel,
+};
 
 /// Stamp `rc_convention` on every strong-refcounted parameter of every
 /// user function that provably borrows it and is dominated at every call
@@ -50,27 +62,149 @@ pub fn run(program: &mut HirProgram) {
         // coroutine machine that heap-frames every argument; a carried
         // stdlib body already carries its refcount statements. None is
         // analysable here — leave every parameter on the `Consumes` floor.
-        if f.is_native || f.is_async || f.async_frame.is_some() || f.carried_body {
-            continue;
-        }
+        let analysable = !(f.is_native || f.is_async || f.async_frame.is_some() || f.carried_body);
         let self_id = f.receiver_param().map(|id| id.0);
-        let captured = captured_params(&f.body, self_id);
-        let fid = f.id.0;
+        let captured = if analysable {
+            captured_params(&f.body, self_id)
+        } else {
+            HashSet::new()
+        };
+        // Only worded for a journal being kept: the channels are a second read of
+        // the walk that produced `captured`.
+        let channels = if analysable && recording() {
+            capture_channels(&f.body, self_id)
+        } else {
+            HashMap::new()
+        };
         for (i, p) in f.params.iter_mut().enumerate() {
             // Only a strong-refcounted `Shared<T>` slot carries inc/dec
             // traffic — the same taxonomy `refcount_balance` increments and
             // `drop_insertion` decrements, so the convention never drifts. An
             // `own Shared` slot transfers ownership (the callee releases it),
             // never a borrow — excluded.
-            let borrows = p.ty.is_strong_refcounted()
-                && p.ownership != OwnershipKind::Owned
-                && !captured.contains(&p.id.0)
-                && dominance.is_dominated(fid, i);
-            if borrows {
+            if !p.ty.is_strong_refcounted() {
+                continue;
+            }
+            let refusal = if !analysable {
+                Some(Refusal::BodyOpaque)
+            } else if p.ownership == OwnershipKind::Owned {
+                Some(Refusal::OwnsArgument)
+            } else if captured.contains(&p.id.0) {
+                Some(Refusal::Retains(
+                    channels
+                        .get(&p.id.0)
+                        .copied()
+                        .unwrap_or(CaptureChannel::Other),
+                ))
+            } else {
+                dominance.refusal(f.id, i)
+            };
+            ParamSite {
+                function: f.id,
+                function_name: &f.name,
+                param: &p.name,
+            }
+            .file(refusal.as_ref());
+            if refusal.is_none() {
                 p.set_rc_convention(ParamRcConvention::Borrows);
             }
         }
     }
+}
+
+/// The first premise a strong-refcounted parameter failed to meet.
+enum Refusal {
+    /// The body is native, async or carried, so no read of it is trusted.
+    BodyOpaque,
+    /// The slot is `own`: it transfers a share rather than lending one.
+    OwnsArgument,
+    /// The body lets the reference escape through this channel.
+    Retains(CaptureChannel),
+    /// No direct call of the function pairs an argument with this slot.
+    NoCallSite,
+    /// A call passes something other than a stable place.
+    UnstableArgument(UnstableSite),
+}
+
+/// A parameter slot, named for the journal line filed about it.
+struct ParamSite<'a> {
+    function: FunctionId,
+    function_name: &'a str,
+    param: &'a str,
+}
+
+impl ParamSite<'_> {
+    /// File the verdict: `None` is the applied `Borrows`, a refusal names the
+    /// premise it failed.
+    fn file(&self, refusal: Option<&Refusal>) {
+        record(|| {
+            let (outcome, detail) = match refusal {
+                None => (
+                    Outcome::Applied(Reason::NonRetainingAndCallerDominated),
+                    format!(
+                        "`{}` of `{}` is not kept by the callee and every call passes a place the caller keeps",
+                        self.param, self.function_name
+                    ),
+                ),
+                Some(Refusal::BodyOpaque) => (
+                    Outcome::Declined(Blocker::BodyNotAnalysable),
+                    format!(
+                        "`{}` is a native, async or carried body, so what it does with `{}` is not read",
+                        self.function_name, self.param
+                    ),
+                ),
+                Some(Refusal::OwnsArgument) => (
+                    Outcome::Declined(Blocker::ParameterOwnsItsArgument),
+                    format!(
+                        "`{}` of `{}` is `own`: it takes a share of the caller's reference rather than borrowing it",
+                        self.param, self.function_name
+                    ),
+                ),
+                Some(Refusal::Retains(channel)) => (
+                    Outcome::Declined(Blocker::ParameterRetainsReference),
+                    format!(
+                        "`{}` of `{}` is {}, so the callee holds a share of its own",
+                        self.param,
+                        self.function_name,
+                        channel.describe()
+                    ),
+                ),
+                Some(Refusal::NoCallSite) => (
+                    Outcome::Declined(Blocker::NoObservedCallSite),
+                    format!(
+                        "no direct call of `{}` by name is visible: a method, constructor, trait slot, function value or external caller is not paired with `{}`",
+                        self.function_name, self.param
+                    ),
+                ),
+                Some(Refusal::UnstableArgument(site)) => (
+                    Outcome::Declined(Blocker::ArgumentNotStable),
+                    format!(
+                        "a call in `{}` passes {} for `{}` of `{}`, not a place the caller keeps across the call",
+                        site.caller,
+                        site.argument.describe(),
+                        self.param,
+                        self.function_name
+                    ),
+                ),
+            };
+            Decision {
+                pass: "param_rc_convention",
+                function: Some(self.function),
+                node: None,
+                subject: Subject::ParameterRefcountConvention,
+                outcome,
+                detail,
+            }
+        });
+    }
+}
+
+/// The first call passing something other than a stable place, for the slot it
+/// was passed to.
+struct UnstableSite {
+    /// The function the call sits in.
+    caller: String,
+    argument: UnstableArgument,
 }
 
 /// Per-`(FunctionId, parameter index)` caller-dominance verdict, folded
@@ -78,10 +212,11 @@ pub fn run(program: &mut HirProgram) {
 /// the AND of "the argument dominates the call" over all its call sites; a
 /// slot with no recorded call site is absent (→ not dominated).
 struct CallSiteDominance {
-    /// `(FunctionId.0, param index)` → every observed call site passed a
-    /// dominating argument. Absent when the callee has no free-function
+    /// `(FunctionId.0, param index)` → the first call that passed an
+    /// unstable argument, or `None` when every observed call passed a
+    /// dominating one. Absent when the callee has no free-function
     /// call site the pass can see.
-    verdict: HashMap<(u32, usize), bool>,
+    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
 }
 
 impl CallSiteDominance {
@@ -90,8 +225,10 @@ impl CallSiteDominance {
     fn compute(program: &HirProgram) -> Self {
         let mut collector = DominanceCollector {
             verdict: HashMap::new(),
+            caller: String::new(),
         };
         for f in &program.functions {
+            collector.caller.clone_from(&f.name);
             collector.visit_block(&f.body);
         }
         Self {
@@ -99,18 +236,28 @@ impl CallSiteDominance {
         }
     }
 
-    /// `true` when parameter `i` of function `fid` is dominated at *every*
-    /// observed call site. An unseen slot (no free-function caller) is
-    /// `false` — the conservative default that keeps it `Consumes`.
-    fn is_dominated(&self, fid: u32, i: usize) -> bool {
-        matches!(self.verdict.get(&(fid, i)), Some(true))
+    /// Why parameter `i` of function `fid` is not dominated at *every*
+    /// observed call site, or `None` when it is. An unseen slot (no
+    /// free-function caller) is refused — the conservative default that keeps it
+    /// `Consumes`.
+    fn refusal(&self, fid: FunctionId, i: usize) -> Option<Refusal> {
+        match self.verdict.get(&(fid.0, i)) {
+            None => Some(Refusal::NoCallSite),
+            Some(Some(site)) => Some(Refusal::UnstableArgument(UnstableSite {
+                caller: site.caller.clone(),
+                argument: site.argument,
+            })),
+            Some(None) => None,
+        }
     }
 }
 
 /// Program-wide walk folding the per-slot dominance verdict from every
 /// free-function call site.
 struct DominanceCollector {
-    verdict: HashMap<(u32, usize), bool>,
+    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
+    /// The function whose body is being walked.
+    caller: String,
 }
 
 impl HirVisit for DominanceCollector {
@@ -121,11 +268,13 @@ impl HirVisit for DominanceCollector {
         if let HirExprKind::Call(c) = &expr.kind {
             if let HirCallTarget::Function(fid) = &c.target {
                 for (i, arg) in c.args.iter().enumerate() {
-                    let dom = arg_dominates(arg);
-                    self.verdict
-                        .entry((fid.0, i))
-                        .and_modify(|v| *v &= dom)
-                        .or_insert(dom);
+                    let slot = self.verdict.entry((fid.0, i)).or_insert(None);
+                    if slot.is_none() {
+                        *slot = UnstableArgument::of(arg).map(|argument| UnstableSite {
+                            caller: self.caller.clone(),
+                            argument,
+                        });
+                    }
                 }
             }
         }
@@ -135,36 +284,91 @@ impl HirVisit for DominanceCollector {
     }
 }
 
-/// `true` when `arg` names storage that dominates the synchronous call — a
-/// place expression rooted at a stable caller binding (a `Local` / `Param`
-/// / `self`, peeling casts, through field / element projections). The
-/// storage a place names outlives the call, so a `Borrows` callee that
-/// neither increments nor decrements it cannot free it out from under the
-/// caller. A fresh allocation, a transition, a call result, or a computed
-/// non-place value is **not** dominating (returns `false`) — the caller may
-/// hold the only reference and hand it in expecting the callee to consume
-/// it, so the pair cannot be elided.
-fn arg_dominates(arg: &HirExpr) -> bool {
-    match &arg.kind {
-        // A stable binding read: the caller keeps the reference across the
-        // call and releases it at its own scope exit.
-        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr => true,
-        // A projection into a live container: the container co-owns the
-        // reference and outlives the call, so the element / field storage
-        // dominates it. Rooted at a stable binding (checked recursively).
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => arg_dominates(&f.receiver),
-        HirExprKind::Index(i) => arg_dominates(&i.receiver),
-        HirExprKind::Cast(c) => arg_dominates(&c.expr),
-        // Anything else — a fresh `SharedAlloc`, a transition, a call
-        // result, an arithmetic value — is not a stable place and is
-        // conservatively non-dominating.
-        _ => false,
+/// What an argument that does not name storage dominating the call is.
+#[derive(Clone, Copy)]
+enum UnstableShape {
+    /// A value allocated for the call.
+    FreshAllocation,
+    /// The result of a call.
+    CallResult,
+    /// Any other non-place value: a transition, an arithmetic result.
+    Computed,
+}
+
+/// An argument that is not a stable place, and how it is shaped.
+#[derive(Clone, Copy)]
+struct UnstableArgument {
+    shape: UnstableShape,
+    /// The unstable value is read through a field or an element.
+    through_projection: bool,
+}
+
+impl UnstableArgument {
+    /// `None` when `arg` names storage that dominates the synchronous call — a
+    /// place expression rooted at a stable caller binding (a `Local` / `Param`
+    /// / `self`, peeling casts, through field / element projections). The
+    /// storage a place names outlives the call, so a `Borrows` callee that
+    /// neither increments nor decrements it cannot free it out from under the
+    /// caller. A fresh allocation, a transition, a call result, or a computed
+    /// non-place value is **not** dominating — the caller may hold the only
+    /// reference and hand it in expecting the callee to consume it, so the pair
+    /// cannot be elided.
+    fn of(arg: &HirExpr) -> Option<Self> {
+        match &arg.kind {
+            // A stable binding read: the caller keeps the reference across the
+            // call and releases it at its own scope exit.
+            HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr => None,
+            // A projection into a live container: the container co-owns the
+            // reference and outlives the call, so the element / field storage
+            // dominates it. Rooted at a stable binding (checked recursively).
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+                Self::of(&f.receiver).map(Self::read_through_projection)
+            }
+            HirExprKind::Index(i) => Self::of(&i.receiver).map(Self::read_through_projection),
+            HirExprKind::Cast(c) => Self::of(&c.expr),
+            HirExprKind::SharedAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::NewArray(_) => Some(Self::unprojected(UnstableShape::FreshAllocation)),
+            HirExprKind::Call(_) => Some(Self::unprojected(UnstableShape::CallResult)),
+            // Anything else — a transition, an arithmetic value — is not a
+            // stable place and is conservatively non-dominating.
+            _ => Some(Self::unprojected(UnstableShape::Computed)),
+        }
+    }
+
+    fn unprojected(shape: UnstableShape) -> Self {
+        Self {
+            shape,
+            through_projection: false,
+        }
+    }
+
+    fn read_through_projection(self) -> Self {
+        Self {
+            through_projection: true,
+            ..self
+        }
+    }
+
+    /// The phrase a report uses for the argument.
+    fn describe(self) -> &'static str {
+        match (self.shape, self.through_projection) {
+            (UnstableShape::FreshAllocation, false) => "a fresh allocation",
+            (UnstableShape::FreshAllocation, true) => "a field or element of a fresh allocation",
+            (UnstableShape::CallResult, false) => "a call result",
+            (UnstableShape::CallResult, true) => "a field or element of a call result",
+            (UnstableShape::Computed, false) => "a computed value",
+            (UnstableShape::Computed, true) => "a field or element of a computed value",
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
     use axle_hir::{
         AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction,
         HirLValue, HirNodeId, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirType, LocalId,
@@ -228,6 +432,13 @@ mod tests {
     /// `caller` is `FunctionId(1)`. Run the pass and return `callee`'s
     /// stamped convention on its `Shared` parameter 0.
     fn stamp_callee(body: Vec<HirStmt>, caller_arg: HirExpr) -> ParamRcConvention {
+        let mut prog = program_calling_callee(body, caller_arg);
+        run(&mut prog);
+        prog.functions[0].params[0].rc_convention
+    }
+
+    /// The program [`stamp_callee`] runs the pass over.
+    fn program_calling_callee(body: Vec<HirStmt>, caller_arg: HirExpr) -> HirProgram {
         let callee = HirFunction {
             id: FunctionId::new(0),
             name: "callee".into(),
@@ -260,8 +471,22 @@ mod tests {
         let mut prog = HirProgram::new();
         prog.push_function(callee);
         prog.push_function(caller);
-        run(&mut prog);
-        prog.functions[0].params[0].rc_convention
+        prog
+    }
+
+    /// Run the pass over `prog` with a journal open and return what it filed
+    /// about the callee's parameter 0.
+    fn journal_for_callee(prog: &mut HirProgram) -> Decision {
+        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        run(prog);
+        recording
+            .take()
+            .into_iter()
+            .find(|d| {
+                d.subject == Subject::ParameterRefcountConvention
+                    && d.function == Some(FunctionId::new(0))
+            })
+            .expect("a strong-refcounted parameter files one verdict")
     }
 
     /// A read-only field access of the `Shared` param, called with a stable
@@ -411,6 +636,136 @@ mod tests {
             ParamRcConvention::Consumes,
             "an uncalled function's Shared param must stay Consumes"
         );
+    }
+
+    /// A proven lend files the applied verdict, naming the parameter.
+    #[test]
+    fn test_journal_borrows_files_the_applied_rule() {
+        let body = vec![ret(field_of(param_read(0), HirType::I32))];
+        let mut prog = program_calling_callee(body, param_read(0));
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(
+            d.outcome,
+            Outcome::Applied(Reason::NonRetainingAndCallerDominated)
+        );
+        assert!(d.detail.contains("`s0` of `callee`"), "got: {}", d.detail);
+    }
+
+    /// A retaining body is refused with the channel it retains through.
+    #[test]
+    fn test_journal_returned_param_names_the_return_channel() {
+        let mut prog = program_calling_callee(vec![ret(param_read(0))], param_read(0));
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(
+            d.outcome,
+            Outcome::Declined(Blocker::ParameterRetainsReference)
+        );
+        assert!(d.detail.contains("is returned"), "got: {}", d.detail);
+    }
+
+    #[test]
+    fn test_journal_spawned_param_names_the_spawn_channel() {
+        let spawn = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(param_read(0)))),
+        );
+        let mut prog = program_calling_callee(vec![expr_stmt(spawn)], param_read(0));
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(
+            d.outcome,
+            Outcome::Declined(Blocker::ParameterRetainsReference)
+        );
+        assert!(d.detail.contains("spawned task"), "got: {}", d.detail);
+    }
+
+    /// An argument that is a fresh allocation is refused with its place kind.
+    #[test]
+    fn test_journal_fresh_argument_names_the_allocation() {
+        let fresh = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
+                ctor: Default::default(),
+                ctor_fid: None,
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: Default::default(),
+                unwind: Default::default(),
+            }),
+        );
+        let body = vec![ret(field_of(param_read(0), HirType::I32))];
+        let mut prog = program_calling_callee(body, fresh);
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::ArgumentNotStable));
+        assert!(
+            d.detail.contains("a fresh allocation") && d.detail.contains("`caller`"),
+            "got: {}",
+            d.detail
+        );
+    }
+
+    /// A function nothing calls directly is refused for the missing call site.
+    #[test]
+    fn test_journal_uncalled_function_names_the_missing_call_site() {
+        let callee = HirFunction {
+            id: FunctionId::new(0),
+            name: "callee".into(),
+            params: vec![shared_param(0)],
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![ret(field_of(param_read(0), HirType::I32))], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(callee);
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::NoObservedCallSite));
+    }
+
+    /// An `own Shared` slot is refused as an ownership transfer.
+    #[test]
+    fn test_journal_own_param_names_the_transfer() {
+        let mut prog = program_calling_callee(vec![], param_read(0));
+        prog.functions[0].params[0].ownership = OwnershipKind::Owned;
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(
+            d.outcome,
+            Outcome::Declined(Blocker::ParameterOwnsItsArgument)
+        );
+    }
+
+    /// Filing the journal reads the same premises as the stamp: with a recorder
+    /// open or not, every fixture lands on the same convention.
+    #[test]
+    fn test_stamp_is_unchanged_by_recording() {
+        let fixtures: Vec<(Vec<HirStmt>, HirExpr)> = vec![
+            (
+                vec![ret(field_of(param_read(0), HirType::I32))],
+                param_read(0),
+            ),
+            (vec![ret(param_read(0))], param_read(0)),
+            (
+                vec![expr_stmt(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Future(Box::new(HirType::Unit)),
+                    HirExprKind::Spawn(HirSpawn::task(Box::new(param_read(0)))),
+                ))],
+                param_read(0),
+            ),
+        ];
+        for (body, arg) in fixtures {
+            let quiet = stamp_callee(body.clone(), arg.clone());
+            let recording =
+                axle_hir::decision::recorder().expect("a fresh thread is not recording");
+            let noisy = stamp_callee(body, arg);
+            drop(recording);
+            assert_eq!(quiet, noisy);
+        }
     }
 
     /// A non-`Shared` parameter is never stamped `Borrows` — the convention

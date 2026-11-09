@@ -5,26 +5,25 @@
 //!
 //! # The format, and why it carries ids
 //!
-//! ```text
-//! # axle-profile 1
-//! node 12;7;3 1200 5000000 4096 2048
-//! #    path    calls self_ns alloc live
-//! ```
+//! The line layout is [`axle_common::abi::profile_format`]'s, shared with the
+//! reader. What this module adds is the path: function **ids**, innermost last.
 //!
-//! The path is function **ids**, innermost last, and not names: the runtime
-//! has no name table and putting one in the binary is the thing this design
-//! exists to avoid. The compiler already knows every name, so the driver
-//! writes the table beside the binary and the reader joins the two.
+//! Ids and not names: the runtime has no name table, and putting one in the
+//! binary is the thing this design exists to avoid. The compiler already knows
+//! every name, so the driver writes the table beside the binary and the reader
+//! joins the two.
 //!
 //! Text rather than a binary format because it is written once, at exit, and
 //! read by one consumer — the cost is a rounding error against the run it
 //! describes, and a profile a person can open in an editor is worth more than
 //! the bytes it saves.
 
-use axle_common::abi::{profile_format, runtime_env};
+use axle_common::abi::profile_format::{self, NodeCounters, PATH_SEPARATOR};
+use axle_common::abi::runtime_env;
 
 use super::tree::{Node, NodeId, ROOT};
 use crate::os_env::{self, MAX_VALUE_BYTES};
+use crate::sync::Mutex;
 
 /// Where the dump goes when the environment names nothing.
 const DEFAULT_PATH: &str = "axle-profile.txt";
@@ -60,10 +59,31 @@ pub(super) fn prime() {
     OUT_PATH.fill(runtime_env::PROFILE_OUT_ENV, |raw| {
         NulPath::new(raw.unwrap_or(DEFAULT_PATH))
     });
+    #[cfg(windows)]
+    STOP_EVENT_NAME.fill(runtime_env::PROFILE_STOP_ENV, |raw| {
+        raw.and_then(NulPath::new)
+    });
 }
+
+/// The name of the event a Windows supervisor sets to ask this run to stop,
+/// read in the same single-threaded step as the destination, for the same reason.
+#[cfg(windows)]
+static STOP_EVENT_NAME: os_env::CachedText<Option<NulPath>> = os_env::CachedText::new();
+
+/// Hand `then` the stop event's name, or `None` when the supervisor named none.
+#[cfg(windows)]
+pub(super) fn with_stop_event_name<R>(then: impl FnOnce(Option<&NulPath>) -> R) -> R {
+    STOP_EVENT_NAME.with_cached(|held| then(held.and_then(Option::as_ref)))
+}
+
+/// Held while a dump is written. The `atexit` hook and the stop-request thread can
+/// both write the one file at once, and the second `O_TRUNC` would cut the first
+/// short; the later writer waits and then writes the same tree again.
+static ONE_WRITER: Mutex<()> = Mutex::new(());
 
 /// Write every thread's tree, merged into one set of paths.
 pub(super) fn write_dump() {
+    let _one_writer = ONE_WRITER.lock();
     let mut out = String::with_capacity(INITIAL_DUMP_BYTES);
     out.push_str(profile_format::HEADER);
     out.push('\n');
@@ -78,20 +98,17 @@ pub(super) fn write_dump() {
             let Some(path) = render_path(&nodes, NodeId(index as u32)) else {
                 continue;
             };
-            let live = node.live_bytes.max(0) as u64;
-            out.push_str("node ");
-            out.push_str(&path);
-            out.push(' ');
-            push_u64(&mut out, node.calls);
-            out.push(' ');
-            push_u64(&mut out, node.self_ns);
-            out.push(' ');
-            push_u64(&mut out, node.alloc_bytes);
-            out.push(' ');
-            push_u64(&mut out, live);
-            out.push(' ');
-            push_u64(&mut out, node.peak_live);
-            out.push('\n');
+            profile_format::write_node(
+                &mut out,
+                &path,
+                NodeCounters {
+                    calls: node.calls,
+                    self_ns: node.self_ns,
+                    alloc_bytes: node.alloc_bytes,
+                    live_bytes: node.live_bytes.max(0) as u64,
+                    peak_live: node.peak_live,
+                },
+            );
         }
     }
     // Under the lock rather than copied out of it: the buffer is a kilobyte of
@@ -113,14 +130,14 @@ pub(super) fn write_dump() {
 ///
 /// Sized off [`MAX_VALUE_BYTES`], the bound `os_env` already enforces on the
 /// value this is built from, plus the terminator.
-struct NulPath {
+pub(super) struct NulPath {
     bytes: [u8; MAX_VALUE_BYTES + 1],
 }
 
 impl NulPath {
     /// `None` when `path` does not fit, or contains an interior NUL — which
     /// would make libc see a shorter path than the caller named.
-    fn new(path: &str) -> Option<Self> {
+    pub(super) fn new(path: &str) -> Option<Self> {
         let src = path.as_bytes();
         if src.contains(&0) {
             return None;
@@ -137,7 +154,7 @@ impl NulPath {
         Some(Self { bytes })
     }
 
-    fn as_ptr(&self) -> *const libc::c_char {
+    pub(super) fn as_ptr(&self) -> *const libc::c_char {
         self.bytes.as_ptr().cast()
     }
 }
@@ -235,9 +252,9 @@ pub(super) fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
             let mut path = String::new();
             for (i, id) in ids.iter().rev().enumerate() {
                 if i > 0 {
-                    path.push(';');
+                    path.push(PATH_SEPARATOR);
                 }
-                push_u64(&mut path, u64::from(id.0));
+                profile_format::push_decimal(&mut path, u64::from(id.0));
             }
             return Some(path);
         }
@@ -246,31 +263,9 @@ pub(super) fn render_path(nodes: &[Node], node: NodeId) -> Option<String> {
     None
 }
 
-/// Append a decimal integer without `format!`.
-///
-/// The same discipline the rest of this crate's diagnostics keep: naming
-/// `format!` pulls the formatting machinery into the link line of every
-/// binary that touches this module.
-fn push_u64(out: &mut String, mut value: u64) {
-    if value == 0 {
-        out.push('0');
-        return;
-    }
-    let mut digits = [0u8; 20];
-    let mut len = 0;
-    while value > 0 {
-        digits[len] = b'0' + (value % 10) as u8;
-        value /= 10;
-        len += 1;
-    }
-    for i in (0..len).rev() {
-        out.push(digits[i] as char);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{push_u64, render_path};
+    use super::render_path;
     use crate::profile::tree::{FunctionId, Node, NodeId, ROOT};
 
     fn node(parent: NodeId, fn_id: u32) -> Node {
@@ -283,15 +278,6 @@ mod tests {
             live_bytes: 0,
             peak_live: 0,
         }
-    }
-
-    #[test]
-    fn test_push_u64_writes_the_decimal() {
-        let mut s = String::new();
-        push_u64(&mut s, 0);
-        push_u64(&mut s, 1);
-        push_u64(&mut s, 1234567890);
-        assert_eq!(s, "011234567890");
     }
 
     #[test]

@@ -23,7 +23,6 @@
 | `§0.07` | Narrowing casts — what the proof does not reach yet | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§83` | Un champ typé trait ne porte pas de propriété | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§84` | Modernisation des enums : ce qui bloque encore | 🟡 | Surface du langage — types, syntaxe, ergonomie |
-| `§116` | Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§253` | Aucun paramètre par défaut | 🟡 | Surface du langage — types, syntaxe, ergonomie |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§5.11` | Trait / generics surface — residual edges | 🟢 | Surface du langage — types, syntaxe, ergonomie |
@@ -43,11 +42,25 @@
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | — | Surface du langage — types, syntaxe, ergonomie |
 | `§292` | Aucune constante associée à un type | — | Surface du langage — types, syntaxe, ergonomie |
 | `§293` | `mut` sur un paramètre porte deux sens | — | Surface du langage — types, syntaxe, ergonomie |
-| `§294` | Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier | — | Surface du langage — types, syntaxe, ergonomie |
-| `§295` | Un littéral de tableau ne décaye pas en position d'argument | — | Surface du langage — types, syntaxe, ergonomie |
 | `§296` | L'initialiseur d'un `static` refuse une constante nommée | — | Surface du langage — types, syntaxe, ergonomie |
 | `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | — | Surface du langage — types, syntaxe, ergonomie |
 | `§302` | Ergonomie de surface : les propositions de la seconde revue | — | Surface du langage — types, syntaxe, ergonomie |
+| `§497` | Aucun `assert` d'exécution, et la seule primitive d'abandon dur est un `extern "C"` du module `ffi/` | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§498` | `dyn Trait` est un marqueur qui ne change rien au dispatch | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§499` | Aucune politique de rupture, et rien ne mesure ce que les ruptures cassent | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§507` | Un agrégat n'a qu'un propriétaire : pas de copie implicite, `own` pour transférer, `share` pour partager | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§508` | Trois optimisations dépendent du programme entier, donc changent sans que la ligne change | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§509` | Un getter qui renvoie un champ possédé fuit l'objet entier, sans diagnostic | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§510` | Le contrôle bas niveau s'arrête à `extern "C"` | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§511` | La concurrence expose deux points d'entrée pour un thread, et un `join` qui jette sur le chemin heureux | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§512` | La même intention a plusieurs formes d'appel dans la stdlib | 🟢 | Surface du langage — types, syntaxe, ergonomie |
+| `§513` | `type X = Y` crée un type distinct, pas un alias | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§483` | Un motif de `match` refuse un `struct` valeur alors que la classe marche | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§484` | Surface mémoire : ce qui reste après `share` / `unshare` / `new T[n]` | — | Surface du langage — types, syntaxe, ergonomie |
+| `§485` | Range types, analyse numérique et itération multidimensionnelle | — | Surface du langage — types, syntaxe, ergonomie |
+| `§487` | Une classe atteignable par deux threads seulement via une globale garde un refcount non atomique | 🟠 | Surface du langage — types, syntaxe, ergonomie |
+| `§488` | Une tâche qui se parque en tenant un verrou n'est vue par personne | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§486` | Un cycle de références fortes `Shared<T>` n'est pas détecté | 🟠 | Surface du langage — types, syntaxe, ergonomie |
 | `§263` | L'échec doit voyager dans le flot de valeurs, plus dans un état par thread | 🟠 | Exceptions et erreurs |
 | `§6.12` | LLVM-EH stricte (re-open when inkwell exposes funclets) | — | Exceptions et erreurs |
 | `§15.1` | Exception capture `!` postfix + `Result<T, E>` / `Option<T>` | — | Exceptions et erreurs |
@@ -455,7 +468,7 @@ c'est l'appel qui n'existe pas.
 *Garde proposée* : un gate IR — « toute classe de `owns_heap` ayant au moins un site
 de construction atteignable a une définition de dtor ou un site d'appel ». Un
 échantillon `compile_pass` peut reproduire la forme (`let xs : dyn Boxed[] =
-malloc<dyn Boxed>(1); xs[0] = new Holder();`) mais **ne peut pas porter
+new dyn Boxed[1]; xs[0] = new Holder();`) mais **ne peut pas porter
 `// ALLOC_BALANCED` avant que la fonctionnalité existe** : le manque est réel, et un
 marqueur rouge casserait le balayage. Sa place est `tests/samples/pending_features/`,
 ou l'échantillon compte-gouttes qui atterrit avec la fonctionnalité. En attendant,
@@ -527,85 +540,6 @@ sur `fs::SeekOrigin::END` tant que le chemin module-qualifié n'est pas résolu.
 **Sévérité** : 🟡.
 **Dépendances** : aucune.
 
-### §116 — Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable 🟡
-
-`trait Iterator<T>` est déclaré et documenté
-(`crates/5-stdlib/axle_stdlib/axle/collections/collections.axle`) et **n'a aucun
-implémenteur** dans tout le stdlib `.axle`. `.claude/docs/stdlib/collections.md`
-classe `Iterator`, `Collection`, `List`, `Map`, `Set` sous **« Reserved
-traits »** — des contrats qu'une classe peut nommer, pas une surface qui
-fonctionne. La raison est structurelle, pas un oubli du lowering :
-
-- `HirTypeDef::Trait` est `{ name, methods, extends, span }`
-  (`crates/0-base/axle_hir/src/program/model/type_def.rs`) — **aucun porteur de
-  paramètre de type ni d'argument de type**, là où `Class` porte les deux.
-- L'écriture `class C : Iterator<i32>` perd le `i32` :
-  `crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs` jette les
-  `generic_args` d'un type nommé non-builtin, et
-  `hir_builder/type_def/supertypes.rs` ne mémorise que l'id du trait.
-- Au round-trip des métadonnées stdlib, `next` revient donc en
-  `TypeParam(0)` — non lié — dans toute compilation utilisateur, et la
-  conformance (`hir_checks/trait_conformance.rs`) compare un `TypeParam` non
-  substitué : un implémenteur réel est rejeté (E0029) au lieu d'être accepté.
-
-**Ce qui est bloqué par là** : la clause de désucrage `for (x of it)` sur un
-`Iterator<T>`. Le trait est un protocole à **deux** appels — `hasNext(self) :
-bool` puis `next(self) : T` — donc la forme correcte est
-`while (it.hasNext()) { let x = it.next(); … }`, réévaluant la garde à chaque
-tour (le récepteur est un `self` emprunté, les appels répétés sont légaux). Un
-`while (true) { let x = it.next(); … }` ne se termine jamais. Or cette forme a
-besoin du type de `x`, c'est-à-dire exactement du `T` que le binding manquant
-fournirait : le fait que le désucrage doit lire est le fait absent.
-
-`for (x of ch)` sur un `Chan<T>` garde son échappatoire — une boucle `while`
-explicite sur `recv()` — et n'en dépend donc pas.
-
-**Ce que ça demande** : un porteur d'arguments de type sur l'arête classe→trait
-(ou sur `HirTypeDef::Trait`), substitué à la conformance **et** au site de
-désucrage, plus au moins un implémenteur concret pour que la substitution ait
-quelque chose à mordre. C'est une fonctionnalité de traits/génériques, pas une
-clause de lowerer — elle appartient à ce propriétaire-là.
-
-À trancher au passage : `.claude/docs/stdlib/collections.md` écrit que la
-conformance « enforces the required method set » pour ces traits réservés. C'est
-vrai d'un trait non générique (`Closeable`) et non vérifié pour un trait
-générique — la page et le code doivent dire la même chose (CONV-035).
-
-**Garde qui le tiendrait fermé** : un sample `compile_pass` qui itère un
-implémenteur concret de `Iterator`, avec son homologue `compile_fail`
-aujourd'hui.
-
-**Où** : `crates/0-base/axle_hir/src/program/model/type_def.rs` (`HirTypeDef::Trait`),
-`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs` (jette les `generic_args`),
-`crates/2-sema/axle_sema/src/hir_builder/type_def/supertypes.rs` (ne garde que l'id du trait),
-`crates/2-sema/axle_sema/src/hir_checks/traits/trait_conformance.rs` (E0029),
-`crates/5-stdlib/axle_stdlib/axle/collections/collections.axle` (`trait Iterator<T>`).
-**Docs** : `.claude/docs/stdlib/collections.md` (« Reserved traits »).
-**Repro** : `trait Wrap<T> { fn w(self, v : T) : i32; }` puis
-`class A : Wrap<i32> { … fn w(self, v : i32) : i32 … }` → E0029.
-**Ce qui bloque** : aucun porteur d'arguments de type sur l'arête classe→trait, donc
-`next` revient non lié (`TypeParam(0)`) au round-trip des métadonnées stdlib.
-**Garde** : le `compile_pass` / `compile_fail` décrits ci-dessus ; à ajouter dans `tests/samples/`.
-**Taille** : L (fonctionnalité traits/génériques).
-**Sévérité** : 🟡 (le `for … of` sur `Iterator<T>` et la conversion par trait sont fermés).
-**Dépendances** : §257 (conversion d'erreur au wrap).
-
-**Deuxième conséquence, mesurée : la conversion d'erreur par trait est
-inexprimable.** Le même manque interdit d'écrire le `impl From<E> for T` dont le
-`?` de Rust se sert pour convertir à la propagation (§257, le wrap). Un trait
-générique et une implémentation **correcte** de ses méthodes sont refusés :
-
-```axle
-trait Wrap<T> { fn w(self, v : T) : i32; }
-class A : Wrap<i32> { constructor() { } fn w(self, v : i32) : i32 { return v; } }
-```
-
-→ `E0029: method 'w' on class 'A' does not match the signature declared by trait
-'Wrap'` : le `i32` a été jeté à l'arête `:`, donc la conformance compare
-`w(self, TypeParam)` à `w(self, i32)`. Toute conversion qui passerait par un
-trait est donc fermée tant que cette entrée l'est — ce qui est l'argument de la
-clause `from(…)` portée par la classe elle-même plutôt que par un trait.
-
 ### 253. Aucun paramètre par défaut 🟡
 
 `Parameter` porte `{ name, param_type, ownership, span, noalias }` — **aucun champ
@@ -642,6 +576,10 @@ d'évaluation d'un défaut qui suit un argument nommé.
 **Dépendances** : §302 (ergonomie de surface), §15.5.
 
 ### 112. Un motif de `match` ne couvre ni un tuple ni un littéral flottant 🟢
+
+> **Décidé (revue API 2026-11)** : le motif de **tuple** est requis
+> (`match (x, y) { (0, 0) => …, (_, 0) => …, … }`). La règle de couverture d'un
+> produit reste le bloqueur ; le flottant reste hors périmètre.
 
 `axle_ast::pattern::Pattern` porte sept formes — `Variant`, `Literal`,
 `Binding`, `Wildcard`, `Or`, `Range`, `Struct` — et ni un produit à N
@@ -946,34 +884,31 @@ boucle étiquetée). Décision de surface seulement : la syntaxe du label.
 ### 252. Un mot réservé est réservé partout, et le diagnostic ne le dit pas 🟢
 
 `KEYWORDS` (`crates/1-frontend/axle_lexer/src/keywords.rs`) est une liste **plate**,
-et elle contient `type`, `of`, `malloc`, `free`, `drop`, `super`. Trois d'entre eux
-ne sont significatifs que dans **un** contexte : `of` n'a de sens que dans
-`for (x of xs)`, et `malloc` / `free` ne sont pas des mots-clés du langage mais des
-**builtins** atteints par résolution.
+et elle contient `type`, `of`, `drop`, `super`. `of` n'a de sens que dans
+`for (x of xs)`, et `drop` que devant un opérande (`drop x;`) ou comme nom du
+destructeur.
 
-Le refus se paie deux fois — un nom impossible (`BytePool::free()`,
-`BitmapFont::of(face)`, tout champ nommé `type`) et un message qui **pointe le nom
+Le refus se paie deux fois — un nom impossible (`BitmapFont::of(face)`, tout champ
+nommé `type`) et un message qui **pointe le nom
 sans dire qu'il est pris**, ce qui envoie l'auteur chercher une faute de frappe là
 où il y a une collision.
 
 **Pour le fermer** : un diagnostic qui nomme le mot réservé ; un `of` **contextuel**
-(seul le parseur d'en-tête de `for` le reconnaît) ; `malloc` / `free` rendus à
-l'identifiant, leur appel restant résolu comme builtin — à trancher, parce que la
-résolution d'un nom libre contre un builtin n'est pas la même chose qu'un mot-clé.
+(seul le parseur d'en-tête de `for` le reconnaît) ; `drop` contextuel, comme
+`share` et `unshare`.
 
 **Garde** : un `compile_fail` par mot, dont le message le nomme, et un
-`compile_pass` qui déclare une méthode `free` sur une classe utilisateur.
+`compile_pass` qui déclare une méthode `of` sur une classe utilisateur.
 
 **Où** : `crates/1-frontend/axle_lexer/src/keywords.rs` (`KEYWORDS`, liste plate :
-`type`, `super`, `drop`, `malloc`, `free`, `of`), `crates/1-frontend/axle_parser/src/parser/cursor.rs`
+`type`, `super`, `drop`, `of`), `crates/1-frontend/axle_parser/src/parser/cursor.rs`
 (`expect_identifier`, qui accepte déjà `shared` / `ptr` / `new` / `self` comme
 noms), `crates/1-frontend/axle_parser/src/messages.rs`.
 **Docs** : `.claude/docs/language/` (surface des mots réservés) ; `tests/programs/smalt/LIMITATIONS.md` §2.3 (cas vécu).
-**Repro** : une méthode `free(arr)` ou `BitmapFont::of(face)` — le parseur rejette
-le nom. Constat vérifié : `expect_identifier` accepte quatre mots-clés en nom et
-rejette les six autres de la liste.
+**Repro** : `BitmapFont::of(face)` ou `let of = 1;` — le parseur rejette
+le nom.
 **Ce qui bloque** : décision de surface (quels mots restent réservés ; `of`
-contextuel ; `malloc` / `free` en identifiants résolus comme builtins). Le
+et `drop` contextuels). Le
 message de diagnostic : `> **À reconfirmer :**` le texte exact de
 `messages::expected_identifier` n'a pas été relu pour cette entrée.
 **Taille** : M.
@@ -1065,7 +1000,7 @@ permanent or doing a stdlib-wide migration to typed widths.
 
 ### 15.5 Syntax coherence sweep — résidu
 
-Source : [`../audit/design/language/syntax-propositions-ouvertes.md`](../audit/design/language/syntax-propositions-ouvertes.md)
+Source : [`../audit/proposals/language/syntax-propositions-ouvertes.md`](../audit/proposals/language/syntax-propositions-ouvertes.md)
 — les propositions encore ouvertes, côté syntaxe comme côté sema.
 PROP-068 (async lambda parsing) stays gated on closures.
 Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
@@ -1073,10 +1008,10 @@ Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
 [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md)
 §2.
 
-Ce qui reste ouvert du catalogue de cohérence de syntaxe tient en cinq
+Ce qui reste ouvert du catalogue de cohérence de syntaxe tient en trois
 entrées, chacune reproduite :
 
-- PROP-049 : `?.` sur un **index**. `SafeMethodCall` et `SafeFieldAccess`
+- PROP-049 : `?[idx]`, l'accès indexé nullable. `SafeMethodCall` et `SafeFieldAccess`
   existent (`axle_ast::expression`, construits dans
   `axle_parser::expressions::postfix`) ; `SafeIndexAccess` n'existe pas —
   `Token::SafeNav` ne branche que sur `(` ou un identifiant.
@@ -1084,19 +1019,12 @@ entrées, chacune reproduite :
   est une erreur de parse.
 - PROP-029 : `parse_field_separator` accepte toujours indifféremment `,`, `;`
   ou rien entre deux champs — le corpus a été normalisé, pas la grammaire.
-- PROP-057 : un `use` **module-qualifié** est rejeté — seul l'import
-  item-par-item est accepté, le binding d'un namespace de module n'est pas
-  résolu (`use std::math; math::sqrt(2.0);` ne passe pas, §5.1 chemin 1).
-  Surface le binding quand `use <module-path>;` est écrit, en parcourant les
-  exports du module pour résoudre `alias::name` (sema).
 
 Each proposition is independent.
 
 - **PROP-049 (`?.` sur un index)** — **Où** : `crates/1-frontend/axle_parser/src/expressions/postfix.rs` (construction de `SafeMethodCall` / `SafeFieldAccess`), `crates/1-frontend/axle_ast/src/expression/` (pas de `SafeIndexAccess` trouvé). `Token::SafeNav` existe (`axle_lexer/tests/operators.rs`). **Docs** : `.claude/docs/language/` (opérateurs, `?.`). **Ce qui bloque** : décision de forme (`a?[i]`) puis un nœud AST / HIR. **Garde** : un `compile_pass` `arr?[0]` et un `compile_fail` hors nullable. **Taille** : M. **Dépendances** : `T | null` (§21.8 pour la nullabilité de valeur).
 - **PROP-047 (sous-motif littéral dans un variant)** — **Où** : `crates/1-frontend/axle_parser/` (motif `Some(…)`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`. **Docs** : `.claude/docs/language/` (match). **Ce qui bloque** : le motif de variant n'accepte qu'un lieur ; `Some(0)` est une erreur de parse. **Garde** : `compile_pass` `match o { Some(0) => … }`. **Taille** : M. **Dépendances** : §112 (couverture des motifs).
 - **PROP-029 (séparateur de champs)** — **Où** : `crates/1-frontend/axle_parser/` (`parse_field_separator`). **Ce qui bloque** : la grammaire accepte `,`, `;` ou rien ; le corpus est normalisé, pas la grammaire. **Garde** : `compile_fail` pour un séparateur refusé (à choisir). **Taille** : S. **Dépendances** : `axle_fmt` (sortie canonique).
-- **PROP-057 (`use` module-qualifié)** — **Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs`, résolution d'import sema. **Docs** : `.claude/docs/stdlib/numeric.md`. **Ce qui bloque** : la section 5 du ledger dit « module-qualified import access est livré » ; aucun sample `tests/samples/` n'appelle `math::sqrt(`. **Garde** : un `compile_pass` `use std::numeric::math; math::sqrt(2.0);`. **Taille** : S si livré ; sinon M.
-- > **À reconfirmer (PROP-057)** : la contradiction entre l'en-tête de la section 5 et cette puce n'est pas tranchée ; l'entrée n'est pas supprimée sans preuve (le compile_pass ci-dessus la tranche).
 
 ### §27 — La confidentialité des champs s'arrête au seuil du stdlib
 
@@ -1255,74 +1183,6 @@ ou rendre le paramètre non réassignable, ce qui interdit `args[i] = …`).
 
 ---
 
-### 294. Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier
-
-L'échelle `(rien) → pub(derived) → pub(file) → pub(crate) → pub` est bien conçue, mais
-le défaut d'un membre de `class` est **la classe**, là où celui d'un `struct` est **le
-fichier**. Dans une bibliothèque découpée en modules, l'unité de travail est le fichier,
-donc presque chaque membre porte un marqueur explicite : smalt écrit **586 restrictions
-explicites** (491 `pub(crate)` + 95 `pub(file)`) sur 1 544 marqueurs de visibilité.
-
-Le raisonnement du `struct` (« un struct *est* son état, le cacher du fichier qui l'a
-écrit rendrait le littéral inécrivable ») vaut aussi pour une méthode de classe. La
-proposition est un **revirement** : défaut au fichier pour les deux formes, `pub(derived)`
-reste la règle fine, et « privé à la classe » devient un mot explicite. C'est une
-rupture — à mettre dans un lot, pas à faire seule.
-
-**Repro** : compter les `pub(crate)` d'un crate à plusieurs modules ; `class C { fn f(self)
-{} }` est privé à `C` alors que `struct S { f : i32 }` est visible dans tout le fichier.
-
-**Garde** : un `compile_pass` qui atteint `C.f` depuis un autre fichier du même crate
-sans marqueur.
-
-**Où** : `crates/1-frontend/axle_parser/src/declarations/structs/class.rs` (un
-membre sans marqueur est `Visibility::Private` dans l'AST, test
-`test_parse_class_method_without_marker_is_private`), `crates/1-frontend/axle_parser/src/declarations/mod.rs`
-(`Visibility::Private` par défaut), `crates/0-base/axle_ast/src/declaration/mod.rs`
-(l'échelle `pub(file)` / `pub(crate)`).
-**Docs** : `.claude/docs/language/declarations.md` (visibilité).
-**Ce qui bloque** : une rupture de surface (défaut au fichier pour `class` comme
-pour `struct`) ; à livrer dans un lot, pas seule.
-> **À reconfirmer :** le compte de marqueurs de smalt (586 restrictions sur 1 544)
-> vient de la revue, non re-compté ici.
-**Taille** : M.
-**Sévérité** : faible (ergonomie ; la restriction explicite reste possible).
-**Dépendances** : §27 (confidentialité des champs au seuil du stdlib), §79 (visibilité de répertoire).
-
----
-
-### 295. Un littéral de tableau ne décaye pas en position d'argument
-
-`takes([1, 2, 3])` est **E0001** alors que `let t : i32[] = [1, 2, 3]; takes(t);`
-compile. Le littéral a un type `T[N]` et le paramètre veut un `T[]` : c'est une
-coercition de **décrayage** que le compilateur fait déjà partout ailleurs (au `let`, au
-`return`). smalt a dû republier ses tables de glyphes comme **fonctions** pour contourner
-le trou (LIMITATIONS §2.15).
-
-**Repro** : `fn takes(a : i32[]) : void {} fn main() : i32 { takes([1, 2, 3]); return 0; }`
-→ E0001.
-
-**Garde** : un `compile_pass` qui passe un littéral là où un `T[]` est attendu, et un
-`compile_fail` qui garde le refus d'un littéral vers un `T[N]` de taille différente.
-
-**Où** : `crates/2-sema/axle_sema/src/assignability/rules.rs` (`array_compatible_for_init`,
-restreint à `AssignContext::VariableInit`), `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/`
-(le site d'argument), `tests/programs/smalt/LIMITATIONS.md` §2.15 (le contournement).
-**Docs** : `.claude/docs/sema/typing/assignability.md` (la règle `HeapOwned<T> → T[]`
-en `VariableInit` seulement).
-**Repro** : `fn takes(a : i32[]) : void {} fn main() : i32 { takes([1, 2, 3]); return 0; }`
-→ E0001 (répété à la lecture de la revue ; non ré-exécuté).
-**Ce qui bloque** : un choix de sûreté, pas un oubli. La règle est volontairement
-réservée à l'initialisation : un `T[]` porte un en-tête `[capacité | longueur]` que
-l'indexation contrôlée lit, et un tableau statique n'en a pas. Un décrayage d'argument
-doit donc **matérialiser** le littéral en tableau tas, pas le réinterpréter.
-> **À reconfirmer :** la revue cite aussi le décrayage au `return` ; non vérifié ici.
-**Taille** : M.
-**Sévérité** : moyenne (contournement par fonctions dans smalt).
-**Dépendances** : §302.
-
----
-
 ### 296. L'initialiseur d'un `static` refuse une constante nommée
 
 L'initialiseur d'un champ `static` doit être un littéral (« un littéral, éventuellement
@@ -1399,19 +1259,18 @@ libère à la main ce que le compilateur libère aussi).
 
 ### 302. Ergonomie de surface : les propositions de la seconde revue
 
-Une seconde revue, indépendante, a relevé sept propositions presque gratuites par rapport
+Une seconde revue, indépendante, a relevé des propositions presque gratuites par rapport
 à leur effet, que la première reprend en bloc. Aucune n'est un chantier : ce sont des
 décisions de grammaire et de résolution, chacune avec son repro.
 
 | # | Proposition | Effet | Repro |
 |---|---|---|---|
 | 1 | **Membre implicite `.Variant`** quand le type attendu est connu (`match e.kind { .Quit => … }`) | retire le bruit `Enum::` d'un fichier entier | `match e.kind { .Quit => … }` est une erreur de parse |
-| 2 | **`fn main() ! E`** (affiche l'erreur, sort avec 1) | supprime le wrapper `main → try { return run(); } catch …` répété dans chaque exemple | `fn main() ! E` est refusé |
-| 3 | **Inférence depuis la cible** (`let l : ArrayList<i32> = new ArrayList();`) | la ligne la plus répétée de la doc | `new ArrayList()` sans argument de type est E0001 |
-| 4 | **Littéraux de collection** (`[a, b, c]` → `ArrayList<T>` / `HashMap<K,V>`) | le motif `new` + trois `add` disparaît | `let l : ArrayList<i32> = [1, 2, 3];` échoue |
-| 5 | **`using`** (TS 5.2) : `using f = open(p);` | retire des paires `let` / `defer` ; E0511 l'accepte comme preuve | `using` ne parse pas |
-| 6 | **`! A \| B`** au lieu de `! A, B` | aligne le séparateur sur `T \| null` et `catch e : A \| B` | `fn f() : i32 ! A \| B` ne parse pas |
-| 7 | **Dédup des déclarations `extern "C"`** | supprime les symboles suffixés (`malloc.1`) | deux `extern "C"` du même nom dans un crate |
+| 2 | **Inférence depuis la cible** (`let l : ArrayList<i32> = new ArrayList();`) | la ligne la plus répétée de la doc | `new ArrayList()` sans argument de type est E0001 |
+| 3 | **Littéraux de collection** (`[a, b, c]` → `ArrayList<T>` / `HashMap<K,V>`) | le motif `new` + trois `add` disparaît | `let l : ArrayList<i32> = [1, 2, 3];` échoue |
+| 4 | **`using`** (TS 5.2) : `using f = open(p);` | retire des paires `let` / `defer` ; E0511 l'accepte comme preuve | `using` ne parse pas |
+| 5 | **`! A \| B`** au lieu de `! A, B` | aligne le séparateur sur `T \| null` et `catch e : A \| B` | `fn f() : i32 ! A \| B` ne parse pas |
+| 6 | **Dédup des déclarations `extern "C"`** | supprime les symboles suffixés (`malloc.1`) | deux `extern "C"` du même nom dans un crate |
 
 Deux propositions de la même liste sont **déjà au ledger** et ne sont pas dupliquées :
 les paramètres par défaut (§253) et la découverte automatique des modules (§254).
@@ -1427,12 +1286,352 @@ refusée.
 **Ce qui bloque** : chaque proposition est une décision de grammaire ou de résolution ;
 aucune n'a de prérequis mécanique commun. Le premier geste sans décision : écrire le
 `compile_fail` qui fixe la forme refusée aujourd'hui.
-> **À reconfirmer :** les sept repros du tableau ne sont pas ré-exécutés ici ; la
-> ligne 5 (`using`) s'appuie sur l'absence du mot dans `KEYWORDS`, pas sur le message
+> **À reconfirmer :** les repros du tableau ont été rejoués sur le binaire, sauf la ligne 4 (`using`), qui s'appuie sur l'absence du mot dans `KEYWORDS`, pas sur le message
 > du parseur.
-**Taille** : S à M selon la proposition (1, 6 et 7 sont S ; 3 et 4 sont M ; 2 et 5 sont M).
+**Taille** : S à M selon la proposition (1, 5 et 6 sont S ; 2 et 3 sont M ; 4 est M).
 **Sévérité** : faible (ergonomie).
 **Dépendances** : §253 (défauts de paramètres), §254 (découverte des modules), §300 (`Thread` au prélude), §297 (`drop()`).
+
+---
+
+### §497. Aucun `assert` d'exécution, et la seule primitive d'abandon dur est un `extern "C"` du module `ffi/` 🟡
+
+Abandonner dur un programme (un invariant qu'on ne veut pas voir rattrapé) ne s'écrit qu'avec
+`std::ffi::runtime::panicMsg`, une déclaration étrangère brute typée `void`. Les assertions
+rattrapables existent (`requireTrue`, `checkState`, `fail` de `std/core/checks` lèvent une
+`IllegalArgumentException` ou `IllegalStateException`) ; une assertion qui **ne se rattrape pas**
+n'a pas de nom. Les huit assistants de `checks` n'indiquent pas non plus *quand* les appeler.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/core/checks.axle`, `crates/4-runtime/axle_runtime/src/exception/panic.rs`.
+**Docs** : `.claude/docs/stdlib/core.md` (`std/core/checks`) ; `.claude/docs/stdlib/surface-convention.md`.
+
+**Ce qui bloque** : rien de mécanique. Une décision de surface : `std::sys::panic` (ou `fail`)
+et `assert(cond, msg)` par-dessus, et le renommage de `checks` autour de ce que l'appelant
+promet. `static_assert` (§73) est l'autre moitié ; le type `Never` (I-19, §472) est ce qui
+permettrait à l'abandon de tenir une position de valeur.
+
+**Taille** : S. **Sévérité** : ergonomie.
+
+**Garde** : un `compile_pass` qui appelle `assert(true, …)` ; un échantillon qui l'échoue et
+sort avec le code d'abandon, sans passer par un `catch`.
+
+---
+
+### §498. `dyn Trait` est un marqueur qui ne change rien au dispatch 🟢
+
+Une valeur typée par un trait se dispatche déjà dynamiquement (RTTI) : le parseur pose un
+drapeau `is_dyn` sur le type nommé et rien d'autre ne le lit pour décider d'une émission. Le mot
+laisse croire à une distinction (pointeur épais, vtable) que le compilateur ne fait pas, et le
+tour utilisateur l'enseigne comme si elle existait.
+
+**Où** : `crates/1-frontend/axle_parser/src/` (la pose du drapeau), `.claude/docs/sema/typing/traits-and-generics/dispatch.md`.
+**Docs** : `docs/src/language/generics-and-traits.md` ; `.claude/audit/proposals/codegen/trait-global-vtables.md` (le tableau de vtables qui donnerait un sens au mot).
+
+**Ce qui bloque** : un choix. Soit on livre le pointeur épais (chantier identifié, qui
+recoupe `trait-global-vtables`), soit on retire le mot du tour et de l'index des concepts.
+
+**Taille** : S pour retirer, L pour livrer. **Sévérité** : cohérence.
+
+**Garde** : si retiré, un `compile_fail` sur `dyn` ; si livré, un échantillon dont l'IR montre le pointeur épais.
+
+---
+
+### §499. Aucune politique de rupture, et rien ne mesure ce que les ruptures cassent 🟡
+
+Le projet a enchaîné des ruptures sans canal de migration autre que la phrase du `CHANGELOG` :
+`Task<T>` vers `Future<T>` et `.join()` vers `await` (0.16), le `let` immuable réaffecté (0.17),
+puis trois changements cassants en un jour le 3 novembre 2026 (positions et tailles de
+`ArrayList` en `i64`, parseurs stricts, saturation de la date), et `drop p;` en remplacement de
+`free(p)`. La bibliothèque vitrine ne compile plus sur `main` (§255). Le corpus d'intégration est
+interne : **personne ne sait combien de programmes externes ces ruptures cassent**.
+
+**Où** : `CHANGELOG.md` (rubrique `Breaking`), `crates/6-tools/axle_cli/src/` (aucune commande de migration).
+**Docs** : `.claude/audit/decisions/README.md` (le registre où la décision se consigne).
+
+**Ce qui bloque** : une décision à écrire avant la prochaine vague cassante : gel de la surface,
+avertissement daté avant rupture, ou `axle migrate --from <version>` pour les ruptures
+mécaniques (`Task<T>` vers `Future<T>`, `.join()` vers `await` en sont). Et une mesure à
+faire d'abord : compiler `tests/programs/` et les bibliothèques externes connues contre la
+version précédente et la suivante.
+
+**Taille** : M (la mesure), L (`axle migrate`). **Sévérité** : confiance des utilisateurs.
+
+**Garde** : chaque entrée `Breaking` du `CHANGELOG` porte sa phrase de migration ; la mesure est
+rejouée avant de fermer une vague.
+
+---
+
+### §472. Les constats de la revue RFC-AXLE-2026-11 (surface du langage)
+
+Une troisième revue indépendante — audit statique de doc.axle-lang.dev, v0.18.3,
+sans exécution du compilateur (fiche source :
+[`../audit/reviews/LANGUAGE_REVIEW_2026-11-03.pdf`](../audit/reviews/LANGUAGE_REVIEW_2026-11-03.pdf)) —
+a relevé 26 constats de cohérence syntaxique et d'ergonomie, lus au prisme d'une
+seule question : pour un même besoin, le langage offre-t-il un seul idiome ? Sa
+thèse : aucun choix n'est fatal isolément ; leur somme fait que « venir de Java,
+TypeScript ou Rust » ne dispense d'aucun désapprentissage. Le socle (match
+exhaustif, nullabilité opt-in, ensembles d'erreurs `: R ! E`, defer,
+try-with-resources) n'est pas remis en cause.
+
+Comme pour la seconde revue (§302), la parole d'une review ne compte pas, le
+fichier qu'elle cite compte : cinq constats ont été revérifiés contre la source du
+jour (les codes E0761 et E0517, l'abort de la division flottante, le protocole
+« value; » du catch, la résolution des modules par segment final) et tiennent tous
+en 0.19. Les autres portent le marqueur d'en bas.
+
+| PDF | Constat | Sévérité | Repro (forme refusée ou surprenante aujourd'hui) | Ledger |
+|---|---|---|---|---|
+| I-01 | `==` change de sens selon le récepteur : tag (enum), contenu (string), adresse (classe), refus (struct, tuple, tableau, SIMD) ; `===` exige le même type statique et compare aussi le contenu des chaînes | 🔴 | `p == q` sur deux structs → E0761 ; le contenu d'une classe : `@derive(Eq)` puis `equals()`, jamais `==` | nouveau |
+| I-02 | `==` convertit silencieusement ses opérandes (« converts operands, widening, nullable payloads ») | 🟠 | `let n : i64 = 1; let m : i32 = 2;` puis `n == m` passe par widening silencieux | §5.7 |
+| I-03 | Division flottante par zéro : abort du processus, contre l'IEEE-754 que le langage revendique | 🟠 | `let w : f64 = x / 0.0;` → E0019 au littéral, abort (code 1) à l'exécution | nouveau |
+| I-04 | Le deux-points porte au moins sept rôles, et deux conventions d'espacement cohabitent (params `a : i32`, labels `(w: i32)`) | 🟠 | `fn clientSize() : (w: i32, h: i32)` — les deux orthographes dans une signature | nouveau |
+| I-06 | La liste après le nom déclare trois choses selon le mot-clé : base d'abord (class), backing d'abord (enum), base (exception) | 🟡 | `enum Level : i8, Area { … }` — le premier élément change de nature | nouveau |
+| I-07 | Deux protocoles d'instanciation : `new Texture(128)` obligatoire, `throw new NotFound(path)` refusé | 🟡 | `throw new NotFound(path);` → E0001 | nouveau |
+| I-08 | Visibilité par défaut divergente : un membre de struct non marqué est visible dans tout le fichier, un membre de class est privé | 🟡 | `struct Vec2 { x : i32; y : i32; }` — x, y visibles dans tout le fichier | §294 |
+| I-09 | Deux niveaux d'expression constante : `const` au littéral seul, default de struct aux opérateurs sur littéraux | 🟡 | `const PAGE : i32 = 2 * 8;` → E0720, là où un champ de struct l'accepte | §296 |
+| I-10 | `if` est une instruction, pas une expression ; le choix d'une valeur passe par `?:` ou un match à deux bras | 🟠 | `let x = if (c) { a } else { b };` ne s'écrit pas | §71 (voisin) |
+| I-11 | `for…of` refusé sur string, range stocké, itérateur typé par trait — trois refus là où les ranges sont « first-class values » | 🟠 | `let r = 0..n; for (i of r) { }` → E0517 | §230 (voisin) |
+| I-12 | `break` / `continue` non labellisés : sortir de deux boucles passe par un drapeau booléen | 🟡 | `outer: for … { break outer; }` ne parse pas | §251 |
+| I-13 | Backticks et guillemets lexent le même jeton et interpolent tous deux `${…}` ; le backtick n'apporte que le multi-ligne | 🟢 | `` println(`hi ${name}`) `` identique au guillemet | nouveau |
+| I-14 | Payload d'enum : refuse struct, tuple, tableau fixe, vecteur et l'enum portant payload — pas d'ADT récursif, donc pas d'AST | 🔴 | `enum Expr { Num(f64), Add(Expr, Expr) }` → E0001 | §78, §84 |
+| I-15 | `@derive` refusé sur struct et enum (E0012), sur classe générique et exception — le boilerplate qu'il existe pour tuer est préservé sur les types de données | 🟠 | `@derive(Eq)` devant `struct Point { … }` → E0012 | nouveau |
+| I-16 | Labels d'arguments figés (E0745), pas de valeurs par défaut, surcharges de constructeurs ambiguës (E0774) | 🟠 | `checker(cells: 1, size: 2)` → E0745, bien que tout soit labellisé | §253 (défauts) |
+| I-17 | Le même hors-bornes emprunte quatre canaux : `a[i]` abort (non rattrapable), `get` → `T \| null`, `set` → `bool`, `removeAt` → exception vérifiée | 🟠 | `xs.removeAt(10)` lève là où `xs.get(10)` rend null | nouveau |
+| I-18 | Le handler d'un `expr catch` doit finir par une instruction-valeur (`value;`), signalée par E0001 générique | 🟡 | `parse(text) catch _ { println("err"); }` → E0001 | nouveau |
+| I-19 | `panicMsg` est un import FFI typé `void` : le compilateur ignore qu'il ne revient pas ; pas de type Never, le narrowing ne peut pas s'appuyer dessus | 🟡 | `if (x == null) { panicMsg("null"); } return x.value;` — le flux ne sait rien | nouveau |
+| I-21 | `mut` marque trois contrats (binding réassignable, paramètre écrit par le callee, récepteur) ; ce que mute `mut p` sur une struct copiée par valeur n'est pas écrit | 🟡 | `fn translate(mut rect : Rectangle, …) { rect.w = …; }` | §293 |
+| I-23 | Lambdas bridées : captures scalaires et `Shared` seulement ; self (E0700), capture owning (E0731), écriture dans une capture (E0733), spawn/await (E0734), pas d'async lambda | 🟠 | `let g = () => self.value;` → E0700 | §3.5 |
+| I-24 | Les orthographes courtes de modules se résolvent par unicité globale du segment final : une version de la stdlib peut casser un import sans qu'aucune ligne locale n'ait changé | 🟡 | `use std::math;` résout `std::numeric::math` aujourd'hui, E0014 le jour d'une collision | nouveau |
+| I-25 | E0001 est un code fourre-tout : huit diagnostics au moins (non-exhaustif, bornes mixtes, payload refusé, garde non booléenne, handler sans valeur, downcast non prouvé, …) | 🟡 | Chercher E0001 dans la doc ne mène à rien d'unique ; aucun texte d'aide stable pour les éditeurs | nouveau |
+| I-26 | Trois grammaires d'arguments d'annotation : positionnel (`@derive`), nom-colon (`@vectorize(width: 4)`), nom-égal (`@link(symbol = "write")`) | 🟢 | `@link(symbol = "write")` contre `@vectorize(width: 4)` | nouveau |
+
+La revue en comptait vingt-six ; I-05 (`self` explicite) est tranché (il le reste, `.claude/audit/decisions/`) ; I-20 (`malloc` comme orthographe du tableau) et I-22 (deux
+vocabulaires pour `Shared`) sont livrés (`new T[n]`, `share` / `unshare`) et retirés. Treize
+constats sur vingt-trois sont nouveaux au ledger ; les dix autres ont déjà
+leur entrée — dont deux seulement voisines (§71, §230) — et le renvoi ci-dessus
+suffit : ne pas les dupliquer. La revue range
+elle-même les remédiations en trois phases : corrections de documentation
+immédiates (l'espacement des annotations, une page « Equality » unique, E0001
+décliné en codes nommés), évolutions additives pour la série 0.x en commençant par
+I-14 — c'est le constat qui conditionne les usages réels du `match` — puis
+l'égalité (I-01/I-02) et l'unification des canaux d'erreur (I-17), cassantes
+réservées à v1.0, la seule fenêtre où elles sont gratuites.
+
+**Ce qui bloque** : chaque constat est une décision de grammaire, de résolution ou
+de stdlib — aucune n'a de prérequis mécanique commun, et les cassantes attendent
+l'arbitrage v1.0. Le premier geste sans décision : écrire le `compile_fail` qui
+fixe la forme refusée aujourd'hui, comme pour §302. Les deux critiques ont chacune
+une entrée qui porte déjà l'analyse de représentation (§78) et le plan de
+modernisation (§84) : c'est là qu'il faut travailler, pas ici.
+
+**Garde** : un `compile_pass` par forme retenue, un `compile_fail` par forme
+refusée ; pour I-17, un test stdlib qui refuse qu'une même condition d'erreur
+traverse deux canaux.
+
+**Où** : `crates/1-frontend/axle_parser/src/` (I-10, I-11, I-12, I-13, I-16,
+I-18), `crates/2-sema/axle_sema/src/error/` (I-01, I-02, I-03, I-25),
+`crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs` (I-24),
+`crates/5-stdlib/axle_stdlib/axle/collections/` (I-17),
+`docs/src/language/tour.md` et les neuf pages qu'il expansse (la moitié des
+remédiations de la phase 0 sont de la doc).
+**Docs** : `.claude/docs/language/` (la surface : `match`, enums, exceptions),
+`.claude/docs/errors/codes/` (E0001, E0019, E0517, E0761, E0772).
+> **À reconfirmer :** l'audit est statique et porte la v0.18.3 ; la review du
+> 2026-10-14 avait 11 constats faux sur 31 contre la source du jour. Cinq sont
+> revérifiés ici (voir l'introduction) ; les treize « nouveau » ne le sont pas
+> un à un — chacun l'est au moment où on travaille dessus, par son `compile_fail`.
+**Taille** : S à L selon le constat (I-14 est déjà coté M à L sous §78 ; I-23 est
+L ; la moitié des cassantes sont S).
+**Sévérité** : deux critiques (I-01, I-14), neuf hautes, le reste moyen ou bas.
+**Dépendances** : §78, §84 (I-14), §3.5 (I-23), §251 (I-12), §253 (I-16),
+§293 (I-21), §294 (I-08), §296 (I-09), §5.7 (I-02), §71 (I-10), §230 (I-11),
+§302 (la seconde revue, mêmes règles de garde).
+
+---
+
+### 483. Un motif de `match` refuse un `struct` valeur alors que la classe marche
+
+`match p { P { x: v, y: _ } => v }` sur un `struct` valeur rend **E0776**
+(« a value-type struct has no pointer for the pattern to read through ») ;
+le même motif sur une `class` compile. Le `let (a, b) = pair` déstructure un
+tuple, mais `match pair { (x, y) => … }` est une erreur de parse (le motif de
+tuple est §112).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`
+(le motif de struct lit les champs à travers un pointeur),
+`crates/1-frontend/axle_parser` (pas de forme produit dans `Pattern`).
+
+**Docs** : `.claude/docs/language/patterns.md`, `.claude/docs/sema/` (match).
+
+**Repro** :
+```axle
+struct P { x : i32; y : i32; }
+class  Q { pub x : i32; pub y : i32; constructor() { self.x = 1; self.y = 2; } }
+fn main() : i32 {
+    let p = P { x: 1, y: 2 };
+    let a = match p { P { x: v, y: _ } => v };   // ✗ E0776
+    let q = new Q();
+    let b = match q { Q { x: v, y: _ } => v };   // ✓
+    return a + b;
+}
+```
+
+**Ce qui bloque** : le lowering d'un motif de struct doit lire les créneaux
+inline (ou copier la valeur) au lieu de déréférencer un pointeur. Le motif de
+tuple (§112) reste indépendant : sa règle de couverture est le bloqueur.
+
+**Garde** : un `compile_pass` qui déstructure un `struct` valeur dans un `match`,
+et un `compile_fail` pour le motif de tuple tant que §112 n'est pas livré.
+
+**Taille** : M. **Sévérité** : moyenne (motif naturel refusé).
+
+**Dépendances** : §112 (motif de tuple), §83 (propriété d'un champ typé trait).
+
+### 484. Surface mémoire : ce qui reste après `share` / `unshare` / `new T[n]`
+
+`share`, `unshare`, `downgrade`, `upgrade` et `new T[n]` sont livrés, `malloc`
+est sorti du vocabulaire utilisateur (`E0001`) et `new shared` ainsi que les
+formes statiques `Shared::*` / `Weak::upgrade` n'existent plus. Restent :
+
+- **Le marqueur `own x` au site d'appel** : décidé comme supprimé (une valeur
+  possédée l'est déjà ; `own` reste un contrat de paramètre). Il est encore
+  accepté par le parseur.
+- **`own` sur un paramètre `Shared<T>`** : devrait être une erreur, la
+  transition se dit `unshare`.
+- **`new T[n](v)`** : la forme avec remplissage, qui demande un drop des
+  éléments écrasés quand `T` possède quelque chose.
+- **`drop a;` sur un `new T[n]` d'éléments possédants** : libère le buffer sans
+  passer par les destructeurs des éléments (les éléments se libèrent par leur
+  propre `drop`).
+
+**Garde** : un `compile_fail` par refus ci-dessus.
+
+**Taille** : M. **Sévérité** : surface (décision de langage).
+
+**Dépendances** : §482 (le défaut de `drop` qui reste).
+
+---
+
+### 486. Un cycle de références fortes `Shared<T>` n'est pas détecté
+
+**Non implémenté.** Un cycle fait uniquement d'arêtes `Shared<T>` fuit son
+stockage et rien ne le signale : couper l'une des arêtes par un `Weak<T>` est
+le travail de l'auteur. La règle d'écriture est qu'une référence qui remonte
+vers le propriétaire (enfant vers parent, observateur vers sujet, cache vers
+source) est faible.
+
+Une détection serait une analyse sema sur le graphe des champs `Shared<T>` des
+classes : une composante fortement connexe de champs forts est un cycle
+possible, à signaler sauf si une arête est `Weak<T>` ou nullable et rompue.
+
+**Repro** : deux classes dont chacune a un champ `Shared<Autre>`, liées l'une à
+l'autre ; `ALLOC_BALANCED` échoue, sans diagnostic.
+
+**Garde** : un `compile_fail` sur le cycle direct de deux classes, plus un
+`compile_pass` du même graphe avec une arête `Weak<T>`.
+
+**Taille** : M. **Sévérité** : fuite mémoire silencieuse.
+
+---
+
+### 487. Une classe atteignable par deux threads seulement via une globale garde un refcount non atomique
+
+L'élection « thread-local » d'une classe `Shared` lit les signatures et les
+graphes de champs, pas les variables globales.
+
+**Repro** : une classe `Shared` créée dans un thread, rangée dans une globale,
+manipulée depuis un second thread. Son compteur est un `load`/`add` simple et
+non un `lock`-préfixé : course sur le compte, donc double libération possible.
+
+**Garde** : un `compile_pass` `ALLOC_BALANCED` à deux threads par une globale,
+qui doit passer atomique une fois les graines de `thread_locality` étendues
+aux globales.
+
+**Taille** : M. **Sévérité** : corruption mémoire.
+
+---
+
+### 488. Une tâche qui se parque en tenant un verrou n'est vue par personne
+
+Une tâche qui se parque tenant un verrou dont une tâche du même carrier a
+besoin laisse ce carrier tourner sans progresser, et rien ne le détecte.
+
+**Repro** : deux tâches sur un carrier, la première prend un `Mutex` puis
+attend un `await`, la seconde demande le même `Mutex`.
+
+**Garde** : un sample qui doit soit se terminer, soit être refusé à la
+compilation.
+
+**Taille** : M. **Sévérité** : blocage silencieux.
+
+---
+
+### 485. Range types, analyse numérique et itération multidimensionnelle
+
+Proposition de conception ajoutée au dépôt le 2026-11-06. Plan complet :
+[`../audit/proposals/types-and-contracts/range-types-and-multidimensional-iteration.md`](../audit/proposals/types-and-contracts/range-types-and-multidimensional-iteration.md).
+
+**Statut : proposition, rien n'est construit.** Le plan couvre sept phases :
+
+1. **Range types** — bornes dans les primitifs (`i32<0..100>`), validation,
+   vérification runtime quand la valeur n'est pas prouvée, propagation simple.
+2. **Numeric analysis** — intervalles sur les opérations, raffinage dans les
+   branches, mutations, débordements, congruences/multiples, parité, premières
+   relations.
+3. **Interprocedural** — résumés de fonctions, propagation aux call sites,
+   métadonnées intermodules, contrats.
+4. **Loop analysis** — intervals et congruences des indices, nombre d'itérations,
+   invariants, élision des bounds checks.
+5. **Multidimensional for** — produit cartésien de ranges, pas indépendants,
+   ordre de parcours défini par le langage, représentation HIR dédiée.
+6. **Multidimensional types** — `Vector<T,N>`, `Matrix<T,R,C>`,
+   `MatrixView<T>`, `Tensor`, dimensions statiques et dynamiques cohérentes.
+7. **Advanced optimizations** — interchange, tiling, fusion, SIMD, unrolling,
+   localité, parallélisation sous conditions de dépendances.
+
+**À ne pas reconstruire** — le plan recoupe des mécanismes déjà présents :
+
+- `hir_analyses::bounds` (value-range), `hir_analyses::relational` et les
+  domaines du kernel (`intervalles`, `différences`, `congruences`) : la phase 2
+  est une **extension** de ces domaines, pas un second moteur.
+- `loop_bounds_hoist` et l'analyse de bornes au lowering : l'intervalle de la
+  variable `for (i of 0..n)` est déjà inféré.
+- `new T[n]` (commit `02de94eb2`) : le buffer dynamique de la phase 6 existe.
+- `refinement-contracts.md` : `@requires` / `@ensures` couvrent le §4.4 du plan.
+
+**Trois décisions de surface à prendre avant la phase 1** :
+
+1. **Bornes vs génériques.** `i32<0..100>` se parse comme `i32` appliqué à des
+   arguments génériques. Choisir une orthographe non ambiguë (`i32 range 0..100`,
+   `i32[0..100]`, ou un `where`) et la figer par `compile_pass` / `compile_fail`.
+2. **`for` multidimensionnel.** `for (x, y) of (0..w, 0..h)` : décider si le
+   tuple de ranges est un itérable natif ou une forme dédiée, et écrire l'ordre
+   de parcours (dernier axe contigu) dans la spec.
+3. **Const generics.** `Matrix<T, R, C>` et `Tensor<T, …>` exigent des
+   paramètres de dimension au niveau du type ; Axle n'a que des génériques de
+   type. Prérequis de la phase 6, pas un détail.
+
+**Autres points de surface** : `usize` n'existe pas (`u64`/`i64`) ; `for i in`
+n'est pas la syntaxe Axle (`for (i of …)`) ; le `step` n'existe pas ; les
+bornes inclusives du plan doivent être alignées sur la convention `..`/`..=`
+déjà retenue par les ranges Axle.
+
+**Ce qui bloque** : la décision de syntaxe des bornes (1), puis la phase 1 est
+locale (type system + vérification de constante + check runtime). La phase 6
+est bloquée par les const generics. La phase 5 par la représentation HIR d'un
+`for` multidimensionnel (aujourd'hui le `for…of` est abaissé en boucle simple).
+
+**Garde** : un `compile_pass` / `compile_fail` par forme (borne valide, borne
+impossible, valeur prouvée sans check, valeur inconnue avec check), puis un
+sample par phase ; les invariants de propagation (intervalle de `a + b`,
+raffinement de branche, congruence de `a / 2`) sont des tests d'analyse, pas
+des samples d'exécution.
+
+**Taille** : L. **Sévérité** : surface (décision de langage).
+
+**Dépendances** : §112 (motifs de tuple, pour la déstructuration
+multidimensionnelle), §230 (`for…of`), §484 (surface mémoire et stockage des
+matrices), `../audit/proposals/types-and-contracts/refinement-contracts.md` (contrats).
 
 ---
 
@@ -1725,8 +1924,6 @@ la documentation des deux soupapes (§257).
 **Taille** : L.
 **Sévérité** : moyenne (taxe la plus fréquente du langage ; porte sur des bugs).
 **Dépendances** : §257, §15.1 (`!` postfixe).
-
----
 
 ---
 
@@ -2159,7 +2356,7 @@ collections drifting native is the regression to undo.
 ### 3.2 What blocks pure-Axle collections (LANGUAGE features)
 
 - **Dynamic raw alloc on the Axle side.** Static `i32[N]` works, and the
-  dynamic-size allocation is shipped: `malloc<T>(n)` is a sema-produced
+  dynamic-size allocation is shipped: `new T[n]` is a sema-produced
   `HirExprKind` typed `Array { size: Dynamic }` (`crates/0-base/axle_hir/src/expr/mod.rs`).
   Indexing a raw pointer is no longer part of what blocks this — `p[i]` reads
   and writes through `ptr<T>`. What is still missing is producing an
@@ -2169,7 +2366,7 @@ collections drifting native is the regression to undo.
   - **Où** : `crates/0-base/axle_hir/src/expr/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/mod.rs`.
   - **Docs** : `.claude/docs/memory/tiers/dynamic-arrays.md`, `.claude/docs/memory/` (ptr).
   - **Ce qui bloque** : `ptr<T>` n'est pas de première classe (§70).
-  - **Garde** : un `compile_pass` de grow via `malloc<T>` + copie ; le `compile_fail` de `p + n` (E0001) reste à confirmer.
+  - **Garde** : un `compile_pass` de grow via `new T[n]` + copie ; le `compile_fail` de `p + n` (E0001) reste à confirmer.
   - **Taille** : S (réduit au seul grow).
   - **Dépendances** : §70.
 - **`T[]` truly generic.** Phase 3 mono works for methods on
@@ -2445,34 +2642,16 @@ mangling would need the generic-instance path; non-generic classes
 ### 20. Entiers non signés — surface stdlib manquante
 
 Le langage est livré (types, opérateurs, casts, E0037/E0038, lanes SIMD,
-génériques). Ce qui manque est de la stdlib et de la perf :
+génériques). Ce qui manque est de la stdlib, de la perf et de la preuve :
 
-- **`parseU32` / `parseU64`** — les shims natifs existent
-  (`__axle_stdlib_text_parseU32`, `__axle_stdlib_text_parseU64` dans
-  `crates/5-stdlib/axle_stdlib/native/text/text.rs`, testés), mais aucune
-  déclaration `.axle` ne les expose (recherche sans résultat dans
-  `crates/5-stdlib/axle_stdlib/axle/`). Reste : le surface `.axle` et la
-  paire `build.rs` (cohérence).
 - **Formatage / parsing par base** — `axle/text/boxing.axle` livre la famille
   complète (`__formatBinary` / `__formatHex` / `__formatOctal`, `parseI32Base` /
   `parseI64Base`, base 2..=36) mais **signée seulement** : aucune variante non
   signée, et la largeur / le remplissage restent des paramètres privés des
   formateurs, non exposés.
-- **Constantes nommées** — `axle/numeric/math.axle` livre `i32Max()` / `i64Max()`
-  / `i32Min()` / `i64Min()` ; rien d'équivalent pour `u32` / `u64`. Le maximum
-  s'écrit `4294967295`, ou `~(0 as u32)`.
-- **Une constante non signée au niveau fichier est refusée** — `const SEED : u32 = 7;`
-  écrit hors de toute fonction lève E0001 « Top-level global `SEED` is declared
-  `value` but its initializer is `integer` », pour `u8`, `u32` et `u64` (vérifié ;
-  `i64` passe). Le même `const` local est accepté. Cause :
-  `eval_int_literal` (`crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs`)
-  n'a de bras entier que pour `I8` / `I16` / `I32` / `I64`, et `ty_name` ne sait
-  nommer aucun non signé — d'où le `value` du message. Repro : les trois lignes
-  ci-dessus plus un `fn main` qui lit `SEED`. Garde à écrire : un `compile_pass`
-  qui déclare au niveau fichier les quatre largeurs non signées à leurs bornes
-  (`255`, `65535`, `4294967295`, `18446744073709551615`) et un `compile_fail` pour
-  `const X : u8 = 256;`. Rencontré en écrivant le bench d'un programme md5, dont la
-  graine xorshift est pour cette raison un `const` local.
+  > **À reconfirmer :** `boxing.axle` porte désormais un rendu par base des non-signés
+  > (`__u32ToHex`, `__u32ToBin`, section « u8 / u16 / u32 / u64 — radix rendering ») ;
+  > seul le *parsing* par base non signé est confirmé absent (`parseI32Base` / `parseI64Base`).
 - **`nuw`** — `IntWrapFlags::NUW`
   (`axle_codegen_kernel/src/builder/flags.rs`) n'a de consommateur que ses
   propres tests ; le seul site de production passe `NSW`
@@ -2632,8 +2811,6 @@ pas un blocage.
 
 ---
 
----
-
 ## Mémoire et propriété
 
 Les cas où la propriété ou le recyclage d'un champ ne suit pas encore le flot.
@@ -2657,6 +2834,257 @@ The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
 - **Garde** : un `compile_pass` de réaffectation de champ `Shared` suivie d'un rebranchement conditionnel, avec compte de libérations.
 - **Taille** : M (champ) ; M (migration du walker `flow`).
 - **Dépendances** : aucune hors `forward_dataflow`.
+
+---
+
+### 507. Un agrégat n'a qu'un propriétaire : pas de copie implicite, `own` pour transférer, `share` pour partager
+
+Aujourd'hui `h.buf = mine;` **déplace** un buffer ou un objet de classe (toute lecture de `mine`
+ensuite est `E0501`), `h.name = myString;` **co-possède**, `h.point = myPoint;` **copie**, et
+`let b = a;` sur un struct qui contient un tableau **partage le buffer** (`b.buf[0] = 7` écrit
+dans `a.buf`, vérifié). Trois contrats pour une même ligne, décidés par `Keep::of_stored_type`
+d'après le contenu du type. Le diagnostic de `E0501` dit « consumed by an `own` argument » alors
+que le programme n'a aucun argument `own`.
+
+**Décision** : le comportement se lit sur le **genre** du type, jamais sur son contenu. Ajouter un
+champ à un struct ne change pas ce que `let b = a;` veut dire.
+
+| Genre (lu dans la déclaration) | `let b = a;`, `h.p = a;`, `return a;` |
+|---|---|
+| nombre, `bool`, `char`, enum sans payload | copie |
+| `string`, `Shared<T>` | co-possession |
+| struct, tableau, objet de classe (et, pour la même raison, enum à payload, tuple, `T[N]`) | **aucune copie implicite** : `own a` transfère, ou on reconstruit |
+
+```axle
+let b = a;                          // ✗ « un struct ne se copie pas : `own a`, ou construisez-le »
+let b = own a;                      // ✓ transfert, `a` est morte (E0501 si relue)
+let b = Vec3 { x: a.x, y: a.y, z: a.z };   // ✓ on reconstruit
+let b = a.plus(c);                  // ✓ produit frais : rien à marquer
+let s = share a;                    // ✓ plusieurs propriétaires : `a` est déplacée dans un Shared
+shift(a);                           // ✓ prêté, jamais copié
+```
+
+Le mot est `own`, pas un nouveau `move` : `own place` est une **expression** qui cède la
+possession de la valeur à `place`, avec le contrat du paramètre `own`.
+
+- **Écrit** là où aucune déclaration n'énonce le transfert et où une source nommée resterait
+  lisible : un store, un `let` ou un élément depuis un local, un paramètre non-`own` ou un champ.
+- **Non écrit** pour l'argument d'un paramètre `own` (la signature le dit), pour un producteur
+  frais (`new`, résultat d'appel), pour un paramètre `own` rangé dans un constructeur, ni pour
+  `return`.
+- `own` sur un `string` ou un `Shared` transfère sans inc/dec ; il est facultatif.
+- `own` sur un scalaire ou un enum sans payload est une erreur : il n'y a rien à transférer.
+- Le nœud explicite devient l'**unique source** de la consommation, ce qui supprime la fragilité
+  à deux conducteurs (`ctor_inline`).
+- Lire un champ agrégat entier dans un `let` (`let p = h.pos;`) et copier un élément
+  (`a[i] = a[j]`) sont refusés pour la même raison ; on lit `h.pos.x`, on prête `h.pos` à une
+  fonction, ou on reconstruit.
+- Un paramètre emprunté ne peut pas être lié ni stocké (`E0513`, comme une classe).
+
+**Ce qui reste ouvert** :
+- La règle vaut-elle pour **tous** les agrégats en ligne (struct, enum à payload, tuple, `T[N]`) ?
+  Elle est écrite ainsi ; à confirmer pour les trois derniers.
+- `unshare` d'un struct qui possède une ressource : `S | null` n'existe pas pour lui (`E0001`),
+  sa forme de retour est à décider.
+- **Une primitive de copie de tableau** manque dans la stdlib ; la reconstruction d'un struct qui
+  contient un tableau en a besoin.
+- Le nombre de sites du corpus à migrer n'est pas compté ; la migration est mécanique (le
+  compilateur nomme chaque site).
+- Les docs affirment « copied on assignment — two bindings never alias » : vrai seulement pour les
+  scalaires aujourd'hui.
+
+**Repro** : `let a = S { buf: new i32[2], n: 1 }; let mut b = a; b.buf[0] = 7; return a.buf[0];` →
+7 ; un `i32[]` stocké dans un champ puis relu → `E0501` ; un `string` stocké puis relu → compile.
+
+**Garde** : un `compile_fail` qui fixe le message de la forme sans `own` (avec le hint `own x`),
+pour un struct, un tableau et un objet ; un `compile_pass` par forme où `own` est écrit, facultatif
+ou interdit ; un test qui ajoute un champ à un struct et vérifie que le verdict d'un `let b = a`
+ne change pas.
+
+**Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/keep.rs` (`Keep::of_stored_type`, à lire
+sur le genre), `crates/2-sema/axle_sema/src/hir_checks/ownership/` (`apply_store_consume`),
+`crates/1-frontend/axle_parser/src/expressions/` (le préfixe `own`),
+`.claude/docs/memory/ownership/transitions.md`, `docs/src/language/tour.md` (« Structs — value
+semantics »).
+**Taille** : L. **Sévérité** : 🟠. **Dépendances** : §484, §474, §515.
+
+---
+
+### 508. Trois optimisations dépendent du programme entier, donc changent sans que la ligne change
+
+- **Atomicité par classe** : l'analyse de localité de thread part des `spawn` / `Thread::run`
+  et des signatures `extern` ; un `spawn` ajouté ailleurs rend atomiques les refcounts de
+  toute la classe qu'il atteint. Pas de moyen d'écrire « ce handle est local » avec une
+  vérification.
+- **`Borrows` / `Consumes`** : un paramètre `Shared<T>` n'est `Borrows` que si chaque site
+  d'appel observé passe une place stable ; ajouter un appel peut changer les inc/dec émis.
+  Un paramètre sans site d'appel observé reste `Consumes`.
+- **`refcount_pair_is_net_zero`** : la paire inc/dec d'un alias disparaît quand il est lu
+  exactement une fois ; une lecture de plus la rétablit.
+
+Aucune n'est une faute de correction : c'est du déterminisme de performance — un benchmark
+bouge, et la régression est impossible à bisecter à la ligne.
+
+**Décision** : couper la convention du paramètre `Shared` en deux faits **locaux**.
+
+- Côté appelé, « ne retient pas » (c'est déjà `captured_params`).
+- Côté site d'appel, « argument stable pendant l'appel » : un local, un paramètre ou `self`
+  à travers des projections ; une lecture de champ ou un résultat d'appel ne l'est pas.
+- `Borrows` cesse alors de dépendre des autres sites d'appel, et une lecture seule d'une
+  place stable ne coûte **aucune** opération de refcount.
+- Pour un argument instable, c'est l'**appelant** qui tient une référence pendant l'appel.
+- Un alias seulement lu tant que sa source reste vivante est une liaison empruntée, quel que
+  soit le nombre de lectures.
+- L'atomicité reste par classe, mais chaque décision enregistre sa cause : le journal des
+  décisions nomme la cause (lancement, signature `extern`, arête `Owner.field`), et la
+  convention de paramètre ainsi que la paire d'un alias y déposent leurs refus.
+
+**Ce qui reste ouvert** : les appels à travers un trait ou une valeur de fonction exigent une
+convention unique pour toutes les surcharges (commencer par les appels directs) ; les
+méthodes et les constructeurs deviennent éligibles une fois le fait de site posé.
+
+**Repro** : un `Shared` local sans `spawn` → 0 `atomicrmw` dans l'IR ; le même avec un
+`spawn` qui le touche → 4 `atomicrmw` et 3 fences (`--emit=llvm`).
+
+**Garde** : un test IR qui fixe le nombre d'opérations de refcount émises pour un alias, avant
+et après l'ajout d'une lecture ; un `compile_pass` `ALLOC_BALANCED` par forme d'argument
+(place stable, champ, résultat d'appel, allocation fraîche).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/memory/` (`thread_locality`),
+`crates/2-sema/axle_sema/src/hir_passes/memory/` (`param_rc_convention`, `refcount_balance`),
+`.claude/docs/memory/tiers/shared-refcount.md`.
+**Taille** : M. **Sévérité** : 🟡. **Dépendances** : §487.
+
+---
+
+### 509. Un getter qui renvoie un champ possédé fuit l'objet entier, sans diagnostic
+
+`fn data(self) : i32[] { return self.buf; }` est admis. Quand le résultat sort de la portée
+qui possède l'objet, le programme est gardé sûr en **retenant le destructeur du propriétaire**,
+donc l'objet fuit. C'est le bon côté de la prudence, dans un idiome quotidien, et rien ne le
+signale. La doctrine du dépôt (« une erreur, pas une fuite ») penche pour refuser.
+
+**Décision** :
+
+- Le getter reste **légal** : c'est une **vue** liée au receveur.
+- Quand la vue survit à son propriétaire (`return h.data();` depuis une fonction qui possède
+  `h`), c'est une **erreur avec un hint** — aujourd'hui l'objet fuit en silence. Pas de copie
+  automatique.
+- Sortir un champ d'un objet s'écrit `own self.field`, et le champ doit être `T | null` : le
+  destructeur est ainsi **forcé par le type** de traiter le null.
+- Un champ non nullable combiné à un `drop()` utilisateur est refusé : `E0788` refuse déjà la
+  méthode `own self` qui renvoie un tel champ.
+- Une classe sans `drop()` utilisateur consommée par `own self` peut renvoyer un champ.
+
+**Ce qui reste ouvert** :
+
+- Il manque une primitive stdlib de copie de tableau (le hint en a besoin).
+- Vérifier que le destructeur synthétisé est null-safe pour un champ `T[] | null`.
+- Le rétrécissement de null d'un champ n'est pas suivi : `drop()` lit à travers un local.
+- Le refus ne couvre que la méthode `own self` qui renvoie un champ : l'erreur sur la vue qui
+  survit à son propriétaire (`return h.data();`) reste à écrire.
+
+**Repro** : `h.data()` renvoyé d'une fonction qui possède `h` → compile et s'exécute.
+
+**Garde** : un `compile_fail` sur la forme refusée ; un `ALLOC_BALANCED` sur la forme qui
+copie.
+
+**Où** : `.claude/docs/memory/philosophy.md` (la fuite documentée comme conception),
+`crates/2-sema/axle_sema/src/hir_checks/ownership/`.
+**Taille** : M. **Sévérité** : 🟠. **Dépendances** : §482.
+
+---
+
+### 510. Le contrôle bas niveau s'arrête à `extern "C"`
+
+Cinq manques, chacun vérifié sur le binaire :
+
+- **`@align(N)`** n'existe pas (`E0011`) ; les allocations et les tableaux sont alignés 16
+  au plus, et une lane SIMD qui veut 32 est placée quand même.
+- **`@layout(packed)` hors d'un `extern "<abi>"`** est refusé (`E0751`) : un buffer binaire
+  (fichier, protocole) passe par un `extern "C" struct`.
+- **`sizeof<T>()` / `offsetof`** exigent un layout promis (`E0752`).
+- **Bornes et dépassements** : pas d'accès non vérifié et visible (`xs[i]!` ne parse pas), pas
+  de `checkedAdd` / `wrappingAdd` (`E0015`) ; les entiers wrappent toujours.
+- **Pas d'`asm!`, de volatile, de barrière** exposés.
+
+L'auteur a posé ce lot **hors périmètre** de la vague de surface de novembre ; il reste à
+décider si Axle veut écrire son propre runtime (auquel cas `asm!` et volatile servent), et la
+porte d'un accès non vérifié doit être aussi visible qu'`unsafe`.
+
+**Repro** : `@align(32) struct V { x : i32; }` → `E0011` ; `n.checkedAdd(1)` → `E0015`.
+
+**Garde** : un `compile_pass` par forme retenue.
+
+**Où** : `crates/2-sema/axle_sema/src/` (annotations de layout), `.claude/docs/memory/tiers/overview.md`.
+**Taille** : S à L selon le manque. **Sévérité** : 🟡.
+
+---
+
+### 511. La concurrence expose deux points d'entrée pour un thread, et un `join` qui jette sur le chemin heureux
+
+- `Thread::run(f)` démarre un thread ; `Thread::create(f)` puis `t.run()` aussi : deux
+  façons, dont le `run` d'instance se confond avec le `run` statique.
+- `Thread::run` et `t.join()` déclarent `! IllegalStateException` : le chemin heureux d'un
+  handle valide oblige l'appelant à déclarer l'exception (`E0005` sinon).
+- `t.timeout(ms)` attend et rend la valeur ; `await t.timeout(ms)` est `E0728`, et le nom
+  suggère un handle attendable.
+- Pas de type qui **possède** la donnée qu'un verrou protège : `synchronized (x)` verrouille
+  une identité d'objet, et un `Shared` muté sans verrou compile.
+
+L'auteur a posé ces points hors périmètre de la vague de surface de novembre ; ils restent à
+décider un à un.
+
+**Repro** : `let t : Thread = Thread::create(w); t.run(); t.join();` dans un `main` sans `!` → `E0005`.
+
+**Garde** : un `compile_pass` par forme retenue, un `compile_fail` par forme refusée.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/concurrent/`.
+**Taille** : S à M. **Sévérité** : 🟢. **Dépendances** : §300.
+
+---
+
+### 512. La même intention a plusieurs formes d'appel dans la stdlib
+
+| Intention | Formes aujourd'hui |
+|---|---|
+| écrire | `print` / `println`, `Console::print` / `println`, `PrintWriter.print` |
+| longueur | `s.length` (propriété), `xs.size()` (méthode) |
+| valeur par défaut d'une lecture | `m.get(k) ?? 0` et `m.getOrDefault(k, 0)` |
+| résultat d'une mutation | `add` → `bool` (toujours vrai), `set` → `bool`, `put` → `void`, `pop` → nullable, `removeAt` → exception |
+| texte | `@derive(ToString)` + `.toString()`, `${x}`, `println(x)` |
+| itérer une `string` | impossible (`E0517`) ; `char` UTF‑32, `string` UTF‑8, `length` en points de code |
+
+La règle qui manque s'énonce : un nom qui lit un état stocké est une propriété, un nom qui
+calcule ou peut échouer est une méthode, un nom sans receiver est une fonction libre du
+module. Les quatre canaux d'un même hors-bornes sont déjà suivis par `§472` (I-17).
+
+**Repro** : `xs.add(1)` renvoie un `bool` que personne ne peut tester faux ; `let n = s.length;`
+et `let m = xs.size();` dans le même programme.
+
+**Garde** : un test stdlib qui refuse qu'une même condition d'erreur traverse deux canaux.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/`, `.claude/docs/stdlib/surface-convention.md`,
+`docs/src/language/conventions.md`.
+**Taille** : M (breaking sur la stdlib). **Sévérité** : 🟢. **Dépendances** : §472.
+
+---
+
+### 513. `type X = Y` crée un type distinct, pas un alias
+
+`type UserId = i64; let u : UserId = 4;` est `E0001` (le littéral est `i32`, `UserId` est un
+`TypeId` propre, enveloppant un champ) ; `let n : i64 = u;` aussi. Le mot et la doc disent
+« alias » ; le compilateur construit un type nominal.
+
+**Proposition** : nommer les deux notions — `type X = Y` alias transparent sans `TypeId`, et
+un mot distinct pour le type nominal (`newtype`).
+
+**Repro** : les deux lignes ci-dessus → `E0001`.
+
+**Garde** : un `compile_pass` pour l'alias transparent, un pour le type nominal.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/`, `.claude/docs/language/types.md`.
+**Taille** : S. **Sévérité** : 🟡 (breaking).
 
 ---
 
@@ -2901,7 +3329,7 @@ sur ce moteur), `crates/0-base/axle_ast/src/declaration/mod.rs` (`LINK_SYMBOL`,
 (l'ordonnanceur à réutiliser), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs`
 (`RuntimeAttrSet`, côté codegen seulement).
 **Docs** : `.claude/docs/overview/kernels/annotations.md` (le socle du noyau) ;
-`.claude/audit/design/annotations/README.md` (conception, datée, non normative).
+`.claude/audit/proposals/annotations/README.md` (conception, datée, non normative).
 **Repro** : aucun (conception). Constat vérifié : aucun `AttrSet` ni `AttrRegistry`
 sur le HIR ; le seul `AttrSet` est `RuntimeAttrSet`, côté codegen.
 **Ce qui bloque** : une décision de langage sur la surface d'annotation (réflexion,

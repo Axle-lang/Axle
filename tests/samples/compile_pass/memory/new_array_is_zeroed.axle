@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `new T[n]` promises zeroed slots, whatever the allocator last held there.
+//
+// The first buffer is filled with a non-zero pattern and released, so the block
+// the allocator hands to the second one of the same size still holds that
+// pattern; a buffer that merely skipped initialisation would read it back. The
+// sum is the check, and the scalar and owning-element shapes are both covered
+// because they reach the zero-fill by different routes (a `new` promise for
+// the scalar, the element teardown for the class).
+
+class Cell {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn dirty(n : i32) : void {
+    let mut a : i32[] = new i32[n];
+    for (i of 0..n) {
+        a[i] = 7;
+    }
+    drop a;
+}
+
+fn main() : i32 {
+    dirty(512);
+    let b : i32[] = new i32[512];
+    let mut sum : i32 = 0;
+    for (i of 0..512) {
+        sum = sum + b[i];
+    }
+    if (sum != 0) {
+        return 1;
+    }
+    let mut cells : Cell[] = new Cell[4];
+    cells[0] = new Cell(5);
+    if (cells.length != 4) {
+        return 2;
+    }
+    return 0;
+}

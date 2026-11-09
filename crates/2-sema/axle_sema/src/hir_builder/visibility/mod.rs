@@ -40,9 +40,11 @@ use crate::hir_builder::module_key::ModuleKey;
 /// The two forms differ because what they are differs. A `class` hides its
 /// state behind its methods, so the smallest scope enclosing one of its
 /// members is the class. A `struct` **is** its state — it declares nothing
-/// else — so hiding its members from the code that declared them would leave
-/// `Vec2 { x, y }` unreadable in the very file that wrote it. An `enum` is a
-/// value in the same way, and follows the struct.
+/// else — so it is open data: an unmarked member is as visible as the struct
+/// itself, and the struct's own visibility is the only gate. A struct that
+/// needs an invariant is a class. An `enum` is a value in the same way, and
+/// follows the struct. A member can still be narrowed by writing a rung
+/// (`pub(file)`, `pub(crate)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MemberForm {
     /// A member of a `class`.
@@ -63,7 +65,7 @@ pub(crate) fn resolve_rung(form: MemberForm, written: Visibility) -> Visibility 
     match (form, written) {
         // Only the absent marker is form-dependent; every written one means
         // exactly what it says, on either form.
-        (MemberForm::Value, Visibility::Private) => Visibility::File,
+        (MemberForm::Value, Visibility::Private) => Visibility::Public,
         (_, marked) => marked,
     }
 }
@@ -248,13 +250,13 @@ mod tests {
         );
     }
 
-    /// A struct *is* its state, so hiding a member from the file that wrote
-    /// the declaration would make the literal unwritable there.
+    /// A struct *is* its state, so an unmarked member is open: the struct's own
+    /// visibility is what decides who reaches it.
     #[test]
-    fn test_resolve_rung_value_unmarked_is_the_file() {
+    fn test_resolve_rung_value_unmarked_is_public() {
         assert_eq!(
             resolve_rung(MemberForm::Value, Visibility::Private),
-            Visibility::File
+            Visibility::Public
         );
     }
 

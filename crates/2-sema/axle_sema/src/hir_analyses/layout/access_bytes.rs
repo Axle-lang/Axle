@@ -177,7 +177,7 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
         | HirExprKind::ArenaAlloc(_)
         | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }
@@ -225,7 +225,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisit;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, HirAssignExpr, HirCastExpr,
+        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, DataInit, HirAssignExpr, HirCastExpr,
         HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType,
         HirVariableDecl, IndexSignedness, LocalId, ProvenAlign, ScalarSignedness, TypeId,
         VectorElem, VectorOp, VectorShape,
@@ -558,16 +558,16 @@ mod tests {
             size: ArraySize::Dynamic,
         };
         let words_ty = HirType::Ptr(Some(Box::new(HirType::U32)));
-        let malloc = HirExpr::new(
+        let allocation = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             buf_ty.clone(),
-            HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            HirExprKind::NewArray(axle_hir::HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
                 strategy: axle_hir::HirAllocStrategy::LibcMalloc,
                 runtime_check: Default::default(),
-                zero_data: false,
+                data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),
             }),
@@ -586,7 +586,7 @@ mod tests {
         );
         let mut body = HirBlock::new(
             vec![
-                decl(1, buf_ty_of(), malloc),
+                decl(1, buf_ty_of(), allocation),
                 decl(2, words_ty.clone(), decay),
                 stmt(index_of(local_read(2, words_ty), HirType::U32)),
             ],

@@ -2,9 +2,9 @@
 
 `hir_passes/idioms/array_idioms/` (`mod.rs` + `alias.rs` + `array_move.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy / same-array shift loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
 
-It is a **pre-check** row, so it runs before `uninit_alloc`, which is a
+It is a **pre-check** row, so it runs before `unzeroed_alloc`, which is a
 post-check row. Once a fill loop is an `ArrayFill` it is no longer a `ForOf`,
-and `uninit_alloc` can no longer recognise the exhaustive write it looks for.
+and `unzeroed_alloc` can no longer recognise the exhaustive write it looks for.
 This pass therefore settles that buffer's calloc itself, in the same step (see
 [Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
 
@@ -74,7 +74,7 @@ call void @llvm.memset.p0.i64(ptr arr, i8 byte, i64 N * sizeof(T), i1 false)
   call in the body is a shape the matcher does not accept (multi-statement
   bodies go through fission above).
 
-If neither byte form applies (e.g. `arr : i32[N]` with a non-replicable `value = 42`, or a runtime value over a multi-byte element), no memset — the loop stays a `ForOf` / `ForLoop`, which `auto_vectorize` may later splat-vectorise, and which `uninit_alloc` can still recognise as an exhaustive fill.
+If neither byte form applies (e.g. `arr : i32[N]` with a non-replicable `value = 42`, or a runtime value over a multi-byte element), no memset — the loop stays a `ForOf` / `ForLoop`, which `auto_vectorize` may later splat-vectorise, and which `unzeroed_alloc` can still recognise as an exhaustive fill.
 
 ### Reconciling the fill with the allocation
 
@@ -136,7 +136,7 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
   builds a per-function buffer-provenance `AliasMap` (`alias.rs`) and
   only emits `ArrayCopy` when both receivers are bare locals proven to
-  root at **distinct fresh allocations** (`ArrayRepeat` / `MallocArray`
+  root at **distinct fresh allocations** (`ArrayRepeat` / `NewArray`
   / `ArrayInit`, neither reassigned). The reassignment set is seeded by a
   `visit_expr` walk that flags every `lvalue_write_target`, not just a
   top-level `Expression(Assign)` statement — so a sub-expression assignment
@@ -212,7 +212,7 @@ call void @llvm.memmove.p0.p0.i64(ptr a+dst, ptr a+src, i64 N * sizeof(T), i1 fa
 
 - [`overview.md`](overview.md)
 - [`../../codegen/lowering/loops.md`](../../codegen/lowering/loops.md) — how codegen lowers these patterns
-- [`structural.md`](structural.md) — `uninit_alloc` skips the zero-fill before an ArrayFill
+- [`structural.md`](structural.md) — `unzeroed_alloc` skips the zero-fill before an ArrayFill
 
 ## Limits / Uncabled
 

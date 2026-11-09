@@ -40,7 +40,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::HirProgram;
+use axle_hir::{HirProgram, ParamPassing};
 
 use axle_hir_facts::ownership::param::capture::captured_params;
 
@@ -69,17 +69,23 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         walk.visit_block(&f.body);
         for p in f.params.iter_mut() {
-            let is_ptr = param_lowers_to_pointer(&p.ty, &abi_ids);
+            let by_address = p.passing == ParamPassing::ByAddress;
+            let is_ptr = by_address || param_lowers_to_pointer(&p.ty, &abi_ids);
             let captured = captured_set.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);
-            p.abi_attrs.readonly = is_ptr && !captured && !written;
+            // `mut` says the callee *may* write the caller's value, and the walk
+            // sees a write only through a projection: a whole-value store `p = v`
+            // or a hand-over to another by-address callee writes it too. So the
+            // pointee claims are withheld; what the walk proves of the pointer
+            // itself, that no copy of it outlives the call, still stands.
+            p.abi_attrs.readonly = is_ptr && !by_address && !captured && !written;
             // Written through, pointee never read, never captured — and not
             // a dynamic `T[]` (its bounds guard loads the length header
             // through the pointer, a read the HIR cannot show). Mutually
             // exclusive with `readonly` (`written` is true here). See `//!`.
             p.abi_attrs.writeonly =
-                is_ptr && written && !read && !captured && !p.ty.is_dynamic_array();
+                is_ptr && !by_address && written && !read && !captured && !p.ty.is_dynamic_array();
             p.abi_attrs.nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
         }
     }

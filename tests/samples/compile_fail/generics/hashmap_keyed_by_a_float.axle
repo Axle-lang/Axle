@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0790
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let prices = new HashMap<f32, i32>();
+    prices.put(2.5, 1);
+    return 0;
+}

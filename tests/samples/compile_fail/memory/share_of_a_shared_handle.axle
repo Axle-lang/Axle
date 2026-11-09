@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0039
+// A `Shared<T>` is already shared; `share` takes an owned object.
+class Cell { pub n : i32; constructor(n : i32) { self.n = n; } }
+fn main() : i32 {
+    let s = share new Cell(1); let t = share s;
+    return 0;
+}

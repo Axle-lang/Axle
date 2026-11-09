@@ -48,7 +48,7 @@ fn main() : i32 {
     }
 
     {
-        let p : Shared<Point> = new shared Point(cell, 5); // strong count 1
+        let p : Shared<Point> = share new Point(cell, 5); // strong count 1
         let got : i32 = alias_then_read(p);                // aliased inside → +1/-1
         if (got != 5) { return 99; }
     } // p drops → dec → 0 → Point::drop once

@@ -37,7 +37,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let c : Shared<Cell> = new shared Cell(5);
+    let c : Shared<Cell> = share new Cell(5);
     {
         let b : Box = new Box(c);
         let q : Shared<Cell> = b.me().item;
@@ -46,7 +46,7 @@ fn main() : i32 {
         }
     }
     // Same size class: this takes the block a premature free just released.
-    let d : Shared<Cell> = new shared Cell(77);
+    let d : Shared<Cell> = share new Cell(77);
     if (c.n != 5) {
         return 3;
     }

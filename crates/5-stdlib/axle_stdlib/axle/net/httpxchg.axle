@@ -203,7 +203,7 @@ fn readBody(inp : Wire, head : HttpHead, status : i32, method : string) : HttpBo
         // handed over: `HttpHead` owns its spill and `HttpBody` owns the one it
         // is given, and one allocation with two owners is a double free.
         return new HttpBody(
-            malloc<i8>(1),
+            new i8[1],
             0,
             spillFrom(head.spill, 0, head.spillLen),
             head.spillLen

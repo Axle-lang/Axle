@@ -4,10 +4,10 @@
 use std::fmt::Write;
 
 use axle_hir::{
-    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary,
-    HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional, HirExpr,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary,
-    HirMallocArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr, IncDecOp, UnaryOp,
+    CompoundOp, DataInit, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
+    HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirExpr, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary,
+    HirNewArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr, IncDecOp, UnaryOp,
 };
 
 use super::expr::write_expr;
@@ -139,10 +139,17 @@ pub(super) fn write_arena_alloc(out: &mut String, program: &HirProgram, a: &HirA
     out.push(')');
 }
 
-pub(super) fn write_malloc(out: &mut String, program: &HirProgram, m: &HirMallocArray) {
-    let _ = write!(out, "malloc<{}>(", pretty_type(&program.types, &m.elem));
+pub(super) fn write_new_array(out: &mut String, program: &HirProgram, m: &HirNewArray) {
+    // The effective initialisation, so a dump says whether the slots are cleared:
+    // `new unzeroed` is what the program wrote or what a proof established, plain
+    // `new` is zeroed.
+    let start = match m.data_init {
+        DataInit::Zeroed => "",
+        DataInit::Unzeroed => "unzeroed ",
+    };
+    let _ = write!(out, "new {start}{}[", pretty_type(&program.types, &m.elem));
     write_expr(out, program, &m.count);
-    out.push(')');
+    out.push(']');
 }
 
 pub(super) fn write_struct_init(out: &mut String, program: &HirProgram, s: &HirStructInit) {

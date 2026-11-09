@@ -14,8 +14,7 @@ pub(crate) const CARRIER: &str = "axle-carrier";
 /// the program asked for, and the handle says the rest.
 pub(crate) const WORKER: &str = "axle-worker";
 
-/// The profiler's interrupt writer, which only a unix host spawns.
-#[cfg(unix)]
+/// The profiler's stop-request writer.
 pub(crate) const PROFILE_WRITER: &str = "axle-prof-writer";
 
 /// The offload pool's workers, followed by their index or `extra`.

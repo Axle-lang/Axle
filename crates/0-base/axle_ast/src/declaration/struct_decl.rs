@@ -41,7 +41,6 @@ pub struct StructField {
     pub field_type: AxleType,
     pub annotations: Vec<Annotation>,
     pub visibility: Visibility,
-    pub is_shared: bool,
     pub mutability: Mutability,
     /// `static` field — class-level storage rather than a per-instance
     /// slot. Excluded from the instance layout and registered as a global

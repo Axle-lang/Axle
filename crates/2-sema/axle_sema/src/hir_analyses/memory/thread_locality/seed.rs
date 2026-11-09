@@ -2,51 +2,73 @@
 //! body-less `extern "C"` function's signature — plus the class-field-graph
 //! closure that propagates a seed through owned/shared fields. See
 //! [`super`] for the algorithm overview.
+//!
+//! Every class that enters the set arrives with the first [`EscapeCause`] that
+//! put it there. Seeds and the closure only ever *add* to the set; the cause is
+//! bookkeeping beside it and no step reads it back to decide.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, SpawnRuntime, TypeId,
+};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow;
 
+use super::cause::EscapeCause;
 use crate::hir_analyses::thread_locality::{
-    collect_nested_class_ids, collect_shared_weak_class_ids, type_field_types,
+    collect_nested_class_ids, collect_shared_weak_class_ids, type_fields,
 };
 
-/// Record `id` as escaping and, if newly discovered, push it onto the
-/// field-graph worklist. The single mutator every seed / closure step
-/// funnels through, so "escaping" and "reachable but not yet explored"
-/// can never drift apart.
-fn seed_class(
-    id: TypeId,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
-) {
-    escaping.insert(id);
-    if reachable.insert(id) {
-        worklist.push(id);
+/// The working state of the seeding: the classes that escape, the classes the
+/// field-graph closure has reached, the classes still to explore, and why each
+/// escaping class is escaping.
+#[derive(Default)]
+pub(super) struct EscapeSeeds {
+    /// Every class that can reach another thread. Grows only.
+    pub(super) escaping: HashSet<TypeId>,
+    /// Every class already queued for the field-graph closure.
+    pub(super) reachable: HashSet<TypeId>,
+    /// The classes queued and not yet explored.
+    pub(super) worklist: Vec<TypeId>,
+    /// The first cause filed for each escaping class.
+    pub(super) causes: HashMap<TypeId, EscapeCause>,
+}
+
+impl EscapeSeeds {
+    /// Record `id` as escaping and, if newly discovered, queue it for the
+    /// field-graph closure. The single mutator every seed / closure step
+    /// funnels through, so "escaping" and "reachable but not yet explored"
+    /// can never drift apart.
+    fn seed_class(&mut self, id: TypeId, cause: EscapeCause) {
+        self.escaping.insert(id);
+        self.causes.entry(id).or_insert(cause);
+        if self.reachable.insert(id) {
+            self.worklist.push(id);
+        }
+    }
+
+    /// [`Self::seed_class`] for a type annotation: seed **every** class nested
+    /// in `ty` (through the pointer / array wrappers and the `Tuple` / `Future`
+    /// composites — see [`collect_nested_class_ids`]), so a spawn argument or a
+    /// signature slot of type `(Shared<D>, own E)` escapes both `D` and `E`,
+    /// not just a single peeled class. A non-class shape seeds nothing.
+    fn seed_ty(&mut self, ty: &HirType, cause: EscapeCause) {
+        let mut ids = Vec::new();
+        collect_nested_class_ids(ty, &mut ids);
+        for id in ids {
+            self.seed_class(id, cause);
+        }
     }
 }
 
-/// [`seed_class`] for a type annotation: seed **every** class nested in `ty`
-/// (through the pointer / array wrappers and the `Tuple` / `Future`
-/// composites — see [`collect_nested_class_ids`]), so a spawn argument or a
-/// signature slot of type `(Shared<D>, own E)` escapes both `D` and `E`, not
-/// just a single peeled class. A non-class shape seeds nothing.
-fn seed_ty(
-    ty: &HirType,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
-) {
-    let mut ids = Vec::new();
-    collect_nested_class_ids(ty, &mut ids);
-    for id in ids {
-        seed_class(id, escaping, reachable, worklist);
-    }
+/// The launch a seed walk is inside: where it is, and by which door.
+#[derive(Clone, Copy)]
+struct Launch {
+    function: FunctionId,
+    runtime: SpawnRuntime,
 }
 
 /// Seed every param / return / owning-class of `fid`'s signature — the
@@ -54,36 +76,36 @@ fn seed_ty(
 fn seed_from_function(
     program: &HirProgram,
     fid: FunctionId,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
+    launch: Launch,
+    seeds: &mut EscapeSeeds,
 ) {
     let Some(f) = program.try_function(fid) else {
         return;
     };
+    let cause = EscapeCause::LaunchedSignature {
+        function: launch.function,
+        launch: launch.runtime,
+        callee: fid,
+    };
     for p in &f.params {
-        seed_ty(&p.ty, escaping, reachable, worklist);
+        seeds.seed_ty(&p.ty, cause);
     }
-    seed_ty(&f.return_type, escaping, reachable, worklist);
+    seeds.seed_ty(&f.return_type, cause);
     if let Some(class) = f.kind.class() {
-        seed_class(class, escaping, reachable, worklist);
+        seeds.seed_class(class, cause);
     }
 }
 
 /// Every body-less `extern "C"` function is a thread channel this analysis cannot
 /// see through (the runtime side may hand the value to an OS thread the
 /// HIR has no view of) — conservatively escape its whole signature.
-pub(super) fn seed_native_functions(
-    program: &HirProgram,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
-) {
+pub(super) fn seed_native_functions(program: &HirProgram, seeds: &mut EscapeSeeds) {
     for f in program.functions.iter().filter(|f| f.is_native) {
+        let cause = EscapeCause::NativeSignature { function: f.id };
         for p in &f.params {
-            seed_ty(&p.ty, escaping, reachable, worklist);
+            seeds.seed_ty(&p.ty, cause);
         }
-        seed_ty(&f.return_type, escaping, reachable, worklist);
+        seeds.seed_ty(&f.return_type, cause);
     }
 }
 
@@ -92,18 +114,15 @@ pub(super) fn seed_native_functions(
 pub(super) fn seed_spawn_sites(
     program: &HirProgram,
     ownership: &OwnershipFacts,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
+    seeds: &mut EscapeSeeds,
 ) {
-    let mut walker = SpawnWalker {
-        program,
-        ownership,
-        escaping,
-        reachable,
-        worklist,
-    };
     for f in &program.functions {
+        let mut walker = SpawnWalker {
+            program,
+            ownership,
+            seeds: &mut *seeds,
+            function: f.id,
+        };
         walker.visit_block(&f.body);
     }
 }
@@ -114,24 +133,31 @@ pub(super) fn seed_spawn_sites(
 struct SpawnWalker<'p> {
     program: &'p HirProgram,
     ownership: &'p OwnershipFacts,
-    escaping: &'p mut HashSet<TypeId>,
-    reachable: &'p mut HashSet<TypeId>,
-    worklist: &'p mut Vec<TypeId>,
+    seeds: &'p mut EscapeSeeds,
+    /// The function whose body is being walked.
+    function: FunctionId,
 }
 
 impl HirVisit for SpawnWalker<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
+            let launch = Launch {
+                function: self.function,
+                runtime: spawn.runtime,
+            };
+            let cause = EscapeCause::LaunchArgument {
+                function: launch.function,
+                launch: launch.runtime,
+            };
             for arg in spawn_call_args(&spawn.call) {
-                seed_ty(&arg.ty, self.escaping, self.reachable, self.worklist);
+                self.seeds.seed_ty(&arg.ty, cause);
             }
             seed_spawn_target(
                 self.program,
                 self.ownership,
                 &spawn.call,
-                self.escaping,
-                self.reachable,
-                self.worklist,
+                launch,
+                self.seeds,
             );
         }
         walk_hir_expr(self, expr);
@@ -161,9 +187,8 @@ fn seed_spawn_target(
     program: &HirProgram,
     ownership: &OwnershipFacts,
     inner: &HirExpr,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
+    launch: Launch,
+    seeds: &mut EscapeSeeds,
 ) {
     if let HirExprKind::Call(call) = &inner.kind {
         match &call.target {
@@ -176,19 +201,13 @@ fn seed_spawn_target(
                         continue;
                     }
                     if let Some(&fid) = row.get(*method_index as usize) {
-                        seed_from_function(program, fid, escaping, reachable, worklist);
+                        seed_from_function(program, fid, launch, seeds);
                     }
                 }
             }
             _ => {
                 if let Some(raw) = ownership.resolve(&call.target) {
-                    seed_from_function(
-                        program,
-                        FunctionId::new(raw),
-                        escaping,
-                        reachable,
-                        worklist,
-                    );
+                    seed_from_function(program, FunctionId::new(raw), launch, seeds);
                 }
             }
         }
@@ -199,7 +218,7 @@ fn seed_spawn_target(
     // this site runs is the one whose signature has to escape. `None` means the
     // class chain registers no constructor, so there is no signature to seed.
     if let Some(fid) = inner.allocation_ctor_fid() {
-        seed_from_function(program, fid, escaping, reachable, worklist);
+        seed_from_function(program, fid, launch, seeds);
     }
 }
 
@@ -211,8 +230,8 @@ fn seed_spawn_target(
 fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
     let mut children = Vec::new();
     for base in program.base_chain(class_id) {
-        for ty in type_field_types(program.type_def(base)) {
-            collect_nested_class_ids(ty, &mut children);
+        for field in type_fields(program.type_def(base)) {
+            collect_nested_class_ids(field.ty, &mut children);
         }
     }
     children.into_iter().map(|id| id.0).collect()
@@ -227,31 +246,35 @@ fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
 /// (inherited fields via [`HirProgram::base_chain`] and enum-variant payloads
 /// included) — an edge-local property of the reachable set, not of the path
 /// taken to it, so the mark can never drift from the reachability it rides on.
-pub(super) fn close_over_field_graph(
-    program: &HirProgram,
-    escaping: &mut HashSet<TypeId>,
-    reachable: &mut HashSet<TypeId>,
-    worklist: &mut Vec<TypeId>,
-) {
-    let reached = dataflow::propagate(worklist.drain(..).map(|class| class.0), |raw| {
+pub(super) fn close_over_field_graph(program: &HirProgram, seeds: &mut EscapeSeeds) {
+    let reached = dataflow::propagate(seeds.worklist.drain(..).map(|class| class.0), |raw| {
         field_successors(program, TypeId::new(raw))
     });
 
     for &raw in &reached {
         for base in program.base_chain(TypeId::new(raw)) {
-            for ty in type_field_types(program.type_def(base)) {
+            for (index, field) in type_fields(program.type_def(base)).iter().enumerate() {
                 // Every class under a `Shared` / `Weak` layer in the field co-owns a block
                 // reachable from this escaping class — through pointer / array wrappers and
                 // the `Tuple` / `Future` composites. A single-class peel would
                 // promote a nested `Shared<D>` to a non-atomic count shared across threads.
                 let mut shared = Vec::new();
-                collect_shared_weak_class_ids(ty, &mut shared);
-                escaping.extend(shared);
+                collect_shared_weak_class_ids(field.ty, &mut shared);
+                for class in shared {
+                    seeds.escaping.insert(class);
+                    seeds
+                        .causes
+                        .entry(class)
+                        .or_insert_with(|| EscapeCause::SharedField {
+                            owner: base,
+                            field: index,
+                        });
+                }
             }
         }
     }
 
-    reachable.extend(reached.into_iter().map(TypeId::new));
+    seeds.reachable.extend(reached.into_iter().map(TypeId::new));
 }
 
 #[cfg(test)]
@@ -259,9 +282,10 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId, Visibility};
+    use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, Visibility};
 
-    use super::close_over_field_graph;
+    use super::{close_over_field_graph, EscapeSeeds};
+    use crate::hir_analyses::thread_locality::cause::EscapeCause;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -311,27 +335,39 @@ mod tests {
             vec![field("b", HirType::HeapShared(Box::new(HirType::User(b))))],
         ));
 
-        let mut escaping: HashSet<TypeId> = HashSet::from([a]);
-        let mut reachable: HashSet<TypeId> = HashSet::from([a]);
-        let mut worklist: Vec<TypeId> = vec![a];
+        let mut seeds = EscapeSeeds {
+            escaping: HashSet::from([a]),
+            reachable: HashSet::from([a]),
+            worklist: vec![a],
+            ..Default::default()
+        };
 
-        close_over_field_graph(&p, &mut escaping, &mut reachable, &mut worklist);
+        close_over_field_graph(&p, &mut seeds);
 
         assert_eq!(
-            reachable,
+            seeds.reachable,
             HashSet::from([a, b, c]),
             "every field edge is followed"
         );
         assert_eq!(
-            escaping,
+            seeds.escaping,
             HashSet::from([a, b]),
             "only the Shared edge escapes"
         );
         assert!(
-            !escaping.contains(&c),
+            !seeds.escaping.contains(&c),
             "C is reachable through an owned edge but never escaping"
         );
-        assert!(worklist.is_empty(), "the seed worklist is drained");
+        assert!(seeds.worklist.is_empty(), "the seed worklist is drained");
+        assert_eq!(
+            seeds.causes.get(&b),
+            Some(&EscapeCause::SharedField { owner: a, field: 0 }),
+            "B escapes through the field edge A.b"
+        );
+        assert!(
+            !seeds.causes.contains_key(&a),
+            "a class seeded by the caller carries the caller's cause, not an edge"
+        );
     }
 
     /// A field-graph cycle `A ──Shared──▶ B ──Shared──▶ A` must terminate
@@ -354,13 +390,16 @@ mod tests {
             ),
         );
 
-        let mut escaping: HashSet<TypeId> = HashSet::from([a]);
-        let mut reachable: HashSet<TypeId> = HashSet::from([a]);
-        let mut worklist: Vec<TypeId> = vec![a];
+        let mut seeds = EscapeSeeds {
+            escaping: HashSet::from([a]),
+            reachable: HashSet::from([a]),
+            worklist: vec![a],
+            ..Default::default()
+        };
 
-        close_over_field_graph(&p, &mut escaping, &mut reachable, &mut worklist);
+        close_over_field_graph(&p, &mut seeds);
 
-        assert_eq!(reachable, HashSet::from([a, b]));
-        assert_eq!(escaping, HashSet::from([a, b]));
+        assert_eq!(seeds.reachable, HashSet::from([a, b]));
+        assert_eq!(seeds.escaping, HashSet::from([a, b]));
     }
 }

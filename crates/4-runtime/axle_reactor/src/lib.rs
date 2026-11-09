@@ -1,7 +1,8 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: nothing in the workspace at build time — a leaf over `polling`,
-//! which is what lets `axle_runtime` name no crate that reaches `std`. Its tests
-//! read `axle_common` to pin the exported spellings.
+//! Depends on: nothing in the workspace.
+//!
+//! A leaf over `polling`, which is what lets the runtime name no crate that
+//! reaches `std`. Its tests read the common crate to pin the exported spellings.
 //!
 //! The IO readiness reactor: the async event loop's "which pending IO is
 //! ready?" answered by the operating system's own event queue.

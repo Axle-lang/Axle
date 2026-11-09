@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// Contended `Shared::try_unwrap`: a second live alias keeps the strong
-// count at 2, so `try_unwrap` cannot recover sole ownership — it releases
+// Contended `unshare`: a second live alias keeps the strong
+// count at 2, so `unshare` cannot recover sole ownership — it releases
 // this handle's reference and returns `null`. The surviving alias (`keep`)
 // must still observe the live object and free it exactly once at its own
 // scope exit. The existing `shared_wrap_try_unwrap.axle` only covers the
-// *uncontended* branch (count 1 → `Some`); this locks the other arm.
+// *uncontended* branch (count 1 → the object); this locks the other arm.
 //
 // A regression on the contended branch — freeing the object while `keep`
 // still references it, or double-decrementing — turns into a SIGSEGV /
@@ -23,12 +23,12 @@ fn main() : i32 {
     let mut i : i32 = 0;
     while (i < 30) {
         let owned = new Cell(7);
-        let s : Shared<Cell> = Shared::wrap(owned); // count 1
+        let s : Shared<Cell> = share owned; // count 1
         let keep = s; // alias — count 2
 
-        // `s` no longer holds the last reference, so try_unwrap releases
+        // `s` no longer holds the last reference, so unshare releases
         // it and yields null. `keep` is still alive and owns the object.
-        let recovered = Shared::try_unwrap(s);
+        let recovered = unshare s;
         if (recovered != null) {
             return 1; // must NOT recover while `keep` is live
         }

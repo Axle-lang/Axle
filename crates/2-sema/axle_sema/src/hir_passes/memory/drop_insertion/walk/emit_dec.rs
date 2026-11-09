@@ -88,7 +88,7 @@ impl Walker<'_> {
                 );
             }
         }
-        // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
+        // A heap array buffer local (`T[N](v)` / `new T[n]`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
         if let Some(plan) = self.buffer_plan(local) {
@@ -177,15 +177,24 @@ impl Walker<'_> {
         // picks the per-slot release shape — `Shared<U>[]` releases each
         // refcount, `User<U>[]` calls the destructor per slot before the buffer
         // is freed.
+        //
+        // A `T[] | null` local reaches here too: the release is this one, which
+        // skips a null buffer, never the plan-driven `DropArray` that frees
+        // `ptr - header` unconditionally.
         if let HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } = &local_ty
+        } = local_ty.peel_nullable()
         {
             let element_cleanup = self.classify_array_element(elem, local);
+            let buffer = self.build_expr(
+                span,
+                local_ty.peel_nullable().clone(),
+                HirExprKind::Local(local),
+            );
             return HirStmt::new(
                 HirStmtKind::FreeArray {
-                    ptr: inner,
+                    ptr: buffer,
                     element_cleanup,
                 },
                 span,
@@ -391,7 +400,7 @@ mod tests {
         );
     }
 
-    /// A `Shared` binding consumed by a `Shared::try_unwrap` transition has
+    /// A `Shared` binding consumed by a `unshare` transition has
     /// its storage reclaimed by the transition lowering itself — the full
     /// pass must emit NO scope-exit `RefcountDec` for it, or the count is
     /// dropped twice (double-free).

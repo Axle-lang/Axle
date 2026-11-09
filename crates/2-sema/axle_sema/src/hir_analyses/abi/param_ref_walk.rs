@@ -279,7 +279,7 @@ impl HirVisit for ParamAccessWalk {
             | K::ArenaAlloc(_)
             | K::HeapAlloc(_)
             | K::SharedAlloc(_)
-            | K::MallocArray(_)
+            | K::NewArray(_)
             | K::StructInit(_)
             | K::ArrayInit(_)
             | K::HeapArrayInit { .. }

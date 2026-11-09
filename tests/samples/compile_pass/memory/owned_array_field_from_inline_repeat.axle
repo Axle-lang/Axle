@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
 // An inline `T[N]` constructor stored into a dynamic `T[]` field must carry the
-// `[capacity|length]` header a `malloc<T>(n)` buffer has: the synthesised
+// `[capacity|length]` header a `new T[n]` buffer has: the synthesised
 // destructor frees the field via `FreeArray` at `ptr - ARRAY_HEADER_SIZE`, and
 // a `Checked` index reads the length at `ptr - 8`. A plain inline `T[N]` is
 // otherwise headerless (and, for a small/replicable fill, stack-promoted — so
@@ -11,7 +11,7 @@
 // Sema now routes an `ArrayRepeat` flowing into a dynamic `T[]` slot through
 // the header-bearing heap path (`hir_builder` stamps `ArrayRepeat.headered`;
 // `alloc_routing` forces the libc-heap tier; codegen lays out the header like
-// `malloc<T>(n)`), so the allocation base and the `FreeArray` base match.
+// `new T[n]`), so the allocation base and the `FreeArray` base match.
 //
 // Covers three inline forms — large zero-fill (`Big`), small count that would
 // otherwise stack-promote (`Small`), and an explicit non-zero fill (`Filled`).

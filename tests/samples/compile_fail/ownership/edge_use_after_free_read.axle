@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0506
-// Reading a field of a binding after `free(...)` has dropped it. The
-// flow-sensitive ownership tracker catches the `free(x); ...; use(x);`
+// Reading a field of a binding after `drop ...` has dropped it. The
+// flow-sensitive ownership tracker catches the `drop x; ...; use(x);`
 // shape and fires E0506 (use-after-free). `free` needs a pointer-like
 // operand, so a class instance drives the ownership path.
 class Box {
@@ -13,6 +13,6 @@ class Box {
 
 fn main() : i32 {
     let x : Box = new Box(42);
-    free(x);
+    drop x;
     return x.value; // use after free
 }

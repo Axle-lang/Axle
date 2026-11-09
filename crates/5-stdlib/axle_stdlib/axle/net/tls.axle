@@ -55,7 +55,7 @@ extern "C" fn tlsLastErrorInto(buf : ptr, max : i32) : i32;
  * be mistaken for this call's reason.
  */
 fn tlsLastError() : string {
-    let buf : i8[] = malloc<i8>(TLS_ERROR_MAX);
+    let buf : i8[] = new i8[TLS_ERROR_MAX];
     let n : i32 = tlsLastErrorInto(addrAsPtr(bufferAddr(buf)), TLS_ERROR_MAX as i32);
     if (n <= 0) {
         return "tls: the transport reported no reason";

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0514
+// The right to release a slot is the array's, whichever slot is named: a variable
+// index is refused for the same reason a constant one is.
+
+fn release(xs : i32[][], i : i32) : void {
+    drop xs[i];
+}
+
+fn main() : i32 {
+    let mut a : i32[][] = new i32[][1];
+    a[0] = new i32[2];
+    release(a, 0);
+    return 0;
+}

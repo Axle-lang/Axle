@@ -20,7 +20,7 @@
 // exit 2 — the returned handle read back a payload the array freed
 
 fn make(n : i64) : string {
-    let mut pool : string[] = malloc<string>(4);
+    let mut pool : string[] = new string[4];
     // The tail expression, so this assignment's value is `make`'s result.
     pool[0] = n.toString();
 }

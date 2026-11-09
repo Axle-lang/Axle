@@ -25,11 +25,11 @@ class Buffer {
     pub(file) size  : i64;
 
     constructor(n : i64) {
-        self.cells = malloc<i32>(n);
+        self.cells = new i32[n];
         self.size = n;
     }
     pub fn close(self) : void {
-        free(self.cells);
+        drop self.cells;
     }
 }
 

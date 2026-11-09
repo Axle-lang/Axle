@@ -95,7 +95,7 @@ asks the same question before wrapping.)
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. In a pointer-peeling context (`pointer_wrapper_compatible` in `rules.rs`), `HeapOwned<T>` and `HeapShared<T>` interchange with a bare `T` in either direction, and a pair of the same wrapper flows when its inners do. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
-- **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
+- **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `new T[n]` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. Being `VariableInit`-only, the rule also admits shapes it was not aimed at: a bare `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`, a different imprecision from the argument-position rule above.
 
 ### Arrays
@@ -111,7 +111,7 @@ asks the same question before wrapping.)
   other. Only a **binding** can be re-shaped — `promote_array_size` widens a
   declared `T[N]` binding that holds a dynamic buffer into `T[]`, and it runs
   before this rule, so a binding never presents the pair. A **place** keeps its
-  storage: `self.m = malloc<u8>(128)` against an `m : u8[128]` field is E0001,
+  storage: `self.m = new u8[128]` against an `m : u8[128]` field is E0001,
   and so is a struct-literal field of static extent. Two static extents have
   nothing to reconcile them either — the slot is sized by its annotation while
   the value keeps its own `[N x T]` — so `let a : i32[8] = i32[4](42)` is refused
@@ -137,7 +137,7 @@ A reinterpret bridging `Nullable<T>` to another pointer shape sidesteps the `Ptr
 
 A nullable is pointer-shaped only when its payload is:
 - **Reference payload** (a class, an exception, a trait object, `string`, an array, a heap wrapper): `null` takes a sentinel, so `Nullable<T>` is `T`.
-- **Inline payload** (a scalar, a struct, an enum): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
+- **Inline payload** (a scalar, a struct, an enum, a tuple, a static array, a function value): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
 
 The rule is `axle_hir::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
 

@@ -207,6 +207,8 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
 runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF
 without consuming the byte the next read returns. `nextI32` / `nextI64` /
 `nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
+Every reading method advances the pushback slot or the stream, so each declares
+`mut self`; a `let` binding of a `Scanner` calls them, as for any object.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -228,9 +230,8 @@ These await front-end / runtime work and are intentionally absent:
   `extern "C" fn` on a handle class, a shape the network async path (scalars and
   strings only) has not exercised.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
-  wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
-  `own` / `shared` trait-typed fields, which parse but have no codegen
-  lowering. The text wrappers above are the file-only alternative.
+  wrapping any `InputStream` / `OutputStream`). Blocked on a trait-typed field
+  owning its implementer, which sema refuses (E0709) for lack of a class to release it. The text wrappers above are the file-only alternative.
 
 ## `std/io/path` — `class Path`
 
@@ -261,5 +262,5 @@ desugar via the zero-arg ctor.
 |---|---|---|
 | `readAsync` / `writeAsync` on the concrete file streams | Not implemented. The design puts async on the file streams, not on `File`. | The file stream classes in `axle/io/io.axle` and a native pair for the offload worker. |
 | Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the network async path only carries scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
-| `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs codegen for `own` and `shared` trait-typed fields. | The codegen lowering of trait-typed fields. |
+| `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs a trait-typed field that owns its implementer (refused today, E0709). | The release of a trait-typed field's object. |
 

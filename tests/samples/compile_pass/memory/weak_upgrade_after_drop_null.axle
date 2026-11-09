@@ -12,14 +12,14 @@ class Cell {
 }
 
 fn makeWeak() : Weak<Cell> {
-    let s : Shared<Cell> = new shared Cell(7);
-    let w = Shared::downgrade(s); // w aliases the same block
+    let s : Shared<Cell> = share new Cell(7);
+    let w = downgrade s; // w aliases the same block
     return w;                     // s dropped at scope exit → payload dead, block kept by w
 }
 
 fn main() : i32 {
     let w = makeWeak();
-    let r = Weak::upgrade(w); // payload dead → null
+    let r = upgrade w; // payload dead → null
     if (r != null) { return 1; }
     return 0;
 }

@@ -77,7 +77,7 @@ fn test_buf_count_survives_a_local_the_body_never_writes() {
 
 #[test]
 fn test_buf_count_is_dropped_on_a_rebound_local() {
-    // `a = malloc<i32>(4)` after `let a = malloc<i32>(64)` leaves the 64 behind.
+    // `a = new i32[4]` after `let a = new i32[64]` leaves the 64 behind.
     // Keeping it lets a loop store 20 elements into a 4-element buffer with
     // every guard elided — the count is *larger* than the length, which is the
     // direction that admits an overrun rather than a redundant check.
@@ -145,14 +145,14 @@ fn test_buf_count_survives_and_is_dropped_through_the_front_end() {
 
     const STABLE: &str = r#"
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(64);
+    let mut a : i32[] = new i32[64];
     return a[0];
 }
 "#;
     const REBOUND: &str = r#"
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(64);
-    a = malloc<i32>(4);
+    let mut a : i32[] = new i32[64];
+    a = new i32[4];
     return a[0];
 }
 "#;

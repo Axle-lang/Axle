@@ -60,7 +60,10 @@ class ArrayList<T> {
         let INITIAL_CAPACITY : i64 = 8;
         self.cap = INITIAL_CAPACITY;
         self.len = 0;
-        self.data = malloc<T>(INITIAL_CAPACITY);
+        // Slots past `len` are written by `add` before anything reads them.
+        unsafe {
+            self.data = new unzeroed T[INITIAL_CAPACITY];
+        }
     }
 
     /** The number of elements stored. */
@@ -137,6 +140,19 @@ class ArrayList<T> {
     }
 
     /**
+     * A buffer of `n` slots whose contents are unspecified: the caller writes
+     * every slot it reads. An element that owns something is zeroed by the
+     * compiler all the same, so the scope-exit walk never meets a stale slot.
+     * Separate from its callers because `unsafe` is a block, not an
+     * expression, and a `let` cannot sit inside one that declares nothing else.
+     */
+    fn __unwrittenBuffer(self, n : i64) : T[] {
+        unsafe {
+            return new unzeroed T[n];
+        }
+    }
+
+    /**
      * Move the live elements into a fresh `newCap`-slot buffer. The
      * previous buffer is bound to `oldData` and auto-freed at scope
      * exit, after the copy has read every live slot out of it.
@@ -152,7 +168,10 @@ class ArrayList<T> {
      */
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : T[] = self.data;
-        self.data = malloc<T>(newCap);
+        // Only `0..len` is copied; the rest is written by later `add`s.
+        unsafe {
+            self.data = new unzeroed T[newCap];
+        }
         self.cap = newCap;
 
         for (i of 0..self.len) {
@@ -306,12 +325,14 @@ class ArrayList<T> {
         // and the destructor releases the whole backing buffer up to its
         // allocation length, so an owning duplicate beyond the new logical
         // length would be decremented twice (double-free). Copying the kept
-        // elements into a fresh zero-initialised buffer and letting the old
+        // elements into a fresh buffer and letting the old
         // buffer free without a per-element decrement (a move) leaves exactly
         // one live reference per element; `removed` carries the sole reference
         // to the element leaving the list.
         let oldData : T[] = self.data;
-        self.data = malloc<T>(self.cap);
+        unsafe {
+            self.data = new unzeroed T[self.cap];
+        }
         let mut w : i64 = 0;
         for (rd of 0..self.len) {
             if (rd != index) {
@@ -619,7 +640,7 @@ class ArrayList<T> {
         // ~2 cheap instructions, so recomputing it each access is far
         // cheaper than a second cache-hostile stream of key moves — the
         // scatter then shifts one array, not two.
-        let scratch : T[] = malloc<T>(n);
+        let scratch : T[] = self.__unwrittenBuffer(n);
 
         // `fromData` tracks the live source: the list's own buffer first,
         // then whichever buffer the previous pass scattered into. Each pass

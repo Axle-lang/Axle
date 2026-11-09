@@ -28,10 +28,10 @@
 //!
 //! `ReclaimSlot` null-skips the slot it reads, which is sound only because the
 //! buffer's slots are either live or null. That is the allocation's own stamp:
-//! `hir_analyses::alloc_routing` zeroes a `malloc<T>(n)` whose element carries a
-//! per-slot teardown (`HirMallocArray::zero_data`), and the proof admits only
-//! element shapes classification names a cleanup for — the same population. A
-//! literal buffer writes every slot. Neither half re-derives the other.
+//! every `new T[n]` is zeroed (`HirNewArray::data_init`) unless `unzeroed_alloc`
+//! proved a scalar element fully written, and an element that owns something is
+//! never proven that way. A literal buffer writes every slot. Neither half
+//! re-derives the other.
 
 use std::mem;
 

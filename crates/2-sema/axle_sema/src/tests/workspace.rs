@@ -437,7 +437,7 @@ fn dependency_source(kind: TemplateKind) -> &'static str {
 }
 
 pub fn made(items : Model<i32>[]) : Shared<Model<i32>> {
-    return new shared Model<i32>(1);
+    return share new Model<i32>(1);
 }
 "
         }
@@ -700,5 +700,75 @@ fn run() : i32 {
     );
     if let Err(errors) = analyze(vec![lib, app]) {
         panic!("a dependency's generic trait must be nameable, got {errors:?}");
+    }
+}
+
+/// A struct default is lowered at the literal's site, and the site is in another
+/// crate that imported the struct and nothing it names. `Mode::On` must still
+/// mean the dependency's `Mode`.
+#[test]
+fn test_workspace_cross_crate_struct_default_names_a_type_the_site_never_imported() {
+    let lib = crate_input(
+        0,
+        "dep",
+        &[],
+        "pub enum Mode : i8 { Off = 0, On = 1 }
+
+pub struct Rules {
+    pub dt : f64 = 0.5;
+    pub mode : Mode = Mode::On;
+}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("dep", 0)],
+        "use dep::Rules;
+
+fn run() : f64 {
+    let rules : Rules = Rules { dt: 1.0 };
+    return rules.dt;
+}
+",
+    );
+    if let Err(errors) = analyze(vec![lib, app]) {
+        panic!("a default must resolve the way its declaration spelled it, got {errors:?}");
+    }
+}
+
+/// The same literal where the site declares a **different** type under the
+/// default's name: the declaration's reading wins, because the author of the
+/// default never saw the site's `Mode`.
+#[test]
+fn test_workspace_cross_crate_struct_default_is_not_shadowed_by_the_sites_type() {
+    let lib = crate_input(
+        0,
+        "dep",
+        &[],
+        "pub enum Mode : i8 { Off = 0, On = 1 }
+
+pub struct Rules {
+    pub dt : f64 = 0.5;
+    pub mode : Mode = Mode::On;
+}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("dep", 0)],
+        "use dep::Rules;
+
+enum Mode : i8 { Idle = 0 }
+
+fn run() : f64 {
+    let rules : Rules = Rules { dt: 1.0 };
+    return rules.dt;
+}
+",
+    );
+    if let Err(errors) = analyze(vec![lib, app]) {
+        panic!("the site's own `Mode` must not capture the dependency's default, got {errors:?}");
     }
 }

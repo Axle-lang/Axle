@@ -132,7 +132,7 @@ to `alloc` / `dealloc`.
 `axle_shared_alloc` calls `axle_shared_cache_alloc(total)`; the free leaves
 (`axle_shared_free`'s last-weak drop, `axle_shared_dealloc`) call
 `axle_shared_cache_free(base, total)`, with `total = HEADER_SIZE + size`
-reconstructed from the header's `size`. A churn loop (`new shared` per iteration,
+reconstructed from the header's `size`. A churn loop (`share new` per iteration,
 previous dropped) pays the allocator once to warm the class, then recycles.
 `axle_shared_alloc` re-initialises the full header on reuse. Detail:
 [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).

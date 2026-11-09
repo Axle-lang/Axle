@@ -7,11 +7,11 @@
 // guard.
 
 fn make(n : i64) : i64[] ! IOException {
-    return malloc<i64>(n);
+    return new i64[n];
 }
 
 fn makeOk(n : i64) : i64[] {
-    return malloc<i64>(n);
+    return new i64[n];
 }
 
 fn deferredTry(n : i64) : i32 {

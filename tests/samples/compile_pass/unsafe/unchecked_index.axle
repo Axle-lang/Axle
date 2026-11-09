@@ -4,7 +4,7 @@
 // inside `unsafe { … }` once the caller has proven the index in range.
 // Writes 10/20/30 into a 4-slot buffer and sums them back: 60.
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(4);
+    let a : i64[] = new i64[4];
     unsafe {
         setUnchecked(a, 0, 10);
         setUnchecked(a, 1, 20);

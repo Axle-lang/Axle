@@ -83,21 +83,18 @@ fn test_axle_primitive_types() {
 
 #[test]
 fn test_memory_keywords() {
-    let tokens = tokenize("malloc free defer ptr").unwrap();
-    assert_eq!(tokens[0].token, Token::Malloc);
-    assert_eq!(tokens[1].token, Token::Free);
-    assert_eq!(tokens[2].token, Token::Defer);
-    assert_eq!(tokens[3].token, Token::Ptr);
+    let tokens = tokenize("defer ptr").unwrap();
+    assert_eq!(tokens[0].token, Token::Defer);
+    assert_eq!(tokens[1].token, Token::Ptr);
 }
 
 #[test]
 fn test_concurrency_keywords() {
-    let tokens = tokenize("spawn async await shared synchronized").unwrap();
+    let tokens = tokenize("spawn async await synchronized").unwrap();
     assert_eq!(tokens[0].token, Token::Spawn);
     assert_eq!(tokens[1].token, Token::Async);
     assert_eq!(tokens[2].token, Token::Await);
-    assert_eq!(tokens[3].token, Token::Shared);
-    assert_eq!(tokens[4].token, Token::Synchronized);
+    assert_eq!(tokens[3].token, Token::Synchronized);
 }
 
 #[test]

@@ -7,12 +7,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, FunctionId,
-    HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
-    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
-    HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirParameter,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, ParamId,
-    TypeId, Visibility,
+    AccessBytes, ArithOp, ArrayCountCheck, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts,
+    DataInit, FunctionId, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr,
+    HirBitBinary, HirBlock, HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr,
+    HirFunction, HirFunctionKind, HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirNewArray,
+    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
+    ParamId, TypeId, Visibility,
 };
 
 use super::run;
@@ -44,25 +44,25 @@ fn field_read(index: u32) -> HirExpr {
     )
 }
 
-/// `malloc<i32>(count)`.
-fn malloc_expr(count: Box<HirExpr>) -> HirExpr {
+/// `new i32[count]`.
+fn new_array_expr(count: Box<HirExpr>) -> HirExpr {
     expr(
         dyn_arr(),
-        HirExprKind::MallocArray(HirMallocArray {
+        HirExprKind::NewArray(HirNewArray {
             elem: HirType::I32,
             count,
             strategy: HirAllocStrategy::default(),
-            runtime_check: MallocRuntimeCheck::default(),
-            zero_data: false,
+            runtime_check: ArrayCountCheck::default(),
+            data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),
         }),
     )
 }
 
-/// `malloc<i32>(count)` with a literal count.
+/// `new i32[count]` with a literal count.
 fn malloc(count: i128) -> HirExpr {
-    malloc_expr(Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))))
+    new_array_expr(Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))))
 }
 
 /// `lhs <op> rhs` at type `ty`.
@@ -81,9 +81,9 @@ fn arith(ty: HirType, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
     )
 }
 
-/// `malloc<i32>(count)` for a count the test builds itself.
-fn malloc_of(count: HirExpr) -> HirExpr {
-    malloc_expr(Box::new(count))
+/// `new i32[count]` for a count the test builds itself.
+fn new_array_of(count: HirExpr) -> HirExpr {
+    new_array_expr(Box::new(count))
 }
 
 /// An `i32` literal.
@@ -315,7 +315,7 @@ fn test_field_len_zero_count_keeps_the_header() {
     assert_eq!(stamp_of(&p, 1), HirLenSource::Header);
 }
 
-/// A count spelled as a product of two named constants — `malloc<T>(A * B)`,
+/// A count spelled as a product of two named constants — `new T[A * B]`,
 /// the shape every capacity in the corpus takes. Folding it is what removes the
 /// header load and the guard from each of the buffer's accesses.
 #[test]
@@ -330,7 +330,7 @@ fn test_field_len_count_over_const_globals_folds_the_product() {
         .expect("one fn")
         .body
         .stmts
-        .extend([store_field(0, malloc_of(count)), read_element(0)]);
+        .extend([store_field(0, new_array_of(count)), read_element(0)]);
     run(&mut p);
     assert_eq!(stamp_of(&p, 1), HirLenSource::Const(1024));
 }
@@ -348,7 +348,7 @@ fn test_field_len_count_over_a_reduced_shift_folds_the_capacity() {
         .expect("one fn")
         .body
         .stmts
-        .extend([store_field(0, malloc_of(count)), read_element(0)]);
+        .extend([store_field(0, new_array_of(count)), read_element(0)]);
     run(&mut p);
     assert_eq!(stamp_of(&p, 1), HirLenSource::Const(512));
 }
@@ -368,7 +368,7 @@ fn test_field_len_wrapping_const_product_keeps_the_header() {
         .expect("one fn")
         .body
         .stmts
-        .extend([store_field(0, malloc_of(count)), read_element(0)]);
+        .extend([store_field(0, new_array_of(count)), read_element(0)]);
     run(&mut p);
     assert_eq!(stamp_of(&p, 1), HirLenSource::Header);
 }
@@ -447,7 +447,7 @@ fn ctor_program(value: HirExpr) -> HirProgram {
 /// of the class, exactly as a locally-computed constant is.
 #[test]
 fn test_field_len_ctor_param_same_const_at_every_site_folds() {
-    let mut p = ctor_program(malloc_of(param_read(1)));
+    let mut p = ctor_program(new_array_of(param_read(1)));
     p.push_function(site_function("make_a", vec![int_literal(64)]));
     p.push_function(site_function("make_b", vec![int_literal(64)]));
     run(&mut p);
@@ -458,7 +458,7 @@ fn test_field_len_ctor_param_same_const_at_every_site_folds() {
 /// believing either un-guards the other's buffer.
 #[test]
 fn test_field_len_ctor_param_disagreeing_sites_keep_the_header() {
-    let mut p = ctor_program(malloc_of(param_read(1)));
+    let mut p = ctor_program(new_array_of(param_read(1)));
     p.push_function(site_function("make_a", vec![int_literal(64)]));
     p.push_function(site_function("make_b", vec![int_literal(32)]));
     run(&mut p);
@@ -470,7 +470,7 @@ fn test_field_len_ctor_param_disagreeing_sites_keep_the_header() {
 /// buffer under the constructor's constant and un-guard the overrun.
 #[test]
 fn test_field_len_ctor_param_runtime_site_keeps_the_header() {
-    let mut p = ctor_program(malloc_of(param_read(1)));
+    let mut p = ctor_program(new_array_of(param_read(1)));
     p.push_function(site_function("make_a", vec![int_literal(64)]));
     p.push_function(site_function(
         "make_runtime",
@@ -486,7 +486,7 @@ fn test_field_len_ctor_param_runtime_site_keeps_the_header() {
 /// to the constructor's constant.
 #[test]
 fn test_field_len_method_param_never_reads_the_constructor_sites() {
-    let mut p = ctor_program(malloc_of(param_read(1)));
+    let mut p = ctor_program(new_array_of(param_read(1)));
     p.push_function(site_function("make", vec![int_literal(64)]));
     p.push_function(HirFunction {
         name: "Rows::resize".to_string(),
@@ -510,7 +510,7 @@ fn test_field_len_method_param_never_reads_the_constructor_sites() {
         ],
         return_type: HirType::Unit,
         body: HirBlock::new(
-            vec![store_field(0, malloc_of(param_read(1)))],
+            vec![store_field(0, new_array_of(param_read(1)))],
             Span::dummy(),
         ),
         ..Default::default()
@@ -527,7 +527,7 @@ fn test_field_len_method_param_never_reads_the_constructor_sites() {
 /// second buffer to a constant its own parameter never held.
 #[test]
 fn test_field_len_a_second_constructor_keeps_the_header() {
-    let mut p = ctor_program(malloc_of(param_read(1)));
+    let mut p = ctor_program(new_array_of(param_read(1)));
     p.push_function(HirFunction {
         name: "Rows::__ctor_alt".to_string(),
         kind: HirFunctionKind::Constructor {
@@ -550,7 +550,7 @@ fn test_field_len_a_second_constructor_keeps_the_header() {
         ],
         return_type: HirType::Unit,
         body: HirBlock::new(
-            vec![store_field(0, malloc_of(param_read(1)))],
+            vec![store_field(0, new_array_of(param_read(1)))],
             Span::dummy(),
         ),
         ..Default::default()
@@ -565,7 +565,7 @@ fn test_field_len_a_second_constructor_keeps_the_header() {
 /// folds the same way a bare one does — the shape every real capacity takes.
 #[test]
 fn test_field_len_ctor_param_inside_a_product_folds() {
-    let mut p = ctor_program(malloc_of(arith(
+    let mut p = ctor_program(new_array_of(arith(
         HirType::I32,
         ArithOp::Mul,
         param_read(1),

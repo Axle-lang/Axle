@@ -66,8 +66,6 @@ impl Display for Token {
             Token::Constructor => "constructor",
             Token::Drop => "drop",
             // Memory
-            Token::Malloc => "malloc",
-            Token::Free => "free",
             Token::Defer => "defer",
             Token::Ptr => kw::PTR,
             Token::Unsafe => kw::UNSAFE,
@@ -75,7 +73,6 @@ impl Display for Token {
             Token::Spawn => "spawn",
             Token::Async => "async",
             Token::Await => "await",
-            Token::Shared => kw::SHARED,
             Token::Readonly => kw::READONLY,
             Token::Synchronized => "synchronized",
             // Exceptions
@@ -221,8 +218,6 @@ mod tests {
         (Token::Constructor, "`constructor`"),
         (Token::Drop, "`drop`"),
         // Memory
-        (Token::Malloc, "`malloc`"),
-        (Token::Free, "`free`"),
         (Token::Defer, "`defer`"),
         (Token::Ptr, "`ptr`"),
         (Token::Unsafe, "`unsafe`"),
@@ -230,7 +225,6 @@ mod tests {
         (Token::Spawn, "`spawn`"),
         (Token::Async, "`async`"),
         (Token::Await, "`await`"),
-        (Token::Shared, "`shared`"),
         (Token::Readonly, "`readonly`"),
         (Token::Synchronized, "`synchronized`"),
         // Exceptions

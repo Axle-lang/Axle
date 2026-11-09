@@ -33,15 +33,15 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 ## How the tier is picked
 
 1. The user writes `let x = new Foo()` — sema emits `HirExprKind::HeapAlloc` by default.
-2. The user writes `let x = new shared Foo()` (sugar) or `let x : Shared<Foo> = new shared Foo()` (annotated) — sema emits `HirExprKind::SharedAlloc` typed `HeapShared<Foo>`.
+2. The user writes `let x = share new Foo()` (sugar) or `let x : Shared<Foo> = share new Foo()` (annotated) — sema emits `HirExprKind::SharedAlloc` typed `HeapShared<Foo>`.
 3. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites `HeapAlloc`s that don't escape into `StackAlloc`.
 4. The compiler emits `HirExprKind::ArenaAlloc` when context (request lifetime, frame) justifies.
-5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `new shared T(...)`.
+5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `share new T(...)`.
 
 ```
-                       new T(...)  /  T[N]  /  malloc<T>(n)
+                       new T(...)  /  T[N]  /  new T[n]
                                 │
-                new shared T(...)?  ── yes ──▶ HirExprKind::SharedAlloc
+                share new T(...)?  ── yes ──▶ HirExprKind::SharedAlloc
                                 │                (HeapShared<T>, step 2)
                                 │ no (default: HirExprKind::HeapAlloc, step 1)
                                 ▼
@@ -64,8 +64,8 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
         HeapAlloc → ArenaAlloc (step 4)
 ```
 
-`malloc<T>(n)` (dynamic-size arrays) never enters this diagram — it is its own
-node, tiered by `decide_malloc_array`: the heap by default, and a frame slot for
+`new T[n]` (dynamic-size arrays) never enters this diagram — it is its own
+node, tiered by `decide_new_array`: the heap by default, and a frame slot for
 a constant-count buffer of plain scalars that only its own frame reaches (see
 [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"). Full
 detail on each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
@@ -115,7 +115,7 @@ which reads the claim itself.
 - [`huge-alloc.md`](huge-alloc.md) — `__axle_runtime_huge_alloc` THP (Linux ≥ 2 MiB)
 - [`arena.md`](arena.md) — bump + freelist + 64 KiB chunks + reset
 - [`shared-refcount.md`](shared-refcount.md) — 16 B header (strong + weak `AtomicU32` + `u64` payload size)
-- [`dynamic-arrays.md`](dynamic-arrays.md) — `malloc<T>(n)` / `free(arr)` element-type safety matrix + per-element cleanup walk
+- [`dynamic-arrays.md`](dynamic-arrays.md) — `new T[n]` / `drop arr` element-type safety matrix + per-element cleanup walk
 
 ## See also
 
@@ -127,7 +127,7 @@ which reads the claim itself.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Automatic promotion of long-lived container elements to `Shared<T>` | Not implemented. The user opts in with `Shared<T>` or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding `SharedAlloc`. |
+| Automatic promotion of long-lived container elements to `Shared<T>` | Not implemented. The user opts in with `Shared<T>` or `share new T(...)`. | A sema analysis over collection lifetimes, feeding `SharedAlloc`. |
 | A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
-| `malloc<T>(n)` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
-| `malloc<T>(n)` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |
+| `new T[n]` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
+| `new T[n]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |

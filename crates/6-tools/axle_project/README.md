@@ -43,7 +43,8 @@ The canonical layout spellings (`src/`, `main.axle`, `lib.axle`, the
 | `use_paths` | the classifier beneath it: which file a `use` path names, or none |
 | `use_sig` | the canonical signature a kept `use` de-duplicates on |
 | `qualifiers` | module-alias qualifier rewriting |
-| `manifest` | `axle.toml` parsing (`CrateKind`, `Manifest`) |
+| `manifest` | `axle.toml` parsing (`CrateKind`, `Manifest`, the `[profile]` table, and the `[package] axle` version requirement) |
+| `version_req` | whether the running compiler satisfies that requirement (`enforce`, `satisfied`) |
 | `model` | project discovery and file enumeration for the LSP (`ProjectModel`) |
 | `unit` | per-file compilation unit with preserved spans (`UnitFile`, `CrateUnit`) |
 | `workspace` | `[workspace] members` graph, cycle-detected and topo-ordered |

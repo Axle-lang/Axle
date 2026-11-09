@@ -290,7 +290,7 @@ fn collect<L: LaunchOrigins>(launches: &L, expr: &HirExpr, out: &mut Sources<L::
         | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
         | HirExprKind::Unary(_)
-        | HirExprKind::MallocArray(_)
+        | HirExprKind::NewArray(_)
         | HirExprKind::MatchType(_)
         | HirExprKind::NullCoalesce(_)
         | HirExprKind::IncDec(_)

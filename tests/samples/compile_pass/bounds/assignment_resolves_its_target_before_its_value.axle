@@ -29,8 +29,8 @@ fn bump(cell : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    let mut a : i32[] = malloc<i32>(4);
-    let mut cell : i32[] = malloc<i32>(1);
+    let mut a : i32[] = new i32[4];
+    let mut cell : i32[] = new i32[1];
     let mut code : i32 = 0;
 
     // ── A plain store ───────────────────────────────────────────────
@@ -52,7 +52,7 @@ fn main() : i32 {
     // from the compound one over the 100 written above.
     if (code == 0 && a[0] != 105) { code = 3; }
 
-    free(a);
-    free(cell);
+    drop a;
+    drop cell;
     return code;
 }

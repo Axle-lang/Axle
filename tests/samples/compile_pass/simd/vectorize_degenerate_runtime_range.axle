@@ -9,8 +9,8 @@
 // so neither half writes a single element. See the module-level
 // `## Degenerate runtime span` invariant in `hir_passes::auto_vectorize`.
 fn main() : i32 {
-    let mut src : i32[] = malloc<i32>(16);
-    let mut d : i32[] = malloc<i32>(16);
+    let mut src : i32[] = new i32[16];
+    let mut d : i32[] = new i32[16];
     for (i of 0..16) {
         src[i] = i; // src[i] = i
     }

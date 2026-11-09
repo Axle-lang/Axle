@@ -85,6 +85,12 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // source local escapes through it. Pruning the subtree keeps every
             // source freeable (else `return a + b` leaks its buffers).
             HirExprKind::ArrayConcat { .. } => {}
+            // A `Weak<T>` view, or a strong handle won from one, is a counted
+            // reference of its own: it takes its own count when made, so the
+            // handle it was read from owes its release at this exit like any
+            // other. Keeping it would leave the block's strong count one too
+            // high — the object would never be destroyed.
+            HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
             // Tail `arr[i] = s` yields `s`, and walking the target's receiver
             // would suppress the array's buffer free. Gated on `string`: an
             // owning element's per-slot cleanup would free the value that just
@@ -169,7 +175,8 @@ impl ExitEscapeCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
-    use axle_hir::HirType;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
 
     use crate::hir_passes::memory::drop_insertion::exit_scene::{
         CallSketch, ExitScene, ARGUMENT, CALLEE, INNER_CALLEE, SECOND_SOURCE,
@@ -318,6 +325,23 @@ mod tests {
             .on(local_operand(ARGUMENT))
             .returning_a_buffer();
         assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// `return downgrade s` hands out a weak view that counts for itself, so `s`
+    /// stays releasable: kept, the block's strong count never reaches zero and
+    /// the object outlives its last owner.
+    #[test]
+    fn test_exit_retention_weak_views_do_not_keep_the_handle_they_were_made_from() {
+        let scene = ExitScene::new();
+        for build in [HirExprKind::Downgrade, HirExprKind::UpgradeWeak] {
+            let view = HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::Unit,
+                build(Box::new(local_operand(ARGUMENT))),
+            );
+            assert!(!scene.keeps(&view, ARGUMENT));
+        }
     }
 
     /// A concat copies each segment into a buffer of its own, so no source is

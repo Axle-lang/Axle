@@ -8,7 +8,7 @@
 // result is dropped like any statement, and its arms stay in statement
 // position: the store is lifted into the arm and the displaced block comes
 // back. Walked as values the stores stay in the tails, and every turn leaks
-// the block the previous turn stored. Every `new shared` is a heap block the
+// the block the previous turn stored. Every `share new` is a heap block the
 // allocation counter reaches.
 //
 // exit codes: 1 — the last store did not survive the loop
@@ -21,17 +21,17 @@ class Wrap {
 }
 
 fn main() : i32 {
-    let mut held : Shared<Wrap> = new shared Wrap(0);
+    let mut held : Shared<Wrap> = share new Wrap(0);
     let mut i : i32 = 0;
     while (i < 6) {
         let turn : i32 = i;
         i = i + 1;
         match turn % 2 {
             0 => {
-                held = new shared Wrap(turn);
+                held = share new Wrap(turn);
             },
             _ => {
-                held = new shared Wrap(turn + 100);
+                held = share new Wrap(turn + 100);
             },
         }
     }

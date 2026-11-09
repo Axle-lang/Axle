@@ -74,8 +74,11 @@ pub fn list_json() -> Value {
     json!([
         tool(
             "axle_check",
-            "Analyse Axle code with sema only (fast, no codegen). Returns verdict + structured diagnostics {code, span, hint}. Cheapest feedback loop.",
-            input_props(&[]),
+            "Analyse Axle code with sema only (fast, no codegen). Returns verdict + structured diagnostics {code, span, hint}. Cheapest feedback loop. With `deep: true` it also lowers the program to LLVM IR (no optimisation, no link) and verifies the module, so a program sema accepts and codegen would refuse fails here instead of at the first build; slower.",
+            input_props(&[(
+                "deep",
+                json!({ "type": "boolean", "description": "after sema, lower to LLVM IR and run module.verify(); default false" }),
+            )]),
         ),
         tool(
             "axle_build",
@@ -120,6 +123,15 @@ pub fn list_json() -> Value {
             "axle_ast",
             "Inspect the parsed AST, filtered (lex+parse only, pre-sema). `mode`: summary (declarations) | decl:<name> | full (bounded). Single-source only (inline | file).",
             input_props(&[("mode", mode_ast), ("budget", budget)]),
+        ),
+        tool(
+            "axle_fmt",
+            "Format Axle source into the one canonical layout (`axle fmt`, format-on-save and this tool agree). `mode`: check (verdict only, the cheapest loop) | diff (what would change, as a +/- line script) | full (the formatted text). Config comes from the file's owning project's [fmt] table; source that does not lex/parse is returned untouched with its diagnostics, never rewritten. Single-source only (inline | file).",
+            json!({
+                "inline": { "type": "string", "description": "Axle source code, inline" },
+                "file": { "type": "string", "description": "path to a single .axle file — its owning project sets the config" },
+                "mode": { "type": "string", "description": "check (default) | diff | full" },
+            }),
         ),
         tool(
             "axle_trace",
@@ -228,6 +240,7 @@ pub fn call(name: &str, args: &Value) -> Envelope {
         "axle_hir" => handlers::hir(args),
         "axle_llvm" => handlers::llvm(args),
         "axle_ast" => handlers::ast(args),
+        "axle_fmt" => handlers::format(args),
         "axle_facts" => handlers::facts(args),
         "axle_own" => handlers::own(args),
         "axle_why" => handlers::why(args),

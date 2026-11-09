@@ -59,3 +59,10 @@ compiler picks the tier; the question is whether it picked the lowest one.
 - @.claude/docs/sema/analyses/tail-call-inline.md — `tail_call` and `inline_decision`, the two interprocedural facts.
 - @.claude/docs/codegen/optimization/const-div.md — the constant-divisor path, and what an absent range forces it to keep.
 - The vectorisation half of the same work lives in the SIMD router: `axle-docs-simd`.
+
+## One benchmark or a whole sweep
+
+This skill is the **single-benchmark workflow**. For a sweep across the tree — an inventory of
+opportunities, the `-O 0`/`-O 2` comparison, the missing attributes table, a prioritised plan — load
+`axle-guide-perf-hunt`, then `axle-perf-sema`, `axle-perf-codegen` and `axle-perf-runtime` for the layer you are
+in. `axle-guide-mcp` (`axle_why`, `axle_matrix`) is the cheapest way to see a refusal and to attribute an effect to a pass.

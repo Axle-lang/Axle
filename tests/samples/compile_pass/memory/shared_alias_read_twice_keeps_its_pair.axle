@@ -16,7 +16,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let cur : Shared<Node> = new shared Node(7);
+    let cur : Shared<Node> = share new Node(7);
     let alias : Shared<Node> = cur;
     let twice : i64 = alias.value + alias.value;
     return (twice as i32) - 14;

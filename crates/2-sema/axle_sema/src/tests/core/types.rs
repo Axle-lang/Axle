@@ -101,13 +101,13 @@ fn test_float_no_implicit_to_int() {
 // ============ POINTER AND MEMORY TESTS ============
 
 #[test]
-fn test_malloc_expression() {
-    assert!(analyze_code("fn main() : void { let ptr = malloc<i32>(10); }").is_ok());
+fn test_new_array_expression() {
+    assert!(analyze_code("fn main() : void { let ptr = new i32[10]; }").is_ok());
 }
 
 #[test]
-fn test_malloc_count_must_be_numeric() {
-    let result = analyze_code("fn main() : void { let ptr = malloc<i32>(\"ten\"); }");
+fn test_new_array_count_must_be_numeric() {
+    let result = analyze_code("fn main() : void { let ptr = new i32[\"ten\"]; }");
     assert!(result.is_err());
 }
 

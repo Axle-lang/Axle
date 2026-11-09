@@ -235,9 +235,22 @@ impl HirType {
             | HirType::Error => false,
         }
     }
-    /// `true` for types a user `free(...)` may release: the owning /
-    /// borrowing / arena pointer variants, `Array<T>` (lowered as
-    /// `malloc<T>(n)`), and the raw `ptr` type (libc bindings).
+
+    /// Whether this is a `Weak<T>` handle, or one that may be null: the operand
+    /// `upgrade` takes.
+    pub fn is_weak_handle(&self) -> bool {
+        matches!(self, HirType::HeapWeak(_))
+            || matches!(self, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapWeak(_)))
+    }
+    /// `true` for types a user `drop ...` may release: the owning /
+    /// borrowing pointer variants, a **dynamic** `T[]` (lowered as
+    /// `new T[n]`), and the raw `ptr` type (libc bindings).
+    ///
+    /// A static `T[N]` is an inline aggregate, not an allocation: it has no
+    /// pointer to hand to a release. `ArenaRef` is excluded because arena
+    /// storage is reclaimed by resetting the arena, never object by object —
+    /// releasing one block through the allocator would free (or corrupt) the
+    /// chunk it was bumped from.
     ///
     /// `HeapWeak<T>` is deliberately excluded — and this is why the set
     /// is enumerated here rather than delegating to [`is_pointer_like`],
@@ -245,14 +258,14 @@ impl HirType {
     /// it aliases a `HeapShared` allocation whose lifetime is governed by
     /// the strong refcount (released by `axle_shared_free` when the
     /// strong count reaches zero), and its own scope-exit drop is a weak
-    /// release (`axle_weak_decrement`). Letting `free(weak)` through the
+    /// release (`axle_weak_decrement`). Letting `drop weak` through the
     /// gate would request a manual free on a non-owning view — a
     /// double-free / decrement-imbalance hazard the `HeapWeak` /
     /// `HeapShared` split exists precisely to forbid.
     ///
     /// `String` is also excluded: it owns its buffer through the
     /// `AxleString` ABI and is freed by `axle_string_free` at scope
-    /// exit, not by user `free(...)`.
+    /// exit, not by user `drop ...`.
     ///
     /// Enumerated (no wildcard) so a future pointer variant must be
     /// classified here explicitly rather than silently inheriting a
@@ -261,14 +274,21 @@ impl HirType {
         match self {
             HirType::HeapOwned(_)
             | HirType::Borrow(_)
-            | HirType::ArenaRef(..)
-            | HirType::Array { .. }
+            | HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            }
             | HirType::Ptr(_) => true,
             // A refcounted block is released by `axle_shared_free` at zero, never
             // by `libc::free` — a manual `free` asks for a release of a block the
             // value does not own. `HeapWeak` was excluded for the same reason.
             HirType::HeapShared(_)
             | HirType::HeapWeak(_)
+            | HirType::ArenaRef(..)
+            | HirType::Array {
+                size: ArraySize::Static(_),
+                ..
+            }
             | HirType::I8
             | HirType::I16
             | HirType::I32

@@ -18,12 +18,12 @@ class Holder {
     pub(file) w : Weak<Cell>;
 
     constructor(c : Shared<Cell>) {
-        self.w = Shared::downgrade(c);
+        self.w = downgrade c;
     }
 }
 
 fn main() : i32 {
-    let s : Shared<Cell> = new shared Cell(5);
+    let s : Shared<Cell> = share new Cell(5);
     let h : Holder = new Holder(s);
     let wa : Weak<Cell> = h.w; // projection alias of the owned weak field
     return 0;

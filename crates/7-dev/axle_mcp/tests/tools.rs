@@ -22,6 +22,47 @@ fn test_check_valid_program_passes() {
     assert_eq!(verdict(&r), "pass", "{r}");
 }
 
+/// `deep` lowers and verifies after sema; a program that lowers keeps the same verdict.
+#[test]
+fn test_check_deep_valid_program_passes() {
+    let r = axle_mcp::call_tool("axle_check", &json!({ "inline": VALID, "deep": true }));
+    assert_eq!(verdict(&r), "pass", "{r}");
+}
+
+/// A sema failure is reported by sema, in the same shape, whether or not `deep` is asked.
+#[test]
+fn test_check_deep_sema_failure_keeps_the_sema_diagnostics() {
+    let plain = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD }));
+    let deep = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD, "deep": true }));
+    assert_eq!(verdict(&deep), "fail", "{deep}");
+    assert_eq!(plain.get("diagnostics"), deep.get("diagnostics"));
+}
+
+/// A flag of the wrong type is refused: `"deep": "true"` read as `false` would
+/// answer the cheap question while the caller believes the deep one was asked.
+#[test]
+fn test_check_deep_of_the_wrong_type_is_refused() {
+    for deep in [json!("true"), json!(1), json!(null)] {
+        let r = axle_mcp::call_tool("axle_check", &json!({ "inline": VALID, "deep": deep }));
+        assert_eq!(verdict(&r), "fail", "{deep}: {r}");
+        assert_eq!(r.pointer("/error/code"), Some(&json!("E_BAD_ARGS")), "{r}");
+    }
+}
+
+/// The schema advertises the flag, so a client can ask for it.
+#[test]
+fn test_check_tool_schema_declares_deep() {
+    let catalogue = axle_mcp::list_tools();
+    let check = catalogue
+        .as_array()
+        .and_then(|tools| tools.iter().find(|t| t["name"] == "axle_check"))
+        .expect("axle_check is listed");
+    assert_eq!(
+        check.pointer("/inputSchema/properties/deep/type"),
+        Some(&json!("boolean"))
+    );
+}
+
 #[test]
 fn test_check_undefined_name_fails_with_diagnostic() {
     let r = axle_mcp::call_tool("axle_check", &json!({ "inline": BAD }));
@@ -974,7 +1015,7 @@ fn test_matrix_rejects_an_unknown_transform() {
 #[test]
 fn test_why_summary_spans_several_passes() {
     const SRC: &str = "fn q(a : i64, b : i64) : i64 {\n\
-                       \x20   let xs : i64[] = malloc<i64>(8);\n\
+                       \x20   let xs : i64[] = new i64[8];\n\
                        \x20   return (a / b) + xs[0];\n\
                        }\n\
                        fn main() : i32 { return 0; }";
@@ -1614,7 +1655,7 @@ fn test_why_reports_the_value_range_engine_separately_from_the_relational_one() 
 /// gets a compile of the empty string and a diagnostic about the wrong thing.
 #[test]
 fn test_trace_accepts_a_file_input_like_every_other_tool() {
-    let dir = env::temp_dir().join("axle_mcp_trace_input");
+    let dir = env::temp_dir().join(format!("axle_mcp_trace_input_{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("traced.axle");
     fs::write(&path, elidable()).expect("fixture written");
@@ -1672,7 +1713,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 #[test]
 fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
     const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
-                             constructor() { self.items = malloc<i64>(4); } }\n\
+                             constructor() { self.items = new i64[4]; } }\n\
                              fn main() : i32 { let mut b : Bag = new Bag(); \
                              return b.items.length as i32; }";
     const NOTHING_TO_FREE: &str = "fn main() : i32 { return 0; }";
@@ -1760,22 +1801,22 @@ fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
 fn test_matrix_counts_an_allocation_whatever_allocator_it_goes_through() {
     // The metric counted `@malloc` and `@realloc` only, so an allocation that
     // went through any other entry read as none. That is not a rounding error
-    // in a tool whose whole output is a difference: `uninit_alloc` decides
+    // in a tool whose whole output is a difference: `unzeroed_alloc` decides
     // between `LibcMalloc` and `LibcCalloc`, so running without it turned one
     // `@malloc` into one `@calloc` and the cell reported
     // `allocations: 1 -> 0` — "disabling this pass removed an allocation",
     // the exact opposite of what happened.
     //
     // The program below allocates twice through two different entries: a
-    // `malloc<T>(n)` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
+    // `new T[n]` buffer (malloc) and a zero-filled `T[N](0)` (calloc). A
     // metric blind to one of them reports 1.
     const TWO_ENTRIES: &str = "fn main() : i32 {\n\
                                \x20   let mut n : i64 = 0;\n\
                                \x20   for (i of 0..70000) { n = n + 1; }\n\
-                               \x20   let mut big : i64[] = malloc<i64>(n);\n\
+                               \x20   let mut big : i64[] = new i64[n];\n\
                                \x20   big[3] = 7;\n\
                                \x20   let v : i64 = big[3];\n\
-                               \x20   free(big);\n\
+                               \x20   drop big;\n\
                                \x20   let mut z : i64[70000] = i64[70000](0);\n\
                                \x20   z[5] = 1;\n\
                                \x20   if (v + z[5] != 8) { return 1; }\n\
@@ -1956,8 +1997,8 @@ class Other {\n\
     pub n : i32;\n\
 }\n\
 class Holder {\n\
-    a : Item[] = malloc<Item>(2);\n\
-    b : Item[] = malloc<Item>(2);\n\
+    a : Item[] = new Item[2];\n\
+    b : Item[] = new Item[2];\n\
     pub fn fill(mut self) : void {\n\
         self.a[0] = new Item(1);\n\
         self.b[0] = self.a[0];\n\
@@ -1978,8 +2019,8 @@ class Item {\n\
     drop() { }\n\
 }\n\
 class Holder {\n\
-    a : Item[] = malloc<Item>(2);\n\
-    b : Item[] = malloc<Item>(2);\n\
+    a : Item[] = new Item[2];\n\
+    b : Item[] = new Item[2];\n\
     pub fn fill(mut self) : void {\n\
         self.a[0] = new Item(1);\n\
         self.b[0] = new Item(2);\n\

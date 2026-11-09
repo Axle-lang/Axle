@@ -87,7 +87,7 @@ fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
     // The copy below is bounded by `used`: a ceiling under it would be a
     // write past the new buffer's end, not a smaller buffer.
     if (size < used) { size = used; }
-    let mut next : i8[] = malloc<i8>(size);
+    let mut next : i8[] = new i8[size];
     let mut i : i64 = 0;
     while (i < used) {
         next[i] = buf[i];
@@ -100,7 +100,7 @@ fn grow(own buf : i8[], used : i64, want : i64, cap : i64) : i8[] {
     // the buffer makes the handover explicit: the caller's implicit release
     // is suppressed, nothing is freed until the copy is done, and no buffer
     // outlives the call unreleased.
-    free(buf);
+    drop buf;
     return next;
 }
 
@@ -164,7 +164,7 @@ fn sliceToString(buf : i8[], from : i64, to : i64) : string {
     let hi : i64 = to;
     if (lo < 0) { lo = 0; }
     if (hi <= lo) { return ""; }
-    let mut out : i8[] = malloc<i8>(hi - lo + 1);
+    let mut out : i8[] = new i8[hi - lo + 1];
     let mut i : i64 = lo;
     while (i < hi) {
         out[i - lo] = buf[i];
@@ -194,7 +194,7 @@ fn byteSlice(s : string, from : i64, to : i64) : string {
     if (lo < 0) { lo = 0; }
     if (hi > n) { hi = n; }
     if (hi <= lo) { return ""; }
-    let mut out : i8[] = malloc<i8>(hi - lo + 1);
+    let mut out : i8[] = new i8[hi - lo + 1];
     let mut i : i64 = lo;
     while (i < hi) {
         out[i - lo] = s.byteAt(i) as i8;
@@ -205,11 +205,11 @@ fn byteSlice(s : string, from : i64, to : i64) : string {
 
 /**
  * An empty spill — the answer of a reader that read nothing past its
- * message. Sized to one byte because `malloc<i8>(0)` has no address to
+ * message. Sized to one byte because `new i8[0]` has no address to
  * hand a copy loop that will not run.
  */
 fn noSpill() : i8[] {
-    return malloc<i8>(1);
+    return new i8[1];
 }
 
 /**
@@ -227,7 +227,7 @@ fn noSpill() : i8[] {
  */
 fn spillFrom(buf : i8[], from : i64, len : i64) : i8[] {
     if (len <= 0) { return noSpill(); }
-    let mut out : i8[] = malloc<i8>(len + 1);
+    let mut out : i8[] = new i8[len + 1];
     let mut i : i64 = 0;
     while (i < len) {
         out[i] = buf[from + i];

@@ -21,8 +21,17 @@
 //!   fails with that code: the half `axle_doccheck` does not run.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
+//! - [`profiles`] — `[profile]` governing the build level (observed through
+//!   the emitted LLVM, not a banner) and the `[package] axle` version pin,
+//!   driven through the real executable.
 //! - [`profile_deadline`] — `axle profile` returns on its deadline for a
 //!   program that never exits, on the project path.
+//! - [`profile_features`] — `axle profile --features` profiles the port the
+//!   features select, and not the one they do not.
+//! - [`profile_catch`] — a call after a `catch` is recorded under the function
+//!   that caught, not under the callee that threw.
+//! - [`fmt_json`] — `axle fmt --json` prints a report for an empty run and for a
+//!   manifest it cannot read.
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
@@ -42,6 +51,10 @@
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
 //!   reading that sees both.
+//! - [`check_build_agreement`] — every program of a generated (type shape x construct) matrix
+//!   that `check` accepts lowers to LLVM IR at `-O0` and `-O2`; a known-divergence table
+//!   fails when it is stale as well as when it is short.
+//! - [`check_deep`] — `axle check --deep` through the real executable.
 //! - [`emit`] — the `--emit={llvm,bitcode,hir,decisions}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
@@ -90,8 +103,10 @@
 //! - [`native_malloc_import_keeps_allocator_attrs_ir`] — a native binding of a
 //!   catalogued symbol shares the allocator's declaration and its attributes,
 //!   and adds none of its own parameter facts to it.
-//! - [`uninit_alloc_while_fill_ir`] — a buffer a counted `while` loop fills
+//! - [`unzeroed_alloc_while_fill_ir`] — a buffer a counted `while` loop fills
 //!   completely is allocated without the zero-fill, and one read first keeps it.
+//! - [`unzeroed_array_ir`] — whether an array allocation clears its slots is
+//!   stated by the allocator it calls: `calloc`, or `malloc` with no clearing pass.
 //! - [`shared_alloc_fold_keeps_noalias_ir`] — the cache calls the native-leaf
 //!   fold leaves behind `axle_shared_alloc` keep the catalogue's attributes.
 //! - [`string_builder_grow_ir`] — the shipped `StringBuilder` grows with an
@@ -126,6 +141,12 @@ mod doc_blocks;
 
 #[path = "integration/opt_floor_equivalence.rs"]
 mod opt_floor_equivalence;
+
+#[path = "integration/check_build_agreement.rs"]
+mod check_build_agreement;
+
+#[path = "integration/check_deep.rs"]
+mod check_deep;
 
 #[path = "integration/stdlib_uses.rs"]
 mod stdlib_uses;
@@ -292,8 +313,8 @@ mod relational_rebind_ir;
 #[path = "integration/relational_forupdate_ir.rs"]
 mod relational_forupdate_ir;
 
-#[path = "integration/malloc_count_guard_ir.rs"]
-mod malloc_count_guard_ir;
+#[path = "integration/new_array_count_guard_ir.rs"]
+mod new_array_count_guard_ir;
 
 #[path = "integration/array_size_guard_site_ir.rs"]
 mod array_size_guard_site_ir;
@@ -443,14 +464,22 @@ mod upsert_idiom_ir;
 #[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
 mod native_malloc_import_keeps_allocator_attrs_ir;
 
-#[path = "integration/uninit_alloc_while_fill_ir.rs"]
-mod uninit_alloc_while_fill_ir;
+#[path = "integration/unzeroed_alloc_while_fill_ir.rs"]
+mod unzeroed_alloc_while_fill_ir;
+#[path = "integration/unzeroed_array_ir.rs"]
+mod unzeroed_array_ir;
 
 #[path = "integration/shared_alloc_fold_keeps_noalias_ir.rs"]
 mod shared_alloc_fold_keeps_noalias_ir;
 
+#[path = "integration/fmt_json.rs"]
+mod fmt_json;
+#[path = "integration/profile_catch.rs"]
+mod profile_catch;
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
+#[path = "integration/profile_features.rs"]
+mod profile_features;
 
 #[path = "integration/field_len_ir.rs"]
 mod field_len_ir;
@@ -460,6 +489,8 @@ mod codegen_unit_equivalence;
 
 #[path = "integration/incremental_workspace.rs"]
 mod incremental_workspace;
+#[path = "integration/profiles.rs"]
+mod profiles;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;

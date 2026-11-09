@@ -43,7 +43,7 @@ fn __pathIsAlpha(b : i32) : bool {
 fn __pathSlice(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
-    let mut buf : i8[] = malloc<i8>(len);
+    let mut buf : i8[] = new i8[len];
     for (i of (0 as i64)..len) {
         buf[i] = (s.byteAt(start + i) & 0xFF) as i8;
     }
@@ -210,7 +210,7 @@ fn __pathStreamId(s : ptr) : i64 {
  */
 fn __pathOsQuery(wantExe : bool) : string {
     let PATH_BUF_CAP : i64 = 4096;
-    let buf : i8[] = malloc<i8>(PATH_BUF_CAP);
+    let buf : i8[] = new i8[PATH_BUF_CAP];
     let mut n : i64 = 0;
     if (wantExe) {
         n = getExePath(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
@@ -246,7 +246,7 @@ fn __pathOsQuery(wantExe : bool) : string {
 fn __pathWriteAll(out : FileOutputStream, content : string) : void ! IOException {
     let n : i64 = content.byteLength;
     if (n <= 0) { return; }
-    let mut buf : i8[] = malloc<i8>(n);
+    let mut buf : i8[] = new i8[n];
     let mut i : i64 = 0;
     while (i < n) {
         buf[i] = content.byteAt(i) as i8;
@@ -467,7 +467,7 @@ class Path {
         let CHUNK : i64 = 8192;
         let src : FileInputStream = new FileInputStream(self.repr);
         let acc : ByteArrayOutputStream = new ByteArrayOutputStream();
-        let chunk : i8[] = malloc<i8>(CHUNK);
+        let chunk : i8[] = new i8[CHUNK];
         let mut n : i64 = src.readBytes(chunk, 0, CHUNK);
         while (n > 0) {
             acc.writeBytes(chunk, 0, n);
@@ -553,7 +553,7 @@ class Path {
             throw IOException("Path::copy: cannot open destination");
         }
         if (size > 0) {
-            let buf : i8[] = malloc<i8>(size);
+            let buf : i8[] = new i8[size];
             let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, src);
             fs::fwrite(__pathPtr(bufferAddr(buf)), 1, got, dst);
         }

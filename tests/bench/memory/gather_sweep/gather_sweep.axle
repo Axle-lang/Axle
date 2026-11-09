@@ -52,7 +52,7 @@ const ITERS : i64 = 20000000;
 // count is dynamic is a pointer, and handing it across a call would say
 // nothing this loop does not already say.
 fn measure(len : i64, seed : i64) : i64 {
-    let mut table : i64[] = malloc<i64>(len);
+    let mut table : i64[] = new i64[len];
 
     let mut i : i64 = 0;
     while (i < len) {
@@ -77,7 +77,7 @@ fn measure(len : i64, seed : i64) : i64 {
     }
     let elapsed : i64 = nanoTime() - start;
 
-    free(table);
+    drop table;
     // Picoseconds per gathered element. `acc` is *not* folded in here: an
     // expression a constant-fold can prove is zero (`acc & 0`) takes the whole
     // accumulation with it, and the first draft of this file measured five

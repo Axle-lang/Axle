@@ -34,9 +34,10 @@ class Cache {
 A method's grammar is the field's with the type dropped, so
 `pub static fn parse(s : string)` and `pub static MAX : i32 = 1` put the same
 two words in the same order — one rule, not two. The unmarked rung follows the
-declaration form: the declaring class for a `class` member, the declaring file
-for a `struct` or `enum` one, since a struct **is** its state and hiding it
-from the file that wrote it would make the literal unwritable.
+declaration form: the declaring class for a `class` member, and for a `struct`
+or `enum` member the struct itself — open data, as visible as the type that
+holds it, since a struct **is** its state. A struct that needs an invariant is a
+class; a struct member can still be narrowed by writing a rung.
 
 The rule, its module key and its exemptions are in
 [`sema/checks/visibility.md`](../sema/checks/visibility.md).
@@ -45,7 +46,7 @@ The rule, its module key and its exemptions are in
 
 | Modifier | Effect |
 |---|---|
-| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
+| `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: open, as visible as the type itself), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
@@ -134,7 +135,8 @@ n = n + 1;                // the marker is what allows this
 
 **One marker, one meaning.** `mut` after `let` says the *binding* is
 written; `mut` in a parameter list says the callee may write through the
-argument (`fn f(mut x : i32)`) — a different channel, and a declaration
+argument (`fn f(mut p : Point)` with a struct or a class; on a scalar or an enum the
+value is copied and `mut` changes nothing) — a different channel, and a declaration
 may carry both.
 
 A destructuring binding takes the same marker, and it covers every name it
@@ -150,13 +152,12 @@ let mut (a, b) = pair();   // both names writable
 - **Immutable root.** Sema rejects every write that bottoms out on an
   immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
   through an index (`x[0] = 7`), or through a deref (`*x = 7`). The
-  direct, field and index forms surface as **E0004 "Cannot assign to
-  immutable variable"**. The refusal is on the *binding*, so a writable
-  binding reaches a container it holds: `let mut a = …; a[0] = 1;` is legal
-  and `let a = …; a[0] = 1;` is not.
-
-  > **Unverified:** that the deref form (`*x = 7`) reports E0004; the
-  > lvalue path for a deref was not traced to its check.
+  direct, field, index and deref forms all surface as **E0004 "Cannot
+  assign to immutable variable"**. The refusal is on the *binding*, so a
+  writable binding reaches a container it holds: `let mut a = …; a[0] = 1;`
+  is legal and `let a = …; a[0] = 1;` is not. A method declared `mut self`
+  is not such a write: its signature carries the permission, so
+  `let c = new C(); c.bump();` is valid.
 - **Range tracking.** For an immutable binding the value cannot change
   after its initialiser, so sema carries the inferred `[lo, hi]` range
   across the whole scope and uses it for bounds analysis on later reads.

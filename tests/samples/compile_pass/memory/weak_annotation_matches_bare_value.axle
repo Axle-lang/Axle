@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 42
 // An explicitly annotated `Weak<T>` slot must unify with the bare
-// `HeapWeak<T>` value a downgrade produces. `new shared Cell(42)` is a
+// `HeapWeak<T>` value a downgrade produces. `share new Cell(42)` is a
 // bare `HeapShared<Cell>`; downgrading it yields a bare `HeapWeak<Cell>`
 // that flows into the annotated `w : Weak<Cell>` local. The `Shared<T>`
 // / `Weak<T>` type annotations resolve their element to the bare class
-// (`User(id)`), the same canonical form `new shared` / `Shared::wrap` /
-// `Shared::downgrade` stamp — so annotation and value share one shape.
+// (`User(id)`), the same canonical form `share` and
+// `downgrade` stamp — so annotation and value share one shape.
 // Were the annotation to keep the class's owning wrap, it would read
 // `Weak<Cell*>` and reject the `Weak<Cell>` value. The strong `s` stays
 // live, so the upgrade recovers the payload; exit 42 proves the strong /
@@ -19,9 +19,9 @@ class Cell {
 }
 
 fn main() : i32 {
-    let s = new shared Cell(42); // inferred: bare Shared<Cell>
-    let w : Weak<Cell> = Shared::downgrade(s);
-    let up = Weak::upgrade(w);
+    let s = share new Cell(42); // inferred: bare Shared<Cell>
+    let w : Weak<Cell> = downgrade s;
+    let up = upgrade w;
     if (up != null) {
         return up.n;
     }

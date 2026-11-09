@@ -29,6 +29,14 @@ impl SemanticError {
     );
 
     def_error!(
+        index_on_nullable_receiver(ty: &str) = E0001,
+        "cannot index a possibly-null receiver of type `{ty}` — the binding is \
+         not proven non-null in this scope",
+        hint = "Narrow first with `if (x != null) {{ x[i] }}`, or coalesce a \
+                fallback with `(x ?? fallback)[i]`."
+    );
+
+    def_error!(
         method_on_nullable_receiver(method: &str, ty: &str) = E0001,
         "cannot call method `{method}` on possibly-null receiver of \
          type `{ty}` — the binding is not proven non-null in this scope",
@@ -208,11 +216,6 @@ impl SemanticError {
     );
 
     def_error!(
-        shared_wrap_arity(found: usize) = E0006,
-        "`Shared::wrap` takes exactly one `own T` argument, found {found}"
-    );
-
-    def_error!(
         argument_name_mismatch(position: usize, written: &str, declared: &str) = E0745,
         "argument {position} is named `{written}`, but parameter {position} is \
          `{declared}`",
@@ -234,20 +237,5 @@ impl SemanticError {
         "`{written}:` — this call form does not take argument names",
         hint = "A name is checked against the callee's declared parameters, \
                 and they are not reachable here. Pass the value positionally."
-    );
-
-    def_error!(
-        shared_try_unwrap_arity(found: usize) = E0006,
-        "`Shared::try_unwrap` takes exactly one `Shared<T>` argument, found {found}"
-    );
-
-    def_error!(
-        shared_downgrade_arity(found: usize) = E0006,
-        "`Shared::downgrade` takes exactly one `Shared<T>` argument, found {found}"
-    );
-
-    def_error!(
-        weak_upgrade_arity(found: usize) = E0006,
-        "`Weak::upgrade` takes exactly one `Weak<T>` argument, found {found}"
     );
 }

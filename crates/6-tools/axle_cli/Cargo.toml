@@ -97,6 +97,8 @@ bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
 ariadne.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 # Peak/current working-set probe for the `--verbose` RSS column.
 # `GetProcessMemoryInfo` lives in Win32_System_ProcessStatus (already

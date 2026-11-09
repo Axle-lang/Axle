@@ -32,7 +32,7 @@ fn bump(c : Shared<Counter>, times : i32) : void {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let c : Shared<Counter> = new shared Counter();
+    let c : Shared<Counter> = share new Counter();
 
     let a : Thread = Thread::run(bump, c, 250);
     let b : Thread = Thread::run(bump, c, 250);

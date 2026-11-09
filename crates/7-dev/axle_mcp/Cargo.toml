@@ -26,6 +26,7 @@ axle_hir.workspace = true
 axle_codegen.workspace = true
 axle_project.workspace = true
 axle_common.workspace = true
+axle_fmt.workspace = true
 # `STDLIB_BITCODE` / `STDLIB_METADATA` embedded statics — the same stdlib
 # surface a binary produced by the `axle` CLI links.
 axle_stdlib.workspace = true

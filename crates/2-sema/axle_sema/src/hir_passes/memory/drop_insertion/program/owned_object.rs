@@ -46,7 +46,7 @@ pub(in super::super) enum OwnedObjectKind {
 pub(in super::super) struct OwnedObjectDrop {
     pub(in super::super) kind: OwnedObjectKind,
     /// The free is guarded by a null check: the `Nullable<…>` spelling, whose
-    /// value may be the null `Shared::try_unwrap` yields or a cleared slot.
+    /// value may be the null `unshare` yields or a cleared slot.
     pub(in super::super) nullable: bool,
 }
 

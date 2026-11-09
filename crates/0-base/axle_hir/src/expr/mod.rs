@@ -18,7 +18,7 @@
 //!   is a first-class variant (`StringConcat`), not an overloaded
 //!   `Add`.
 //! - Allocation is split by storage (`StackAlloc`, `ArenaAlloc`,
-//!   `HeapAlloc`, `MallocArray`). Codegen dispatches on the variant;
+//!   `HeapAlloc`, `NewArray`). Codegen dispatches on the variant;
 //!   it doesn't re-derive the decision.
 //! - A call's target is an enum (`HirCallTarget`) already resolved by
 //!   sema — function / method / builtin / constructor / lambda / import.
@@ -37,10 +37,11 @@ mod call_target;
 mod closure;
 mod effect;
 mod evaluation;
-mod malloc_array;
+mod new_array;
 mod payloads;
 mod predicates;
 mod project;
+mod projection_root;
 mod pure_leaf;
 mod realloc;
 mod roundtrip;
@@ -64,8 +65,8 @@ pub use payloads::{
     HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
     HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate,
-    HirLayoutQuery, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
-    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
+    HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
+    HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
     HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
@@ -204,8 +205,8 @@ pub enum HirExprKind {
     /// The runtime prepends a 16-byte `{strong, weak}` header before user
     /// data; dropping decrements the strong count and frees when it hits 0.
     SharedAlloc(HirAllocation),
-    /// `malloc<T>(count)` — typed-count array allocation.
-    MallocArray(HirMallocArray),
+    /// `new T[count]` — typed-count array allocation.
+    NewArray(HirNewArray),
     /// Struct literal: `StructName { field: value, … }`.
     StructInit(HirStructInit),
     /// `[a, b, c]` array literal — the headerless inline / stack-promotable
@@ -213,11 +214,11 @@ pub enum HirExprKind {
     ArrayInit(Vec<HirExpr>),
     /// `[a, b, c]` array literal **targeting a dynamic `T[]` slot** — a heap
     /// buffer carrying the `[ capacity | length ]` header exactly like
-    /// `malloc<T>(n)`, typed `Array { size: Dynamic }` so it flows into a
+    /// `new T[n]`, typed `Array { size: Dynamic }` so it flows into a
     /// `T[]` parameter / return / field and is bounds-checked off the header.
     /// Sema (`hir_builder::expr::mem::collections`) produces this only when the
     /// target type is `Array { size: Dynamic }`; codegen allocates via
-    /// `mem::malloc_array` (count = element count) and stores each element.
+    /// `mem::new_array` (count = element count) and stores each element.
     /// The owning local is freed once at scope exit via the dynamic-array
     /// `FreeArray` / `DropArray` path (`hir_passes::drop_insertion`).
     HeapArrayInit {
@@ -234,7 +235,7 @@ pub enum HirExprKind {
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
     ///
-    /// `uninit_ok` is set by the `uninit_alloc` sema transform when
+    /// `uninit_ok` is set by the `unzeroed_alloc` sema transform when
     /// the allocation is provably overwritten in full by an
     /// immediately-following `for (i of 0..count) arr[i] = …` loop
     /// before any read of `arr` — codegen can then skip the
@@ -263,12 +264,12 @@ pub enum HirExprKind {
         /// (`Array { size: Dynamic, .. }`) slot — a class field, or any
         /// place whose bounds-check and free assume the
         /// `[ capacity | length ]` header (`ARRAY_HEADER_SIZE`) that
-        /// `malloc<T>(n)` writes. Stamped by `hir_builder` at the store
+        /// `new T[n]` writes. Stamped by `hir_builder` at the store
         /// site (an inline `T[N]` is otherwise headerless / stack-promoted,
         /// so a `FreeArray` on the field would free `ptr - 16` on a buffer
         /// with no header — heap corruption). When set, `alloc_routing`
         /// forces the libc-heap tier (never stack / calloc) and codegen
-        /// lays out the header exactly like `malloc<T>(n)`, returning the
+        /// lays out the header exactly like `new T[n]`, returning the
         /// user pointer past it. Default `false`: a local `let x = T[N]`
         /// stays headerless (its `HeapOwned<T>` local is freed at `ptr`).
         headered: bool,
@@ -277,8 +278,8 @@ pub enum HirExprKind {
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by
     /// concatenating segments. Total length is computed at run time (each
     /// [`HirArraySegment::Spread`] contributes its source's header length).
-    /// Codegen allocates via `mem::malloc_array_core` (the same
-    /// header-bearing runtime-count path `malloc<T>(n)` uses), copies each
+    /// Codegen allocates via `mem::new_array_core` (the same
+    /// header-bearing runtime-count path `new T[n]` uses), copies each
     /// segment in order, and returns the user pointer past the header.
     /// Freed once at scope exit by `drop_insertion` (element cleanup
     /// classified off the element type).
@@ -287,7 +288,7 @@ pub enum HirExprKind {
         /// Alloc tier, finalised by
         /// `alloc_routing::strategy::decide_array_concat`. Always a
         /// header-bearing heap tier; the libc-vs-huge choice is a runtime
-        /// decision inside `malloc_array_core` (total size is not a
+        /// decision inside `new_array_core` (total size is not a
         /// compile-time constant when a spread is present).
         strategy: crate::HirAllocStrategy,
         /// `Some(class)` when the element type is `Shared<U>`
@@ -397,14 +398,14 @@ pub enum HirExprKind {
         #[serde(default)]
         last_drop: crate::LastDrop,
     },
-    /// `Shared::wrap(own x)` — consume an `own T` allocation and
+    /// `share x` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot
     /// (`axle_shared_alloc(sizeof T)` + memcpy + `libc::free` on
     /// the original heap buffer). The inner expression's type
     /// becomes `Consumed` in the ownership flow lattice ; the
     /// result type is `Shared<T>`.
     ShareOwned(Box<HirExpr>),
-    /// `Shared::try_unwrap(s)` — speculative `axle_refcount_decrement`
+    /// `unshare s` — speculative `axle_refcount_decrement`
     /// returning `Nullable<own T>` : on the `count == 1` branch
     /// the runtime gives ownership back to the caller (memcpy the
     /// payload into a fresh `libc::malloc` buffer and release the
@@ -412,12 +413,12 @@ pub enum HirExprKind {
     /// object, the decrement stands (there is no restore-increment) and the
     /// result is `Nullable::None`.
     TryUnwrapShared(Box<HirTryUnwrap>),
-    /// `Shared::downgrade(s)` — create a `Weak<T>` aliasing the same
+    /// `downgrade s` — create a `Weak<T>` aliasing the same
     /// refcount block (`axle_shared_downgrade`, bumps the weak count).
     /// The operand stays a live `Shared<T>` (not consumed); the result
     /// type is `Weak<T>` = `HeapWeak(T)`.
     Downgrade(Box<HirExpr>),
-    /// `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is
+    /// `upgrade w` — recover a `Shared<T>` if the payload is
     /// still alive (`axle_weak_upgrade`: CAS-bump strong iff non-zero,
     /// else null). Consumes nothing; the result type is
     /// `Nullable<Shared<T>>`.

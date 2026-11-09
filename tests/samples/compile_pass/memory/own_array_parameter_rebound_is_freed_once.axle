@@ -5,7 +5,7 @@
 // `own` transfers, so the caller stops releasing the buffer and the callee owes
 // it — unless the callee hands it on in turn. Both halves of that were filed
 // against a `LocalId`, and a parameter has none: nothing recorded the hand-off,
-// so `let c = xs;` was granted a release of storage `free(xs)` had already
+// so `let c = xs;` was granted a release of storage `drop xs` had already
 // returned to the allocator. Exit 127, at every optimisation level.
 //
 // The verdict is now written into the release ledger against the parameter's own
@@ -39,7 +39,7 @@ fn sink(own ys : i64[]) : i64 {
 fn by_hand(own xs : i64[]) : i64 {
     let c = xs;
     let v = c[0];
-    free(xs);
+    drop xs;
     return v;
 }
 
@@ -74,7 +74,7 @@ fn parked(own xs : i64[]) : i64 {
 fn by_hand_via_alias(own xs : i64[]) : i64 {
     let c = xs;
     let v = c[0];
-    free(c);
+    drop c;
     return v;
 }
 
@@ -91,7 +91,7 @@ fn kept(own xs : i64[]) : i64 {
 }
 
 fn fresh(v : i64) : i64[] {
-    let mut a = malloc<i64>(4);
+    let mut a = new i64[4];
     a[0] = v;
     return a;
 }

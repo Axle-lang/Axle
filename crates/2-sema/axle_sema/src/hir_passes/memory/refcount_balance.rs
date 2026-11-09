@@ -47,8 +47,10 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::rc::{
-    classify_init, covered_aliases, is_inc_balanced_shared, RcInitSource,
+    alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
 };
+
+use super::alias_pair_journal::AliasPairJournal;
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -90,10 +92,16 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // folds a first store into a declaration before it walks, so a set computed
     // on each side would see two different bodies — and a declaration that
     // gained an initialiser after the fact would take the dec without the inc.
-    let covered = covered_aliases(&f.body, &local_tys);
+    let verdicts = alias_pair_verdicts(&f.body, &local_tys);
+    let covered: HashSet<LocalId> = verdicts
+        .iter()
+        .filter(|(_, pair)| pair.is_net_zero())
+        .map(|(id, _)| *id)
+        .collect();
     for l in f.locals.iter_mut() {
         l.set_refcount_pair_is_net_zero(covered.contains(&l.id));
     }
+    AliasPairJournal { function: f }.file(&verdicts);
     let mut walker = Walker {
         ids,
         local_tys: &local_tys,
@@ -126,7 +134,7 @@ struct Walker<'a> {
     /// whose co-ownership inc is elided. See [`rewrite_function`].
     borrows_params: &'a HashSet<ParamId>,
     /// The bindings stamped `refcount_pair_is_net_zero` — an alias of an
-    /// enclosing binding that nothing hands on. See [`covered_aliases`].
+    /// enclosing binding that nothing hands on. See [`alias_pair_verdicts`].
     covered: &'a HashSet<LocalId>,
 }
 
@@ -236,7 +244,7 @@ impl<'a> Walker<'a> {
     ///   N stores of one `Shared` raise the count by N and the N field / slot
     ///   decs plus the source dec bring it to zero exactly once. The OLD
     ///   referent is not dec'd: a constructor's field starts null and an
-    ///   owning-element buffer is zero-initialised (`zero_data`), so a fresh
+    ///   owning-element buffer is zero-initialised (`DataInit::Zeroed`), so a fresh
     ///   slot is null; overwriting an already-initialised field / slot
     ///   conservatively leaks the prior referent (memory-safe).
     ///
@@ -280,7 +288,7 @@ impl<'a> Walker<'a> {
     /// destructor when the value is torn down (`StackDtor`). Either takes a
     /// new strong reference, so the inc balances the pair; `MovedOutCollector`
     /// moves neither out, so the source keeps its own dec — co-own, not a
-    /// move. A fresh-allocation operand (`new shared T()` / `Shared`-returning
+    /// move. A fresh-allocation operand (`share new T()` / `Shared`-returning
     /// call) gets none: its strong count already starts at 1 and *is* the
     /// aggregate's ownership, exactly like a fresh `SharedAlloc` binding.
     ///
@@ -416,9 +424,11 @@ impl HirStmtRewrite for Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        AccessBytes, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr,
-        HirFieldInit, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl, TypeId,
+        AccessBytes, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
+        HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirLocal, HirNodeId, HirParameter,
+        HirStructInit, HirVariableDecl, Reason, TypeId,
     };
 
     use super::*;
@@ -935,7 +945,7 @@ mod tests {
         );
     }
 
-    /// A field built by `new shared T()` starts its own count at 1, which is
+    /// A field built by `share new T()` starts its own count at 1, which is
     /// the struct's — no inc.
     #[test]
     fn test_balance_struct_literal_fresh_shared_field_emits_no_inc() {
@@ -988,6 +998,155 @@ mod tests {
     fn test_tail_shared_param_emits_inc() {
         let prog = run_on_param_body(Vec::new(), Some(param_expr(1)));
         assert_eq!(count_incs(&prog.functions[0].body), 1);
+    }
+
+    const SOURCE: u32 = 0;
+    const ALIAS: u32 = 1;
+    const OTHER: u32 = 2;
+
+    /// `<local>.f` read as a statement: a projection whose receiver is the local.
+    fn projection_read(local: u32) -> HirStmt {
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(local_expr(local, shared_ty())),
+                0,
+                TypeId::new(1),
+            )),
+        );
+        HirStmt::new(HirStmtKind::Expression(read), sp())
+    }
+
+    /// `sink(<local>)`: a call argument, a position that hands a reference on.
+    fn pass_to_a_call(local: u32) -> HirStmt {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(7)),
+                args: vec![local_expr(local, shared_ty())],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(call), sp())
+    }
+
+    /// `let src = SharedAlloc; let alias = src; let other = SharedAlloc;`
+    /// followed by `tail`, run through the pass.
+    fn run_alias_fixture(tail: Vec<HirStmt>) -> HirProgram {
+        let mut stmts = vec![
+            decl(SOURCE, shared_ty(), shared_alloc()),
+            decl(ALIAS, shared_ty(), local_expr(SOURCE, shared_ty())),
+            decl(OTHER, shared_ty(), shared_alloc()),
+        ];
+        stmts.extend(tail);
+        run_on(
+            vec![
+                local(SOURCE, shared_ty()),
+                local(ALIAS, shared_ty()),
+                local(OTHER, shared_ty()),
+            ],
+            stmts,
+        )
+    }
+
+    /// The journal the pass files for [`ALIAS`], and whether the alias dropped its pair.
+    fn alias_verdict(tail: Vec<HirStmt>) -> (Decision, bool) {
+        let recording = recorder().expect("a fresh thread is not recording");
+        let prog = run_alias_fixture(tail);
+        let decision = recording
+            .take()
+            .into_iter()
+            .find(|d| d.subject == Subject::AliasRefcountPair && d.detail.contains("`l1`"))
+            .expect("an alias candidate files one verdict");
+        (
+            decision,
+            prog.functions[0].locals[ALIAS as usize].refcount_pair_is_net_zero,
+        )
+    }
+
+    #[test]
+    fn test_journal_alias_read_once_as_projection_drops_its_pair() {
+        let (d, dropped) = alias_verdict(vec![projection_read(ALIAS)]);
+        assert_eq!(d.outcome, Outcome::Applied(Reason::AliasHeldBySource));
+        assert!(dropped);
+    }
+
+    #[test]
+    fn test_journal_alias_read_twice_keeps_its_pair() {
+        let (d, dropped) = alias_verdict(vec![projection_read(ALIAS), projection_read(ALIAS)]);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::AliasReadMoreThanOnce));
+        assert!(d.detail.contains("2 times"), "got: {}", d.detail);
+        assert!(!dropped);
+    }
+
+    #[test]
+    fn test_journal_alias_never_read_keeps_its_pair() {
+        let (d, dropped) = alias_verdict(Vec::new());
+        assert_eq!(
+            d.outcome,
+            Outcome::Declined(Blocker::AliasNotReadAsProjectionReceiver)
+        );
+        assert!(!dropped);
+    }
+
+    #[test]
+    fn test_journal_alias_repointed_keeps_its_pair() {
+        let (d, dropped) = alias_verdict(vec![
+            projection_read(ALIAS),
+            assign_stmt(ALIAS, local_expr(OTHER, shared_ty())),
+        ]);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::AliasRepointed));
+        assert!(!dropped);
+    }
+
+    #[test]
+    fn test_journal_alias_source_repointed_keeps_its_pair() {
+        let (d, dropped) = alias_verdict(vec![
+            projection_read(ALIAS),
+            assign_stmt(SOURCE, local_expr(OTHER, shared_ty())),
+        ]);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::AliasSourceRepointed));
+        assert!(!dropped);
+    }
+
+    #[test]
+    fn test_journal_alias_source_passed_on_keeps_its_pair() {
+        let (d, dropped) = alias_verdict(vec![projection_read(ALIAS), pass_to_a_call(SOURCE)]);
+        assert_eq!(
+            d.outcome,
+            Outcome::Declined(Blocker::AliasSourceReadByConsumer)
+        );
+        assert!(!dropped);
+    }
+
+    /// The journal reads the verdicts the stamp is written from: the same
+    /// fixtures stamp the same `refcount_pair_is_net_zero` with a recorder open or not.
+    #[test]
+    fn test_stamp_is_unchanged_by_recording() {
+        let fixtures: [fn() -> Vec<HirStmt>; 3] = [
+            || vec![projection_read(ALIAS)],
+            || vec![projection_read(ALIAS), projection_read(ALIAS)],
+            || vec![projection_read(ALIAS), pass_to_a_call(SOURCE)],
+        ];
+        for tail in fixtures {
+            let quiet = run_alias_fixture(tail());
+            let recording = recorder().expect("a fresh thread is not recording");
+            let noisy = run_alias_fixture(tail());
+            drop(recording);
+            let stamps = |p: &HirProgram| {
+                p.functions[0]
+                    .locals
+                    .iter()
+                    .map(|l| l.refcount_pair_is_net_zero)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(stamps(&quiet), stamps(&noisy));
+        }
     }
 
     /// `return local;` moves the local's own count: its scope-exit dec is

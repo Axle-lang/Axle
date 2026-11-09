@@ -9,13 +9,13 @@ class Buf {
     len : i64,
 
     constructor() {
-        self.data = malloc<i32>(4);
+        self.data = new i32[4];
         self.len = 16;
     }
 
     pub fn grow(mut self) : void {
         let old : i32[] = self.data;
-        self.data = malloc<i32>(8);
+        self.data = new i32[8];
         let mut i : i64 = 0;
         while (i < self.len) {
             self.data[i] = old[i];

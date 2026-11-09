@@ -53,7 +53,7 @@ fn moved(ctr : Shared<Counter>) : i32 {
 }
 
 fn main() : i32 {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
     if (lent(ctr) != 7) { return 1; }
     if (ctr.hits != 1) { return 2; }
     if (moved(ctr) != 16) { return 3; }

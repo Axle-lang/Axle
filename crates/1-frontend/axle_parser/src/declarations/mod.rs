@@ -90,9 +90,14 @@ impl Parser {
         if let Some(e) = self.retired_native_spelling() {
             return Err(e);
         }
+        // `function f() { … }` and `loop { … }` at file scope: named here, or the
+        // declaration parsers below would each misread the first word.
+        if let Some(e) = self.refuse_foreign_statement() {
+            return Err(e);
+        }
 
         let kind = match self.peek() {
-            Token::Fn => self.parse_fn_function_decl(is_async, visibility)?,
+            Token::Fn => self.parse_fn_function_decl(start, is_async, visibility)?,
             // `extern "<abi>"` qualifies three things, and the keyword after the
             // ABI string says which: a *call* crossing to the other side
             // (`extern "C" fn`) or a *layout* that came from there
@@ -107,7 +112,7 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
-            Token::Extern => self.parse_fn_function_decl(is_async, visibility)?,
+            Token::Extern => self.parse_fn_function_decl(start, is_async, visibility)?,
             // A leading type keyword at top level reaches the constant parser,
             // which refuses it by name: a file-scope item is declared with
             // `const`, and functions always use the `fn` form.
@@ -161,6 +166,12 @@ impl Parser {
                     messages::HINT_STATEMENT_AT_TOP_LEVEL,
                 ))
             }
+            Token::RBrace => {
+                return Err(self.error_hint(
+                    messages::ERR_UNMATCHED_CLOSING_BRACE,
+                    messages::HINT_UNMATCHED_CLOSING_BRACE,
+                ))
+            }
             _ => return Err(self.error(&messages::expected_declaration(&self.peek()))),
         };
 
@@ -179,6 +190,10 @@ impl Parser {
         }
 
         let mut decl = Declaration::new(kind, start, id);
+        // The marker points at the first token; the extent runs to the last
+        // one the item consumed, which is what a consumer of the item as a
+        // region needs.
+        decl.extent = start.merge(self.previous_span());
         decl.annotations = annotations;
         decl.visibility = visibility;
         Ok(decl)

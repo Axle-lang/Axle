@@ -26,7 +26,7 @@ use axle_common::abi::{crate_symbol, runtime_symbol, stdlib_symbol};
 
 use axle_bench::profile::flamegraph;
 use axle_bench::{Ended, Sampler};
-use axle_cli::profile_dump::{self, Measure, Profile};
+use axle_cli::profile_dump::{self, FunctionTable, Measure, Profile};
 use axle_cli::profile_map::{self, MappedFn};
 use axle_cli::project;
 use axle_project::Manifest;
@@ -72,7 +72,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         .cyan()
     );
     if !req.features.is_empty() {
-        // Named rather than silently dropped: a profile of a build with the
+        // Named beside the build it describes: a profile of a build with the
         // wrong features on is a profile of a different program.
         println!("  features: {}", req.features.join(", "));
     }
@@ -86,6 +86,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         input: req.input.as_path(),
         axle_bin: axle_bin.as_path(),
         opt_level: req.opt_level,
+        features: &req.features,
         frequency: req.frequency,
         output_svg: svg_path.as_path(),
         timeout: Duration::from_secs(req.timeout),
@@ -298,11 +299,12 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
     };
     // The table the build wrote beside the binary. Without it every frame is
     // an id, which is still a shape but not an answer.
-    let table = report
+    let entries = report
         .binary_path
         .as_ref()
         .and_then(|bin| profile_dump_table(Path::new(bin)))
         .unwrap_or_default();
+    let table = FunctionTable::new(&entries);
 
     if profile.paths.is_empty() {
         println!(
@@ -364,7 +366,7 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
             println!(
                 "    {:>10} {:>11} {:>10}  {}  {}",
                 fmt_bytes(row.value),
-                fmt_bytes(row.secondary),
+                fmt_bytes(row.live_bytes),
                 row.calls,
                 row.name,
                 row.site.dimmed()
@@ -386,7 +388,7 @@ fn profile_dump_table(binary: &Path) -> Option<Vec<Option<MappedFn>>> {
 /// Fold one reading of the tree and write it as `<stem>.<kind>.svg`.
 fn render_graph(
     profile: &Profile,
-    table: &[Option<MappedFn>],
+    table: &FunctionTable<'_>,
     measure: Measure,
     svg: &Path,
     kind: &str,

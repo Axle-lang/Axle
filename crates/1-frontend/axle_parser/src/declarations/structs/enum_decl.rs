@@ -41,8 +41,11 @@ impl Parser {
                 Ok(EnumBodyMember::Variant(variant)) => variants.push(variant),
                 Ok(EnumBodyMember::Method(method)) => methods.push(method),
                 Err(e) => {
+                    let resync = e.resynchronises();
                     self.add_error(e);
-                    self.synchronize_in_type_body();
+                    if resync {
+                        self.synchronize_in_type_body();
+                    }
                 }
             }
         }
@@ -93,8 +96,9 @@ impl Parser {
     /// before it is refused rather than dropped.
     fn parse_enum_member(&mut self) -> Result<EnumBodyMember, ParseError> {
         self.skip_doc_comments();
+        let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
-        match self.try_parse_member()? {
+        match self.try_parse_member(start)? {
             // A `fn`-shaped member that isn't a function is a parser
             // inconsistency; fall through to the variant path rather than
             // silently dropping it (mirrors the struct member split).

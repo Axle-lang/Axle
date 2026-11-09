@@ -38,7 +38,7 @@ fn safe_component(s: &str) -> Option<String> {
     ok.then(|| s.to_string())
 }
 
-fn bad_arg(message: impl Into<String>) -> Envelope {
+pub(crate) fn bad_arg(message: impl Into<String>) -> Envelope {
     let message = message.into();
     Envelope::new(Verdict::Fail, message.clone()).with_error(ErrorInfo::tool("E_BAD_ARGS", message))
 }

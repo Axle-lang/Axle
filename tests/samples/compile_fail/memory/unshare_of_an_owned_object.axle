@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0039
+// An owned object has no counted block to take back; `unshare` takes a `Shared<T>`.
+class Cell { pub n : i32; constructor(n : i32) { self.n = n; } }
+fn main() : i32 {
+    let c = new Cell(1); let u = unshare c;
+    return 0;
+}

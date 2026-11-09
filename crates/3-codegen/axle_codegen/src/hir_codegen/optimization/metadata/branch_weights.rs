@@ -43,7 +43,7 @@ const NULL_CHECK_HOT_WEIGHT: u32 = 256;
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is extremely cold.
     ExceptionUnwind,
-    /// Runtime guards: `INT_MIN / -1`, division by zero, `malloc_array` count.
+    /// Runtime guards: `INT_MIN / -1`, division by zero, `new_array` count.
     RuntimeErrorGuard,
     /// A loop back-edge, weighted by `HirLoopMeta::trip_count`: `(bound / 1)`
     /// for a bounded loop, `UNKNOWN_LOOP_BACKEDGE_WEIGHT` otherwise. See
@@ -265,6 +265,7 @@ mod tests {
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                     nullability: Default::default(),
+                    passing: Default::default(),
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -277,6 +278,7 @@ mod tests {
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                     nullability: Default::default(),
+                    passing: Default::default(),
                 },
             ],
             return_type: HirType::String,

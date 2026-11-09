@@ -14,8 +14,8 @@ use std::sys::process::argc;
 
 fn main() : i32 {
     let n : i64 = 512 + (argc() as i64) - 1;
-    let mut table : i64[] = malloc<i64>(n);
-    let mut index : i64[] = malloc<i64>(n);
+    let mut table : i64[] = new i64[n];
+    let mut index : i64[] = new i64[n];
 
     let mut i : i64 = 0;
     while (i < n) {
@@ -52,8 +52,8 @@ fn main() : i32 {
         total = total + table[index[index[v]]];
     }
 
-    free(index);
-    free(table);
+    drop index;
+    drop table;
 
     // The three sums reach the output, which is what keeps the loops alive.
     if (total < 0) {

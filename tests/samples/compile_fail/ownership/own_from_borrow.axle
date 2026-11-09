@@ -12,7 +12,7 @@ class Box {
 }
 
 fn drop_it(own b : Box) : void {
-    free(b);
+    drop b;
 }
 
 fn forward(b : Box) : void {

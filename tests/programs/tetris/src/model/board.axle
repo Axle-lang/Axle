@@ -13,7 +13,7 @@ class Board {
     /** An empty well. */
     constructor() {
         let n : i32 = boardWidth * boardHeight;
-        self.cells = malloc<i32>(n);
+        self.cells = new i32[n];
         let mut i : i32 = 0;
         while (i < n) {
             self.cells[i] = 0;

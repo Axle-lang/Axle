@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0788
+// The field leaves through a local bound to it, and through a conditional's
+// branch: both are the same move out of the consumed receiver.
+class Handle {
+    pub(file) buf : i32[];
+    constructor() {
+        self.buf = new i32[2];
+    }
+    drop() {
+        println("closing");
+    }
+    pub fn take(own self, pick : bool) : i32[] {
+        let b = self.buf;
+        return pick ? b : new i32[1];
+    }
+}
+
+fn main() : i32 {
+    let h = new Handle();
+    let b = h.take(true);
+    return b[0];
+}

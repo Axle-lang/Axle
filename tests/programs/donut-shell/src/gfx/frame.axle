@@ -37,8 +37,8 @@ class Frame {
     /** Allocate both buffers for the configured screen and clear them. */
     constructor() {
         self.n = screenW * screenH;
-        self.zbuf = malloc<f64>(self.n);
-        self.lum = malloc<i32>(self.n);
+        self.zbuf = new f64[self.n];
+        self.lum = new i32[self.n];
         self.clear();
     }
 

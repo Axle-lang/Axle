@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0506
 // Regression for the loop-fixpoint extension of the
 // flow-sensitive ownership tracker. Without fixpoint iteration,
-// the body is walked once with the entry state — the `free(x)` on
+// the body is walked once with the entry state — the `drop x` on
 // iteration 1 leaves `x` Dropped, but the read on iteration 2 is
 // invisible because the analyser never re-walks the body. With
 // the fixpoint pass in `walk_loop_fixpoint`, the
@@ -23,7 +23,7 @@ fn main() : void {
     let x : Box = new Box(42);
     let mut i : i32 = 0;
     while (i < 3) {
-        free(x);
+        drop x;
         let y : Box = x;
         i = i + 1;
     }

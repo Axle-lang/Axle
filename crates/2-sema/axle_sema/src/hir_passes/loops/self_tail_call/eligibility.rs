@@ -11,7 +11,7 @@ use axle_hir::control_flow::TailExpression;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirParameter, HirStmtKind,
+    HirParameter, HirStmtKind, ParamPassing,
 };
 
 /// Structural gates (see the module doc). Cheap checks first.
@@ -43,8 +43,13 @@ pub(super) fn is_eligible(f: &HirFunction) -> bool {
 /// This is what turns a tail-recursive walk over a borrowed tree or list
 /// — the idiomatic `fn walk(node : Tree, acc : i32)` — from O(depth)
 /// stack frames into an O(1) loop.
+///
+/// A by-address parameter is the caller's storage, not a value: the shadow
+/// would hold a copy and every later iteration would write it, not the place
+/// the first call was handed.
 pub(super) fn is_tre_shadowable(p: &HirParameter) -> bool {
-    p.ty.is_by_value_scalar() || !p.ownership.retains_argument()
+    p.passing == ParamPassing::ByValue
+        && (p.ty.is_by_value_scalar() || !p.ownership.retains_argument())
 }
 
 /// Whether `block` calls `self_id` anywhere at all — in tail position or not.

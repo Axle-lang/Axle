@@ -1,4 +1,4 @@
-//! String concatenation — `"a" + "b"` and `f"hello ${name}"`.
+//! String concatenation — `"a" + "b"` and `"hello ${name}"`.
 //!
 //! Both shapes lower to the first-class `StringConcat` HIR variant
 //! so codegen can emit a single runtime call rather than walking a
@@ -11,9 +11,15 @@
 //! decimal `i32`/`i64` literal and a `bool` literal count as constant text,
 //! exactly as the stdlib stringifiers would render them). A concatenation of
 //! constants only is therefore a plain `StringLiteral`.
+//!
+//! A concatenation of anything else has **two parts or more**, always: a join
+//! of one part would be the part itself, a buffer another name releases, so
+//! codegen refuses it. A lone non-constant operand is therefore joined with an
+//! empty tail, and the result is a fresh string.
 
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
+use axle_hir::primitive_methods;
 use axle_hir::{CastKind, HirCallTarget, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
@@ -99,6 +105,10 @@ fn normal_form(ctx: &mut LowerCtx, operands: Vec<HirExpr>, span: Span) -> HirExp
     if merged.len() == 1 && matches!(merged[0].kind, HirExprKind::StringLiteral(_)) {
         return merged.remove(0);
     }
+    // The empty tail keeps a lone non-literal part (`"${n}"`) a copy (module doc).
+    if merged.len() == 1 {
+        merged.push(literals::string_literal(ctx, "", span));
+    }
     ctx.make_expr(
         span,
         HirType::String,
@@ -139,20 +149,17 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     if matches!(expr.ty, HirType::Error) {
         return expr;
     }
-    // The stdlib only exports the `__`-prefixed stringify symbols (the
-    // leading underscores mark them as internal names user code can't
-    // shadow); an unprefixed lookup would silently miss, leaving the raw
-    // i32 to reach `__string_concat` as a pointer. Use the canonical
-    // names from `axle_common::abi::stdlib_text`.
-    use axle_common::abi::stdlib_text as text_sym;
-    let stringify_fn = match &expr.ty {
-        HirType::I8 | HirType::I16 | HirType::I32 => Some(text_sym::I32_TO_STRING),
-        HirType::I64 => Some(text_sym::I64_TO_STRING),
-        HirType::F32 | HirType::F64 => Some(text_sym::F64_TO_STRING),
-        HirType::Bool => Some(text_sym::BOOL_TO_STRING),
-        _ => None,
+    // The stringify symbol is the one the type's own `toString()` lowers to
+    // (`primitive_methods`): interpolation and the method cannot disagree about
+    // which types render, or how. `i8` / `i16` have no entry of their own and
+    // widen to `i32`, whose renderer prints them identically.
+    let widens_to_i32 = matches!(expr.ty, HirType::I8 | HirType::I16);
+    let rendered_as = if widens_to_i32 {
+        &HirType::I32
+    } else {
+        &expr.ty
     };
-    let Some(fn_name) = stringify_fn else {
+    let Some((fn_name, _)) = primitive_methods::numeric_method(rendered_as, "toString") else {
         let found = ctx.pretty_type(&expr.ty);
         ctx.err(SemanticError::string_concat_non_string(&found, expr.span));
         let span = expr.span;
@@ -171,12 +178,11 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     };
     let span = expr.span;
     let mut arg = expr;
-    // The stringify helpers take their natural-width type. Widen
-    // smaller ints (`i8`/`i16` → `i32`) so the call's arity / arg
-    // typing matches the `i32ToString(i32)` declaration; otherwise
-    // the assignability checker would reject the cast at the call
-    // site. Float widening for `f32` is symmetric.
-    if matches!(arg.ty, HirType::I8 | HirType::I16) {
+    // The stringify helpers take their natural-width type. Widen the small
+    // ints so the call's arity / arg typing matches the `i32ToString(i32)`
+    // declaration; otherwise the assignability checker would reject the cast
+    // at the call site.
+    if widens_to_i32 {
         arg = ctx.make_expr(
             arg.span,
             HirType::I32,
@@ -185,18 +191,6 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
                 expr: Box::new(arg),
                 to: HirType::I32,
                 kind: CastKind::IntWidening,
-                narrowing_fit: Default::default(),
-            }),
-        );
-    } else if matches!(arg.ty, HirType::F32) {
-        arg = ctx.make_expr(
-            arg.span,
-            HirType::F64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
-                signedness: ScalarSignedness::default(),
-                expr: Box::new(arg),
-                to: HirType::F64,
-                kind: CastKind::FloatWidening,
                 narrowing_fit: Default::default(),
             }),
         );
@@ -353,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn from_interpolation_lowers_literal_and_expression() {
+    fn test_from_interpolation_folds_a_literal_and_a_constant_expression() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
         let mut ctx = LowerCtx::new();
         let parts = vec![
@@ -441,30 +435,55 @@ mod tests {
         assert!(ctx.errors.is_empty());
     }
 
-    /// `f32` is widened to `f64` before `f64ToString`, symmetric with the
-    /// `i8`/`i16` int-widening case.
+    /// Every type with a `toString()` renders through the symbol that method
+    /// lowers to, and the operand reaches it at its own width: no cast, no
+    /// detour through a signed or wider renderer (a `u64` above `i64::MAX` has
+    /// no signed rendering).
     #[test]
-    fn test_ensure_string_widens_f32_to_f64_before_stringify_call() {
+    fn test_ensure_string_uses_the_to_string_symbol_of_each_primitive() {
         use axle_common::abi::stdlib_text as text_sym;
-        let mut ctx = LowerCtx::new();
-        register_stringify_stub(&mut ctx, text_sym::F64_TO_STRING);
-        let operand = ctx.make_expr(sp(), HirType::F32, HirExprKind::FloatLiteral(1.5));
-        let got = ensure_string(&mut ctx, operand);
-        let HirExprKind::Call(call) = &got.kind else {
-            panic!("expected a stringify Call, got {:?}", got.kind);
-        };
-        let arg = call
-            .args
-            .first()
-            .expect("stringify call must carry the widened arg");
-        let HirExprKind::Cast(c) = &arg.kind else {
-            panic!(
-                "expected the f32 arg to be wrapped in a widening Cast, got {:?}",
-                arg.kind
+        let cases = [
+            (HirType::F32, text_sym::F32_TO_STRING),
+            (HirType::U8, text_sym::U8_TO_STRING),
+            (HirType::U16, text_sym::U16_TO_STRING),
+            (HirType::U32, text_sym::U32_TO_STRING),
+            (HirType::U64, text_sym::U64_TO_STRING),
+            (HirType::Char, text_sym::CHAR_TO_STRING),
+        ];
+        for (ty, symbol) in cases {
+            let mut ctx = LowerCtx::new();
+            register_stringify_stub(&mut ctx, symbol);
+            let operand = ctx.make_expr(
+                sp(),
+                ty.clone(),
+                HirExprKind::Param(axle_hir::ParamId::new(0)),
             );
+            let got = ensure_string(&mut ctx, operand);
+            let HirExprKind::Call(call) = &got.kind else {
+                panic!("{ty:?}: expected a stringify Call, got {:?}", got.kind);
+            };
+            assert!(
+                matches!(call.args[0].kind, HirExprKind::Param(_)),
+                "{ty:?}: the operand must reach {symbol} uncast, got {:?}",
+                call.args[0].kind
+            );
+            assert!(ctx.errors.is_empty(), "{ty:?}: {:?}", ctx.errors);
+        }
+    }
+
+    /// A lone non-constant operand is joined with an empty tail, so the result
+    /// is a copy and never the operand itself.
+    #[test]
+    fn test_normal_form_lone_dynamic_operand_gains_an_empty_tail() {
+        let mut ctx = LowerCtx::new();
+        let x = dynamic(&mut ctx);
+        let e = normal_form(&mut ctx, vec![x], sp());
+        let HirExprKind::StringConcat { parts } = e.kind else {
+            panic!("expected StringConcat");
         };
-        assert_eq!(c.to, HirType::F64);
-        assert!(matches!(c.kind, CastKind::FloatWidening));
+        assert_eq!(parts.len(), 2, "a one-part join would alias its operand");
+        assert!(matches!(parts[0].kind, HirExprKind::Param(_)));
+        assert_eq!(literal_text(&ctx, &parts[1]), "");
     }
 
     /// `bool` stringifies through `boolToString` with NO widening cast

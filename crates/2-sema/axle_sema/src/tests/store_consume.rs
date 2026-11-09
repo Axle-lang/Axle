@@ -41,7 +41,7 @@ fn test_store_consume_reading_a_buffer_after_a_spliced_ctor_parked_it_emits_e050
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = new i8[32];
     mine[0] = 7;
     {
         let w : Wrapper = new Wrapper(mine);
@@ -85,7 +85,7 @@ class Wrapper : Base {
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = new i8[32];
     mine[0] = 7;
     {
         let w : Wrapper = new Wrapper(mine);
@@ -114,12 +114,12 @@ fn test_store_consume_reading_a_buffer_after_a_field_store_took_it_emits_e0501()
     pub(file) w : i8[];
 
     constructor(n : i64) {
-        self.w = malloc<i8>(n);
+        self.w = new i8[n];
     }
 }
 
 fn main() : i32 {
-    let mut mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = new i8[32];
     mine[0] = 7;
     let mut h : Holder = new Holder(4);
     h.w = mine;
@@ -145,7 +145,7 @@ fn test_store_consume_reading_a_field_after_its_buffer_was_taken_emits_e0501() {
     pub(file) buf : i8[];
 
     constructor(n : i64) {
-        self.buf = malloc<i8>(n);
+        self.buf = new i8[n];
     }
 }
 
@@ -195,8 +195,8 @@ fn test_store_consume_reading_a_buffer_after_an_element_alias_is_clean() {
 }
 
 fn main() : i32 {
-    let mut src : Node[] = malloc<Node>(1);
-    let mut dst : Node[] = malloc<Node>(1);
+    let mut src : Node[] = new Node[1];
+    let mut dst : Node[] = new Node[1];
     src[0] = new Node(4);
     dst[0] = src[0];
     return src[0].n + dst[0].n;
@@ -235,12 +235,12 @@ class Spare {
     pub(file) leaf : Shared<Leaf>;
 
     constructor() {
-        self.leaf = new shared Leaf(0);
+        self.leaf = share new Leaf(0);
     }
 }
 
 fn main() : i32 {
-    let mut p : Shared<Leaf> = new shared Leaf(7);
+    let mut p : Shared<Leaf> = share new Leaf(7);
     let mut h : Holder = new Holder(p);
     let mut s : Spare = new Spare();
     s.leaf = p;
@@ -298,7 +298,7 @@ fn test_store_consume_a_field_handed_on_before_a_returning_branch_emits_one_e050
     pub(file) buf : i8[];
 
     constructor(n : i64) {
-        self.buf = malloc<i8>(n);
+        self.buf = new i8[n];
     }
 }
 

@@ -25,7 +25,7 @@ class Node {
 fn worker(ai : AtomicI64, base : i64, n : i64) : void {
     let mut i : i64 = 0;
     while (i < n) {
-        let node : Shared<Node> = new shared Node(base + i);
+        let node : Shared<Node> = share new Node(base + i);
         ai.addAndGet(node.v);
         i = i + 1;
     }

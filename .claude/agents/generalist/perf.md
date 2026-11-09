@@ -66,7 +66,7 @@ Confront what you see with the HIR catalogue (what runs by default):
 
 ```
 const_fold · peephole · strength_reduce · self_tail_call · licm · cse · dce
-inline_trivial · escape::promote_stack/arena · slot_class · uninit_alloc
+inline_trivial · escape::promote_stack/arena · slot_class · unzeroed_alloc
 monotonic_break · auto_vectorize · abs_idiom · array_idioms
 refcount_balance · drop_insertion · return_widening
 ```

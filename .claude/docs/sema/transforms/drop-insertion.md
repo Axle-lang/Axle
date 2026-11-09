@@ -81,14 +81,14 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 
 | `ReleasePlan` | Storage | Release |
 |---|---|---|
-| `Buffer` | a headerless heap array (`malloc<T>(n)`) | `DropArray`, at the tier and offset the allocation chose |
+| `Buffer` | a headerless heap array (`new T[n]`) | `DropArray`, at the tier and offset the allocation chose |
 | `ClosureEnv` | a heap closure environment | `DropClosureEnv` |
 | `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
 | `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject`, `DropTraitObject` |
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
 | `BeforeFieldStore` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
-A dynamic `T[]` local whose `malloc<T>(k)` initialiser the frame holds (the tier
+A dynamic `T[]` local whose `new T[k]` initialiser the frame holds (the tier
 `alloc_routing` stamps `StackAlloca`, asked through `allocates_in_frame`) files
 **no** plan at all: the frame reclaims the slot, and the dispatcher free that
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
@@ -167,10 +167,12 @@ walk. Each one carries its reason (`Withheld` in `ledger/release.rs`):
 
 1. **moved out**: passed as an `own` argument, stored into a longer-lived place,
    or spawned. The new holder releases it;
-2. **released by hand**: a `free(local)` the author wrote. A second release of the
-   same handle would be a double free;
+2. **released by hand**: a `drop local` the author wrote. A second release of the
+   same handle would be a double free. The release itself is lowered by
+   `bindings/explicit_free` through the scope exit's own chooser, and empties the
+   field or slot it names (see [`destructors.md`](../../memory/runtime/destructors.md#an-explicit-drop));
 3. **consumed by a transition**: an `own ↔ Shared` transition
-   (`Shared::wrap`, `Shared::try_unwrap`) reclaims the operand in its own lowering;
+   (`share`, `unshare`) reclaims the operand in its own lowering;
 4. **handle index escaped**: a stdlib handle whose registry index the body read out
    as a bare `i64` (`inp.rawHandle()`). That index has a holder that no name in the
    HIR reaches, so the scope releases nothing;
@@ -332,7 +334,7 @@ and it is asked wherever the binding receives its value:
 
 - an initialiser that allocates here, comes from a callee proven to hand back a
   fresh array whose slots nobody else owns, or is the block an array literal
-  lowers to (`{ let t = malloc<…>; t[0] = new P(); t }`, where the temp owes no
+  lowers to (`{ let t = new P[…]; t[0] = new P(); t }`, where the temp owes no
   release of its own);
 - a binding that **declares no value** and is filled by a store —
   `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
@@ -352,7 +354,7 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 - a scalar field of a slot's object (`arr[i].v`);
 - a write of one of its fields through the slot (`arr[i].v = …`);
 - a statement-position `arr[i] = <fresh unique owner>`;
-- for a field, a whole-field store of a fresh, slot-owning buffer (`malloc<T>(n)`,
+- for a field, a whole-field store of a fresh, slot-owning buffer (`new T[n]`,
   or a literal every element of which is fresh).
 
 One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
@@ -551,6 +553,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| A local released by hand on some paths only (`if (c) { drop a; }`, or an early `return` before the `drop`) | The scope-exit release is withheld on every path, so the path that did not drop leaks. | A ledger that holds a release per path rather than per backing |
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
 | A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |

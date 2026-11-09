@@ -58,11 +58,25 @@ pub enum ClassMember {
     Field(StructField),
     Method(FunctionDecl),
     Constructor(ConstructorDecl),
-    Destructor(Block),
+    Destructor(DestructorDecl),
+}
+
+/// A `drop() { … }` member.
+#[derive(Debug, Clone)]
+pub struct DestructorDecl {
+    /// From the member's first token — an annotation or `drop` — through the
+    /// body. The body's own span starts at `{`, which is where the member's
+    /// trivia is drained; a consumer that measures the blank lines above it
+    /// or attaches a trailing comment needs the member's region.
+    pub span: Span,
+    pub body: Block,
 }
 
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
+    /// From the member's first token — an annotation or `constructor` —
+    /// through the body. See [`DestructorDecl::span`].
+    pub span: Span,
     pub params: Vec<Parameter>,
     /// Exception types the constructor may raise, declared with the
     /// `! E1, E2` error set after the parameter list. A `new X(...)`

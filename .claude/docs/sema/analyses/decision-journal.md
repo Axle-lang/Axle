@@ -85,7 +85,8 @@ picked by what a silent refusal costs, not by where the code was easy:
 `inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
 `self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that
-refused each other one), and the observer's own `pass/watch`.
+refused each other one), the refcount decisions (`param_rc_convention`,
+`refcount_balance`, below), and the observer's own `pass/watch`.
 
 > **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
 > `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`
@@ -151,6 +152,44 @@ once for the region and anchored at the term the reader has to change (the
 loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
 was never a hoist candidate is not a missing premise, and reporting one for
 every loop in the program buries the refusals someone asked for.
+
+### The refcount decisions
+
+Three passes decide what a `Shared<T>` costs, and all three file what they
+refused as well as what they stamped.
+
+| pass | subject | applied | declined (`Blocker`) |
+|---|---|---|---|
+| `param_rc_convention` | `ParameterRefcountConvention`, one per strong-refcounted parameter, at its function | `NonRetainingAndCallerDominated` | `BodyNotAnalysable` (native / async / carried), `ParameterOwnsItsArgument`, `ParameterRetainsReference`, `NoObservedCallSite`, `ArgumentNotStable` |
+| `refcount_balance` | `AliasRefcountPair`, one per alias binding of an earlier `Shared<T>` local, at its function | `AliasHeldBySource` | `AliasRepointed`, `AliasSourceRepointed`, `AliasReadMoreThanOnce`, `AliasNotReadAsProjectionReceiver`, `AliasSourceReadByConsumer` |
+| `thread_locality` | `RefcountAtomicity`, one per refcount site | `ProvenThreadConfined` | `EscapesFrame`, `OpenWorld` |
+
+The first premise that failed is the one filed, in the order a reader would
+repair them, so a refusal never hides behind one that is cheaper to fix.
+`ParameterRetainsReference` carries the **channel** in its `detail` — returned,
+stored, passed on to a call, moved into a spawned task, captured, address taken,
+copied into a local. The channel is `capture_channels`
+(`axle_hir_facts::ownership::param::capture`), recorded by the same walk that
+answers `captured_params`, beside the verdict and never consulted to reach it, so
+the keys of the one are exactly the set of the other. `ArgumentNotStable` names
+the shape of the first argument that was not a place the caller keeps (a fresh
+allocation, a call result, a computed value, read through a field or not) and the
+caller it sits in.
+
+The alias verdict is `axle_hir_facts::ownership::rc::alias_pair_verdicts`, which
+returns the reason with the answer; `refcount_balance` stamps
+`HirLocal::refcount_pair_is_net_zero` from it and files the journal line from the
+same value, so the two cannot be two derivations. The facts crate returns data
+and has no part in the journal.
+
+`EscapesFrame` on a refcount site says *why the class escapes*: the `spawn` /
+`Thread.run` launch whose argument holds it, the signature of the body a launch
+runs, the `extern "C"` signature that may hand it to a thread the program cannot
+see, or the `Owner.field` edge through a shared or weak handle that closed it
+over. The pass records the first cause per class while seeding
+(`thread_locality/cause.rs`); the seeds and the closure still only add to the
+escaping set, so the cause is bookkeeping beside the verdict and the sentences are
+worded only while a recorder is live.
 
 ### What the fingerprint does and does not claim
 
@@ -241,7 +280,7 @@ to compare them, and two runs on two threads must not interleave their records.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Per-pass hooks | only the sites listed in *Two tiers*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
+| Per-pass hooks | only the sites listed in *Two tiers* and *The refcount decisions*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
 | Rewrite that leaves every stamp identical | reads as "changed nothing" by design (under-report) | none: the fingerprint hashes stamps, not intent |
 | Stamp in a field the fingerprint does not hash | the pass reported as inert | `program/fingerprint.rs` `hash_function_facts` / `hash_side_tables` |
 
@@ -257,5 +296,7 @@ to compare them, and two runs on two threads must not interleave their records.
 | recording that an analysis ran does **not** | `…::test_fingerprint_ignores_the_has_run_bookkeeping` |
 | a transform outside the schedule reports too | `axle_mcp` `test_trace_reports_a_transform_the_orchestrator_drives_directly` |
 | an uninstrumented pass still reports | `axle_mcp` `test_trace_covers_every_pass_not_only_the_instrumented_ones` |
+| a refcount refusal names its channel, shape or cause | `param_rc_convention::tests::test_journal_*`, `refcount_balance::tests::test_journal_*`, `thread_locality::tests::test_thread_locality_refusal_names_*` |
+| journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording` |
 | a refusal is reachable from `fn:` | `axle_mcp` `test_why_fn_reports_the_bounds_refusal_taken_inside_that_function` |
 | a pass that abandons a whole loop still files | `axle_mcp` `test_why_not_names_the_loop_the_hoist_abandoned` |

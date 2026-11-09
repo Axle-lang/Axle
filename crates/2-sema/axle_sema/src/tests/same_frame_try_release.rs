@@ -33,7 +33,7 @@ fn buffer_releases(program: &HirProgram, function: &str) -> usize {
 fn test_drop_insertion_throw_caught_in_same_frame_does_not_release_outer_locals() {
     let program = analyze_code(
         "fn keep() : i32 {\n\
-             let mut outer : i64[] = malloc<i64>(5000);\n\
+             let mut outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
              try {\n\
                  throw RuntimeException(\"x\");\n\
@@ -59,7 +59,7 @@ fn test_drop_insertion_throw_caught_in_same_frame_releases_try_body_locals() {
     let program = analyze_code(
         "fn drop_inner() : i32 {\n\
              try {\n\
-                 let mut inner : i64[] = malloc<i64>(5000);\n\
+                 let mut inner : i64[] = new i64[5000];\n\
                  inner[0] = 1;\n\
                  throw RuntimeException(\"x\");\n\
              } catch e : RuntimeException {\n\

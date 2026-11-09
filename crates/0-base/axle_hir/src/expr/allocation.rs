@@ -15,7 +15,7 @@ use crate::expr::{HirExpr, HirExprKind};
 pub enum AllocationShape {
     /// A single owned object (`new T(..)`).
     Object,
-    /// A new array buffer built from nothing: `malloc<T>(n)`, a literal, a repeat.
+    /// A new array buffer built from nothing: `new T[n]`, a literal, a repeat.
     ArrayBuffer,
     /// A new array buffer copied from other arrays (`[...a, b]`, `a + b`).
     ArrayConcat,
@@ -25,7 +25,7 @@ pub enum AllocationShape {
 
 impl HirExpr {
     /// `true` when `self`, past any cast, is an expression that allocates a new
-    /// array buffer where it is written: `malloc<T>(n)`, an array literal, a
+    /// array buffer where it is written: `new T[n]`, an array literal, a
     /// repeat. A name, a call or a field read is not — it may be a buffer that
     /// already existed.
     pub fn is_array_allocation(&self) -> bool {
@@ -38,7 +38,7 @@ impl HirExpr {
     pub fn allocation_shape(&self) -> Option<AllocationShape> {
         match self.kind {
             HirExprKind::HeapAlloc(_) => Some(AllocationShape::Object),
-            HirExprKind::MallocArray(_)
+            HirExprKind::NewArray(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayRepeat { .. } => Some(AllocationShape::ArrayBuffer),

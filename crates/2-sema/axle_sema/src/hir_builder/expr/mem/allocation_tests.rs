@@ -1,4 +1,4 @@
-//! Unit tests for new/arena/malloc/struct_init lowering.
+//! Unit tests for new/arena/new-array/struct_init lowering.
 
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
@@ -13,6 +13,14 @@ fn sp() -> Span {
     Span::new(0, 1)
 }
 
+fn buffer<'a>(target: &'a AxleType, count: &'a Expression) -> ArrayAllocation<'a> {
+    ArrayAllocation {
+        element_type: target,
+        count,
+        data_init: DataInit::Zeroed,
+    }
+}
+
 fn int(v: i128) -> Expression {
     Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
 }
@@ -22,7 +30,14 @@ fn new_emits_heap_alloc() {
     let mut ctx = LowerCtx::new();
     let point_id = TypeId::new(0);
     ctx.naming.ids.insert_type("Point".into(), point_id);
-    let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], &[], false, sp());
+    let e = new_expr(
+        &mut ctx,
+        "Point",
+        &[int(1), int(2)],
+        &[],
+        AllocShape::Heap,
+        sp(),
+    );
     let HirExprKind::HeapAlloc(alloc) = e.kind else {
         panic!("expected HeapAlloc node");
     };
@@ -34,7 +49,7 @@ fn new_emits_heap_alloc() {
 #[test]
 fn new_emits_error_for_unknown_type() {
     let mut ctx = LowerCtx::new();
-    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[], false, sp());
+    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[], AllocShape::Heap, sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
 }
@@ -45,7 +60,14 @@ fn new_emits_error_for_unknown_type() {
 #[test]
 fn test_new_generic_unknown_type_emits_undefined_type() {
     let mut ctx = LowerCtx::new();
-    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[AxleType::I32], false, sp());
+    let e = new_expr(
+        &mut ctx,
+        "Ghost",
+        &[int(1)],
+        &[AxleType::I32],
+        AllocShape::Heap,
+        sp(),
+    );
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(
         ctx.errors.len(),
@@ -60,14 +82,15 @@ fn test_new_generic_unknown_type_emits_undefined_type() {
     );
 }
 
-/// `malloc<T>(n)` is typed as the dynamic array it allocates, not as a
+/// `new T[n]` is typed as the dynamic array it allocates, not as a
 /// pointer to one element: the buffer carries the `[capacity|length]` header
 /// a `T[]` reads, and the spelling is what lets it be indexed, measured,
 /// iterated and passed to a `T[]` parameter.
 #[test]
-fn test_malloc_types_its_result_as_a_dynamic_array() {
+fn test_new_array_types_its_result_as_a_dynamic_array() {
     let mut ctx = LowerCtx::new();
-    let e = malloc(&mut ctx, &AxleType::I32, &int(10), sp());
+    let ten = int(10);
+    let e = new_array(&mut ctx, buffer(&AxleType::I32, &ten), sp());
     assert_eq!(
         e.ty,
         HirType::Array {
@@ -75,23 +98,38 @@ fn test_malloc_types_its_result_as_a_dynamic_array() {
             size: ArraySize::Dynamic,
         }
     );
-    let HirExprKind::MallocArray(m) = e.kind else {
+    let HirExprKind::NewArray(m) = e.kind else {
         panic!();
     };
     assert_eq!(m.elem, HirType::I32);
 }
 
+/// `new T[n]` promises its slots are zero; `alloc_routing` turns the promise
+/// into the zero-fill codegen emits.
+#[test]
+fn test_new_array_promises_zeroed_slots() {
+    let mut ctx = LowerCtx::new();
+    let four = int(4);
+    let e = new_array(&mut ctx, buffer(&AxleType::I32, &four), sp());
+    let HirExprKind::NewArray(m) = e.kind else {
+        panic!("expected a NewArray");
+    };
+    assert_eq!(m.elem, HirType::I32);
+    assert_eq!(m.data_init, axle_hir::DataInit::Zeroed);
+}
+
 // A non-storable (`Unit`) element must be rejected with a front-end
 // diagnostic, not deferred to a codegen internal error.
-// `malloc<void>(n)` resolves the element to `Unit`.
+// `new void[n]` resolves the element to `Unit`.
 #[test]
-fn test_malloc_unit_element_emits_error() {
+fn test_new_array_unit_element_emits_error() {
     let mut ctx = LowerCtx::new();
-    let e = malloc(&mut ctx, &AxleType::Void, &int(4), sp());
+    let four = int(4);
+    let e = new_array(&mut ctx, buffer(&AxleType::Void, &four), sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert!(
         !ctx.errors.is_empty(),
-        "malloc<void>(n) must emit a sema diagnostic for the unsized element"
+        "new void[n] must emit a sema diagnostic for the unsized element"
     );
 }
 

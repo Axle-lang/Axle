@@ -38,7 +38,7 @@ fn build(v : i32, ctr : Shared<Counter>) : Payload {
 }
 
 fn main() : i32 ! IllegalStateException {
-    let ctr : Shared<Counter> = new shared Counter();
+    let ctr : Shared<Counter> = share new Counter();
 
     let started : Thread = Thread::run(build, 1, ctr);
     started.join();

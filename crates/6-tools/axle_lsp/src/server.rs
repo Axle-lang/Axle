@@ -35,7 +35,7 @@ use tower_lsp::lsp_types::{
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
 
-use axle_fmt::{FmtConfig, FmtOverrides};
+use axle_fmt::FmtConfig;
 
 use crate::dispatch::Settle;
 use crate::document::Document;
@@ -399,12 +399,14 @@ impl LanguageServer for AxleLanguageServer {
 }
 
 /// Format a document into one whole-document [`TextEdit`], or `None` when
-/// the buffer does not parse (the editor keeps its text) or is already
-/// formatted. The config comes from the project that owns the file; an
+/// the buffer does not parse (the editor keeps its text), the project's `[fmt]`
+/// table cannot be read (the same manifest error `axle fmt` reports), or the text
+/// is already formatted. The config comes from the project that owns the file; an
 /// unsaved / non-file buffer uses the defaults.
 pub(crate) fn format_document(doc: &Document) -> Option<Vec<TextEdit>> {
     let source = doc.text();
-    let formatted = axle_fmt::format_source(&source, &fmt_config_for(doc.path.as_deref())).ok()?;
+    let config = fmt_config_for(doc.path.as_deref())?;
+    let formatted = axle_fmt::format_source(&source, &config).ok()?;
     if formatted == source {
         return None;
     }
@@ -416,21 +418,17 @@ pub(crate) fn format_document(doc: &Document) -> Option<Vec<TextEdit>> {
 }
 
 /// Resolve the formatter config for a document path from its owning
-/// project's `[fmt]` table, falling back to the documented defaults.
-fn fmt_config_for(path: Option<&Path>) -> FmtConfig {
+/// project — the one conversion every driver shares, so two drivers
+/// cannot disagree about what "formatted" means. An unsaved / non-file
+/// buffer has no project and uses the documented defaults; an unknown
+/// `[fmt]` spelling is the manifest error the CLI surfaces, and here it is `None`:
+/// formatting a file under the defaults would rewrite its tabs and width on every
+/// save, which is the one result no driver should produce.
+fn fmt_config_for(path: Option<&Path>) -> Option<FmtConfig> {
     let Some(path) = path else {
-        return FmtConfig::default();
+        return Some(FmtConfig::default());
     };
-    let f = axle_project::discover(path).fmt;
-    FmtConfig::from_overrides(&FmtOverrides {
-        max_line_width: f.max_line_width,
-        indent_width: f.indent_width,
-        use_tabs: f.use_tabs,
-        brace_on_same_line: f.brace_on_same_line,
-        trailing_comma: f.trailing_comma,
-        max_blank_lines: f.max_blank_lines,
-        single_line_if_max_width: f.single_line_if_max_width,
-    })
+    axle_fmt::config_for_project(&axle_project::discover(path)).ok()
 }
 
 /// The end position of a rope: the (usually empty) line after the final
@@ -438,4 +436,34 @@ fn fmt_config_for(path: Option<&Path>) -> FmtConfig {
 fn rope_end(rope: &ropey::Rope) -> Position {
     let last = rope.len_lines().saturating_sub(1);
     Position::new(last as u32, rope.line(last).len_utf16_cu() as u32)
+}
+
+#[cfg(test)]
+mod format_config_tests {
+    use std::fs;
+
+    use super::*;
+
+    /// A `[fmt]` table the manifest reader refuses must not turn into the defaults:
+    /// the file would be rewritten under a style the project did not choose.
+    #[test]
+    fn test_format_document_offers_no_edit_under_an_unreadable_fmt_table() {
+        let dir = std::env::temp_dir().join(format!("axle_lsp_fmt_cfg_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("scratch project");
+        fs::write(
+            dir.join("axle.toml"),
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[fmt]\nuse_sort = \"sideways\"\n",
+        )
+        .expect("manifest");
+        let source = dir.join("src").join("main.axle");
+        fs::write(&source, "fn   main( ) : i32 { return 0; }\n").expect("source");
+        let mut doc = Document::new("fn   main( ) : i32 { return 0; }\n", 1);
+        doc.path = Some(source);
+        assert!(format_document(&doc).is_none());
+        // With no project to read, the defaults apply and the text is reformatted.
+        let loose = Document::new("fn   main( ) : i32 { return 0; }\n", 1);
+        assert!(format_document(&loose).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

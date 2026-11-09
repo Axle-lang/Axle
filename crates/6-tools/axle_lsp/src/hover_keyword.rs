@@ -103,21 +103,18 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("type", "Declares a transparent alias for an existing type — `type Id = i64;`."),
     ("exception", "Declares an exception class usable in `throw` / `catch` and a function's `! E` error set."),
     // — OOP —
-    ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `new shared Point(...)` for a refcounted one)."),
-    ("shared", "Refcounted ownership tier. `new shared T(...)` returns a `Shared<T>`; the runtime frees the object when the last reference drops."),
+    ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `share new Point(...)` for a refcounted one). `new T[n]` allocates a heap buffer of `n` zeroed slots; the caller owns it and releases it with `drop`."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
     ("mut", "After a `let`, the binding is writable: `let mut x = 0;` allows `x = 1;`. In a parameter list it is the ownership prefix declaring a mutable borrow, allowing in-place mutation through the reference. One word on two channels."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),
-    ("drop", "The destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. Releases the object's resources."),
+    ("drop", "As a member, the destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. As a statement, `drop p;` ends the life of an owned value now: its destructor and element teardown run, then its storage is released."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),
     // — Memory —
     ("defer", "Schedules an expression to run at function exit, in reverse order — the idiomatic place for cleanup that must happen on every return path."),
     ("unsafe", "Opens a block where raw-pointer (`ptr`) operations are permitted. The author takes responsibility for the memory safety the checker can't prove."),
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
-    ("malloc", "Allocates an uninitialised array on the heap: `malloc<T>(n)`. The caller owns the buffer and must `free` it."),
-    ("free", "Releases a buffer obtained from `malloc`."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),
     // — Control flow —
     ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `Nullable<T>` to `T` inside the branch."),

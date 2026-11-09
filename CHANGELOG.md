@@ -13,6 +13,306 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-09
+
+### Breaking
+
+- **A `mut` parameter of a struct type is the caller's own value.** `fn bump(mut p :
+  Point) { p.x = p.x + 1; }` wrote a private copy, so `bump(a)` left `a` unchanged
+  with no diagnostic; the write now reaches the caller, `p = Point { … }` included, and
+  so does a `mut` parameter handed on to another one. The argument may be a local, a
+  field (`bump(h.pos)`) or an array element (`bump(xs[i])`); a temporary
+  (`bump(make())`) has no place to write to and is handed a copy. A function with
+  such a parameter can no longer be used as a function value (`E0792`): call it
+  directly. A function launched by `spawn`, a constructor, an `async fn` and an
+  `extern "C"` function still receive a copy. Migration: a program that relied on
+  the callee mutating a private copy takes the parameter without `mut`, or builds a
+  copy first.
+
+- **A method declared `self` may no longer call a `mut self` method of a class or
+  through a trait.** `fn twice(self) { self.inc(); }` mutated a receiver declared
+  read-only and compiled; it is now `E0283`. Migration: declare the caller
+  `mut self`. In the standard library `Scanner.nextLine`, `nextI32`, `nextI64`, `nextF64` and `StringBuilder.appendF64`,
+  `appendBool` were declared `self` while they advance a cursor or append; they are
+  `mut self` now, which changes nothing for a caller.
+
+- **An `own self` method may not return a field of a class that declares a
+  `drop()`** (`E0788`). The move withheld the object's teardown so the buffer
+  was not freed twice, and the withheld teardown was the one that runs the
+  user's `drop()`: a `drop()` closing a file or a socket was skipped with no
+  diagnostic. Migration: return a value built for the caller, or hold the field
+  as a `Shared<T>`. A class with no `drop()` is unchanged, and an `own self`
+  method that moves nothing out still runs the `drop()`.
+
+- **Releasing a value by hand is `drop p;`, no longer `free(p);`.** `drop`
+  is a prefix statement like `return` and `throw`: its operand follows it
+  bare, and the parenthesised call spelling is refused. It names what the
+  statement does — the value's life ends — rather than a C allocator call.
+  `free` is no longer a keyword. Migration: replace `free(expr);` with
+  `drop expr;`; `axle fmt` writes the new form.
+
+- **`drop` refuses what it cannot release.** An arena reference, a static
+  `T[N]` array and a field read out of a `Shared<T>` / `Weak<T>` value are
+  rejected at the statement (`E0001`), and a field of a borrowed parameter is
+  `E0514` like the parameter itself. Each used to be accepted and corrupted
+  memory or failed in codegen. Migration: let the owner release the value, or
+  recover it with `unshare` first.
+
+- **`x : own T` and `x : shared T` are not field syntax.** The qualifier parsed,
+  was formatted (`shared` kept, `own` erased) and was read by nothing, so a
+  `cache : shared Cache` field behaved as an owned one. A field owns what its
+  type says; write `Shared<Cache>`. Migration: delete the qualifier, or use
+  the wrapper type.
+
+- **`malloc<T>(n)` is gone.** `new T[n]` is the one way to ask for a buffer, and
+  it hands back zeroed slots, so reading a slot you never wrote is defined.
+  `malloc` is no longer a keyword and the standard library allocates its buffers
+  the same way. Migration: replace `malloc<T>(n)` with `new T[n]`; `axle fmt`
+  does not rewrite it.
+
+- **The static `Shared` / `Weak` transitions and `new shared` are removed.**
+  `Shared::wrap(x)`, `Shared::try_unwrap(s)`, `Shared::downgrade(s)`,
+  `Weak::upgrade(w)` and `new shared C(..)` no longer exist: write `share x`,
+  `unshare s`, `downgrade s`, `upgrade w` and `share new C(..)`. `shared` is no
+  longer a reserved word and may name a variable.
+
+### Added
+
+- **A parenthesised type groups: `(T | null)[]` is an array whose elements may be
+  empty.** A lone unnamed element in parentheses is that element; a one-element tuple
+  keeps its comma, `(T,)`. `axle fmt` keeps both spellings.
+- **`axle check --deep`, and `deep: true` on the MCP `axle_check` tool.** After sema, the
+  program is lowered to LLVM IR with no optimisation and the module is verified,
+  writing and linking nothing. A program that passes sema and that code generation
+  would refuse fails here, with a non-zero exit, instead of at the first build.
+  The default `check` and the editor stay sema-only and fast.
+- **`share`, `unshare`, `downgrade` and `upgrade` are the `Shared<T>` / `Weak<T>`
+  transitions, written as words.** `share x` moves an owned value into a counted
+  block, `share new C(..)` allocates that block directly (one allocation, no
+  copy), `unshare s` takes sole ownership back (`T | null`, consuming `s` either
+  way), `downgrade s` makes a `Weak<T>` and `upgrade w` answers a `Shared<T>` while
+  the object lives. They are words only before an operand, so a function called
+  `upgrade` or a local called `share` is untouched.
+- **`new T[n]` allocates a buffer.** `let a = new i32[4096];` is a heap buffer of
+  4096 zeroed slots (`0`, `false`, `null`); the element type is always written,
+  and the count may be any integer expression. A buffer grown by the copy-and-
+  replace idiom still folds into a single `realloc`, with only the new tail
+  cleared.
+- **`axle fmt` breaks a member chain one call per line when it overflows.**
+  A chain that no longer fits the page now lays out with each call on its
+  own line behind its leading `.`, instead of wrapping inside the argument
+  lists. Width is the only trigger: a chain that fits stays exactly as
+  written. Chains never break inside a `${…}` hole.
+- **`// fmt: off` … `// fmt: on` and `// fmt-ignore` directives.** A
+  declaration fenced between the markers — a SPIR-V table, a LUT, anything
+  whose bytes are load-bearing — is re-emitted byte-for-byte;
+  `// fmt-ignore` skips the one construct on the next line. Item
+  granularity: a directive inside a function body is an ordinary comment.
+- **`use` lines are sorted into layers.** By default `axle fmt` groups each
+  contiguous run of `use` declarations stdlib first, then external
+  packages, then the project's other crates, then this crate —
+  lexicographically within a layer, one blank line between layers. A run
+  carrying comments is left untouched. `[fmt] use_sort = "none"` opts out.
+- **`axle fmt --diff` and `--json`.** `--diff` prints what would change as
+  a coloured line diff and exits non-zero, like `--check`; `--json` prints
+  a stable report (`schema_version`, one entry per file with its status)
+  for editors and CI. All three reporting modes write nothing.
+- **`axle_fmt` MCP tool.** The MCP server exposes the formatter:
+  `check` (verdict only), `diff` (a +/- line script), or `full` (the
+  formatted text), at the file's owning project's `[fmt]` config. Source
+  that does not lex or parse comes back untouched with its diagnostics.
+  The one config conversion lives in `axle_fmt` (`config_for_project`), so
+  the CLI, the editor and the MCP cannot disagree about what "formatted"
+  means.
+- **`[profile]` in `axle.toml`.** `[profile.dev]` governs a plain
+  `axle build`, `[profile.release]` a `--release` one (new flag on `build`
+  and `run`), with `opt-level` per mode — release defaults to `3`, so a
+  project that ships fast writes it once instead of remembering `-O 3`. An
+  explicit `-O` wins over any profile. A profile also takes `target-cpu` and
+  `target-features`, so a project opts into its CPU's instruction sets (AVX2,
+  FMA) once instead of passing `--target-cpu` on every build; the flags win.
+- **Pinned compiler version.** `[package] axle = "…"` states the versions
+  the package builds against (`0.19`, `>=0.19`, `=0.19.0`); every driver
+  that compiles — `build`, `run`, `check`, and the MCP server — stops
+  before parsing anything and names both the requirement and the running
+  version.
+- **`new unzeroed T[n]` skips the clearing of a buffer you fill yourself.**
+  `new T[n]` hands back zeroed slots; `unsafe { new unzeroed T[n] }` leaves them
+  as the allocator returned them, for a buffer the program writes in full before
+  it reads. It is only accepted inside an `unsafe { }` block (`E0787`
+  otherwise). A buffer of owning elements (`string`, objects with a destructor,
+  `Shared<T>`) is zeroed anyway, since releasing it visits every slot. The
+  standard library's `ArrayList`, `HashMap` and `HashSet` allocate their
+  capacity this way.
+
+### Fixed
+
+- **A `mut` parameter that is only handed on is no longer refused as "never mutated".**
+  `fn f(mut c : Counter) { c.bump(); }` (a `mut self` call on the argument) and
+  `fn twice(mut p : Point) { shift(p); }` (the argument forwarded to another `mut`
+  parameter) were `E0281` though they write the caller's value.
+
+- **A struct field default that names a type resolves it where the struct was
+  declared.** A dependency's `mode : Mode = Mode::On` failed in the crate that used the
+  struct, or bound to that crate's own `Mode`.
+- **`share`, `unshare`, `downgrade` and `upgrade` refuse an operand in the wrong tier**
+  (`E0039`): `share` of a `Shared<T>`, `unshare` or `downgrade` of an owned object,
+  `upgrade` of a `Shared<T>`. The transition ran on memory that is not shaped for it.
+- **A `T[] | null` local or field is released, and `x = null` releases what it held.** The
+  buffer was never released at all (a field's was outliving its object), and a class with a
+  destructor held in a `T | null` local never ran it. `x = null` on a nullable owner is the
+  way to release on one path only; the scope exit then releases whatever is still there and
+  does nothing when the variable is empty.
+- **`a ?? d` over a nullable tuple, static array or function value builds.** A `T | null` whose
+  payload is laid out inline has no bit pattern to spare for `null`, so it carries a present
+  flag beside the payload, as a `struct` already did; the rule stopped at the scalars and the
+  structs, and `check` accepted four shapes that lowering refused with an internal error. A
+  nullable tuple or array that owns a resource (`(string, i32) | null`) is refused (`E0001`)
+  like a `struct` that owns one.
+- **A local holding a class with a destructor runs the destructor of every object it held.**
+  Assigning a new object to such a local left the superseded one, and the last one, without
+  their destructors, because a frame slot is torn down once. The objects live outside the
+  frame, and each is released at its overwrite, the last at scope exit.
+- **Indexing a possibly-null array is refused** (`E0001`), like a field access or a method
+  call on the same receiver: `a[i]` on a `T[] | null` loaded through the null the type
+  admits, with no check. Narrow first with `if (a != null)`, or coalesce a fallback.
+- **`drop x` of a local that was read out of a slot nothing wrote no longer crashes.**
+  The local is null at run time although its type says it is not, and the destructor ran
+  on it. A hand `drop` of an object now runs under a null guard.
+- **`drop a.bufs[i]` through a `Shared<T>` is refused like `drop a.buf`**, and a field
+  released by hand and put back by a method is no longer reported as a use after the
+  release (`E0506`). `drop xs[i]` of a borrowed array and `drop a` of a local holding a
+  field of a borrowed object are refused (`E0514`) as the constant-index and direct forms
+  already were.
+- **A `new T[n]` whose `n` is changed through a pointer keeps its zero-fill.** The count
+  was proved unchanged because no statement named it, and the buffer was left unwritten
+  past what the loop covered.
+- **`compare` and `sort` order a `u8`-backed enum by its discriminant**, not as a signed
+  number: `E::High = 200` was less than `E::Low = 1`.
+- **`axle check` applies `[profile.dev]`** (`target-cpu`, `target-features`, `opt-level`)
+  as `axle build` does, so a loop asking for the lanes a profile makes available is not
+  refused by check and accepted by the build.
+- **A statement that begins with an ownership verb parses** (`unshare s;`, `downgrade s;`,
+  `upgrade w;`), and a refused `foreign` construct, `do … while` or field qualifier no
+  longer drops the statement or member after it.
+- **The formatter keeps a `;` after a fenced `use {…}` or struct-literal constant**, keeps
+  trailing spaces inside a multi-line string it is told not to touch, does not reorder
+  imports inside a `// fmt: off` region, ignores a directive written after code or inside
+  a body, and sorts imports that differ only in the symbol. `axle fmt --json` always prints
+  its report, and `--diff` shows a line-ending change.
+- **A project's `axle = "…"` requirement is read whole** (`>=0.19 || <0.21` and `0.19-beta`
+  are errors) and `=0.19` can be satisfied.
+- **`axle profile` on Windows leaves a call tree when `--timeout` or Ctrl-C ends the
+  run.** The supervisor used to terminate the program, which skipped the dump, and the
+  report then claimed it never reached an instrumented function. It now asks the program
+  to write its dump through a named event and only terminates it after a grace period.
+- **`axle profile` records a call made after a `catch` under the function that caught,
+  not under the callee that threw.** Every later call used to hang beneath the thrower,
+  with wrong paths and the handling time charged to it.
+- **`axle profile --features` profiles the program those features build.** The flag was
+  accepted and printed, then ignored.
+
+- **A `HashMap` / `ArrayList` / `HashSet` of `Point | null` (a nullable struct or enum) is
+  refused at check** (`E0791`). `get` could not tell a stored null from a missing key,
+  and the build stopped with an LLVM verification failure.
+- **A static array parameter can be returned, copied, stored into a field, passed to a
+  generic function and launched with `spawn`.** `fn f(own x : i32[3]) : i32[3] { return x; }`
+  and its siblings passed `axle check` and stopped the build with an LLVM
+  verification failure or an internal codegen error.
+- **`==` on two function values is refused at check** (`E0761`), with the other
+  values that have no equality. It passed `axle check` and stopped the build with
+  an internal codegen error.
+- **A float as a `HashMap` / `HashSet` key is refused at check** (`E0790`). It passed
+  `axle check` and stopped the build with an internal codegen error.
+- **An `enum` can be an `ArrayList` element and a `HashSet` / `HashMap` key.** `indexOf`,
+  `contains`, `sort`, `add` on a `HashSet<Color>` treated the value as an object
+  address and stopped codegen with an internal error that `axle check` did not
+  show. Enums now compare by declaration order and hash by their tag.
+- **A payload enum returned through an `own` parameter and left unused no longer
+  fails the optimised build.** `let b = pass_through(a);` with `b` never read made
+  codegen stop with `load: Local(N) not bound` at `-O1` and above; `-O0` was fine.
+- **`share` of a `struct` or an `enum` value is refused at check** (`E0789`).
+  The program checked cleanly and then failed to build with an internal codegen
+  error, which the language server and `axle_check` never showed. Declare the
+  type as a `class` to share it; a struct allocated with `new`, and a scalar,
+  `string`, class or array operand, are unchanged.
+- **A string made of one interpolated value is a copy.** `consume("${i}")`
+  handed the callee the stringified temporary itself, and both temporaries were
+  released at the end of the statement: a corrupted string after a few turns,
+  then an abort (exit 127). A concatenation now always builds a fresh string.
+- **Returning a weak view no longer keeps the strong handle alive.**
+  `return Shared::downgrade(s)` left `s` unreleased at the function's exit, so the
+  block's strong count never reached zero: the object outlived its last owner,
+  its destructor never ran, and `Weak::upgrade` kept answering a live handle. The
+  weak view counts for itself, so `s` is released like any other local.
+- **`"${n}"` renders every primitive `n.toString()` renders.** Interpolation and
+  `+` kept their own list of types, so `u8`, `u16`, `u32`, `u64`, `f32` and
+  `char` were `E0001` there while `toString()` accepted them. Both now read the
+  same table, and a `u64` above `i64::MAX` is no longer at risk of a signed
+  rendering.
+- **A hand `drop` releases like the scope exit would.** `drop obj` runs the
+  object's destructor before returning its block (its owned fields no longer
+  leak), and `drop arr` on an array of owning elements releases every slot
+  before the buffer. A `drop` of an object that never leaves its frame no
+  longer hands `free` a stack or arena address (an abort or a crash at exit).
+- **A field released by hand is a dead place.** Reading `h.buf` after
+  `drop h.buf` is a compile error (`E0506`), and releasing through an alias of
+  an alias of the field (`let a = h.buf; let b = a; drop b;`) clears the field,
+  so the destructor no longer frees it a second time. Releasing through an
+  alias of a field (`let a = h.buf; drop a;`) ends the field too, and the other
+  way round.
+- **A slot released by hand is empty.** `drop a[0]` followed by a read or a
+  second `drop` of `a[0]` is a compile error (`E0506`); a slot written with a
+  variable index is emptied at run time, so dropping it twice is harmless
+  instead of a double free. The rest of the array still gets its element
+  teardown, where one hand-released slot used to take the whole walk away and
+  leak the siblings. A slot of a borrowed array is `E0514`.
+
+### Changed
+
+- **`drop` of a nullable value is refused** (`E0001`): a `T | null` is released by assigning
+  `null` to it. `drop` stays for a value that is certainly there, on every path.
+- **`axle fmt` fills a long run of numbers** (an array whose entries are all number
+  literals) several to a line instead of one per line, whatever the author wrote.
+
+- **`new shared C(..)` is refused where it is written.** The old allocation
+  modifier read `shared` as the class name, so the error blamed the class after
+  it (`expected (, found C`). The diagnostic now points at `shared` and says what
+  to write: `share new C(..)`.
+
+- **A construct from another language is refused at the word that is wrong.**
+  `loop { … }`, `switch`, `foreach`, `elif`, `unless`, `function` / `def` / `fun`,
+  `for x in xs`, `for (x : xs)`, `fn f() -> T`, `fn f() T`, `and` / `or` / `not`
+  and `println!(…)` used to earn an error on the token *after* the word, then a
+  cascade over the rest of the function (`expected `}`, found `.``). Each now earns
+  one error on the offending word, with the form to write: `while (true)`, `match`,
+  `for (item of items)`, `else if`, `fn name() : T`, `&&` / `||` / `!`. A stray `}`
+  at file scope says it closes a block that is not open. A function called
+  `switch` or a variable called `loop` keeps working.
+
+- **A `new T[n]` the next loop overwrites is not cleared first.** For a buffer of
+  plain scalars filled by `for (i of 0..n) { a[i] = … }` right after the
+  allocation, the compiler drops the zeroing pass, where it used to do so only
+  for a literal-sized `T[N]`; `n` may be a local or a parameter that nothing
+  writes in between. Elements that own something keep their zeros, and reading a
+  slot you never wrote stays defined everywhere else. Large constant-size
+  buffers that must start zeroed take the pages the operating system already
+  zeroed instead of writing them a second time.
+
+- **A `struct` member with no marker is open.** An unmarked field or method of a
+  `struct` or `enum` was visible in its declaring file only; it is now as visible
+  as the type itself, so `Vec2 { x, y }` and `v.x` work wherever `Vec2` does. A
+  `class` member stays private to its class. Nothing that compiled stops
+  compiling; write `pub(file)` to keep a struct member file-local.
+
+- **`axle fmt` measures the `fits` lookahead the way the classic algorithm
+  does.** Only the group under test is probed flat; a breakable group in
+  the continuation is scanned as the break it will take. Probing it flat
+  made the outer decision read through a list that breaks anyway, and the
+  same statement could lay out differently depending on whether that list
+  had been broken by width or by the author — the output was not a fixed
+  point.
+
 ## [0.19.0] - 2026-11-04
 
 ### Added

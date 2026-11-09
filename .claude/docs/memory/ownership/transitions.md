@@ -9,37 +9,53 @@ once, at a known point. A `Shared<T>` is freed by its last reference. A silent
 conversion between them would hide which rule applies, and it could free the
 block twice or never. Making the crossing explicit keeps each value under one rule.
 
-**How.** Two stdlib static methods, `Shared::wrap` and `Shared::try_unwrap`, are
-recognised by sema and lowered to two dedicated HIR variants.
+**How.** Two prefix verbs, `share` and `unshare`, are lowered by sema to two
+dedicated HIR variants. No static `Shared::` spelling exists.
 
-## Surface syntax
+## Surface verbs
+
+The transitions are written as prefix verbs. Each lowers to the HIR node that
+names the transition, so no pass after sema learns a new shape.
+
+| Surface | Lowering | Owner |
+|---|---|---|
+| `share x` | `ShareOwned(x)` | `hir_builder::expr::mem::ownership_verbs::share` |
+| `share new C(..)` | `SharedAlloc` — one block, no copy | the same function, through `allocation::new_expr` with `AllocShape::Shared` |
+| `share new T[n]` | `NewArray` typed `Shared<T[]>` | `shared_call::share_array_allocation` |
+| `unshare s` | `TryUnwrapShared` | `ownership_verbs::transition` |
+| `downgrade s` | `Downgrade` | `ownership_verbs::transition` |
+| `upgrade w` | `UpgradeWeak` | `ownership_verbs::transition` |
+
+`share`, `unshare`, `downgrade` and `upgrade` are **contextual**: the parser reads
+one as a verb only when the next token starts an operand (a name, `new` or
+`self`), so `upgrade(x)`, `upgrade.n`, `upgrade[0]` and a bare `upgrade` stay
+ordinary identifiers (`Parser::at_ownership_verb`). The operand binds like a unary
+operator's: postfix operations belong to it, binary ones do not.
+
+The checks on the operand (a class payload, a handle class, an array that must be
+born shared) are the ones the static forms always ran: the verbs call into
+`shared_call` and `weak_call` and only choose the node.
+
+## Example
 
 ```axle
-let buf : own Buffer = new Buffer(1024)
-let shared_buf : Shared<Buffer> = Shared::wrap(buf)         // buf consumed
-// shared_buf is refcounted; buf is consumed and cannot be read again
+let buf = new Buffer(1024);
+let s = share buf;                 // buf consumed; s counts 1
 
-if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
-    // uniq : own Buffer, succeeded because the strong count was 1
-    process(uniq)
-} else {
-    // strong count > 1: the Shared<Buffer> stays live elsewhere
+let unique = unshare s;            // Buffer when s was the last reference, else null
+if (unique != null) {
+    process(unique);
 }
 ```
-
-> **Unverified:** the `if let Nullable::Some(…)` surface spelling. The sema
-> side types the call as `Nullable<own T>`; `Nullable::Some` is the notation
-> used in this page's lowering sketches, not a spelling the parser was checked
-> for.
 
 ## The two directions
 
 ```
-own T ──Shared::wrap──► Shared<T>          (move into a counted block)
+own T ──share──► Shared<T>          (move into a counted block)
    │                        │
    │ buf consumed           │ refcount handle
    ▼                        ▼
- (no longer readable)   Shared::try_unwrap(s)
+ (no longer readable)   unshare s
                             │
                 ┌───────────┴────────────┐
            last reference           another reference live
@@ -50,27 +66,25 @@ own T ──Shared::wrap──► Shared<T>          (move into a counted block)
 
 ## HIR variants
 
-- `HirExprKind::ShareOwned(Box<HirExpr>)`: `Shared::wrap(own x)`. Carries the
+- `HirExprKind::ShareOwned(Box<HirExpr>)`: `share x`. Carries the
   source expression that moves into the counted slot.
-- `HirExprKind::TryUnwrapShared(Box<HirExpr>)`: `Shared::try_unwrap(s)`. Returns
+- `HirExprKind::TryUnwrapShared(Box<HirExpr>)`: `unshare s`. Returns
   `Nullable<own T>`, lowered as a diamond on the runtime strong count.
 
-Sema recognises the two stdlib static methods through the stdlib metadata. It
-routes them to the dedicated forms rather than to ordinary FFI calls. The
-dispatch is `axle_sema::hir_builder::expr::dispatch::calls::intrinsics::shared_call::shared_transition_call`.
+The verbs reach the dedicated forms through `axle_sema::hir_builder::expr::mem::ownership_verbs`, which calls `shared_call::{share, unshare}`; no ordinary FFI call is involved.
 
 ### Arrays are not a transition
 
-`Shared::wrap(malloc<T>(n))` produces no `ShareOwned`. `shared_transition_call` (through `share_array_allocation`)
-retypes the `MallocArray` itself as the handle. `alloc_routing` then places it
+`share new T[n]` produces no `ShareOwned`. `shared_call::share_array_allocation`
+retypes the `NewArray` itself as the handle. `alloc_routing` then places it
 in the shared tier (`HirAllocStrategy::SharedAlloc`). The array is born shared,
 and nothing is copied or freed at the call. The layout is in
 [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 
 Two array shapes would need a copy, and both are refused with **E0766**:
 
-- `Shared::wrap` of an array allocated anywhere except inside the call;
-- `Shared::try_unwrap` of a `Shared<T[]>`.
+- `share` of an array allocated anywhere except inside the verb's operand;
+- `unshare` of a `Shared<T[]>`.
 
 A shared array whose elements own something, or hold a SIMD vector wider than
 the shared payload alignment, is refused with **E0766** as well.
@@ -84,8 +98,8 @@ above carry E0766, raised before either variant is built.
 
 | Variant | Effect on the operand |
 |---|---|
-| `ShareOwned`, `Shared::wrap(own x)` | Walked as a read, then the binding becomes `Consumed`. `collect_transition_consumed` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
-| `TryUnwrapShared`, `Shared::try_unwrap(s)` | Walked as a read, then **`Consumed`**. The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
+| `ShareOwned`, `share x` | Walked as a read, then the binding becomes `Consumed`. `collect_transition_consumed` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
+| `TryUnwrapShared`, `unshare s` | Walked as a read, then **`Consumed`**. The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions consume their operand. `hir_passes::drop_insertion` collects
 every transition operand and excludes it from scope-exit cleanup. The
@@ -267,6 +281,6 @@ than releasing it twice.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Transition of a flat buffer or of a `Shared<T[]>` into `own` | Refused with **E0766**. The transition copies a class layout, and an array has no class header to copy. | An array-aware copy through the `[capacity \| length]` header, in `alloc/transitions.rs`. |
-| `Shared::try_unwrap` and `wrap` of a non-class payload | Refused by `shared_transition_non_class`. | The same array-aware copy as above. |
+| `share` and `unshare` of a non-class payload | Refused by `shared_transition_non_class`. | The same array-aware copy as above. |
 | An owned `string` field that the caller's value is parked in | The store reads as `Retained`, so no diagnostic reports that the caller must not keep it. A missing diagnostic, never a wrong one. | A per-field ownership fact read by `Keep::of_stored_type`. |
 | Field charges deeper than the chain bound, and fields reached through an array element | Not charged, so no E0502 is raised for them. | `MAX_FIELD_CHAIN` and `field_chain.rs`. |

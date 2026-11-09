@@ -238,7 +238,7 @@ impl HirVisit for LocalFree {
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
-            | HirExprKind::MallocArray(_)
+            | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
             | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
@@ -347,7 +347,7 @@ mod tests {
         );
     }
 
-    /// A body that carries a `free(x)` teardown is NOT `nofree`.
+    /// A body that carries a `drop x` teardown is NOT `nofree`.
     #[test]
     fn test_nofree_function_that_frees_is_not_stamped() {
         let free_stmt = HirStmt::new(

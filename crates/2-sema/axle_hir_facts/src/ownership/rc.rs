@@ -93,6 +93,38 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
     }
 }
 
+/// What becomes of the inc/dec pair of one alias binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AliasPair {
+    /// The pair cancels and both halves are dropped.
+    NetZero,
+    /// The pair stays, for this reason.
+    Kept(AliasPairKept),
+}
+
+impl AliasPair {
+    /// Whether the alias drops its pair.
+    pub fn is_net_zero(self) -> bool {
+        matches!(self, AliasPair::NetZero)
+    }
+}
+
+/// The first premise of the elision an alias failed, in the order
+/// [`alias_pair_verdicts`] asks them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AliasPairKept {
+    /// The alias is assigned after its declaration.
+    Repointed,
+    /// The binding the alias was read from is assigned.
+    SourceRepointed,
+    /// The alias is read this many times, more than the single read admitted.
+    ReadMoreThanOnce { reads: u32 },
+    /// The alias is never read, or its one read is not a projection receiver.
+    NotReadAsProjectionReceiver,
+    /// The source is read from a position that hands its reference on.
+    SourceReadByConsumer,
+}
+
 /// The bindings whose strong-refcount pair is **net-zero**: an alias of a
 /// `Shared<T>` binding declared **earlier**, written through no lvalue, read
 /// exactly once and then only as a projection receiver, and whose **source** is
@@ -113,7 +145,7 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
 ///
 /// "The source holds a count throughout" is a claim about the **source**. A
 /// re-pointed source (`cur = other`) releases its old referent at the store, and
-/// a source read from a consuming position (a call argument, a `Shared::try_unwrap`
+/// a source read from a consuming position (a call argument, a `unshare`
 /// or `downgrade` transition, a `return`, a `spawn`) hands its reference on; either
 /// way the elided retain was paying for a later read.
 ///
@@ -131,7 +163,14 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
 /// argument, `return`, store and reassignment are excluded by that count, which
 /// also keeps `escape::handover::fate`, the third reader of [`classify_init`], out
 /// of the change.
-pub fn covered_aliases(body: &HirBlock, local_tys: &HashMap<LocalId, HirType>) -> HashSet<LocalId> {
+///
+/// The answer is a verdict per alias candidate — a binding initialised from a
+/// bare, earlier-declared `Shared<T>` local — naming the premise a kept pair
+/// failed, so the stamp and the journal read one derivation.
+pub fn alias_pair_verdicts(
+    body: &HirBlock,
+    local_tys: &HashMap<LocalId, HirType>,
+) -> HashMap<LocalId, AliasPair> {
     let mut walk = Coverage {
         local_tys,
         declared: HashSet::new(),
@@ -145,23 +184,10 @@ pub fn covered_aliases(body: &HirBlock, local_tys: &HashMap<LocalId, HirType>) -
     walk.visit_block(body);
     walk.aliases_of_an_enclosing_binding
         .iter()
-        .filter(|id| {
-            // The elision rests on the **source** holding a count throughout, which
-            // the alias's read count cannot see (`let alias = cur; cur = other;`).
-            // A re-pointed source emits a dec of the *old* referent the elided retain
-            // never paid for, and a source read from a consuming position hands its
-            // reference on; both fall out of the `safe_uses` comparison below.
-            let Some(source) = walk.source_of.get(id) else {
-                return false;
-            };
-            !walk.written.contains(id)
-                && !walk.written.contains(source)
-                && walk.uses.get(id) == Some(&1)
-                && walk.projection_receivers.contains(id)
-                // Every read of the source leaves its reference where it is.
-                && walk.uses.get(source) == walk.safe_uses.get(source)
+        .filter_map(|id| {
+            let source = walk.source_of.get(id)?;
+            Some((*id, walk.pair_of(*id, *source)))
         })
-        .copied()
         .collect()
 }
 
@@ -173,7 +199,7 @@ struct Coverage<'a> {
     /// outlives the alias" means *declared earlier*, not "in an enclosing block":
     /// bindings of one block die in reverse order, so an earlier source is alive
     /// for the alias's whole life. An enclosing-block rule would exclude the shape
-    /// this exists for, `let cur = new shared Node(..); let alias = cur;`.
+    /// this exists for, `let cur = share new Node(..); let alias = cur;`.
     declared: HashSet<LocalId>,
     aliases_of_an_enclosing_binding: HashSet<LocalId>,
     /// How many times each local is read, anywhere in the body.
@@ -249,6 +275,32 @@ impl HirVisit for Coverage<'_> {
 }
 
 impl Coverage<'_> {
+    /// The verdict on `alias`, read from `source`.
+    ///
+    /// The elision rests on the **source** holding a count throughout, which the
+    /// alias's read count cannot see (`let alias = cur; cur = other;`). A
+    /// re-pointed source emits a dec of the *old* referent the elided retain
+    /// never paid for, and a source read from a consuming position hands its
+    /// reference on; both fall out of the `safe_uses` comparison.
+    fn pair_of(&self, alias: LocalId, source: LocalId) -> AliasPair {
+        let reads = self.uses.get(&alias).copied().unwrap_or(0);
+        let kept = if self.written.contains(&alias) {
+            AliasPairKept::Repointed
+        } else if self.written.contains(&source) {
+            AliasPairKept::SourceRepointed
+        } else if reads > 1 {
+            AliasPairKept::ReadMoreThanOnce { reads }
+        } else if reads == 0 || !self.projection_receivers.contains(&alias) {
+            AliasPairKept::NotReadAsProjectionReceiver
+        } else if self.uses.get(&source) != self.safe_uses.get(&source) {
+            // Every read of the source must leave its reference where it is.
+            AliasPairKept::SourceReadByConsumer
+        } else {
+            return AliasPair::NetZero;
+        };
+        AliasPair::Kept(kept)
+    }
+
     /// The `Shared<T>` binding `init` aliases, when declared earlier and both ends
     /// are strong-refcounted. A **bare** local only: a projection aliases a
     /// reference living in a container, whose lifetime is another argument.

@@ -13,8 +13,8 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         shared_array_not_allocated_here() = E0766,
-        "`Shared::wrap` shares an array only as it is allocated",
-        hint = "Write the allocation inside the call — `Shared::wrap(malloc<T>(n))`: the \
+        "`share` takes an array only as it is allocated",
+        hint = "Write the allocation inside the call — `share new T[n]`: the \
                 array is then allocated in the shared tier, where its count lives. An \
                 array allocated elsewhere is released by its own tier."
     );
@@ -37,7 +37,7 @@ impl SemanticError {
 
     def_error!(
         shared_array_try_unwrap() = E0766,
-        "`Shared::try_unwrap` does not take a `Shared<T[]>`",
+        "`unshare` does not take a `Shared<T[]>`",
         hint = "The transition copies a class payload out of the shared block; an array \
                 has no class layout to copy. Read or write the array through the handle."
     );
@@ -63,6 +63,15 @@ impl SemanticError {
         "`{name}` needs its buffer as a variable or a field, not a computed value",
         hint = "bind the buffer to a local first: the access reads its length \
                 and its address, and must not evaluate the expression twice."
+    );
+
+    def_error!(
+        unzeroed_allocation_outside_unsafe() = E0787,
+        "`new unzeroed` leaves its slots unwritten and is only allowed inside an \
+         `unsafe {{ … }}` block",
+        hint = "write `new T[n]` for slots that start zeroed, or wrap the \
+                allocation in `unsafe {{ … }}` once every slot is written \
+                before it is read."
     );
 
     def_error!(

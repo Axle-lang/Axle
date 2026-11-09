@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// The refusal of a float key belongs to the standard library's hashing
+// collections, not to the name: a user generic that merely shares the name has
+// no hashing behind it and takes any key.
+class HashMap<K, V> {
+    pub key : K;
+    pub value : V;
+    constructor(key : K, value : V) { self.key = key; self.value = value; }
+}
+fn main() : i32 {
+    let m = new HashMap<f64, i32>(1.5, 2);
+    if (m.value != 2) { return 1; }
+    return 0;
+}

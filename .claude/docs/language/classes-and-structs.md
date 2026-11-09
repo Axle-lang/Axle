@@ -144,6 +144,12 @@ p.shift(10);                            // `mut self` — the write is visible o
 - **Value semantics.** Assigning a struct, passing it to a function, or
   reading it into a derived literal **copies** every field. Mutating one
   binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **A `mut` parameter is the exception.** `fn bump(mut p : Point)` takes the
+  caller's own value by address, so a write through `p`, a whole-value
+  `p = Point { … }` included, is what the caller reads back. The argument is a
+  place (a local, a field, an element); a temporary is lent a copy
+  (`tests/samples/compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle`,
+  [`../memory/ownership/aggregates.md`](../memory/ownership/aggregates.md)).
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.
@@ -177,6 +183,15 @@ p.shift(10);                            // `mut self` — the write is visible o
   `[e, …]` or `T[N](v)` — is accepted: it is settled by its spelling, each
   construction allocates its own buffer, and the struct's teardown releases it.
 
+  The **type names** a default spells (`Mode` in `Mode::On`, the struct of a
+  nested literal) are the exception to "whatever the site means": they are read
+  as the declaring scope resolved them, because a literal in another crate may
+  never have imported them, or may declare a different type under the same name.
+  The struct records each name with its type at the declaration
+  (`SignatureTable::default_scopes`), and the site lowers the default through
+  that scope (`IdTable::swap_declaring_scope`). Value names stay the site's, which
+  is why they are refused.
+
   Whatever a default is, it is built in the shape the field's slot asks for,
   through the same function a *written* field's value goes through. That is
   what "stands in for source the author would have repeated" means: a
@@ -186,7 +201,7 @@ p.shift(10);                            // `mut self` — the write is visible o
   A **class** field is not restricted, and that asymmetry is the mechanism
   rather than an inconsistency: a class is built by its constructor, so its
   default is lowered *there* — one place, one scope, the class's own. `px :
-  i32[] = malloc<i32>(8)` is legal on a class and E0760 on a struct.
+  i32[] = new i32[8]` is legal on a class and E0760 on a struct.
 
   ### A struct field may own heap storage
 

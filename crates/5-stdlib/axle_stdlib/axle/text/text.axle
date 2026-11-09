@@ -232,7 +232,7 @@ fn __stringConcat(a : string, b : string) : string {
     let total : i64 = lenA + lenB;
     if (total == 0) { return ""; }
 
-    let bufferStore : i8[] = malloc<i8>(total);
+    let bufferStore : i8[] = new i8[total];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut out : i64 = putStr(buffer, 0, a);
@@ -391,7 +391,7 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let mut buffer : i8[] = malloc<i8>(len);
+    let mut buffer : i8[] = new i8[len];
 
     for (i of (0 as i64)..len) {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -699,7 +699,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
         let charCount : i64 = __charCountPrefix(s, sourceLen) as i64;
         let cap : i64 = sourceLen + toLen * (charCount + 1) + 1;
 
-        let mut bufferStore : i8[] = malloc<i8>(cap);
+        let mut bufferStore : i8[] = new i8[cap];
         let buffer : ptr<i8> = bufferPtr(bufferStore);
 
         let mut out : i64 = putStr(buffer, 0, to); // leading `to`
@@ -739,7 +739,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
 
     let mut cap : i64 = sourceLen + occurrences * (toLen - fromLen);
     if (cap <= 0) { cap = 1; }
-    let mut bufferStore : i8[] = malloc<i8>(cap);
+    let mut bufferStore : i8[] = new i8[cap];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut out : i64 = 0;
@@ -768,7 +768,7 @@ fn __stringReverse(s : string) : string {
     let sourceLen : i64 = s.byteLength;
     if (sourceLen <= 1) { return s; }
 
-    let mut buffer : i8[] = malloc<i8>(sourceLen);
+    let mut buffer : i8[] = new i8[sourceLen];
 
     let mut src : i64 = 0;
     let mut dst : i64 = sourceLen;
@@ -820,7 +820,7 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
 
-    let bufferStore : i8[] = malloc<i8>((padCount as i64) * 4 + srcLen);
+    let bufferStore : i8[] = new i8[(padCount as i64) * 4 + srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut out : i64 = 0;
@@ -847,7 +847,7 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
 
-    let bufferStore : i8[] = malloc<i8>(srcLen + (padCount as i64) * 4);
+    let bufferStore : i8[] = new i8[srcLen + (padCount as i64) * 4];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     let mut out : i64 = putStr(buffer, 0, s);
@@ -1101,7 +1101,7 @@ fn __u64ToString(v : u64) : string {
         digits = digits + 1;
     }
 
-    let mut buffer : i8[] = malloc<i8>(digits);
+    let mut buffer : i8[] = new i8[digits];
     let mut n : u64 = v;
     let mut pos : i64 = digits;
     while (pos > 0) {
@@ -1131,7 +1131,7 @@ class StringBuilder {
      * Create an empty builder with a 16-byte backing buffer.
      */
     constructor() {
-        self.data = malloc<i8>(16);
+        self.data = new i8[16];
         self.len = 0;
         self.cap = 16;
     }
@@ -1166,7 +1166,7 @@ class StringBuilder {
         while (newcap < need) {
             newcap = newcap * 2;
         }
-        let mut bigger : i8[] = malloc<i8>(newcap);
+        let mut bigger : i8[] = new i8[newcap];
         // A counted `for` over a buffer nothing else holds yet, so `array_idioms`
         // turns it into one `memcpy`; see the note on `_reserve`.
         for (i of (0 as i64)..self.len) {
@@ -1330,7 +1330,7 @@ class StringBuilder {
      *
      * @param v    `f64` to format and append
      */
-    pub fn appendF64(self, v : f64) : StringBuilder {
+    pub fn appendF64(mut self, v : f64) : StringBuilder {
         return self.append(__f64ToString(v));
     }
 
@@ -1339,7 +1339,7 @@ class StringBuilder {
      *
      * @param v    bool to format and append
      */
-    pub fn appendBool(self, v : bool) : StringBuilder {
+    pub fn appendBool(mut self, v : bool) : StringBuilder {
         if (v) { return self.append("true"); }
         return self.append("false");
     }
@@ -1399,7 +1399,7 @@ class StringBuilder {
     pub fn reverse(mut self) : StringBuilder {
         if (self.len <= 1) { return self; }
 
-        let mut scratch : i8[] = malloc<i8>(self.len);
+        let mut scratch : i8[] = new i8[self.len];
 
         let mut src : i64 = 0;
         let mut dst : i64 = self.len;

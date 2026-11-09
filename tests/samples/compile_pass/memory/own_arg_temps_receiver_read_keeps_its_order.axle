@@ -32,14 +32,14 @@ fn pos(c : Shared<Counter>) : i64 {
 
 fn make(c : Shared<Counter>) : Shared<Store> {
     c.hits = c.hits + 1;
-    return new shared Store(9);
+    return share new Store(9);
 }
 
 fn main() : i32 {
-    let c : Shared<Counter> = new shared Counter();
-    let mut slots : Shared<Store>[] = malloc<Shared<Store>>(2);
-    slots[0] = new shared Store(1);
-    slots[1] = new shared Store(2);
+    let c : Shared<Counter> = share new Counter();
+    let mut slots : Shared<Store>[] = new Shared<Store>[2];
+    slots[0] = share new Store(1);
+    slots[1] = share new Store(2);
     let r : i32 = slots[pos(c)].tag(make(c));
     if (r != 19) {
         return 1;

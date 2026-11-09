@@ -21,7 +21,7 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 - @.claude/docs/memory/tiers/huge-alloc.md — why a statically ≥ 2 MiB heap allocation swaps `malloc` for the runtime huge-page allocator, and the alignment reason behind it.
 - @.claude/docs/memory/tiers/arena.md — the thread-local bump allocator: 64 KiB chunks, its freelist, and the reset-to-mark protocol that keeps a reset O(chunks since mark).
 - @.claude/docs/memory/tiers/shared-refcount.md — `Shared<T>`: atomic strong refcount, the 16-byte header, and when sema reaches for it.
-- @.claude/docs/memory/tiers/dynamic-arrays.md — `malloc<T>(count)` / `Free(arr)`: the libc-backed contiguous buffer under every dynamic array.
+- @.claude/docs/memory/tiers/dynamic-arrays.md — `new T[count]` / `drop arr`: the libc-backed contiguous buffer under every dynamic array.
 
 ## Ownership
 

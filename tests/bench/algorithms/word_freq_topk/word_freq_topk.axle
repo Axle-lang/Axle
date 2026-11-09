@@ -36,7 +36,7 @@ fn main() : i32 {
     let K : i64 = 10;
 
     // The vocabulary — one owned string per index, built once.
-    let mut words : string[] = malloc<string>(200000);
+    let mut words : string[] = new string[200000];
     let mut p : i64 = 0;
     while (p < V) {
         words[p] = p.toString();
