@@ -13,6 +13,55 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **Float `/` and `%` follow IEEE-754.** A float division by zero no longer stops
+  the program, and `x / 0.0` is no longer a compile error (**E0019**): `1.0 / 0.0`
+  is `+Inf`, `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, for
+  `f32`, `f64` and float vectors alike, and in a `const` initialiser. Integer
+  division and modulo are unchanged: a zero divisor is still an error, at compile
+  time for a literal and at run time otherwise. A program that relied on the abort
+  must test the divisor itself (`if (d == 0.0) { ... }`) before dividing. Under
+  `@float(fast)` a division whose result is `±Inf` or `NaN` is undefined.
+
+### Added
+
+- **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,
+  `const MASK = (1 << 4) - 1;` and `const BIG : i64 = BASE * 1099511627776;` now compile:
+  a file-scope `const` and a class `static` field take literals, operators over
+  constants and the names of other constants, declared above or below. A constant is
+  typed as a local binding is: `const X : f64 = A / B;` over two `i32` constants
+  divides as integers and widens the quotient, the declared type reaches only an
+  expression made of literals, two constants meet as two locals would (an `i32` with an
+  `i64` at `i64`, never a signed with an unsigned), the value enters its slot by the
+  rule a `let` applies, and an `f32` constant holds single precision. `+`, `-` and
+  `*` over a result that does not fit are errors, shifts wrap like the instruction
+  (`1 << 31` is the sign bit of an `i32`, `>>>` shifts the unsigned image), a constant
+  that depends on itself, a function call and a `let mut` are errors (**E0720**), and
+  one mistake is reported once.
+
+### Fixed
+
+- **A branch that ends in `exit(...)` or `panicMsg(...)` narrows what follows it.**
+  `if (x == null) { panicMsg("null"); } return x.value;` was rejected as a read
+  through a possibly-null receiver, though the branch never returns; it now
+  compiles, as it does with `return`. The same holds for definite assignment and the
+  missing-return check. Only a call to `exit` or `panicMsg` itself counts: a function
+  of yours that wraps one is an ordinary function to its callers. A null test
+  repeated after such a guard is now refused exactly as after a `return` guard
+  (the variable is already non-null). `exit` / `panicMsg` is also accepted as an
+  arm of a value `match` and as the tail of a value `catch` handler.
+- **`1 << 31` over an `i32` is the sign bit, also in a `let`.** The overflow check
+  that guards `+`, `-` and `*` was applied to `<<`, which drops the bits that leave
+  the width exactly as the instruction does; `let sign : i32 = 1 << 31;` was
+  refused with "evaluates to 2147483648". A shift count outside the type's width is
+  still refused.
+- **`y /= 0` and `y %= 0` over an integer are refused (E0019),** as `y = y / 0` is;
+  the compound form compiled and trapped at run time.
+- **A value `catch` handler may end in any statement that exits on every path.** An
+  `if` / `else` returning on both sides, `while (true)` and a `try` / `finally` that
+  exits were rejected as "no value"; only a bare `return` or `throw` was accepted.
+
 ## [0.20.0] - 2026-11-09
 
 ### Breaking
