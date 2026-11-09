@@ -13,7 +13,7 @@ use axle_sema_kernel::interval::Interval;
 /// Both halves are needed to use it. A result without its premise is a claim about
 /// nothing, and `range` refuses the summary unless every integer argument it can
 /// see sits inside `premise`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HirReturnBound {
     /// The interval every integer parameter must be proven within.
     pub premise: Interval,

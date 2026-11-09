@@ -231,7 +231,7 @@ Split across the `range/` submodules:
 |---|---|
 | `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `callees` (the conditional return summaries a `Call` reads, with the method table that resolves a call to the function a summary is keyed by; its premise is checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
 | `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp}`: only a `Stamp` round records verdicts or elides |
-| `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body |
+| `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table down to a body's named callees, so a derivation under it can read nothing else |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
@@ -247,7 +247,7 @@ Split across the `range/` submodules:
 | `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
 | `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 
-`nonneg_params` (`hir_analyses/arithmetic/nonneg_params.rs`) is the interprocedural tier
+`nonneg_params` (`hir_analyses/arithmetic/nonneg_params/`) is the interprocedural tier
 built on this interpreter rather than a second one: for a free function whose
 every reference is a direct call it can enumerate, it seeds `param_ranges`
 with the join of the callers' proven argument intervals and re-runs the same
@@ -563,6 +563,17 @@ in `crates/2-sema/axle_sema/src/tests/method_return_summary.rs`.
 **The first summary.** `nonneg_params`' tour derives a summary even when it has no
 seed to apply and no summary to consume; otherwise a program whose only
 interprocedural fact is a return bound would never publish one.
+
+**Derived again only when a callee moved.** A summary is a function of the body and of
+the summaries of the functions it calls by name, and nothing else: `ReturnSummaries`
+derives each function under a `CalleeSummaries` restricted to those callees
+(`hir_analyses/shared/callee_lists.rs` names them, once per run), and remembers the restricted table
+it derived from. A later tour that finds every named callee's summary unchanged skips
+the function, because the answer would be the same one. Two facts hold this: the
+derivation interprets a throwaway clone of the body, and the `Elided` stamps the
+re-interpretation of the real body writes are never read back for an interval. A missed
+invalidation would cost precision and never soundness — each published summary is a
+true premise-to-result claim on its own, and a looser one is not a false one.
 
 The premise candidates come from the body's own modulus ladder — the same rungs
 the widening section uses — largest first, capped, with `[0, +inf)` last for a

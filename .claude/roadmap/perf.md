@@ -1737,7 +1737,7 @@ les lignes `relational` et `nonneg_params` de l'arbre de temps.
 
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/run.rs`
 (`RelationalInputs::of`, `run`) ; `.../relational/invariant/invariant.rs`
-(`class_invariants`) ; `hir_analyses/arithmetic/nonneg_params.rs`.
+(`class_invariants`) ; `hir_analyses/arithmetic/nonneg_params/`.
 
 **Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles), `.claude/docs/sema/pipeline/`.
 

@@ -43,9 +43,11 @@ under **Breaking**.
 ### Changed
 
 - **Faster builds on programs that use the standard library.** Semantic analysis no
-  longer re-derives one whole-program table once per function: on a mid-sized
-  project it dropped from about 5.9 s to 3.1 s, and the whole build from about
-  7.1 s to 4.4 s. Compiled programs are unchanged.
+  longer re-derives one whole-program table once per function, and the
+  interprocedural non-negativity pass reads the shape of the program once instead
+  of once per tour: on a mid-sized project semantic analysis dropped from about
+  5.9 s to 2.8 s, and the whole build from about 7.1 s to 4.1 s. Compiled
+  programs are unchanged.
 
 ### Fixed
 

@@ -376,8 +376,8 @@ src/
       tuple.rs                                55
       types.rs                               429
       unsupported.rs                         163
-  hir_analyses/                            41379  (280 fichiers)
-    mod.rs                                   141
+  hir_analyses/                            41688  (285 fichiers)
+    mod.rs                                   143
     schedule.rs                              386
     schedule_bounds.rs                       108
     schedule_row.rs                           94
@@ -388,11 +388,10 @@ src/
       param_abi_attrs.rs                     375
       param_ref_attrs.rs                      93
       param_ref_walk.rs                      392
-    arithmetic/                             1965  (16 fichiers)
+    arithmetic/                             2090  (20 fichiers)
       div_guard.rs                           126
       loop_invariant_divisor.rs              242
       mod.rs                                  16
-      nonneg_params.rs                       333
       positive_range.rs                      110
       scalar_signedness.rs                   113
       assume_utility/                        761  (6 fichiers)
@@ -407,7 +406,13 @@ src/
         nonneg.rs                            104
         run.rs                                32
         stamp.rs                              89
-    bounds/                                18076  (115 fichiers)
+      nonneg_params/                         458  (5 fichiers)
+        call_sites.rs                        109
+        mod.rs                                60
+        plan.rs                              152
+        tests.rs                             268  [test]
+        tours.rs                             137
+    bounds/                                18108  (115 fichiers)
       bounds_dom.rs                          384
       mod.rs                                  19
       narrowing_roundtrip.rs                  60
@@ -426,8 +431,8 @@ src/
         spine.rs                             117
         scan/                                  0  (1 fichiers)
           tests.rs                           175  [test]
-      range/                                3188  (23 fichiers)
-        callees.rs                            90
+      range/                                3220  (23 fichiers)
+        callees.rs                           122
         carry.rs                             165
         collect.rs                           195
         ctx.rs                               213
@@ -689,16 +694,17 @@ src/
         run.rs                                42
         seed.rs                              279
         stamp.rs                             279
-    shared/                                 2734  (16 fichiers)
+    shared/                                 2884  (17 fichiers)
       call_graph.rs                           70
+      callee_lists.rs                         80
       div_facts.rs                           166
       enumerated_calls.rs                    251
       inline_expansion.rs                    142
-      mod.rs                                  19
+      mod.rs                                  20
       mul_induction.rs                       273
       nonneg_facts.rs                        190
       purity_compose.rs                      115
-      return_summary.rs                      242
+      return_summary.rs                      311
       handle_flow/                          1266  (7 fichiers)
         flow.rs                              292
         handles.rs                            95

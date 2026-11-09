@@ -200,6 +200,11 @@ recursive call whose argument no tour proves non-negative leaves the parameter u
 An exhausted budget means the walk stopped one hop short of a further optimisation,
 never that an applied seed is in doubt.
 
+A tour recomputes only what the tours grow. The shape of the program — which function
+each call site enters, which arguments it passes, which functions a body names — is read
+once into a plan and evaluated against the intervals proven so far, and a function's
+return summary is derived again only when a summary of a function it calls moved.
+
 ## See also
 
 - [`../lowering-stamps.md`](../lowering-stamps.md): the master index of stamps
