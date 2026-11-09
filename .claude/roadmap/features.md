@@ -1335,10 +1335,9 @@ exhaustif, nullabilité opt-in, ensembles d'erreurs `: R ! E`, defer,
 try-with-resources) n'est pas remis en cause.
 
 Comme pour la seconde revue (§302), la parole d'une review ne compte pas, le
-fichier qu'elle cite compte : cinq constats ont été revérifiés contre la source du
-jour (les codes E0761 et E0517, l'abort de la division flottante, le protocole
-« value; » du catch, la résolution des modules par segment final) et tiennent tous
-en 0.19. Les autres portent le marqueur d'en bas.
+fichier qu'elle cite compte : quatre constats ont été revérifiés contre la source du
+jour (les codes E0761 et E0517, le protocole « value; » du catch, la résolution
+des modules par segment final) et tiennent tous en 0.19. Les autres portent le marqueur d'en bas.
 
 | PDF | Constat | Sévérité | Repro (forme refusée ou surprenante aujourd'hui) | Ledger |
 |---|---|---|---|---|
@@ -1364,8 +1363,10 @@ en 0.19. Les autres portent le marqueur d'en bas.
 | I-26 | Trois grammaires d'arguments d'annotation : positionnel (`@derive`), nom-colon (`@vectorize(width: 4)`), nom-égal (`@link(symbol = "write")`) | 🟢 | `@link(symbol = "write")` contre `@vectorize(width: 4)` | nouveau |
 
 La revue en comptait vingt-six ; I-05 (`self` explicite) est tranché (il le reste, `.claude/audit/decisions/`) ; I-20 (`malloc` comme orthographe du tableau) et I-22 (deux
-vocabulaires pour `Shared`) sont livrés (`new T[n]`, `share` / `unshare`) et retirés. Treize
-constats sur vingt-trois sont nouveaux au ledger ; les dix autres ont déjà
+vocabulaires pour `Shared`) sont livrés (`new T[n]`, `share` / `unshare`) et retirés, comme I-03 (la division flottante suit l'IEEE-754), I-09 (une
+constante se calcule à partir d'autres constantes) et I-19 (un appel qui ne
+revient pas clôt son chemin). Onze constats sur vingt sont nouveaux au ledger ;
+les neuf autres ont déjà
 leur entrée — dont deux seulement voisines (§71, §230) — et le renvoi ci-dessus
 suffit : ne pas les dupliquer. La revue range
 elle-même les remédiations en trois phases : corrections de documentation
@@ -1395,12 +1396,12 @@ remédiations de la phase 0 sont de la doc).
 **Docs** : `.claude/docs/language/` (la surface : `match`, enums, exceptions),
 `.claude/docs/errors/codes/` (E0001, E0517, E0761, E0772).
 > **À reconfirmer :** l'audit est statique et porte la v0.18.3 ; la review du
-> 2026-10-14 avait 11 constats faux sur 31 contre la source du jour. Cinq sont
-> revérifiés ici (voir l'introduction) ; les treize « nouveau » ne le sont pas
+> 2026-10-14 avait 11 constats faux sur 31 contre la source du jour. Quatre sont
+> revérifiés ici (voir l'introduction) ; les onze « nouveau » ne le sont pas
 > un à un — chacun l'est au moment où on travaille dessus, par son `compile_fail`.
 **Taille** : S à L selon le constat (I-14 est déjà coté M à L sous §78 ; I-23 est
 L ; la moitié des cassantes sont S).
-**Sévérité** : deux critiques (I-01, I-14), neuf hautes, le reste moyen ou bas.
+**Sévérité** : deux critiques (I-01, I-14), huit hautes, le reste moyen ou bas.
 **Dépendances** : §78, §84 (I-14), §3.5 (I-23), §251 (I-12), §253 (I-16),
 §293 (I-21), §294 (I-08), §5.7 (I-02), §71 (I-10), §230 (I-11),
 §302 (la seconde revue, mêmes règles de garde).
