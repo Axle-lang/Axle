@@ -1504,7 +1504,7 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                2958  (16 fichiers)
+  ownership/                                2977  (16 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
@@ -1512,10 +1512,10 @@ src/
     reclaim.rs                               336
     retention.rs                             412
     strings.rs                               114
-    param/                                  1397  (8 fichiers)
+    param/                                  1416  (8 fichiers)
       keep.rs                                187
       mod.rs                                  22
-      store_away.rs                          428
+      store_away.rs                          447
       capture/                               598  (2 fichiers)
         mod.rs                               266
         walk.rs                              332

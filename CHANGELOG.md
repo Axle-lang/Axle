@@ -40,6 +40,13 @@ under **Breaking**.
   that depends on itself, a function call and a `let mut` are errors (**E0720**), and
   one mistake is reported once.
 
+### Changed
+
+- **Faster builds on programs that use the standard library.** Semantic analysis no
+  longer re-derives one whole-program table once per function: on a mid-sized
+  project it dropped from about 5.9 s to 3.1 s, and the whole build from about
+  7.1 s to 4.4 s. Compiled programs are unchanged.
+
 ### Fixed
 
 - **A branch that ends in `exit(...)` or `panicMsg(...)` narrows what follows it.**

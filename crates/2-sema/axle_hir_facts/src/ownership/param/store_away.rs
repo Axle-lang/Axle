@@ -69,7 +69,7 @@ pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 /// that over the forwarding edges, so a parameter handed to a retaining callee is
 /// retained here too.
 pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
-    let ctors = CtorIndex::build(program);
+    let tables = ScanTables::build(program);
     let functions = FunctionIndex::new(program);
     let index = ParamIndex::new(program);
     let Ok(mut edges) = param_flow_graph(&index) else {
@@ -85,7 +85,7 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
-        let mut scan = Scan::new(f.params.len(), program, &ctors).with_payload_binders(f);
+        let mut scan = Scan::new(f.params.len(), program, &tables).with_payload_binders(f);
         // Both tables only gain entries, so re-walking until a round adds nothing
         // terminates and lets a store be seen before the binding it reads; the
         // edges are those of the last round, whose alias table is complete.
@@ -207,23 +207,42 @@ struct Scan<'a> {
     /// with the frame; a struct in a type outside this set owns what it holds,
     /// so a write into its field outlives the call. The set is
     /// [`trivial_struct_types`]', the same fact the escape analysis reads.
+    trivial_structs: &'a HashSet<TypeId>,
+}
+
+/// The program-wide inputs every body's [`Scan`] reads and none writes.
+///
+/// Built once per [`build`]: both answers depend on the whole program (a
+/// destructor anywhere changes which structs are trivial), so deriving them
+/// inside each body's scan made the pass quadratic in the function count.
+struct ScanTables {
+    ctors: CtorIndex,
     trivial_structs: HashSet<TypeId>,
 }
 
+impl ScanTables {
+    fn build(program: &HirProgram) -> Self {
+        Self {
+            ctors: CtorIndex::build(program),
+            trivial_structs: trivial_struct_types(program),
+        }
+    }
+}
+
 impl<'a> Scan<'a> {
-    fn new(params: usize, program: &'a HirProgram, ctors: &'a CtorIndex) -> Self {
+    fn new(params: usize, program: &'a HirProgram, tables: &'a ScanTables) -> Self {
         Self {
             stored: vec![Keep::Nothing; params],
             aliases: HashMap::new(),
             grew: false,
             forwards: Vec::new(),
             program,
-            ctors,
+            ctors: &tables.ctors,
             payload_binders: HashSet::new(),
             self_param: None,
             local_tys: HashMap::new(),
             param_tys: Vec::new(),
-            trivial_structs: trivial_struct_types(program),
+            trivial_structs: &tables.trivial_structs,
         }
     }
 
@@ -480,8 +499,8 @@ mod tests {
     #[test]
     fn test_scan_marks_a_parameter_written_into_a_field() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let tables = ScanTables::build(&program);
+        let mut scan = Scan::new(2, &program, &tables);
         let buffer = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -502,8 +521,8 @@ mod tests {
     #[test]
     fn test_scan_reads_a_field_store_of_a_scalar_as_the_bottom_rung() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let tables = ScanTables::build(&program);
+        let mut scan = Scan::new(2, &program, &tables);
         scan.note(&field_target(), &param(1));
         assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
@@ -511,8 +530,8 @@ mod tests {
     #[test]
     fn test_scan_leaves_a_parameter_written_into_a_local_unmarked() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let tables = ScanTables::build(&program);
+        let mut scan = Scan::new(2, &program, &tables);
         scan.note(&HirLValue::Local(LocalId::new(0)), &param(1));
         assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
@@ -520,8 +539,8 @@ mod tests {
     #[test]
     fn test_scan_ignores_a_store_whose_value_is_not_a_parameter() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(1, &program, &ctors);
+        let tables = ScanTables::build(&program);
+        let mut scan = Scan::new(1, &program, &tables);
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -538,7 +557,7 @@ mod tests {
     #[test]
     fn test_scan_reads_the_rung_off_the_stored_value_type() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
+        let tables = ScanTables::build(&program);
 
         let buffer = HirExpr::new(
             HirNodeId::new(0),
@@ -556,11 +575,11 @@ mod tests {
             HirExprKind::Param(ParamId::new(1)),
         );
 
-        let mut takes = Scan::new(2, &program, &ctors);
+        let mut takes = Scan::new(2, &program, &tables);
         takes.note(&field_target(), &buffer);
         assert_eq!(takes.stored, vec![Keep::Nothing, Keep::Sole]);
 
-        let mut co_owns = Scan::new(2, &program, &ctors);
+        let mut co_owns = Scan::new(2, &program, &tables);
         co_owns.note(&field_target(), &shared);
         assert_eq!(co_owns.stored, vec![Keep::Nothing, Keep::Retained]);
     }
@@ -571,8 +590,8 @@ mod tests {
     #[test]
     fn test_scan_keeps_the_stronger_rung_when_a_parameter_is_parked_twice() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let tables = ScanTables::build(&program);
+        let mut scan = Scan::new(2, &program, &tables);
 
         let shared = HirExpr::new(
             HirNodeId::new(0),
