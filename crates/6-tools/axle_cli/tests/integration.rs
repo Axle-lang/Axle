@@ -643,3 +643,6 @@ mod fma_inline_on_fma_target_ir;
 
 #[path = "integration/payload_binder_move_ir.rs"]
 mod payload_binder_move_ir;
+
+#[path = "integration/never_returning_call_ir.rs"]
+mod never_returning_call_ir;

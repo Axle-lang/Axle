@@ -2,11 +2,13 @@
 //!
 //! `walk::walker::Walker::rewrite_block` appends scope-exit decs at a block's
 //! fall-through — but only when control can actually reach it. A trailing
-//! statement that diverges already flushed every in-scope dec through
-//! `emit_exit_decs` at its inner exit, so a dec appended *after* it would
-//! be unreachable IR (and would trip `hir_checks::flow::reachable_return`
-//! with a spurious missing-return — e.g. a body ending in
-//! `unsafe { return … }`, lowered to a returning `HirStmtKind::Block`).
+//! statement that diverges leaves no fall-through to run them on: a `return` /
+//! `throw` flushed every in-scope dec through `emit_exit_decs` at its inner exit,
+//! and a call that never returns ends the process, so nothing is owed. A dec
+//! appended *after* either would be unreachable IR (and would trip
+//! `hir_checks::flow::reachable_return` with a spurious missing-return — e.g. a
+//! body ending in `unsafe { return … }`, lowered to a returning
+//! `HirStmtKind::Block`).
 //!
 //! The structural "every path returns / throws / diverges" walk is the
 //! one shared with `reachable_return`, via

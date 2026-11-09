@@ -53,6 +53,11 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     }
     let addr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
+    // A value that never came back (a call that ends the process) leaves nothing
+    // to store, and the block admits no further instruction.
+    if cg.current_block_is_terminated() {
+        return Ok(v);
+    }
     // A `Unit` in a differently-typed slot is a **diverging** arm: every path
     // left, but both `catch` arms need one shape. It cannot run, so give it the
     // slot's own zero, not the placeholder `i8` — compared against the

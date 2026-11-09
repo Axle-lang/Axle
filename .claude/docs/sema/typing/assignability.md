@@ -189,10 +189,10 @@ accepts a `void`-typed handler tail (`… catch e { exit(101); }`), which yields
 no value at all: what makes such a handler well-formed is that it does not
 return, so `__catch_tmp` is never read on that path — and to a type checker that
 shape and an ill-formed one are identical. The question is settled at lowering
-rather than left as an obligation on the author: `never_returns_call` reads the
-one `axle_common::abi` list that also stamps LLVM's `noreturn`, so `exit` is
-known here without a termination analysis and without a second list to keep
-true. A `void` tail that is anything else earns `catch_expr_no_value`.
+rather than left as an obligation on the author: `HirExpr::diverges` reads the
+never-returns stamp that call lowering wrote from the one `axle_common::abi`
+list that also stamps LLVM's `noreturn`, so `exit` is known here without a
+termination analysis and without a second list to keep true. A `void` tail that is anything else earns `catch_expr_no_value`.
 
 ## Numeric promotion
 

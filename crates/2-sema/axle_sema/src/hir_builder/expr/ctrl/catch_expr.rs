@@ -27,12 +27,12 @@
 
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
-use axle_common::abi::runtime_fn::never_returns_axle;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
+use axle_hir::control_flow::TailExpression;
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirLValue,
-    HirStmt, HirStmtKind, HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
+    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
 };
 
 use crate::assignability::AssignContext;
@@ -147,25 +147,6 @@ pub(crate) fn catch_expr(
     )
 }
 
-/// `true` when `e` is a call to a function that never hands control back.
-///
-/// The Axle name is the identity available here — a bodiless `extern "C" fn
-/// exit(code : i32) : void;` carries no symbol yet — and it reaches the fact
-/// only through the row of `RUNTIME_FUNCTIONS` that binds it to one. A user's
-/// own `fn exit(…)` declares no such row and answers `false`.
-fn never_returns_call(ctx: &LowerCtx, e: &HirExpr) -> bool {
-    let HirExprKind::Call(call) = &e.kind else {
-        return false;
-    };
-    let HirCallTarget::Function(fid) = &call.target else {
-        return false;
-    };
-    ctx.program
-        .functions
-        .get(fid.0 as usize)
-        .is_some_and(|f| f.is_native && never_returns_axle(&f.name))
-}
-
 /// `__catch_tmp = <value>;` as a statement.
 fn assign_tmp(ctx: &mut LowerCtx, tmp: LocalId, value: HirExpr, span: Span) -> HirStmt {
     let ty = value.ty.clone();
@@ -194,11 +175,11 @@ fn finalize_handler(
     if let Some(result) = hb.result.take() {
         // A `void` tail (`exit(101)`) is well-formed only because the handler
         // does not return, and a checker cannot tell it from a `void` call that
-        // does. `never_returns_call` asks, reading the `axle_common::abi` list
-        // that also stamps LLVM's `noreturn`. Any other `void` tail leaves the
-        // binding unwritten.
+        // does. `diverges` asks, reading the never-returns stamp call lowering
+        // wrote from the `axle_common::abi` list that also stamps LLVM's
+        // `noreturn`. Any other `void` tail leaves the binding unwritten.
         let yields_nothing = matches!(result.ty, HirType::Unit);
-        if yields_nothing && !never_returns_call(ctx, &result) {
+        if yields_nothing && !result.diverges() {
             ctx.err(SemanticError::catch_expr_no_value(span));
         }
         if !matches!(result.ty, HirType::Error)
@@ -220,21 +201,12 @@ fn finalize_handler(
         let assign = assign_tmp(ctx, tmp, *result, span);
         stmts.push(assign);
         HirBlock::new(stmts, hb.span)
-    } else if block_terminates(&hb) {
+    } else if hb.terminates(TailExpression::FallsThrough) {
         hb
     } else {
         ctx.err(SemanticError::catch_expr_no_value(span));
         hb
     }
-}
-
-/// `true` when the handler block ends in an unconditional exit, so it
-/// needn't assign `__catch_tmp`.
-fn block_terminates(hb: &HirBlock) -> bool {
-    matches!(
-        hb.stmts.last().map(|s| &s.kind),
-        Some(HirStmtKind::Return(_)) | Some(HirStmtKind::Throw(_))
-    )
 }
 
 #[cfg(test)]

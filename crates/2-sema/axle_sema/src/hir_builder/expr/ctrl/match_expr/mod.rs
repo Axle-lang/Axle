@@ -106,7 +106,10 @@ pub(crate) fn check(
     // one slot. A diverging arm is exempt for the same reason it does not
     // decide the type; a match that yields nothing is exempt as a whole.
     if !yields_nothing {
-        for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
+        // The first yielding arm gave the match its type; it is not compared
+        // with itself.
+        let yielding_arms = hir_arms.iter().filter(|arm| yields(arm));
+        for arm in yielding_arms.skip(1) {
             if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
                 let first = ctx.pretty_type(&ty);
                 let this = ctx.pretty_type(&arm.body.ty);

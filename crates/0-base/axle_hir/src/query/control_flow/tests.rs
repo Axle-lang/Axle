@@ -3,8 +3,11 @@
 use axle_diagnostics::Span;
 
 use super::*;
-use crate::expr::{HirConditional, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce};
-use crate::ids::{HirNodeId, LocalId, TypeId};
+use crate::expr::{
+    CallEffect, CallReturn, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
+    HirMatch, HirMatchArm, HirNullCoalesce,
+};
+use crate::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use crate::pattern::HirPattern;
 use crate::stmt::{HirCatchClause, HirTryCatchStmt, HirWhileStmt};
 use crate::ty::HirType;
@@ -391,4 +394,109 @@ fn test_body_can_break_through_null_coalesce_no_break_is_false() {
         Span::dummy(),
     );
     assert!(!body.can_break());
+}
+
+fn call_stmt(returns: CallReturn) -> HirStmt {
+    let mut effect = CallEffect::default();
+    effect.set_returns(returns);
+    let call = HirExprKind::Call(HirCallExpr {
+        target: HirCallTarget::Function(FunctionId::new(0)),
+        args: vec![lit(1)],
+        callee_span: Span::dummy(),
+        effect,
+    });
+    HirStmt::new(HirStmtKind::Expression(wrap(call)), Span::dummy())
+}
+
+/// A call stamped `NeverReturns` ends its path: the statement terminates, so a
+/// guard clause ending in it leaves the join point.
+#[test]
+fn test_stmt_terminates_call_that_never_returns_is_true() {
+    let stmt = call_stmt(CallReturn::NeverReturns);
+    assert!(stmt.terminates(TailExpression::FallsThrough));
+    assert!(stmt.leaves_join());
+    assert!(block_of(vec![stmt]).leaves_join());
+}
+
+/// The same call shape without the stamp falls through, and so does a block
+/// that only holds it.
+#[test]
+fn test_stmt_terminates_call_that_returns_is_false() {
+    let stmt = call_stmt(CallReturn::Returns);
+    assert!(!stmt.terminates(TailExpression::FallsThrough));
+    assert!(!stmt.leaves_join());
+    assert!(!block_of(vec![stmt]).leaves_join());
+}
+
+/// A call that never returns sitting in the block's tail slot ends the block
+/// even when the tail is a fall-through value; an ordinary tail does not.
+#[test]
+fn test_block_terminates_tail_call_that_never_returns_ends_the_block() {
+    let HirStmtKind::Expression(diverging) = call_stmt(CallReturn::NeverReturns).kind else {
+        unreachable!("call_stmt builds an expression statement");
+    };
+    let block = HirBlock::with_result(vec![], diverging.clone(), Span::dummy());
+    assert!(block.terminates(TailExpression::FallsThrough));
+    assert!(diverging.diverges());
+    let plain = HirBlock::with_result(vec![], lit(0), Span::dummy());
+    assert!(!plain.terminates(TailExpression::FallsThrough));
+}
+
+/// A `match` whose arms are all calls that never return diverges; one arm that
+/// returns control breaks it.
+#[test]
+fn test_diverges_match_of_calls_that_never_return_is_true_only_when_all_arms_do() {
+    let arm_of = |returns: CallReturn| {
+        let HirStmtKind::Expression(body) = call_stmt(returns).kind else {
+            unreachable!("call_stmt builds an expression statement");
+        };
+        HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body,
+            span: Span::dummy(),
+        }
+    };
+    let matching = |arms| {
+        wrap(HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(lit(0)),
+            arms,
+        }))
+    };
+    let all = matching(vec![
+        arm_of(CallReturn::NeverReturns),
+        arm_of(CallReturn::NeverReturns),
+    ]);
+    assert!(all.diverges());
+    let mixed = matching(vec![
+        arm_of(CallReturn::NeverReturns),
+        arm_of(CallReturn::Returns),
+    ]);
+    assert!(!mixed.diverges());
+}
+
+/// A never-returning call in the middle of a block ends it exactly as a
+/// `return` does: whatever follows is unreachable, so the block terminates.
+#[test]
+fn test_block_terminates_never_returning_call_before_other_statements_is_true() {
+    let after_exit = block_of(vec![
+        call_stmt(CallReturn::NeverReturns),
+        call_stmt(CallReturn::Returns),
+    ]);
+    assert!(after_exit.terminates(TailExpression::FallsThrough));
+    assert!(after_exit.terminates(TailExpression::Exits));
+
+    let after_return = block_of(vec![return_stmt(), call_stmt(CallReturn::Returns)]);
+    assert!(after_return.terminates(TailExpression::FallsThrough));
+}
+
+/// The control: the same two calls with the first one returning leave the
+/// block live, so the shortcut is the stamp's and not a blanket one.
+#[test]
+fn test_block_terminates_returning_calls_only_is_false() {
+    let block = block_of(vec![
+        call_stmt(CallReturn::Returns),
+        call_stmt(CallReturn::Returns),
+    ]);
+    assert!(!block.terminates(TailExpression::FallsThrough));
 }

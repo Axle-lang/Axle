@@ -112,6 +112,12 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     if !effect.preserves_caller_locals {
         cg.clear_local_load_cache();
     }
+    // The stamp says control never comes back: sealing the block here makes every
+    // store and branch a surrounding lowerer would emit on this path a skipped
+    // one, whatever type the dead value was meant to have.
+    if effect.never_returns() {
+        cg.ir().unreachable()?;
+    }
     Ok(result)
 }
 

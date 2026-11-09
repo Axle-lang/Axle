@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use axle_common::abi::fn_name;
+use axle_common::abi::runtime_fn;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
@@ -39,6 +40,25 @@ impl HirFunction {
     /// names when there is one, else its HIR name.
     pub fn linked_symbol(&self) -> &str {
         self.link_symbol.as_deref().unwrap_or(&self.name)
+    }
+
+    /// `true` when a call to this function never hands control back: a native
+    /// binding to a runtime symbol on `axle_common::abi::runtime_fn::NEVER_RETURNS`.
+    ///
+    /// The identity is the bound symbol when the declaration names one
+    /// (`@link(symbol = …)`, which is how `exit` and `panicMsg` reach the
+    /// runtime), else the Axle name read through the catalogue row that binds it
+    /// to a symbol. A function with a body, or a name no row declares, answers
+    /// `false`: only the runtime's binding ends the path, never a function that
+    /// merely shares its name.
+    pub fn never_returns(&self) -> bool {
+        if !self.is_native {
+            return false;
+        }
+        match self.link_symbol.as_deref() {
+            Some(symbol) => runtime_fn::never_returns(symbol),
+            None => runtime_fn::never_returns_axle(&self.name),
+        }
     }
 
     /// A placeholder function reserving a `FunctionId` slot before its real
@@ -351,6 +371,41 @@ mod promote_signature_tests {
         };
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::I32);
+    }
+
+    fn native_named(name: &str, link_symbol: Option<&str>) -> HirFunction {
+        HirFunction {
+            name: name.to_string(),
+            link_symbol: link_symbol.map(str::to_string),
+            is_native: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_never_returns_follows_the_bound_symbol_not_the_spelling() {
+        // `panicMsg` reaches the runtime through `@link(symbol = "axle_panic_msg")`;
+        // its Axle name is on no catalogue row, its symbol is on the list.
+        assert!(native_named("panicMsg", Some("axle_panic_msg")).never_returns());
+        assert!(native_named("exit", Some("__axle_exit")).never_returns());
+        // The same spelling bound to a symbol that returns is not on the list.
+        assert!(!native_named("exit", Some("a_symbol_that_returns")).never_returns());
+    }
+
+    #[test]
+    fn test_never_returns_unbound_native_reads_the_catalogue_row_of_its_name() {
+        assert!(native_named("exit", None).never_returns());
+        assert!(!native_named("panicMsg", None).never_returns());
+    }
+
+    #[test]
+    fn test_never_returns_a_function_with_a_body_is_not_the_runtime_one() {
+        let user_exit = HirFunction {
+            name: "exit".to_string(),
+            is_native: false,
+            ..Default::default()
+        };
+        assert!(!user_exit.never_returns());
     }
 
     #[test]

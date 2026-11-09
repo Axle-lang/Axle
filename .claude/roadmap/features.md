@@ -1307,8 +1307,8 @@ n'a pas de nom. Les huit assistants de `checks` n'indiquent pas non plus *quand*
 
 **Ce qui bloque** : rien de mécanique. Une décision de surface : `std::sys::panic` (ou `fail`)
 et `assert(cond, msg)` par-dessus, et le renommage de `checks` autour de ce que l'appelant
-promet. `static_assert` (§73) est l'autre moitié ; le type `Never` (I-19, §472) est ce qui
-permettrait à l'abandon de tenir une position de valeur.
+promet. `static_assert` (§73) est l'autre moitié ; un type `Never` (non planifié : un appel en statement à `panicMsg` ou `exit`
+clôt déjà son chemin) est ce qui permettrait à l'abandon de tenir une position de valeur.
 
 **Taille** : S. **Sévérité** : ergonomie.
 
@@ -1397,7 +1397,6 @@ en 0.19. Les autres portent le marqueur d'en bas.
 | I-16 | Labels d'arguments figés (E0745), pas de valeurs par défaut, surcharges de constructeurs ambiguës (E0774) | 🟠 | `checker(cells: 1, size: 2)` → E0745, bien que tout soit labellisé | §253 (défauts) |
 | I-17 | Le même hors-bornes emprunte quatre canaux : `a[i]` abort (non rattrapable), `get` → `T \| null`, `set` → `bool`, `removeAt` → exception vérifiée | 🟠 | `xs.removeAt(10)` lève là où `xs.get(10)` rend null | nouveau |
 | I-18 | Le handler d'un `expr catch` doit finir par une instruction-valeur (`value;`), signalée par E0001 générique | 🟡 | `parse(text) catch _ { println("err"); }` → E0001 | nouveau |
-| I-19 | `panicMsg` est un import FFI typé `void` : le compilateur ignore qu'il ne revient pas ; pas de type Never, le narrowing ne peut pas s'appuyer dessus | 🟡 | `if (x == null) { panicMsg("null"); } return x.value;` — le flux ne sait rien | nouveau |
 | I-21 | `mut` marque trois contrats (binding réassignable, paramètre écrit par le callee, récepteur) ; ce que mute `mut p` sur une struct copiée par valeur n'est pas écrit | 🟡 | `fn translate(mut rect : Rectangle, …) { rect.w = …; }` | §293 |
 | I-23 | Lambdas bridées : captures scalaires et `Shared` seulement ; self (E0700), capture owning (E0731), écriture dans une capture (E0733), spawn/await (E0734), pas d'async lambda | 🟠 | `let g = () => self.value;` → E0700 | §3.5 |
 | I-24 | Les orthographes courtes de modules se résolvent par unicité globale du segment final : une version de la stdlib peut casser un import sans qu'aucune ligne locale n'ait changé | 🟡 | `use std::math;` résout `std::numeric::math` aujourd'hui, E0014 le jour d'une collision | nouveau |

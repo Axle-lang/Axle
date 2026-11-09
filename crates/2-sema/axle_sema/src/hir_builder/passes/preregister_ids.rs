@@ -21,7 +21,7 @@ use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
 use super::{classify_use_bindings, reg_fn, register_import_binding, xcrate, SymbolImport};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::{declaration_visitor, type_def};
+use crate::hir_builder::{declaration_visitor, function, type_def};
 
 /// Pushes a placeholder `HirTypeDef` / `HirFunction` for every reserved
 /// slot as it walks the AST. The slot is allocated up-front (not a bumped
@@ -43,12 +43,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        decl: &axle_ast::Declaration,
         f: &FunctionDecl,
         span: Span,
     ) {
         reject_reserved_fn_name(ctx, &f.name, span);
-        let id = self.take_fn(ctx, &f.name, span);
+        let reserved = function::reserve_free(ctx, f, &decl.annotations, span);
+        let id = ctx.program.push_function(reserved);
         reg_fn(
             &mut ctx.naming.ids,
             &mut ctx.errors,

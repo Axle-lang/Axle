@@ -352,8 +352,10 @@ failure leaves the frame, it does not produce a value.
 position. On success it yields `expr`'s value; on failure it binds the
 exception and runs the handler, which must either supply a value of the
 expected type — as its **final statement**, written `value;` with the
-trailing semicolon like any statement — or exit (`return` / `throw`).
-`catch _ { … }` discards the binding:
+trailing semicolon like any statement — or exit on every path: a `return` /
+`throw`, a call that never returns (`exit`, `panicMsg`), or a statement such as
+an `if` / `else` whose two sides both return. `catch _ { … }` discards the
+binding:
 
 ```axle
 fn loadOrDefault(p : string) : Config {   // no `!` — it handles everything
@@ -611,9 +613,32 @@ fn applyBuiltinTemplate(name : string) : void {
 A hard abort is for "this can't happen / the program is broken" — it is
 never listed in an error set and never caught. Reach for it where Rust
 would reach for `panic!`; reach for `throw` + `!` where Rust would reach
-for `Result`. Note `panicMsg` is typed `: void` (Axle has no diverging /
-`Never` type), so it stands as a **statement**, not a value — it can't
-fill a `catch _ { … }` value slot.
+for `Result`. `panicMsg` is typed `: void` (Axle has no diverging /
+`Never` type), so it cannot stand inside an operand or an initialiser:
+`let x : i32 = panicMsg("m");` and `1 + exit(2)` are type errors. The
+compiler still knows the call never returns, so it is accepted where its
+path simply ends — as a statement, as an arm of a value `match` (the arm is
+typed by its siblings) and as the tail of a value `catch` handler — and a
+guard clause that ends in `panicMsg(...)` or `exit(...)` narrows what
+follows it, exactly as one that ends in `return` does.
+
+```axle
+use std::ffi::runtime::panicMsg;
+
+fn unwrap(box : Box | null) : i32 {
+    if (box == null) { panicMsg("no box"); }
+    return box.value;   // `box` is proven non-null here
+}
+```
+
+Only a call to the runtime's own entry points (`exit`, `panicMsg`) ends a
+path. A function of yours that wraps one — `fn die(m : string) { panicMsg(m); }`
+— is an ordinary function to its callers and narrows nothing after it. Where
+a native binding to one of those entry points is declared in the file does not
+matter.
+
+A null test repeated after such a guard is refused exactly as after a
+`return` guard: the variable is already non-null.
 
 ## Choosing a failure signal
 
@@ -807,7 +832,7 @@ failure into a 500 / error log.
 |---|---|---|
 | Exception chaining | Not supported | An exception carries a `message` and nothing else. Copy the wrapped message into the new exception, as in [Re-throwing](#re-throwing). |
 | Division by zero, out-of-bounds `a[i]` | Not catchable by design | They abort the process with a diagnostic. Guard the operation, or use a stdlib method that declares its failure. |
-| `panicMsg` in a value position | Not supported | It is typed `: void`, and the language has no diverging `Never` type, so use it as a statement. |
+| `panicMsg` as an operand or initialiser | Not supported | It is typed `: void`, and the language has no diverging `Never` type, so `let x : i32 = panicMsg("m");` is refused. A call to `panicMsg` or `exit` is accepted as a statement, as an arm of a value `match` (`let s : string = match n { 0 => panicMsg("m"), _ => "a" };`) and as the last statement of a value `catch` handler; there it ends its path for narrowing and definite assignment. A wrapper function around them does not. |
 | `catch e : A \| B` binding | By design | `e` has the nearest common base type; only members shared by the caught types are reachable. |
 | A plain `class` extending `Exception` | Refused (**E0001**) | Declare the type with the `exception` keyword. |
 | `defer` in a loop body | By design | It fires at the end of each iteration, not once at function exit. Hoist the resource out of the loop if the cleanup must wait. |

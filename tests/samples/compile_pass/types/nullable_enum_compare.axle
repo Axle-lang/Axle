@@ -44,6 +44,7 @@ fn main() : i32 {
 
     if (!(absent == null)) { exit(103); }
     if (green == null) { exit(103); }
-    if (!(green != null)) { exit(103); }
+    let present : Colour | null = pick(1);
+    if (!(present != null)) { exit(103); }
     return 0;
 }

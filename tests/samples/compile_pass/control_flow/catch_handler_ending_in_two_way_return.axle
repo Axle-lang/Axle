@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 9
+// A `catch` handler of a value expression need not end in a bare `return` or
+// `throw`: an `if` / `else` that returns on both sides leaves the function on
+// every path, so no value is owed.
+fn compute(x : i32) : i32 ! RuntimeException {
+    if (x < 0) { throw RuntimeException("negative"); }
+    return x;
+}
+
+fn recover(x : i32, fallback : i32) : i32 {
+    let v : i32 = compute(x) catch _ {
+        if (fallback > 0) {
+            return fallback;
+        } else {
+            return 0 - 1;
+        }
+    };
+    return v;
+}
+
+fn main() : i32 {
+    if (recover(4, 1) != 4) { return 1; }
+    if (recover(0 - 3, 9) != 9) { return 2; }
+    if (recover(0 - 3, 0) != 0 - 1) { return 3; }
+    return 9;
+}

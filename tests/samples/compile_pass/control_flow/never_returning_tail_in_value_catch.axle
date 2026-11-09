@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 8
+// A value `catch` whose handler ends in a call that never returns: the handler
+// yields no value, and the path that does not throw keeps the callee's result.
+fn compute(x : i32) : i32 ! RuntimeException {
+    if (x < 0) { throw RuntimeException("negative"); }
+    return x;
+}
+
+fn main() : i32 {
+    let v : i32 = compute(8) catch _ { exit(101); };
+    return v;
+}

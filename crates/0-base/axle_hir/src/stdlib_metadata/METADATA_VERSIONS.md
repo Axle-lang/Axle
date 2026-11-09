@@ -1262,3 +1262,28 @@ as its absence. No `#[serde(default)]` helps: bincode reports no missing field.
 **Snapshot:** to be re-read from the pinned-shape test; the removed tag and the
 widened stamp are bytes of a variant inside `HirExprKind`, which may or may not
 move a `size_of` pin.
+
+## 78 — a call states whether control comes back from it
+
+**What changed:** the serialized `CallEffect` of every `HirCallExpr` gains a
+`returns: CallReturn` field (`Returns` or `NeverReturns`), placed after
+`buffer_bytes` and before the skipped `site`. Sema stamps it when the call is
+lowered, from the callee's catalogue row, so `exit(..)` and `panicMsg(..)` end
+the path they are written on.
+
+**Why the bytes move:** `CallEffect` is carried inside every body a generic
+stdlib method exports, and bincode is positional: the new variant tag is one
+byte read where a stale v77 blob has the next call's first field, so every
+later field of the call, and of the expression tree that follows, reads one
+position out.
+
+**What the mis-decode would have cost:** a stdlib generic body decoded one byte
+off — a wrong call target or argument list in `ArrayList` / `HashMap` growth,
+silently. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** the encoded default `CallEffect` grows from three bytes to four
+(`EXPECTED_ENCODED`); the `size_of` pins are expected to hold, since the one-byte tag fits the
+padding the struct carries beside its pointer-sized `site`. `returns`
+also carries `#[serde(default)]` like its sibling `buffer_bytes`, which keeps a
+hand-written fixture decoding; it cannot rescue a positional blob of the old
+version.

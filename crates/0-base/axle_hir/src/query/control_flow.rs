@@ -11,6 +11,12 @@
 //!   [`TailExpression::FallsThrough`]: there a tail expression is a fall-through
 //!   *value* the dec-hoist still has to run before, so it is **not** an exit.
 //!
+//! In both, an expression statement terminates when it diverges
+//! ([`HirExpr::diverges`]): a call stamped as never returning, or a
+//! statement-position `match` / block whose every arm exits. A tail expression
+//! that diverges terminates too, whichever [`TailExpression`] is asked: it yields
+//! no value, so there is nothing for the caller to run before it.
+//!
 //! `break` / `continue` are not termination: they leave the enclosing loop, not
 //! the function. A caller that needs "leaves the current block" uses
 //! [`HirBlock::leaves_join`], which ORs a terminal-jump check on top
@@ -36,31 +42,48 @@ pub enum TailExpression {
 
 impl HirBlock {
     /// `true` when every path through this block leaves the function via
-    /// `return` / `throw` (or a divergent infinite loop). With [`TailExpression::Exits`]
-    /// the block's tail expression (`self.result`) counts as an implicit
-    /// return; otherwise it is a fall-through value (see the module doc).
+    /// `return` / `throw`, a call that never returns, or a divergent infinite
+    /// loop. With [`TailExpression::Exits`] the block's tail expression
+    /// (`self.result`) counts as an implicit return; otherwise it is a
+    /// fall-through value (see the module doc), unless it diverges itself.
     pub fn terminates(&self, tail: TailExpression) -> bool {
-        let tail_exits = tail == TailExpression::Exits && self.result.is_some();
-        let stmts = &self.stmts;
-        if stmts.is_empty() {
-            return tail_exits;
+        if self.stmts.is_empty() {
+            return self.tail_exits(tail);
         }
-        // Any top-level return / throw guarantees the block exits there.
-        // Nested returns (inside `if` arms etc.) are handled recursively via
-        // `HirStmt::terminates` on the last statement.
-        if stmts
-            .iter()
-            .any(|s| matches!(s.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)))
-        {
+        // Any top-level return / throw / never-returning call guarantees the
+        // block exits there. Nested exits (inside `if` arms etc.) are handled
+        // recursively via `HirStmt::terminates` on the last statement.
+        if self.stmts.iter().any(HirStmt::ends_the_block) {
             return true;
         }
-        stmts.last().is_some_and(|s| s.terminates(tail)) || tail_exits
+        let last_terminates = self.stmts.last().is_some_and(|s| s.terminates(tail));
+        last_terminates || self.tail_exits(tail)
+    }
+
+    /// Whether the tail expression (`self.result`) leaves the function: as the
+    /// implicit return value when `tail` says so, or because it diverges.
+    fn tail_exits(&self, tail: TailExpression) -> bool {
+        let Some(result) = self.result.as_deref() else {
+            return false;
+        };
+        let is_implicit_return = tail == TailExpression::Exits;
+        is_implicit_return || result.diverges()
     }
 }
 
 impl HirStmt {
+    /// `true` when this statement leaves the block by itself: a `return`, a
+    /// `throw`, or an expression statement that diverges. A statement that only
+    /// *contains* an exit (an `if` arm) is asked through [`Self::terminates`].
+    fn ends_the_block(&self) -> bool {
+        if let HirStmtKind::Expression(e) = &self.kind {
+            return e.diverges();
+        }
+        matches!(self.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_))
+    }
+
     /// `true` when this statement's every path leaves the function via `return` /
-    /// `throw` (or a divergent infinite loop). `tail` is threaded
+    /// `throw`, a call that never returns, or a divergent infinite loop. `tail` is threaded
     /// into nested blocks (see [`HirBlock::terminates`]).
     pub fn terminates(&self, tail: TailExpression) -> bool {
         match &self.kind {
@@ -97,12 +120,14 @@ impl HirStmt {
                 matches!(dw.condition.kind, HirExprKind::BoolLiteral(true)) && !dw.body.can_break()
             }
             HirStmtKind::ForLoop(fl) => fl.condition.is_none() && !fl.body.can_break(),
+            // An expression statement leaves only through a call that never
+            // returns, or a `match` / block whose every arm does.
+            HirStmtKind::Expression(e) => e.diverges(),
             // None of these leave the function: a loop with a normal exit condition
             // falls through, and `Break` / `Continue` leave the loop, not the
             // function. Enumerated (no wildcard) so a new `HirStmtKind` forces a
             // decision here.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::VariableDecl(_)
+            HirStmtKind::VariableDecl(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
@@ -143,10 +168,16 @@ impl HirExpr {
     /// Treating that one as a statement would drop the value silently, where
     /// failing to route it is at least a build that stops.
     ///
+    /// A call diverges when sema stamped it as never returning
+    /// ([`crate::CallEffect::never_returns`]): the runtime's `exit` and panic entry
+    /// points. A user function that merely wraps one is not inferred — its body
+    /// is unknown while its callers are lowered.
+    ///
     /// Conservative towards `false`: an expression this cannot prove diverging is
     /// reported as yielding, which keeps whatever the caller does for a real value.
     pub fn diverges(&self) -> bool {
         match &self.kind {
+            HirExprKind::Call(call) => call.effect.never_returns(),
             HirExprKind::Match(m) => {
                 !m.arms.is_empty() && m.arms.iter().all(|arm| arm.body.diverges())
             }
@@ -178,7 +209,6 @@ impl HirExpr {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
-            | HirExprKind::Call(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::HeapAlloc(_)

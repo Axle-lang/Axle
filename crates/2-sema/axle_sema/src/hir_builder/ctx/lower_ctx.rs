@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType, LocalId,
-    NodeBuilder, NodeIdAllocator, StringId, TypeId,
+    CallReturn, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLocal, HirNodeId, HirProgram,
+    HirType, LocalId, NodeBuilder, NodeIdAllocator, StringId, TypeId,
 };
 
 use super::crate_ctx::CrateCtx;
@@ -298,7 +298,10 @@ impl LowerCtx {
     /// [`NodeBuilder::build_call`] so lowering sites write `ctx.make_call(…)`
     /// without importing the trait. Absorbs the `HirCallExpr` +
     /// `effect: Default` boilerplate every call-lowering repeated; the
-    /// per-site `CallEffect` is stamped later by `hir_analyses::call_effects`.
+    /// per-site `CallEffect` is stamped later by `hir_analyses::call_effects`,
+    /// except [`CallReturn`], which is written here: the flow facts that read
+    /// it (narrowing after a guard clause, definite assignment) run while the
+    /// body is still being lowered, and the callee's catalogue row is known now.
     pub(crate) fn make_call(
         &mut self,
         span: axle_diagnostics::Span,
@@ -307,7 +310,34 @@ impl LowerCtx {
         args: Vec<HirExpr>,
         callee_span: axle_diagnostics::Span,
     ) -> HirExpr {
-        self.build_call(span, ty, target, args, callee_span)
+        let returns = self.callee_return(&target);
+        let mut call = self.build_call(span, ty, target, args, callee_span);
+        if let HirExprKind::Call(payload) = &mut call.kind {
+            payload.effect.set_returns(returns);
+        }
+        call
+    }
+
+    /// Whether control comes back from a call to `target`, as its callee's
+    /// declaration answers ([`HirFunction::never_returns`]).
+    ///
+    /// Only a direct function target can be answered: an indirect call, a method
+    /// on a trait object or a builtin names no body-less runtime binding. The
+    /// callee's slot is reserved with the facts that answer before any body is
+    /// lowered, so the verdict does not depend on declaration order.
+    fn callee_return(&self, target: &HirCallTarget) -> CallReturn {
+        let HirCallTarget::Function(callee) = target else {
+            return CallReturn::Returns;
+        };
+        let never_returns = self
+            .program
+            .try_function(*callee)
+            .is_some_and(HirFunction::never_returns);
+        if never_returns {
+            CallReturn::NeverReturns
+        } else {
+            CallReturn::Returns
+        }
     }
 
     /// Declare a fresh function-scope local: push `HirLocal::new(id, name, ty,

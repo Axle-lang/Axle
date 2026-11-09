@@ -47,7 +47,7 @@ fn main() : i32 {
     s ??= filler;
     if (s == null) { exit(103); }
     s ??= boomBox(113); // s is non-null — RHS must not run
-    if (s == null) { exit(103); }
+    if (s.value != 5) { exit(103); }
 
     return 30;
 }

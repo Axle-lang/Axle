@@ -88,6 +88,13 @@ Driven from `if` conditions by `null_propagate.rs`:
   both halves negated. (`!(a && b)` is a disjunction the flat set can't
   represent, so it is intentionally skipped.)
 
+- Guard clause (`stmt/if_stmt.rs`): `if (x == null) { … }` with no else
+  narrows the statements after it with the negated condition when the then
+  block `leaves_join()` — it ends in `return` / `throw` / `break` / `continue`,
+  or in a call that never returns (`exit`, `panicMsg`; see
+  [Calls that never return](#calls-that-never-return)). The same rule feeds the
+  bounds and type scopes.
+
 The right operand of `&&` (and of `||`, under the negated left operand) is
 lowered inside the same guard frame (`expr/binary/dispatch.rs`), so
 `x != null && x.field == 0` reads `x` as `T` in its right side. `while`
@@ -112,6 +119,31 @@ is the only reading that reaches past the present flag. A name merely relabelled
 `T` skips it, and the receiver becomes the address of the whole tagged pair:
 the callee then reads the present flag as its first field. Nothing is refused
 and nothing faults — the program answers wrongly.
+
+## Calls that never return
+
+A call to a runtime entry point on `axle_common::abi::runtime_fn::NEVER_RETURNS`
+(`exit`, `panicMsg`, the panic helpers) ends the path it is written on, so a
+guard clause ending in one narrows what follows it. The fact is a
+`CallReturn` on the call's `CallEffect`, written by `LowerCtx::make_call` — the
+one door every call lowering goes through — from `HirFunction::never_returns`,
+which reads the callee's bound symbol (`@link(symbol = …)`) or, for a
+bodiless native with none, the catalogue row of its Axle name. Pass 1
+reserves each free function's slot already carrying `is_native` and
+`link_symbol` (`function::reserve_free`), so a native binding declared below
+its caller is stamped like one declared above it. It is stamped at
+lowering rather than by an analysis because this narrowing, definite assignment
+and the checks below run while the body is still being lowered or right after.
+`HirStmt::terminates`, `HirBlock::leaves_join` and `HirExpr::diverges` read it,
+so narrowing, definite assignment, the ownership flow walk, the missing-return
+check, drop insertion and match-arm typing all agree. The decision keys on the
+callee's identity: a function with a body is never on the list, whatever it is
+called. A null test repeated after such a guard is refused exactly as after a
+`return` guard (the variable is already non-null).
+
+Limit: a user wrapper (`fn die(m) { panicMsg(m); }`) is not inferred — its body
+is not known while its callers are lowered, and Axle has no `Never` type or
+annotation to declare it.
 
 ## De-narrowing
 

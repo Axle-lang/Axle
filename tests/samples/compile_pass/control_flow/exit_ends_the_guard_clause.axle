@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 5
+// `exit` never returns, so a guard clause ending in it leaves the nullable
+// proven non-null for every statement after the `if`.
+class Box {
+    pub value : i32;
+    constructor(value : i32) { self.value = value; }
+}
+
+fn unwrap(x : Box | null) : i32 {
+    if (x == null) { exit(2); }
+    return x.value;
+}
+
+fn main() : i32 {
+    let b : Box | null = new Box(5);
+    return unwrap(b);
+}

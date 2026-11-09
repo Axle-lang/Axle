@@ -41,6 +41,19 @@ of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each
 | `WeakDec` (an expression) | a `Weak<T>` slot |
 | `CancelFutureHandle` | an abandoned `Future<T>` handle; see [Off-ledger releases](#off-ledger-releases) |
 
+### A call that never returns is an exit with no edge
+
+`walk/terminates.rs::stmt_exits` asks `HirStmt::terminates`, which counts a
+statement call stamped `CallReturn::NeverReturns` (`exit`, `panicMsg`, the panic
+helpers). Unlike `Return` and `Throw`, nothing flushes the scope's cleanups
+before such a call, and nothing needs to: the process ends there. So no
+scope-exit cleanups are appended after it (`finalize_block_tail` only pops the
+frame), and an owned local live before an `exit(...)` is not released, exactly
+as it is not on the path of a runtime abort. A `defer` body that ends in such a
+call cuts the batch the way one that returns does. Only a statement call counts;
+a never-returning call in a `let` initialiser or an argument keeps the ordinary
+shape.
+
 ## Layout
 
 `hir_passes/memory/drop_insertion/` groups by what a file answers. `mod.rs` is wiring

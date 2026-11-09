@@ -154,6 +154,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
                 "buffer_bytes",
                 format!("{:?}", c.effect.buffer_bytes),
             ));
+            f(Field::bare("returns", format!("{:?}", c.effect.returns)));
             if let Some(site) = c.effect.site.as_ref() {
                 // The per-argument bounds, positionally: a change here is a
                 // change to what the `assume` at this site announces.
