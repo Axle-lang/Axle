@@ -298,7 +298,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38106  (290 fichiers)
+  hir_codegen/                             38077  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -339,9 +339,9 @@ src/
         dec.rs                               301
         inc.rs                               106
         mod.rs                                47
-    assignment/                              993  (7 fichiers)
+    assignment/                              997  (7 fichiers)
       after_store.rs                         203
-      assign.rs                              260
+      assign.rs                              264
       inc_dec.rs                             101
       lvalue.rs                              155
       mod.rs                                 222
@@ -434,9 +434,9 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3695  (27 fichiers)
+    expr/                                   3701  (27 fichiers)
       args.rs                                220
-      calls.rs                               305
+      calls.rs                               311
       casts.rs                               302
       control.rs                             198
       dispatcher.rs                          208
@@ -508,19 +508,19 @@ src/
         plan.rs                               64
         read.rs                               40
         receiver.rs                          196
-    ops/                                    2540  (14 fichiers)
-      arith.rs                               336
+    ops/                                    2501  (14 fichiers)
+      arith.rs                               331
       atomic.rs                              294
       bit_vector.rs                           85
       cmp.rs                                 281
       const_div.rs                           263
-      div_guard.rs                           303
+      div_guard.rs                           265
       float_intrinsic.rs                      74
-      guard_msg.rs                            29
+      guard_msg.rs                            23
       magic_div.rs                           214
       mod.rs                                 261
       tests.rs                              1119  [test]
-      vector_div_guard.rs                    100
+      vector_div_guard.rs                    110
       cmp/                                   300  (2 fichiers)
         nullable.rs                          128
         strings.rs                           172
@@ -626,7 +626,7 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1589  (20 fichiers)
+  labels/                                   1583  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            163
     allocation.rs                            179
@@ -636,7 +636,7 @@ src/
     exceptions.rs                             88
     factories.rs                             125
     functions.rs                              39
-    guards.rs                                 39
+    guards.rs                                 33
     intrinsics.rs                            178
     matching.rs                               60
     mod.rs                                    66
