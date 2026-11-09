@@ -294,8 +294,29 @@ different channel — `mut` in a parameter list says the callee may write
 through the argument — and a declaration may carry both.
 
 Reach for `let mut` only when the binding is actually written. A file-scope
-`const` takes a literal initialiser, optionally negated; any other
-initialiser is **E0720**.
+`const` is folded at compile time: its initialiser is a literal, an operator
+over constants (`2 * 8`, `1 << 4`, `A < B && C`) or the name of another
+constant, declared above or below. It is typed as a local binding is: a named
+constant keeps its own type (`A / B` over two `i32` constants is an integer
+quotient, widened into an `f64` slot afterwards), the declared type reaches only
+an expression made of literals, a literal beside an unsigned constant takes its
+type, and two constants meet where two locals would (an `i32` with an `i64` at
+`i64`, never a signed with an unsigned). The finished value enters its slot by
+the rule `let` applies, and an `f32` constant holds single precision. A result of
+`+`, `-` or `*` that does not fit its type is an error rather than a wrap, while a
+shift wraps like the instruction (`1 << 31` over an `i32` is its sign bit) and
+only a count outside the type's width is refused. A result of the wrong type
+(`const X : i32 = 1 < 2;`) is an error, and each mistake is reported once. A call
+is not a constant, a `let mut` is not one, and a constant defined in terms of
+itself has no value: all three are **E0720**.
+
+```axle
+const BASE : i32 = 8;
+const PAGE : i32 = 2 * BASE;          // 16
+const TOTAL : i32 = PAGE + TAIL;      // declared below: fine
+const TAIL : i32 = 4;
+const BIG : i64 = BASE * 1099511627776;   // i32 meets i64 at i64
+```
 
 ## Nullable types
 
@@ -919,9 +940,10 @@ a literal that omits the field.
 
 A `static` field is one slot for the **class**, not one per instance —
 it takes no space in an object and is read through `::`
-(`Account::MAX_OVERDRAFT`). Its initialiser is a literal, optionally
-negated, since nothing constructs a class-level slot per object; any other
-initialiser is **E0720**. The value is materialised at each use, which makes a
+(`Account::MAX_OVERDRAFT`). Its initialiser is a constant expression, the same
+grammar as a file-scope `const` (a literal, an operator over constants, the
+name of a constant), since nothing constructs a class-level slot per object;
+any other initialiser is **E0720**. The value is materialised at each use, which makes a
 `static` field a class-scoped constant. A `struct` field and an `enum`
 variant refuse `static`: a struct is a value with no class behind it, and a
 variant is not storage.
@@ -1506,7 +1528,7 @@ states is enforced at compile time unless marked otherwise.
 | `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
 | Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |
 | Nested `class` / `struct` / `trait` inside a function body | Not implemented (**E0705**) | Declare the type at file scope; only a nested `fn` is lifted |
-| A static field or a `const` whose initialiser is not a literal | Refused (**E0720**) | Use a literal, optionally negated |
+| A static field or a `const` whose initialiser is not a constant expression (a call, a `let mut`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |
 | `feature = …` inside `@target` | Refused (**E0757**) | Gate a whole file through a `[port]` in `axle.toml`; see [Projects and dependencies](../getting-started/projects.md) |
 | `use std::a::b::name` where nothing under the path exports `name` | Refused (**E0756**) | Check the path; the whole path is resolved |
 | `Thread` without an import | Refused (undefined type) | `use std::concurrent::Thread;` — it is not a prelude word |

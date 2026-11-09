@@ -201,10 +201,44 @@ at file scope; `const` is the spelling that says what the item is.
 Inside a body, `const` is refused (`ERR_CONST_LOCAL_IS_LET`): a local
 binding is a `let`, and being immutable is what a `let` already is.
 
-The initialiser must be a compile-time constant — a literal, optionally
-negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720
-"must be initialised by a constant expression"**, and an initialiser whose
-type contradicts the annotation is **E0001**. Sema evaluates the value and
+The initialiser must be a compile-time constant: a literal, an operator over
+constants (arithmetic, bitwise, shifts, comparisons, `&&` / `||`, `-` / `!` /
+`~`), or the name of another constant. Pass 1 folds it
+(`passes/global_const_eval.rs`, literals in `global_const_literals.rs`,
+operators in `global_const_fold.rs` and `global_const_operands.rs`, names in
+`global_constants.rs`), so a name resolves to a constant declared **above or
+below** — a forward read folds the other constant on demand and registration
+reuses the value. Three refusals, all **E0720**: a missing or non-constant
+initialiser (a call: nothing runs while pass 1 registers ids), a name that is
+not a constant (the message names the constant that read it; a file-scope
+`let mut` is a variable and is one too), and a cycle (`A` defined from `B`
+defined from `A`).
+
+Folding keeps the language's typing, the one a local binding has, and asks the
+same functions. The declared type reaches an expression made **only of
+literals** and operators (`const A : i8 = 1 + 1`), an integer one through an
+integer slot and a float one through a float slot, never a named constant: a
+constant keeps its own type, so `A / B` over two `i32` constants is the integer
+quotient, widened into an `f64` slot once it is computed, and `~U` over a `u32`
+complements 32 bits. A literal beside an **unsigned** operand takes its type
+(`U + 255` is a `u32` operation); beside a signed or a float operand it keeps the
+type its value gives it (`i32`, `i64`, `u64`) and the two meet at the wider, so
+`BASE * 1099511627776` over an `i32` is an `i64`, however the literal is
+spelled. Two typed operands meet by the language's own numeric join, which
+refuses a signed beside an unsigned one, and the finished value is carried into
+the slot by the rule `let x : T = value` applies (`u32` does not reach `i64`,
+`i32` reaches `f64`), so `const X : i32 = 1 < 2;` is a mismatch (**E0001**). An
+`f32` constant is rounded to single precision after every operation, so it
+compares and widens as the run-time value would. A failed read, a refused
+operator or a mismatched pair leaves a poison constant of type `Error` that
+every operator above it answers with itself: one mistake is one diagnostic.
+Integers fold in `i128`. `+ - *` and negation are errors (**E0001**) when the
+result does not fit its type, where a runtime operation would wrap; a shift is a
+bit operation and wraps like the instruction (`1 << 31` over an `i32` is its
+sign bit, `-1 >>> 1` is the logical shift of the unsigned image), and only a
+count outside `0..width` is refused, as for a literal count at run time. An
+integer zero divisor is **E0019** (a float one follows IEEE-754). An initialiser
+whose type contradicts the annotation is **E0001**. Sema evaluates the value and
 codegen materialises it inline at each read (constants carry no runtime
 storage). A top-level constant is visible to any module that imports it
 (`use crate::config::SCREEN_W;`), so it is the idiomatic way to **export**

@@ -608,9 +608,9 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated) | `Top-level global `{name}` must be initialised by a constant expression` | `hir_builder/passes/global_const_eval.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle` |
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `let mut`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/passes/global_const_eval.rs`, `hir_builder/passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
 
-A type clash between the annotation and the constant is **E0001**.
+A type clash between the annotation and the constant (`Top-level global `{name}` is declared `{expected}` but its initializer is `{found}``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
 
 ## See also
 

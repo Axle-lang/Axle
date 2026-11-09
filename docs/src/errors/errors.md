@@ -136,7 +136,7 @@ The catalogue is organised by concern, not by phase:
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type (a shuffle index out of range, a conversion breaking its width rule), literal lane mismatch, wrong-lane-family op (`fma` on integer lanes, an integer-only op on float lanes, `abs` on unsigned lanes) |
 | `E0727`         | Retired — a 64-lane `movemask` answers an `i64` |
 | `E0719`         | Wrong concurrency verb — `.join()` on a `Future<T>`, which is consumed with `await`, or `await` on a `Thread`, which is consumed with `.join()`. Refused at compile time, in both directions |
-| `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
+| `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, an operator over constants or the name of another constant; a call or a cycle is refused) |
 | `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
 | `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` / `t.timeout(ms)` of a result type that cannot ride the uniform handle, or a `Future<T>` handed to `spawn` / `Thread::run` |
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` (directly or in a field of a value handed to it) or live across an `await` (`E0734`) |

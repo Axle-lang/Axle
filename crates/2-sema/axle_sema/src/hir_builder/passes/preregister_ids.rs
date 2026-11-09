@@ -15,7 +15,8 @@ use axle_ast::declaration::{
 use axle_diagnostics::Span;
 use axle_hir::{naming, DeclaredKind, GlobalId};
 
-use super::global_const_eval::eval_global_const;
+use super::folded_const::FoldedConst;
+use super::global_constants::GlobalConstants;
 use super::preregister_reserve::MemberOwner;
 use super::register_refusals::{reject_reserved_fn_name, stdlib_path_holds};
 use super::{classify_use_bindings, reg_fn, register_import_binding, xcrate, SymbolImport};
@@ -37,6 +38,8 @@ use crate::hir_builder::{declaration_visitor, function, type_def};
 pub(super) struct RegisterVisitor<'a> {
     pub(super) traits: HashMap<&'a str, &'a TraitDecl>,
     pub(super) classes: HashMap<&'a str, &'a ClassDecl>,
+    /// The unit's constants, so an initialiser may name one declared anywhere.
+    pub(super) constants: GlobalConstants<'a>,
 }
 
 impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
@@ -278,7 +281,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
             ctx.err(SemanticError::duplicate_declaration(&v.name, span));
             return;
         }
-        let (ty, init) = eval_global_const(ctx, v, span);
+        let FoldedConst { ty, value: init } = self.constants.value_for_registration(ctx, v);
         // `push_global` mints the id from `globals.len()` in its home,
         // so the id↔slot mapping stays a single source of truth.
         let id = ctx.program.push_global(axle_hir::HirGlobal {

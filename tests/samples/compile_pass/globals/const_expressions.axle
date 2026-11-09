@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 42
+// A top-level constant computed from literals, operators and other constants:
+// declared above or below its reader, widened across integer types the way a
+// typed binding is, and folded to one value that every read inlines.
+
+const BASE : i32 = 8;
+const PAGE : i32 = 2 * BASE;
+const TOTAL : i32 = PAGE + TAIL;
+const TAIL : i32 = 4;
+const MASK : i32 = (1 << 4) - 1;
+const BIG : i64 = 1 << 40;
+const HALF = BIG / 2;
+const MIXED : i64 = BASE * BIG;
+const SMALL : bool = PAGE < 20 && TAIL != 0;
+const RATIO : f64 = PAGE / 4.0;
+
+fn main() : i32 {
+    if (!SMALL) { return 1; }
+    if (HALF != 549755813888) { return 2; }
+    if (MASK != 15) { return 3; }
+    if (MIXED != 8796093022208) { return 4; }
+    if (RATIO != 4.0) { return 5; }
+    return TOTAL + MASK + 7;
+}

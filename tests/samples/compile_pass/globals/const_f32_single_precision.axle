@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// An `f32` constant is the `f32` nearest its value, as the run-time operation
+// it replaces would produce: `16777217.0` is not representable in single
+// precision and reads back as `16777216.0`, and `0.1 + 0.2` rounds after the
+// addition. Folded in `f64` and only labelled `f32`, both would read back
+// differently.
+//
+// exit codes:
+//   1 - the f32 literal was not rounded when widened into an f64
+//   2 - a comparison saw the unrounded literal
+//   3 - the f32 sum was not rounded to single precision
+
+const A : f32 = 16777217.0;
+const WIDENED : f64 = A;
+const SAME : bool = A == 16777216.0;
+const P : f32 = 0.1;
+const Q : f32 = 0.2;
+const SUM : f64 = P + Q;
+
+fn main() : i32 {
+    if (WIDENED != 16777216.0) { return 1; }
+    if (!SAME) { return 2; }
+
+    let p : f32 = 0.1;
+    let q : f32 = 0.2;
+    let sum : f32 = p + q;
+    let sum_wide : f64 = sum;
+    if (SUM != sum_wide) { return 3; }
+    return 0;
+}

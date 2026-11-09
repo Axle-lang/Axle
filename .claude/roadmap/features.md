@@ -42,7 +42,6 @@
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | — | Surface du langage — types, syntaxe, ergonomie |
 | `§292` | Aucune constante associée à un type | — | Surface du langage — types, syntaxe, ergonomie |
 | `§293` | `mut` sur un paramètre porte deux sens | — | Surface du langage — types, syntaxe, ergonomie |
-| `§296` | L'initialiseur d'un `static` refuse une constante nommée | — | Surface du langage — types, syntaxe, ergonomie |
 | `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | — | Surface du langage — types, syntaxe, ergonomie |
 | `§302` | Ergonomie de surface : les propositions de la seconde revue | — | Surface du langage — types, syntaxe, ergonomie |
 | `§497` | Aucun `assert` d'exécution, et la seule primitive d'abandon dur est un `extern "C"` du module `ffi/` | 🟡 | Surface du langage — types, syntaxe, ergonomie |
@@ -1146,7 +1145,7 @@ libres correspondantes retirées dans le même lot.
 grammaire. La constante nommée est la même cause que §20 (constantes nommées).
 **Taille** : M.
 **Sévérité** : faible (ergonomie ; les fonctions existent).
-**Dépendances** : §20 (entiers non signés), §296 (constante nommée dans `static`).
+**Dépendances** : §20 (entiers non signés).
 
 ---
 
@@ -1180,44 +1179,6 @@ ou rendre le paramètre non réassignable, ce qui interdit `args[i] = …`).
 **Taille** : M.
 **Sévérité** : moyenne (deux sémantiques pour un même mot, à une ligne d'écart).
 **Dépendances** : §302 (ergonomie de surface).
-
----
-
-### 296. L'initialiseur d'un `static` refuse une constante nommée
-
-L'initialiseur d'un champ `static` doit être un littéral (« un littéral, éventuellement
-négatif ») : une constante nommée y est **E0720**, alors que l'expression est évaluée à
-la compilation et que c'est exactement le cas d'usage d'un `static` de classe. smalt s'y
-est cassé les dents deux fois (LIMITATIONS §2.16).
-
-**Repro** :
-
-```axle
-const FIGURE_BYTES : i32 = 32;
-class Scratch {
-    pub(file) static HEADROOM : i32 = FIGURE_BYTES;   // E0720
-}
-```
-
-**Pour le fermer** : étendre la liste des initialiseurs acceptés à toute expression
-const-évaluable — la même question de périmètre que §73 (`static_assert`) pose à
-`int_eval`, et les deux se répondent ensemble.
-
-**Garde** : un `compile_pass` sur l'initialiseur ci-dessus, un `compile_fail` sur un
-initialiseur non constant.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs` (la
-liste des initialiseurs acceptés), `crates/2-sema/axle_sema/src/error/msg/globals.rs`
-(`global_requires_const_initializer`, E0720).
-**Docs** : `.claude/docs/language/declarations.md` (initialiseur : « a literal,
-optionally negated »), `.claude/docs/errors/codes/types-and-members.md` (E0720).
-**Ce qui bloque** : le périmètre « toute expression const-évaluable » est la même
-question que §73 (`static_assert`) pose à `int_eval`.
-> **À reconfirmer :** la règle de E0720 est documentée pour les globaux de niveau
-> supérieur ; son application au champ `static` de classe n'a pas été relue dans le code.
-**Taille** : M.
-**Sévérité** : faible (contournement par une fonction ou un littéral).
-**Dépendances** : §73, §292.
 
 ---
 
@@ -1387,7 +1348,6 @@ en 0.19. Les autres portent le marqueur d'en bas.
 | I-06 | La liste après le nom déclare trois choses selon le mot-clé : base d'abord (class), backing d'abord (enum), base (exception) | 🟡 | `enum Level : i8, Area { … }` — le premier élément change de nature | nouveau |
 | I-07 | Deux protocoles d'instanciation : `new Texture(128)` obligatoire, `throw new NotFound(path)` refusé | 🟡 | `throw new NotFound(path);` → E0001 | nouveau |
 | I-08 | Visibilité par défaut divergente : un membre de struct non marqué est visible dans tout le fichier, un membre de class est privé | 🟡 | `struct Vec2 { x : i32; y : i32; }` — x, y visibles dans tout le fichier | §294 |
-| I-09 | Deux niveaux d'expression constante : `const` au littéral seul, default de struct aux opérateurs sur littéraux | 🟡 | `const PAGE : i32 = 2 * 8;` → E0720, là où un champ de struct l'accepte | §296 |
 | I-10 | `if` est une instruction, pas une expression ; le choix d'une valeur passe par `?:` ou un match à deux bras | 🟠 | `let x = if (c) { a } else { b };` ne s'écrit pas | §71 (voisin) |
 | I-11 | `for…of` refusé sur string, range stocké, itérateur typé par trait — trois refus là où les ranges sont « first-class values » | 🟠 | `let r = 0..n; for (i of r) { }` → E0517 | §230 (voisin) |
 | I-12 | `break` / `continue` non labellisés : sortir de deux boucles passe par un drapeau booléen | 🟡 | `outer: for … { break outer; }` ne parse pas | §251 |
@@ -1442,7 +1402,7 @@ remédiations de la phase 0 sont de la doc).
 L ; la moitié des cassantes sont S).
 **Sévérité** : deux critiques (I-01, I-14), neuf hautes, le reste moyen ou bas.
 **Dépendances** : §78, §84 (I-14), §3.5 (I-23), §251 (I-12), §253 (I-16),
-§293 (I-21), §294 (I-08), §296 (I-09), §5.7 (I-02), §71 (I-10), §230 (I-11),
+§293 (I-21), §294 (I-08), §5.7 (I-02), §71 (I-10), §230 (I-11),
 §302 (la seconde revue, mêmes règles de garde).
 
 ---
@@ -2668,13 +2628,13 @@ génériques). Ce qui manque est de la stdlib, de la perf et de la preuve :
   `total_bits ∈ {64,128,256,512}`, donc `i8x2` passe l'une et pas l'autre, et
   `i64x64` l'inverse. Les deux découpent aussi le nom différemment
   (`split_once('x')` contre `rsplit_once('x')`).
-- **Où (section 20)** : `crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs` (`eval_int_literal`), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (formatage signé), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
+- **Où (section 20)** : `crates/2-sema/axle_sema/src/hir_builder/passes/global_const_literals.rs` (`fold_int_literal`, le repli d'un littéral entier), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (formatage signé), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
 - **Docs** : `.claude/docs/stdlib/numeric.md`, `.claude/docs/stdlib/text.md`, `.claude/docs/simd/`.
-- **Ce qui bloque** : surface `.axle` des non-signés (parse, format, constantes) ; `const` non signé au niveau fichier (la branche d'entier de `eval_int_literal` ne couvre que les largeurs signées, selon l'entrée) ; `nuw` sans consommateur de production (le seul site passe `NSW`) ; divergence des deux validateurs SIMD.
+- **Ce qui bloque** : surface `.axle` des non-signés (parse, format, constantes) ; `const` non signé au niveau fichier (`fold_int_literal`, le repli d'un littéral entier de `global_const_literals.rs`, à relire pour les largeurs non signées) ; `nuw` sans consommateur de production (le seul site passe `NSW`) ; divergence des deux validateurs SIMD.
 - **Garde** : le `compile_pass` de constantes non signées aux bornes proposé plus haut ; un `compile_fail` pour `const X : u8 = 256;` ; un test de cohérence des deux validateurs SIMD sur `i8x2` et `i64x64`.
 - **Taille** : S (constantes) ; M (formatage non signé) ; S (`nuw`, mais exige `NarrowingFit::UnsignedValue` et sa preuve) ; S (SIMD).
 - **Dépendances** : `nuw` dépend de la preuve de `relational`.
-- > **À reconfirmer :** la `const SEED : u32` de l'entrée n'a pas été rejouée ; `eval_int_literal` n'a pas été relu ligne à ligne. `LANGUAGE_REVIEW_03` (audit) dit que le receiver gate admet les quatre largeurs non signées : à vérifier avant toute réduction.
+- > **À reconfirmer :** la `const SEED : u32` de l'entrée n'a pas été rejouée ; `fold_int_literal` (`global_const_literals.rs`) n'a pas été relu ligne à ligne. `LANGUAGE_REVIEW_03` (audit) dit que le receiver gate admet les quatre largeurs non signées : à vérifier avant toute réduction.
 
 ### 15.6 Stdlib Rust→Axle migration — detailed plan
 

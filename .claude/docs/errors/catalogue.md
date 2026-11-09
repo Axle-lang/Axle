@@ -128,7 +128,7 @@ and keeps no variant.
 | `E0717` | `f32x8(1.0, 2.0)` — literal-list constructor lane count doesn't match the vector type's `lanes`. | live | `error/msg/simd.rs` |
 | `E0718` | `i32x4.fma(a, b, c)` — FMA / float-only op invoked on an integer-lane vector. (Promotes the codegen-side `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time diagnostic.) | live | `error/msg/simd.rs` |
 | `E0719` | Wrong consumption verb across the two concurrency worlds: `await` on a `Thread` (a thread is joined, not awaited) or `.join()` on a `Future<T>` (a future is awaited, not joined). | live | `error/msg/concurrency.rs` |
-| `E0720` | A top-level global (`const` / `let`) lacks a constant initializer, or its initializer is not a constant expression. Top-level constants must be initialised by a literal… | live | `error/msg/globals.rs` |
+| `E0720` | A top-level global (`const` / `let`) lacks a constant initializer, or its initializer is not a constant expression. Top-level constants fold from literals, operators over constants and other constants; a call, a non-constant name (the message names the constant that read it; a file-scope `let mut` is one) or a cycle is refused… | live | `error/msg/globals.rs` |
 | `E0721` | `await` inside a loop in an `async fn` body — the flat loop+dispatch machine cannot re-enter a structured loop. | live | `error/msg/async_rules.rs` |
 | `E0722` | `await` inside `defer` / `try` / `synchronized` in an `async fn` body — the protected scope would fire at every suspension. | live | `error/msg/async_rules.rs` |
 | `E0723` | `async fn main` — the entry point cannot be a coroutine. | live | `error/msg/async_rules.rs` |

@@ -259,7 +259,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§365` | Dix faits de sema s'écrivent encore sans porte `set_*` | [`refactor.md`](refactor.md) |
 | `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
 | `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
-| `§296` | L'initialiseur d'un `static` refuse une constante nommée | [`features.md`](features.md) |
 | `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | [`features.md`](features.md) |
 | `§298` | `@upsert` : cinq rôles publics pour une sonde d'idiome | [`features.md`](features.md) |
 | `§299` | La nomenclature des modules du stdlib : bégaiement et fourre-tout | [`features.md`](features.md) |

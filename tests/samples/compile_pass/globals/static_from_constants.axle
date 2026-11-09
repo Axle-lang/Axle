@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 40
+// A class `static` field takes the same constant grammar as a file-scope
+// `const`: operators over constants and the names of other constants.
+
+const FIGURE_BYTES : i32 = 32;
+
+class Scratch {
+    pub(file) static HEADROOM : i32 = FIGURE_BYTES + 8;
+}
+
+fn main() : i32 {
+    return Scratch::HEADROOM;
+}

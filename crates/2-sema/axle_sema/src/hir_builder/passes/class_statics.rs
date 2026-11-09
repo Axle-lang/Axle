@@ -27,20 +27,28 @@
 use axle_ast::declaration::StructField;
 use axle_hir::{naming, GlobalId};
 
+use super::folded_const::FoldedConst;
 use super::global_const_eval::eval_static_field_const;
+use super::global_constants::GlobalConstants;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// Register `field` — a `static` member of class `class_name` — as the global
 /// its qualified name keys.
-pub(super) fn register(ctx: &mut LowerCtx, class_name: &str, field: &StructField) {
+pub(super) fn register(
+    ctx: &mut LowerCtx,
+    constants: &mut GlobalConstants,
+    class_name: &str,
+    field: &StructField,
+) {
     let key = naming::static_field_of(class_name, &field.name);
     if ctx.naming.ids.is_name_taken(&key).is_some() {
         ctx.err(SemanticError::duplicate_declaration(&key, field.span));
         return;
     }
-    let (ty, init) = eval_static_field_const(
+    let FoldedConst { ty, value: init } = eval_static_field_const(
         ctx,
+        constants,
         &key,
         &field.field_type,
         field.default.as_deref(),

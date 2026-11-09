@@ -37,7 +37,12 @@ pub(crate) mod annotation_check;
 mod class_statics;
 pub(crate) mod declared_bindings;
 mod field_layouts;
+mod folded_const;
 mod global_const_eval;
+mod global_const_fold;
+mod global_const_literals;
+mod global_const_operands;
+mod global_constants;
 mod inheritance_check;
 pub(crate) mod link_libs;
 mod lower_decls;
@@ -83,6 +88,7 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = preregister_ids::RegisterVisitor {
         traits: trait_decl_map(ast),
         classes: class_decl_map(ast),
+        constants: global_constants::GlobalConstants::of_unit(ast),
     };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
     // One uncatalogued C symbol, one binding per crate: refuse the second
